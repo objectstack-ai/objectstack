@@ -79,7 +79,9 @@ const STORED_FROM_OUTSIDE = [
  * Doors that make a stopped credential work again. Nothing is made, so no
  * source file above leads to them: a new one is added here by hand.
  */
-const PUT_BACK_IN_FORCE = ['POST /auth/service-account/restore-key', 'POST /auth/service-account/resume'];
+const PUT_BACK_IN_FORCE = [
+  'POST /auth/service-account/restore-key', 'POST /auth/service-account/resume', 'PATCH /data/sys_api_key/:id',
+];
 
 const MAKES_A_SECRET = /\b(?:randomBytes|getRandomValues|customAlphabet|nanoid|generate(?:ApiKey|TemporaryPassword|CalendarFeedToken|Token|Secret|RandomString))\(/;
 

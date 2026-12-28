@@ -26,6 +26,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import {
   hashApiKey,
   hasPlatformAdminStanding,
+  markAdmittedSession,
   resetPlatformAdminEmailMemo,
   resolveApiKeyAdmission,
   resolveUserAuthzGrants,
@@ -900,6 +901,118 @@ describe('[objectstack-ai/cloud#3820, card 2] a platform administrator\'s revoke
       expect(await row(engine, left), 'the reason the key carried is kept').toEqual({ revoked: true, revoked_reason: MEMBERSHIP_ENDED_REVOKE_REASON });
       expect(await row(engine, plain), 'and nothing else moved').toEqual({ revoked: false, revoked_reason: null });
     }
+  });
+});
+
+describe('a caller a session admitted restores a key only while that session holds in the store', () => {
+  const SESSION = 'ses_owner';
+  const withSession = (sessionId?: string) => ({
+    context: markAdmittedSession({ ...asOwner.context }, { sessionId, userId: OWNER }),
+  }) as any;
+
+  async function stopped(session: Record<string, unknown> = {}): Promise<ObjectQL> {
+    const engine = await rig();
+    for (const id of ['key_a', 'key_b']) {
+      await mint(engine, id);
+      await engine.update('sys_api_key', { id, revoked: true }, asOwner);
+    }
+    await engine.insert('sys_session', {
+      id: SESSION, token: 'tok', user_id: OWNER, expires_at: new Date(Date.now() + 60_000), ...session,
+    }, SYS);
+    return engine;
+  }
+  const sessionReads = (engine: ObjectQL) => vi.spyOn(engine, 'find').mock.calls.filter(([object]) => object === 'sys_session').length;
+  const revoked = async (engine: ObjectQL) => [(await row(engine, 'key_a')).revoked, (await row(engine, 'key_b')).revoked];
+
+  it('a session that holds: restored, asked once', async () => {
+    const engine = await stopped();
+    vi.spyOn(engine, 'find');
+    await engine.update('sys_api_key', { id: 'key_a', revoked: false }, withSession(SESSION));
+    expect(sessionReads(engine)).toBe(1);
+    expect(await revoked(engine)).toEqual([false, true]);
+  });
+
+  it.each([
+    ['is stamped ended', { revoked_at: new Date() }],
+    ['has expired', { expires_at: new Date(Date.now() - 1000) }],
+    ['is another user\'s', { user_id: ADMIN }],
+  ])('a session that %s: 401, and the row stays', async (_label, session) => {
+    const engine = await stopped(session);
+    const err = await refusalOf(engine.update('sys_api_key', { id: 'key_a', revoked: false }, withSession(SESSION)));
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'UNAUTHENTICATED', status: 401 });
+    expect(await revoked(engine)).toEqual([true, true]);
+  });
+
+  it('a session whose row is gone: 401; one that cannot be read, or that names no row: 503; the row stays', async () => {
+    const engine = await stopped();
+    const ask = async (sessionId?: string) =>
+      (await refusalOf(engine.update('sys_api_key', { id: 'key_a', revoked: false }, withSession(sessionId))))?.status;
+    expect(await ask('ses_gone')).toBe(401);
+    expect(await ask(undefined)).toBe(503);
+    const real = engine.find.bind(engine);
+    vi.spyOn(engine, 'find').mockImplementation(((object: string, ...rest: any[]) => {
+      if (object === 'sys_session') throw new Error('store down');
+      return (real as any)(object, ...rest);
+    }) as any);
+    expect(await ask(SESSION)).toBe(503);
+    expect(await revoked(engine)).toEqual([true, true]);
+  });
+
+  it('a write by condition is asked once, and refused whole', async () => {
+    const engine = await stopped();
+    vi.spyOn(engine, 'find');
+    const restoreBoth = () => engine.update('sys_api_key', { revoked: false }, {
+      where: { id: { $in: ['key_a', 'key_b'] } }, multi: true, ...withSession(SESSION),
+    } as any);
+    await restoreBoth();
+    expect(sessionReads(engine)).toBe(1);
+    expect(await revoked(engine)).toEqual([false, false]);
+    for (const id of ['key_a', 'key_b']) await engine.update('sys_api_key', { id, revoked: true }, asOwner);
+    await engine.update('sys_session', { id: SESSION, revoked_at: new Date() }, SYS);
+    expect((await refusalOf(restoreBoth()))?.status).toBe(401);
+    expect(await revoked(engine)).toEqual([true, true]);
+  });
+
+  it('never asked: a revoke, a write to a key that is not revoked, a system write, a caller with no session', async () => {
+    const engine = await stopped({ revoked_at: new Date() });
+    await engine.update('sys_api_key', { id: 'key_a', revoked: true }, withSession(SESSION));
+    await engine.update('sys_api_key', { id: 'key_a', revoked: false }, SYS);
+    await engine.update('sys_api_key', { id: 'key_a', revoked: false }, withSession(SESSION));
+    await engine.update('sys_api_key', { id: 'key_b', revoked: false }, asOwner);
+    expect(await revoked(engine)).toEqual([false, false]);
+  });
+
+  it('asked too: an elevated write made for the request; and a context that lost the mark is refused 503', async () => {
+    const engine = await stopped({ revoked_at: new Date() });
+    const restore = async (context: Record<string, unknown>) =>
+      (await refusalOf(engine.update('sys_api_key', { id: 'key_a', revoked: false }, { context } as any)))?.status;
+    expect(await restore({ ...withSession(SESSION).context, isSystem: true })).toBe(401);
+    expect(await restore({ ...asOwner.context, accessToken: 'tok' })).toBe(503);
+    expect(await revoked(engine)).toEqual([true, true]);
+  });
+
+  it('the refusals of the guard answer first', async () => {
+    const engine = await stopped({ revoked_at: new Date() });
+    await engine.update('sys_api_key', { id: 'key_a', revoked_reason: MEMBERSHIP_ENDED_REVOKE_REASON }, SYS);
+    const err = await refusalOf(engine.update('sys_api_key', { id: 'key_a', revoked: false }, withSession(SESSION)));
+    expect(err?.status).toBe(403);
+  });
+
+  it('`expires_at`, `scopes` and `user_id` stay closed to a user\'s write', async () => {
+    const engine = await stopped();
+    const read = async () => {
+      const [found] = (await engine.find('sys_api_key', { where: { id: 'key_a' }, ...SYS })) as any[];
+      return [found.expires_at ?? null, found.scopes ?? null, found.user_id];
+    };
+    const before = await read();
+    const closed = { expires_at: new Date(Date.now() + 9e9), scopes: '["admin_full_access"]', user_id: ADMIN };
+    for (const caller of [withSession(SESSION), asAdmin]) {
+      for (const [field, value] of Object.entries(closed)) {
+        await refusalOf(engine.update('sys_api_key', { id: 'key_a', [field]: value }, caller));
+      }
+      await refusalOf(engine.update('sys_api_key', { id: 'key_a', revoked: true, ...closed }, caller));
+    }
+    expect(await read()).toEqual(before);
   });
 });
 

@@ -117,6 +117,26 @@
  *  2b. A user-context un-revoke of a row whose stored `revoked_reason` is
  *     `sso_provider_deleted` is refused `403 PERMISSION_DENIED` unless the
  *     caller is the row's `user_id` or has platform-admin standing.
+ *  2c. An un-revoke of a row that is revoked, made for a request a session
+ *     admitted, is asked once more, after the refusals above and once for the
+ *     write, whether that session still holds in the store: a restored key works
+ *     again after the request, as a new one does. `401` when the session has
+ *     ended, `503` when it cannot be read, and the row stays as it was. The
+ *     session is the one the context is marked with (`admitted-session.ts`,
+ *     `@objectstack/core`), so the question follows the request into what it
+ *     starts: an action body, a hook body, a flow run, elevated or not. A caller
+ *     an API key or an OAuth access token admitted has no session and is not
+ *     asked. A context that carries a session's token and no mark lost it on the
+ *     way, and is refused `503`.
+ *     ⚠️ Limit: a context with neither is not asked. Those are a flow run
+ *     resumed from its stored row (the mark is never stored), a scheduled run,
+ *     and in-process code of a host or a plugin that builds its context by hand.
+ *     An agent an OAuth access token admitted is the other limit: the data door
+ *     refuses it this write (`403`), and an app's own action, run for it, is not
+ *     asked. Its token lives one hour at most (the provider's default, which
+ *     this package does not change), and each request reads that its client is
+ *     enabled, its consent stands and its user's password has not changed since
+ *     (`verifyMcpAccessToken`).
  *  3. Every un-revoke this hook admits clears `revoked_reason`, the platform
  *     administrator's included, so a restored key carries no stale reason.
  *  4. A user-context revoke of a row that carries no reason, by a caller with
@@ -128,9 +148,9 @@
  *     and then restore, and an administrator's revoke never overwrites
  *     `organization_membership_ended` or `scim_deactivated` with a reason they
  *     could lift.
- *  5. A system-context write is never refused and never stamped: the mint,
- *     the `last_used_at` stamp, the forced reset itself and a host's own
- *     revocation pass untouched, with the reason the host wrote.
+ *  5. A system-context write is never stamped, and never refused by rules 1 to
+ *     2b: the mint, the `last_used_at` stamp, the forced reset itself and a
+ *     host's own revocation pass untouched, with the reason the host wrote.
  *
  * In this repository a reason is stamped in six places: the forced reset's
  * own write, the directory deactivation's (`scim_deactivated`), a deleted SSO
@@ -160,7 +180,7 @@
  * anything: revoke those keys separately.
  */
 
-import { hasPlatformAdminStanding } from '@objectstack/core';
+import { admittedSessionOf, assertAdmittedSessionHolds, AuthzStoreUnavailableError, hasPlatformAdminStanding } from '@objectstack/core';
 import { SystemObjectName } from '@objectstack/spec/system';
 import {
   DEV_SEED_RETIRED_REVOKE_REASON,
@@ -299,6 +319,9 @@ export function registerApiKeyRestoreGuard(engine: any, opts: ApiKeyRestoreGuard
    */
   const suspensionsByPayload = new WeakMap<object, { stamped: boolean; reasonKept: boolean }>();
 
+  /** Rule 2c: the payloads the question was asked for, so a multi-row update asks it once. */
+  const askedPayloads = new WeakSet<object>();
+
   /** Rule 4, for one row of a user-context revoke. */
   const stampSuspension = async (ctx: any, data: Record<string, unknown>): Promise<void> => {
     const previous = ctx.previous as Record<string, unknown> | null | undefined;
@@ -362,6 +385,16 @@ export function registerApiKeyRestoreGuard(engine: any, opts: ApiKeyRestoreGuard
       ) {
         throw ownerOrAdministratorRefused();
       }
+    }
+
+    // Rule 2c: a revoked key works again only while the session that admitted the
+    // caller holds in the store.
+    const previous = ctx.previous as Record<string, unknown> | null | undefined;
+    if ((!previous || isRevokedValue(previous.revoked)) && !askedPayloads.has(data)) {
+      const admitted = admittedSessionOf(ctx.session);
+      if (admitted) await assertAdmittedSessionHolds(engine, admitted);
+      else if (ctx.session?.accessToken) throw new AuthzStoreUnavailableError('sys_session');
+      askedPayloads.add(data);
     }
 
     data.revoked_reason = null;

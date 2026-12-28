@@ -45,7 +45,36 @@ const APP = {
       ends_at: { type: 'datetime', label: 'Ends' },
     },
     listViews: { schedule: VIEW },
+    actions: [{
+      name: 'lcd_restore_key', label: 'Restore', objectName: 'lcd_event', type: 'script', locations: ['list'],
+      body: {
+        language: 'js', capabilities: ['api.read', 'api.write'],
+        source: "await ctx.api.object('sys_api_key').update({ id: ctx.input.keyId, revoked: false }); return { ok: true };",
+      },
+      params: [{ name: 'keyId', label: 'Key', type: 'text', required: true }],
+    }, {
+      name: 'lcd_restore_key_by_flow', label: 'Restore', objectName: 'lcd_event', type: 'flow', target: 'lcd_restore_key_user', locations: ['list'],
+      params: [{ name: 'keyId', label: 'Key', type: 'text', required: true }],
+    }],
   }],
+  hooks: [{
+    name: 'lcd_marks_seen', label: 'Marks seen', object: 'lcd_event', events: ['beforeInsert'],
+    body: {
+      language: 'js', capabilities: [],
+      source: "if (ctx.input.name === 'marks') ctx.input.name = JSON.stringify([ctx.session.userId, Object.getOwnPropertySymbols(ctx.session).length, JSON.stringify(ctx.session).includes('sessionId')]);",
+    },
+  }],
+  requires: ['automation', 'triggers'],
+  flows: ([['user', 'user'], ['system', 'system'], ['on_save', 'user']] as const).map(([name, runAs]) => ({
+    name: `lcd_restore_key_${name}`, label: 'Restore', type: name === 'on_save' ? 'record_change' : 'screen', status: 'active', runAs,
+    variables: name === 'on_save' ? [] : [{ name: 'keyId', type: 'text', isInput: true }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: name === 'on_save' ? { objectName: 'lcd_event', triggerType: 'record-after-create' } : {} },
+      { id: 'restore', type: 'update_record', label: 'Restore', config: { objectName: 'sys_api_key', filter: { id: { dialect: 'cel', source: name === 'on_save' ? 'record.name' : 'keyId' } }, fields: { revoked: false } } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'restore' }, { id: 'e2', source: 'restore', target: 'end' }],
+  })),
 };
 
 let stack: VerifyStack;
@@ -167,6 +196,12 @@ const calendarLinks = () => engine.find('sys_calendar_feed', { where: { user_id:
 const dropCalendarLinks = () => engine.delete('sys_calendar_feed', { where: { user_id: adminId }, multi: true, ...SYS });
 const slackLink = () => rows('sys_channel_user_link', { user_id: adminId, state: 'confirmed' });
 
+const stopOwnKey = async () => {
+  const { headers } = await signIn();
+  stoppedKeyId = (await ok(call(headers, '/keys', { name: `o${++sequence}` }))).id;
+  expect((await call(headers, `/data/sys_api_key/${stoppedKeyId}`, { revoked: true }, 'PATCH')).status).toBe(200);
+};
+
 const DOORS: Record<string, Door> = {
   'POST /keys': {
     ask: (h) => call(h, '/keys', { name: `k${++sequence}` }),
@@ -219,6 +254,11 @@ const DOORS: Record<string, Door> = {
     ask: (h) => call(h, '/auth/service-account/resume', { userId: stoppedAgentId }),
     works: () => rows('sys_user', { id: stoppedAgentId, banned: false }),
   },
+  'PATCH /data/sys_api_key/:id': {
+    reset: stopOwnKey,
+    ask: (h) => call(h, `/data/sys_api_key/${stoppedKeyId}`, { revoked: false }, 'PATCH'),
+    works: () => rows('sys_api_key', { id: stoppedKeyId, revoked: false }),
+  },
   'POST /calendar-feeds': {
     reset: dropCalendarLinks,
     ask: (h) => call(h, '/calendar-feeds', { object: 'lcd_event', view: 'schedule' }),
@@ -268,7 +308,7 @@ describe.each(Object.entries(DOORS))('%s', (_name, door) => {
     const res = await door.ask(headers);
     const body: any = await res.json();
     expect(res.status, JSON.stringify(body.error)).toBe(401);
-    expect(body.error.code).toBe('UNAUTHENTICATED');
+    expect(body.error.code ?? body.code).toBe('UNAUTHENTICATED');
     expect(body.data).toBeUndefined();
     expect(await door.works()).toEqual(before);
   }, 60_000);
@@ -376,3 +416,60 @@ it('POST /auth/admin/import-users: a session that ends half way makes no further
   expect(made).toEqual([1, 0, 0]);
   expect(JSON.stringify(body)).toContain('UNAUTHENTICATED');
 }, 60_000);
+
+/** What a request sets off is asked like the request: an action's script body, a flow run as the user and elevated, an import. */
+describe.each([
+  ['an action', (h: Headers_) => call(h, '/actions/lcd_event/lcd_restore_key', { params: { keyId: stoppedKeyId } })],
+  ['a flow that runs as the user', (h: Headers_) => call(h, '/automation/lcd_restore_key_user/trigger', { params: { keyId: stoppedKeyId } })],
+  ['a flow that runs as the system', (h: Headers_) => call(h, '/automation/lcd_restore_key_system/trigger', { params: { keyId: stoppedKeyId } })],
+  ['an action that starts a flow', (h: Headers_) => call(h, '/actions/lcd_event/lcd_restore_key_by_flow', { params: { keyId: stoppedKeyId } })],
+  ['a flow a record\'s save starts', (h: Headers_) => call(h, '/data/lcd_event', { name: stoppedKeyId, starts_at: new Date(), ends_at: new Date() })],
+  ['an import', (h: Headers_) => call(h, '/data/sys_api_key/import', {
+    format: 'json', writeMode: 'update', matchFields: ['id'], rows: [{ id: stoppedKeyId, revoked: false }],
+  })],
+])('%s that restores an API key', (name, ask) => {
+  const { works } = DOORS['PATCH /data/sys_api_key/:id']!;
+
+  it('restores it while the session holds in the store, and not once it has ended', async () => {
+    await stopOwnKey();
+    const res = await ask((await signIn()).headers);
+    expect(await works(), await res.clone().text()).toBe(1);
+
+    await stopOwnKey();
+    // Signed in last, so the server still admits the session once it has ended.
+    const { headers, sessionId } = await signIn();
+    await end(sessionId);
+    const refused = await ask(headers);
+    // A save that starts a flow is answered before and apart from what the flow does.
+    if (name !== 'a flow a record\'s save starts') expect(await refused.text()).toContain('Your sign-in is no longer valid');
+    expect(await works()).toBe(0);
+  }, 60_000);
+});
+
+it('a script body sees nothing of the session that admitted its caller', async () => {
+  const { headers } = await signIn();
+  const res = await call(headers, '/data/lcd_event', { name: 'marks', starts_at: new Date(), ends_at: new Date() });
+  expect(res.status, await res.clone().text()).toBe(201);
+  expect(((await res.json()) as any).record.name).toBe(JSON.stringify([adminId, 0, false]));
+});
+
+it('an API key is not restored by a write of several records: the object does not allow one', async () => {
+  await stopOwnKey();
+  const { headers } = await signIn();
+  const data = { revoked: false };
+  for (const [path, body] of [
+    ['/batch', { operations: [{ object: 'sys_api_key', action: 'update', id: stoppedKeyId, data }] }],
+    ['/data/sys_api_key/updateMany', { records: [{ id: stoppedKeyId, data }] }],
+  ] as const) {
+    expect((await call(headers, path, body)).status, path).toBe(405);
+  }
+  expect(await rows('sys_api_key', { id: stoppedKeyId, revoked: false })).toBe(0);
+});
+
+it('control: a caller an API key admitted has no session to ask about, and its action still restores a key', async () => {
+  await stopOwnKey();
+  const { key } = await ok(call((await signIn()).headers, '/keys', { name: 'restore-caller' }));
+  const res = await call({ 'x-api-key': key }, '/actions/lcd_event/lcd_restore_key', { params: { keyId: stoppedKeyId } });
+  expect(res.status, await res.clone().text()).toBe(200);
+  expect(await rows('sys_api_key', { id: stoppedKeyId, revoked: false })).toBe(1);
+});
