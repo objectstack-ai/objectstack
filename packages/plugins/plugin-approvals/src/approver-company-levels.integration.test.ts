@@ -572,7 +572,7 @@ describe('the steps pending when the second company starts to count', () => {
   });
 
   it('⭐ the group a slot counts for says which list the step opened on, and which other entry asked its person', async () => {
-    const rig = await withHook(ONE, { ...both, was: [['w_a', 'deptA']] });
+    const rig = await withHook(ONE, { ...both, was: [['w_a', 'deptA'], ['m_b', 'coB']] });
     const step = [{ type: 'expression', value: "['was']", resolveAs: 'position' }];
     const left = await rig.open('d1', 'coB', step, { behavior: 'unanimous', onEmptyApprovers: 'fallback', fallbackApprovers: POSITION('mgr') });
     // The owner of the record then was company A's holder: they were asked as the owner too.
@@ -580,12 +580,15 @@ describe('the steps pending when the second company starts to count', () => {
     await rig.engine.update('crm_deal', { id: 'd2', owner: 'm_a' }, SYS);
     const owner = await rig.open('d2', 'coB', [...POSITION('mgr'), { type: 'field', value: 'owner' }], { behavior: 'unanimous' });
     await rig.engine.update('crm_deal', { id: 'd2', owner: 'u_named' }, SYS);
-    await rig.leave('was', 'w_a');
+    // Asked for two positions, one lost since: both are looked up, not only the one they hold.
+    const two = await rig.open('d3', 'coB', [...POSITION('mgr'), ...step], { behavior: 'unanimous' });
+    for (const user of ['w_a', 'm_b']) await rig.leave('was', user);
     await rig.post('was', 'w_b', 'coB');
     await makeSecond(rig);
     expect(await rig.stored(left.id)).toMatchObject({ slate: ['w_b'], cfg: { __approversByCompany: true } });
     const now = await rig.stored(owner.id);
     expect([now.slate, now.cfg.__approverGroups]).toEqual([['m_a', 'm_b'], { m_a: ['#1'], m_b: ['#0'] }]);
+    expect((await rig.stored(two.id)).cfg.__approverGroups).toEqual({ m_b: ['#0'], w_b: ['#1:was'] });
     expect(rig.warns.filter(([, meta]) => meta?.request)).toEqual([]);
   });
 

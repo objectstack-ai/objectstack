@@ -28,9 +28,18 @@
  * The request says so, by a recorded origin or by the group the slot counts
  * for, and where it stores neither, a step of positions alone says it. A person
  * who has left the position since is then looked up with the others. Failing
- * all three, it is a position they hold today. Someone none of this places, and
- * whom no other entry names today, keeps the slot: that is said at `warn`, and
- * the request is not marked as looked up, so the next pass tries again.
+ * all three, it is a position they hold today. A slot that counts for several
+ * groups is asked about for each of them, and stays for those of other entries.
+ * Someone none of this places, and whom no other entry names today, keeps the
+ * slot: that is said at `warn`, and the request is not marked as looked up, so
+ * the next pass tries again.
+ *
+ * That pass reads what this one stored, so nothing stored here may answer for
+ * somebody who was not placed. While there is one, the origins stay as the
+ * request stored them, none where it had none: a map says of everyone who is
+ * not in it that another entry asked them. And a `position:<p>` address on the
+ * slate does not say that `<p>` asked nobody, because a pass that finds nobody
+ * leaves that address too.
  *
  * An entry that names another organization (ADR-0105 D9) is not looked up: the
  * companies of this one say nothing of it, and a deployment may no longer offer
@@ -50,7 +59,8 @@
  *
  * One request that cannot be looked up again (a read that failed) keeps its
  * slate, is reported at `error`, and is tried again at the next such write or
- * start. The others go on.
+ * start. The others go on: a read they share (the companies, the units at the
+ * top) is kept for the pass once it answers, and asked again where it failed.
  */
 
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
@@ -202,7 +212,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
 
   const refOf = ({ spec }: StepApprover): string => approverOriginRef(String(spec.type), spec.value);
   /** Its position is on the slate as an address: that slot already goes to whoever the record's company leads to. */
-  const addressed = (entry: StepApprover): boolean =>
+  const hasAddress = (entry: StepApprover): boolean =>
     pending.includes(refOf(entry)) && !byHand.has(refOf(entry)) && !there.has(entry.position!);
   const holding = new Map<string, Promise<string[]>>();
   const holds = (position: string, slot: string): Promise<boolean> => {
@@ -246,7 +256,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
           continue;
         }
         placed.slots.add(slot);
-        for (const entry of from) if (!addressed(entry)) placed.specs.add(entry);
+        for (const entry of from) if (!hasAddress(entry)) placed.specs.add(entry);
       }
     }
     return placed;
@@ -366,8 +376,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   const added = next.filter((slot) => !pending.includes(slot));
   if (!added.length && next.length === pending.length) return { ...unchanged, nodeConfig: stamped, unplaced };
   replaceSlots(stamped as SlotSnapshot, replaced, fresh, approved);
-  // While somebody is not placed, a later pass reads the origins again: what the request stored stays as it
-  // was stored, and a request that stored none gets none, for a map without somebody says another entry asked them.
+  // While somebody is not placed, a later pass reads the origins: they stay as the request stored them (see the header).
   if (origins || !unplaced.length) {
     const kept = Object.fromEntries(Object.entries(origins ?? {}).filter(([slot]) => unplaced.length || !replaced.includes(slot)));
     const slotOrigins = approverOriginsOnSlate({ ...newOrigins, ...kept }, next);
@@ -473,7 +482,7 @@ export async function reresolvePositionSteps(deps: ReresolutionDeps, organizatio
       logger?.warn?.(
         '[approvals] a pending step keeps approvers who could not be looked up again by the company of its record: the '
         + 'request does not say which approver entry asked them, and no entry names them today. They can still read and '
-        + 'decide it. It is tried again when a company is added or moved, and at the next start; an administrator can '
+        + 'decide it. It is tried again when the companies change, and at the next start; an administrator can '
         + 'reassign their slots now.',
         { request: String(request.id), organizationId: org, approvers: unplaced },
       );
@@ -482,7 +491,7 @@ export async function reresolvePositionSteps(deps: ReresolutionDeps, organizatio
       logger?.error?.(
         '[approvals] the approvers of a pending step could not be looked up again by the company of its record. It keeps '
         + 'the approvers found before the organization had several companies, who can still read and decide it. It is '
-        + 'tried again when a company is added or moved, and at the next start; an administrator can reassign it now.',
+        + 'tried again when the companies change, and at the next start; an administrator can reassign it now.',
         err instanceof Error ? err : undefined,
         { request: String(request.id), organizationId: org, error: err?.message ?? String(err) },
       );
@@ -497,11 +506,12 @@ interface HookEngine {
 }
 
 /**
- * [ADR-0117 D6, the note of 2026-12-27] A business unit was added, became
- * another kind or moved: where several companies count in its organization now,
- * the pending position steps opened before are looked up again, inside the
+ * [ADR-0117 D6, the note of 2026-12-27] A company was added, a unit became one
+ * or was one, or a unit moved: where several companies count in its organization
+ * now, the pending position steps opened before are looked up again, inside the
  * write. A unit that changed its organization asks for both, the one it left and
- * the one it entered.
+ * the one it entered. Any other unit that is added or changes its kind moves no
+ * company, and nothing is looked up.
  *
  * A failure here is not thrown to the write of the unit: a request that could
  * not be looked up is reported there, and one that stops the whole pass here.
@@ -523,7 +533,7 @@ export function bindCompanyStructureHook(engine: HookEngine, lookUpAgain: Positi
       } catch (err: any) {
         logger?.error?.(
           '[approvals] the pending approval steps could not be looked up by company after a business unit changed. Each '
-          + 'keeps the approvers it has. It is tried again when a company is added or moved, and at the next start.',
+          + 'keeps the approvers it has. It is tried again when the companies change, and at the next start.',
           err instanceof Error ? err : undefined,
           { businessUnit: unit?.id ?? previous?.id, organizationId: organization ?? null, error: err?.message ?? String(err) },
         );

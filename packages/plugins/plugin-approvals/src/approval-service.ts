@@ -495,7 +495,7 @@ export function slotLabelSourceOf(service: ApprovalService): SlotLabelSource {
  */
 const POSITION_STEPS = new WeakMap<ApprovalService, PositionStepSource>();
 
-/** [ADR-0117 D6] What the plugin asks when a company is added or moved, and at start. */
+/** [ADR-0117 D6] What the plugin asks when the companies change, and at start. */
 export function positionStepSourceOf(service: ApprovalService): PositionStepSource {
   const source = POSITION_STEPS.get(service);
   if (!source) throw new Error('positionStepSourceOf: not an ApprovalService instance');

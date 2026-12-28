@@ -661,11 +661,15 @@ The request's timeline says that its approvers were looked up again.
   `auto_approve` and `fail` included: a waiting request is never approved or ended by
   a change to the companies.
 - A person keeps their slot when the request does not say which entry asked them and no
-  entry names them today. The server logs a warning with the request's id and looks it
-  up again at the next start. An administrator can reassign the slot before that.
+  entry names them today. The server logs a warning with the request's id and looks the
+  request up again at the next start and at the next change of the companies: a company
+  is added, a unit becomes a company or stops being one, or a unit moves. An
+  administrator can reassign the slot before that.
 
-A company added, closed or moved later, and a record that moves to another company,
-change only `position:<name>` slots of requests that are already open.
+Once a request has been looked up in full, or was opened with several companies, a
+company added, closed or moved later and a record that moves to another company change
+only its `position:<name>` slots. A request that could not be looked up, or not in full,
+follows the companies as they are at the next look-up.
 
 #### Routing to the platform administrators [#platform-admin-approvers]
 
