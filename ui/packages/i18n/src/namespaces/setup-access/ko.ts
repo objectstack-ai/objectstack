@@ -536,7 +536,9 @@ const ko = {
         harmless: "{{subject}}: 이 조정은 더 이상 효과가 없습니다.",
         lost: "{{subject}}: 이 제한은 새 버전에서 더 이상 적용되지 않습니다. 다시 설정하세요.",
         renamed: "앱에서 이 직위의 이름을 ‘{{name}}’(으)로 바꿨습니다.",
-        unreadable: "{{subject}}: 이 조정을 읽을 수 없어({{reason}}) 적용되지 않습니다. 삭제한 다음 다시 설정하세요.",
+        unreadableSet: "{{subject}}: 이 조정을 적용할 수 없습니다. 조정을 삭제하거나 복구할 때까지 이 권한 세트는 아무 권한도 부여하지 않습니다 ({{reason}}).",
+        unreadablePosition: "{{subject}}: 이 조정을 적용할 수 없습니다. 조정을 삭제하거나 복구할 때까지 이 직위는 권한 세트를 부여하지 않습니다 ({{reason}}).",
+        unreadableObject: "{{subject}}: 이 설정을 적용할 수 없습니다. 설정을 삭제하거나 복구할 때까지 레코드는 소유자에게만 표시됩니다 ({{reason}}).",
         vendorAdded: "앱이 ‘{{position}}’에 권한 세트 ‘{{set}}’을(를) 추가했으며 이미 적용 중입니다.",
       },
       action: {
