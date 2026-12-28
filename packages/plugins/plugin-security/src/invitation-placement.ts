@@ -6,9 +6,9 @@
  * An invitation may carry PLACEMENT INTENT: the business unit the invitee
  * joins, the positions they are assigned on acceptance, or both. Positions with
  * no unit become assignments with no unit, which is what Setup stores when none
- * is chosen: they apply in the units the person belongs to.
- * Two halves,
- * and they must ship together:
+ * is chosen: their permissions apply at once, and record access that follows
+ * business units is counted from the units the person belongs to.
+ * Two halves, and they must ship together:
  *
  *   1. **Issuance is authorized** against the issuer's authority as the
  *      delegated-administration gate judges it (ADR-0090 D12) — a delegated
