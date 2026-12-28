@@ -30,6 +30,10 @@
  * page title's own (objectstack#27594).
  */
 
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 // The page reaches a dynamic `@objectstack/lint` import; its first load is paid
