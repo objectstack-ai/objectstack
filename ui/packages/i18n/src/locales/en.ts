@@ -2519,6 +2519,15 @@ const en = {
         targetLabel: 'Target',
         secondLayerTableOnly: 'This chart draws the first grouping; the second is in the computed values.',
       },
+      // objectstack#46552 — what the report builder lets a reader filter by.
+      readerFilters: {
+        label: 'Reader filters',
+        add: 'Add a filter',
+        remove: 'Remove this filter',
+        hint: 'What people can filter this report by when they read it. Only groupings that point to records are listed. If the records have a Tree field, a choice includes everything below it. Nothing they choose is saved.',
+        none: 'This data source has no grouping that points to records, so there is nothing to filter by.',
+        cleared: 'The reader filters were removed, because they belonged to the previous data source.',
+      },
       missing: {
         source: 'Choose a data source',
         noMeasures: 'This data source has no measures',
