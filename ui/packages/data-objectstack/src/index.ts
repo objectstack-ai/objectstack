@@ -9449,5 +9449,5 @@ export type {
 // fetch logic, so it lives in this package. It implements `@object-ui/types`'s
 // `UploadAdapter`, which `UploadProvider` from `@object-ui/fields` makes
 // ambient for the file, image and avatar widgets.
-export { createObjectStackUploadAdapter } from './upload-adapter';
-export type { ObjectStackUploadAdapterOptions } from './upload-adapter';
+export { completeAttachmentVersion, createObjectStackUploadAdapter } from './upload-adapter';
+export type { CompletedAttachment, NewAttachmentVersion, ObjectStackUploadAdapterOptions } from './upload-adapter';
