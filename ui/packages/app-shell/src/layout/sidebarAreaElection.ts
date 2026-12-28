@@ -3,8 +3,10 @@
  *
  * "The entry the current route addresses" is the entry
  * `resolveActiveNavItem` elects, the same match `NavigationRenderer` uses to
- * highlight a row, so the elected area and the highlighted entry always agree.
- * No second route matcher lives here.
+ * highlight a row, so on a page that an entry addresses the elected area and
+ * the highlighted entry always agree. A page of an object that no entry
+ * addresses is the one exception: it highlights no row, and takes an area with
+ * an entry of that object, by a match of its own ({@link areaListsRouteObject}).
  *
  * @module
  */
