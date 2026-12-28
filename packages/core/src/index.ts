@@ -98,6 +98,8 @@ export * from './nameable-companies.js';
 export * from './record-material-envelope.js';
 // The one place a plugin hands a boot report that no request waits for.
 export * from './after-boot.js';
+// What one boot reads many times, read once (#46671).
+export * from './boot-read-memo.js';
 export * from './beside-boot.js';
 // The async storage a kernel-lived instance gives back at teardown. Here
 // because its owners (`@objectstack/objectql`, `@objectstack/plugin-security`,
