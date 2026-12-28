@@ -53,6 +53,9 @@ const EXTRA: Record<string, Row> = {
     doc: { content: '# x' },
     form: { object: 'qa_object', type: 'simple', sections: [] },
     datasource: { driver: 'memory' },
+    dashboard: { widgets: [] },
+    email_template: { subject: 'x', bodyHtml: '<p>x</p>' },
+    report: { dataset: 'qa_dataset', values: ['count'] },
 };
 const nameOf = (type: string) => (type === 'view' ? `qa_object.${NAME}` : NAME);
 const bodyOf = (type: string, label: string): Row => ({ name: nameOf(type), ...EXTRA[type], label });
@@ -112,8 +115,11 @@ function makeEngine(registry: SchemaRegistry, rows: Row[]) {
 }
 
 interface Arrangement {
-    /** `'restart'`: the package is disabled before the rows load. `'disabled after'`: they load while it is enabled. */
-    readonly when?: 'restart' | 'disabled after';
+    /**
+     * `'restart'`: the package is disabled before the rows load. `'disabled after'`: they load while it is enabled.
+     * `'disabled again'`: disabled before they load, then enabled and disabled, with no restart.
+     */
+    readonly when?: 'restart' | 'disabled after' | 'disabled again';
     /** The packages that ship the item in code. */
     readonly shippers?: readonly string[];
     /** The kernel's environment; `null` for the control plane, whose list loads the rows again. */
@@ -122,10 +128,12 @@ interface Arrangement {
     readonly names?: readonly string[];
     /** The disabled package depends on the enabled one. */
     readonly dependent?: boolean;
+    /** `false` for a server without the item cache, whose plain read states the item's `version`. */
+    readonly enableCache?: boolean;
 }
 
 /** The rows stored in `seeds`' order, then loaded, as a boot does. */
-async function boot(type: string, seeds: readonly Seed[], { when = 'restart', shippers = [ON], environment = 'env_test', names = [nameOf(type)], dependent = false }: Arrangement = {}) {
+async function boot(type: string, seeds: readonly Seed[], { when = 'restart', shippers = [ON], environment = 'env_test', names = [nameOf(type)], dependent = false, enableCache = true }: Arrangement = {}) {
     const registry = new SchemaRegistry({ multiTenant: false });
     (registry as any).logLevel = 'silent';
     for (const id of [OFF, ON, THIRD]) {
@@ -135,30 +143,34 @@ async function boot(type: string, seeds: readonly Seed[], { when = 'restart', sh
         registry.installPackage({ id, name: id, version: '1.0.0', type: 'app', dependencies: { [base]: '^1.0.0' } } as any, 'authored');
     }
     for (const name of names) for (const id of shippers) registry.registerItem(type, { ...bodyOf(type, `shipped by ${id}`), name } as any, 'name', id);
-    if (when === 'restart') registry.disablePackage(OFF);
+    if (when !== 'disabled after') registry.disablePackage(OFF);
     const rows: Row[] = names.flatMap((name, n) => seeds.map(([label, state, packageId], i) => ({
         id: `k${n * seeds.length + i}`, type, name, state, package_id: packageId, organization_id: null, bundle_member: null, version: 1,
         checksum: `sha-${label}`, metadata: JSON.stringify({ ...bodyOf(type, label), name }),
     })));
     const protocol = new ObjectStackProtocolImplementation(makeEngine(registry, rows), undefined, environment ?? undefined) as any;
     await protocol.loadMetaFromDb();
-    if (when === 'disabled after') registry.disablePackage(OFF);
+    if (when === 'disabled again') registry.enablePackage(OFF);
+    if (when !== 'restart') registry.disablePackage(OFF);
 
-    const rest: any = new RestServer(new Proxy({}, { get: () => () => undefined }) as any, protocol, { api: { requireAuth: false } } as any);
+    const rest: any = new RestServer(new Proxy({}, { get: () => () => undefined }) as any, protocol, { api: { requireAuth: false }, metadata: { enableCache } } as any);
     rest.resolveExecCtx = async () => ({ userId: 'u1', systemPermissions: ['manage_metadata'], isSystem: true });
     rest.metadataServiceProvider = async () => ({ getPublished: async () => undefined });
     rest.objectQLProvider = async () => ({ registry });
     rest.registerRoutes();
     const at = { type, name: nameOf(type) };
-    const get = async (path: string, params: Record<string, string>, query: Record<string, string> = {}) => {
-        const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === `/api/v1/meta${path}`);
+    const call = async (method: string, path: string, params: Record<string, string>, query: Record<string, string>, headers: Record<string, string>, sent: unknown) => {
+        const route = rest.getRoutes().find((r: any) => r.method === method && r.path === `/api/v1/meta${path}`);
         const res: any = { statusCode: 200, body: undefined };
-        for (const method of ['header', 'setHeader', 'write', 'end', 'send']) res[method] = () => res;
+        for (const member of ['header', 'setHeader', 'write', 'end', 'send']) res[member] = () => res;
         res.status = (code: number) => { res.statusCode = code; return res; };
         res.json = (body: unknown) => { res.body = body; return res; };
-        await route.handler({ method: 'GET', path: route.path, params, query, body: {}, headers: {} }, res);
+        await route.handler({ method, path: route.path, params, query, body: sent, headers }, res);
         return { status: res.statusCode as number, body: res.body };
     };
+    const get = (path: string, params: Record<string, string>, query: Record<string, string> = {}) => call('GET', path, params, query, {}, {});
+    /** The save naming no package, sent back with the `version` a read gave. */
+    const save = (label: string, version: string) => call('PUT', '/:type/:name', at, {}, { 'if-match': version }, bodyOf(type, label));
     const named = (items: any) => (items?.items ?? items ?? []).filter((item: any) => item?.name === at.name);
     const settled = (run: () => Promise<unknown>) => run().catch((error: any) => ({ status: error?.status, code: error?.code }));
     const itemOf = async (request: Row) => (await protocol.getMetaItem({ ...at, ...request }))?.item;
@@ -183,7 +195,7 @@ async function boot(type: string, seeds: readonly Seed[], { when = 'restart', sh
         return answers;
     };
     const stored = () => rows.map((r) => `${r.state}:${JSON.parse(String(r.metadata)).label}@${r.package_id ?? 'null'}`).sort();
-    return { registry, protocol, at, get, doors, stored, itemOf, list: async () => named(await protocol.getMetaItems({ type })) };
+    return { registry, protocol, at, get, save, doors, stored, itemOf, list: async () => named(await protocol.getMetaItems({ type })) };
 }
 
 /** `value` less the times and versions a row carries, which two boots do not share. */
@@ -239,15 +251,18 @@ describe('beside an enabled package that ships the item, a disabled package\'s s
 
 describe('arrangements where the disabled package has more to do with the item than its row', () => {
     // `/layers` reports a dependent's row as a shadowed layer over the item its base ships, and `/published` answers that layer.
-    it.each(['position', 'translation', 'view', 'form', 'dashboard'])('%s: it depends on the enabled package that ships the item: its row is no layer of the item', async (type) => {
+    it.each(['position', 'translation', 'view', 'form', 'dashboard', 'email_template', 'report', 'permission'])('%s: it depends on the enabled package that ships the item: its row is no layer of the item', async (type) => {
         const without = await (await boot(type, [], { dependent: true })).doors();
         const d = await boot(type, [OFF_ROW], { dependent: true });
         expect(await d.doors()).toEqual(without);
+        expect((await d.get('/:type/:name/published', d.at)).body).toMatchObject({ label: `shipped by ${ON}` });
         const naming = await d.get('/:type/:name/layers', d.at, { package: ON });
         expect(naming.status).toBe(200);
         expect(JSON.stringify(naming.body)).not.toContain('off row');
         d.registry.enablePackage(OFF);
-        expect(await d.get('/:type/:name/layers', d.at)).toMatchObject({ status: 200, body: { overlay: { label: 'off row' } } });
+        expect(await d.get('/:type/:name/layers', d.at, { package: ON })).toMatchObject({ status: 200, body: { overlay: { label: 'off row' } } });
+        // A `permission` two enabled packages hold is refused where the request names neither.
+        expect(await d.get('/:type/:name/layers', d.at)).toMatchObject(type === 'permission' ? { status: 409 } : { status: 200, body: { overlay: { label: 'off row' } } });
     });
 
     // The slot's entry is then stamped with the disabled package, and the registry lists neither it nor the row it was loaded over.
@@ -286,6 +301,17 @@ describe('arrangements where the disabled package has more to do with the item t
         }
     });
 
+    // The answer without the disabled package's row is the shipped item here, so the comparison is with a restart.
+    it('doc: it ships the item too, and is disabled again with no restart: the enabled package\'s row loaded first, as after a restart', async () => {
+        const rows = [ON_ROW, ENV_ROW, OFF_ROW];
+        for (const shippers of [[ON, OFF], [OFF, ON]]) {
+            const d = await boot('doc', rows, { shippers, when: 'disabled again' });
+            expect(await d.get('/:type/:name', d.at), shippers.join()).toMatchObject({ status: 200, body: { item: { label: 'on row' } } });
+            expect((await d.list()).map((item: any) => item.label), shippers.join()).toEqual(['on row']);
+            expect(await d.doors(), shippers.join()).toEqual(await (await boot('doc', rows, { shippers })).doors());
+        }
+    });
+
     it('doc: beside a row of no package, the list is answered, as with nothing disabled', async () => {
         const d = await boot('doc', [ENV_ROW, OFF_ROW], { shippers: [ON, THIRD, OFF] });
         expect((await d.get('/:type', { type: 'doc' })).status).toBe(200);
@@ -313,8 +339,8 @@ describe('two or more enabled packages ship the item: a disabled package\'s stor
         return key === 'error' || key === 'message' ? undefined : key === 'candidates' ? v.map((c: any) => c.packageId).sort() : v;
     }));
 
-    // `dashboard` and `email_template` are read by package; a row of no package is one more item of the name there.
-    it.each([...TWO_SHIPPER_TYPES, 'dashboard', 'email_template'])('%s: every read door, whichever package registered and whichever row was loaded first', async (type) => {
+    // `dashboard`, `email_template` and `report` are read by package; a row of no package is one more item of the name there.
+    it.each([...TWO_SHIPPER_TYPES, 'dashboard', 'email_template', 'report'])('%s: every read door, whichever package registered and whichever row was loaded first', async (type) => {
         for (const shippers of [[ON, THIRD], [THIRD, ON]]) {
             for (const seeds of BESIDE) {
                 const without = compared(type, await (await boot(type, seeds, { shippers })).doors());
@@ -352,10 +378,11 @@ describe('two or more enabled packages ship the item: a disabled package\'s stor
         }
     });
 
-    it('dashboard: beside the disabled package\'s row, the row of no package is still the item of the name', async () => {
+    it.each(['dashboard', 'email_template', 'report'])('%s: beside the disabled package\'s row, the row of no package is still the item of the name', async (type) => {
         for (const order of withOff([ENV_ROW])) {
-            const d = await boot('dashboard', order, { shippers: [ON, THIRD] });
+            const d = await boot(type, order, { shippers: [ON, THIRD] });
             expect(await d.get('/:type/:name', d.at), spelled(order)).toMatchObject({ status: 200, body: { item: { label: 'env row' } } });
+            expect(await d.get('/:type/:name/layers', d.at), spelled(order)).toMatchObject({ status: 200, body: { overlay: { label: 'env row' } } });
         }
     });
 
@@ -368,6 +395,37 @@ describe('two or more enabled packages ship the item: a disabled package\'s stor
                 expect(answer, spelled(order)).toEqual(without);
                 expect(JSON.stringify(answer.body)).not.toContain(OFF);
             }
+        }
+    });
+});
+
+describe('the `version` a read gives is the one of the row the save writes', () => {
+    /** The one row that counts, which is the row the save writes, and who ships the item. */
+    const CASES: ReadonlyArray<readonly [type: string, row: Seed, shippers: readonly string[]]> = [
+        ['translation', ON_ROW, [ON]], ['translation', ENV_ROW, [ON]], ['view', ENV_ROW, [ON]], ['dashboard', ON_ROW, [ON]],
+        ['translation', ON_ROW, [ON, THIRD]], ['translation', ENV_ROW, [ON, THIRD]], ['dashboard', ENV_ROW, [ON, THIRD]], ['email_template', ENV_ROW, [ON, THIRD]], ['report', ENV_ROW, [ON, THIRD]],
+    ];
+
+    it.each(CASES.flatMap(([type, row, shippers]) => (['by name', '/layers'] as const).map((door) => [type, row[0], shippers.length, door, row, shippers] as const)))('%s, the %s, %i enabled shipper(s), %s', async (type, _label, _count, door, row, shippers) => {
+        const versionOf = async (d: Awaited<ReturnType<typeof boot>>) => {
+            const read = await d.get(door === 'by name' ? '/:type/:name' : '/:type/:name/layers', d.at);
+            expect(read.status).toBe(200);
+            return read.body[door === 'by name' ? 'version' : 'overlayVersion'];
+        };
+        const without = await versionOf(await boot(type, [row], { shippers, enableCache: false }));
+        expect(without).toEqual(expect.any(String));
+        for (const order of withOff([row])) {
+            const d = await boot(type, order, { shippers, enableCache: false });
+            // The save of a `report` asks for its dataset.
+            if (type === 'report') d.registry.registerItem('dataset', { name: 'qa_dataset', object: 'qa_object', dimensions: [], measures: [{ name: 'count', aggregate: 'count' }] } as any, 'name', ON);
+            const version = await versionOf(d);
+            expect(version, spelled(order)).toBe(without);
+            expect(await d.save('saved', version), spelled(order)).toMatchObject({ status: 200 });
+            const saved = [`active:off row@${OFF}`, `active:saved@${row[2] ?? 'null'}`];
+            expect(d.stored(), spelled(order)).toEqual(saved);
+            // CONTROL: the row has moved on, so the same version is stale now.
+            expect(await d.save('saved again', version), spelled(order)).toMatchObject({ status: 409, body: { code: 'METADATA_CONFLICT' } });
+            expect(d.stored(), spelled(order)).toEqual(saved);
         }
     });
 });
