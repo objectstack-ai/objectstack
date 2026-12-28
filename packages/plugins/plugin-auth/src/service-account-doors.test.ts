@@ -93,6 +93,7 @@ const POLICY = { defaultExpiryDays: 90, maxExpiryDays: 365, inactivityDays: 90 }
 
 type FindArgs = Parameters<ObjectQL['find']>;
 type InsertArgs = Parameters<ObjectQL['insert']>;
+type UpdateArgs = Parameters<ObjectQL['update']>;
 
 const deps = (): ServiceAccountDoorDeps => ({
   getDataEngine: () => ({
@@ -101,6 +102,7 @@ const deps = (): ServiceAccountDoorDeps => ({
       return engine.find(object, query as FindArgs[1], options as FindArgs[2]);
     },
     insert: (object, data, options) => engine.insert(object, data, options as InsertArgs[2]),
+    update: (object, data, options) => engine.update(object, data, options as UpdateArgs[2]),
   }),
   addMember: async ({ userId, organizationId }) => {
     if (refuseMembership) throw refuseMembership;
