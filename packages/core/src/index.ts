@@ -77,8 +77,22 @@ export * from './caller-identity.js';
 // [ADR-0117] Which company a business unit belongs to: one answer for every
 // writer of a record's owning company.
 export * from './owning-company.js';
-// [ADR-0117 D6] Which companies each post of a person covers.
-export * from './post-companies.js';
+// [ADR-0117 D6] Which companies each post of a person covers. Its reader of units
+// is for the modules beside it.
+export {
+  resolveCompanyCoverages,
+  resolvePostCompanies,
+  type CompanyCoverages,
+  type CompanyCoveragesRequest,
+  type PostCompanies,
+  type PostCompaniesEngine,
+  type PostCompaniesRequest,
+  type PostPlace,
+} from './post-companies.js';
+// [ADR-0117 D6] A person's own companies: those of the units they are a member of.
+export * from './member-companies.js';
+// [ADR-0117 D2, D4] Which companies a person may name on an object.
+export * from './nameable-companies.js';
 // [ADR-0160 D3] The one envelope a record-material tool answer is built in
 // (`get_record_context`, `@objectstack/service-record-context`).
 export * from './record-material-envelope.js';
@@ -86,6 +100,7 @@ export * from './record-material-envelope.js';
 export * from './after-boot.js';
 // What one boot reads many times, read once (#46671).
 export * from './boot-read-memo.js';
+export * from './beside-boot.js';
 // The async storage a kernel-lived instance gives back at teardown. Here
 // because its owners (`@objectstack/objectql`, `@objectstack/plugin-security`,
 // `@objectstack/driver-turso`) cannot import each other.

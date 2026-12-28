@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { Plugin, PluginContext, PublicOriginService } from '@objectstack/core';
-import { publicOriginService, resolveEnvPublicOrigin } from '@objectstack/core';
+import { publicOriginService, resolveEnvPublicOrigin, runBesideBoot } from '@objectstack/core';
 import type {
   IHttpServer,
   II18nService,
@@ -855,13 +855,19 @@ export class ApprovalsServicePlugin implements Plugin {
     };
 
     if (typeof (ctx as any).hook === 'function') {
-      (ctx as any).hook('kernel:ready', wireEscalationClock);
+      // [#46671] The clock's job row, and the passes over stored approvals, run
+      // beside the rest of the boot: no other plugin's handler reads what they write.
+      (ctx as any).hook('kernel:ready', async () => { void runBesideBoot(ctx, 'kernel:ready', 'approvals: escalation clock', wireEscalationClock); });
       (ctx as any).hook('kernel:ready', mountActionPages);
       // [#46223] The index reads the requests and the slots pass the actions; neither
       // needs the other's answer, so the boot waits for both at once.
-      (ctx as any).hook('kernel:ready', async () => { await Promise.all([backfillApproverIndex(), backfillSlots()]); });
-      (ctx as any).hook('kernel:ready', lookUpPositionStepsByCompany);
-      (ctx as any).hook('kernel:ready', backfillDisplayLabels);
+      (ctx as any).hook('kernel:ready', async () => {
+        void runBesideBoot(ctx, 'kernel:ready', 'approvals: stored approvals brought up to date', async () => {
+          await Promise.all([backfillApproverIndex(), backfillSlots()]);
+          await lookUpPositionStepsByCompany();
+          await backfillDisplayLabels();
+        });
+      });
       // Flows are registered up to and during `kernel:ready`; one registered
       // later is told of when its approval step opens.
       (ctx as any).hook('kernel:bootstrapped', async () => { await this.service?.noticeRegisteredFlows(); });
@@ -872,22 +878,24 @@ export class ApprovalsServicePlugin implements Plugin {
       // reported, never bound; never fails the boot. A kernel that dispatches
       // no boot-phase hook runs no pass. See `stored-process-package-backfill.ts`.
       (ctx as any).hook('kernel:bootstrapped', async () => {
-        try {
-          let ql: { registry?: { bareNameHoldersAreSealed?: boolean } } | undefined;
-          let flows: Partial<FlowHolderSource> | undefined;
-          try { ql = ctx.getService<typeof ql>('objectql'); } catch { ql = undefined; }
-          try { flows = ctx.getService<Partial<FlowHolderSource>>('automation'); } catch { flows = undefined; }
-          if (ql?.registry?.bareNameHoldersAreSealed !== true) return;
-          if (!flows || typeof flows.flowHolder !== 'function') return;
-          const report = await backfillProcessPackages(slotEngine as any, flows as FlowHolderSource);
-          logProcessPackageBackfill(report, ctx.logger as any);
-        } catch (err: any) {
-          ctx.logger.warn?.(
-            '[approvals] the sys_approval_request.process_package backfill did not finish: open requests that name no '
-            + 'package keep naming none, each reads its flow through its run, and the next boot tries again.',
-            { error: err?.message ?? String(err) },
-          );
-        }
+        void runBesideBoot(ctx, 'kernel:bootstrapped', 'approvals: package of open requests', async () => {
+          try {
+            let ql: { registry?: { bareNameHoldersAreSealed?: boolean } } | undefined;
+            let flows: Partial<FlowHolderSource> | undefined;
+            try { ql = ctx.getService<typeof ql>('objectql'); } catch { ql = undefined; }
+            try { flows = ctx.getService<Partial<FlowHolderSource>>('automation'); } catch { flows = undefined; }
+            if (ql?.registry?.bareNameHoldersAreSealed !== true) return;
+            if (!flows || typeof flows.flowHolder !== 'function') return;
+            const report = await backfillProcessPackages(slotEngine as any, flows as FlowHolderSource);
+            logProcessPackageBackfill(report, ctx.logger as any);
+          } catch (err: any) {
+            ctx.logger.warn?.(
+              '[approvals] the sys_approval_request.process_package backfill did not finish: open requests that name no '
+              + 'package keep naming none, each reads its flow through its run, and the next boot tries again.',
+              { error: err?.message ?? String(err) },
+            );
+          }
+        });
       });
     } else {
       await wireEscalationClock();
