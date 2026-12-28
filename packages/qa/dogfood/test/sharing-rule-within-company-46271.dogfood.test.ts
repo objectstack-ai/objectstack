@@ -180,6 +180,18 @@ describe('[#46271] a sharing rule within the record\'s company', () => {
     expect(await whoReaches(DEAL, eastern)).toEqual(['anna', 'chen']);
   });
 
+  it('the head of the group keeps East\'s record when East is a department on its own and another company is added', async () => {
+    const eastern = await create(DEAL, 'wco_east');
+    await asAdmin('PATCH', '/data/sys_business_unit/wco_east', { kind: 'department', parent_business_unit_id: null });
+    expect(await whoReaches(DEAL, eastern)).toEqual([...HOLDERS]);
+    await asAdmin('POST', '/data/sys_business_unit', {
+      name: 'West', kind: 'company', parent_business_unit_id: 'wco_group', organization_id: organization, active: true,
+    });
+    expect(await whoReaches(DEAL, eastern)).toEqual(['chen']);
+    await asAdmin('PATCH', '/data/sys_business_unit/wco_east', { kind: 'company', parent_business_unit_id: 'wco_group' });
+    expect(await whoReaches(DEAL, eastern)).toEqual(['anna', 'chen']);
+  });
+
   it('an administrator\'s own rule does the same, and is refused beside another recipient at both doors', async () => {
     const eastern = await create(OFFER, 'wco_east');
     expect(await whoReaches(OFFER, eastern)).toEqual([]);

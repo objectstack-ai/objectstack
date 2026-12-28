@@ -271,26 +271,36 @@ describe('two groups in one organization', () => {
     }
   };
 
-  it('a record marked with the top of one group goes to the holders at that top alone, whatever kind it is', async () => {
+  it('a record marked with the top of one group goes to the holders at that top alone, whatever kind it is, and to nobody when there is none', async () => {
     await secondGroup();
     await everyRoad(TWO_GROUPS, 'a company');
     await update('sys_business_unit', { id: 'grp_2', kind: 'division' });
     await server!.drained();
     await everyRoad(TWO_GROUPS, 'a division');
+    await remove('sys_user_position', 'p_dora');
+    await everyRoad({ ...BY_COMPANY, deal_g2: [], deal_c: ['carl'] }, 'nobody at that top');
   });
 
-  it('and still when no company is left below that top', async () => {
+  it('a mark on a top unit with no company left below it counts as none', async () => {
     await secondGroup();
     await update('sys_business_unit', { id: 'grp_2', kind: 'division' });
     await update('sys_business_unit', { id: 'co_c', parent_business_unit_id: 'grp' });
     await server!.drained();
-    // The top stands for no company any more, so a record without one is not its people's.
-    await everyRoad({ ...BY_COMPANY, deal_g2: ['dora'], deal_c: ['carl', 'chen'] }, 'a top without companies');
-    await remove('sys_user_position', 'p_dora');
-    await everyRoad({ ...BY_COMPANY, deal_g2: [], deal_c: ['carl', 'chen'] }, 'nobody at that top');
+    // It is the top of no group any more: its mark names nobody's company, and its people are at no company.
+    await everyRoad({ ...BY_COMPANY, deal_g2: ['chen'], deal_c: ['carl', 'chen'] }, 'a top without companies');
   });
 
-  it('a mark that names no unit of the organization, or a unit that is neither a company nor a top, counts as none', async () => {
+  it('the head of the group keeps the records of a company that became a department with nothing above it, when a second company is added', async () => {
+    await world();
+    await update('sys_business_unit', { id: 'co_a', kind: 'department', parent_business_unit_id: null });
+    await server!.drained();
+    await everyRoad(EVERYWHERE, 'one company left');
+    await unit('co_c', 'company', 'grp');
+    await server!.drained();
+    await everyRoad({ ...BY_COMPANY, deal_a: ['chen'] }, 'a second company');
+  });
+
+  it('a mark that names no unit of the organization, or a unit that is neither a company nor the top of a group, counts as none', async () => {
     await secondGroup();
     await server!.ql.insert('sys_business_unit', {
       id: 'elsewhere', name: 'elsewhere', kind: 'division', parent_business_unit_id: null, active: true, organization_id: 'org_2',
@@ -304,9 +314,11 @@ describe('two groups in one organization', () => {
     await everyRoad({ ...TWO_GROUPS, deal_other: tops, deal_gone: tops, deal_dept: tops }, 'counts as none');
   });
 
-  it('many different marks cost no read of their own', async () => {
+  it('many different marks cost no read of their own, and neither do tops with no company below them', async () => {
     await secondGroup();
     const unitReads = async () => {
+      // Settled first: a pass that writes grants reads again to confirm them.
+      await server!.rules.evaluateRule(STORED, SYSTEM);
       server!.reads.length = 0;
       await server!.rules.evaluateRule(STORED, SYSTEM);
       return server!.reads.filter((read) => read.includes('sys_business_unit'));
@@ -317,7 +329,7 @@ describe('two groups in one organization', () => {
       await server!.driver.create(DEAL, { id: `deal_t${i}`, stage: 'open', organization_id: ORG, [RECORD_COMPANY_FIELD]: `top_${i}` });
     }
     expect(await unitReads()).toEqual(before);
-    expect((await grants(STORED)).deal_t7, 'nobody is at that top').toBeUndefined();
+    expect((await grants(STORED)).deal_t7, 'counts as none').toEqual(['chen', 'dora']);
   });
 });
 
@@ -517,6 +529,9 @@ describe('beside any recipient but a position the option is refused', () => {
       name: 'shipped', object: DEAL, type: 'criteria', condition: "record.stage == 'open'", sharedWith,
     });
     expect(declared({ type: 'team', value: 't', withinRecordCompany: true })).toEqual({ skip: { kind: 'company-without-position', sharedWith: 'team' } });
+    for (const withinRecordCompany of ['true', 'false', 1, 0, null, {}]) {
+      expect(declared({ type: 'position', value: POSITION, withinRecordCompany }).skip, JSON.stringify(withinRecordCompany)).toBeDefined();
+    }
     expect(declared({ type: 'position', value: POSITION, withinRecordCompany: true }).rule).toMatchObject({ withinRecordCompany: true });
     expect(declared({ type: 'position', value: POSITION, withinRecordCompany: false }).rule).not.toHaveProperty('withinRecordCompany');
   });
@@ -543,8 +558,11 @@ describe('what it reads', () => {
     expect(await server!.rules.accessReadsOf(DEAL)).toEqual([{ stage: 'open' }, { stage: 'open' }]);
   });
 
-  it('with fewer than two companies it adds the one read of the companies', async () => {
+  it('with fewer than two companies it adds the one read of the companies, whatever other units have nothing above them', async () => {
     await world({ companies: 1 });
+    // More than one page of them: a read that took them along would need a second.
+    const tops = Array.from({ length: 10_001 }, (_, i) => ({ id: `t${i}`, name: `t${i}`, kind: 'division', active: true, organization_id: ORG }));
+    for (let i = 0; i < tops.length; i += 100) await server!.driver.bulkCreate('sys_business_unit', tops.slice(i, i + 100));
     server!.reads.length = 0;
     await server!.rules.evaluateRule(STORED, SYSTEM);
     const within = [...server!.reads];

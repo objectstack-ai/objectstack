@@ -210,9 +210,10 @@ export function translateDeclaredSharingRule(
   }
   // [ADR-0117 D6] Refused when the rule is authored. A package that carries it
   // all the same is not served: without the option the rule would share with
-  // more people than it says.
-  const withinRecordCompany = r.sharedWith.withinRecordCompany === true;
-  if (withinRecordCompany && recipientType !== 'position') {
+  // more people than it says. Nor is one whose value is not a boolean: read as
+  // "off" it would do the same.
+  const { withinRecordCompany = false } = r.sharedWith;
+  if (typeof withinRecordCompany !== 'boolean' || (withinRecordCompany && recipientType !== 'position')) {
     return { skip: { kind: 'company-without-position', sharedWith: r.sharedWith.type } };
   }
   // Defensive: `owner`-type rules were removed from the authoring spec
@@ -308,8 +309,8 @@ const SKIP_WARN: Record<DeclaredSharingRuleSkip['kind'], string> = {
   'unmappable-recipient': '[sharing-rule] declared rule not served (unmappable recipient) [experimental]',
   'owner-rule': '[sharing-rule] declared owner-based rule not served (retired authoring shape — use a criteria rule)',
   'company-without-position':
-    '[sharing-rule] declared rule not served (`sharedWith.withinRecordCompany` works only with a position recipient — ' +
-    'remove it, or share with a position)',
+    '[sharing-rule] declared rule not served (`sharedWith.withinRecordCompany` is `true` or `false`, and works only ' +
+    'with a position recipient — correct it, or remove it)',
   condition:
     '[sharing-rule] declared rule not served (missing or untranslatable CEL condition — never served as match-all) [experimental]',
 };

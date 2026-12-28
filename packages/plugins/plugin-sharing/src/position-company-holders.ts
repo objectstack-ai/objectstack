@@ -11,21 +11,21 @@
  *    whose posts COVERS that company: a post at it, inside it or above it, so
  *    the top of the group is included (`resolveCoveredCompanies`,
  *    `@objectstack/core`).
- *  - A record marked with a top unit goes to the holders at that unit alone,
- *    whatever kind the unit is now: another top answers for another tree.
- *  - A record marked with nothing goes to the holders at the top of a group.
- *    So does one whose mark is neither a company (any more) nor a top, or
- *    names no unit of the organization: it names nobody's company, and the top
- *    answers for the whole group. Where the companies stand in separate trees
- *    there is no top of a group, and nobody gets such a record.
+ *  - A record marked with the top of a group goes to the holders at that unit
+ *    alone: another top answers for another group. The top of a group is a unit
+ *    with nothing above it and a company below it, whatever kind it is now.
+ *  - A record marked with nothing goes to the holders at the top of any group.
+ *    So does one whose mark is neither a company (any more) nor the top of a
+ *    group, or names no unit of the organization: it names nobody's company,
+ *    and the top answers for the whole group. Where the companies stand in
+ *    separate trees there is no top of a group, and nobody gets such a record.
  *  - In an organization with fewer than two companies the option changes
  *    nothing: every holder, as a rule without it answers.
  *
  * A post without a unit, a membership tier included, counts once per unit the
  * person belongs to now. A post at a unit that is switched off, or a membership
  * of one, covers nothing. A person whose posts cover no company is reached on no
- * record but one marked with the top unit they are at, even an owner or an
- * administrator of the organization.
+ * record, even an owner or an administrator of the organization.
  *
  * A company is a unit of kind `company` that a record may be marked with
  * (`judgeOwningCompanies`), so the top unit of a group is not counted. A
@@ -37,11 +37,11 @@
  * The whole-rule pass, the pass over one record, the pass for one person, the
  * withdrawal after a unit moved and the boot's check all ask
  * {@link readPositionCompanyHolders}, so they give one answer. It reads the
- * companies and the tops in one first read and, where there are fewer than two
- * companies, nothing else. So every mark that names a top is known before a
- * record is looked at, and no mark costs a read of its own. Otherwise
+ * companies first and, where there are fewer than two, nothing else. Otherwise
  * it reads the position's posts, the memberships of the people who have one
- * without a unit, and then walks every unit up together. The number of reads
+ * without a unit, and then walks every unit up together. That walk climbs from
+ * every company too, so it has met the top of every group before a record is
+ * looked at, and no mark costs a read of its own. The number of reads
  * grows with the depth of the tree and with pages of people, never with the
  * number of holders or of records: a pass asks it once and then answers per
  * record from memory.
@@ -102,17 +102,16 @@ export interface PositionCompanyHolders {
 class CountedUnits implements OwningCompanyReader {
   readonly rows = new Map<string, OwningCompanyUnit & { active?: unknown }>();
   private readonly asked = new Set<string>();
-  private first: Promise<OwningCompanyUnit[]> | undefined;
+  private companyRows: Promise<OwningCompanyUnit[]> | undefined;
 
   constructor(
     private readonly engine: SharingEngine,
     private readonly organizationId: string | null,
   ) {}
 
-  /** The companies. The same read takes the tops along, for {@link isTop}. */
-  async companies(): Promise<OwningCompanyUnit[]> {
-    this.first ??= this.read({ $or: [{ kind: 'company' }, { parent_business_unit_id: null }] });
-    return (await this.first).filter((unit) => unit.kind === 'company');
+  companies(): Promise<OwningCompanyUnit[]> {
+    this.companyRows ??= this.read({ kind: 'company' });
+    return this.companyRows;
   }
 
   async units(ids: ReadonlyArray<string>): Promise<OwningCompanyUnit[]> {
@@ -127,10 +126,9 @@ class CountedUnits implements OwningCompanyReader {
     return active === false || active === 0;
   }
 
-  /** A unit of the organization with nothing above it; `false` for an id that names no unit there. */
-  isTop(id: string): boolean {
-    const row = this.rows.get(id);
-    return row !== undefined && !row.parent_business_unit_id;
+  /** The units read so far that have nothing above them. */
+  tops(): string[] {
+    return [...this.rows.values()].filter((unit) => !unit.parent_business_unit_id).map((unit) => unit.id);
   }
 
   private async read(where: Record<string, unknown>): Promise<OwningCompanyUnit[]> {
@@ -214,28 +212,32 @@ export async function readPositionCompanyHolders(
   const places = posts.flatMap((post) => (post.unit === null
     ? (own.get(post.userId) ?? []).map((unit) => ({ userId: post.userId, unit }))
     : [{ userId: post.userId, unit: post.unit }]));
+  if (places.length === 0) return { anybody: NOBODY, of: () => NOBODY };
   const coverage = await resolveCoveredCompanies(places.map((place) => place.unit), units);
+  // The walk above went up from every company, so this one meets only units that are read.
+  const above = await resolveCoveredCompanies(units.tops().filter((id) => !counted.has(id)), units);
+  const groups = new Set([...above].filter(([, { companies }]) => companies.size > 0).map(([top]) => top));
 
   const covering = new Map<string, Set<string>>();
   const atTop = new Map<string, Set<string>>();
   const anybody = new Set<string>();
   const anyTop = new Set<string>();
   for (const { userId: person, unit } of places) {
-    if (units.isSwitchedOff(unit)) continue;
-    const covered = coverage.get(unit)?.companies ?? NOBODY;
+    const covered = coverage.get(unit)?.companies;
+    if (!covered?.size || units.isSwitchedOff(unit)) continue;
+    anybody.add(person);
     for (const company of covered) put(covering, company, person);
-    // A top that is a company itself answers as one. One with companies below it is the top of a group.
-    const top = units.isTop(unit) && !counted.has(unit);
-    if (top) put(atTop, unit, person);
-    if (top && covered.size > 0) anyTop.add(person);
-    if (top || covered.size > 0) anybody.add(person);
+    if (groups.has(unit)) {
+      put(atTop, unit, person);
+      anyTop.add(person);
+    }
   }
   return {
     anybody,
     of: (company) => {
       const mark = company == null ? '' : String(company);
       if (counted.has(mark)) return covering.get(mark) ?? NOBODY;
-      return units.isTop(mark) ? atTop.get(mark) ?? NOBODY : anyTop;
+      return groups.has(mark) ? atTop.get(mark) ?? NOBODY : anyTop;
     },
   };
 }
