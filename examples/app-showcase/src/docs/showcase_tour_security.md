@@ -32,9 +32,8 @@ The other sets each demonstrate one axis:
 - `showcase_manager` — **scope depth** (ADR-0057 D1) with read/write
   asymmetry: org-wide read over inquiries, edit own only (`readScope:
   'org'`, `writeScope: 'own'`). The intermediate hierarchy depths
-  (`own_and_reports`/`unit`/`unit_and_below`) are enterprise
-  (`hierarchy-security`); the open edition demonstrates BU-shaped visibility
-  via the sharing rule below instead.
+  (`own_and_reports`/`unit`/`unit_and_below`) are not used here; the app
+  demonstrates BU-shaped visibility via the sharing rule below instead.
 - `showcase_executive` — org-wide read via `readScope: 'org'` (depth, not a
   bypass).
 - `showcase_auditor` — **View-All** (`viewAllRecords`): reads every private

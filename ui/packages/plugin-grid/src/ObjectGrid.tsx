@@ -32,7 +32,7 @@ import { SchemaRenderer, isPermissionError, useDataScope, useNavigationOverlay, 
 // what stops a seventh site picking a convention of its own.
 import { resolveGridCellRendering } from './cellRendererResolution';
 import { isMaskedGridColumn } from './maskedColumn';
-import { formatCurrency, formatDate, getBadgeColorClasses, getBadgeHexAppearance, FieldEditWidget, hasFieldEditWidget, hasInCellPanelEditWidget, DISCRETE_EDIT_TYPES, coerceToSafeValue, MaskedCellRenderer, withKnownObjects, RICH_TEXT_FIELD_TYPES, resolveFormulaValueType } from '@object-ui/fields';
+import { ReferenceReads, formatCurrency, formatDate, getBadgeColorClasses, getBadgeHexAppearance, FieldEditWidget, hasFieldEditWidget, hasInCellPanelEditWidget, DISCRETE_EDIT_TYPES, coerceToSafeValue, MaskedCellRenderer, withKnownObjects, RICH_TEXT_FIELD_TYPES, resolveFormulaValueType } from '@object-ui/fields';
 import { useLocalization, useDisplayLocale } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -5506,7 +5506,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         {groupingDraftOnlyNote}
         {groupsPartialNote}
         <div className="space-y-2 p-2">
-          {data.map(renderMobileCard)}
+          {/* objectstack#46431 — one read of the records the cards name, as for the rows below. */}
+          <ReferenceReads>{data.map(renderMobileCard)}</ReferenceReads>
         </div>
         {cardPager}
         </div>
@@ -6065,7 +6066,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         ? <EmptyStateLink link={authoredEmptyState.link} displayLocale={displayLocale} />
         : undefined}
     />
-  ) : gridContent;
+  ) : (
+    // objectstack#46431 — one read of the records the cells name, not one per row.
+    <ReferenceReads>{gridContent}</ReferenceReads>
+  );
 
   // A row save's 409, on the record surfaces' own dialog (objectui#12292).
   // The cards edit no cell in place, so this dialog and the two after it are

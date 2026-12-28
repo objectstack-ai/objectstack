@@ -1,5 +1,5 @@
 {
   "file": "packages/spec/src/stack.zod.ts",
-  "adrs": ["ADR-0015", "ADR-0143"],
-  "invariant": "ADR-0015 amendment D7: a datasource's `external.connector` borrows the credential of a connector instance its own stack declares — a `connectors` entry with a `provider` and an ADR-0143 instance `auth` other than `none`. `collectDatasourceConnectorErrors` refuses an undeclared name, a provider-less catalog descriptor or an auth-less instance at build, so an API-backed datasource never reaches its first read with no credential to present."
+  "adrs": ["ADR-0015", "ADR-0143", "ADR-0171"],
+  "invariant": "ADR-0015 amendment D7: a datasource's `external.connector` borrows the credential of a connector instance its own stack declares — a `connectors` entry with a `provider` and an ADR-0143 instance `auth` other than `none`. `collectDatasourceConnectorErrors` refuses an undeclared name, a provider-less catalog descriptor or an auth-less instance at build, so an API-backed datasource never reaches its first read with no credential to present. ADR-0171 D3: a syncable package is stored in the environment and synced by commands, never registered as code, so `refuseSyncablePackageInStack` refuses a stack or `packages[]` manifest that declares `syncable: true`; loading one as code would give each of its items two sources."
 }

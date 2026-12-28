@@ -522,3 +522,180 @@ describe('[#7748] the audit trail records the whole lifecycle, not only `save`',
         }
     });
 });
+
+// [#44363, ruling A 8095983439] Every `sys_metadata_audit` row records the
+// package of the item it concerns (`package_id`, as `sys_metadata_history`
+// names it): the package, the environment mark for the package-less row, or
+// NULL when the writer does not know it — never guessed (ruling 7517889498).
+describe('[#44363] audit rows record the package of the item they concern', () => {
+    const PKG_ROWS = (h: Harness, operation: string) => opRows(h, operation).map((a) => a.package_id);
+
+    it('publishMetaItem: the `allowed` row names the package the promotion wrote into', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        await protocol.saveMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
+            item: viewBody('staged'), mode: 'draft', actor: 'admin',
+        } as any);
+        await protocol.publishMetaItem({ type: 'view', name: 'case_grid', actor: 'admin' } as any);
+        expect(PKG_ROWS(h, 'publish')).toEqual([TEST_PKG]);
+    });
+
+    it('publishMetaItem: the `metadata_conflict` row of a stale draft pin names the package', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        await protocol.saveMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
+            item: viewBody('staged'), mode: 'draft', actor: 'admin',
+        } as any);
+        const caught = await rejection(() => protocol.publishMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG, draftVersion: 'sha256:stale', actor: 'admin',
+        } as any));
+        expect(caught?.code).toBe('METADATA_CONFLICT');
+        expect(caught?.status).toBe(409);
+        // adr0112-ok: D6b — persisted audit column, its own vocabulary
+        const denial = opRows(h, 'publish').find((a) => a.code === 'metadata_conflict');
+        expect(denial, JSON.stringify(h.auditRows)).toBeDefined();
+        expect(denial.package_id).toBe(TEST_PKG);
+    });
+
+    it('rollbackMetaItem: the `allowed` row names the package of the row the restore wrote', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        for (const label of ['v1', 'v2']) {
+            await protocol.saveMetaItem({
+                type: 'view', name: 'case_grid', packageId: TEST_PKG, item: viewBody(label), actor: 'admin',
+            } as any);
+        }
+        await protocol.rollbackMetaItem({ type: 'view', name: 'case_grid', toVersion: 1, actor: 'admin' } as any);
+        expect(PKG_ROWS(h, 'rollback')).toEqual([TEST_PKG]);
+    });
+
+    it('the writer stores the environment mark for the package-less row, and NULL when the package is not known', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        const row = { type: 'view', name: 'case_grid', organizationId: null, operation: 'save', outcome: 'allowed', code: 'ok' } as const;
+        await (protocol as any).recordMetadataAudit({ ...row, packageId: TEST_PKG });
+        // CONTROL: an unbound item — the environment's own row.
+        await (protocol as any).recordMetadataAudit({ ...row, packageId: null });
+        // The package was not known to the writer: NULL, never a guess.
+        await (protocol as any).recordMetadataAudit({ ...row });
+        expect(h.auditRows.map((a) => a.package_id)).toEqual([TEST_PKG, 'sys_metadata', null]);
+    });
+
+    it('the refusal door records the package the request named, and none when it named none', async () => {
+        const { refusalAuditEntry } = await import('./protocol-refusal-audit.js');
+        const refusal = Object.assign(new Error('not creatable'), { code: 'NOT_CREATABLE', status: 403 });
+        const door = { operation: 'publish', type: 'view', name: 'case_grid', actor: 'admin', source: 'protocol.publishMetaItem' } as const;
+        expect(refusalAuditEntry(refusal, { ...door, packageId: TEST_PKG })?.packageId).toBe(TEST_PKG);
+        const unnamed = refusalAuditEntry(Object.assign(new Error('not creatable'), { code: 'NOT_CREATABLE', status: 403 }), door);
+        expect(unnamed).not.toBeNull();
+        expect(unnamed && 'packageId' in unnamed).toBe(false);
+    });
+
+    it('saveMetaItem: the `allowed` row names the binding the put wrote under', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        // The named package.
+        await protocol.saveMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG, item: viewBody('v1'), actor: 'admin',
+        } as any);
+        // A draft naming none: the package of the item's active row, as the put inherits it.
+        await protocol.saveMetaItem({
+            type: 'view', name: 'case_grid', item: viewBody('staged'), mode: 'draft', actor: 'admin',
+        } as any);
+        // CONTROL: an active save naming none writes the package-less row
+        // (an existing one: a package-less CREATE is refused, ADR-0070).
+        const otherBody = { ...viewBody('v0'), name: 'other_grid' };
+        h.rows.set(keyOf({ type: 'view', name: 'other_grid', state: 'active', package_id: null }), {
+            id: 'row_other_grid', type: 'view', name: 'other_grid', package_id: null, state: 'active',
+            metadata: JSON.stringify(otherBody), version: 1,
+        });
+        await protocol.saveMetaItem({
+            type: 'view', name: 'other_grid', item: { ...viewBody('v1'), name: 'other_grid' }, actor: 'admin',
+        } as any);
+        expect(PKG_ROWS(h, 'save')).toEqual([TEST_PKG, TEST_PKG, 'sys_metadata']);
+    });
+
+    it('saveMetaItem and deleteMetaItem: the refusal door records the package the request named', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        // The ADR-0131 D6 organization-scoped refusal is each door's first gate.
+        const ORG = { organizationId: 'org_alpha' };
+        const saved = await rejection(() => protocol.saveMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG, item: viewBody('v1'), ...ORG,
+        } as any));
+        const deleted = await rejection(() => protocol.deleteMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG, ...ORG,
+        } as any));
+        for (const caught of [saved, deleted]) {
+            expect(caught?.code).toBe('NOT_OVERRIDABLE');
+            expect(caught?.status).toBe(403);
+        }
+        const denied = h.auditRows.filter((a) => a.outcome === 'denied');
+        expect(denied.map((a) => [a.operation, a.package_id])).toEqual([['save', TEST_PKG], ['delete', TEST_PKG]]);
+    });
+
+    it('deleteMetaItem: the `allowed` row names the package of the row it removed, named or resolved', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        for (const name of ['case_grid', 'other_grid']) {
+            await protocol.saveMetaItem({
+                type: 'view', name, packageId: TEST_PKG, item: { ...viewBody('v1'), name }, actor: 'admin',
+            } as any);
+        }
+        await protocol.deleteMetaItem({ type: 'view', name: 'case_grid', packageId: TEST_PKG, actor: 'admin' } as any);
+        // Named bare: the one package the item's rows are bound to.
+        await protocol.deleteMetaItem({ type: 'view', name: 'other_grid', actor: 'admin' } as any);
+        expect(PKG_ROWS(h, 'delete')).toEqual([TEST_PKG, TEST_PKG]);
+    });
+
+    it('deleteMetaItem: the `metadata_conflict` row of a stale token names the package', async () => {
+        const h = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(h.engine);
+        await protocol.saveMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG, item: viewBody('v1'), actor: 'admin',
+        } as any);
+        const caught = await rejection(() => protocol.deleteMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG, parentVersion: 'sha256:stale', actor: 'admin',
+        } as any));
+        expect(caught?.code).toBe('METADATA_CONFLICT');
+        expect(caught?.status).toBe(409);
+        // adr0112-ok: D6b — persisted audit column, its own vocabulary
+        const denial = opRows(h, 'delete').find((a) => a.code === 'metadata_conflict');
+        expect(denial, JSON.stringify(h.auditRows)).toBeDefined();
+        expect(denial.package_id).toBe(TEST_PKG);
+    });
+
+    it('rollbackMetaItem: the lock gate reads the package the rollback named, and its `item_locked` row records it', async () => {
+        const h = makeStubEngine();
+        // `environmentId` arms the ADR-0010 lock gate.
+        const protocol = new ObjectStackProtocolImplementation(h.engine, undefined, 'env_test');
+        await protocol.saveMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG, item: viewBody('v1'), actor: 'admin',
+        } as any);
+        await protocol.saveMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
+            item: { ...viewBody('v2'), _lock: 'no-overlay' }, actor: 'admin',
+            // [#23119] A stored lock is one a server face stamps: an author's save never sets one.
+            source: 'migrate-stored', force: true,
+        } as any);
+        const caught = await rejection(() => protocol.rollbackMetaItem({
+            type: 'view', name: 'case_grid', packageId: TEST_PKG, toVersion: 1, actor: 'admin',
+        } as any));
+        expect(caught?.status).toBe(403);
+        // adr0112-ok: D6b — persisted audit column, its own vocabulary
+        const locked = opRows(h, 'rollback').filter((a) => a.code === 'item_locked');
+        expect(locked.map((a) => a.package_id), JSON.stringify(h.auditRows)).toEqual([TEST_PKG]);
+    });
+
+    it('the lock gate\'s `item_locked` row records the package the write named, and none when it named none', async () => {
+        const { lockWriteRefusal } = await import('./protocol-lock-version-gates.js');
+        const host = { getEffectiveLock: async () => ({ lock: 'full' as const }) } as any;
+        const named = await lockWriteRefusal.call(host, { type: 'view', name: 'case_grid', packageId: TEST_PKG, operation: 'save' });
+        expect(named?.audit.packageId).toBe(TEST_PKG);
+        const unnamed = await lockWriteRefusal.call(host, { type: 'view', name: 'case_grid', operation: 'save' });
+        expect(unnamed?.audit).toBeDefined();
+        expect('packageId' in (unnamed?.audit ?? {})).toBe(false);
+    });
+});

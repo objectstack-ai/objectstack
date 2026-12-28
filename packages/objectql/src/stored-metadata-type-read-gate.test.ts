@@ -14,11 +14,18 @@ import type { IRealtimeService, RealtimeEventPayload } from '@objectstack/spec/c
 import { STORED_METADATA_TYPE_READ_CAPABILITIES, storedMetadataTypesWithheldFrom } from '@objectstack/metadata-core';
 import { ObjectQL } from './engine.js';
 import { bindHooksToEngine } from './hook-binder.js';
+import { PLATFORM_CAPABILITIES } from '@objectstack/spec/security';
+import type { OperationContext } from './engine.js';
 import {
+  isStoredMetadataCopyObject,
+  STORED_METADATA_LEDGER_CAPABILITY,
+  STORED_METADATA_LEDGER_OBJECT,
+  STORED_METADATA_TYPE_READ_GATE_OBJECTS,
   storedBodyWithoutHandlerSources,
   storedMetadataCopyRowWithoutBody,
   storedMetadataRowWithoutHandlerSources,
   storedMetadataTypeReadFilter,
+  storedMetadataTypeReadGate,
 } from './stored-metadata-type-read-gate.js';
 
 const CAPABILITY = 'manage_platform_settings';
@@ -674,6 +681,28 @@ describe('handler source is served to authors: the document functions of the sto
     expect(storedBodyWithoutHandlerSources('hook', named).ok && (storedBodyWithoutHandlerSources('hook', named) as any).body).toBe(named);
   });
 
+  it('a type stored under its plural name is judged as its singular is, in a row and in a copy', () => {
+    const body = JSON.stringify(HOOK);
+    for (const [plural, singular] of [['hooks', 'hook'], ['actions', 'action'], ['jobs', 'job'], ['objects', 'object']]) {
+      const document = JSON.stringify(singular === 'hook' ? HOOK : singular === 'action' ? ACTION : singular === 'job' ? JOB : OBJECT);
+      expect(storedBodyWithoutHandlerSources(plural, document), plural).toEqual(storedBodyWithoutHandlerSources(singular, document));
+      expect(scriptTextIn(storedBodyWithoutHandlerSources(plural, document)), plural).toEqual([]);
+    }
+    const row = { id: 'p', type: 'hooks', name: 'guard_total', metadata: body };
+    expect(storedMetadataRowWithoutHandlerSources(row).metadata).toBe(storedMetadataRowWithoutHandlerSources({ ...row, type: 'hook' }).metadata);
+    // A copy that names the plural of a type with a handler does not say "no handler".
+    const copy = { object_name: 'sys_metadata', summary: 'told', metadata: JSON.stringify({ old: null, new: { type: 'hooks', name: 'n', metadata: body } }) };
+    const served = storedMetadataCopyRowWithoutBody(copy);
+    expect(served).not.toHaveProperty('summary');
+    expect(scriptTextIn(served)).toEqual([]);
+    const ledger = { object_name: 'sys_metadata', old_value: null, new_value: JSON.stringify({ type: 'hooks', name: 'n', metadata: body }) };
+    expect(scriptTextIn(storedMetadataCopyRowWithoutBody(ledger, ledger, STORED_METADATA_LEDGER_OBJECT))).toEqual([]);
+    // The plural of a type without a handler is still such a type.
+    const views = { object_name: 'sys_metadata', summary: 'told', metadata: JSON.stringify({ old: null, new: { type: 'views', name: 'v', metadata: viewBody } }) };
+    expect(storedMetadataCopyRowWithoutBody(views)).toBe(views);
+    expect(storedBodyWithoutHandlerSources('views', viewBody)).toEqual({ ok: true, body: viewBody });
+  });
+
   it('a body whose type is not known is judged at every place of every type', () => {
     for (const type of [undefined, null, '', 7]) {
       expect(storedBodyWithoutHandlerSources(type, JSON.stringify(OBJECT))).toEqual({ ok: true, body: JSON.stringify(SERVED_BODIES.r_object) });
@@ -748,6 +777,176 @@ describe('handler source is served to authors: the document functions of the sto
       expect(storedMetadataRowWithoutHandlerSources(value)).toBe(value);
       expect(storedMetadataCopyRowWithoutBody(value)).toBe(value);
     }
+  });
+});
+
+describe('handler source is served to authors: the compliance ledger\'s copies of those rows', () => {
+  const LEDGER = STORED_METADATA_LEDGER_OBJECT;
+  const ledgerRow = (id: string, action: string, before: unknown, after: unknown, extra: Record<string, unknown> = {}) => ({
+    id,
+    action,
+    user_id: 'u_admin',
+    object_name: 'sys_metadata',
+    record_id: 'r_hook',
+    tenant_id: 'org_1',
+    old_value: before === null ? null : JSON.stringify(before),
+    new_value: after === null ? null : JSON.stringify(after),
+    metadata: null,
+    ...extra,
+  });
+  const diff = (key: string, value: unknown) => ({ [key]: value });
+  const L = {
+    created: ledgerRow('l_created', 'create', null, HOOK_ROW),
+    changed: ledgerRow('l_changed', 'update', diff('metadata', JSON.stringify(ACTION)), diff('metadata', JSON.stringify(ACTION_DRAFT))),
+    removed: ledgerRow('l_removed', 'delete', HOOK_ROW, null),
+    state: ledgerRow('l_state', 'update', diff('state', 'draft'), diff('state', 'active')),
+    view: ledgerRow('l_view', 'create', null, VIEW_ROW, { record_id: 'r_view' }),
+    viewChanged: ledgerRow('l_view_changed', 'update', diff('metadata', viewBody), diff('metadata', viewBody), { record_id: 'r_view' }),
+    task: ledgerRow('l_task', 'update', diff('metadata', JSON.stringify(HOOK)), diff('metadata', JSON.stringify(HOOK)), { object_name: 'task' }),
+    noRecord: ledgerRow('l_export', 'export', null, null, { object_name: null, record_id: null, metadata: JSON.stringify({ event: 'export', metadata: { source: GUARD_SOURCE } }) }),
+    // What no writer makes today: the document under the ledger's own notes column, and a side that cannot be read.
+    noted: ledgerRow('l_noted', 'update', diff('state', 'draft'), diff('state', 'active'), { metadata: JSON.stringify({ event: 'e', changes: [{ field: 'metadata', to: JSON.stringify(HOOK) }], row: HOOK_ROW }) }),
+    // An item whose type changed: one side names a type that carries a handler.
+    retyped: ledgerRow('l_retyped', 'update', { type: 'hook' }, { type: 'view', metadata: JSON.stringify(HOOK) }),
+    torn: ledgerRow('l_torn', 'update', null, null, { old_value: `{"metadata":"${GUARD_SOURCE.slice(0, 20)}`, new_value: JSON.stringify([HOOK_ROW]) }),
+  };
+  const served = <T>(row: T, whole: unknown = row) => storedMetadataCopyRowWithoutBody(row, whole, LEDGER);
+  const side = (value: unknown) => JSON.parse(String(value));
+
+  it('the ledger is a table that keeps copies, the gate is registered on it, and its capability is one the platform declares', () => {
+    expect(isStoredMetadataCopyObject(LEDGER)).toBe(true);
+    expect(isStoredMetadataCopyObject('sys_activity')).toBe(true);
+    expect(isStoredMetadataCopyObject('sys_metadata')).toBe(false);
+    expect(STORED_METADATA_TYPE_READ_GATE_OBJECTS).toEqual(['sys_metadata', 'sys_metadata_history', 'sys_activity', LEDGER]);
+    expect(PLATFORM_CAPABILITIES.map((capability) => capability.name)).toContain(STORED_METADATA_LEDGER_CAPABILITY);
+  });
+
+  it('a row about a stored item keeps who, when, which item and which action, and holds no entry of the body on either side', () => {
+    for (const row of [L.created, L.changed, L.removed, L.viewChanged, L.noted, L.retyped, L.torn]) {
+      const out = served(row);
+      expect(scriptTextIn(out), row.id).toEqual([]);
+      const { old_value: _old, new_value: _new, metadata: _notes, ...rest } = row;
+      expect(out, row.id).toMatchObject(rest);
+    }
+    // The snapshot keeps every other column of the row.
+    const { metadata: _body, ...hookWithoutBody } = HOOK_ROW;
+    expect(side(served(L.created).new_value)).toEqual(hookWithoutBody);
+    expect(side(served(L.removed).old_value)).toEqual(hookWithoutBody);
+    // A change of the body alone is left with no entry; it names no type, whatever the item is.
+    expect([served(L.changed).old_value, served(L.changed).new_value].map(side)).toEqual([{}, {}]);
+    expect([served(L.viewChanged).old_value, served(L.viewChanged).new_value].map(side)).toEqual([{}, {}]);
+    // The ledger's own notes are walked too, and a side that cannot be read is withheld whole.
+    expect(side(served(L.noted).metadata)).toEqual({ event: 'e', changes: [], row: hookWithoutBody });
+    expect(served(L.torn)).not.toHaveProperty('old_value');
+    expect(served(L.torn)).not.toHaveProperty('new_value');
+  });
+
+  it('a row with nothing of the body, a row that names a type without handler, another object\'s row and a row about no record are the same object', () => {
+    for (const row of [L.state, L.view, L.task, L.noRecord]) expect(served(row), row.id).toBe(row);
+    // On the activity stream a row that names no object is judged as one about a stored row; a ledger row about no record is not.
+    expect(storedMetadataCopyRowWithoutBody(L.noRecord, L.noRecord, 'sys_activity')).not.toBe(L.noRecord);
+    // A table that keeps no copies has no rule.
+    expect(storedMetadataCopyRowWithoutBody(L.created, L.created, 'task')).toBe(L.created);
+  });
+
+  it('a part of a ledger row is judged by the whole row', () => {
+    expect(side(served({ new_value: L.created.new_value }, L.created).new_value)).not.toHaveProperty('metadata');
+    expect(side(served({ old_value: L.changed.old_value }, L.changed).old_value)).toEqual({});
+    const part = { new_value: L.task.new_value };
+    expect(served(part, L.task)).toBe(part);
+    const viewPart = { new_value: L.view.new_value };
+    expect(served(viewPart, L.view)).toBe(viewPart);
+    // One side of a change of type: the other side names a type that carries a handler.
+    expect(side(served({ new_value: L.retyped.new_value }, L.retyped).new_value)).toEqual({ type: 'view' });
+  });
+
+  const read = async (context: OperationContext['context'], fields?: string[], operation = 'find') => {
+    const ctx = { object: LEDGER, operation, context, ast: { object: LEDGER, ...(fields ? { fields: [...fields] } : {}) } } as unknown as OperationContext;
+    await storedMetadataTypeReadGate(ctx, async () => {
+      const asked = (ctx.ast as { fields?: string[] }).fields;
+      const rows = Object.values(L).map((row) => (asked ? Object.fromEntries(asked.map((column) => [column, (row as Record<string, unknown>)[column]])) : { ...row }));
+      ctx.result = operation === 'findOne' ? rows[0] : rows;
+    });
+    return ctx.result as Array<Record<string, unknown>>;
+  };
+  const AUDITOR = { userId: 'u_auditor', systemPermissions: [STORED_METADATA_LEDGER_CAPABILITY] };
+
+  it('a caller with neither an authoring capability nor the audit capability is served the rows that way, on find and findOne', async () => {
+    for (const caller of [ORG_ADMIN, READER, { userId: 'u_setup', systemPermissions: ['setup.access'] }]) {
+      const rows = await read(caller);
+      expect(rows).toHaveLength(Object.keys(L).length);
+      expect(scriptTextIn(rows.filter((row) => row.object_name === 'sys_metadata'))).toEqual([]);
+      expect(rows.find((row) => row.id === 'l_task')).toEqual(L.task);
+      expect(rows.find((row) => row.id === 'l_export')).toEqual(L.noRecord);
+      expect(scriptTextIn(await read(caller, undefined, 'findOne'))).toEqual([]);
+    }
+  });
+
+  it('a holder of the audit capability, an author and a system read are served the rows whole', async () => {
+    for (const caller of [AUDITOR, ADMIN, STUDIO_AUTHOR, { userId: 'u_mm', systemPermissions: ['manage_metadata'] }, { isSystem: true }, undefined]) {
+      expect(await read(caller)).toEqual(Object.values(L));
+    }
+    // The audit capability is the ledger's: on the activity stream its holder is no author.
+    const stream = { object: 'sys_activity', operation: 'find', context: AUDITOR, ast: { object: 'sys_activity' } } as unknown as OperationContext;
+    await storedMetadataTypeReadGate(stream, async () => { stream.result = [{ ...ACTIVITY_ROWS[1] }]; });
+    expect(scriptTextIn(stream.result)).toEqual([]);
+    expect((stream.result as unknown[])[0]).not.toHaveProperty('summary');
+  });
+
+  it('a record event of a ledger row is published as a caller who holds none of the three is served the row', async () => {
+    const published: RealtimeEventPayload[] = [];
+    const realtime: IRealtimeService = {
+      publish: vi.fn(async (event: RealtimeEventPayload) => { published.push(event); }),
+      subscribe: vi.fn(async () => 'sub-1'),
+      unsubscribe: vi.fn(async () => undefined),
+    };
+    const engine = new ObjectQL();
+    engine.registerDriver(makeDriver(), true);
+    await engine.init();
+    const text = (name: string) => ({ name, type: 'textarea' });
+    const ledgerTable = {
+      ...tableOf(LEDGER),
+      fields: Object.fromEntries(['id', 'action', 'user_id', 'object_name', 'record_id', 'tenant_id', 'old_value', 'new_value', 'metadata'].map((name) => [name, text(name)])),
+    };
+    engine.registry.registerObject(ledgerTable as never);
+    engine.setRealtimeService(realtime);
+    vi.spyOn((engine as any).logger, 'debug').mockImplementation(() => undefined);
+
+    const system = { context: { isSystem: true } };
+    for (const row of [L.created, L.changed, L.task, L.noRecord]) await engine.insert(LEDGER, { ...row }, system);
+    // A later write of one side alone: the event's changed keys are judged by the row.
+    await engine.update(LEDGER, { id: 'l_changed', new_value: L.changed.new_value }, system);
+
+    const payloads = published.filter((event) => event.object === LEDGER).map((event) => event.payload as Record<string, any>);
+    const of = (id: string) => payloads.filter((payload) => payload.recordId === id);
+    expect(of('l_created')).toHaveLength(1);
+    expect(of('l_changed')).toHaveLength(2);
+    expect(scriptTextIn([...of('l_created'), ...of('l_changed')])).toEqual([]);
+    expect(of('l_created')[0].after).toMatchObject({ action: 'create', object_name: 'sys_metadata', record_id: 'r_hook', user_id: 'u_admin' });
+    expect(JSON.parse(of('l_created')[0].after.new_value)).toMatchObject({ id: 'r_hook', type: 'hook', name: 'guard_total' });
+    expect(JSON.parse(of('l_changed')[1].changes.new_value)).toEqual({});
+    // Another object's row and a row about no record are published as stored.
+    expect(of('l_task')[0].after.new_value).toBe(L.task.new_value);
+    expect(of('l_export')[0].after.metadata).toBe(L.noRecord.metadata);
+    // The store keeps the whole row.
+    const stored = await engine.findOne(LEDGER, { where: { id: 'l_created' }, context: { isSystem: true } });
+    expect(JSON.parse(stored!.new_value)).toHaveProperty('metadata');
+  });
+
+  it('a read that selects one side is judged by the object and both sides, and is served the columns it asked for', async () => {
+    for (const fields of [['id', 'new_value'], ['id', 'old_value'], ['id', 'metadata']]) {
+      const rows = await read(READER, fields);
+      for (const row of rows) expect(Object.keys(row).filter((key) => !fields.includes(key)), `${row.id} ${fields.join()}`).toEqual([]);
+      const about = (ids: string[]) => rows.filter((row) => ids.includes(String(row.id)));
+      // (The retyped row's one side names a type without handler: it is judged by the other side too.)
+      expect(scriptTextIn(about(['l_created', 'l_changed', 'l_removed', 'l_view_changed', 'l_noted', 'l_retyped', 'l_torn'])), fields.join()).toEqual([]);
+      const column = fields[1];
+      for (const row of [L.task, L.noRecord, L.view, L.state]) {
+        expect(rows.find((served) => served.id === row.id)?.[column], `${row.id} ${column}`).toEqual((row as Record<string, unknown>)[column]);
+      }
+    }
+    // A projection that names none of the columns is not widened.
+    expect(Object.keys((await read(READER, ['id', 'action']))[0])).toEqual(['id', 'action']);
   });
 });
 

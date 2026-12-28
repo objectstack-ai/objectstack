@@ -437,6 +437,39 @@ for (const cell of CELLS) {
           expect(await stored()).toEqual([['a'], []]);
         });
 
+        it('and so does every update that a hook of one there makes', async () => {
+          await seed('a', 'b');
+          const engine = await bootFor();
+          const caught: unknown[] = [];
+          engine.registerHook('afterUpdate', (async (ctx: any) => {
+            if (titleOf(ctx) !== 'first') return;
+            await ctx.api.object(ITEM).update({ id: 'b', title: 'bad' }).catch((error: unknown) => { caught.push(error); });
+          }) as never, { object: ITEM, packageId: PACKAGE, priority: 900 } as never);
+          const transaction = await driver.beginTransaction();
+          try {
+            await change(engine, 'a', { title: 'first' }, { transaction });
+            await driver.commit(transaction);
+          } finally { if (!(transaction as any).isCompleted()) await driver.rollback(transaction); }
+          expect(caught).toEqual([expect.objectContaining({ message: REFUSED })]);
+          expect(await stored()).toEqual([['b', 'first'], ['first']]);
+        });
+
+        it.each([3, 501])('an update by predicate that carries it leaves a row alone that came to match since it was read, beside %i others', async (count) => {
+          await driver.bulkCreate(ITEM, Array.from({ length: count }, (_, i) => ({ id: `r${i}`, title: 'a' })) as never);
+          const engine = await bootFor();
+          let added = false;
+          engine.registerHook('beforeUpdate', (async (ctx: any) => {
+            if (added) return;
+            added = true;
+            await ctx.api.object(ITEM).insert({ id: 'late', title: 'a' });
+          }) as never, { object: ITEM, packageId: PACKAGE } as never);
+          await engine.update(ITEM, { title: 'moved', [FIELD]: 1 }, { where: { title: 'a' }, multi: true } as never);
+          // One written without its hooks would be one that nothing followed.
+          const [items, notes] = await stored();
+          expect(items).toEqual(['a', ...Array.from({ length: count }, () => 'moved')]);
+          expect(notes).toHaveLength(count);
+        });
+
         /** A `beforeUpdate` hook that adds the field to an update. */
         const adds = (async (ctx: any) => { ctx.input.data[FIELD] = 7; }) as never;
 

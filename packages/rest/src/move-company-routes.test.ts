@@ -19,6 +19,7 @@ const owned = { owner_id: OWNER_FIELD_DEF, owning_company_id: OWNING_COMPANY_FIE
 const SCHEMAS: Record<string, unknown> = {
   account: { name: 'account', label: 'Account', fields: { name: { type: 'text' }, ...owned } },
   contract: { name: 'contract', label: 'Contract', fields: { account: { type: 'master_detail', reference: 'account' }, ...owned } },
+  invoice: { name: 'invoice', label: 'Invoice', fields: { number: { type: 'text', unique: 'company' }, ...owned } },
   setting: { name: 'setting', ownership: 'org', fields: { name: { type: 'text' } } },
 };
 
@@ -31,6 +32,10 @@ function mockEngine(refuse: (id: string) => unknown = () => undefined) {
   const tables: Record<string, Record<string, any>[]> = {
     account: [{ id: 'a1', owning_company_id: EAST }, { id: 'a2', owning_company_id: EAST }],
     contract: [{ id: 'c1', account: 'a1', owning_company_id: EAST }],
+    invoice: [
+      { id: 'i1', number: 'INV-001', owning_company_id: EAST }, { id: 'i2', number: 'INV-002', owning_company_id: EAST },
+      { id: 'j1', number: 'INV-001', owning_company_id: SOUTH },
+    ],
   };
   const matches = (r: any, where: any) => Object.entries(where ?? {}).every(([k, v]) => {
     if (k.startsWith('$')) throw new Error(`mock find: the ${k} combinator is not implemented`);
@@ -133,6 +138,14 @@ describe('[#44086] POST /data/:object/move-company', () => {
     expect(res.body.data.failures).toEqual([{ id: 'a1', code: 'PERMISSION_DENIED', message: 'You may not move this record.' }]);
   });
 
+  it('[#44085] a number the company already has is a 409 of that one record, in the general sentence', async () => {
+    const engine = mockEngine((id) => (id === 'i1' ? Object.assign(new Error('UNIQUE constraint failed: index \'uniq_invoice_number\''), { code: 'SQLITE_CONSTRAINT_UNIQUE' }) : undefined));
+    const res = await buildServer(engine).call('move', 'invoice', { ids: ['i1', 'i2'], companyId: SOUTH });
+    expect(res.body.data).toMatchObject({ updated: 1, failed: 1, moved: [{ id: 'i2' }], failures: [{ id: 'i1', code: 'UNIQUE_VIOLATION' }] });
+    // Neither the index nor the other company's record is named.
+    expect(res.body.data.failures[0].message).not.toMatch(/uniq_invoice|j1|South/);
+  });
+
   it('goes on with the details an earlier call left behind', async () => {
     const engine = mockEngine();
     engine.tables.account![0]!.owning_company_id = SOUTH;
@@ -184,9 +197,60 @@ describe('[#44086] POST /data/:object/move-company/preview', () => {
     expect(engine.update).not.toHaveBeenCalled();
   });
 
-  it('refuses a key it does not know', async () => {
-    const res = await buildServer(mockEngine()).call('preview', 'account', { ids: ['a1'], companyId: SOUTH });
-    expect(res.statusCode).toBe(400);
+  it('refuses a key it does not know, and a company that is none or not on offer', async () => {
+    const { call } = buildServer(mockEngine());
+    for (const more of [{ details: ['contract'] }, { companyId: '' }, { companyId: null }, { companyId: 'bu_group' }]) {
+      const res = await call('preview', 'account', { ids: ['a1'], ...more });
+      expect([res.statusCode, res.body.error.code]).toEqual([400, 'VALIDATION_ERROR']);
+    }
+  });
+
+  it('[#44085] with the company, names the records whose number that company already has', async () => {
+    const { call } = buildServer(mockEngine());
+    const body = { ids: ['i1', 'i2'], companyId: SOUTH };
+    expect((await call('preview', 'invoice', body)).body.data.duplicates).toEqual(['i1']);
+    expect('duplicates' in (await call('preview', 'invoice', { ids: body.ids })).body.data).toBe(false);
+  });
+
+  it('[#44085] names them to a holder of the transfer grant only, and to nobody where the grants cannot be read', async () => {
+    const ask = async (grants: () => Promise<unknown>) => {
+      const security = { getEffectiveObjectPermissions: vi.fn(grants) };
+      const res = await buildServer(mockEngine(), { security }).call('preview', 'invoice', { ids: ['i1'], companyId: SOUTH });
+      expect(res.statusCode).toBe(200);
+      expect(security.getEffectiveObjectPermissions).toHaveBeenCalledWith(CALLER);
+      return res.body.data.duplicates;
+    };
+    const edit = { allowRead: true, allowEdit: true };
+    expect(await ask(async () => ({ invoice: { ...edit, allowTransfer: true } }))).toEqual(['i1']);
+    expect(await ask(async () => ({ invoice: { modifyAllRecords: true } }))).toEqual(['i1']);
+    for (const grants of [{ invoice: edit }, {}, { account: { ...edit, allowTransfer: true } }]) {
+      expect(await ask(async () => grants)).toBeUndefined();
+    }
+    expect(await ask(async () => { throw new Error('store'); })).toBeUndefined();
+
+    const older = await buildServer(mockEngine(), { security: {} }).call('preview', 'invoice', { ids: ['i1'], companyId: SOUTH });
+    expect(older.body.data.duplicates).toBeUndefined();
+  });
+
+  it('[#44085] names none on a delegated call: the move asks the person behind it too', async () => {
+    const security = { getEffectiveObjectPermissions: vi.fn(async () => ({ invoice: { modifyAllRecords: true } })) };
+    const engine = mockEngine();
+    const caller = { ...CALLER, onBehalfOf: { userId: 'u_other' } };
+    const res = await buildServer(engine, { security, caller }).call('preview', 'invoice', { ids: ['i1'], companyId: SOUTH });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data).toMatchObject({ records: [{ companyId: EAST, count: 1 }] });
+    expect('duplicates' in res.body.data).toBe(false);
+    expect(engine.find.mock.calls.filter(([, q]) => q.context?.isSystem === true)).toEqual([]);
+  });
+
+  it('[#44085] answers a guest nothing, whatever it is granted: 401 before any read', async () => {
+    const security = { getEffectiveObjectPermissions: vi.fn(async () => ({ invoice: { modifyAllRecords: true } })) };
+    const engine = mockEngine();
+    const caller = { principalKind: 'guest', positions: ['guest'], tenantId: 'org_1' };
+    const res = await buildServer(engine, { security, caller }).call('preview', 'invoice', { ids: ['i1'], companyId: SOUTH });
+    expect(res.statusCode).toBe(401);
+    expect(JSON.stringify(res.body)).not.toContain('i1');
+    expect(engine.find).not.toHaveBeenCalled();
   });
 });
 
@@ -281,7 +345,10 @@ describe('[#44086] POST /data/sys_business_unit/company-change/preview', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body.data.groups).toEqual([{
       reason: 'unit', from: { id: EAST, name: EAST }, to: null, people: 1,
-      objects: [{ object: 'account', label: 'Account', count: 2, along: [] }, { object: 'contract', label: 'Contract', count: 1, along: [] }],
+      objects: [
+        { object: 'account', label: 'Account', count: 2, along: [] }, { object: 'contract', label: 'Contract', count: 1, along: [] },
+        { object: 'invoice', label: 'Invoice', count: 2, along: [] },
+      ],
     }]);
     expect(res.body.data.companies).toEqual([{ id: SOUTH, name: SOUTH }]);
     expect(engine.update).not.toHaveBeenCalled();

@@ -224,4 +224,8 @@ export const SysMailMessage = ObjectSchema.create({
     apiMethods: ['get', 'list'],
     files: true,
   },
+
+  // Where downloads are restricted, the mailbox service says which records a
+  // message is about and whose own it is (`mail-file-access.ts`).
+  fileAccessDelegate: 'mailbox',
 });

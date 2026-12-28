@@ -629,7 +629,7 @@ export const AUTHZ_CONFORMANCE: AuthzPrimitive[] = [
 
   // ── ADR-0057 — ERP authorization core (enforced + e2e proven) ──────────
   { id: 'scope-depth', summary: 'permission-grant access DEPTH (own/own_and_reports/unit/unit_and_below/org)', state: 'enforced',
-    enforcement: 'plugin-security getEffectiveScope (stash) + plugin-sharing delegates HIERARCHY scopes to a pluggable IHierarchyScopeResolver (open: fail-closed to own; enterprise @objectstack/security-enterprise; reference resolver in this proof) — ADR-0057 D1', proof: 'showcase-scope-depth.dogfood.test.ts' },
+    enforcement: 'plugin-security getEffectiveScope (stash) + plugin-sharing delegates HIERARCHY scopes to a pluggable IHierarchyScopeResolver (the one built into plugin-sharing (src/hierarchy), or one a distribution registers; none: fail-closed to own; reference resolver in this proof) — ADR-0057 D1', proof: 'showcase-scope-depth.dogfood.test.ts' },
   { id: 'company-depth', summary: 'permission-grant access DEPTH `company`: the records of the companies the granting post covers, whoever owns them', state: 'enforced',
     enforcement: 'plugin-security resolveRecordDepth asks CompanyDepth (company-depth.ts) and answers RecordDepth.companies; plugin-sharing applies them in the read and write filters, the by-id gates and share management (company-depth-arm.ts); both conditions come from core security/company-reach.ts — ADR-0117 D6', proof: 'company-depth-44094.dogfood.test.ts',
     note: 'An organization with fewer than two companies answers as `org`. View All, Modify All and `org` depth are organization-wide. The proof compares every person\'s list, count, read by id, bulk write and write by id with a plain calculation from the posts, on SQLite and PostgreSQL.' },

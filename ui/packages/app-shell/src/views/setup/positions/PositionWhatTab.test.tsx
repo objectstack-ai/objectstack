@@ -29,8 +29,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
-import { fill, positionsCopy } from './positionsCopy.js';
-import { ACCESS_WORD_FALLBACK, scopeWordValues } from '../accessVocabularyWords.js';
+import { positionsCopy } from './positionsCopy.js';
+import { ACCESS_WORD_FALLBACK } from '../accessVocabularyWords.js';
 import { i18nWithServedMessages, SCOPES_REWORDED } from '../__tests__/accessVocabularyServed.js';
 import { PositionsContext, type PositionsContextValue } from './positionsUi.js';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
@@ -164,20 +164,17 @@ describe('[#41279] 能做什么 draws the server answer', () => {
     // No depth declared: the object's default decides. No edit or delete: no write scope.
     expect(within(opp).getByTestId('position-what-read-scope')).toHaveTextContent(ZH['what.scope.default']);
     expect(within(opp).queryByTestId('position-what-write-scope')).toBeNull();
-    // The department level carries the open-source note.
-    expect(screen.getByText(`* ${fill(ZH['what.scope.levelHint'], scopeWordValues(ACCESS_WORD_FALLBACK))}`)).toBeInTheDocument();
     expect(screen.getByText(ZH['what.rulesNote'])).toBeInTheDocument();
     expect(screen.getByText(ZH['what.readOnlyHint'])).toBeInTheDocument();
   });
 
-  it('[#43150] the record scopes and the note on them are in the served words', async () => {
+  it('[#43150] the record scopes are in the served words', async () => {
     i18nWithServedMessages('zh-CN', SCOPES_REWORDED);
     held.describe.mockResolvedValue(answer());
     renderTab(REP);
     const account = within(await screen.findByTestId('position-what-table')).getByTestId('position-what-row-crm_account');
     expect(within(account).getByTestId('position-what-read-scope')).toHaveTextContent('S3');
     expect(within(account).getByTestId('position-what-write-scope')).toHaveTextContent('S1');
-    expect(screen.getByText(/^\* 「S3 \/ S4」.*「S1」。$/)).toBeInTheDocument();
   });
 
   it('包含全体成员的权限 asks the server again, and marks the sets everyone brings', async () => {

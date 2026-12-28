@@ -612,7 +612,10 @@ dispatch then hands it that row as `ctx.record`.
   by a person or an automation, Undo writes nothing: the later values stay and
   a "Save conflict" message says so.
 - **`resultDialog`** — a one-time reveal dialog for output the user must copy
-  (generated tokens, export links).
+  (generated tokens, export links), or for what the action made: a value with a
+  `recordLink` opens its record, and the result stays at hand while the user
+  works through a list of new drafts. See
+  [Open a record from the result](/docs/protocol/objectui/actions#open-a-record-from-the-result-recordlink).
 - **`variant` / `icon` / `order`** — presentation and sort position.
 
 <Callout type="warn">

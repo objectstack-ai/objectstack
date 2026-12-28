@@ -9,8 +9,8 @@
  *   - every object row carries a Read scope and a Write scope picker, listing
  *     "Not set" and the five `ObjectAccessScopeSchema` values in the spec's
  *     order, and showing what the stored row holds;
- *   - the three hierarchy values carry the "requires enterprise; otherwise
- *     owner-only" hint and stay selectable; `own` and `org` carry none;
+ *   - every value is selectable and none names an edition: record sharing
+ *     applies the three hierarchy values itself (ADR-0057);
  *   - the #16870 pairs the BASE schema refuses grey the pickers: View All
  *     disables the read picker, Modify All disables both;
  *   - ticking View All drops `readScope` and ticking Modify All drops both, so
@@ -106,8 +106,7 @@ async function mount(server: FakeServer, packageId?: string, onDirtyChange?: (di
 const readPicker = (object: string) => screen.getByTestId(`perm-scope-read-${object}`);
 const writePicker = (object: string) => screen.getByTestId(`perm-scope-write-${object}`);
 
-const HINT = 'requires enterprise; otherwise owner-only';
-/** The picker's options as listed, in order, each read as `label` (hint stripped) and whether it carries the hint. */
+/** The picker's options as listed, in order. */
 async function openPicker(trigger: HTMLElement) {
   fireEvent.keyDown(trigger, { key: 'ArrowDown' });
   const listbox = await screen.findByRole('listbox');
@@ -149,12 +148,6 @@ describe('the scope vocabulary is the spec’s (objectstack#26187)', () => {
   it('OBJECT_ACCESS_SCOPES lists ObjectAccessScopeSchema’s values in the spec’s order', () => {
     expect((slice as Record<string, unknown>).OBJECT_ACCESS_SCOPES).toEqual(ObjectAccessScopeSchema.options);
   });
-
-  it('the hierarchy subset is exactly the three values that need the enterprise resolver', () => {
-    expect([...((slice as Record<string, unknown>).HIERARCHY_SCOPES as string[])].sort()).toEqual(
-      ['own_and_reports', 'unit', 'unit_and_below'],
-    );
-  });
 });
 
 describe('record scope pickers', () => {
@@ -167,12 +160,11 @@ describe('record scope pickers', () => {
     expect(writePicker('a_contact').textContent).toBe('Not set');
   });
 
-  it('lists "Not set" and the spec values in order; only the three hierarchy values carry the hint', async () => {
+  it('lists "Not set" and the spec values in order, each by its plain name', async () => {
     await mount(newServer({ a_account: { allowRead: true } }));
 
     const options = await openPicker(readPicker('a_account'));
-    const listed = options.map((o) => ({ text: o.textContent ?? '', hint: (o.textContent ?? '').includes(HINT) }));
-    expect(listed.map((o) => o.text.replace(HINT, '').replace(/[\s·]+$/, ''))).toEqual([
+    expect(options.map((o) => o.textContent)).toEqual([
       'Not set',
       'Own',
       'Own and reports',
@@ -181,8 +173,7 @@ describe('record scope pickers', () => {
       'Own company',
       'Whole org',
     ]);
-    expect(listed.map((o) => o.hint)).toEqual([false, false, true, true, true, false, false]);
-    // Selectable: none of them is disabled, licensed or not.
+    // Selectable: none of them is disabled.
     for (const o of options) expect(o).not.toHaveAttribute('data-disabled');
   });
 

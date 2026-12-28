@@ -61,6 +61,8 @@ fails closed to zero rows rather than falling through.
   `single`, with each company a business unit in one tree. A position or a
   permission set's read and write depth then decides who sees which company's
   records. See [the administrator guide](/docs/permissions/administrator-guide).
+  More than one company in an organization needs an Enterprise licence
+  ([Several companies](/docs/permissions/administrator-guide#step-1--build-the-organization-business-units)).
 - **Companies that must not see each other's data** are an organization each under
   `isolated`, or a deployment each.
 
@@ -121,8 +123,10 @@ run that first.
 
 **A link to a record that must stay closed to the other organizations cannot be
 kept** under `isolated`. Such a deployment needs its companies in one organization
-with business units. No command moves records from one organization to another, so
-plan that move before the upgrade.
+with business units, which takes an Enterprise licence once there is more than one
+([Several companies](/docs/permissions/administrator-guide#step-1--build-the-organization-business-units)).
+No command moves records from one organization to another, so plan that move before
+the upgrade.
 
 ### Under a wall, the environment's metadata is the platform operator's
 

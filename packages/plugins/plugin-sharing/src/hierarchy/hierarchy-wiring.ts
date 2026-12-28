@@ -217,7 +217,7 @@ async function runTenantScopeGate(ctx: PluginContext, engine: GuardableEngine): 
     ctx.logger.error(summary);
   } catch (err) {
     if (strict) throw err;
-    ctx.logger.info(`[sharing] tenant-scope gate skipped (registry not available): ${(err as Error)?.message ?? err}`);
+    ctx.logger.warn(`[sharing] tenant-scope gate did not run, so nothing is known about private hierarchy-scoped objects: ${(err as Error)?.message ?? err}`);
   }
 }
 

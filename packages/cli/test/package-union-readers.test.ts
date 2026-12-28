@@ -15,7 +15,7 @@
  *
  *     two packages                         one package (control)
  *     os validate / os build  exit 0       exit 1  Capability provider check failed
- *     hierarchy-security advisory absent   printed
+ *     capability advisory     absent       printed
  *     os lint --strict        exit 0       exit 1  i18n/missing-object
  *     os i18n check           0 keys       8 keys, 1 missing
  *     os i18n extract         0 app keys   6 app keys per locale
@@ -111,15 +111,15 @@ const api = { name: 'unr_notes_api', path: '/unr/notes', method: 'GET', type: 'o
 
 const CONFIGS: Record<string, string> = {
   // #22189: the service package requires a capability with no open-edition
-  // provider; the app package requires one whose provider is installable but
-  // absent, which is the hierarchy-security advisory.
+  // provider; the app package declares a retired one, which is advisory at these
+  // doors (`strict: false`: `defineStack` itself would refuse the token).
   capTwo: `${PIECES}
 const svc = defineStack({ manifest: svcManifest, objects: [note], requires: ['ai'] } as any);
-const appStack = defineStack({ manifest: appManifest, objects: [ticket], apps: [app], requires: ['hierarchy-security'] } as any);
+const appStack = defineStack({ manifest: appManifest, objects: [ticket], apps: [app], requires: ['reports'] } as any, { strict: false });
 export default composeStacks([svc, appStack], { manifest: 'preserve' });
 `,
   capOne: `${PIECES}
-export default defineStack({ manifest: appManifest, objects: [ticket, note], apps: [app], requires: ['ai', 'hierarchy-security'] } as any);
+export default defineStack({ manifest: appManifest, objects: [ticket, note], apps: [app], requires: ['ai', 'reports'] } as any, { strict: false });
 `,
   // #22238: one translation missing, in the service package.
   i18nTwo: `${PIECES}
@@ -199,9 +199,9 @@ describe('#22189 — the capability preflight reads each package body, naming th
     const payload = payloadOf(run);
     expect(payload.errors.map((e: { token: string }) => e.token)).toEqual(['ai']);
     expect(payload.errors[0].message.startsWith(`package '${SVC_ID}' — `)).toBe(true);
-    // The hierarchy-security advisory came back with the same reader.
+    // The advisory came back with the same reader.
     const advisory = (payload.warnings as Array<{ token?: string; message?: string }>)
-      .filter((w) => w.token === 'hierarchy-security');
+      .filter((w) => w.token === 'reports');
     expect(advisory).toHaveLength(1);
     expect(advisory[0].message!.startsWith(`package '${APP_ID}' — `)).toBe(true);
   });
@@ -213,7 +213,7 @@ describe('#22189 — the capability preflight reads each package body, naming th
     expect(payload.errors.map((e: { token: string }) => e.token)).toEqual(['ai']);
     expect(payload.errors[0].message).not.toMatch(PER_PACKAGE);
     const advisory = (payload.warnings as Array<{ token?: string; message?: string }>)
-      .filter((w) => w.token === 'hierarchy-security');
+      .filter((w) => w.token === 'reports');
     expect(advisory).toHaveLength(1);
     expect(advisory[0].message).not.toMatch(PER_PACKAGE);
   });

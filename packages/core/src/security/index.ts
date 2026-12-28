@@ -947,6 +947,16 @@ export {
   type UnitCompanyRecords,
 } from './unit-company-change.js';
 
+// #44085 — which records a company cannot take because it holds their number
+// already (ADR-0120, `unique: 'company'`): asked by the preview above and by
+// `@objectstack/objectql`'s fill of old records.
+export {
+  CompanyDuplicates,
+  companyUniqueKeysOf,
+  type CompanyDuplicateFind,
+  type CompanyPlacement,
+} from './company-duplicates.js';
+
 // Ruling of record 6355206139 — the EXTERNAL rung's OWD seam: plugin-security
 // stamps whether a held grant's RLS speaks, plugin-sharing floors the OWD.
 export {
@@ -1067,3 +1077,9 @@ export {
 export { openTransactionOf } from './open-transaction.js';
 export { currentInboundRequest, withRequestGrantRows, type InboundRequest } from './request-grant-rows.js';
 export { readAccountRow, readPrincipalRowsTogether } from './resolve-authz-context.js';
+
+// Whether the read being asked decides a write: the scope the master-detail
+// write gate asks in, and where a read granted for reading alone answers
+// nothing. Here because its readers (`@objectstack/plugin-security` and
+// `@objectstack/plugin-sharing`) cannot import each other.
+export { askedByAWrite, isAskedByAWrite } from './asked-by-a-write.js';

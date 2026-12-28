@@ -70,6 +70,7 @@ const result = JoinedReportBlockSchema.parse(data);
 | **drilldown** | `boolean` | optional (default: `true`) | Click-through to underlying records |
 | **chart** | `{ type: Enum<'bar' \| 'horizontal-bar' \| 'column' \| 'line' \| 'area' \| 'pie' \| 'donut' \| …>; title?: string \| Record<string, string>; subtitle?: string \| Record<string, string>; description?: string \| Record<string, string>; … }` | optional | Embedded chart configuration (refused on a joined report, which draws tables only) |
 | **dateRange** | `{ dimension?: string; defaultRange?: Enum<'today' \| 'yesterday' \| 'this_week' \| 'last_week' \| 'this_month' \| 'last_month' \| …>; allowCustomRange?: boolean }` | optional | Report date range: a window over one dataset date dimension; a custom period may name one date — an end date alone counts everything up to and including that day, a start date alone everything from that day on (refused on a joined report) |
+| **userFilters** | `{ dimensions: string[] }` | optional | Filters the reader is given: `{ dimensions: [...] }`, dataset dimensions that point to records, one record picker each; a choice in a tree covers the records below it (refused on a joined report) |
 | **exportOptions** | `{ formats?: Enum<'csv' \| 'xlsx'>[]; includeHeaders?: boolean; fileNamePrefix?: string }` | optional | Report export control: `{ formats?, includeHeaders?, fileNamePrefix? }`, csv / xlsx, on by default; who may export is the base object's export permission (refused on a joined report) |
 | **blocks** | `{ name: string; label?: string \| Record<string, string>; description?: string \| Record<string, string>; type?: Enum<'tabular' \| 'summary' \| 'matrix'>; … }[]` | optional | Sub-reports for type=joined |
 | **protection** | `{ lock: Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>; reason: string; docsUrl?: string }` | optional | Package author protection block — lock policy for this report. |
@@ -117,6 +118,12 @@ const result = JoinedReportBlockSchema.parse(data);
 | **dimension** | `string` | optional | Dataset dimension (declared `type: 'date'`) the window applies to; omitted = the dataset's one date dimension |
 | **defaultRange** | `Enum<'today' \| 'yesterday' \| 'this_week' \| 'last_week' \| 'this_month' \| 'last_month' \| …>` | optional (default: `"this_month"`) | Default date range preset |
 | **allowCustomRange** | `boolean` | optional (default: `true`) | Allow users to pick a custom date range |
+
+### Nested Shape: `Report.userFilters`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **dimensions** | `string[]` | ✅ | Dataset dimension names the reader may filter by, in the order the controls stand; each reads a field that points to records (lookup, master_detail, tree or user) and need not be in `rows` or `columns` |
 
 ### Nested Shape: `Report.exportOptions`
 

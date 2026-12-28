@@ -45,7 +45,6 @@ import {
   capabilitySourcesOf,
   failureText,
   httpStatusOf,
-  isLevelScope,
   restrictedFieldsOf,
   scopeCopyKey,
   sourcesOf,
@@ -354,16 +353,13 @@ export function WhatTable({
     return (
       <span
         className={cn(scope === null && 'text-muted-foreground')}
-        title={isLevelScope(scope) ? c('what.scope.levelHint') : undefined}
         data-testid={`position-what-${which}-scope`}
         data-scope={scope ?? 'default'}
       >
         {c(scopeCopyKey(scope))}
-        {isLevelScope(scope) ? <span className="text-muted-foreground"> *</span> : null}
       </span>
     );
   };
-  const anyLevel = rows.some((r) => isLevelScope(r.readScope) || isLevelScope(r.writeScope));
   return (
     <div className="space-y-1">
       <div className="overflow-x-auto rounded-md border">
@@ -413,7 +409,6 @@ export function WhatTable({
           </tbody>
         </table>
       </div>
-      {anyLevel ? <p className="text-xs text-muted-foreground">* {c('what.scope.levelHint')}</p> : null}
     </div>
   );
 }

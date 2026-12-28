@@ -3446,7 +3446,7 @@ export class SqlDriver implements IDataDriver {
   }
   incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> { return incrementById.call(sequenceSemanticsHost.of(this), bulkOperationsHost.of(this), aggregationHost.of(this), object, id, change, options); }
   rowHoldFor(object: string, hold: DriverRowHold): ReturnType<NonNullable<IDataDriver['rowHoldFor']>> { return rowHoldFor.call(sequenceSemanticsHost.of(this), this, object, hold); }
-  objectLockFor(object: string): ReturnType<NonNullable<IDataDriver['objectLockFor']>> { return objectLockFor.call(sequenceSemanticsHost.of(this), crudHost.of(this), this, object); }
+  objectLockFor(object: string): ReturnType<NonNullable<IDataDriver['objectLockFor']>> { return objectLockFor.call(sequenceSemanticsHost.of(this), crudHost.of(this), classHeadHost.of(this), this, object); }
   deleteMany(object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.deleteMany.call(bulkOperationsHost.of(this), object, query, options);

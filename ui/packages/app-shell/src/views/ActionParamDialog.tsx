@@ -179,6 +179,7 @@ import { ActionDialogNoticeList } from './ActionDialogNotices.js';
 import type { DeclaredPreflight, ParamDialogCompanion } from './actionDialogCompanion.js';
 import { UserAssignedWorkPanel } from './UserAssignedWorkPanel.js';
 import { ResultField } from './ActionResultDialog.js';
+import { AnswerRecordLinks } from './AnswerRecordLinks.js';
 import { isSameOriginApiTarget } from '../utils/apiActionDoor.js';
 
 export interface ParamDialogState {
@@ -605,9 +606,14 @@ function PreflightPanel({ preflight, view }: { preflight: DeclaredPreflight | un
           <p className="font-mono break-all">{view.detail}</p>
         </div>
       )}
-      {view.status === 'ready' && fields.map(({ field, value }, index) => (
-        <ResultField key={`${field.path}-${index}`} field={field} value={value} />
-      ))}
+      {/* A record opens in a new tab: this dialog holds what the user typed. */}
+      {view.status === 'ready' && (
+        <AnswerRecordLinks fields={preflight?.fields} answer={view.data}>
+          {fields.map(({ field, value }, index) => (
+            <ResultField key={`${field.path}-${index}`} field={field} value={value} />
+          ))}
+        </AnswerRecordLinks>
+      )}
     </section>
   );
 }

@@ -137,7 +137,7 @@ whether or not the stack lists it. Declare what the app uses
 | `record-context` | get_record_context over MCP | open | on `requires` |
 | `knowledge` | knowledge search and its vector store | open | on `requires`, or a shipped `knowledgeSources` item |
 | `print` | record print to PDF | open | every boot |
-| `hierarchy-security` | hierarchy-relative permission scopes | enterprise | on `requires` |
+| `hierarchy-security` | nothing: `sharing` applies the depths | open | never |
 | `ai-seat` | the AI-seat tier | cloud | on `requires` |
 | `governance` | the governance tier | cloud | on `requires` |
 | `audit-compliance` | the audit-compliance tier | cloud | on `requires` |
