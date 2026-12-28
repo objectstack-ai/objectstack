@@ -435,11 +435,13 @@ see [the hold](#hold).
 **The record's lines are locked with it.** Rows of a `master_detail` child of the
 locked record (an expense claim's lines, an opportunity's products) refuse insert,
 update and delete with the same `409 RECORD_LOCKED`, and so does moving a row into
-or out of the record. The record lock's exemptions carry over: system writes and
-the run that opened the request still write the lines. On an object that declares
-`closedStates`, app automation that writes as the system is refused from a
-decision until its outcome: see [the hold](#hold). Children joined by a plain
-`lookup` are not locked.
+or out of the record. A line restored from the recycle bin is judged as an insert of
+it by the same caller: where that insert would be refused, the restore is refused with
+the same answer, and nothing of its entry comes back. The record lock's exemptions
+carry over: system writes and the run that opened the request still write the
+lines. On an object that declares `closedStates`, app automation that writes as the
+system is refused from a decision until its outcome: see [the hold](#hold). Children
+joined by a plain `lookup` are not locked.
 
 **Deleting the record while it is pending** is not refused: the delete lands and
 its pending request is cancelled (`status: 'cancelled'`, with `cancel_reason` on

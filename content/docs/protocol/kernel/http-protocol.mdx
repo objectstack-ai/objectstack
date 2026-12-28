@@ -840,6 +840,11 @@ when it leaves through a cascade, the hook of the record that delete names, howe
 above it, because the recycle bin snapshots every cascade member before any member's own
 `beforeDelete` runs.
 
+`409 RECORD_LOCKED` is answered as for an insert of the record: a line of the entry would come
+back to a record that is held by an approval ([Approvals](/docs/automation/approvals)) or is in
+a closed state ([Closed states](/docs/data-modeling/closed-states)). Restore the entry again once
+the record accepts lines.
+
 The one refusal that is not a `409` is a parent loop. When the object, or an object of the
 entry's rows, has a `tree` field and the restore would leave a record below itself, it answers
 `400 VALIDATION_FAILED`, as an edit that closes a loop does. `details.fields` holds one
