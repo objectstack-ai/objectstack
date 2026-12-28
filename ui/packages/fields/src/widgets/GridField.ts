@@ -126,6 +126,12 @@ export interface LineFieldAccess {
   mayWrite(fieldName: string, line: 'new' | 'stored'): boolean;
   /** Does the server work the field out itself on every write, whoever saves? */
   serverComputes(fieldName: string): boolean;
+  /**
+   * Does nobody write the field by hand, whatever their rights (`readonly`,
+   * `uiReadonly`)? The save leaves it out for everyone, so `mayWrite` is `false`
+   * for it too; this says that the person's rights are not the reason.
+   */
+  lockedForAll?(fieldName: string): boolean;
 }
 
 /** Does `line` hold after the save what the grid works out or copies into the field? */

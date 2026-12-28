@@ -574,6 +574,24 @@ describe('the preview doors with a converter', () => {
     expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
   });
 
+  for (const route of [URL_ROUTE, REDIRECT_ROUTE]) {
+    it(`a 402 (the month's allowance is used up) answers 403 PREVIEW_LIMIT_REACHED on ${route}, not recorded`, async () => {
+      const adapter = await tmpAdapter();
+      const store = new StorageMetadataStore(null);
+      const file = await seedFile(adapter, store);
+      fake.answer = { kind: 'status', status: 402 };
+      const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+      const answer = await settle(routes, route, { params: { fileId: file.id }, headers: { 'accept-language': 'zh-CN' } });
+      expect(answer.status).toBe(403);
+      expect(answer.body.error).toMatchObject({ code: 'PREVIEW_LIMIT_REACHED', userMessage: '本月的在线预览次数已用完，请下载查看。' });
+      expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+      // The next month: the same file converts.
+      fake.answer = { kind: 'pdf' };
+      pastTheRememberedWindow();
+      expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    });
+  }
+
   it('an unreachable converter answers 502 PREVIEW_CONVERTER_UNREACHABLE, not recorded', async () => {
     const adapter = await tmpAdapter();
     const store = new StorageMetadataStore(null);

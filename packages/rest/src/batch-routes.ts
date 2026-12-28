@@ -53,7 +53,7 @@ import type { DroppedFieldsEvent, ValidationAdvisoryEvent } from '@objectstack/s
 import type { SaveReceipt, StoredSaveRecord } from '@objectstack/spec/contracts';
 // The write-response rules (credential-class mask, `internal` omit) for
 // the cross-object batch's direct-engine update arm.
-import { engineStoresSaveOnce, isSaveUnitOver, omitInternalFieldsFromWriteResponse, saveUnitOf } from '@objectstack/core';
+import { engineStoresSaveOnce, isSaveUnitOver, omitInternalFieldsFromWriteResponse, runAsOneBatch, saveUnitOf } from '@objectstack/core';
 // Managing API keys is a signed-in-session act: the rule every other data
 // route of this server asks at `enforceApiAccess`, asked per op here because
 // this route judges each op's object itself.
@@ -746,7 +746,8 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // `rest-batch-no-rollback-driver.test.ts` pins both halves.
                 const save = (): Promise<any[]> => openSave(runOnce, context, { require: true });
                 try {
-                    results = await save().catch((error: unknown) => {
+                    // [#46292] One batch for the engine's calls, the second run's too.
+                    results = await runAsOneBatch(() => save().catch((error: unknown) => {
                         // Refused with rows stored together: the refusal may name
                         // no operation, or the wrong one. All of it is rolled back,
                         // so the save runs again one by one, and that is the answer.
@@ -755,7 +756,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                         rowsTogether = undefined;
                         if (batchHookRefused) standing = { refusal: error };
                         return save();
-                    });
+                    }));
                 } catch (error: unknown) {
                     if (!entered && isTransactionUnsupportedRefusal(error)) {
                         refuseNoTransaction();

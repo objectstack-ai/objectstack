@@ -3879,7 +3879,12 @@ export interface HookEntry {
    * `IObjectQLEngine.registerHook` and `hook-write-unit.ts`. Valid on the six
    * write events only.
    */
-  requireTransaction?: boolean;
+  requireTransaction?: boolean | 'savepoint';
+  /**
+   * [ADR-0172 D2] The fields a `'savepoint'` hook on an update asks for;
+   * see `IObjectQLEngine.registerHook`. Absent: it asks for every update.
+   */
+  transactionFields?: readonly string[];
   /**
    * Original metadata-form `Hook` definition this entry was bound from
    * (when registered via `bindHooksToEngine`). Pure code-paths that call
