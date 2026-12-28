@@ -132,6 +132,15 @@ export interface DefaultDatasourcePluginOptions {
    * default, or its default database file. Never printed: it carries its password.
    */
   operatorNamedUrl?: string;
+  /**
+   * The name of the datasource the project declares, when this `default` is
+   * one. Absent, it is an address the operator or the host named. A PostgreSQL
+   * connection of a declared one reads nothing of the process environment
+   * (`DatasourceConnectionSpec.serverAddress`), and a failed connect names the
+   * datasource. {@link credentialDatasource} implies it; that one is absent
+   * when the declaration brings a credential of its own.
+   */
+  declared?: string;
 }
 
 export class DefaultDatasourcePlugin implements Plugin {
@@ -151,6 +160,7 @@ export class DefaultDatasourcePlugin implements Plugin {
   private readonly factory?: IDatasourceDriverFactory;
   private readonly credentialDatasource?: string;
   private readonly operatorNamedUrl?: string;
+  private readonly declared?: string;
   /** The init()-time local connection service — held for destroy()'s teardown. */
   private connection?: DatasourceConnectionService;
 
@@ -161,6 +171,12 @@ export class DefaultDatasourcePlugin implements Plugin {
     this.factory = opts.factory;
     this.credentialDatasource = opts.credentialDatasource;
     this.operatorNamedUrl = opts.operatorNamedUrl;
+    this.declared = opts.declared ?? opts.credentialDatasource;
+  }
+
+  /** Whose address this is: a declared datasource's, or the server's own. */
+  private provenance(): { declared: string } | { serverAddress: true } {
+    return this.declared !== undefined ? { declared: this.declared } : { serverAddress: true };
   }
 
   private record(): ConnectableDatasource {
@@ -227,6 +243,7 @@ export class DefaultDatasourcePlugin implements Plugin {
     // same DEGRADED BOOT banner when the operator overrides.
     const result = await connection.connect(this.record(), {
       asDefault: true,
+      ...this.provenance(),
       ...(credentialDatasource !== undefined ? { credentialDatasource } : {}),
       context: { origin: 'code', trigger: 'declared-auto' },
     });
@@ -280,6 +297,7 @@ export class DefaultDatasourcePlugin implements Plugin {
       if (typeof shared?.connect === 'function') {
         const result = await shared.connect(this.record(), {
           asDefault: true,
+          ...this.provenance(),
           ...(this.credentialDatasource !== undefined ? { credentialDatasource: this.credentialDatasource } : {}),
           context: { origin: 'code', trigger: 'declared-auto' },
         });

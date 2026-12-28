@@ -137,6 +137,30 @@ describe('[#41907] the declared default datasource reads its own credential vari
       .toBeUndefined();
   }, BOOT_TIMEOUT);
 
+  it('a declared default is never built as the server\'s own address, an operator URL is', async () => {
+    const spec = async (config: StandaloneStackConfig = {}) => {
+      built.specs = [];
+      const answer = await boot(config);
+      await runtime!.getKernel().shutdown();
+      return answer;
+    };
+    expect(await spec()).not.toHaveProperty('serverAddress');
+
+    // Also when the declaration brings a credential of its own.
+    writeFileSync(join(root, 'own.json'), JSON.stringify({
+      manifest: { id: 'com.test.declared-default', name: 'Declared default', version: '1.0.0', type: 'app' },
+      objects: [],
+      datasources: [{ name: 'qa_home', driver: 'mysql', config: { url: URL }, external: { credentialsRef: 'sys_secret:x' } }],
+      datasourceMapping: [{ default: true, datasource: 'qa_home' }],
+    }));
+    expect(await spec({ artifactPath: join(root, 'own.json') })).not.toHaveProperty('serverAddress');
+
+    vi.stubEnv('OS_DATABASE_URL', URL);
+    expect(await spec()).toMatchObject({ serverAddress: true });
+    expect(await spec({ databaseUrlDeclared: 'qa_home' })).not.toHaveProperty('serverAddress');
+    expect(await spec({ databaseUrlDatasource: 'qa_home' })).not.toHaveProperty('serverAddress');
+  }, BOOT_TIMEOUT);
+
   it('a refused login names the variable to set', async () => {
     vi.stubEnv(SWITCH, 'on');
     built.refuse = true;

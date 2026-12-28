@@ -528,6 +528,17 @@ export class DatasourceConnectionService {
        * credentials. Ignored without `asDefault`.
        */
       credentialDatasource?: string;
+      /**
+       * `record` is the server's own database address, not an authored
+       * datasource: see {@link DatasourceConnectionSpec.serverAddress}.
+       */
+      serverAddress?: boolean;
+      /**
+       * With {@link asDefault}: the declared datasource this `default` was
+       * resolved from, when it brings its own credential and
+       * `credentialDatasource` is therefore absent. A failed connect names it.
+       */
+      declared?: string;
     } = {},
   ): Promise<ConnectResult> {
     try {
@@ -610,7 +621,7 @@ export class DatasourceConnectionService {
 
   private async attemptConnect(
     record: ConnectableDatasource,
-    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string } = {},
+    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string; serverAddress?: boolean; declared?: string } = {},
   ): Promise<ConnectResult> {
     const name = record.name;
     const engine = this.cfg.engine();
@@ -838,6 +849,7 @@ export class DatasourceConnectionService {
     try {
       const handle = await factory.create({
         ...toSpec(record),
+        ...(opts.serverAddress === true ? { serverAddress: true } : {}),
         ...(secret ? { secret } : {}),
         ...(credential ? { credential } : {}),
       });
@@ -967,6 +979,13 @@ export class DatasourceConnectionService {
         reason += ` (note: datasource '${slotName}' is defined in code and reads its credential from `
           + `${datasourceEnvCredentialVar(slotName)} at connect only while ${DATASOURCE_ENV_CREDENTIALS_SWITCH} `
           + "is 'on', which it is not on this host)";
+      } else if (opts.asDefault && opts.declared !== undefined) {
+        // The secret store lives in the database this connect opens, so a
+        // `credentialsRef` of the default database can never be read for it.
+        reason += ` (note: this database is the datasource '${opts.declared}' the project declares. An `
+          + '`external.credentialsRef` is not read for the database a server starts on: leave it out and set '
+          + `${datasourceEnvCredentialVar(opts.declared)} with ${DATASOURCE_ENV_CREDENTIALS_SWITCH}=on, or name `
+          + 'the database in OS_DATABASE_URL)';
       }
       return this.handleFailure(record, 'failed-degraded', reason, opts.context, opts.objects, opts.mappedObjects, err);
     }

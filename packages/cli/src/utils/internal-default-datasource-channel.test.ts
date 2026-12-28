@@ -14,6 +14,7 @@ import {
   INTERNAL_PROJECT_DATABASE_ENV,
   readDefaultDatasourceChannel,
   readProjectDatabaseChannel,
+  readDefaultDatasourceDeclared,
   writeDefaultDatasourceChannel,
   writeProjectDatabaseChannel,
 } from './internal-default-datasource-channel.js';
@@ -33,6 +34,23 @@ describe('the default-datasource channel to the serve child', () => {
     expect(readDefaultDatasourceChannel(env)).toBeUndefined();
     env.OS_DATABASE_URL = 'mysql://app@elsewhere:3306/crm';
     expect(readDefaultDatasourceChannel(env)).toBeUndefined();
+  });
+
+  it('says that a URL is declared, also when the declaration brings its own credential, and never carries that', () => {
+    const own = 'postgres://app:hunter2@db:5432/crm';
+    const env: NodeJS.ProcessEnv = { OS_DATABASE_URL: own };
+    writeDefaultDatasourceChannel(env, { url: own, datasourceName: 'crm_primary' });
+    expect(env[INTERNAL_DEFAULT_DATASOURCE_ENV]).not.toContain('hunter2');
+    expect(readDefaultDatasourceDeclared(env)).toBe('crm_primary');
+    expect(readDefaultDatasourceChannel(env)).toBeUndefined();
+
+    env.OS_DATABASE_URL = 'postgres://app@elsewhere:5432/crm';
+    expect(readDefaultDatasourceDeclared(env)).toBeUndefined();
+
+    env.OS_DATABASE_URL = URL;
+    writeDefaultDatasourceChannel(env, { url: URL, datasourceName: 'crm_primary', credentialDatasource: 'crm_primary' });
+    expect(readDefaultDatasourceDeclared(env)).toBe('crm_primary');
+    expect(readDefaultDatasourceChannel(env)).toBe('crm_primary');
   });
 
   it('the parent owns it: an inherited copy is deleted when the URL is an operator\'s', () => {
