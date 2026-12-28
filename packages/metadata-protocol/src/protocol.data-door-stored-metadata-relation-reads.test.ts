@@ -15,6 +15,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+// check:test-source-alias — the protocol's lazy `@objectstack/lint` load is paid at collection, not in a case's window.
+import '@objectstack/lint';
 import { SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation, storedMetadataRelationEvaluateRefusal } from './protocol.js';
 

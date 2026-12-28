@@ -38,6 +38,8 @@ import { STORED_METADATA_BODY_BOUNDARY_CODE, STORED_METADATA_BODY_BOUNDARY_STATU
 import { actionBodyRunnerFactory, hookBodyRunnerFactory, jobBodyRunnerFactory } from './sandbox/body-runner.js';
 import { QuickJSScriptRunner } from './sandbox/quickjs-runner.js';
 import { invokeBusinessAction } from './action-execution.js';
+// Paid at collection, not inside a case's clock (check:test-source-alias): `app-plugin.ts` loads it lazily.
+import '@objectstack/metadata';
 
 const FAMILY = [...STORED_METADATA_BODY_OBJECTS];
 const ORDINARY = 'boundary_note';

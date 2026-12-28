@@ -417,6 +417,14 @@ describe('[#21544] door / seam parity — one collector, one narrowing', () => {
       true,
       RELATED,
     ],
+    [
+      'a family table\'s own read that leaves through a reference field and reaches the family again',
+      'sys_metadata',
+      { where: { created_by: { seam_item: { metadata: { $contains: 'z' } } } } },
+      'metadata',
+      true,
+      { sys_user: { name: 'sys_user', fields: { seam_item: { name: 'seam_item', type: 'lookup', reference: 'sys_metadata' } } } },
+    ],
     ['control: a scalar column of the family beneath a lookup', 'seam_note', { where: { item: { type: 'view' } } }, null, false, RELATED],
     ['control: an ordinary object\'s own column named like the body column', 'seam_note', { where: { metadata: { $contains: 'z' } } }, null, false, RELATED],
     // Controls: scalar columns, and a `having` alias spelled like a family column, run on both.
