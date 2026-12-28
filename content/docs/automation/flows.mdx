@@ -4376,10 +4376,14 @@ a flow with one such step sends to the service at the same time.
 - **After an outside call, the order is the order of the answers.** Do not count
   on row 1 to have written before row 2, or on which row's `save_notice` comes
   last.
-- **Read a value after the outside call, not before it.** Two runs never write
-  at the same moment, but while one waits, another may change the record it has
-  read. A flow that reads a total, calls a service and then writes the total
-  plus one can overwrite what another row added.
+- **Read a value after the outside call, not before it.** While one run waits,
+  another may change the record it has read. A flow that reads a total, calls a
+  service and then writes the total plus one can overwrite what another row
+  added.
+- **Two kinds of work do not wait for the turn,** and can fall between another
+  row's read and write. A step given up at its `timeoutMs` goes on in the
+  background. And a connector of a plugin that reads or writes records in its
+  own action does so while other rows' runs work.
 - **The flows of one record keep their order,** and the second starts when the
   first has returned. So do the flows of different objects or events in one
   atomic batch: the lines' flows find what the order's flow wrote.

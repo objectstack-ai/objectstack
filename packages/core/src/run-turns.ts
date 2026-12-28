@@ -161,6 +161,14 @@ function workingPart(): Part | undefined {
   return part?.works && !part.over ? part : undefined;
 }
 
+/** Nobody waits for `part` any more: it no longer counts, nor does anything it was split into. Called with the turn, so none of them stands in line. */
+function leaveBehind(part: Part): void {
+  if (part.over) return;
+  part.over = true;
+  if (part.works) part.claim.stop();
+  part.forked?.forEach(leaveBehind);
+}
+
 async function goOn(part: Part): Promise<void> {
   if (part.over) return;
   const { claim } = part;
@@ -237,11 +245,7 @@ export async function forkTurn<T, R>(
     return await join(tasks.map((task, i) => run(task, forked[i])));
   } finally {
     if (!part.works) await goOn(part);
-    for (const own of forked) {
-      if (own.over) continue;
-      own.over = true;
-      if (own.works) claim.stop();
-    }
+    forked.forEach(leaveBehind);
     part.forked = undefined;
   }
 }

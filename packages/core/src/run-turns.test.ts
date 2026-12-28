@@ -164,6 +164,25 @@ describe('forkTurn', () => {
     },
   );
 
+  it.each([
+    ['waits outside', () => waitOutside(() => pause(40))],
+    ['works', () => pause(40)],
+    ['stands in line', () => waitOutside(() => pause(5))],
+  ] as const)('a run that gives up on a part whose own part %s gives up its turn at its next call', async (_, going) => {
+    const { log, run } = stage();
+    await runInTurns([
+      run('a', async () => {
+        const block = () => forkTurn([going], (all) => Promise.all(all));
+        await forkTurn([block], ([part]) => Promise.race([part, pause(20)]));
+        await waitOutside(() => pause(200));
+        log.push('a');
+      }),
+      // At work when the part that comes back after 5 ms wants to go on, and still when `a` gives it up.
+      run('b', async () => { await waitOutside(() => pause(1)); await pause(35); await waitOutside(() => pause(60)); log.push('b'); }),
+    ], 10);
+    expect(log).toEqual(['b', 'a']);
+  });
+
   it('a part left behind when its run ends keeps the turn from nobody', async () => {
     const { log, work, run } = stage();
     await runInTurns([
