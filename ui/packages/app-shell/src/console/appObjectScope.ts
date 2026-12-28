@@ -936,7 +936,8 @@ export function readAppObjectScope(
  * ({@link askLinkTargets}). `slotObjects` (objectstack#46443): the objects the
  * slots of the object's slotted page list. The route waits for what the
  * presence read says of them, because the page leaves out a list whose object
- * it is not handed: absent must mean not registered, never not asked.
+ * it is not handed: absent must never mean not asked. It means what that read
+ * can tell: not registered, or not for this reader, or a read that failed.
  */
 function readObjectRouteNames(
   readObjectScope: ReadObjectScope,
@@ -991,7 +992,6 @@ function readObjectRouteNames(
   const beside = synthesizedRecordPage && routeDef ? [RECORD_REACTION_OBJECT] : [];
   const served = routeDef ? servedByName(readObjectScope, undefined, names, [...lookupCandidates, ...waitedCandidates, ...beside]) : [];
   const lookups = served.filter((name) => lookupCandidates.includes(name));
-  const waitedNames = served.filter((name) => waitedCandidates.includes(name));
   // The lookup targets are asked without views, through the same scope as the
   // route's names: a lookup cell links and names its target and reads none of
   // its views, and a target outside the app bundle (`sys_user`) composed with
@@ -1024,15 +1024,35 @@ function readObjectRouteNames(
   // drawn; it is not the route's failure (`routeOutcome` reads the route's own
   // object only). objectstack#41809 — the wait is for the presence read's
   // answer, then for the served names it answered (no request of their own)
-  // to be in the scope this route hands the view.
-  const { presence, held } = readObjectPresence(readObjectScope, undefined, waitedCandidates.filter((name) => !names.includes(name)));
-  const decided = held !== null && routeReadDone(presence as unknown as AppObjectScope);
+  // to be in the scope this route hands the view. objectstack#46443 — each
+  // name is judged on what the presence read last answered of it, so a page
+  // already drawn never falls back to its skeleton: a metadata refresh asks
+  // every name again and keeps the last answer while it does, and the open
+  // palette puts its entries' names among the route's own (`names`), where one
+  // this runtime does not register is asked by name.
+  const waited = waitedCandidates.filter((name) => name !== objectName && !relatedNames.includes(name));
+  const { presence, held } = readObjectPresence(readObjectScope, undefined, waited);
+  const holds = (objects: readonly unknown[], name: string) => objects.some((o: any) => o?.name === name);
+  // A failed read the server answered keeps that answer until the next one.
+  const failures = (presence as Partial<ScopeReadOutcomes>).answers ?? {};
+  const decided =
+    held !== null &&
+    (routeReadDone(presence as unknown as AppObjectScope) ||
+      waited.every((name) => presence.missing.includes(name) || holds(presence.objects, name) || name in failures));
+  const waitedNames = waited.filter((name) => holds(presence.objects, name));
   const waitedRead = waitedNames.length > 0 ? readNames(waitedNames) : null;
+  // A name the read above answered from the presence read joined the scope
+  // after `first` was read.
+  let scope = first;
+  if (!waitedNames.every((name) => holds(first.objects, name))) {
+    const again = read(names);
+    scope = relatedNames.length > 0 ? inRelatedOrder(again, relatedNames) : again;
+  }
   const waitedDone =
     !waitedRead ||
     failedNamesOf(waitedRead).length > 0 ||
-    (waitedRead.settled && waitedNames.every((name) => waitedRead.missing.includes(name) || first.objects.some((o: any) => o?.name === name)));
-  return { scope: first, ready: ready && childrenDone && decided && waitedDone, ...routeOutcome };
+    waitedNames.every((name) => waitedRead.missing.includes(name) || holds(scope.objects, name));
+  return { scope, ready: ready && childrenDone && decided && waitedDone, ...routeOutcome };
 }
 
 /**
@@ -1376,6 +1396,13 @@ function useEmbeddedRecordRead(): (objectName: string) => AppObjectScopeRead {
   const metadata = useMetadata();
   const { readObjectScope, readRecordPages, getTypeStatus } = metadata;
   const { appName, objectsReferencing } = useReferencingInApp();
+  // objectstack#46443 — the pages last answered stand while they are asked
+  // again, so a record already drawn is not taken away for that read.
+  const answeredPages = useRef<{ objectName: string; read: PagesRead } | null>(null);
+  const settledPages = (name: string, read: PagesRead): PagesRead => {
+    if (read.settled) answeredPages.current = { objectName: name, read };
+    return !read.settled && answeredPages.current?.objectName === name ? answeredPages.current.read : read;
+  };
   return (objectName) => readAppObjectScope(
     readObjectScope,
     // Only its name: the page's assignment to an app is judged by it. The app's
@@ -1386,10 +1413,13 @@ function useEmbeddedRecordRead(): (objectName: string) => AppObjectScopeRead {
     [],
     undefined,
     (name) => {
-      if (readRecordPages) return readRecordPages(name);
+      if (readRecordPages) return settledPages(name, readRecordPages(name));
       const pages = metadata.pages;
       const status = getTypeStatus?.('page');
-      return { pages: Array.isArray(pages) ? pages : [], settled: status === undefined || status === 'ready' || status === 'error' };
+      return settledPages(name, {
+        pages: Array.isArray(pages) ? pages : [],
+        settled: status === undefined || status === 'ready' || status === 'error',
+      });
     },
     undefined,
     objectsReferencing,

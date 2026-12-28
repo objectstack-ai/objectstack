@@ -46,7 +46,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useParams } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useNavigate, useParams } from 'react-router-dom';
 import { AuthProvider, ActiveOrganizationStorage } from '@object-ui/auth';
 import type { AuthClient, AuthOrganization } from '@object-ui/auth';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists';
@@ -181,7 +181,7 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 
 import { AppContent } from '../AppContent';
-import { MetadataProvider } from '../../providers/MetadataProvider';
+import { MetadataProvider, useMetadata } from '../../providers/MetadataProvider';
 
 type Doc = { name: string; [key: string]: unknown };
 
@@ -249,6 +249,10 @@ const server = {
   refuse: {} as Record<string, { httpStatus: number; code: string }>,
   /** objectstack#41809 — while set, a `?names=` read answers once it resolves. */
   holdNames: null as Promise<void> | null,
+  /** objectstack#46443 — while set, a by-name object read answers once it resolves. */
+  holdItems: null as Promise<void> | null,
+  /** objectstack#46443 — while set, a `?names=` read fails with this server answer. */
+  failNames: null as { httpStatus: number; code: string } | null,
 };
 
 function makeAdapter() {
@@ -267,6 +271,7 @@ function makeAdapter() {
           // holds and leaves an absent one out, as the list door does.
           if (options?.names) {
             server.calls.push(`${type}?names=${options.names.join(',')}`);
+            if (server.failNames) return Promise.reject(Object.assign(new Error(server.failNames.code), server.failNames));
             // objectstack#41809 — and leaves out a name the caller is refused, as it leaves out an absent one.
             const named: any[] =
               type === 'object' ? server.objects.filter((o: any) => options.names!.includes(o.name) && !server.refuse[o.name]) : [];
@@ -287,6 +292,11 @@ function makeAdapter() {
           const bundled = peek?.status === 'ready' ? peek.items.get(type)?.get(name) : undefined;
           if (bundled) return Promise.resolve(structuredClone(bundled.envelope));
           server.calls.push(`${type}/${name}`);
+          if (server.holdItems) {
+            const held = server.holdItems;
+            server.holdItems = null;
+            return held.then(() => getItem(type, name));
+          }
           const refusal = type === 'object' ? server.refuse[name] : undefined;
           if (refusal) return Promise.reject(Object.assign(new Error(refusal.code), refusal));
           const item = (type === 'object' ? server.objects : []).find((o) => o.name === name);
@@ -319,11 +329,24 @@ function authClient(): AuthClient {
   } as unknown as AuthClient;
 }
 
+/** objectstack#46443 — what a case does to a page already drawn: go to an address, or refresh the metadata. */
+const controls = { go: (_to: string) => {}, refresh: async () => {} };
+function Controls() {
+  const navigate = useNavigate();
+  const { refresh } = useMetadata();
+  React.useEffect(() => {
+    controls.go = (to) => void navigate(to);
+    controls.refresh = () => refresh();
+  });
+  return null;
+}
+
 function boot(url: string) {
   render(
     <AuthProvider authUrl="/api/auth" client={authClient()}>
       <MetadataProvider adapter={makeAdapter()}>
         <MemoryRouter initialEntries={[url]}>
+          <Controls />
           <Routes>
             <Route path="/apps/:appName/*" element={<AppContent />} />
           </Routes>
@@ -350,6 +373,8 @@ beforeEach(() => {
   server.pages = [];
   server.refuse = {};
   server.holdNames = null;
+  server.failNames = null;
+  server.holdItems = null;
   recordViewRenders.length = 0;
   pageDrawer.on = false;
   pageDiscussion.on = false;
@@ -996,6 +1021,84 @@ describe('a record route with a slotted page reads the objects its slots list (o
       .concat({ name: 'crm_partner', _packageId: 'app.partner', fields: {} });
     await open(slotted('crm_campaign'));
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_partner'));
+  });
+
+  describe('a page already drawn stays where it is, with what is typed in it', () => {
+    const URL = '/apps/crm/crm_account/record/r1';
+    /** An entry that does not require its object, so the open palette asks for that object by name. */
+    const MENU_APP: Doc = { ...CRM_APP, navigation: [...CRM_APP.navigation, objectEntry('crm_retired')] };
+    const RETIRED: Doc = { name: 'crm_retired', _packageId: CRM, fields: {} };
+    const FAILED = { httpStatus: 503, code: 'SERVICE_UNAVAILABLE' };
+    const drawn = async () => {
+      server.apps = [MENU_APP];
+      await open(slotted('crm_retired'), MENU_APP);
+      return screen.getByTestId('record-view');
+    };
+    const step = async (run: () => unknown) => {
+      await act(async () => { await run(); });
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that the page is not taken away later either
+      await act(async () => { await settle(); });
+    };
+
+    /** A refresh whose `?names=` read is on the wire for a while; `during` looks at the page then. */
+    const refresh = async (during: () => void) => {
+      let land!: () => void;
+      server.holdNames = new Promise<void>((resolve) => { land = resolve; });
+      let refreshed: Promise<void> | undefined;
+      await step(() => { refreshed = controls.refresh(); });
+      during();
+      await step(() => { land(); return refreshed; });
+    };
+
+    it('when the palette opens over a list of an object this install does not register', async () => {
+      const page = await drawn();
+      await step(() => controls.go(`${URL}?palette=1`));
+      expect(server.calls).toContain('object/crm_retired');
+      expect(screen.getByTestId('record-view')).toBe(page);
+    });
+
+    it('when the metadata is refreshed', async () => {
+      const page = await drawn();
+      await refresh(() => expect(screen.getByTestId('record-view')).toBe(page));
+      expect(screen.getByTestId('record-view')).toBe(page);
+    });
+
+    it('when the metadata is refreshed after the server failed to say which objects there are', async () => {
+      server.failNames = FAILED;
+      const page = await drawn();
+      server.failNames = null;
+      await refresh(() => expect(screen.getByTestId('record-view')).toBe(page));
+      expect(screen.getByTestId('record-view')).toBe(page);
+    });
+
+    it('when a refresh brings the object, whose list then has it', async () => {
+      const page = await drawn();
+      server.objects = OBJECTS.concat(RETIRED);
+      await refresh(() => expect(screen.getByTestId('record-view')).toBe(page));
+      expect(screen.getByTestId('record-view')).toBe(page);
+      expect(page).toHaveTextContent('crm_retired');
+    });
+
+    it('when a refresh brings the object the palette asked for, before its own read has answered', async () => {
+      const page = await drawn();
+      await step(() => controls.go(`${URL}?palette=1`));
+      server.objects = OBJECTS.concat(RETIRED);
+      let land!: () => void;
+      server.holdItems = new Promise<void>((resolve) => { land = resolve; });
+      let refreshed: Promise<void> | undefined;
+      await step(() => { refreshed = controls.refresh(); });
+      expect(screen.getByTestId('record-view')).toBe(page);
+      await step(() => { land(); return refreshed; });
+      expect(screen.getByTestId('record-view')).toBe(page);
+      expect(page).toHaveTextContent('crm_retired');
+    });
+  });
+
+  it('opened with the palette in its address, it is drawn without the list of an object this install does not register', async () => {
+    const app: Doc = { ...CRM_APP, navigation: [...CRM_APP.navigation, objectEntry('crm_retired')] };
+    server.apps = [app];
+    await open(slotted('crm_retired'), app, '/apps/crm/crm_account/record/r1?palette=1');
+    expect(recordViewRenders[0]).not.toContain('crm_retired');
   });
 
   it('CONTROL: a slotted page that lists only what points at the record asks nothing more', async () => {

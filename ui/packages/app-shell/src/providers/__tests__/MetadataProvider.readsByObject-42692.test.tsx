@@ -103,6 +103,8 @@ const SALES = { name: 'sales', _packageId: 'app.sales', navigation: [{ id: 'n1',
 
 /** A page the server serves in this case alone. */
 let slottedPage: Doc | null = null;
+/** While set, a read of an object's pages answers once it resolves. */
+let holdPages: Promise<void> | null = null;
 
 function deskBundle() {
   const items = new Map<string, Map<string, { item: unknown; envelope: Record<string, unknown> }>>();
@@ -143,6 +145,7 @@ function makeAdapter(server: Server) {
       readItemsOfObject: async (type: 'page' | 'view', objectName: string) => {
         calls.push(`${type}?object=${objectName}`);
         if (server.byObject === 'refused') throw refusal(503);
+        if (type === 'page') await holdPages;
         return structuredClone((type === 'page' ? [...PAGES, ...(slottedPage ? [slottedPage] : [])] : VIEWS).filter((it) => it.object === objectName));
       },
     }),
@@ -238,6 +241,7 @@ beforeEach(() => {
   drawn.objects = [];
   drawn.first = null;
   slottedPage = null;
+  holdPages = null;
   childObjects = [];
   undrawn = 0;
   linksOf = null;
@@ -293,16 +297,43 @@ describe('a record embedded in the inbox reads by object (objectstack#42692)', (
   });
 
   // objectstack#46443 — the slots of a slotted page are drawn embedded too.
-  it('an object its slotted page lists is read as well, though it does not point at the record', async () => {
-    slottedPage = {
-      name: 'deal_page', type: 'record', object: 'sales_deal', kind: 'slotted',
-      slots: { details: [{ type: 'record:related_list', properties: { objectName: 'unrelated' } }] },
-    };
-    const { calls } = await open('sales_deal');
-    expect(drawn.first).toContain('unrelated');
-    expect(pointing(drawn.objects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']);
-    expect(wholeLists(calls)).toEqual([]);
-    expect(calls).not.toContain('object/unrelated');
+  describe('with a slotted page that lists an object that does not point at the record', () => {
+    beforeEach(() => {
+      slottedPage = {
+        name: 'deal_page', type: 'record', object: 'sales_deal', kind: 'slotted',
+        slots: { details: [{ type: 'record:related_list', properties: { objectName: 'unrelated' } }] },
+      };
+    });
+
+    it('that object is read as well', async () => {
+      const { calls } = await open('sales_deal');
+      expect(drawn.first).toContain('unrelated');
+      expect(pointing(drawn.objects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']);
+      expect(wholeLists(calls)).toEqual([]);
+      expect(calls).not.toContain('object/unrelated');
+    });
+
+    it('the record waits for its pages, which name that object', async () => {
+      let land!: () => void;
+      holdPages = new Promise<void>((resolve) => { land = resolve; });
+      const opened = open('sales_deal');
+      await waitFor(() => expect(names(childObjects)).toContain('sales_alpha'));
+      // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing is drawn before the pages answer
+      await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+      expect(screen.queryByTestId('record-stub')).toBeNull();
+      land();
+      await opened;
+      expect(drawn.first).toContain('unrelated');
+    });
+
+    it('a record already drawn stays while its pages are asked again', async () => {
+      const { calls } = await open('sales_deal');
+      const record = screen.getByTestId('record-stub');
+      const asked = calls.filter((c) => c === 'page?object=sales_deal').length;
+      act(() => ctx.invalidate('page', 'deal_page'));
+      await waitFor(() => expect(calls.filter((c) => c === 'page?object=sales_deal').length).toBe(asked + 1));
+      expect(screen.getByTestId('record-stub')).toBe(record);
+    });
   });
 
   it('of an object no app lists in its menu: the same', async () => {
