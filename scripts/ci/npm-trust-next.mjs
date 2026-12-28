@@ -34,9 +34,8 @@
 // again when it closes; with the pause between two packages that is about
 // eighty packages, so the whole group takes a second factor two or three times.
 //
-// A run that stopped is started again with the same command. npm refuses a
-// second registration, so after a refused one this asks npm what the package
-// has: the registration above is counted as done, another one is named and left
+// A run that stopped is started again with the same command. npm refuses
+// what a package has already, so after a refusal this asks npm what that is: the registration above is counted as done, another one is named and left
 // alone (npm's `npm trust revoke` removes it), and no answer stops the run,
 // since the next package would fail the same way.
 //
@@ -104,8 +103,21 @@ export async function register(names, { npm, renew = false, sleep = (ms) => new 
       continue;
     }
     await sleep(PAUSE_MS);
-    const listed = npm(['trust', 'list', name, '--json'], { capture: true });
-    const items = listed.status === 0 ? parseTrustList(listed.stdout) : null;
+    const read = () => {
+      const listed = npm(['trust', 'list', name, '--json'], { capture: true });
+      return listed.status === 0 ? parseTrustList(listed.stdout) : null;
+    };
+    let items = read();
+    if (items === null) {
+      // npm cannot ask for the second factor while its answer is read by this
+      // script, so the same question goes to the terminal once.
+      log('  npm did not say what this package has. Asking again in the terminal: if it wants the second factor, tick the choice to skip it for five minutes.');
+      await sleep(PAUSE_MS);
+      if (npm(['trust', 'list', name], { capture: false }).status === 0) {
+        await sleep(PAUSE_MS);
+        items = read();
+      }
+    }
     const ours = items?.filter(isOurTrust) ?? [];
     if (renew && ours.length) {
       const steps = [...ours.map(({ id }) => ['trust', 'revoke', name, '--id', String(id)]), trustArgs(name)];
@@ -174,7 +186,7 @@ export async function main(argv = process.argv.slice(2), { env = process.env, np
     const r = await register(names, { npm, renew, sleep, log });
     log(`\n${r.created.length} registered now, ${r.renewed.length} renewed, ${r.already.length} already registered, ${r.different.length} with another registration, of ${names.length}.`);
     if (r.different.length) error(`Another registration stands on: ${r.different.join(', ')}. Look at it with \`npm trust list PKG\`, remove it with \`npm trust revoke PKG --id ID\` if nobody needs it, then run this again.`);
-    if (r.stopped) error(`Stopped at ${r.stopped}: npm refused the registration and did not say what the package has (its message is above). Check \`npm whoami\` and that the account may publish the package, then run the same command again; what is done is skipped.`);
+    if (r.stopped) error(`Stopped at ${r.stopped}: npm refused the registration and did not say what the package has (its message is above). Check \`npm whoami\`, that the account may publish the package, and that the choice to skip the second factor for five minutes was ticked, then run the same command again; what is done is skipped.`);
     if (r.already.length) log('npm does not say whether a registration that stood already has lapsed. If release.yml reports that npm refuses such a package, run this again with --run --renew and its name.');
     if (r.stopped || r.different.length) return 1;
     log('Done. npm drops these registrations when no publish follows within two days: turn the switch on today.');

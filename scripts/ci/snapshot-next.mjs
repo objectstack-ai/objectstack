@@ -2046,7 +2046,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the publish mode: automatic only on the schedule, switched on, with settings that hold': 13,
   'every workflow: the stable gate, and one job alone at npm-next': 15,
   'publishing without a token: the job, then a credential for every package': 11,
-  'npm-trust-next: one registration per package, always with the environment': 12,
+  'npm-trust-next: one registration per package, always with the environment': 13,
   'release.yml: exclusivity, evaluated job by job': 7,
   'release.yml: two clocks on one schedule': 13,
   'release.yml: the daily supersede job': 9,
@@ -2864,13 +2864,16 @@ export async function selfTest() {
   const OURS = { id: '1', type: 'github', ...TRUST, permissions: ['createPackage'] };
   const pretty = (...items) => items.map((item) => `\n${JSON.stringify(item, null, 2)}\n`).join('');
   // npm, stubbed: `has` is what each package is registered as; a create on one that has any is refused.
-  const driveTrust = async (argv, { has = {}, version = '12.2.3', env = {}, tty = true, list = null, broken = [], brokenRevoke = false } = {}) => {
+  const driveTrust = async (argv, { has = {}, version = '12.2.3', env = {}, tty = true, list = null, broken = [], brokenRevoke = false, pipedNeedsFactor = false } = {}) => {
     const calls = [];
     const out = [];
-    const npm = (args) => {
+    let factor = !pipedNeedsFactor;
+    const npm = (args, { capture }) => {
       calls.push(args.join(' '));
       if (args[0] === '--version') return { status: 0, stdout: `${version}\n` };
       if (args[1] === 'revoke') return { status: brokenRevoke ? 1 : (delete has[args[2]], 0), stdout: '' };
+      if (args[1] === 'list' && !capture) factor = true;
+      if (args[1] === 'list' && !factor) return { status: 1, stdout: '' };
       if (args[1] === 'list') return list ?? { status: 0, stdout: pretty(...(has[args[2]] ?? [])) };
       if (has[args[2]] || broken.includes(args[2])) return { status: 1, stdout: '' };
       has[args[2]] = [OURS];
@@ -2899,6 +2902,10 @@ export async function selfTest() {
     const others = [{ ...OURS, environment: undefined }, { ...OURS, environment: 'release' }, { ...OURS, file: 'ci.yml' }, { ...OURS, permissions: ['createStagedPackage'] }];
     const runs = await Promise.all(others.map((other) => driveTrust(['--run'], { has: { '@o/a': [other] } })));
     return !others.some(isOurTrust) && runs.every((r) => r.exit === 1 && r.text.includes('stands on: @o/a') && r.creates.length === 3 && !r.calls.some((c) => c.includes('revoke')));
+  });
+  await t('⭐ started again where npm wants the second factor for the list, it asks once in the terminal and goes on', async () => {
+    const r = await driveTrust(['--run'], { has: { '@o/a': [OURS], '@o/b': [OURS] }, pipedNeedsFactor: true });
+    return r.exit === 0 && r.text.includes('1 registered now, 0 renewed, 2 already registered') && r.calls.filter((c) => /^trust list \S+$/.test(c)).join() === 'trust list @o/a';
   });
   await t('⭐ --renew deletes our registration by its id and makes it again, registers a missing one, and never touches another', async () => {
     const r = await driveTrust(['--run', '--renew'], { has: { '@o/a': [OURS], '@o/b': [{ ...OURS, id: '7', file: 'ci.yml' }] } });

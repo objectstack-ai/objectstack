@@ -251,6 +251,13 @@ snapshot waits for an approval at `release` again. A run that is already queued 
 read the old value: cancel it by hand. Do not cancel one that is already publishing: that
 leaves the group half on npm.
 
+⛔ **Never delete `npm-next`, and never let it admit more than `main`, while the packages are
+registered.** The registrations are kept by npm and do not go with the environment. A job
+that names an environment that does not exist creates it with no protection, so a
+`release.yml` changed on any branch could then publish every package, under `latest` too.
+To end this lane for good, turn the switch off, then remove the registration of every
+package (`npm trust list PKG`, `npm trust revoke PKG --id ID`), and delete the environment last.
+
 While the switch is on, the preflight reads steps 1 and 2 on every day that has something
 to publish, and refuses, with the card, when either does not hold. The job then asks npm
 for every package whether it may publish it, before it names a version, and refuses,
