@@ -1,6 +1,5 @@
 ---
 '@objectstack/spec': minor
-'@objectstack/core': patch
 '@objectstack/lint': patch
 '@objectstack/cli': patch
 '@objectstack/verify': patch
