@@ -183,6 +183,7 @@ const fr = {
     serverFault: 'L’action n’a pas abouti en raison d’une erreur sur le serveur. Réessayez. Si le problème persiste, contactez votre administrateur.',
     recordStillLoading: 'Cet enregistrement est en cours de chargement. Réessayez dans un instant.',
     notRunInPreview: 'Les actions ne s’exécutent que sur la page réelle, pas dans cet aperçu.',
+    notRunInDesignMode: 'Cette action ne s’exécute pas en mode Conception.',
     serviceUnavailable: 'Cette action nécessite un service qui n’est pas disponible dans ce système. Contactez votre administrateur.',
     printInBrowser: 'L’impression dans un fichier n’est pas configurée ici, cette page s’est donc ouverte : imprimez-la depuis votre navigateur.',
     selectExactlyOneRow: 'Cette action porte sur un seul enregistrement — sélectionnez exactement une ligne.',

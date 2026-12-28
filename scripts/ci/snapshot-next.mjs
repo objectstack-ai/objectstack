@@ -344,8 +344,12 @@ export const TOKEN_LINE = `NPM_TOKEN: \${{ ${MODE_OUTPUT} == 'automatic' && secr
 // The guard step's condition, and the step env it reads.
 export const AUTOMATIC_GUARD = Object.freeze([
   `if [ "\${PUBLISH_MODE}" = 'automatic' ]; then`,
-  `if [ "\${EVENT_NAME}" != 'schedule' ] || [ "\${RUN_ATTEMPT}" != '1' ] || [ "\${AUTOPUBLISH_SWITCH}" != 'true' ]; then`,
+  `if [ "\${EVENT_NAME}" != 'schedule' ] || [ "\${RUN_ATTEMPT}" != '1' ]; then`,
   'echo "refusal=automatic-withheld" >> "$GITHUB_OUTPUT"',
+  '<error>',
+  'exit 1',
+  'fi',
+  `if [ "\${AUTOPUBLISH_SWITCH}" != 'true' ]; then`,
   '<error>',
   'exit 1',
   'fi',
@@ -1329,15 +1333,15 @@ export function snapshotWiring(yamlText, publishScriptText) {
   if (!readsRefusal(ifText)) findings.push(`\`${SNAPSHOT_JOB}\`'s \`if:\` does not require \`needs.${PREFLIGHT_JOB}.outputs.refusal == ''\`: a quiet skip is a GREEN preflight, and it would queue a prompt`);
   if (supersedeJob && !readsRefusal(guardClock(supersedeJob).text)) findings.push(`\`${SUPERSEDE_JOB}\`'s \`if:\` does not require \`needs.${PREFLIGHT_JOB}.outputs.refusal == ''\`: a quiet skip would cancel yesterday's prompt with nothing to replace it`);
 
-  // The card (header; ruled item 4): one job, two cases, the full-run card's filer.
+  // The card (header; ruled item 4): one job, three cases, the full-run card's filer.
   if (!cardJob) {
     findings.push(`release.yml has no \`${CARD_JOB}\` job: an unexpected refusal, or a publish that fails after the approval, would reach nobody (GitHub mails a scheduled run's failure to the cron's author alone)`);
   } else {
     const card = codeLines(cardJob);
     const clock = clocks[CARD_JOB];
     if (!/^(always\(\)|!cancelled\(\)) &&/.test(clock.text)) findings.push(`\`${CARD_JOB}\`'s \`if:\` must open with \`always() &&\` (or \`!cancelled() &&\`): it files on a FAILED preflight or snapshot job, which \`success()\` never reaches`);
-    if (!/needs\.snapshot-next-preflight\.result == 'failure'/.test(clock.text) || !readsRefusal(clock.text) || !/needs\.snapshot-next\.result == 'failure' && needs\.snapshot-next\.outputs\.refusal == ''/.test(clock.text)) {
-      findings.push(`\`${CARD_JOB}\`'s \`if:\` must name its two cases -- a failed preflight whose \`refusal\` output is empty (unexpected), or a failed snapshot job whose \`refusal\` output is empty (a publish failure) -- and no other (if: ${clock.text || 'none'})`);
+    if (!/needs\.snapshot-next-preflight\.result == 'failure'/.test(clock.text) || !readsRefusal(clock.text) || !/needs\.snapshot-next\.result == 'failure' && needs\.snapshot-next\.outputs\.refusal == ''/.test(clock.text) || !/needs\.snapshot-next\.result == 'cancelled' && needs\.snapshot-next\.outputs\.version != ''/.test(clock.text)) {
+      findings.push(`\`${CARD_JOB}\`'s \`if:\` must name its three cases -- a failed preflight whose \`refusal\` output is empty (unexpected), or a failed snapshot job whose \`refusal\` output is empty (a publish failure), or one cancelled after its \`version\` output was set -- and no other (if: ${clock.text || 'none'})`);
     }
     const cardNeeds = needsOf(card);
     if ([...cardNeeds].sort().join() !== [PREFLIGHT_JOB, SNAPSHOT_JOB].sort().join()) findings.push(`\`${CARD_JOB}\` must need \`${PREFLIGHT_JOB}\` and \`${SNAPSHOT_JOB}\`, nothing else (needs: ${cardNeeds.join(', ') || 'none'})`);
@@ -1346,7 +1350,7 @@ export function snapshotWiring(yamlText, publishScriptText) {
     if (!has(card, /^ {6}contents:\s*read\s*$/) || has(card, /^ {6}contents:\s*write\b/)) findings.push(`\`${CARD_JOB}\` must hold \`contents: read\` and nothing more for contents`);
     if (has(card, /^ {6}actions:\s*write\b/)) findings.push(`\`${CARD_JOB}\` holds \`actions: write\`: a card filer cancels nothing`);
     if (!has(card, new RegExp(escapeRe(CARD_STEP_MODULE))) || !has(card, new RegExp(`\\b${CARD_STEP}\\b`))) findings.push(`\`${CARD_JOB}\` must file through \`${CARD_STEP}\` of \`${CARD_STEP_MODULE}\` -- the full-run card's own filer and de-dup, never a second filer`);
-    for (const key of ['SNAPSHOT_CARD_PREFLIGHT_RESULT', 'SNAPSHOT_CARD_PREFLIGHT_REFUSAL', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_SNAPSHOT_REFUSAL', 'SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT']) {
+    for (const key of ['SNAPSHOT_CARD_PREFLIGHT_RESULT', 'SNAPSHOT_CARD_PREFLIGHT_REFUSAL', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_SNAPSHOT_REFUSAL', 'SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT', 'SNAPSHOT_CARD_VERSION']) {
       if (!has(card, new RegExp(`^ {10}${key}:`))) findings.push(`\`${CARD_JOB}\` hands the filer no \`${key}\`: the card could not judge its case, or could not give the reason, the run and the candidate commit`);
     }
     if (has(card, /^\s*continue-on-error:\s*true\b/)) findings.push(`\`${CARD_JOB}\` sets continue-on-error, so a card that did not file cannot conclude failure`);
@@ -2397,10 +2401,10 @@ export async function selfTest() {
     const cond = AUTOMATIC_GUARD[1];
     const at = yml.indexOf(cond);
     const after = (from, to) => yml.slice(0, at) + yml.slice(at).replace(from, to);
-    return ["[ \"${EVENT_NAME}\" != 'schedule' ] || ", "[ \"${RUN_ATTEMPT}\" != '1' ] || ", " || [ \"${AUTOPUBLISH_SWITCH}\" != 'true' ]"].every((part) => cond.includes(part) && fires(yml.replace(cond, cond.replace(part, '')), 'guard step must refuse'))
-      && fires(after(AUTOMATIC_GUARD[6], 'if false; then'), 'guard step must refuse') && fires(after('exit 1', 'true'), 'guard step must refuse') && fires(after(AUTOMATIC_GUARD[2], 'true'), 'guard step must refuse');
+    return ["[ \"${EVENT_NAME}\" != 'schedule' ] || ", " || [ \"${RUN_ATTEMPT}\" != '1' ]"].every((part) => cond.includes(part) && fires(yml.replace(cond, cond.replace(part, '')), 'guard step must refuse'))
+      && [6, 10].every((n) => fires(after(AUTOMATIC_GUARD[n], 'if false; then'), 'guard step must refuse')) && fires(after('exit 1', 'true'), 'guard step must refuse') && fires(after(AUTOMATIC_GUARD[2], 'true'), 'guard step must refuse');
   });
-  await t('a snapshot job that does not hand on the refusal, or a card job that does not read it, is refused', () => fires(yml.replace('      refusal: ${{ steps.guard.outputs.refusal }}\n', ''), 'hand on the guard') && fires(yml.replace(" &&\n        needs.snapshot-next.outputs.refusal == ''", ''), 'its two cases'));
+  await t('a snapshot job that does not hand on the refusal, or a card job that does not read it, is refused', () => fires(yml.replace('      refusal: ${{ steps.guard.outputs.refusal }}\n', ''), 'hand on the guard') && fires(yml.replace(" &&\n        needs.snapshot-next.outputs.refusal == ''", ''), 'its three cases'));
   await t('a guard step reading any of them from elsewhere is refused', () => AUTOMATIC_GUARD_ENV.every((line) => {
     const at = yml.indexOf('      - name: Guard the approved snapshot');
     return fires(yml.slice(0, at) + yml.slice(at).replace(line, line.replace(/: .*/, ": 'true'")), 'guard step must refuse');
@@ -2612,11 +2616,11 @@ export async function selfTest() {
   await t('a preflight (either job) without --commit is refused: the same-commit check would not be read', () => fires(mutPre(/(snapshot-next\.mjs"? preflight --main-ref refs\/remotes\/origin\/main) --commit "\$COMMIT"/, '$1'), 'without `--commit`') && fires(mutSnap(/(snapshot-next\.mjs"? preflight --main-ref refs\/remotes\/origin\/main) --commit "\$COMMIT"/, '$1'), 'without `--commit`'));
   await t('a snapshot job that never records the commit, records it after the guard, or guards without reading it back, is refused', () => fires(mutSnap(new RegExp(`\\n {8}run: ${escapeRe(RECORD_COMMIT_CALL)}\\n`), '\n        run: true\n'), 'never runs') && fires(mutSnap(new RegExp(`\\n {6}- name: [^\\n]*\\n(?: {8}[^\\n]*\\n)*? {8}run: ${escapeRe(RECORD_COMMIT_CALL)}\\n`), '\n').replace(new RegExp(`(\\n {8}run: ${escapeRe(LANE_TOOLING_CALL)} guard[^\\n]*\\n)`), `$1      - run: ${RECORD_COMMIT_CALL}\n`), 'before the guard') && fires(mutSnap(/(snapshot-next\.mjs"? guard --pack-dir "\$\{RUNNER_TEMP\}\/snapshot-next-pack") --commit "\$COMMIT"/, '$1'), 'read the recorded commit back'));
   await t('⛔ a snapshot job, or a supersede, whose if: does not require an empty `refusal` output is refused: a quiet skip is a GREEN preflight', () => fires(mutSnap(/\n {6}needs\.snapshot-next-preflight\.outputs\.refusal == '' &&\n/, '\n'), `\`${SNAPSHOT_JOB}\`'s \`if:\` does not require`) && fires(mutSup(/\n {6}needs\.snapshot-next-preflight\.outputs\.refusal == '' &&\n/, '\n'), `\`${SUPERSEDE_JOB}\`'s \`if:\` does not require`));
-  await t('a card job under success() (which never reaches a failed upstream) is refused, and one that lost a case is refused', () => fires(mutCard(/(\n {4}if: >-\n\s*)always\(\) &&/, '$1success() &&'), 'always()') && fires(mutCard(/ \|\|\n\s*\(needs\.snapshot-next\.result == 'failure' &&\n\s*needs\.snapshot-next\.outputs\.refusal == ''\)/, ''), 'two cases'));
+  await t('a card job under success() (which never reaches a failed upstream) is refused, and one that lost a case is refused', () => fires(mutCard(/(\n {4}if: >-\n\s*)always\(\) &&/, '$1success() &&'), 'always()') && fires(mutCard(/ \|\|\n\s*\(needs\.snapshot-next\.result == 'failure' &&\n\s*needs\.snapshot-next\.outputs\.refusal == ''\)/, ''), 'three cases') && fires(mutCard(/ \|\|\n\s*\(needs\.snapshot-next\.result == 'cancelled' &&\n\s*needs\.snapshot-next\.outputs\.version != ''\)/, ''), 'three cases') && fires(mutCard(/ &&\n\s*needs\.snapshot-next\.outputs\.version != ''/, ''), 'three cases'));
   await t('a card job needing the preflight alone, or the supersede too, is refused', () => fires(mutCard(/\n {4}needs: \[snapshot-next-preflight, snapshot-next\]\n/, '\n    needs: [snapshot-next-preflight]\n'), 'nothing else') && fires(mutCard(/\n {4}needs: \[snapshot-next-preflight, snapshot-next\]\n/, '\n    needs: [snapshot-next-preflight, snapshot-next, snapshot-next-supersede]\n'), 'nothing else'));
   await t('a card job without issues: write, with contents: write, with actions: write, or held at an environment is refused', () => fires(mutCard(/\n {6}issues: write\n/, '\n      issues: read\n'), 'issues: write') && fires(mutCard(/(\n {2}snapshot-next-card:[\s\S]*?\n {6})contents: read/, '$1contents: write'), 'contents: read') && fires(mutCard(/(\n {6}issues: write\n)/, '$1      actions: write\n'), 'actions: write') && fires(mutCard(/(\n {4}runs-on: ubuntu-latest\n)/, '$1    environment: release\n'), 'carries an environment'));
   await t('a card job that files through anything but snapshotCardStep of the full-run card module is refused (no second filer)', () => fires(mutCard(new RegExp(escapeRe(CARD_STEP_MODULE), 'g'), 'scripts/ci/snapshot-card.mjs'), 'never a second filer') && fires(mutCard(new RegExp(`\\b${CARD_STEP}\\b`, 'g'), 'fileCardStep'), 'never a second filer'));
-  await t('a card job that hands the filer no reason, no commit, no snapshot result or no snapshot refusal is refused', () => ['SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_SNAPSHOT_REFUSAL'].every((key) => fires(mutCard(new RegExp(`\\n {10}${key}: [^\\n]*\\n`), '\n'), key)));
+  await t('a card job that hands the filer no reason, no commit, no snapshot result or no snapshot refusal is refused', () => ['SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_SNAPSHOT_REFUSAL', 'SNAPSHOT_CARD_VERSION'].every((key) => fires(mutCard(new RegExp(`\\n {10}${key}: [^\\n]*\\n`), '\n'), key)));
   await t('a card job on the bookkeeping cron, or one that lost its dispatch arm, is refused', () => fires(mutCard(new RegExp(`github\\.event\\.schedule == '${escapeRe(snapshotCron)}'`), `github.event.schedule == '${bookkeepingCron}'`), 'snapshot cron') && fires(mutCard(/ \|\|\n\s*\(github\.event_name == 'workflow_dispatch' && inputs\.snapshot_next &&\n\s*!inputs\.refresh_version_pr\)\)/, ')'), 'dispatch arm'));
 
   battery('release.yml: the lane\'s tooling runs from the workflow\'s own commit');

@@ -36,7 +36,9 @@ import {
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
-import type { HierarchyScopeContext, ISecurityService, ISharingService } from '@objectstack/spec/contracts';
+import {
+  MULTI_COMPANY_GATE_SERVICE, type HierarchyScopeContext, type IMultiCompanyGate, type ISecurityService, type ISharingService,
+} from '@objectstack/spec/contracts';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 
 type Row = Record<string, any>;
@@ -247,6 +249,9 @@ describe('[#44094] the record depth "company"', () => {
         },
       });
       ctx.registerService('tenancy', { posture: 'single', defaultOrgId: async () => ORG });
+      // [ADR-0117 D9] Three companies in one organization, which may have only one without this.
+      const anyNumber: IMultiCompanyGate = { companiesAllowed: () => ({ allowed: 'unlimited' }) };
+      ctx.registerService(MULTI_COMPANY_GATE_SERVICE, anyNumber);
       ctx.registerService('approvals', {
         pendingApproverReadGrants: async (object: string, { userId }: Row) =>
           new Map(object === DEAL && userId === 'ma' ? [[APPROVAL, ['request-1']]] : []),

@@ -75,7 +75,7 @@ describe('[#44078] the company profile over HTTP', () => {
   const storedAccount = async () => (await ql.findOne(UNIT, { where: { id: id.south }, context: SYS }))?.bank_account;
 
   beforeAll(async () => {
-    stack = await bootShowcase();
+    stack = await bootShowcase({ companies: 'any-number' });
     ql = await stack.kernel.getServiceAsync<any>('objectql');
     const org = await ql.insert('sys_organization', { name: 'Profile Fixture', slug: 'profile-44078' }, { context: SYS });
     const organization_id = String(org.id);

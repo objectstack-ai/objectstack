@@ -77,6 +77,7 @@
 
 import {
   formFieldsAffordance,
+  fieldStaticallyReadOnlyByHand,
   isExpressionComputedField,
   resolveAffordance,
   resolveFieldAffordance,
@@ -444,8 +445,10 @@ export function gateFormFields<T extends Record<string, any>>(
 /**
  * The same answer for the LINES under a record: what the save writes for this
  * person, as the grid and the hosts' own totals ask it (`LineFieldAccess`,
- * `@object-ui/fields`). `undefined` with no resolved principal, as for
- * {@link fieldWriteGate}, whose two questions it holds: a new line is saved as a
+ * `@object-ui/fields`). A `readonly` or `uiReadonly` field is one the save
+ * leaves out for everyone (`sanitizeFormData`), so nobody may write it, with a
+ * resolved principal or without (objectstack#46429). `undefined` when neither
+ * says anything. It holds the two questions of {@link fieldWriteGate}: a new line is saved as a
  * create and a stored one as an edit (`toWritable` in `masterDetailTx.ts`), so a
  * grid that holds both locks and fills each line by its own.
  *
@@ -460,10 +463,12 @@ export function lineFieldAccess(
 ): LineFieldAccess | undefined {
   const mayCreate = fieldWriteGate(perms, childObject, 'create');
   const mayEdit = fieldWriteGate(perms, childObject, 'edit');
-  if (!mayCreate || !mayEdit) return undefined;
   const fields = childSchema?.fields as Record<string, unknown> | undefined;
+  const lockedForAll = (fieldName: string) => fieldStaticallyReadOnlyByHand(fields?.[fieldName] as never);
+  if ((!mayCreate || !mayEdit) && !Object.keys(fields ?? {}).some(lockedForAll)) return undefined;
   return {
-    mayWrite: (fieldName, line) => (line === 'new' ? mayCreate : mayEdit)(fieldName),
+    mayWrite: (fieldName, line) => !lockedForAll(fieldName) && ((line === 'new' ? mayCreate : mayEdit)?.(fieldName) ?? true),
     serverComputes: (fieldName) => isExpressionComputedField(fields?.[fieldName]),
+    lockedForAll,
   };
 }

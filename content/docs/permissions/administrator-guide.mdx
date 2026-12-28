@@ -58,6 +58,18 @@ tree works the same regardless. Reorganizing works the same way: **Edit** a
 unit and change its parent. *(Rough edge today: the tree view is a read-only
 presentation — re-parenting happens through the record form, not drag-and-drop.)*
 
+**Several companies.** The community edition allows one company in an
+organization; more need an Enterprise licence. What counts is a unit of kind
+`company`, active or not. The top unit of a group does not count once a company
+is below it, so a group with one subsidiary is within the limit. Departments,
+divisions, offices and cost centers are never counted. Creating a second
+company, changing a unit's kind to `company`, and moving a unit so that one more
+company results are refused with `403 COMPANY_LIMIT_REACHED`, whether the change
+comes from this screen, the API, an import or a package. An organization that
+already has several companies keeps them: they can be renamed, moved, switched
+off and deleted, and only adding one is refused. The same holds after a licence
+has ended.
+
 **Location.** Each unit has an optional **Location** field: the province and
 city where the unit is, such as `浙江省绍兴市`. The AI assistant reads it to
 answer policies that differ by place, such as in-province and
