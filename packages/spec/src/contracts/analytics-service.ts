@@ -220,10 +220,10 @@ export interface AnalyticsResult {
     object?: string;
 
     // ── Drill-through sidecars (ADR-0021 D2) ────────────────────────────────
-    // Six keys a `queryDataset` answer carries so a host can drill a clicked
+    // Seven keys a `queryDataset` answer carries so a host can drill a clicked
     // number back to the records behind it: four for the bucket,
-    // `compareDrillRanges` for the bucket's comparison, and `drillScopes` for
-    // the measure. Each is set only on a drillable
+    // `compareDrillRanges` for the bucket's comparison, `balanceDrillRanges`
+    // for a balance measure, and `drillScopes` for the measure. Each is set only on a drillable
     // answer, by the conditions stated per member; none is set on a `query`
     // (cube) answer, on an answer with no rows, or on a draft-preview answer
     // computed over pending seed rows (`previewDrafts`).
@@ -326,6 +326,35 @@ export interface AnalyticsResult {
      * not lined up with the comparison's), and on a draft-preview answer.
      */
     compareDrillRanges?: Array<Record<string, { field: string; gte: string; lt: string }>>;
+    /**
+     * [#46444] The ranges behind the numbers of BALANCE measures
+     * (`DatasetMeasure.balance`), aligned to `rows` by index: measure column
+     * (a `<measure>__compare` column included) → date dimension name → the
+     * records that number read. A balance reads everything up to one end of
+     * the period, so {@link drillRanges}, one range per row for every measure,
+     * cannot state it.
+     *
+     * A range has no lower bound. `lt` is the exclusive upper bound, spelled as
+     * in `drillRanges`; without it every record that has a date is meant (a
+     * period with a start and no end).
+     *
+     * A drill on a balance number lists the equality dimensions AND these
+     * ranges AND the measure's `drillScopes` entry AND the request's
+     * `runtimeFilter` LESS its bounds on `field` (at the top level and under
+     * `$and`): those are the period, which these ranges replace. They likewise
+     * take the place of the row's `drillRanges` entry on that field and of the
+     * date window a host sent as `timeDimensions`. An empty map means that no
+     * period was chosen: every record of the row.
+     *
+     * A balance column is LEFT OUT of a row's map when no range states its
+     * records, the measure is then left out of `drillScopes` too, and its
+     * number offers no drill: nothing lies before a period with no
+     * start, the period starts after a bound (`$gt`) or ends at an instant, or
+     * its date is on a related record.
+     * Set only on a `queryDataset` answer that has rows and selects a balance
+     * measure; absent on a draft-preview answer.
+     */
+    balanceDrillRanges?: Array<Record<string, Record<string, { field: string; lt?: string }>>>;
     /**
      * [#30526] The per-MEASURE drill scope: each selected measure NAME → the
      * list filter, on `object`, that selects the records that measure

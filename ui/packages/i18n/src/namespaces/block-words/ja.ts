@@ -21,6 +21,7 @@ const ja = {
     sourcesUsed_other: '{{count}} 件のソースを使用',
     parameters: 'パラメーター',
     notSentInPreview: 'メッセージは実際のページでのみ送信され、このプレビューでは送信されません。',
+    notSentInDesignMode: 'デザインモードではメッセージは送信されません。',
     decision: {
       submitting: '判断を送信中…',
       approving: '承認を送信中…',

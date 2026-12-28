@@ -241,3 +241,19 @@ describe('the records a dataset chart without an objectName opens (objectstack#4
     }
   });
 });
+
+describe('a mark of a balance measure (objectstack#46444)', () => {
+  it('lists by the range the balance read, without the period of the chart', async () => {
+    const { click } = await draw({
+      schema: { filter: { day: { $gte: '2026-03-01', $lte: '2026-03-31' }, kind: 'buy' } },
+      answer: { balanceDrillRanges: BY_STAGE.map(() => ({ deal_count: { posted: { field: 'day', lt: '2026-03-01' } } })) },
+    });
+    await click();
+    const filter = JSON.stringify((await opened()).filter);
+    expect(filter).toContain('"day":{"$lt":"2026-03-01"}');
+    expect(filter).toContain('"kind":"buy"');
+    expect(filter).toContain('"stage":"won"');
+    expect(filter).not.toContain('$gte');
+    expect(filter).not.toContain('2026-03-31');
+  });
+});

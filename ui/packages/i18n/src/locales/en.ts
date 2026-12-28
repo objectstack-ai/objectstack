@@ -4883,6 +4883,8 @@ const en = {
     },
     saveFailed: 'Some changes were not saved: {{reason}}',
     editorOpen: 'Save or cancel your dashboard or report changes before entering Design mode.',
+    // Over a page or a block that is held whole in Design mode.
+    nothingChangedHere: 'Nothing here can be changed in Design mode.',
     menu: {
       title: 'Menu',
       addItem: 'Add menu item',
