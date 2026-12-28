@@ -165,20 +165,9 @@ import { collectDecisionModeReview } from './stored-migration.js';
 // body the members it reads (`BatchDataHost`).
 import {
     batchData,
-    buildBatchDataResponse,
-    buildDeleteManyResponse,
-    buildRolledBackBatchResponse,
-    buildUpdateManyResponse,
-    createManyData,
-    databaseMakesKey, owningCompaniesOf,
-    deleteManyData, insertManyData,
-    locateBatchCause, reconcileStoppedBatch,
-    runAtomicBatch,
-    runAtomicBatchData,
-    runBatchDataLoop,
-    runDeleteManyLoop,
-    runUpdateManyLoop,
-    updateManyData,
+    buildBatchDataResponse, buildDeleteManyResponse, buildRolledBackBatchResponse, buildUpdateManyResponse,
+    createManyData, databaseMakesKey, deleteManyData, insertManyData, locateBatchCause, owningCompaniesOf, reconcileStoppedBatch,
+    runAtomicBatch, runAtomicBatchData, runBatchDataLoop, runDeleteManyLoop, runUpdateManyLoop, updateManyData,
 } from './protocol-batch-data.js';
 import type { MatchFieldsUpsertPlan } from './protocol-batch-upsert-match.js';
 // [#25467 cut 2] The metadata diagnostics sweep (`getMetaDiagnostics`); the method of
