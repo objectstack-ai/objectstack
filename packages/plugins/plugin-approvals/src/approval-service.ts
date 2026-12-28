@@ -68,6 +68,7 @@ import type { EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
   admitsOrganizationRecord,
+  carryAdmittedSession,
   omitInternalFieldsFromWriteResponse,
   readAccountRow,
 } from '@objectstack/core';
@@ -5343,7 +5344,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           result.runId, requestId, `the ${result.decision} decision`,
-          {
+          // The session that admitted the decider goes with their decision,
+          // for the hooks of the resumed run's writes (`@objectstack/core`).
+          carryAdmittedSession(context, {
             branchLabel,
             // #3447 P2: accepted decision outputs ride the resume envelope and
             // land as `<nodeId>.<key>` flow variables — a later approval node's
@@ -5355,7 +5358,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             ...(impersonatedBy ? { impersonatedBy } : {}),
             ...(delegation ?? {}),
             ...(deciderCredential ? { deciderCredential } : {}),
-          },
+          }),
           result.decision,
         );
       } catch (err) {
@@ -5499,7 +5502,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // delegation: the requester and the delegation ride the reject edge's
     // resume. Read before anything is written, so a delegation that cannot be
     // bound refuses the recall whole. `{}` for a recall made in person.
-    const delegated = continuationDelegationOf(context, 'recall an approval request');
+    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'recall an approval request'));
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
     // A recall goes on down the step's `reject` branch, the out-edge that
@@ -6049,12 +6052,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         try {
           outcome = await this.runs.resumeRecordedOutcome(
             runId, requestId, 'the auto-rejection',
-            {
+            carryAdmittedSession(context, {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'reject', autoRejected: true, requestId },
               ...(sender ? { resumedBy: sender, deciderCredential: chainEndedBy } : {}),
               ...(senderImpersonator ? { impersonatedBy: senderImpersonator } : {}),
-            },
+            }),
             'reject',
           );
         } catch (err) {
@@ -6110,12 +6113,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the send-back',
-          {
+          carryAdmittedSession(context, {
             branchLabel: APPROVAL_BRANCH_LABELS.revise,
             output: { decision: 'revise', requestId },
             // [ADR-0165 D6] No decider: the revise segment keeps the run's identity.
             ...(chainEndedBy ? { chainEndedBy } : {}),
-          },
+          }),
           'revise',
         );
       } catch (err) {
@@ -6184,7 +6187,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the resubmit edge's
     // resume, read before anything is written. `{}` for a resubmit in person.
-    const delegated = continuationDelegationOf(context, 'resubmit an approval request');
+    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'resubmit an approval request'));
 
     // A colliding pending request on the same record (e.g. a record-change
     // trigger re-fired off an edit made inside the revise window) would make

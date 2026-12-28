@@ -124,19 +124,12 @@
  *     ended, `503` when it cannot be read, and the row stays as it was. The
  *     session is the one the context is marked with (`admitted-session.ts`,
  *     `@objectstack/core`), so the question follows the request into what it
- *     starts: an action body, a hook body, a flow run, elevated or not. A caller
- *     an API key or an OAuth access token admitted has no session and is not
- *     asked. A context that carries a session's token and no mark lost it on the
- *     way, and is refused `503`.
- *     ⚠️ Limit: a context with neither is not asked. Those are a flow run
- *     resumed from its stored row (the mark is never stored), a scheduled run,
- *     and in-process code of a host or a plugin that builds its context by hand.
- *     An agent an OAuth access token admitted is the other limit: the data door
- *     refuses it this write (`403`), and an app's own action, run for it, is not
- *     asked. Its token lives one hour at most (the provider's default, which
- *     this package does not change), and each request reads that its client is
- *     enabled, its consent stands and its user's password has not changed since
- *     (`verifyMcpAccessToken`).
+ *     starts: an action body, a hook body, a flow run, elevated or not, and a
+ *     paused run from the request that resumes it on. A context that
+ *     carries a session's token and no mark lost it on the way, and is refused
+ *     `503`. A write that no person's session started is not asked. A host's own auth instance can keep its sessions outside
+ *     `sys_session`: with no row there, that instance is asked
+ *     ({@link sessionHeldByAuthInstance}).
  *  3. Every un-revoke this hook admits clears `revoked_reason`, the platform
  *     administrator's included, so a restored key carries no stale reason.
  *  4. A user-context revoke of a row that carries no reason, by a caller with
@@ -204,6 +197,23 @@ export const ADMINISTRATOR_SUSPENDED_REVOKE_REASON = 'administrator_suspended';
 export interface ApiKeyRestoreGuardOptions {
   packageId: string;
   logger?: { info(msg: string): void };
+  /** better-auth's `$context` (`AuthManager.getAuthContext`), for a session with no `sys_session` row (rule 2c). */
+  authContext?: () => Promise<unknown>;
+}
+
+/**
+ * Rule 2c, for a session with no row in `sys_session`: does the auth instance
+ * hold it, live and of that user, in the store it keeps its sessions in? Asked
+ * by row id, because the mark carries no token. An instance that cannot list a
+ * user's sessions throws: it gives no evidence either way.
+ */
+async function sessionHeldByAuthInstance(authContext: unknown, session: { sessionId: string; userId: string }): Promise<boolean> {
+  const internal = (authContext as { internalAdapter?: { listSessions?(userId: string): Promise<unknown> } } | null | undefined)?.internalAdapter;
+  if (typeof internal?.listSessions !== 'function') throw new TypeError('the auth instance offers no way to list a user\'s sessions');
+  const held = await internal.listSessions(session.userId);
+  if (!Array.isArray(held)) throw new TypeError('the auth instance answered no list of sessions');
+  return held.some((one) =>
+    one?.id === session.sessionId && one.userId === session.userId && new Date(one.expiresAt).getTime() > Date.now());
 }
 
 /**
@@ -392,8 +402,10 @@ export function registerApiKeyRestoreGuard(engine: any, opts: ApiKeyRestoreGuard
     const previous = ctx.previous as Record<string, unknown> | null | undefined;
     if ((!previous || isRevokedValue(previous.revoked)) && !askedPayloads.has(data)) {
       const admitted = admittedSessionOf(ctx.session);
-      if (admitted) await assertAdmittedSessionHolds(engine, admitted);
-      else if (ctx.session?.accessToken) throw new AuthzStoreUnavailableError('sys_session');
+      const { authContext } = opts;
+      if (admitted) {
+        await assertAdmittedSessionHolds(engine, admitted, authContext && (async (session) => sessionHeldByAuthInstance(await authContext(), session)));
+      } else if (ctx.session?.accessToken) throw new AuthzStoreUnavailableError('sys_session');
       askedPayloads.add(data);
     }
 

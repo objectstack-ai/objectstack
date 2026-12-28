@@ -55,17 +55,26 @@ const APP = {
     }, {
       name: 'lcd_restore_key_by_flow', label: 'Restore', objectName: 'lcd_event', type: 'flow', target: 'lcd_restore_key_user', locations: ['list'],
       params: [{ name: 'keyId', label: 'Key', type: 'text', required: true }],
-    }],
+    }, ...['asked', 'approved'].map((name) => ({
+      name: `lcd_restore_key_${name}`, label: 'Restore', objectName: 'lcd_event', type: 'flow', target: `lcd_restore_key_${name}`, locations: ['record_header'],
+      params: [{ name: 'keyId', label: 'Key', type: 'text', required: true }],
+    }))],
   }],
   hooks: [{
+    name: 'lcd_restore_key_hook', label: 'Restore', object: 'lcd_event', events: ['afterInsert'],
+    body: {
+      language: 'js', capabilities: ['api.read', 'api.write'],
+      source: "const [, id] = String(ctx.input.name).split('restore:'); if (id) await ctx.api.object('sys_api_key').update({ id, revoked: false });",
+    },
+  }, {
     name: 'lcd_marks_seen', label: 'Marks seen', object: 'lcd_event', events: ['beforeInsert'],
     body: {
       language: 'js', capabilities: [],
       source: "if (ctx.input.name === 'marks') ctx.input.name = JSON.stringify([ctx.session.userId, Object.getOwnPropertySymbols(ctx.session).length, JSON.stringify(ctx.session).includes('sessionId')]);",
     },
   }],
-  requires: ['automation', 'triggers'],
-  flows: ([['user', 'user'], ['system', 'system'], ['on_save', 'user']] as const).map(([name, runAs]) => ({
+  requires: ['automation', 'triggers', 'approvals'],
+  flows: [...([['user', 'user'], ['system', 'system'], ['on_save', 'user']] as const).map(([name, runAs]) => ({
     name: `lcd_restore_key_${name}`, label: 'Restore', type: name === 'on_save' ? 'record_change' : 'screen', status: 'active', runAs,
     variables: name === 'on_save' ? [] : [{ name: 'keyId', type: 'text', isInput: true }],
     nodes: [
@@ -74,7 +83,31 @@ const APP = {
       { id: 'end', type: 'end', label: 'End' },
     ],
     edges: [{ id: 'e1', source: 'start', target: 'restore' }, { id: 'e2', source: 'restore', target: 'end' }],
-  })),
+  })), {
+    name: 'lcd_restore_key_called', label: 'Restore', type: 'screen', status: 'active', runAs: 'user',
+    variables: [{ name: 'keyId', type: 'text', isInput: true }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'lcd_restore_key_user', input: { keyId: { dialect: 'cel', source: 'keyId' } } } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'call' }, { id: 'e2', source: 'call', target: 'end' }],
+  }, ...([
+    ['asked', { id: 'pause', type: 'screen', label: 'Ask', config: { title: 'Ask', fields: [{ name: 'note', label: 'Note', type: 'text' }] } }, undefined],
+    ['approved', { id: 'pause', type: 'approval', label: 'Approve', config: { approvers: [{ type: 'user', value: ADMIN.email }] } }, 'approve'],
+  ] as const).map(([name, pause, label]) => ({
+    name: `lcd_restore_key_${name}`, label: 'Restore', type: 'screen', status: 'active', runAs: 'system',
+    variables: [{ name: 'keyId', type: 'text', isInput: true }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' }, pause,
+      { id: 'restore', type: 'update_record', label: 'Restore', config: { objectName: 'sys_api_key', filter: { id: { dialect: 'cel', source: 'keyId' } }, fields: { revoked: false } } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'pause' }, { id: 'e2', source: 'pause', target: 'restore', ...(label ? { label } : {}) },
+      { id: 'e3', source: 'restore', target: 'end' }, ...(label ? [{ id: 'e4', source: 'pause', target: 'end', label: 'reject' }] : []),
+    ],
+  }))],
 };
 
 let stack: VerifyStack;
@@ -422,6 +455,8 @@ describe.each([
   ['an action', (h: Headers_) => call(h, '/actions/lcd_event/lcd_restore_key', { params: { keyId: stoppedKeyId } })],
   ['a flow that runs as the user', (h: Headers_) => call(h, '/automation/lcd_restore_key_user/trigger', { params: { keyId: stoppedKeyId } })],
   ['a flow that runs as the system', (h: Headers_) => call(h, '/automation/lcd_restore_key_system/trigger', { params: { keyId: stoppedKeyId } })],
+  ['a flow that calls a flow', (h: Headers_) => call(h, '/automation/lcd_restore_key_called/trigger', { params: { keyId: stoppedKeyId } })],
+  ['a hook body', (h: Headers_) => call(h, '/data/lcd_event', { name: `restore:${stoppedKeyId}`, starts_at: new Date(), ends_at: new Date() })],
   ['an action that starts a flow', (h: Headers_) => call(h, '/actions/lcd_event/lcd_restore_key_by_flow', { params: { keyId: stoppedKeyId } })],
   ['a flow a record\'s save starts', (h: Headers_) => call(h, '/data/lcd_event', { name: stoppedKeyId, starts_at: new Date(), ends_at: new Date() })],
   ['an import', (h: Headers_) => call(h, '/data/sys_api_key/import', {
@@ -443,6 +478,33 @@ describe.each([
     // A save that starts a flow is answered before and apart from what the flow does.
     if (name !== 'a flow a record\'s save starts') expect(await refused.text()).toContain('Your sign-in is no longer valid');
     expect(await works()).toBe(0);
+  }, 60_000);
+});
+
+/** A person's answer to a paused run is a request of its own: the run goes on for that request, not for the one that started it. */
+describe.each([
+  ['a screen', 'asked', async (h: Headers_, runId: string) => call(h, `/automation/lcd_restore_key_asked/runs/${runId}/resume`, { inputs: { note: 'go on' } })],
+  ['an approval', 'approved', async (h: Headers_, runId: string) => {
+    const [request] = await engine.find('sys_approval_request', { where: { flow_run_id: runId, status: 'pending' }, ...SYS });
+    return call(h, `/approvals/requests/${request.id}/approve`, {});
+  }],
+] as const)('a run paused at %s that restores an API key once it is answered', (_label, flow, answer) => {
+  it.each([
+    ['the session that started it has ended, the one that answers holds', 'starter', 1],
+    ['the session that started it holds, the one that answers has ended', 'answerer', 0],
+  ] as const)('%s', async (_case, ended, restored) => {
+    await stopOwnKey();
+    const starter = await signIn();
+    const started = await ok(call(starter.headers, `/actions/lcd_event/lcd_restore_key_${flow}`, { recordId, params: { keyId: stoppedKeyId } }));
+    const [run] = await engine.find('sys_automation_run', { where: { flow_name: `lcd_restore_key_${flow}`, status: 'paused' }, ...SYS });
+    expect(run, JSON.stringify(started)).toBeDefined();
+    expect(JSON.stringify(run), 'the paused run names no session').not.toContain(starter.sessionId);
+    const answerer = await signIn();
+    await end((ended === 'starter' ? starter : answerer).sessionId);
+    const res = await answer(answerer.headers, run.id);
+    const text = await res.text();
+    if (restored === 0) expect(text).toContain('Your sign-in is no longer valid');
+    expect(await DOORS['PATCH /data/sys_api_key/:id']!.works(), text).toBe(restored);
   }, 60_000);
 });
 

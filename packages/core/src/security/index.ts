@@ -296,7 +296,7 @@ export {
   admittedSessionOf,
   assertAdmittedSessionHolds,
   carryAdmittedSession,
-  markAdmittedSession,
+  withoutAdmittedSession,
   type AdmittedSession,
 } from './admitted-session.js';
 

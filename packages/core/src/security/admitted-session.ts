@@ -69,19 +69,32 @@ export function carryAdmittedSession<T extends object>(from: unknown, to: T): T 
   return admitted ? markAdmittedSession(to, admitted) : to;
 }
 
+/** `context` without the mark: itself when it has none. A run parked for a later request does not keep it. */
+export function withoutAdmittedSession<T>(context: T): T {
+  if (!admittedSessionOf(context)) return context;
+  const bare = { ...context };
+  delete (bare as { [ADMITTED_SESSION]?: unknown })[ADMITTED_SESSION];
+  return bare;
+}
+
 /**
  * Resolves while the session that admitted the caller holds in the store, read
  * by its row id. Every way this platform ends a session deletes the row or
  * stamps it with `revoked_at` and a past `expires_at`.
  *
- *  - It throws {@link AdmittingSessionEndedError} when the row is gone, is
- *    stamped ended, has expired or is another user's.
- *  - It throws `AuthzStoreUnavailableError` when the row cannot be read, or the
- *    mark names no row to read: neither is evidence of a session.
+ * `heldElsewhere` is asked when there is no such row: a host can bring an auth
+ * instance that keeps its sessions outside `sys_session`. It answers whether
+ * that store holds the session, live and of that user.
+ *
+ *  - It throws {@link AdmittingSessionEndedError} when no store has it, or its
+ *    row is stamped ended, has expired or is another user's.
+ *  - It throws `AuthzStoreUnavailableError` when a store cannot be read, or the
+ *    mark names no session to look for: neither is evidence of a session.
  */
 export async function assertAdmittedSessionHolds(
   ql: { find(object: string, options: unknown): Promise<unknown> },
   admitted: AdmittedSession,
+  heldElsewhere?: (session: { sessionId: string; userId: string }) => Promise<boolean>,
 ): Promise<void> {
   const { sessionId, userId } = admitted;
   if (typeof sessionId !== 'string' || sessionId === '') throw new AuthzStoreUnavailableError('sys_session');
@@ -95,6 +108,7 @@ export async function assertAdmittedSessionHolds(
     });
     if (!Array.isArray(rows)) throw new TypeError('the read of sys_session answered no rows array');
     row = rows[0];
+    if (!row && (await heldElsewhere?.({ sessionId, userId }))) return;
   } catch (cause) {
     throw new AuthzStoreUnavailableError('sys_session', cause);
   }
