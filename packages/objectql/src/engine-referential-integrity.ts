@@ -124,14 +124,13 @@ function isEmptyReferenceValue(v: unknown): boolean {
 
 /**
  * [#29029] The reference types whose target a non-system write may name only
- * when the caller's own read door returns it: `master_detail` (#22519), and
- * `lookup` and `user` with it. A target the caller cannot read answers
- * `reference_not_found`, exactly as a target that exists nowhere. `tree`, the
- * one other reference type, keeps the elevated existence probe: the rulings
- * that tightened this set (records 6573561091 and 6663849489) name `lookup`
- * and `user` only.
+ * when the caller's own read door returns it: `master_detail` (#22519),
+ * `lookup` and `user` (ruling records 6573561091 and 6663849489), and `tree`,
+ * whose parent is held to the writer's own read as every other reference is
+ * (maintainer's ruling of 2026-12-28). A target the caller cannot read answers
+ * `reference_not_found`, exactly as a target that exists nowhere.
  */
-const CALLER_READ_REFERENCE_TYPES: ReadonlySet<string> = new Set(['master_detail', 'lookup', 'user']);
+const CALLER_READ_REFERENCE_TYPES: ReadonlySet<string> = new Set(['master_detail', 'lookup', 'user', 'tree']);
 
 /**
  * [#29029] Whether this write's reference check ({@link assertReferencesResolve})
@@ -221,7 +220,7 @@ export function referencesCheckedBeforeRules(context: unknown): boolean {
  * the existence probe ({@link referenceExists}) is elevated: `isSystem`
  * bypasses RBAC, RLS and FLS. Whether a NON-system caller may name the row is
  * the separate question the next section answers, and it is asked first, of
- * the caller's own read door, for every reference type but `tree`.
+ * the caller's own read door, for every reference type.
  *
  * That argument is about visibility, never about TENANCY, and the elevation
  * is therefore `sudo()`-shaped — `{ ...context, isSystem: true }`, see
@@ -242,10 +241,10 @@ export function referencesCheckedBeforeRules(context: unknown): boolean {
  *
  * ## A non-system caller may name only a row its own read door returns (#22519, #29029)
  *
- * A `master_detail`, `lookup` or `user` value a non-system caller supplies
+ * A `master_detail`, `lookup`, `user` or `tree` value a non-system caller supplies
  * must name a row the caller's own read door returns; a write naming a row
  * the caller cannot read answers exactly what a write naming a row that
- * exists nowhere answers: `reference_not_found`. So for those three types the
+ * exists nowhere answers: `reference_not_found`. So for each of them the
  * caller's read door is asked first ({@link callerReadableReferenceExists}),
  * then the elevated, tenant-kept existence probe for a row it returned. A
  * multi-valued field is judged per member: one unreadable member refuses the
@@ -255,10 +254,10 @@ export function referencesCheckedBeforeRules(context: unknown): boolean {
  * alone would let a caller bind its row to a row it has no access to, and
  * tell "exists" apart from "exists nowhere". #22519 (ruling A) set the rule
  * for `master_detail`; ruling records 6573561091 and 6663849489 extended it
- * to `lookup` and `user` as the default, with no field-level opt-out. A
- * system caller keeps the exemption above (its read door returns every row),
- * and a value the row already stores is not judged again (#29062). `tree`
- * keeps the elevated probe alone.
+ * to `lookup` and `user` as the default, with no field-level opt-out, and the
+ * maintainer's ruling of 2026-12-28 to `tree`. A system caller keeps the
+ * exemption above (its read door returns every row), and a value the row
+ * already stores is not judged again (#29062).
  *
  * One value is not the caller's choice: a reference a service verb vouches for
  * on its own write (`vouchForReference`, `@objectstack/core`), naming a record
@@ -276,7 +275,7 @@ export function referencesCheckedBeforeRules(context: unknown): boolean {
  * whose target lives on an unreachable datasource — converts a connectivity
  * problem into data loss. A caller's read door that fails is the exception:
  * it did not return the row, so the row is missing for that caller, for a
- * `master_detail`, `lookup` or `user` value alike
+ * `master_detail`, `lookup`, `user` or `tree` value alike
  * (see {@link masterDetailHeadersCallerReads}).
  *
  * [#42785] Except a read that failed with a DECLARED server fault, the form in
@@ -384,8 +383,8 @@ export async function assertReferencesResolve(
     for (const v of values) {
       if (v === null || v === undefined || v === '') continue;
       if (typeof v === 'object') continue;
-      // [#22519, #29029] A master-detail header, a lookup target and a user
-      // must also be one the caller can read — except the one value a service
+      // [#22519, #29029] A master-detail header, a lookup target, a user and a
+      // tree parent must also be one the caller can read — except the one value a service
       // verb vouches for on its own write: a record the same call authorized
       // and created (`vouchForReference`, @objectstack/core). Its existence is
       // still probed; nothing else on the write is admitted by it.
@@ -575,7 +574,7 @@ export function suppliedOwningCompanyKeptOnCreate(
  * elevated inside the caller's tenant, because a ban is a fact about the
  * user, not about what the caller may read. A probe that cannot run refuses
  * nothing, as before, and logs a warning. The caller's read door is asked
- * before the probe, as for every `lookup` and `user` value (#29029): a user
+ * before the probe, as for every reference value (#29029): a user
  * the caller cannot read answers `reference_not_found`, and its ban is not read.
  */
 const BAN_CHECKED_USER_OBJECT = 'sys_user';
