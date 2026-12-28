@@ -129,6 +129,28 @@ describe('a change in the same request is seen by the next question', () => {
       expect(await ask()).toEqual([]);
     });
   });
+
+  it('what is read while a write is under way is not held', async () => {
+    let landing!: () => void;
+    const mayLand = new Promise<void>((resolve) => { landing = resolve; });
+    let started!: () => void;
+    const under = new Promise<void>((resolve) => { started = resolve; });
+    rig.ql.registerMiddleware(async (ctx, next) => {
+      if (ctx.operation === 'delete' && ctx.object === 'sys_user_position') {
+        started();
+        await mayLand;
+      }
+      await next();
+    });
+    await request(async () => {
+      const write = rig.ql.delete('sys_user_position', { where: { id: 'up1' }, ...(context as object) } as never);
+      await under;
+      expect(await ask(), 'the write has not landed').toEqual(['q_mid']);
+      landing();
+      await write;
+      expect(await ask()).toEqual([]);
+    });
+  });
 });
 
 describe('units of work', () => {
