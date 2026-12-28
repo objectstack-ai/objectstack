@@ -3,7 +3,7 @@
 import type { JsonColumnFieldClass, Plugin, PluginContext } from '@objectstack/core';
 import { isFederatedObject, registryObjectPackageDisabled } from '@objectstack/core';
 import type { Cube, FilterCondition } from '@objectstack/spec/data';
-import { AggregationFunction, isVirtualSearchField, referenceCarrierOf, resolveFieldScale } from '@objectstack/spec/data';
+import { AggregationFunction, isVirtualSearchField, referenceTargetOf, resolveFieldScale } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { IAnalyticsService, IDataDriver, IDataEngine, IObjectQLEngine, II18nService } from '@objectstack/spec/contracts';
 import {
@@ -1121,9 +1121,10 @@ export class AnalyticsServicePlugin implements Plugin {
     };
 
     // ADR-0021 — relationship → target-object resolver. A dataset's `include`
-    // names lookup/master_detail FIELDS on the base object; the joined TABLE is
-    // each field's `reference` target (which can differ from the field name,
-    // e.g. lookup `account` → object `crm_account`). Resolve from the 'data'
+    // names relationship FIELDS on the base object, of any type that holds one
+    // record's id (lookup, master_detail, user, tree: [#46553]); the joined
+    // TABLE is the object the field points at (which can differ from the field
+    // name, e.g. lookup `account` → object `crm_account`). Resolve from the 'data'
     // engine's object schema at compile time so cross-object joins target the
     // right table. Resolved lazily so plugin-init order doesn't matter.
     const relationshipResolver = (baseObject: string, relationshipName: string): string | undefined => {
@@ -1135,12 +1136,12 @@ export class AnalyticsServicePlugin implements Plugin {
       })();
       const obj = engine?.getObject?.(baseObject);
       const field = obj?.fields?.[relationshipName];
-      if (field && (field.type === 'lookup' || field.type === 'master_detail')) {
-        // The carrier is read through the ONE arbiter instead of a truthiness
-        // gate: an object- or array-valued `reference` passed that gate and was
-        // returned as the JOINED TABLE for this relationship, so a dataset
-        // compiled against a non-string table name. Absence is the contract's
-        // answer, and absence here falls through to the rejection below.
+      if (field) {
+        // The ONE arbiter says which types point at an object and at which one:
+        // the linter that admits an `include` asks it too, a `user` field may
+        // leave `reference` out, and an object- or array-valued `reference` is
+        // never returned as the JOINED TABLE. Absence is the contract's answer,
+        // and absence here falls through to the rejection below.
         //
         // The throw is caught at the site because this resolver runs inside
         // dataset compilation: the compiler's own "cannot resolve this
@@ -1148,7 +1149,7 @@ export class AnalyticsServicePlugin implements Plugin {
         // TypeError escaping into it would replace that refusal with a crash.
         let reference: string | undefined;
         try {
-          reference = referenceCarrierOf(field, 'Analytics.relationshipResolver');
+          reference = referenceTargetOf(field);
         } catch (err: any) {
           ctx.logger.warn(
             `[Analytics] relationship "${baseObject}.${relationshipName}" names no readable target object, `
