@@ -75,6 +75,7 @@ const DECLARED_MEMBERS = {
   describePermissionSetUsage: 'optional',
   canExport: 'required',
   canReadObject: 'optional',
+  canReadEveryRecord: 'optional',
   canWriteObject: 'optional',
   hasWriteBypass: 'required',
   resolveWriteScope: 'required',
@@ -115,6 +116,9 @@ const SERVED_NOT_DECLARED: Readonly<Record<string, string>> = {};
  * by name.
  */
 const MUST_SERVE_OPTIONAL: Readonly<Partial<Record<keyof ISecurityService, string>>> = {
+  canReadEveryRecord:
+    'the webhook save gate (`@objectstack/plugin-webhooks`) reads its absence as "cannot be decided" and refuses ' +
+    '`503`, so nobody but the system could save an active webhook',
   checkControlledByParentWrite:
     'the sys_attachment and sys_comment parent gates read its absence as "no master-detail check composed" ' +
     'and ADMIT on a controlled_by_parent parent; this plugin runs that check on every by-id write, so it ' +

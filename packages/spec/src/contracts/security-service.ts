@@ -1759,6 +1759,40 @@ export interface ISecurityService {
   canReadObject?(object: string, context?: SecurityContext, question?: { readonly byGrant?: boolean }): Promise<boolean>;
 
   /**
+   * Whether `context` reads EVERY record of `object` that the organization wall
+   * leaves them: the question after {@link canReadObject}, for a door that acts
+   * on all records of an object on one person's word (a subscription that sends
+   * them, for example).
+   *
+   * {@link getReadFilter} cannot answer it. On a deployment with an
+   * organization wall its filter is never empty, and the filter does not say
+   * whether the wall wrote it or a rule that keeps records back.
+   * ⛔ Never read the answer off the shape of that filter.
+   *
+   * `true` only when all of these hold:
+   *   - the object-level read is granted ({@link canReadObject} asked `byGrant`);
+   *   - the organization wall does not deny the caller;
+   *   - no row rule narrows the read: no permission set's, and not the object's
+   *     own default row scope;
+   *   - record sharing narrows nothing;
+   *   - for a `controlled_by_parent` object, the same answer for its master, up
+   *     the chain. A chain that turns in a circle answers `false`.
+   *
+   * An on-behalf-of caller is asked for both principals. A system context
+   * answers `true`. It is an answer about the rules in force, never about the
+   * records that exist today, and it says nothing about FIELDS: ask
+   * {@link getReadableFields} for those.
+   *
+   * **Fails CLOSED and never throws**: every unknown is `false`.
+   *
+   * **OPTIONAL, and absence is a defined state.** A security service that
+   * predates this method omits it, and a consumer feature-detects
+   * (`typeof svc.canReadEveryRecord === 'function'`). ⛔ Absence is "cannot be
+   * decided", never "yes".
+   */
+  canReadEveryRecord?(object: string, context?: SecurityContext): Promise<boolean>;
+
+  /**
    * Whether `context` may CREATE (`'insert'`) or UPDATE (`'update'`) records
    * of `object` AT ALL: the write twin of {@link canReadObject}, for a door
    * that must know the answer without making the write. There is no delete

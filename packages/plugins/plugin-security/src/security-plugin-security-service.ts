@@ -113,6 +113,7 @@ export interface SecurityServiceHost {
   readonly ql: SecurityPlugin['ql'];
   readonly tenancyPosture: SecurityPlugin['tenancyPosture'];
   canExport: SecurityPlugin['canExport'];
+  canReadEveryRecord: SecurityPlugin['canReadEveryRecord'];
   canReadObject: SecurityPlugin['canReadObject'];
   canWriteObject: SecurityPlugin['canWriteObject'];
   checkAuthoredRowWrite: SecurityPlugin['checkAuthoredRowWrite'];
@@ -142,7 +143,7 @@ export interface SecurityServiceHost {
 
 /** The `security` service registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerSecurityService(
-  this: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadEveryRecord' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -198,6 +199,9 @@ export function registerSecurityService(
       // a row count for an object whose `/data` door answers 403. Exposed
       // here so every door that bypasses the middleware asks BOTH halves.
       canReadObject: (object: string, context?: any, question?: { readonly byGrant?: boolean }) => this.canReadObject(object, context, question),
+      // Whether the rows `getReadFilter` leaves are all of them, the organization
+      // wall aside. The composed filter cannot say which layer narrowed it.
+      canReadEveryRecord: async (object: string, context?: any) => this.canReadEveryRecord(object, await zoned(context)),
       // [#3547] Readable-field projection for a context — the authoritative
       // column set for a read-derived export (`export ⊆ list`, #3391).
       // Same field mask as the read middleware (no drift). The REST export

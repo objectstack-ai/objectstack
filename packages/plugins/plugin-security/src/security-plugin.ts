@@ -219,6 +219,7 @@ import {
   objectReadAdmission,
   type ObjectAdmissionHost,
 } from './security-plugin-object-admission.js';
+import { canReadEveryRecord, type EveryRecordHost } from './security-plugin-every-record.js';
 // The ADR-0090 D10 delegator resolution the two object-schema read sites ask
 // through {@link SecurityPlugin.resolveDelegatorForContext}.
 import { resolveDelegatorContext, type DelegatorResolution } from './explain-engine.js';
@@ -2466,12 +2467,13 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadEveryRecord' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         companyDepth: this.companyDepth,
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
         canExport: (...a) => this.canExport(...a),
+        canReadEveryRecord: (...a) => this.canReadEveryRecord(...a),
         canReadObject: (...a) => this.canReadObject(...a),
         canWriteObject: (...a) => this.canWriteObject(...a),
         checkAuthoredRowWrite: (...a) => this.checkAuthoredRowWrite(...a),
@@ -3906,6 +3908,37 @@ export class SecurityPlugin implements Plugin {
       get tenancyPosture() { return readTenancyPosture(); },
     };
     return canReadObject.call(host, object, context, question);
+  }
+
+  /**
+   * `ISecurityService.canReadEveryRecord`: the caller reads every record of
+   * `object` the organization wall leaves them. Answered from the layers
+   * {@link getReadFilter} composes, one by one (`security-plugin-every-record.ts`).
+   * Fails CLOSED: every unknown is `false`, and nothing is thrown.
+   */
+  canReadEveryRecord(object: string, context?: any): Promise<boolean> {
+    const readLogger = () => this.logger;
+    const readPermissionEvaluator = () => this.permissionEvaluator;
+    const readQl = () => this.ql;
+    const readTenancyPosture = () => this.tenancyPosture;
+    const host: EveryRecordHost = {
+      companyDepth: this.companyDepth,
+      get logger() { return readLogger(); },
+      get permissionEvaluator() { return readPermissionEvaluator(); },
+      get ql() { return readQl(); },
+      canReadEveryRecord: (...a) => this.canReadEveryRecord(...a),
+      canReadObject: (...a) => this.canReadObject(...a),
+      computeLayeredRlsFilter: (...a) => this.computeLayeredRlsFilter(...a),
+      controlledByParentChainRefusal: (...a) => this.controlledByParentChainRefusal(...a),
+      declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+      resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
+      resolveDelegatorForContext: (...a) => this.resolveDelegatorForContext(...a),
+      resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
+      resolveSharingReadFilter: (...a) => this.resolveSharingReadFilter(...a),
+      get tenancyPosture() { return readTenancyPosture(); },
+    };
+    return canReadEveryRecord.call(host, object, context);
   }
 
   /**
