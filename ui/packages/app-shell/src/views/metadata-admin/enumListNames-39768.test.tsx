@@ -11,6 +11,7 @@
 // collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/metadata-core';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { z } from 'zod';
