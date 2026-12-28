@@ -72,7 +72,8 @@
  *
  * ## Who reads it for access
  *
- * The record scope `company` of a permission set, and one kind of sharing rule. A
+ * The record scope `company` of a permission set, one kind of sharing rule, and
+ * any condition an author writes on the column, in a sharing rule or a row policy. A
  * sharing rule that shares only within the record's company
  * (`sharedWith.withinRecordCompany`, plugin-sharing) asks the mark which holders
  * of its position get the record. A mark whose unit is gone counts there as none.

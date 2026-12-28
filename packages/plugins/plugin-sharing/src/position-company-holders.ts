@@ -17,8 +17,8 @@
  *  - A record marked with nothing goes to the holders at the top of any group.
  *    So does one whose mark is neither a company (any more) nor the top of a
  *    group, or names no unit of the organization: it names nobody's company,
- *    and the top answers for the whole group. Where the companies stand in
- *    separate trees there is no top of a group, and nobody gets such a record.
+ *    and the top answers for the whole group. Where no unit stands above the
+ *    companies there is no top of a group, and nobody gets such a record.
  *  - In an organization with fewer than two companies the option changes
  *    nothing: every holder, as a rule without it answers.
  *

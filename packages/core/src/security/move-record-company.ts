@@ -18,12 +18,14 @@
  * not asked: it is off by default on a `controlled_by_parent` detail, whose
  * owner means nothing, while its company does.
  *
- * ⛔ The company is a fact about the record. Of the permissions only the record
- * scope `company` reads it, and of the sharing rules only one that shares within
- * the record's company (`sharedWith.withinRecordCompany`, plugin-sharing). So a
+ * ⛔ The company is a fact about the record. For access it is read by the record
+ * scope `company`, by a sharing rule that shares within the record's company
+ * (`sharedWith.withinRecordCompany`, plugin-sharing), and by any condition an
+ * author writes on the column, in a sharing rule or a row policy. So a
  * move changes who reaches the record for those who hold that scope and for the
  * people of such a rule: those in the former company lose the record, those in the
- * new one get it. It changes nothing for anybody else. Nothing here allows or
+ * new one get it. A written condition is judged by the new company.
+ * It changes nothing for anybody else. Nothing here allows or
  * refuses by the company a record is in: the write path's own judges do.
  *
  * ## The target

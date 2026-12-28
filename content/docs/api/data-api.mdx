@@ -788,7 +788,8 @@ scope `company` then reaches the record by its new company. So does a
 [sharing rule](/docs/permissions/sharing-rules) that shares only within the
 record's company (`withinRecordCompany`): it shares the record with the holders
 of its position who cover the new company, and no longer with those who cover
-only the old one. Nobody else's access changes. A move leaves an entry in the record's history with the person, the time and
+only the old one. Any condition you write on the company yourself, in a sharing rule
+or a row policy, is judged by the new company too. Nobody else's access changes. A move leaves an entry in the record's history with the person, the time and
 the two companies by id, in `metadata.old` and `metadata.new`; the entry's text
 says that the company changed and names neither.
 

@@ -105,10 +105,11 @@ With one company, or none, nothing changes on any screen, and nothing changes fo
 a person who may not read business units, such as an external member. The fields
 of a record page stay as they are, and an object of an external datasource does
 not offer it. An open page shows it after a reload. The company is a record's origin. It
-decides access in two places only: a permission set with the record scope
-**Own company** ([Step 3](#step-3--assign-positions)), and a sharing rule that
+decides access where something asks for it: a permission set with the record scope
+**Own company** ([Step 3](#step-3--assign-positions)); a sharing rule that
 shares only within the record's company (`withinRecordCompany`), where it decides
-which holders of the rule's position get the record.
+which holders of the rule's position get the record; and any condition you write on
+the company yourself, in a sharing rule or a row policy.
 
 A new record gets the company of its master or of the record it comes from, else
 that of its owner's department. The last field of the form shows it before the
@@ -126,9 +127,9 @@ record's history then says who moved it, when, and from which company to which. 
 move changes only the company, and the owner stays. Who has the record scope
 **Own company** then reaches the record by its new company. A sharing rule that
 shares only within the record's company follows the move too: its people in the
-old company lose the record, and those in the new one get it. A condition you write
-on the company yourself, in a sharing rule or a row policy, is judged by the new
-company as well. For everybody else nothing changes. Once you choose the company, the
+old company lose the record, and those in the new one get it. So does any condition
+you write on the company yourself, in a sharing rule or a row policy: it is judged by
+the new company. For everybody else nothing changes. Once you choose the company, the
 dialog names the records that cannot go because that company already has their number.
 A record that cannot move is listed with the reason, and the others go on. The top unit
 of a group is no target.

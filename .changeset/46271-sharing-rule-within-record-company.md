@@ -11,7 +11,7 @@ feat(sharing): a sharing rule that finds its people by position can share each r
 
 Clause-②: yes (widening)
 Metadata-protocol: added
-Skills-docs: follow-up owed — content/docs/permissions/sharing-rules.mdx, skills/objectstack-data/rules/security.md
+Skills-docs: follow-up #46240 (skills/objectstack-data/rules/security.md, skills/objectstack-data/references/examples-objects.md); content/docs/permissions/sharing-rules.mdx follows with the console
 
 ```ts
 sharedWith: { type: 'position', value: 'finance_manager', withinRecordCompany: true }
@@ -27,6 +27,6 @@ With it, and from the second company of an organization on, a matched record goe
 - **`@objectstack/lint`.** `sharing-rule-object-without-company` (warning): the option is on and the rule's object keeps no company on its records, so from the second company on only the top of the group would get them.
 - **`@objectstack/cli`.** The organization ownership report names a declared rule that is refused for this reason.
 
-**A record's company can now decide who gets the record.** This replaces, in this release's notes on `owning_company_id`, the words that a move to another company changes nobody's access, that it changes access for nobody but those who hold the record scope `company`, and that nobody's access depends on the column. A rule with the option follows the move: its people in the old company lose the record, and those in the new one get it.
+**A record's company can now decide who gets the record.** This replaces, in this release's notes on `owning_company_id`, the words that a move to another company changes nobody's access, that it changes access for nobody but those who hold the record scope `company`, and that nobody's access depends on the column. A rule with the option follows the move: its people in the old company lose the record, and those in the new one get it. So does any condition you write on the column yourself, in a sharing rule or a row policy: it is judged by the new company.
 
 **The console follows in a second change of the same version release.** Until then its clone dialog drops the option without a word, so a clone made there shares with more people than its original.
