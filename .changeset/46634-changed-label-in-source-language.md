@@ -20,4 +20,6 @@ In Studio, a new name typed letter by letter in the source language is saved who
 
 A name typed in Studio in another language shows at once in the box, the table and the lists of the same tab. Before, the old name came back until the page was reloaded.
 
-New names: `ObjectStackAdapter.onObjectsServed` reports the object definitions the server serves, and `@object-ui/i18n` exports `recordServedObjects`, `withSourceLanguage`, `readsSourceText` and `useReloadAppTranslations`. A host that uses none of them reads labels as before.
+The kept texts are cleared with the adapter's cache.
+
+New names: `ObjectStackAdapter.onObjectsServed` reports the object definitions the server serves, `clearCache({ keepServed: true })` clears the cache without telling its subscribers to forget them, and `@object-ui/i18n` exports `recordServedObjects`, `clearServedObjects`, `withSourceLanguage`, `readsSourceText` and `useReloadAppTranslations`. A host that uses none of them reads labels as before.
