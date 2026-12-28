@@ -284,7 +284,7 @@ describe('LocalStorageAdapter: a file appears under its key only when it is whol
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('a completion that fails after another one finished the upload leaves it completed', async () => {
+  it('a completion that fails does not stamp failed over a completed session', async () => {
     const { uploadId, key, parts } = await readyUpload();
     const assemble = adapter.completeChunkedUpload.bind(adapter);
     vi.spyOn(adapter, 'completeChunkedUpload').mockImplementationOnce(async (id, held) => {

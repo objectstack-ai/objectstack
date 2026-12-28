@@ -71,6 +71,9 @@ const PARTS_DIR_NAME = '.parts';
 const TEMPORARY_NAME = /^\.os-writing-[0-9a-f-]{36}$/;
 const temporaryName = (): string => `.os-writing-${randomUUID()}`;
 
+/** The shape of an upload id this adapter can hold chunks for: one path segment, no dots. */
+const UPLOAD_ID = /^[A-Za-z0-9_-]+$/;
+
 /**
  * Insert `value` into the ascending array `out`, keeping it sorted and no
  * longer than `max`.
@@ -219,7 +222,7 @@ export class LocalStorageAdapter implements IStorageService {
 
   /** The directory holding one upload's chunks; every path into `.parts` is built here. */
   private resolveUploadDir(uploadId: string): string {
-    if (!/^[A-Za-z0-9_-]+$/.test(uploadId)) {
+    if (!UPLOAD_ID.test(uploadId)) {
       throw new Error(`LocalStorageAdapter: invalid uploadId "${uploadId}"`);
     }
     return join(this.partsDir, uploadId);
@@ -623,6 +626,9 @@ export class LocalStorageAdapter implements IStorageService {
   }
 
   async abortChunkedUpload(uploadId: string): Promise<void> {
+    // An id of another shape is another backend's: nothing is staged for it
+    // here, which is what an abort asks for.
+    if (!UPLOAD_ID.test(uploadId)) return;
     await fs.rm(this.resolveUploadDir(uploadId), { recursive: true, force: true });
   }
 }
