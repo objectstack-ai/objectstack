@@ -13,7 +13,7 @@
  * `ObjectQLPlugin` installs (`packages/objectql/src/plugin.ts`).
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LiteKernel, ObjectKernel, resolveLocalizationContext } from '@objectstack/core';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { ObjectQL, applyDriverQueryInMemory } from '@objectstack/objectql';
@@ -24,7 +24,7 @@ import type { SettingsService } from './settings-service.js';
 import { localizationSettingsManifest } from './manifests/localization.manifest.js';
 import { CURRENCY_LOCK_COPY, EXCHANGE_RATE_OBJECT, RECYCLE_BIN_OBJECT, currencyLockCopy } from './localization-currency-lock.js';
 import { SettingsValidationError } from './settings-service.types.js';
-import { HOME_CURRENCY_RECORD_NAMESPACE, homeCurrencyRecordKey } from './localization-currency-record.js';
+import { HOME_CURRENCY_HOLD_NAMESPACE, HOME_CURRENCY_RECORD_NAMESPACE, NONE_REMEMBERED_MS, homeCurrencyRecordKey } from './localization-currency-record.js';
 
 type Row = Record<string, unknown>;
 const SYS = { context: { isSystem: true } } as never;
@@ -756,5 +756,196 @@ describe('an uninstall that ends the use lifts the record', () => {
     expect(outcomes).toEqual([{ name: 'settings.home-currency-record', success: true, removed: 0 }]);
     expect(db.recordOf()).toBe('USD');
     await b.kernel.shutdown();
+  });
+});
+
+describe('the end of the remembered "nothing recorded" (#46566)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  type Sent = { what: 'record' | 'cascade' | 'hold' | 'other'; start: number; end: number; round: number };
+
+  /** Every statement on the settings tables from here on, each answered after a wait, as over a network. */
+  function watch(db: Db) {
+    const sent: Sent[] = [];
+    let tick = 0;
+    for (const verb of ['find', 'update'] as const) {
+      const answer = db.driver[verb].bind(db.driver);
+      db.driver[verb] = async (o: string, ...rest: unknown[]) => {
+        const asked = JSON.stringify(rest[0] ?? null);
+        const what = verb === 'update' ? 'hold'
+          : asked.includes(`"${HOME_CURRENCY_RECORD_NAMESPACE}"`) ? 'record'
+          : asked.includes(`"${HOME_CURRENCY_HOLD_NAMESPACE}"`) ? 'other'
+          : o === 'sys_setting' || o === 'sys_platform_setting' ? 'cascade' : 'other';
+        const start = ++tick;
+        const entry: Sent = { what, start, end: Infinity, round: 1 + Math.max(0, ...sent.filter((s) => s.end < start).map((s) => s.round)) };
+        sent.push(entry);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        try {
+          return await answer(o, ...rest);
+        } finally {
+          entry.end = ++tick;
+        }
+      };
+    }
+    return {
+      sent,
+      /** What one read sends and how many rounds it waits for. */
+      async of(read: () => Promise<unknown>) {
+        const from = sent.length;
+        const before = Math.max(0, ...sent.map((s) => s.round));
+        const answered = await read();
+        const own = sent.slice(from);
+        return {
+          answered, own,
+          rounds: Math.max(before, ...own.map((s) => s.round)) - before,
+          count: (what: Sent['what']) => own.filter((s) => s.what === what).length,
+        };
+      },
+    };
+  }
+
+  /** The remembered time ends now. */
+  const endRemembered = () => {
+    const at = Date.now() + NONE_REMEMBERED_MS + 1;
+    vi.spyOn(Date, 'now').mockReturnValue(at);
+  };
+  /** Another process records a key: this one is not told. */
+  const recordElsewhere = (db: Db, organizationId: string | null, value: string) => {
+    const key = homeCurrencyRecordKey(organizationId);
+    db.rowsOf('sys_platform_setting').set(`else_${key}`, { id: `else_${key}`, namespace: HOME_CURRENCY_RECORD_NAMESPACE, key, value, value_enc: null, encrypted: false, updated_by: null });
+  };
+
+  async function booted(opts: Parameters<typeof database>[0], env: Record<string, string> = {}) {
+    const db = database(opts);
+    const b = await boot(db, env);
+    await b.kernel.bootstrap();
+    return { db, b, settings: b.settings() };
+  }
+
+  const READS: Array<[string, (s: SettingsService, ctx: { tenantId?: string }) => Promise<unknown>]> = [
+    ['get', (s, ctx) => s.get('localization', 'currency', ctx)],
+    ['getWithRow', (s, ctx) => s.getWithRow('localization', 'currency', ctx)],
+    ['getMany', (s, ctx) => s.getMany('localization', ['timezone', 'currency', 'locale'], ctx)],
+    ['getNamespace', (s, ctx) => s.getNamespace('localization', ctx)],
+  ];
+  const CALLERS: Array<[string, Parameters<typeof database>[0], { tenantId?: string }]> = [
+    ['an organization', { organizations: ['org_1'] }, { tenantId: 'org_1' }],
+    ['no organization, where there is one', { organizations: ['org_1'] }, {}],
+    ['no organization, where there is none', {}, {}],
+  ];
+
+  for (const [reader, read] of READS) {
+    for (const [caller, opts, ctx] of CALLERS) {
+      it(`${reader} for a caller of ${caller} waits no round more, and answers the same`, async () => {
+        const { db, settings } = await booted(opts);
+        await read(settings, ctx);
+        const seen = watch(db);
+        const remembered = await seen.of(() => read(settings, ctx));
+        endRemembered();
+        const ended = await seen.of(() => read(settings, ctx));
+        // The controls: the record was asked only the second time, and the cascade both times.
+        expect([remembered.count('record'), ended.count('record')]).toEqual([0, 'tenantId' in ctx || !db.organizations ? 1 : 2]);
+        expect(remembered.count('cascade')).toBeGreaterThan(0);
+        expect(ended.count('cascade')).toBe(remembered.count('cascade'));
+        expect(ended.rounds).toBeLessThanOrEqual(remembered.rounds);
+        // In flight at once: the cascade, and the last record asked.
+        const record = ended.own.filter((s) => s.what === 'record').pop()!;
+        expect(ended.own.some((s) => s.what === 'cascade' && s.start < record.end && record.start < s.end)).toBe(true);
+        expect(ended.answered).toEqual(remembered.answered);
+      });
+    }
+  }
+
+  it('a record another process wrote answers over the cascade read with it, pin or not, as a known record does', async () => {
+    for (const env of [{}, { OS_LOCALIZATION_CURRENCY: 'EUR' }] as Array<Record<string, string>>) {
+      const { db, settings } = await booted({ organizations: ['org_1'] }, env);
+      const ctx = { tenantId: 'org_1' };
+      if (!env.OS_LOCALIZATION_CURRENCY) await settings.set('localization', 'currency', 'GBP', ctx);
+      expect((await settings.get('localization', 'currency', ctx)).value).toBe(env.OS_LOCALIZATION_CURRENCY ?? 'GBP');
+      recordElsewhere(db, 'org_1', 'USD');
+      endRemembered();
+      const seen = watch(db);
+      const first = await seen.of(() => settings.getMany('localization', ['currency', 'timezone'], ctx));
+      expect(first.count('record')).toBe(1);
+      const answered = (first.answered as Record<string, any>).currency;
+      expect(answered).toMatchObject({ value: 'USD', source: 'tenant', locked: true, cascadeChain: [{ scope: 'tenant', value: 'USD', locked: true, effective: true }] });
+      expect(answered.lockedReason).toContain('USD');
+      // Known from here: nothing is read, the cascade included, and the answer is the same one.
+      const known = await seen.of(() => settings.get('localization', 'currency', ctx));
+      expect(known.own).toEqual([]);
+      expect(known.answered).toEqual(answered);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("the deployment's record answers before the organization's, though both are asked at once", async () => {
+    const { db, settings } = await booted({ organizations: ['org_1'] });
+    await settings.get('localization', 'currency');
+    recordElsewhere(db, 'org_1', 'USD');
+    recordElsewhere(db, null, 'JPY');
+    endRemembered();
+    expect(await settings.get('localization', 'currency')).toMatchObject({ value: 'JPY', source: 'global', locked: true });
+  });
+
+  it('a cascade that cannot be read does not take a recorded answer away; without a record it fails as it did', async () => {
+    const { db, settings } = await booted({ organizations: ['org_1'] });
+    const ctx = { tenantId: 'org_1' };
+    await settings.get('localization', 'currency', ctx);
+    endRemembered();
+    db.unreadable.add('sys_setting');
+    await expect(settings.get('localization', 'currency', ctx)).rejects.toThrow('connection reset');
+    recordElsewhere(db, 'org_1', 'USD');
+    vi.restoreAllMocks();
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * NONE_REMEMBERED_MS);
+    expect((await settings.getWithRow('localization', 'currency', ctx)).resolved.value).toBe('USD');
+  });
+
+  it('a record that cannot be read fails the read once, with the cascade failing beside it', async () => {
+    const { db, settings } = await booted({ organizations: ['org_1'] });
+    await settings.get('localization', 'currency');
+    endRemembered();
+    db.unreadable.add('sys_setting');
+    db.unreadable.add('sys_platform_setting');
+    for (const ctx of [{}, { tenantId: 'org_1' }]) {
+      await expect(settings.get('localization', 'currency', ctx)).rejects.toThrow('connection reset');
+      await expect(settings.getMany('localization', ['currency', 'timezone'], ctx)).rejects.toThrow('connection reset');
+    }
+    // A rejection nobody took would fail this run.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+
+  it('a pin in force still reads no stored row, and another key asks for no record', async () => {
+    const { db, settings } = await booted({ organizations: ['org_1'] }, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    const ctx = { tenantId: 'org_1' };
+    await settings.get('localization', 'currency', ctx);
+    const seen = watch(db);
+    endRemembered();
+    for (const read of [
+      () => settings.get('localization', 'currency', ctx),
+      () => settings.getWithRow('localization', 'currency', ctx),
+      () => settings.getMany('localization', ['currency'], ctx),
+    ]) {
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + NONE_REMEMBERED_MS + 1);
+      const { own } = await seen.of(read);
+      expect(own.map((s) => s.what)).toEqual(['record']);
+    }
+    expect((await seen.of(() => settings.getMany('localization', ['timezone', 'locale'], ctx))).own.map((s) => s.what)).toEqual(['cascade', 'cascade']);
+  });
+
+  it('inside the unit of a first row the order stands: the record, the lock, the record again, then the cascade', async () => {
+    const { db, b } = await booted({ organizations: ['org_1'] });
+    await b.settings().set('localization', 'currency', 'EUR', { tenantId: 'org_1' });
+    endRemembered();
+    const seen = watch(db);
+    const { own } = await seen.of(() => b.engine.insert('fx_invoice', { currency_code: 'EUR', invoice_date: '2026-03-01', amount: 45 }, { context: { isSystem: true, tenantId: 'org_1' } } as never));
+    const lock = own.find((s) => s.what === 'hold')!;
+    const cascade = own.filter((s) => s.what === 'cascade');
+    const records = own.filter((s) => s.what === 'record');
+    expect(cascade.length).toBeGreaterThan(0);
+    const first = Math.min(...cascade.map((s) => s.start));
+    expect(records.some((s) => s.end < lock.start)).toBe(true);
+    expect(records.some((s) => s.start > lock.end && s.end < first)).toBe(true);
+    // Nothing of the cascade is under way at the same time as a record's read.
+    expect(cascade.some((c) => records.some((r) => c.start < r.end && r.start < c.end))).toBe(false);
   });
 });
