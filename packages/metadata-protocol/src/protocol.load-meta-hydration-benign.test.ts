@@ -90,6 +90,8 @@
 // answer is to not declare the verbs.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+// Pay the lint graph's first load during collection, not inside a clocked case.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 /** The prefix the outer catch prints when it judges a failure NOT benign. */

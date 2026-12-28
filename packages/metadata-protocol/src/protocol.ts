@@ -11261,12 +11261,6 @@ export class ObjectStackProtocolImplementation implements
      *
      * It is the boot-side spelling of the same fact `MetadataManager`'s
      * `loadDiagnosed` reports as `degraded` for the loader plane.
-     *
-     * `retiredFieldNotice` is there only when a row read here names, in its
-     * text, a field the platform no longer adds. Called once every package has
-     * registered, it answers the one line to log about the row rules, views and
-     * flows whose object does not have the field, or `undefined` when all do.
-     * It reads the rows of this load again from memory, never the store.
      */
     async loadMetaFromDb(): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined }> {
         // [#29985 codemod] The body moved to `protocol-diff-delete-load.ts`; it reaches this class through `protocol-host.ts`.

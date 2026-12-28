@@ -2110,8 +2110,12 @@ export class ProtocolDiffDeleteLoadFacet {
             }
         }
         if (namingRetired.length === 0) return { loaded, errors, invalid, storeUnavailable };
+        // There only when a row's text names a field the platform no longer adds.
+        // Answers the one line to log about the row rules, views and flows whose
+        // object does not have the field, or `undefined` when every object does.
         // Judged when asked, not here: a package may still register its objects
-        // later in this boot, and a verdict taken now would call them absent.
+        // later in this boot, and a verdict taken now would call them absent. It
+        // reads the rows of this load from memory, never the store again.
         const retiredFieldNotice = (): string | undefined => retiredFieldBootLine(namingRetired.flatMap((record) =>
             storedRetiredFieldReferences(
                 {
