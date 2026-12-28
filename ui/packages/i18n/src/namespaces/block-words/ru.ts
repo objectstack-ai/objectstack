@@ -22,6 +22,7 @@ const ru = {
     sourcesUsed_many: 'Использовано {{count}} источников',
     sourcesUsed_other: 'Использовано {{count}} источника',
     parameters: 'Параметры',
+    notSentInPreview: 'Сообщения отправляются только на реальной странице, а не в этом предпросмотре.',
     decision: {
       submitting: 'Отправка решения…',
       approving: 'Отправка согласования…',
