@@ -1728,8 +1728,12 @@ function ApprovalsQueue() {
   const focusRef = useRef(focusIndex);
   focusRef.current = focusIndex;
 
+  const pageRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // objectstack#46474 — held whole in the app's Design mode: no key decides either.
+      if (pageRef.current?.closest('[inert]')) return;
       const el = e.target as HTMLElement | null;
       const tag = el?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return;
@@ -2047,7 +2051,7 @@ function ApprovalsQueue() {
   };
 
   return (
-    <div>
+    <div ref={pageRef}>
     {/* The console's one page header, the one an object list and a dashboard
         draw (objectui#12526, objectstack#43766): icon, title, the subtitle
         behind the info icon, and Refresh at the right, in one row across the

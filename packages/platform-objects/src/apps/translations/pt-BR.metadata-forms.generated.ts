@@ -3864,6 +3864,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Duração",
         helpText: "Mede o tempo entre dois campos de data e hora de cada registro."
       },
+      "measures.balance": {
+        label: "Saldo",
+        helpText: "Lê tudo antes do período escolhido, ou até o último dia dele, em vez de apenas o que está dentro do período. Para somas e contagens, como o estoque no início e no fim de um mês."
+      },
       "measures.synonyms": {
         label: "Sinônimos",
         helpText: "Palavras que as pessoas usam para esta medida em uma pergunta (ex.: receita, vendas, revenue), separadas por vírgulas; pode misturar idiomas. Comparadas pelas ferramentas de IA do conjunto de dados, nunca exibidas. No máximo 20, cada uma com no máximo 60 caracteres; uma palavra só pode corresponder a um membro deste conjunto de dados"

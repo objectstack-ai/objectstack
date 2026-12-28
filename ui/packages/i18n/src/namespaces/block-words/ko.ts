@@ -21,6 +21,7 @@ const ko = {
     sourcesUsed_other: '출처 {{count}}개 사용',
     parameters: '매개변수',
     notSentInPreview: '메시지는 실제 페이지에서만 전송되며 이 미리보기에서는 전송되지 않습니다.',
+    notSentInDesignMode: '디자인 모드에서는 메시지가 전송되지 않습니다.',
     decision: {
       submitting: '결정 제출 중…',
       approving: '승인 제출 중…',

@@ -4167,6 +4167,7 @@ const pt = {
     },
     saveFailed: 'Algumas alterações não foram salvas: {{reason}}',
     editorOpen: 'Salve ou descarte as alterações do painel ou do relatório antes de entrar no modo de design.',
+    nothingChangedHere: 'Nada pode ser alterado aqui no modo de design.',
     menu: {
       title: 'Menu',
       addItem: 'Adicionar item de menu',

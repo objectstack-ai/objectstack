@@ -21,9 +21,12 @@
  *   Edit, Change Owner, Move to Another Company. It says the sentence instead
  *   of opening ({@link useHeldInDesignMode});
  * - the record form itself ({@link DesignModeRecordForm}), for an address that
- *   opens it all the same.
+ *   opens it all the same;
+ * - the bytes of a picked file, and a page that is code, by the shell
+ *   (`../layout/DesignModePageHold.tsx`, objectstack#46474).
  *
- * ⚠️ `AdapterCtx` is not held: the mode's own 「Save」 writes the app through it.
+ * ⚠️ The shell's `AdapterCtx` is not held: the mode's own 「Save」 writes the app
+ * through it. `PageView` hands a held one to the blocks of its page.
  */
 
 import * as React from 'react';

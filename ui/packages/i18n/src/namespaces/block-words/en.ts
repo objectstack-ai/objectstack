@@ -24,8 +24,9 @@ const en = {
     sourcesUsed_one: 'Used {{count}} source',
     sourcesUsed_other: 'Used {{count}} sources',
     parameters: 'Parameters',
-    // Over a chat block in a preview of its page, where it sends nothing.
+    // Over a chat block in a preview of its page or in the app's Design mode, where it sends nothing.
     notSentInPreview: 'Messages are sent only on the real page, not in this preview.',
+    notSentInDesignMode: 'Messages aren’t sent in Design mode.',
     decision: {
       // The line a person's decision on a waiting action draws. `{{reason}}`
       // is what they typed; `{{status}}` an HTTP status or the server's word.
