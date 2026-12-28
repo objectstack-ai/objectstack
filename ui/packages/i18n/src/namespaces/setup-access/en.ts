@@ -679,7 +679,7 @@ const en = {
           rule: "sharing rule {{rule}} opens it to {{person}}", ruleWithin: "sharing rule {{rule}} opens it to {{person}}, within the record's company",
           approval: "an approval of it is waiting for {{person}}", queue: "{{person}} is a member of the queue it waits in",
           parent: "it follows another record, and that record decides who can {{op}} it",
-          others: "what counts for {{person}} is {{companies}}, and nothing else lets them {{op}} it",
+          others: "the companies that count for {{person}}: {{companies}}, and nothing else lets them {{op}} it",
           noCompany: "no company counts for {{person}}, and nothing else lets them {{op}} it", nothing: "nothing lets {{person}} {{op}} it",
         },
         forbidden: "You cannot check other people's access.",
