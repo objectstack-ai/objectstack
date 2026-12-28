@@ -59,6 +59,7 @@ describe('a stack never carries a syncable package (ADR-0171 D3)', () => {
     }
     expect(thrown?.code).toBe('STACK_SCHEMA_INVALID');
     expect(thrown?.message).toContain("Package 'com.example.leave' declares `syncable: true`");
+    expect(thrown?.message).toContain('its files stay in `packages/com.example.leave/`');
     expect(thrown?.message).toContain('To ship it as code instead, remove `syncable`');
   });
 

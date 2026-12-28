@@ -5330,7 +5330,7 @@ export class SchemaRegistry {
 
   /**
    * Merge editable manifest fields (name / description / version /
-   * dependencies) into an installed package — the in-memory half of
+   * dependencies / syncable) into an installed package — the in-memory half of
    * `PATCH /packages/:id`.
    *
    * Only the human-editable fields are touched: `id` is identity (never

@@ -121,9 +121,9 @@ export const UNMANAGED_INSTALL_KEY_DISPOSITIONS: Readonly<Record<string, Unmanag
   // Read by the door to judge the requested mode; the base is the
   // environment's own package and makes no promise about how it installs.
   installModes: 'door',
-  // [ADR-0171 D1] Read by `os pull` and `os push`, by no install. The copy is
-  // the environment's own package under another id: it declares nothing about
-  // files, so the base never carries the key.
+  // [ADR-0171 D1] Set aside by the door, as `leftOut` below: no install reads
+  // it. The copy is the environment's own package under another id and has no
+  // files yet, so the base never carries the key.
   syncable: 'door',
   // [#28640 ruling ③A] The export's list of the maps it withheld whole,
   // served: the install-local door reads it to name each incomplete map in its

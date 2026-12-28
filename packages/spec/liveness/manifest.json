@@ -56,7 +56,7 @@
       "evidence": "packages/spec/src/stack.zod.ts#refuseSyncablePackageInStack (the stack schema, so `defineStack`, `os validate`, `os build` and the artifact reader: a stack or a `packages[]` entry whose manifest declares `syncable: true` is refused STACK_SCHEMA_INVALID); packages/runtime/src/domains/packages.ts#handlePackagesRequest (`if (typeof src.syncable === 'boolean') patch.syncable = src.syncable` — `PATCH /packages/:id` stores it on an existing package)",
       "verifiedAt": "2026-12-28",
       "evidenceScope": "in-repo",
-      "note": "ADR-0171 D1 and D3. The refusal landed with the key, so a package that declares it never boots as code. Its other readers, the commands `os pull` and `os push`, are the next two changes of the same card. A server decides nothing by the key: it stores it and serves it. Optional with no parse-time default, so no stored manifest changes."
+      "note": "ADR-0171 D1 and D3. The refusal landed with the key: no stack that passes this schema carries such a package. A stack read with `strict: false`, and a boot, are not checked (the record's Known limits). Its other readers, the commands `os pull` and `os push`, are the next two changes of the same card. A server decides nothing by the key: it stores it and serves it. Optional with no parse-time default, so no stored manifest changes."
     },
     "name": {
       "status": "live",

@@ -501,13 +501,13 @@ function refuseSyncablePackageInStack(
     if (typeof manifest !== 'object' || manifest === null) return;
     const { id, syncable } = manifest as { id?: unknown; syncable?: unknown };
     if (syncable !== true) return;
-    const named = typeof id === 'string' && id !== '' ? `Package '${id}'` : 'This package';
+    const [named, folder] = typeof id === 'string' && id !== '' ? [`Package '${id}'`, `packages/${id}/`] : ['This package', 'packages/<package id>/'];
     ctx.addIssue({
       code: 'custom',
       path: [...path, 'syncable'],
       message: `${named} declares \`syncable: true\`: it is stored in the environment and synced with its files, `
         + 'so it is never built or loaded as code (ADR-0171). Keep it out of the stack: '
-        + 'its files stay in `packages/<package id>/`, which no config imports. To ship it as code instead, remove `syncable`.',
+        + `its files stay in \`${folder}\`, which no config imports. To ship it as code instead, remove \`syncable\`.`,
     });
   };
   judge(config.manifest, ['manifest']);
