@@ -969,6 +969,16 @@ describe('a caller a session admitted restores a key only while that session hol
         get: async (key) => kv.get(key) ?? null,
         set: async (key, value) => void kv.set(key, value),
         delete: async (key) => void kv.delete(key),
+        getAndDelete: async (key) => {
+          const value = kv.get(key) ?? null;
+          kv.delete(key);
+          return value;
+        },
+        increment: async (key) => {
+          const next = Number(kv.get(key) ?? 0) + 1;
+          kv.set(key, String(next));
+          return next;
+        },
       },
     });
     const instance = await auth.$context;

@@ -88,7 +88,7 @@ describe.each(Object.entries(STORES))('a run paused with %s', (_label, store) =>
         const child = () => engine.listSuspendedRuns().find((run) => run.nodeId === 'one' || run.nodeId === 'two')!.runId;
         await engine.resume(child(), { ...by('first') } as never);
         await engine.resume(child(), { ...by('last') } as never);
-        expect(ran.at(-1)).toEqual(['called', 'last']);
+        expect(ran[ran.length - 1]).toEqual(['called', 'last']);
     });
 
     it('the next items of a batch, and the batch itself, go on with the session that ended the item before', async () => {
