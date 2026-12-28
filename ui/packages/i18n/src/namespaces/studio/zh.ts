@@ -1566,6 +1566,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.objectPicker.showOutside': '显示不在本软件包依赖范围内的对象（{count}）',
   'engine.inspector.objectPicker.hideOutside': '隐藏不在本软件包依赖范围内的对象',
   'engine.inspector.objectPicker.outsideReason': '{package} 只能使用自己的对象、它声明为依赖的软件包中的对象以及系统对象。要使用其中的对象，请声明对它所属软件包的依赖。',
+  'engine.inspector.objectPicker.outsideReasonFixed': '{package} 在这里只能使用自己的对象和系统对象。平台固定了这个软件包的信息，不能为它声明依赖。',
   'engine.inspector.objectPicker.outsideFrom': '来自 {package}',
   'engine.inspector.objectPicker.declareDependency': '声明依赖',
   // Add affordances

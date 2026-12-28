@@ -220,6 +220,13 @@ export interface ListedPackageSummary {
  */
 export interface ListedPackageManifest extends ListedPackageSummary {
   manifest: ListedPackageSummary['manifest'] & Record<string, unknown>;
+  /**
+   * objectstack#46631 — the row's other two served lifecycle verdicts, absent
+   * when the row carries no boolean there. With `writable` they say whether
+   * the platform keeps the manifest fixed (`isPlatformFixedPackage`).
+   */
+  disableable?: boolean;
+  uninstallable?: boolean;
 }
 
 /**
@@ -246,6 +253,8 @@ export function parseListedPackageManifests(payload: unknown): ReadonlyMap<strin
       name,
       writable,
       manifest: m,
+      ...(typeof p.disableable === 'boolean' ? { disableable: p.disableable } : {}),
+      ...(typeof p.uninstallable === 'boolean' ? { uninstallable: p.uninstallable } : {}),
       ...(typeof p.enabled === 'boolean' ? { enabled: p.enabled } : {}),
       ...(typeof p.source === 'string' && p.source ? { source: p.source } : {}),
       ...(admittedTypes ? { admittedTypes } : {}),
