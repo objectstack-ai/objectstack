@@ -72,8 +72,8 @@ export async function bootRecordUnits(database: Database, options: UnitDatabaseO
     // A test runs the pass of a rule itself, so that it sees what the writes alone left.
     server.ql.unregisterHooksByPackage(server.modules.RULE_REBIND_TRIGGER_PACKAGE);
   }
-  const write = (server: UnitServer) => ({
-    insert: (data: Record<string, unknown>) => server.ql.insert(DEAL, { stage: 'open', owner_id: 'u_owner', ...data } as never, { context: IN(data) } as never),
+  const write = (server: UnitServer, { insert } = server.ql) => ({
+    insert: (data: Record<string, unknown>) => insert.call(server.ql, DEAL, { stage: 'open', owner_id: 'u_owner', ...data } as never, { context: IN(data) } as never),
     update: (id: string, data: Record<string, unknown>) => server.ql.update(DEAL, { id, ...data }, { context: SYSTEM } as never),
     updateWhere: (where: Record<string, unknown>, data: Record<string, unknown>) =>
       server.ql.update(DEAL, data, { where, multi: true, context: SYSTEM } as never),
