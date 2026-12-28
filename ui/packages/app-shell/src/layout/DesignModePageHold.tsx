@@ -9,11 +9,12 @@
  *   moment a file is picked, before any save, through the upload door around
  *   them. That door refuses here, and the field says why where it says any
  *   failed upload;
- * - **a page that is code**: an app's component pages and the approvals pages
- *   its inbox opens ({@link isCodePagePath}). Each writes with calls of its
- *   own (a question to the assistant, a public form switched off, an approval)
- *   and has nothing to design, so the whole page is held: drawn as it is,
- *   under one sentence, and nothing in it can be pressed.
+ * - **a page that is code**: an app's component pages and the shell's own pages
+ *   that save ({@link isCodePagePath}). Each writes with calls of its own (a
+ *   question to the assistant, an approval, a setting) and has nothing to
+ *   design, so the whole page is held: drawn as it is, under one sentence, and
+ *   nothing in it can be pressed. A page that hears keys on the window asks
+ *   {@link useCodePageHeld} itself: `inert` does not stop those.
  *
  * `ConsoleLayout` puts the sentence among its banners, above the route slot, and
  * `RouteFader`, the element every page already stands in, takes the hold: the
