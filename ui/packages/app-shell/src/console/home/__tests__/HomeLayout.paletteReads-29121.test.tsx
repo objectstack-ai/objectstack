@@ -68,6 +68,12 @@ vi.mock('../../../chrome/CommandPalette', async () => {
   };
 });
 
+// Loaded on first use by the frame's own modules: paid here, not inside a case.
+import '@object-ui/plugin-detail';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { HomeLayout } from '../HomeLayout';
 
 const OBJECTS = [
