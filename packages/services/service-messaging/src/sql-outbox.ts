@@ -41,6 +41,23 @@ export interface SqlNotificationOutboxOptions {
     objectName?: string;
 }
 
+/**
+ * [#46524] An outbox that can write a delivery whose key the caller knows no
+ * row can carry yet. ⛔ Not a member of {@link INotificationOutbox}: an outbox
+ * without it is asked through `enqueue`, which looks first.
+ *
+ * @internal For this package's own fan-out; no part of its public contract.
+ */
+export interface NewDeliveryOutbox {
+    /**
+     * `enqueue` without the look before the insert. ⛔ Only for the first
+     * delivery to a `(recipient, channel)` of an event the caller has just
+     * written itself: a store that does not enforce the unique index would
+     * keep a second row.
+     */
+    enqueueNew(input: EnqueueDeliveryInput): Promise<string>;
+}
+
 interface DeliveryRow {
     id: string;
     notification_id: string;
@@ -88,7 +105,7 @@ interface DeliveryRow {
  * wrong shape for a native TIMESTAMP column (see `toEpochMs`) had it ever
  * survived the strip. Leave it to the platform.
  */
-export class SqlNotificationOutbox implements INotificationOutbox {
+export class SqlNotificationOutbox implements INotificationOutbox, NewDeliveryOutbox {
     private readonly objectName: string;
     private readonly partitionCount: number;
 
@@ -99,20 +116,30 @@ export class SqlNotificationOutbox implements INotificationOutbox {
     }
 
     async enqueue(input: EnqueueDeliveryInput): Promise<string> {
-        const dedup = {
-            notification_id: input.notificationId,
-            recipient_id: input.recipientId,
-            channel: input.channel,
-        };
+        return (await this.deliveryOf(input)) ?? this.enqueueNew(input);
+    }
+
+    /** The id of the delivery that holds `input`'s dedup key, if one does. */
+    private async deliveryOf(input: EnqueueDeliveryInput): Promise<string | undefined> {
         // The explicit system opt-in on every call of the producer side — see
         // OUTBOX_SYSTEM_CONTEXT.
-        const existing = await this.engine.findOne(
+        const row = await this.engine.findOne(
             this.objectName,
-            { where: dedup, fields: ['id'] },
+            {
+                where: {
+                    notification_id: input.notificationId,
+                    recipient_id: input.recipientId,
+                    channel: input.channel,
+                },
+                fields: ['id'],
+            },
             { context: OUTBOX_SYSTEM_CONTEXT },
         );
-        if (existing?.id) return String(existing.id);
+        return row?.id ? String(row.id) : undefined;
+    }
 
+    /** @internal See {@link NewDeliveryOutbox}. */
+    async enqueueNew(input: EnqueueDeliveryInput): Promise<string> {
         const id = randomUUID();
         // `Date`, not epoch-ms: `created_at` / `updated_at` are native TIMESTAMP
         // columns and a real timestamp column rejects a bare number on Postgres.
@@ -144,12 +171,8 @@ export class SqlNotificationOutbox implements INotificationOutbox {
             return id;
         } catch (err) {
             // Unique-index collision (dedup race) → return the winner.
-            const winner = await this.engine.findOne(
-                this.objectName,
-                { where: dedup, fields: ['id'] },
-                { context: OUTBOX_SYSTEM_CONTEXT },
-            );
-            if (winner?.id) return String(winner.id);
+            const winner = await this.deliveryOf(input);
+            if (winner) return winner;
             throw err;
         }
     }

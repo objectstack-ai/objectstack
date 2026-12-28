@@ -789,6 +789,10 @@ export function referencesBesideStoredMembers(
  *
  * A SYSTEM caller (seed replay, boot) has no read door to ask: every id goes
  * straight to read 2, and its write resolves exactly as before.
+ *
+ * [#46524] `shown` asks the same read for one more column and is filled, by id,
+ * with what the door served in it. A column the door withholds is not refused
+ * and has no entry, and neither has any id of a system caller.
  */
 export async function masterDetailHeadersCallerReads(
   this: Pick<ReferentialIntegrityHost, 'find' | 'logger'>,
@@ -796,6 +800,7 @@ export async function masterDetailHeadersCallerReads(
   ids: ReadonlyArray<unknown>,
   context: ExecutionContext | undefined,
   faults: 'as-missing' | 'throw' = 'as-missing',
+  shown?: { readonly field: string; readonly values: Map<string, unknown> },
 ): Promise<ReadonlySet<string>> {
   const asked = new Map<string, unknown>();
   for (const id of ids) if (id != null) asked.set(String(id), id);
@@ -806,12 +811,14 @@ export async function masterDetailHeadersCallerReads(
   try {
     const rows = await this.find(master, {
       where: { id: values.length === 1 ? values[0] : { $in: values } },
-      fields: ['id'],
+      fields: shown ? ['id', shown.field] : ['id'],
       context,
     } as EngineQueryOptions) as Array<Record<string, unknown>>;
     const served = new Set<string>();
     for (const row of Array.isArray(rows) ? rows : []) {
-      if (row?.id != null && asked.has(String(row.id))) served.add(String(row.id));
+      if (row?.id == null || !asked.has(String(row.id))) continue;
+      served.add(String(row.id));
+      if (shown && row[shown.field] !== undefined) shown.values.set(String(row.id), row[shown.field]);
     }
     return served;
   } catch (err) {
