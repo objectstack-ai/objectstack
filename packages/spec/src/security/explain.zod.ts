@@ -367,9 +367,11 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
    * `model` is the object's declared org-wide default, `null` when it declares
    * no known one (the engine then applies the system default or
    * fails closed, as `effect` says). `effect` is the baseline THIS principal
-   * meets for THIS operation: `private` (owner-visible only), `read` (all rows
-   * readable, writes owner-scoped) or `public` (org-shared). The two can
+   * meets for THIS operation: `private` (no row opened by itself), `read` (all rows
+   * readable, writes not opened by itself) or `public` (org-shared). The two can
    * differ: an external principal meets `private` on a `public_read` object.
+   * What a default with "own company" in it opens beside `effect` is said by
+   * `model` and the layer's `detail`.
    */
   owd: z.object({
     model: z.enum([...CUSTOM_SHARING_MODELS, 'controlled_by_parent']).nullable(),

@@ -29,7 +29,9 @@
  * ## What it is not
  *
  * Update only: delete, a change of owner and the right to manage a record's
- * shares stay where they were (ADR-0111 D1, D3).
+ * shares stay where they were (ADR-0111 D1, D3). A write that changes the owner,
+ * the queue or the company is an update by its verb; plugin-security marks it
+ * (`core/src/security/own-company-default.ts`) and own company opens it to nobody.
  *
  * ## Failure and cost
  *
@@ -107,14 +109,17 @@ export class OwnCompanyDefault {
   /** What the default of `schema` adds for the person behind `context`. */
   async reach(schema: unknown, context: ExecutionContext, opClass: 'read' | 'write'): Promise<OwnCompanyReach> {
     if (!defaultOpensToOwnCompany(schema, opClass)) return null;
-    if (isExternalAudienceContext(context) || context.principalKind === 'guest' || ownCompanyDefaultWithheld(context)) return null;
+    const withheld = ownCompanyDefaultWithheld(context);
+    if (isExternalAudienceContext(context) || context.principalKind === 'guest' || withheld === 'all') return null;
     const userId = text(context.onBehalfOf?.userId ?? context.userId);
     if (userId === null) return null;
     const membership = await this.membershipOf(userId, context);
     if (membership === null) return null;
     if (membership.every) return 'every';
+    // A transfer rests on another right than being of the record's company.
+    const companies = withheld === 'transfer' && opClass === 'write' ? [] : membership.companies;
     const reach: CompanyReach = {
-      companies: membership.companies,
+      companies,
       withoutCompany: false,
       // A company's id is of one organization, so the marks need no organization beside them.
       ...(membership.whole.length > 0 && recordsNameAnOrganization(schema) ? { wholeOrganizations: membership.whole } : {}),

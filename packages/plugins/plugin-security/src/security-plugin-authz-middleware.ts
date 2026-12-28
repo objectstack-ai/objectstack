@@ -91,7 +91,10 @@ import {
   recordNotFoundError,
   isExternalAudienceContext,
   withoutOperationPrivateKeys,
+  OWN_COMPANY_DEFAULT_WITHHELD_KEY,
+  ownCompanyDefaultWithheld,
   withOwnCompanyDefaultWithheld,
+  withOwnCompanyDefaultWithheldFromTransfer,
 } from '@objectstack/core';
 import { type PermissionSet, PUBLIC_FORM_SERVER_MANAGED_FIELDS } from '@objectstack/spec/security';
 // [#8220] The read-scope provenance mark: this middleware is one of the two
@@ -1672,10 +1675,12 @@ export function registerAuthzMiddleware(
     //
     // [#40773] Both branches of step 2.7 raise it, so a refusal one branch
     // maps to it is mapped to it by the other too.
+    let transferRefusal: UserFacingDenialKey | null = null;
     const recordAccessDenied = (targetId: unknown): PermissionDeniedError => {
       const developerMessage =
         `[Security] Access denied: not permitted to ${opCtx.operation} this ` +
-        `'${opCtx.object}' record (row-level security)`;
+        `'${opCtx.object}' record (row-level security)` +
+        (transferRefusal ? ' — its default visibility opens an update to the people of its company, and no change of owner, queue or company' : '');
       logGateRefusal(ctx.logger, opCtx, developerMessage, {
         operation: opCtx.operation,
         object: opCtx.object,
@@ -1684,7 +1689,7 @@ export function registerAuthzMiddleware(
         userId: opCtx.context?.userId ?? 'unknown',
       });
       return new PermissionDeniedError(
-        userFacingDenialMessage(ctx, 'record_access_denied', denialLocalesOf(opCtx.context)),
+        userFacingDenialMessage(ctx, transferRefusal ?? 'record_access_denied', denialLocalesOf(opCtx.context)),
         {
           operation: opCtx.operation,
           object: opCtx.object,
@@ -1751,6 +1756,33 @@ export function registerAuthzMiddleware(
       if (layer0s.length > 0 && !(await readHolderAsPlatform(layer0s))) {
         throw recordAccessDenied(opCtx.referentialClear.id);
       }
+    }
+
+    // 2.7b. [ADR-0168 D3.1] A default visibility that lets own company change a
+    // record opens no change of owner. The transfer grant says who may make one,
+    // on a row they may change; that right is not the default's here, so the
+    // whole write (2.7, step 3, the sharing middleware) is asked without it.
+    // Another queue and another company ask for the same grant and are asked the
+    // same way. Without the grant step 3.5 refuses, and an unchanged value sent
+    // back with a form is no change. Reads are asked as before.
+    // The mark is this write's: one a hook of a transfer made in its context,
+    // through the hook's `api`, starts without it.
+    if (ownCompanyDefaultWithheld(opCtx.context)) opCtx.context = { ...opCtx.context, [OWN_COMPANY_DEFAULT_WITHHELD_KEY]: undefined };
+    if (
+      (opCtx.operation === 'update' || opCtx.operation === 'transfer') && !engineReferentialWrite && opCtx.context?.userId &&
+      defaultVisibilityOf(ql?.getSchema?.(opCtx.object)).companyWrites &&
+      (opCtx.operation === 'transfer' || asksForTransfer({ data: besideReferentialWrite ?? opCtx.data, options: opCtx.options })) &&
+      [permissionSets, delegatorSets].every((sets) =>
+        !sets || this.permissionEvaluator.checkObjectPermission('transfer', opCtx.object, sets, { isPrivate: secMeta.isPrivate }))
+    ) {
+      const addressedId = this.extractSingleId(opCtx);
+      transferRefusal = opCtx.operation === 'transfer'
+        ? 'record_owner_change_denied'
+        : changedByTransfer(
+            besideReferentialWrite ?? opCtx.data, opCtx.options,
+            addressedId != null && this.ql ? await this.getCallerPreImage(opCtx, addressedId) : null,
+          );
+      if (transferRefusal) opCtx.context = withOwnCompanyDefaultWithheldFromTransfer(opCtx.context);
     }
 
     // 2.7. Row-level WRITE authorization (pre-image check).
@@ -3670,6 +3702,22 @@ function asksForTransfer(opCtx: { data?: unknown; options?: unknown }): boolean 
   const rows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
   return movesOwningCompany(opCtx.options, rows)
     || rows.some((row) => !!row && typeof row === 'object' && (writesOwner(row) || writesQueue(row)));
+}
+
+/**
+ * [ADR-0168 D3.1] What an update that names a row's owner, queue or company
+ * changes of them, as the refusal that says so; `null` where each is the stored
+ * value sent back. `stored` is the row as the caller reads it: with none (a
+ * write by condition, a row they cannot read) naming one is a change.
+ */
+function changedByTransfer(data: unknown, options: unknown, stored: Record<string, unknown> | null): UserFacingDenialKey | null {
+  const rows = ((Array.isArray(data) ? data : [data]) as unknown[]).filter((row): row is Record<string, unknown> => !!row && typeof row === 'object');
+  const differs = (row: Record<string, unknown>, column: string): boolean =>
+    !stored || String(row[column] ?? '') !== String(stored[column] ?? '');
+  if (rows.some((row) => writesOwner(row) && differs(row, OWNER_FIELD))) return 'record_owner_change_denied';
+  if (rows.some((row) => writesQueue(row) && differs(row, QUEUE_FIELD))) return 'record_queue_change_denied';
+  const company = SystemFieldName.OWNING_COMPANY_ID;
+  return movesOwningCompany(options, rows) && rows.some((row) => company in row && differs(row, company)) ? 'record_company_change_denied' : null;
 }
 
 /**

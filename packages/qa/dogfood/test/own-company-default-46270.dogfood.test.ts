@@ -47,6 +47,13 @@ const baseline = PermissionSetSchema.parse({
   objects: Object.fromEntries([...OBJECTS, BOARD].map((name) => [name, { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowExport: true }])),
 });
 
+/** The baseline and the transfer grant, and one who may change every record. Given in the test that needs them. */
+const right = (name: string, more: Record<string, boolean>) => PermissionSetSchema.parse({
+  name, label: name, objects: Object.fromEntries([CUSTOMER, ORDER, BOARD].map((object) => [object, { allowRead: true, allowEdit: true, allowTransfer: true, ...more }])),
+});
+const TRANSFER = right('ocd_transfer', {});
+const MODIFY_ALL = right('ocd_modify_all', { modifyAllRecords: true });
+
 /** The licence service a build that counts companies asks; one that does not count them asks nothing. */
 const anyNumberOfCompanies = {
   name: 'com.dogfood.any-number-of-companies', version: '0.0.0', type: 'standard' as const, providesServices: ['multi-company-gate'],
@@ -159,7 +166,7 @@ describe('[#46270] own company in the default visibility', () => {
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, baseline], fallbackPermissionSet: baseline.name,
+        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, TRANSFER, MODIFY_ALL], fallbackPermissionSet: baseline.name,
       }),
       extraPlugins: [anyNumberOfCompanies],
     });
@@ -294,6 +301,109 @@ describe('[#46270] own company in the default visibility', () => {
     expect(await reads('sam', ORDER, 'ann')).toBe(false);
     expect(await changes('free', CUSTOMER, 'ann')).toBe(false);
   }, 120_000);
+
+  it('⭐ the transfer grant beside "own company" gives a colleague no change of owner, queue or company', async () => {
+    for (const person of ['ann', 'amy', 'sam']) await ql.insert('sys_user_permission_set', { user_id: id[person], permission_set: TRANSFER.name }, SYS);
+    await ql.insert('sys_user_permission_set', { user_id: id.free, permission_set: MODIFY_ALL.name }, SYS);
+    await ql.insert('sys_queue', { name: 'ocd_triage', label: 'Triage', organization_id: organization }, SYS);
+    const put = (object: string, more: Record<string, unknown>) =>
+      ql.getDriverForObject(object).update(object, record[`${object} ann`]!, { owner_id: id.ann, owning_company_id: 'ocd_east', ...more });
+    const ownerOf = async (object: string, recordId = record[`${object} ann`]!) => (await stored(object, recordId)).owner_id ?? null;
+    /** Every door that can change the owner, and explain: what is stored afterwards is what is judged. */
+    const givesAway = async (person: string, object: string, to = id.both!): Promise<boolean> => {
+      const recordId = record[`${object} ann`]!;
+      const context = await contextOf(person);
+      const lands = async (write: () => Promise<unknown>) => {
+        await put(object, {});
+        await write();
+        return (await ownerOf(object)) === to;
+      };
+      const owner_id = to;
+      const doors = {
+        byId: await lands(() => call(person, 'PATCH', `/data/${object}/${recordId}`, { owner_id })),
+        updateMany: await lands(() => call(person, 'POST', `/data/${object}/updateMany`, { records: [{ id: recordId, data: { owner_id } }] })),
+        batch: await lands(() => call(person, 'POST', `/data/${object}/batch`, { operation: 'update', records: [{ id: recordId, data: { owner_id } }], options: {} })),
+        crossObject: await lands(() => call(person, 'POST', '/batch', { operations: [{ object, action: 'update', id: recordId, data: { owner_id } }] })),
+        import: await lands(() => call(person, 'POST', `/data/${object}/import`, { format: 'json', writeMode: 'update', matchFields: ['id'], rows: [{ id: recordId, owner_id }] })),
+        predicate: await lands(() => ql.update(object, { owner_id }, { where: { name: 'needle ann' }, multi: true, context }).catch(() => null)),
+      };
+      await put(object, {});
+      const explain = (await call(person, 'POST', '/security/explain', { object, operation: 'transfer', recordId })).json?.record?.visible === true;
+      const answers = new Set([...Object.values(doors), explain]);
+      expect(answers.size, `${person} gives ${object} away: ${JSON.stringify({ ...doors, explain })}`).toBe(1);
+      return explain;
+    };
+
+    for (const object of [CUSTOMER, ORDER]) {
+      expect(await givesAway('amy', object), `${object}, by a colleague`).toBe(false);
+      expect(await givesAway('ann', object), `${object}, by its owner`).toBe(true);
+      expect(await givesAway('free', object), `${object}, by one who may change every record`).toBe(true);
+      const recordId = record[`${object} ann`]!;
+      const refused = await call('amy', 'PATCH', `/data/${object}/${recordId}`, { owner_id: id.amy });
+      expect([refused.status, await ownerOf(object)], refused.text).toEqual([403, id.ann]);
+
+      // An edit share is a right of the person's own, and with it the grant works as it does today.
+      await ql.insert('sys_record_share', {
+        object_name: object, record_id: recordId, recipient_type: 'user', recipient_id: id.amy, access_level: 'edit', source: 'manual', organization_id: organization,
+      }, SYS);
+      expect(await givesAway('amy', object), `${object}, by a colleague it is shared with for editing`).toBe(true);
+      await ql.delete('sys_record_share', { where: { object_name: object, record_id: recordId, recipient_id: id.amy }, multi: true, ...SYS });
+
+      // Another company asks for the same grant, and is refused the same way.
+      const move = async (person: string) => {
+        const answer = await call(person, 'POST', `/data/${object}/move-company`, { ids: [recordId], companyId: 'ocd_south' });
+        return [answer.json?.updated, answer.json?.failures?.[0]?.code, (await stored(object, recordId)).owning_company_id];
+      };
+      expect(await move('amy')).toEqual([0, 'PERMISSION_DENIED', 'ocd_east']);
+      expect(await move('ann')).toEqual([1, undefined, 'ocd_south']);
+      await put(object, {});
+      // And so does a queue, at the endpoint that changes the owner and in a plain update.
+      const enqueue = async (person: string, path: string, method: string) => {
+        const answer = await call(person, method, `/data/${object}/${recordId}${path}`, { queue: 'ocd_triage' });
+        const queue = (await stored(object, recordId)).queue ?? null;
+        await put(object, { queue: null });
+        return [answer.status, queue];
+      };
+      for (const [method, path] of [['POST', '/change-owner'], ['PATCH', '']] as const) {
+        expect(await enqueue('amy', path, method), `${method} ${path}`).toEqual([403, null]);
+        expect(await enqueue('ann', path, method), `${method} ${path}`).toEqual([200, 'ocd_triage']);
+      }
+    }
+
+    // The unchanged owner sent back with a form is no change; beside a changed one, each record is judged on its own.
+    const mine = record[`${CUSTOMER} ann`]!;
+    const saved = await call('amy', 'PATCH', `/data/${CUSTOMER}/${mine}`, { owner_id: id.ann, note: 'form' });
+    expect([saved.status, (await stored(CUSTOMER, mine)).note], saved.text).toEqual([200, 'form']);
+    const second = await ql.insert(CUSTOMER, { name: 'needle second', owner_id: id.both, owning_company_id: 'ocd_east' }, SYS);
+    const rowsOf = (note: string) => [{ id: mine, owner_id: id.ann, note }, { id: second.id, owner_id: id.ann, note }];
+    for (const [door, send] of [
+      ['updateMany', (note: string) => call('amy', 'POST', `/data/${CUSTOMER}/updateMany`, { records: rowsOf(note).map(({ id: rowId, ...data }) => ({ id: rowId, data })), options: { atomic: false } })],
+      ['import', (note: string) => call('amy', 'POST', `/data/${CUSTOMER}/import`, { format: 'json', writeMode: 'update', matchFields: ['id'], rows: rowsOf(note) })],
+    ] as const) {
+      const note = `mixed ${door}`;
+      const answer = await send(note);
+      expect((await stored(CUSTOMER, mine)).note, `${door}: ${answer.text}`).toBe(note);
+      expect([await ownerOf(CUSTOMER, second.id), (await stored(CUSTOMER, second.id)).note === note], door).toEqual([id.both, false]);
+    }
+    // By condition over records of several owners the value is one owner's only: a change for the rest.
+    await ql.update(CUSTOMER, { owner_id: id.ann, note: 'by condition' }, { where: { id: { $in: [mine, second.id] } }, multi: true, context: await contextOf('amy') }).catch(() => null);
+    expect(await ownerOf(CUSTOMER, second.id)).toBe(id.both);
+
+    // A record nobody owns, sent back with an empty owner.
+    await put(CUSTOMER, { owner_id: null });
+    const empty = await call('amy', 'PATCH', `/data/${CUSTOMER}/${mine}`, { owner_id: null, note: 'unowned' });
+    expect([empty.status, (await stored(CUSTOMER, mine)).note, await ownerOf(CUSTOMER)], empty.text).toEqual([200, 'unowned', null]);
+    await put(CUSTOMER, {});
+
+    // CONTROL: with one company it answers as under "everyone" for both, for one who holds the grant and one who does not.
+    await kind('ocd_south', 'division');
+    for (const object of [BOARD, CUSTOMER, ORDER]) {
+      expect(await givesAway('sam', object), `${object}, with one company`).toBe(true);
+      expect(await givesAway('both', object, id.sam!), `${object}, without the grant`).toBe(false);
+    }
+    await kind('ocd_south', 'company');
+    expect(await givesAway('sam', CUSTOMER)).toBe(false);
+  }, 240_000);
 
   it('an object whose records name no company is not saved with one of the values', async () => {
     const save = (more: Record<string, unknown>) => stack.apiAs(admin, 'PUT', '/meta/object/ocd_region', {

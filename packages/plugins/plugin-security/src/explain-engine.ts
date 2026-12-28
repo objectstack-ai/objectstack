@@ -99,7 +99,7 @@ import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js'
 import { askedByAWrite, isAskedByAWrite, isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { externalGrantHolder } from './external-owd-grant-stamp.js';
 import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
-import { ownCompanyAdmitsSentence, owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
+import { OWN_COMPANY_NO_TRANSFER, ownCompanyAdmitsSentence, owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
 // [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
 import {
   deniedByAdjustment,
@@ -2403,6 +2403,8 @@ async function applyRecordAttribution(
             ? (ownerIsMe
                 ? 'Caller owns the record — the private baseline admits it.'
                 : owd.rowRuleMissing ? ROW_RULE_MISSING.owd_baseline
+                : engineOp === 'transfer' && owd.ownCompany?.writes
+                  ? `Baseline ${owd.model} admits only the owner to a change of owner; a share or sharing rule may still widen access (see the sharing layer).`
                 : companyHalf
                   ? `Baseline ${owd.model} admits the owner and the people of the record's company, and the caller is neither; a share ` +
                     'or sharing rule may still widen access (see the sharing layer).'
@@ -3901,7 +3903,8 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
     layer: 'owd_baseline',
     verdict: owd.effect === 'public' ? 'neutral' : 'narrows',
     detail:
-      `Record baseline (OWD) is ${owd.model}: ` + owdBaselineSentence(owd),
+      `Record baseline (OWD) is ${owd.model}: ` + owdBaselineSentence(owd)
+      + (engineOp === 'transfer' && owd.ownCompany?.writes ? OWN_COMPANY_NO_TRANSFER : ''),
     contributors: [],
     owd: { model: owdModelOf(schema), effect: owd.effect, ...objectDefaultVisibilityProvenance(deps.ql?.registry, object) },
   });

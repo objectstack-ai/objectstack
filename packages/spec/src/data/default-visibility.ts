@@ -22,8 +22,9 @@
  * one order, since `public_read` and `company_read_write` are each wider than
  * the other on one side.
  *
- * "Changes" is update and nothing else. Delete and a change of owner stay with
- * the record's owner, write depth and Modify All on every value (ADR-0111 D3).
+ * "Changes" is update and nothing else. Own company opens no delete and no
+ * change of owner: those stay with the record's owner, write depth and Modify
+ * All (ADR-0111 D3).
  */
 
 import type { z } from 'zod';
@@ -96,9 +97,12 @@ export function defaultVisibilityOf(object: unknown): DefaultVisibility {
 /** Who one answer reaches: 0 the owner, 1 the record's company, 2 everyone. */
 export type DefaultVisibilityReach = 0 | 1 | 2;
 
-/** How far each of the two answers of a value, or of one already split, reaches. */
+const isSplit = (value: unknown): value is DefaultVisibility =>
+  typeof value === 'object' && value !== null && ['private', 'read', 'public'].includes((value as DefaultVisibility).bucket);
+
+/** How far each of the two answers of a value, or of one already split, reaches. Anything else reads as `private`. */
 export function defaultVisibilityReach(value: unknown): { readonly read: DefaultVisibilityReach; readonly write: DefaultVisibilityReach } {
-  const { bucket, companyReads, companyWrites } = typeof value === 'object' && value !== null ? value as DefaultVisibility : splitSharingModel(value);
+  const { bucket, companyReads, companyWrites } = isSplit(value) ? value : splitSharingModel(value);
   return {
     read: bucket !== 'private' ? 2 : companyReads ? 1 : 0,
     write: bucket === 'public' ? 2 : companyWrites ? 1 : 0,

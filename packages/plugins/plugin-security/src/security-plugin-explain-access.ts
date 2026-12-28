@@ -67,7 +67,7 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import { askedByAWrite, isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withOwnCompanyDefaultWithheld, withoutOperationPrivateKeys } from '@objectstack/core';
+import { askedByAWrite, isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withOwnCompanyDefaultWithheld, withOwnCompanyDefaultWithheldFromTransfer, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
 import { resolveCeilingDepth, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
@@ -798,8 +798,10 @@ async function explainForCallerSettledOnce(
   };
   // [#42434] Each operation is evaluated as the singular call evaluates it,
   // against the context settled once above, and settled on its own.
+  // [ADR-0168 D3.1] A transfer is asked as the write door asks it: without what own company opens to a colleague.
+  const contextOf = (op: ExplainOperation) => (op === 'transfer' ? withOwnCompanyDefaultWithheldFromTransfer(targetContext) : targetContext);
   const evaluate = (op: ExplainOperation): Promise<ExplainDecision> => recordIds
-    ? explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation: op, context: targetContext }, recordIds, asker)
-    : explainAccessForAsker(depsFor(recordId), { object, operation: op, context: targetContext, recordId }, asker);
+    ? explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation: op, context: contextOf(op) }, recordIds, asker)
+    : explainAccessForAsker(depsFor(recordId), { object, operation: op, context: contextOf(op), recordId }, asker);
   return Promise.allSettled(operations.map(evaluate));
 }

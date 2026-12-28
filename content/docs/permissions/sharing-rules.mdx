@@ -77,8 +77,10 @@ edits its own.
   exception: it updates then only what it updates on a `private` object.
 - **Editing means updating.** Deleting, giving the record to another owner and
   managing its shares stay with the owner and with those a permission set gives
-  that right. Someone who holds `allowTransfer` can give away, or take, any
-  record they can edit, those of their company included.
+  that right. `allowTransfer` alone gives a colleague no change of owner: the
+  record has to be theirs, or they may edit it by another right, such as an edit
+  share. Moving it to another queue or another company is refused the same way.
+  With fewer than two companies the grant works as under `public_read_write`.
 - **External members and guests get nothing by it**, however many companies
   there are.
 - **The object's records have to name a company.** The platform marks records

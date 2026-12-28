@@ -23,7 +23,7 @@ Metadata-protocol: added
 
 **With fewer than two companies "own company" is everyone**, so an app may declare it before the second company exists. One exception: an agent acting for a person changes then what it changes on a `private` object, not every record as under `public_read_write`.
 
-**Editing is updating.** Deleting, giving the record to another owner and managing its shares stay with the owner and with those a permission set gives that right. Someone who holds `allowTransfer` can give away, or take, any record they can edit, so on the two values that open editing that is any record of their company.
+**Editing is updating.** Deleting, giving the record to another owner and managing its shares stay with the owner and with those a permission set gives that right. `allowTransfer` does not change that for a colleague: they are refused, as on a `private` object, unless the record is theirs or they may edit it by another right, such as an edit share. Moving the record to another queue or another company needs the same grant and is refused the same way. With fewer than two companies `allowTransfer` works as under `public_read_write`.
 
 **Nothing changes for an object that does not use the values,** and none of its requests reads anything more.
 

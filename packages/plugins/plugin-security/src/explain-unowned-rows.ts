@@ -48,6 +48,9 @@ export function ownCompanyAdmitsSentence(model: string, via: 'company' | 'every'
     : `The record belongs to a company the caller is in, and baseline ${model} lets the people of that company have it ${verb}.`;
 }
 
+/** Said beside the baseline where a change of owner is explained: own company opens none. */
+export const OWN_COMPANY_NO_TRANSFER = " A change of owner is not opened to the people of a record's company.";
+
 /** The `owd_baseline` layer's sentence after "Record baseline (OWD) is …: ". */
 export function owdBaselineSentence(owd: OwdReading): string {
   if (owd.rowRuleMissing) {

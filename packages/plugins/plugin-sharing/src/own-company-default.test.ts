@@ -11,7 +11,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { withOwnCompanyDefaultWithheld } from '@objectstack/core';
+import { withOwnCompanyDefaultWithheld, withOwnCompanyDefaultWithheldFromTransfer } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SharingService, type SharingServiceOptions } from './sharing-service.js';
 import { OwnCompanyDefault, defaultOpensToOwnCompany } from './own-company-default.js';
@@ -159,6 +159,18 @@ describe('[ADR-0168 D3.1] own company as record sharing applies it', () => {
     const context = withOwnCompanyDefaultWithheld(as('ann'));
     expect(await service().canEdit('oc_both', 'nobody_east', context)).toBe(false);
     expect(await service().canEdit('oc_both', 'nobody_east', as('ann'))).toBe(true);
+  });
+
+  it('a request marked as a change of owner loses what a colleague changes, and neither the read nor "everyone" of one company', async () => {
+    const context = withOwnCompanyDefaultWithheldFromTransfer(as('ann'));
+    expect(await service().canEdit('oc_both', 'sam_east', as('ann'))).toBe(true);
+    expect(await service().canEdit('oc_both', 'sam_east', context)).toBe(false);
+    expect(await service().canEdit('oc_both', 'ann_east', context)).toBe(true);
+    expect(await reachedByWrite('oc_both', await service().buildWriteFilter('oc_both', context, 'update'))).toEqual(ownedBy('ann'));
+    const reach = new OwnCompanyDefault({ engine: ql as never });
+    const schema = ql.getSchema('oc_both');
+    expect(await reach.reach(schema, context, 'read')).toEqual(await reach.reach(schema, as('ann'), 'read'));
+    expect(await reach.reach(schema, withOwnCompanyDefaultWithheldFromTransfer(as('ann', { tenantId: OTHER })), 'write')).toBe('every');
   });
 
   it('an object whose records name no company opens nothing by it, with one company as well', async () => {

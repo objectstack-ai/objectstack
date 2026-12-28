@@ -54,6 +54,12 @@ describe('[ADR-0168 D3.1] what a default visibility says', () => {
     expect(narrowsDefaultVisibility('public_read_company_write', 'public_read')).toBe(true);
     for (const value of CUSTOM_SHARING_MODELS) expect(widensDefaultVisibility(value, value)).toBe(false);
   });
+
+  it('an unknown value reaches what `private` reaches, whatever shape it has', () => {
+    for (const value of ['nonsense', undefined, null, {}, { bucket: 'nonsense' }, { bucket: 'nonsense', companyReads: true, companyWrites: true }]) {
+      expect(defaultVisibilityReach(value as never), JSON.stringify(value)).toEqual(defaultVisibilityReach('private'));
+    }
+  });
 });
 
 describe('[ADR-0168 D3.1] an "own company" value needs records that name a company', () => {

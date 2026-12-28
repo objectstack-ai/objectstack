@@ -209,8 +209,8 @@ describe('a step on a record opens its read, and no write of the record or of it
       expect(after, `${what}: stored`).toEqual(await stored(none, ORDER));
       landed[what] = JSON.stringify(after) !== JSON.stringify(before);
     }
-    // The delete is no part of the default: of the two, only the record they took over by their transfer right goes.
-    expect(Object.keys(landed).filter((what) => !landed[what])).toEqual(['delete it by condition']);
+    // Neither a change of owner nor a delete is part of the default, and the transfer grant they hold does not make it one.
+    expect(Object.keys(landed).filter((what) => !landed[what]).sort()).toEqual(['delete it', 'delete it by condition', 'take it over']);
   });
 });
 
