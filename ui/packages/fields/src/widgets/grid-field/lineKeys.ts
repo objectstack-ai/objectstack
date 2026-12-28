@@ -6,14 +6,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { lineIdOf } from '../GridField.js';
 import { isEmptyValue, sameValue } from '../pickOverwriteRule.js';
 
 type Row = Record<string, unknown>;
-
-/** The id of a line the server already stores (`id`, `_id` or `recordId`), else `undefined`. */
-export function lineIdOf(row: Row): unknown {
-  return [row.id, row._id, row.recordId].find((v) => v != null && v !== '');
-}
 
 /** Every cell `line` holds reads the same in `saved`, and `line` holds something. */
 function savedFrom(line: Row, saved: Row): boolean {

@@ -1266,10 +1266,10 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // arm's field generator used to stamp on its own — see `gateFormFields`.
   // A form that edits one line reads the header it is entered under
   // (objectstack#45389), handed over by the host of the lines.
-  const { lineHeader, formId: lineFormId } = schema as LineHeaderHandoff;
+  const { lineHeader, linePicks, formId: lineFormId } = schema as LineHeaderHandoff;
   const gateFields = useCallback(
     (fields: FormField[]): FormField[] =>
-      underLineHeader(gateFormFields(fields, {
+      underLineHeader(gateFormFields(linePicks ? fields.map((f) => linePicks.line.stamp(f, linePicks.host)) : fields, {
         perms,
         objectName: schema.objectName,
         mode: schema.mode,
@@ -1279,7 +1279,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
         // What the form opens with stays offered on a create (#27763).
         openingValues: finalDefaultValues,
       }) as FormField[], lineHeader),
-    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues, lineHeader],
+    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues, lineHeader, linePicks],
   );
 
   // Handle form submission

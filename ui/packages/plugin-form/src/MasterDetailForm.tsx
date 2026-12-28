@@ -34,7 +34,7 @@ import React, { Suspense, useCallback, useContext, useEffect, useLayoutEffect, u
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
-import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
+import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
@@ -786,20 +786,31 @@ function createHeaderRecordFeed(opening: Record<string, unknown>, isNew: boolean
  * The full form of one line, its pickers reading the header as the user has it
  * (objectstack#45389), as the line's cells in the grid do. A component of its
  * own, so a header edit redraws this form and never the header.
+ *
+ * A pick in it fills what the same pick in the grid fills (objectstack#46308):
+ * `pickHost` is what the grid judges by, and the line carries what the picks
+ * filled from the grid to this form and back.
  */
-function LineObjectForm({ header, relationshipField, childSchema, schema, dataSource }: {
+function LineObjectForm({ header, line, pickHost, relationshipField, childSchema, schema, dataSource }: {
   header: HeaderRecordFeed;
+  /** The line as this form opened on it. */
+  line: Record<string, unknown>;
+  pickHost: LinePickHost;
   relationshipField: string | undefined;
   childSchema: { fields?: Record<string, unknown> } | undefined;
-  schema: Record<string, unknown>;
+  schema: Record<string, unknown> & { onSuccess: (values: Record<string, any>) => void };
   dataSource: DataSource | undefined;
 }) {
+  const [picks] = useState(() => openLinePicks(line));
+  const linePicks = useMemo(() => ({ line: picks, host: pickHost }), [picks, pickHost]);
   const record = useHeldHeader(header, [{ relationshipField, defs: Object.values(childSchema?.fields ?? {}) }]);
   const lineHeader = useMemo(
     () => (record && relationshipField ? { field: relationshipField, record } : undefined),
     [record, relationshipField],
   );
-  return <ObjectForm schema={{ ...schema, lineHeader } satisfies LineHeaderHandoff as any} dataSource={dataSource} />;
+  const onSuccess = (values: Record<string, any>) => schema.onSuccess(picks.appliedTo(values));
+  const handoff: LineHeaderHandoff = { lineHeader, linePicks };
+  return <ObjectForm schema={{ ...schema, onSuccess, ...handoff } as any} dataSource={dataSource} />;
 }
 
 /**
@@ -2465,6 +2476,23 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       : Object.keys(childSchemas[expandedDetail?.childObject ?? '']?.fields ?? {})
   ).filter((name) => name !== expandedDetail?.relationshipField);
 
+  // What a pick in the open line's form is judged by, as the grid judges its own.
+  const openStoredRows = expanded ? rowState[expanded.entryId]?.original : undefined;
+  const linePickHost = useMemo((): LinePickHost => {
+    const { childObject = '', columns, relationshipField } = expandedDetail ?? {};
+    const childSchema = childSchemas[childObject];
+    const followed = expandedEntry?.parentCurrencyFields ?? parentCurrencyFieldsOf(childSchema?.fields, relationshipField);
+    const header = () => headerReadRef.current && headerAsStored(headerReadRef.current.feed);
+    return {
+      columns: servedColumns(columns ?? [], { objectName: childObject, objectSchema: childSchema, perms }),
+      newRowValues: newRowValuesByChild[childObject],
+      columnCurrencies: () => followedColumnCurrencies(followed, header(), homeCurrency),
+      columnFields: childSchema?.fields,
+      storedRows: openStoredRows,
+      parent: () => header() ?? undefined,
+    };
+  }, [expandedEntry, expandedDetail, childSchemas, perms, newRowValuesByChild, homeCurrency, openStoredRows]);
+
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".
   const rowEditorRef = useRef<ComputedDefaultsForm | null>(null);
@@ -3165,6 +3193,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
               <LineObjectForm
                 key={`row-${expanded.opening}`}
                 header={headerRecord}
+                line={expandedRow ?? {}}
+                pickHost={linePickHost}
                 relationshipField={expandedDetail.relationshipField}
                 childSchema={childSchemas[expandedDetail.childObject]}
                 schema={{
