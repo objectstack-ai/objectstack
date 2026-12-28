@@ -15,8 +15,9 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { documentKeyOfItem, documentsOf, sameDocument, sameValue, type StoredItems } from './documents.js';
 import { checkDocuments, describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
-import { SYNCED_FOLDERS, type SourceReader } from './source-file.js';
+import type { SourceReader } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
+import { rowOf, type SyncedFolder } from './synced-types.js';
 import { newPackageFolder, placeDocuments, withBarrelLine, writeTargets } from './write-source.js';
 
 export interface PullInput {
@@ -195,7 +196,7 @@ function mergeFolders({ reader, scratch }: PullInput, { folder, base, theirs, so
   const added = fresh.filter((doc) => !both.includes(doc));
   const { files, taken } = placeDocuments(reader, folder, gone.flatMap((key) => source.docs.get(key)?.file ?? []), added);
   const theirFileOf = (doc: Document): string => {
-    const { folder: dir, ending } = SYNCED_FOLDERS.find((f) => f.type === doc.type)!;
+    const { folder: dir, ending } = rowOf(doc.type);
     return `${dir}/${doc.name}${ending}`;
   };
   for (const doc of both) {
@@ -214,7 +215,7 @@ function mergeFolders({ reader, scratch }: PullInput, { folder, base, theirs, so
     }
     const doc = [...source.docs.values()].find((d) => d.file === file);
     if (!doc) continue;
-    const [dir, name] = file.split('/') as [(typeof SYNCED_FOLDERS)[number]['folder'], string];
+    const [dir, name] = file.split('/') as [SyncedFolder, string];
     files.set(file, to);
     for (const [k, v] of withBarrelLine(reader, files, dir, doc.exportName, name)) files.set(k, v);
     notes.push(`${describeDocument(doc)}: deleted here and changed on the server, so \`${file}\` is back. Delete it again if it should go.`);

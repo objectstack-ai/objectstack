@@ -4,16 +4,16 @@
  * [ADR-0171 D5, D6] A package's documents, as its files hold them, against the
  * items an environment stores.
  *
- * An object and an app are one item each. The translations of one language are
- * one item that also carries its `name` and `locale`. List views are the case
- * that differs: a file holds all list views of an object, and an environment
- * stores each as an item of its own, `OBJECT.KEY`, because that is what the
- * interface edits.
+ * A document is one item with the file's own value, unless this module says
+ * otherwise of its type. The translations of one language are one item that
+ * also carries its `name` and `locale`. List views differ most: a file holds
+ * all list views of an object, and an environment stores each as an item of
+ * its own, `OBJECT.KEY`, because that is what the interface edits.
  */
 
 import { expandViewContainer } from '@objectstack/spec/ui';
 import { ITEM_NAME, LOCALE_NAME, documentKey, viewSlots, type Document } from './package-source.js';
-import type { SyncedType } from './source-file.js';
+import type { SyncedType } from './synced-types.js';
 
 /** An item's body as it is stored, without what a read adds, and its version. */
 export interface StoredItem {
@@ -123,12 +123,12 @@ export const translationItemName = (namespace: string, locale: string): string =
  * holds: one of them keeps its name, its place among the tabs and its pin.
  */
 export function itemsOf(doc: Document, namespace: string, stored: StoredItems): Array<Pick<StoredItem, 'type' | 'name' | 'body'>> {
-  if (doc.type === 'object' || doc.type === 'app') return [{ type: doc.type, name: doc.name, body: doc.value }];
   if (doc.type === 'translation') {
     const held = [...stored.values()].find((item) => item.type === 'translation' && item.body.locale === doc.name);
     const name = held?.name ?? translationItemName(namespace, doc.name);
     return [{ type: 'translation', name, body: { ...doc.value, name, locale: doc.name } }];
   }
+  if (doc.type !== 'view') return [{ type: doc.type, name: doc.name, body: doc.value }];
   const views = expandViewContainer(doc.name, doc.value).map(({ order, scope, ...view }) => {
     const { isDefault: _isDefault, ...held } = stored.get(`view/${view.name}`)?.body ?? { order, scope };
     return { order, item: { type: 'view' as const, name: view.name, body: JSON.parse(JSON.stringify({ ...held, ...view })) as Record<string, unknown> } };
@@ -144,7 +144,7 @@ export function itemsOf(doc: Document, namespace: string, stored: StoredItems): 
 
 /** Whether storing `body` would change nothing a file says about `stored`. */
 export function sameItem(type: SyncedType, body: Record<string, unknown>, stored: Record<string, unknown>): boolean {
-  if (type !== 'view') return type === 'object' ? sameDocument(body, stored) : sameValue(body, stored);
+  if (type !== 'view') return sameDocument(body, stored);
   const said = (b: Record<string, unknown>): unknown => ({
     config: { ...(b.config as object), ...(b.label === undefined ? {} : { label: b.label }) }, isDefault: b.isDefault === true, order: b.order,
   });
