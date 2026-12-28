@@ -1,0 +1,164 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0117 D7] The companies behind the answer for one record: which way is
+ * credited when several admit it, what is left out, and that the coverage a
+ * record depth was judged by is not read again. The answers of a real boot are
+ * in `explain-names-company-44101.dogfood.test.ts` (`@objectstack/dogfood`).
+ */
+
+import { describe, expect, it, vi } from 'vitest';
+import type { ExplainMatchedRule, PermissionSet } from '@objectstack/spec/security';
+import { CompanyDepth } from './company-depth.js';
+import { explainCompanies, openingShares, type RecordStory } from './explain-company.js';
+import { PermissionEvaluator } from './permission-evaluator.js';
+import { resolveRecordDepth } from './record-depth.js';
+
+type Row = Record<string, any>;
+const DEAL = 'deal';
+const ORG = 'org_a';
+const evaluator = new PermissionEvaluator();
+const set = (name: string, bits: Row): PermissionSet =>
+  ({ name, label: name, objects: { [DEAL]: { allowRead: true, allowEdit: true, ...bits } } }) as unknown as PermissionSet;
+const depth = (scope: string) => set(scope, { readScope: scope, writeScope: scope });
+const unit = (id: string, kind: string, parent: string | null) =>
+  ({ id, name: id.toUpperCase(), kind, parent_business_unit_id: parent, organization_id: ORG, active: true });
+const UNITS = [unit('group', 'division', null), unit('east', 'company', 'group'), unit('sales', 'department', 'east'), unit('south', 'company', 'group')];
+const EAST = { id: 'east', name: 'EAST' };
+const SOUTH = { id: 'south', name: 'SOUTH' };
+
+function world({ units = UNITS, memberOf = ['sales'], rule = null as Row | null, hidden = [] as string[], schema = { name: DEAL, fields: {} } as unknown } = {}) {
+  const tables: Record<string, Row[]> = {
+    sys_business_unit: units,
+    sys_business_unit_member: memberOf.map((id) => ({ user_id: 'li', business_unit_id: id, organization_id: ORG })),
+  };
+  const find = vi.fn(async (object: string, query: Row) => (tables[object] ?? [])
+    .filter((row) => !(query.context?.asker && hidden.includes(row.id)))
+    .filter((row) => Object.entries<any>(query.where).every(([key, want]) => (Array.isArray(want?.$in) ? want.$in.includes(row[key]) : row[key] === want))));
+  const ql = { find, findOne: vi.fn(async () => rule), getSchema: () => schema };
+  const companyDepth = new CompanyDepth({ ql, epoch: { current: 1 }, tenancyPosture: 'group', resolveKernelService: null });
+  return { find, ql, companyDepth };
+}
+
+/** Li of East, and a record of South that nothing lets Li read, unless `more` says otherwise. */
+function storyOf(held: Array<[PermissionSet, string | null]>, more: Partial<RecordStory> = {}): RecordStory {
+  return {
+    object: DEAL, opClass: 'read', sets: held.map(([one]) => one), isPrivate: false,
+    context: {
+      userId: 'li', tenantId: ORG,
+      permissionSetAddresses: held.map(([{ name }, at]) => ({ packageId: null, name, posts: [{ position: at && `at_${at}`, unit: at }] })),
+    },
+    record: { id: 'd1', owner_id: 'chen', owning_company_id: 'south', organization_id: ORG },
+    decided: 'row', visible: true, followsParent: false, owns: false, byDefault: null, shares: [], bypassSets: [], depthReached: false,
+    ...more,
+  };
+}
+const ask = (w: ReturnType<typeof world>, story: RecordStory, askerRow: Row | null = story.record) =>
+  explainCompanies({ ql: w.ql, permissionEvaluator: evaluator, companyDepth: w.companyDepth, askerContext: { asker: true }, askerRow }, story);
+const plain: [PermissionSet, string | null] = [set('plain', {}), null];
+const reasonFor = async (more: Partial<RecordStory>, held = [plain]) => (await ask(world(), storyOf(held, more)))?.reason;
+
+describe('[ADR-0117 D7] the reason of one record', () => {
+  it('credits one way: the owner, the default, a share, View All, then a scope', async () => {
+    const every = {
+      owns: true, byDefault: 'own_company', shares: [{ kind: 'share' }], bypassSets: ['all'], depthReached: true,
+    } as const;
+    const held: Array<[PermissionSet, string | null]> = [[depth('org'), null]];
+    expect(await reasonFor(every, held)).toEqual({ kind: 'owner' });
+    expect(await reasonFor({ ...every, owns: false }, held)).toEqual({ kind: 'default_own_company' });
+    expect(await reasonFor({ ...every, owns: false, byDefault: 'everyone' }, held)).toEqual({ kind: 'default_everyone' });
+    expect(await reasonFor({ ...every, owns: false, byDefault: null }, held)).toEqual({ kind: 'share' });
+    expect(await reasonFor({ bypassSets: ['all'], depthReached: true }, held)).toEqual({ kind: 'view_all', permissionSets: ['all'] });
+    expect(await reasonFor({ depthReached: true }, held)).toEqual({ kind: 'scope', scope: 'org', permissionSets: ['org'] });
+    for (const kind of ['approval', 'queue'] as const) expect(await reasonFor({ shares: [{ kind }] })).toEqual({ kind });
+  });
+
+  it('a scope is the one that reaches the record, and is not guessed between two', async () => {
+    const reached = { depthReached: true };
+    const company = depth('company');
+    expect(await reasonFor(reached, [[company, 'south'], [depth('unit'), 'sales']])).toEqual({ kind: 'scope', scope: 'company', permissionSets: ['company'] });
+    expect(await reasonFor(reached, [[company, 'sales'], [depth('unit'), 'sales']])).toEqual({ kind: 'scope', scope: 'unit', permissionSets: ['unit'] });
+    expect(await reasonFor(reached, [[depth('own_and_reports'), null], [depth('unit'), 'sales']])).toEqual({ kind: 'scope', permissionSets: ['own_and_reports', 'unit'] });
+    // A write by company needs an owner.
+    const unowned = { ...storyOf([]).record, owner_id: null };
+    expect(await reasonFor({ ...reached, opClass: 'write', record: unowned }, [[company, 'south']])).toBeUndefined();
+    expect(await reasonFor({ ...reached, opClass: 'write' }, [[company, 'south']])).toMatchObject({ kind: 'scope', scope: 'company' });
+  });
+
+  it('a record that follows another one, a refusal, and what another layer decided', async () => {
+    expect(await reasonFor({ followsParent: true, owns: true })).toEqual({ kind: 'parent' });
+    expect(await reasonFor({ followsParent: true, shares: [{ kind: 'share' }, { kind: 'approval' }] })).toEqual({ kind: 'approval' });
+    expect(await reasonFor({ decided: 'parent', visible: false, followsParent: true })).toEqual({ kind: 'parent' });
+    expect(await reasonFor({ decided: 'parent', visible: false })).toEqual({ kind: 'none' });
+    expect(await reasonFor({ visible: false })).toEqual({ kind: 'none' });
+    expect(await reasonFor({ decided: 'other', visible: false })).toBeUndefined();
+    expect(await reasonFor({})).toBeUndefined();
+  });
+
+  it('a sharing rule is named by its label, and says when it stays within the record\'s company', async () => {
+    const story = storyOf([plain], { shares: [{ kind: 'sharing_rule', rule: 'r1', ruleId: 'rule_1' }] });
+    for (const stored of [true, 1]) {
+      expect((await ask(world({ rule: { label: 'Managers', within_record_company: stored } }), story))!.reason)
+        .toEqual({ kind: 'sharing_rule', rule: { name: 'r1', label: 'Managers', withinRecordCompany: true } });
+    }
+    expect((await ask(world({ rule: { label: 'Managers', within_record_company: false } }), story))!.reason).toEqual({ kind: 'sharing_rule', rule: { name: 'r1', label: 'Managers' } });
+    expect((await ask(world(), story))!.reason).toEqual({ kind: 'sharing_rule', rule: { name: 'r1' } });
+  });
+
+  it('a share counts where it opens the operation', () => {
+    const rule = (kind: ExplainMatchedRule['kind'], more: Partial<ExplainMatchedRule> = {}): ExplainMatchedRule => ({ kind, name: 'n', effect: 'admits', ...more });
+    const rules = [rule('record_share', { grants: 'read' }), rule('sharing_rule', { grants: 'edit' }), rule('record_share', { effect: 'neutral' }), rule('record_share', { grants: 'read' }), rule('queue_membership'), rule('queue_claim')];
+    const rows = [{ source_id: null }, { source_id: 'rule_1' }, { source_id: null }];
+    expect(openingShares(rules, rows, 'read')).toEqual([{ kind: 'share' }, { kind: 'sharing_rule', rule: 'n', ruleId: 'rule_1' }, { kind: 'approval' }, { kind: 'queue' }]);
+    expect(openingShares(rules, rows, 'update')).toEqual([{ kind: 'sharing_rule', rule: 'n', ruleId: 'rule_1' }, { kind: 'queue' }]);
+    expect(openingShares(rules, rows, 'delete')).toEqual([]);
+  });
+});
+
+describe('[ADR-0117 D7] the companies that count', () => {
+  it('tells the person\'s own company from what each post covers', async () => {
+    const held: Array<[PermissionSet, string | null]> = [plain, [depth('company'), 'south'], [depth('unit'), 'sales']];
+    expect(await ask(world(), storyOf(held, { visible: false }))).toEqual({
+      record: SOUTH,
+      counted: [
+        { through: 'membership', companies: [EAST], coversRecord: false },
+        { through: 'scope', permissionSets: ['company'], position: 'at_south', companies: [SOUTH], coversRecord: true },
+      ],
+      reason: { kind: 'none' },
+    });
+  });
+
+  it('a record marked with the group is every company\'s, and one without a company is the top post\'s alone', async () => {
+    const covers = async (mark: string | null) => (await ask(world(), storyOf([[depth('company'), 'group']], { record: { ...storyOf([]).record, owning_company_id: mark } })))!
+      .counted.map((way) => way.coversRecord);
+    expect(await covers('group')).toEqual([true, true]);
+    expect(await covers('east')).toEqual([true, true]);
+    expect(await covers(null)).toEqual([false, true]);
+  });
+
+  it('a company the asker may not read has no name', async () => {
+    expect(await ask(world({ hidden: ['south'] }), storyOf([plain], { visible: false }))).toMatchObject({ record: { id: 'south', name: null }, counted: [{ companies: [EAST] }] });
+  });
+
+  it('says nothing where nothing is told apart, or where the asker does not read the record\'s company', async () => {
+    const story = storyOf([plain]);
+    expect(await ask(world({ units: UNITS.filter(({ id }) => id !== 'south') }), story)).toBeUndefined();
+    expect(await ask(world({ units: [] }), story)).toBeUndefined();
+    expect(await ask(world(), story, null)).toBeUndefined();
+    expect(await ask(world(), story, { id: 'd1', owner_id: 'chen' })).toBeUndefined();
+    expect(await ask(world({ schema: { name: DEAL, fields: {}, ownership: 'org' } }), story)).toBeUndefined();
+    expect(await ask(world(), storyOf([plain], { record: { ...story.record, organization_id: 'org_b' } }))).toBeUndefined();
+    expect(await ask(world(), storyOf([plain], { context: { ...story.context, onBehalfOf: { userId: 'chen' } } }))).toBeUndefined();
+  });
+
+  it('reads who belongs where once, where the record depth asked already', async () => {
+    const w = world();
+    const story = storyOf([plain, [depth('company'), 'south']]);
+    const members = () => w.find.mock.calls.filter(([object]) => object === 'sys_business_unit_member').length;
+    await resolveRecordDepth({ permissionEvaluator: evaluator, ql: w.ql, companyDepth: w.companyDepth }, 'read', DEAL, story.context, story.sets as PermissionSet[]);
+    const asked = members();
+    expect(asked).toBeGreaterThan(0);
+    await ask(w, story);
+    expect(members()).toBe(asked);
+  });
+});

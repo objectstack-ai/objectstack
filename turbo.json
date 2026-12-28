@@ -651,6 +651,7 @@
         "$TURBO_ROOT$/packages/runtime/src/**",
         "$TURBO_ROOT$/packages/services/service-print/src/**",
         "$TURBO_ROOT$/packages/console/dist/index.html",
+        "$TURBO_ROOT$/ui/packages/app-shell/src/views/setup/accessOverview/explainCompanies.fixture.json",
         "$TURBO_ROOT$/packages/services/service-realtime/src/**",
         "$TURBO_ROOT$/packages/services/service-cache/src/**",
         "$TURBO_ROOT$/packages/services/service-i18n/src/**",

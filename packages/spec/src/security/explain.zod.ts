@@ -594,9 +594,11 @@ const ExplainCompaniesSchema = lazySchema(() => z.object({
       .describe("For 'scope' and 'view_all': the permission sets that give it."),
     scope: z.enum(['company', 'own_and_reports', 'unit', 'unit_and_below', 'org']).optional()
       .describe("For 'scope': which record scope. Absent where the sets bring several and the report does not tell which one reached the record."),
-    rule: z.string().optional().describe("For 'sharing_rule': the name of the rule."),
-    withinRecordCompany: z.literal(true).optional()
-      .describe("For 'sharing_rule': present where the rule shares within the record's company only."),
+    rule: z.object({
+      name: z.string().describe('The name of the rule.'),
+      label: z.string().optional().describe('Its label, where it has one.'),
+      withinRecordCompany: z.literal(true).optional().describe("Present where the rule shares within the record's company only."),
+    }).optional().describe("For 'sharing_rule': the rule."),
   }).optional().describe('Absent where another layer decided, which record.decidedBy names.'),
 }));
 

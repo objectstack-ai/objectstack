@@ -22,6 +22,9 @@
  * to or removed from a position) and the record baseline's `owd.adjusted` /
  * `owd.appDefault`. Risk R1: the dialog derives no provenance of its own;
  * where the report carries none, the sentence is the phase-1 one.
+ *
+ * (objectstack#44101) About one record, the report also names the record's
+ * company and the reason (`companies`), and one sentence says both.
  */
 
 import * as React from 'react';
@@ -293,6 +296,43 @@ function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: Exp
 }
 
 /**
+ * "The record belongs to East; its people may view it by default, Li among
+ * them." (objectstack#44101): the record's company and the one reason, from the
+ * report's `companies`. `null` where the report says nothing of companies (an
+ * organization with fewer than two, a person who asks about themselves), where
+ * another layer decided, or where a company it would name is one the reader may
+ * not read: the answer then reads as it did without companies.
+ */
+function companySentence(d: ExplainDecision, w: ExplainWording): string | null {
+  const { record, counted, reason } = d.companies ?? {};
+  if (record === undefined || !counted || !reason || record?.name === null) return null;
+  const quoted = (names: readonly string[]) => names.map((name) => w.c('list.quoted', { name })).join(w.c('list.sep'));
+  const say = (key: string, more: Record<string, string> = {}) => w.c(`explain.co.${key}` as AccessOverviewCopyKey, {
+    person: w.person, op: w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey),
+    sets: quoted((reason.permissionSets ?? []).map(w.setLabel)), rule: quoted(reason.rule ? [reason.rule.label ?? reason.rule.name] : []), ...more,
+  });
+  const why = (): string | null => {
+    switch (reason.kind) {
+      case 'default_everyone': return say('everyone');
+      case 'default_own_company': return say('own');
+      case 'scope': return say(reason.scope === 'company' ? 'scopeCompany' : reason.scope === 'org' ? 'scopeAll' : 'scope');
+      case 'view_all': return say(w.operation === 'read' || w.operation === 'export' ? 'viewAll' : 'modifyAll');
+      case 'sharing_rule': return say(reason.rule?.withinRecordCompany ? 'ruleWithin' : 'rule');
+      case 'none': {
+        if (record === null || counted.some((way) => way.coversRecord)) return say('nothing');
+        const names = new Map(counted.flatMap((way) => way.companies).map(({ id, name }) => [id, name]));
+        if (names.size === 0) return say('noCompany');
+        const readable = [...names.values()].filter((name): name is string => name !== null);
+        return readable.length === names.size ? say('others', { companies: quoted(readable) }) : null;
+      }
+      default: return say(reason.kind);
+    }
+  };
+  const because = why();
+  return because === null ? null : `${say(record ? 'of' : 'none', { company: record?.name ?? '' })}${w.c('list.clause')}${because}${w.c('list.end')}`;
+}
+
+/**
  * The answer to one decision, in the page's language. Reads only the
  * report's structured fields (module doc), so a decision the server answered
  * reads the same here as in the explain contract.
@@ -312,8 +352,10 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
           ? 'explain.why.tenant'
           : 'explain.why.recordOutside';
     // A row outside the reach of an adjusted baseline says the baseline first (S3).
-    const owd = why === 'explain.why.recordOutside' ? owdAdjustedSentence(d, w) : null;
-    return { allowed: false, headline: w.c('explain.noRecord', values), lines: owd ? [owd, w.c(why, values)] : [w.c(why, values)] };
+    const outside = why === 'explain.why.recordOutside';
+    const owd = outside ? owdAdjustedSentence(d, w) : null;
+    const said = (outside ? companySentence(d, w) : null) ?? w.c(why, values);
+    return { allowed: false, headline: w.c('explain.noRecord', values), lines: owd ? [owd, said] : [said] };
   }
   const lines: string[] = [];
   const granting = (layerOf(d, 'object_crud')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
@@ -322,6 +364,8 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
   } else if (d.principal.posture === 'TENANT_ADMIN' || d.principal.posture === 'PLATFORM_ADMIN') {
     lines.push(w.c('explain.from', { sources: w.c('explain.src.admin') }));
   }
+  const company = record ? companySentence(d, w) : null;
+  if (company) lines.push(company);
   if (!record) {
     const reach = reachSentence(d, w);
     if (reach) {

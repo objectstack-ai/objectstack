@@ -33,7 +33,7 @@ const text = (value: unknown): string | null => (value === null || value === und
 export interface OpeningShare {
   readonly kind: 'share' | 'sharing_rule' | 'approval' | 'queue';
   readonly rule?: string;
-  /** The rule's row, which says whether it stays within the record's company. */
+  /** The rule's row, which says its label and whether it stays within the record's company. */
   readonly ruleId?: string;
 }
 
@@ -119,10 +119,10 @@ function reasonOf(story: RecordStory, scope: () => Reason | undefined): Reason |
   if (story.decided === 'parent') return { kind: story.followsParent ? 'parent' : 'none' };
   if (story.decided === 'other') return undefined;
   if (!story.visible) return { kind: 'none' };
-  if (story.followsParent) return share?.kind === 'approval' ? { kind: 'approval' } : { kind: 'parent' };
+  if (story.followsParent) return { kind: story.shares.some(({ kind }) => kind === 'approval') ? 'approval' : 'parent' };
   if (story.owns) return { kind: 'owner' };
   if (story.byDefault) return { kind: `default_${story.byDefault}` };
-  if (share) return { kind: share.kind, ...(share.rule !== undefined ? { rule: share.rule } : {}) };
+  if (share) return { kind: share.kind };
   if (story.bypassSets.length > 0) return { kind: 'view_all', permissionSets: [...story.bypassSets] };
   return story.depthReached ? scope() : undefined;
 }
@@ -139,11 +139,16 @@ async function readableNames(host: ExplainCompaniesHost, ids: readonly string[])
   return names;
 }
 
-/** Does the rule share within the record's company only? A rule that cannot be read is not said to. */
-async function sharesWithinCompany(ql: any, ruleId: string | undefined): Promise<boolean> {
-  if (ruleId === undefined) return false;
-  const row = await Promise.resolve(ql.findOne('sys_sharing_rule', { where: { id: ruleId }, context: SYSTEM_CTX })).catch(() => null);
-  return row?.within_record_company === true || row?.within_record_company === 1;
+/**
+ * The rule behind a share, as its own row tells it. The report names the rule
+ * already (`rules[].name` of the `sharing` layer), so its label is no more.
+ */
+async function ruleOf(ql: any, { rule = '', ruleId }: OpeningShare): Promise<NonNullable<Reason['rule']>> {
+  const row = ruleId === undefined ? null
+    : await Promise.resolve(ql.findOne('sys_sharing_rule', { where: { id: ruleId }, context: SYSTEM_CTX })).catch(() => null);
+  const label = text(row?.label);
+  const within = row?.within_record_company;
+  return { name: rule, ...(label ? { label } : {}), ...(within === true || within === 1 ? { withinRecordCompany: true } : {}) };
 }
 
 /** The facts, or `undefined` where the report says nothing of companies. */
@@ -176,7 +181,7 @@ export async function explainCompanies(host: ExplainCompaniesHost, story: Record
   const names = await readableNames(host, [...new Set([...(mark ? [mark] : []), ...ways.flatMap((way) => [...way.companies])])]);
   const named = (id: string) => ({ id, name: names.get(id) ?? null });
   const reason = reasonOf(story, () => scopeReason(host.permissionEvaluator, story, held.posts, reaches));
-  if (reason?.kind === 'sharing_rule' && await sharesWithinCompany(host.ql, story.shares[0]?.ruleId)) reason.withinRecordCompany = true;
+  if (reason?.kind === 'sharing_rule') reason.rule = await ruleOf(host.ql, story.shares[0]!);
   return {
     record: mark ? named(mark) : null,
     counted: ways.map((way) => ({ ...way, companies: [...way.companies].map(named) })),

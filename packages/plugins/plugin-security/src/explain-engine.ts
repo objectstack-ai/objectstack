@@ -3040,7 +3040,10 @@ async function applyRecordAttribution(
                 : 'object_crud';
   }
 
-  const rowRefused = !visible && !sharingFaultDetail && (decidedBy === 'sharing' || decidedBy === 'owd_baseline');
+  // The row-level security layer decides a write nothing opens as well: the
+  // platform's ownership floor stands there. So a refusal is read off the ways
+  // that could have admitted the row, never off the layer's name alone.
+  const refusedAtRow = !visible && !rlsFault && !sharingFaultDetail && ['sharing', 'owd_baseline', 'rls'].includes(decidedBy ?? '');
   const followsParent = owd.model === 'controlled_by_parent';
   return {
     record: { recordId, visible, ...(decidedBy ? { decidedBy } : {}) },
@@ -3048,7 +3051,7 @@ async function applyRecordAttribution(
     ...(recordExists ? { story: {
       record: record as Record<string, unknown>,
       visible,
-      decided: rowRefused && masterLegRefusal ? 'parent' : rowRefused || (visible && !authoredRowWriteAdmits) ? 'row' : 'other',
+      decided: refusedAtRow && masterLegRefusal ? 'parent' : (refusedAtRow ? !businessRowAdmits : visible && !authoredRowWriteAdmits) ? 'row' : 'other',
       followsParent: followsParent && nullMasterReferenceOf(deps, object, record as Record<string, unknown>) === undefined,
       owns: ownerIsMe,
       byDefault: viaOwnCompany === 'company' ? 'own_company' : baselineAdmitsRow && !followsParent ? 'everyone' : null,
