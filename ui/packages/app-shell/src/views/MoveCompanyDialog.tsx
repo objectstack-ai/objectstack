@@ -133,6 +133,17 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
   const running = run.phase === 'running';
   const canSubmit = !!plan && plan.total > 0 && !running && !done;
 
+  const sayChanged = (report: MoveCompanyReport) => {
+    notifyDataChanged({ objectName, ...(ids.length === 1 ? { recordId: ids[0]! } : {}) });
+    for (const outcome of report.details ?? []) notifyDataChanged({ objectName: outcome.object });
+  };
+  const close = () => {
+    onOpenChange(false);
+    // Not before: a record page takes the dialog down while it reads its record
+    // again, and what could not move, and why, would be gone unread.
+    if (run.phase === 'done') sayChanged(run.report);
+  };
+
   const submit = async () => {
     if (!adapter || !plan || !canSubmit) return;
     const along = plan.details.filter((detail) => detail.movable > 0 && ticks.has(detail.object)).map((detail) => detail.object);
@@ -140,14 +151,13 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
     try {
       const data = adapter.getClient().data;
       const report = await moveInFull((object, some, request) => data.moveToCompany(object, some, request), objectName, ids, companyId, along);
-      notifyDataChanged({ objectName, ...(ids.length === 1 ? { recordId: ids[0]! } : {}) });
-      for (const outcome of report.details ?? []) notifyDataChanged({ objectName: outcome.object });
       const incomplete = report.stopped !== undefined || report.failed > 0
         || report.details?.some((outcome) => outcome.failed > 0 || outcome.remaining > 0 || outcome.readFailure);
       if (incomplete) {
         setRun({ phase: 'done', report });
         return;
       }
+      sayChanged(report);
       toast.success(t('console.moveCompany.changed', { company: companyName(companyId) }));
       onOpenChange(false);
     } catch (err) {
@@ -156,7 +166,7 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!running) onOpenChange(next); }}>
+    <Dialog open={open} onOpenChange={(next) => { if (next) onOpenChange(next); else if (!running) close(); }}>
       <DialogContent className="sm:max-w-md" data-testid="move-company-dialog">
         <DialogHeader>
           <DialogTitle>{t('console.moveCompany.title')}</DialogTitle>
@@ -292,7 +302,7 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
 
         <DialogFooter>
           {done ? (
-            <Button type="button" onClick={() => onOpenChange(false)} data-testid="move-company-close">
+            <Button type="button" onClick={close} data-testid="move-company-close">
               {t('console.moveCompany.close')}
             </Button>
           ) : (

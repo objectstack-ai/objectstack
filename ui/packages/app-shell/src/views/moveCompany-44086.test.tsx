@@ -273,7 +273,7 @@ describe('the dialog', () => {
     expect(closed).toHaveBeenCalledWith(false);
   });
 
-  it('reports a move that broke off as one that moved records, and has the views read again', async () => {
+  it('reports a move that broke off as one that moved records, and has the views read again once that is read', async () => {
     const changed = vi.fn();
     const off = subscribeDataChanges(changed);
     const move = vi.fn().mockResolvedValueOnce(report({ updated: 500 })).mockRejectedValueOnce(new Error('Gateway Timeout'));
@@ -283,6 +283,9 @@ describe('the dialog', () => {
     const text = (await screen.findByTestId('move-company-report')).textContent;
     expect(text).toContain('console.moveCompany.resultMoved {"count":500');
     expect(text).toContain('console.moveCompany.resultStopped {"message":"Gateway Timeout"}');
+    // A record page takes the dialog down while it reads again (objectstack#46272).
+    expect(changed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('move-company-close'));
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ objectName: 'project' }));
     off();
   });
