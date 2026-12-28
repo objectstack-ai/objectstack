@@ -9,7 +9,7 @@ feat(import): a number that is unique inside a company is matched in the row's o
 
 Clause-②: yes (widening)
 Metadata-protocol: semantic
-Skills-docs: none: `skills/**` says nothing about the match key of an import by company; `content/docs/data-modeling/import-mappings.mdx` carries the rule.
+Skills-docs: follow-up #46240 (`skills/objectstack-data`, where that card names the scope). `content/docs/data-modeling/import-mappings.mdx` carries the rule.
 
 Two companies of one organization may each have an invoice `INV-001` (`unique: 'company'`). An update or upsert import matched by that number was refused with a `400`. It is taken now, and each row finds the record of its own company:
 
