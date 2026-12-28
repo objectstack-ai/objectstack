@@ -447,6 +447,30 @@ describe('a member attaches to the records they edit and sees the files of the r
       expect(await row(id)).toBeNull();
     });
 
+    it('[hosted] on the dispatcher alone a member lists the versions of an attachment and restores one, as on the self-hosted door', async () => {
+      const hosted = hostedDispatcherDoor(stack);
+      const id = await memberAttachment();
+      const first = String((await row(id)).file_id);
+      const uploaded = await stack.api('/storage/upload/complete', {
+        method: 'POST',
+        headers: { ...json, ...bearer(otherTok) },
+        body: JSON.stringify({ fileId: await presignAndPut(otherTok, 'second.txt'), newVersionOf: { attachmentId: id } }),
+      });
+      expect(uploaded.status, JSON.stringify(await uploaded.clone().json())).toBe(200);
+
+      expect(await answerOf(await hosted(undefined, 'GET', `/attachments/${id}/versions`))).toMatchObject({ status: 401, code: 'UNAUTHENTICATED' });
+      const listed = await answerOf(await hosted(memberTok, 'GET', `/attachments/${id}/versions`));
+      expect(listed.status, JSON.stringify(listed.body)).toBe(200);
+      expect(listed.body.data.versions.map((v: any) => [v.versionNumber, v.current])).toEqual([[2, true], [1, false]]);
+      expect(listed.body).toEqual((await answerOf(await stack.apiAs(memberTok, 'GET', `/attachments/${id}/versions`))).body);
+
+      const restored = await answerOf(await hosted(memberTok, 'POST', `/attachments/${id}/versions/1/restore`, {}));
+      expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+      expect(restored.body).toEqual({ success: true, data: { fileId: first, attachmentId: id, versionNumber: 3 } });
+      expect(await row(id)).toMatchObject({ file_id: first, version_number: 3, uploaded_by: memberId });
+      expect(await answerOf(await hosted(memberTok, 'GET', `/attachments/${adminAttachmentId}/versions`))).toMatchObject({ status: 404, code: 'RECORD_NOT_FOUND' });
+    });
+
     it('an administrator still deletes any attachment through the data door; the door grants them nothing more', async () => {
       const id = await memberAttachment();
       expect(await removeAs(adminTok, id)).toMatchObject({ status: 403, code: 'PERMISSION_DENIED' });

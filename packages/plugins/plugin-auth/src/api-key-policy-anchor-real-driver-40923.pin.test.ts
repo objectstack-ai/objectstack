@@ -145,7 +145,9 @@ async function bootReplica(engine: SettingsEngine, options: Record<string, unkno
     }),
     getServices: vi.fn(() => new Map()),
     hook: vi.fn((name: string, handler: () => Promise<void>) => {
-      handlers.set(name, [...(handlers.get(name) ?? []), handler]);
+      // In place, as the kernel keeps it: a handler registered during the dispatch still runs in it.
+      if (!handlers.has(name)) handlers.set(name, []);
+      handlers.get(name)!.push(handler);
     }),
     trigger: vi.fn(),
     logger,

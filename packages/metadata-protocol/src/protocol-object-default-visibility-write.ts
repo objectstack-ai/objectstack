@@ -31,6 +31,7 @@
  * a changed `sharingModel` is refused there.
  */
 
+import type { CustomSharingModel } from '@objectstack/spec/data';
 import type { ProtocolHost } from './protocol-host.js';
 import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -45,7 +46,7 @@ export interface ObjectDefaultVisibilityWriteRequest {
     /** The paired `.custom` package whose extension row holds the value. */
     packageId: string;
     /** The value to store; `null` takes the key off (the app's value applies). */
-    sharingModel: 'private' | 'public_read' | 'public_read_write' | null;
+    sharingModel: CustomSharingModel | null;
     /**
      * The app's version at this write (its package manifest's `version`),
      * stamped as the row's `basedOn` beside a stored value; absent when the

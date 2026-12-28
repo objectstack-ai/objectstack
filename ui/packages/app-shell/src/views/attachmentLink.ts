@@ -24,6 +24,16 @@ export interface AttachmentLink {
 
 export const AttachmentLinkContext = createContext<AttachmentLink | null>(null);
 
+/** One record, as {@link RecordNotEditableContext} names it. */
+export const recordRef = (objectName: string, recordId: string): string => JSON.stringify([objectName, recordId]);
+
+/**
+ * The record the page knows its reader may not edit, from the answer its own
+ * Edit button waits for; `null` while there is none. The attachments panel
+ * offers no upload there. The page's answer only: the panel asks for none.
+ */
+export const RecordNotEditableContext = createContext<string | null>(null);
+
 /** Take the named file, and the thread of it, out of an address; whether there was one. */
 export function dropAttachmentLinkParams(params: URLSearchParams): boolean {
   if (!params.has(RECORD_ATTACHMENT_PARAM)) return false;

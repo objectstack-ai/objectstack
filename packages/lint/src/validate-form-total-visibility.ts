@@ -184,22 +184,6 @@ function withheldBy(
   return undefined;
 }
 
-/**
- * Does the field read a linked record, itself or through another computed field
- * of the same record? A save by a person who may not read the linked field
- * empties a STORED amount that does (objectstack#46116), and a roll-up then
- * counts the line as nothing, so the remedy has a step before it.
- */
-function readsLinkedRecord(obj: ObjectView, fieldName: string, seen: Set<string> = new Set()): boolean {
-  const def = obj.fields.get(fieldName);
-  if (!def || seen.has(fieldName)) return false;
-  seen.add(fieldName);
-  const source = expressionSource(def);
-  const reads = source === undefined ? null : analyzeRelationshipTraversals(source, 'record');
-  if (!reads) return false;
-  return reads.traversals.size > 0 || [...reads.bareFields].some((field) => readsLinkedRecord(obj, field, seen));
-}
-
 /** `"a"`, `"a" and "b"`, `"a", "b" and "c"`. */
 function quotedList(names: readonly string[]): string {
   const quoted = names.map((n) => `"${n}"`);
@@ -263,10 +247,6 @@ export function formTotalJudge(stack: AnyRec): (entry: FormTotalEntry) => FormTo
         `The form adds up "${amountPath}" and saves it as "${totalPath}", but ${who} "${hiddenPath}"${without}${computed}. ` +
         `Their save changes the lines and leaves "${totalPath}" at its old value`,
       hint:
-        (readsLinkedRecord(child, amountField)
-          ? `"${amountPath}" reads a linked record, and a save by a person who may not read it there empties a stored ` +
-            `amount, so first copy the value it needs into a field of "${child.name}" and let it read that. `
-          : '') +
         (amount.type === 'formula'
           ? `A formula cannot be summed, so first store "${amountPath}": give it its number type and keep the expression. `
           : '') +

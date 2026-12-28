@@ -28,6 +28,14 @@
  * {@link readPrefill} for what wins when a `prefill_` param and a stored value
  * name the same field.
  *
+ * ## Two people on one record (objectstack#46618)
+ *
+ * An edit is saved the way the record form and the record page save it, through
+ * `@object-ui/plugin-form`'s `useOccSave`: the `PATCH` carries the version of
+ * the record the page loaded, and a record somebody saved meanwhile opens that
+ * hook's "Save conflict" dialog. Only the fields the form changed travel, see
+ * {@link changedEditValues}.
+ *
  * ## Which object that id belongs to (objectui#4292)
  *
  * An id alone does not say which object it names, so the read/write pair above
@@ -117,7 +125,7 @@
  * the host half (ids, label association, required, uploads).
  */
 
-import { Suspense, useContext, useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -137,11 +145,13 @@ import {
 } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
+  changedFields,
   omitServerResolvedDefaults,
   optionListDefault,
   resolveColSpan,
   resolveSectionGroupReferences,
   sectionedGridLayout,
+  useOccSave,
 } from '@object-ui/plugin-form/core';
 // ADR-0059's published door for a host that renders field widgets OUTSIDE the
 // form renderer: `resolveFormWidgetType` + `getLazyFieldWidget` hand back the
@@ -464,6 +474,19 @@ export function readFormRecordTarget(
   }
   const declaredObject = (search.get(FORM_RECORD_OBJECT_PARAM) ?? '').trim();
   return { kind: 'edit', recordId, recordObject: declaredObject || null };
+}
+
+/**
+ * The part of the address this page reads, as text: the record, its object and
+ * the `prefill_` values. The shell writes parameters of its own to the same
+ * address (the command palette's, the shortcuts dialog's); those open no other
+ * form, so they neither load this one again nor end a save of it.
+ */
+function readFormQuery(query: URLSearchParams): string {
+  return new URLSearchParams(
+    [...query].filter(([key]) =>
+      key === FORM_RECORD_ID_PARAM || key === FORM_RECORD_OBJECT_PARAM || key.startsWith('prefill_')),
+  ).toString();
 }
 
 /**
@@ -1680,6 +1703,33 @@ export function omitServerOwnedBlanks(
   });
 }
 
+/**
+ * What an EDIT writes: the values that differ from what the form opened with
+ * (objectstack#46618). The page used to send every field it draws, so a save
+ * of the title alone also wrote back the priority as first read.
+ *
+ * The comparison is `changedFields`, the one the record form's edit save uses.
+ * What it compares against is {@link readPrefill} without the URL's
+ * `prefill_` params, which decides the values nobody typed:
+ *
+ *  - a stored value, blank or not, is the baseline, so untouched it stays home;
+ *  - a literal default drawn for a field the record did not carry (unset, or
+ *    withheld from this reader) is a proposal nobody accepted: not sent;
+ *  - a `prefill_` param is a change the link staged, and is sent when it
+ *    differs from the stored value;
+ *  - a value a control writes in answer to an edit (a dependent option it
+ *    clears) is part of that edit, and is sent.
+ *
+ * Values a rule computes never enter `values`, so they cannot be sent at all.
+ */
+export function changedEditValues(
+  values: Record<string, unknown>,
+  fields: RenderableField[],
+  record: Record<string, unknown>,
+): Record<string, unknown> {
+  return changedFields(values, readPrefill(fields, new URLSearchParams(), record));
+}
+
 /** Authed/anonymous fetch — credentials included so cookies (auth) flow. */
 /**
  * One request to the framework API, over `channel`.
@@ -1693,8 +1743,9 @@ export function omitServerOwnedBlanks(
 async function apiFetch(path: string, init?: RequestInit, channel?: ApiFetch): Promise<Response> {
   return (channel ?? fetch)(`${API_BASE}${path}`, {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
     ...init,
+    // After the spread: a caller's own header joins the content type.
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   });
 }
 
@@ -1999,19 +2050,27 @@ async function submitPublic(slug: string, data: Record<string, unknown>): Promis
  * workspace spells the same pair: `ApiDataSource.update` (`packages/core`),
  * the console's own API discovery and Integrations pages, and app-shell's
  * `ObjectApiPanel`. The body is the bare field patch, matching create.
+ *
+ * `ifMatch` is the version an update was made against, sent as `If-Match`: the
+ * server answers `409 CONCURRENT_UPDATE` when the record has moved on.
  */
 async function submitInternal(
   objectName: string,
   data: Record<string, unknown>,
   recordId?: string | null,
   channel?: ApiFetch,
+  ifMatch?: string,
 ): Promise<unknown> {
   const path = recordId
     ? `/data/${encodeURIComponent(objectName)}/${encodeURIComponent(recordId)}`
     : `/data/${encodeURIComponent(objectName)}`;
   const res = await apiFetch(
     path,
-    { method: recordId ? 'PATCH' : 'POST', body: JSON.stringify(data) },
+    {
+      method: recordId ? 'PATCH' : 'POST',
+      body: JSON.stringify(data),
+      ...(ifMatch ? { headers: { 'If-Match': ifMatch } } : {}),
+    },
     channel,
   );
   if (!res.ok) {
@@ -2558,7 +2617,10 @@ export interface FormPageProps {
  */
 export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   const params = useParams();
-  const [search] = useSearchParams();
+  const [query] = useSearchParams();
+  const asked = readFormQuery(query);
+  // Rebuilt only when what the page reads from it changes: the load below runs on it.
+  const search = useMemo(() => new URLSearchParams(asked), [asked]);
   const navigate = useNavigate();
   const location = useLocation();
   const identifier = (mode === 'public' ? params.slug : params.name) ?? '';
@@ -2734,6 +2796,12 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     ? rowsLeft.length > 0 ? rowRefusal.say(rowsLeft) : null
     : (error as string | string[] | null);
   const [loaded, setLoaded] = useState<LoadedForm | null>(null);
+  /** What the address opens now. A save that outlives it must not touch the form that replaced its own. */
+  const opened = `${identifier}?${asked}`;
+  const openedRef = useRef(opened);
+  useEffect(() => { openedRef.current = opened; }, [opened]);
+  /** The guarded save of an edit and its "Save conflict" dialog (objectstack#46618). */
+  const { saveWithOcc, conflictDialog } = useOccSave(opened);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [submitting, setSubmitting] = useState(false);
   /**
@@ -3143,15 +3211,46 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       // blank — that stores `''` and defeats the declaration the empty control
       // was honouring (objectui#5883). Both routes, because `/f/:slug` is a
       // create by construction and its payload reaches the same insert path.
-      const payload = omitServerOwnedBlanks(
-        values,
-        sections.flatMap((s) => s.fields),
-        isCreateForm,
-      );
-      const result =
-        mode === 'public'
-          ? await submitPublic(identifier, payload)
-          : await submitInternal(loaded.object, payload, editingId, channel);
+      const allFields = sections.flatMap((s) => s.fields);
+      const payload = editingId && loaded.record
+        ? changedEditValues(values, allFields, loaded.record)
+        : omitServerOwnedBlanks(values, allFields, isCreateForm);
+      let result: unknown;
+      let wrote = true;
+      if (mode === 'public') {
+        result = await submitPublic(identifier, payload);
+      } else if (!editingId) {
+        result = await submitInternal(loaded.object, payload, null, channel);
+      } else if (Object.keys(payload).length === 0) {
+        // Nothing was changed: nothing is written, and no save is reported.
+        wrote = false;
+        result = { record: loaded.record };
+      } else {
+        const outcome = await saveWithOcc({
+          dataSource: {
+            update: async (
+              object: string,
+              id: string,
+              data: Record<string, unknown>,
+              options?: { ifMatch?: string },
+            ) =>
+              unwrapTransportEnvelope(
+                await submitInternal(object, data, id, channel, options?.ifMatch),
+              )?.record,
+          },
+          objectName: loaded.object,
+          recordId: editingId,
+          payload,
+          baseRecord: loaded.record,
+        });
+        // "Keep editing": nothing was written, and the form keeps every value.
+        if (outcome.status === 'cancelled') {
+          // The form that would show it is gone, so say that the save did not happen.
+          if (openedRef.current !== opened) toast.error(t('form.conflictTitle'), { id: outcomeToastId });
+          return;
+        }
+        result = { record: outcome.result };
+      }
       // An internal submit names the record it wrote, through the ONE builder
       // every record save surface shares (`recordSaveMessage`,
       // `ux-conventions.write-feedback`): `Task "Quarterly review" created`.
@@ -3173,7 +3272,40 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               saved: unwrapTransportEnvelope(result)?.record,
               mode: editingId ? 'edit' : 'create',
             });
-      toast.success(confirmation, { id: outcomeToastId });
+      if (wrote) toast.success(confirmation, { id: outcomeToastId });
+      // The address opened another record while this one was being saved.
+      if (editingId && openedRef.current !== opened) return;
+      // The record as this submit left it. A form that stays open compares its
+      // next save with this, not with the first read, or a value put back to
+      // what it was at first would read as unchanged and never be sent. It
+      // draws this record too: a value the server holds and nobody typed here
+      // (another person's, a hook's) would otherwise read as changed and be
+      // taken back by the next save. What was typed since the submit stays.
+      let record = loaded.record;
+      if (editingId && record && wrote) {
+        const saved = unwrapTransportEnvelope(result)?.record;
+        record = {
+          ...record,
+          ...payload,
+          ...(saved && typeof saved === 'object' ? (saved as Record<string, unknown>) : {}),
+        };
+        setLoaded({ ...loaded, record });
+        const stored = readPrefill(allFields, new URLSearchParams(), record);
+        setValues((now) => {
+          const next = { ...now };
+          for (const { name } of allFields) {
+            if (Object.is(now[name], values[name])) next[name] = stored[name];
+          }
+          return next;
+        });
+      }
+      // A submit that had nothing to write goes where a save goes. Where a save
+      // would stay on this page, the form stays and says so: every panel below
+      // confirms a write.
+      const confirmHere = () => {
+        if (wrote) setSubmitted(true);
+        else toast.info(t('detail.fieldHistoryNone'), { id: outcomeToastId });
+      };
       // Behaviour after submit
       switch (behavior.kind) {
         case 'created-record': {
@@ -3198,7 +3330,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           // No id in the response, or no record page to land on. Confirm the
           // submit rather than navigate somewhere broken — the write itself
           // succeeded, so silence would be the worse answer.
-          setSubmitted(true);
+          confirmHere();
           break;
         }
         case 'redirect': {
@@ -3222,7 +3354,9 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
             // differ: a key the submit deliberately withheld is not part of the
             // record it wrote, so resolving `{{record.x}}` from it would put
             // the very blank we refused to send into a URL. The server echo
-            // below still supplies the value the producer resolved.
+            // below still supplies the value the producer resolved. An edit's
+            // payload is its changes alone, so the record it changed is under it.
+            ...(record ?? {}),
             ...payload,
             ...(written && typeof written === 'object' ? (written as Record<string, unknown>) : {}),
             ...(writtenId ? { id: writtenId } : {}),
@@ -3234,7 +3368,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
             // happen, and following it is the open redirect the ruling closed.
             toast.error(verdict.refusal);
             setRedirect({ kind: 'refused', refusal: verdict.refusal });
-            setSubmitted(true);
+            confirmHere();
             break;
           }
           setRedirect({ kind: 'pending', path: verdict.path });
@@ -3242,11 +3376,14 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           break;
         }
         case 'continue': {
-          // Reset values so the user can submit again. On an edit form that
-          // means back to the record as loaded — NOT to blank, which would
-          // stage a wipe of every field on the next save.
-          const allFields = sections.flatMap((s) => s.fields);
-          setValues(readPrefill(allFields, search, loaded.record, loaded.form?.defaults));
+          if (!wrote) {
+            confirmHere();
+            break;
+          }
+          // Reset values so the user can submit again. An edit form already
+          // draws the record as this submit left it; the link's `prefill_`
+          // values were staged once and are not staged again.
+          if (!editingId) setValues(readPrefill(allFields, search, null, loaded.form?.defaults));
           // A wizard starts over from its first step, as the app's wizard does.
           setWizardStep(0);
           setCompletedSteps(new Set());
@@ -3266,14 +3403,21 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               }),
             );
           }
-          setSubmitted(true);
+          confirmHere();
           break;
         case 'next-record':
         default:
-          setSubmitted(true);
+          confirmHere();
           break;
       }
     } catch (err: any) {
+      // The address opened another record meanwhile: its form carries no mark
+      // and no banner of this refusal.
+      if (editingId && openedRef.current !== opened) {
+        const said = err instanceof WriteRefusal ? refusalText(err, null, t) : err?.message ?? String(err);
+        toast.error(refusalContent(said), { id: outcomeToastId });
+        return;
+      }
       // The environment was still starting and executed nothing
       // (objectstack#43218): the page says so once, above the buttons, with
       // every value kept. The refused write alone is asked about.
@@ -3404,12 +3548,15 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   // grant, each intersected with the object's effective API operations. The sentence
   // is the submit-time refusal's own (`refusalText`), so the two read alike.
   // Internal mode only: `/f/:slug` is anonymous and has no grants to read.
+  // Each row is named in its own call: the write census of
+  // `affordanceGrantMap-12082.test.tsx` reads the names.
+  const grantAsk = { objectName: loaded.object, perms };
   if (
     mode === 'internal' &&
-    !resolveAffordance(isCreateForm ? 'createFormFields' : 'editFormFields', {
-      objectName: loaded.object,
-      perms,
-    }).allowed
+    !(isCreateForm
+      ? resolveAffordance('createFormFields', grantAsk)
+      : resolveAffordance('editFormFields', grantAsk)
+    ).allowed
   ) {
     return (
       <div className="mx-auto max-w-2xl p-6">
@@ -3883,6 +4030,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           )}
         </div>
       </form>
+      {conflictDialog}
     </div>
   );
 }

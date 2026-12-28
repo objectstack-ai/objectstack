@@ -20,7 +20,7 @@ import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
-import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
+import { ActionProvider, AdapterCtx, useAdapter, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
 import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
@@ -125,7 +125,7 @@ import { endedApprovalOutcome } from './endedApprovalOutcome.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
 import { useRecordDuplicate } from './recordDuplicateHost.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
-import { AttachmentLinkContext, ATTACHMENTS_TAB, dropAttachmentLinkParams, type AttachmentLink } from './attachmentLink.js';
+import { AttachmentLinkContext, ATTACHMENTS_TAB, dropAttachmentLinkParams, RecordNotEditableContext, recordRef, type AttachmentLink } from './attachmentLink.js';
 import { RecordApprovalsPanel, adminRescueTagParts, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
 import { renderRelatedListConditions } from './relatedListConditions.js';
@@ -666,6 +666,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // writes through this source, and no field opens for a value it would refuse.
   const designModeRefusal = useDesignModeRecordRefusal();
   const dataSource = designModeRecordSource(hostDataSource, designModeRefusal);
+  // objectstack#46519 — a block of the page may write through the shell's adapter.
+  const blockAdapter = designModeRecordSource(useAdapter(), designModeRefusal);
   const params = useParams<{
     appName?: string;
     objectName?: string;
@@ -5803,6 +5805,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     // answer. Mounted on every record page with no object named otherwise, so
     // the tree keeps its shape and the page's blocks are not remounted when
     // the read lands or is read again.
+    <AdapterCtx.Provider value={blockAdapter}>
     <DesignModeRecords refusal={designModeRefusal}>
     <ServerReadScope objects={serverReadsRecord && objectName ? [objectName] : NO_SERVER_READ_OBJECTS}>
     {/* objectstack#35892 — a related tab draws the list page's condition row. */}
@@ -5920,6 +5923,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         <InlineEditUploadGateProvider>
         <RecordFormOpenerContext.Provider value={recordFormOpener}>
         <AttachmentLinkContext.Provider value={attachmentLink}>
+        <RecordNotEditableContext.Provider value={recordWriteAllowed ? null : recordRef(objectName!, pureRecordId!)}>
         <RecordEditStateController
           active={recordEditState}
           onExit={exitRecordEditState}
@@ -6347,6 +6351,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
         </DiscussionContextProvider>
         </HighlightFieldsProvider>
         </RecordEditStateController>
+        </RecordNotEditableContext.Provider>
         </AttachmentLinkContext.Provider>
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>
@@ -6422,6 +6427,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     </RelatedListConditionsSlotContext.Provider>
     </ServerReadScope>
     </DesignModeRecords>
+    </AdapterCtx.Provider>
   );
   // A drawer draws this view embedded and is its own host. A page is the host
   // of the drawer its related rows and lookups open over it

@@ -177,6 +177,9 @@ leaves the upload pending. To replace the file of an attachment and keep the old
 one as an earlier version, send `newVersionOf: { attachmentId }` in its place; the
 answer also carries the `versionNumber`
 ([uploading a new version](/docs/permissions/attachments-access#uploading-a-new-version)).
+`GET /api/v1/attachments/:id/versions` lists the versions, and
+`POST /api/v1/attachments/:id/versions/:number/restore` brings an old one back
+([version history](/docs/permissions/attachments-access#version-history)).
 
 A file field takes the `fileId` only after step 3. A signed-in record write
 that names a file whose upload was never completed is refused with `400

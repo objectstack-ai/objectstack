@@ -2,6 +2,7 @@
 
 import { promises as fs, createReadStream, createWriteStream } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   NoopMetricsRegistry,
@@ -59,6 +60,19 @@ export interface LocalStorageAdapterOptions {
  * parts through `ListObjectsV2` either.
  */
 const PARTS_DIR_NAME = '.parts';
+
+/**
+ * The temporary name a file is written under until it is whole (see
+ * `LocalStorageAdapter.writeWhole`). It stands beside its target, so the
+ * rename stays on one filesystem, and carries nothing of the target's name,
+ * so a name at the length limit still has one. Skipped by `list()`: a process
+ * that stops mid-write leaves it behind, and it is no stored object.
+ */
+const TEMPORARY_NAME = /^\.os-writing-[0-9a-f-]{36}$/;
+const temporaryName = (): string => `.os-writing-${randomUUID()}`;
+
+/** The shape of an upload id this adapter can hold chunks for: one path segment, no dots. */
+const UPLOAD_ID = /^[A-Za-z0-9_-]+$/;
 
 /**
  * Insert `value` into the ascending array `out`, keeping it sorted and no
@@ -153,6 +167,14 @@ export class LocalStorageAdapter implements IStorageService {
   private readonly signingSecret: string;
   private readonly metrics: MetricsRegistry;
 
+  /**
+   * Says that an upload's chunks lie in this adapter's own staging until it
+   * removes them, so a completion can leave some behind. Read by the
+   * upload-session reap guard, which asks no adapter that does not say it.
+   * @internal
+   */
+  readonly keepsUploadChunks = true;
+
   constructor(options: LocalStorageAdapterOptions) {
     this.rootDir = options.rootDir;
     this.partsDir = join(this.rootDir, PARTS_DIR_NAME);
@@ -198,11 +220,37 @@ export class LocalStorageAdapter implements IStorageService {
     return join(this.rootDir, key);
   }
 
-  private resolvePartPath(uploadId: string, partNumber: number): string {
-    if (!/^[A-Za-z0-9_-]+$/.test(uploadId)) {
+  /** The directory holding one upload's chunks; every path into `.parts` is built here. */
+  private resolveUploadDir(uploadId: string): string {
+    if (!UPLOAD_ID.test(uploadId)) {
       throw new Error(`LocalStorageAdapter: invalid uploadId "${uploadId}"`);
     }
-    return join(this.partsDir, uploadId, String(partNumber).padStart(8, '0'));
+    return join(this.partsDir, uploadId);
+  }
+
+  private resolvePartPath(uploadId: string, partNumber: number): string {
+    return join(this.resolveUploadDir(uploadId), String(partNumber).padStart(8, '0'));
+  }
+
+  /**
+   * Put a file together under a temporary name and give it its own only once
+   * `write` has written and closed all of it: a name holds a whole file or
+   * what it held before. After a failure the temporary file is gone and the
+   * error is the caller's; `write` settles with its file closed either way,
+   * or the removal could come before the file. The target's directory must
+   * exist. Every stored object and every chunk goes through here; an upload's
+   * own record file (`_meta.json`) does not.
+   */
+  private async writeWhole(target: string, write: (path: string) => Promise<void>): Promise<void> {
+    const temporary = join(dirname(target), temporaryName());
+    try {
+      await write(temporary);
+      await fs.rename(temporary, target);
+    } catch (err) {
+      // Best effort: the write's own error is the one the caller needs.
+      await fs.rm(temporary, { force: true }).catch(() => {});
+      throw err;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -219,7 +267,7 @@ export class LocalStorageAdapter implements IStorageService {
       await fs.mkdir(dirname(filePath), { recursive: true });
 
       if (data instanceof Buffer) {
-        await fs.writeFile(filePath, data);
+        await this.writeWhole(filePath, (path) => fs.writeFile(path, data));
         return;
       }
 
@@ -232,7 +280,7 @@ export class LocalStorageAdapter implements IStorageService {
         done = result.done;
         if (result.value) chunks.push(result.value);
       }
-      await fs.writeFile(filePath, Buffer.concat(chunks));
+      await this.writeWhole(filePath, (path) => fs.writeFile(path, Buffer.concat(chunks)));
     });
   }
 
@@ -388,6 +436,8 @@ export class LocalStorageAdapter implements IStorageService {
 
       // Symlinks, sockets and FIFOs are not stored objects either.
       if (!entry.isFile()) continue;
+      // Nor is a file still being written.
+      if (TEMPORARY_NAME.test(entry.name)) continue;
       if (!key.startsWith(prefix)) continue;
       if (after !== undefined && key <= after) continue;
 
@@ -507,7 +557,7 @@ export class LocalStorageAdapter implements IStorageService {
 
   async initiateChunkedUpload(key: string, options?: StorageUploadOptions): Promise<string> {
     const uploadId = randomUUID().replace(/-/g, '');
-    const dir = join(this.partsDir, uploadId);
+    const dir = this.resolveUploadDir(uploadId);
     await fs.mkdir(dir, { recursive: true });
     const meta = {
       key,
@@ -524,8 +574,9 @@ export class LocalStorageAdapter implements IStorageService {
       throw new Error(`uploadChunk: partNumber must be a positive integer (got ${partNumber})`);
     }
     const partPath = this.resolvePartPath(uploadId, partNumber);
-    await fs.mkdir(dirname(partPath), { recursive: true });
-    await fs.writeFile(partPath, data);
+    // Its directory is `initiateChunkedUpload`'s to make: one that is gone means
+    // the upload is over, and it takes no more chunks.
+    await this.writeWhole(partPath, (path) => fs.writeFile(path, data));
     // ETag for local mode = hex md5 of part bytes (matches S3 single-part ETag format)
     const { createHash } = await import('node:crypto');
     return createHash('md5').update(data).digest('hex');
@@ -535,7 +586,7 @@ export class LocalStorageAdapter implements IStorageService {
     uploadId: string,
     parts: Array<{ partNumber: number; eTag: string }>,
   ): Promise<string> {
-    const dir = join(this.partsDir, uploadId);
+    const dir = this.resolveUploadDir(uploadId);
     let meta: { key?: string } = {};
     try {
       meta = JSON.parse(await fs.readFile(join(dir, '_meta.json'), 'utf8'));
@@ -548,31 +599,36 @@ export class LocalStorageAdapter implements IStorageService {
     }
 
     const sortedParts = [...parts].sort((a, b) => a.partNumber - b.partNumber);
+    const partPaths = sortedParts.map((p) => this.resolvePartPath(uploadId, p.partNumber));
+
+    // Streamed part by part, never a part read whole. `pipeline` listens to
+    // both sides; when the reading side fails it settles before the file is
+    // closed, so the close is awaited beside it.
     const finalPath = this.resolvePath(targetKey);
     await fs.mkdir(dirname(finalPath), { recursive: true });
-
-    // Stream-concat parts into the final file
-    const out = createWriteStream(finalPath);
-    try {
-      for (const p of sortedParts) {
-        const partPath = this.resolvePartPath(uploadId, p.partNumber);
-        await new Promise<void>((resolve, reject) => {
-          const inp = createReadStream(partPath);
-          inp.on('error', reject);
-          inp.on('end', () => resolve());
-          inp.pipe(out, { end: false });
-        });
+    await this.writeWhole(finalPath, async (path) => {
+      const out = createWriteStream(path);
+      const closed = new Promise<void>((resolve) => { out.once('close', resolve); });
+      try {
+        await pipeline(async function* () {
+          for (const partPath of partPaths) yield* createReadStream(partPath);
+        }, out);
+      } finally {
+        await closed;
       }
-    } finally {
-      await new Promise<void>((resolve) => out.end(() => resolve()));
-    }
+    });
 
-    // Cleanup part directory
-    await fs.rm(dir, { recursive: true, force: true });
+    // The parts go last: a completion that failed can be sent again. The file
+    // stands by now, so parts that cannot be removed do not undo it; the
+    // upload-session reap guard tries them again.
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
     return targetKey;
   }
 
   async abortChunkedUpload(uploadId: string): Promise<void> {
-    await fs.rm(join(this.partsDir, uploadId), { recursive: true, force: true });
+    // An id of another shape is another backend's: nothing is staged for it
+    // here, which is what an abort asks for.
+    if (!UPLOAD_ID.test(uploadId)) return;
+    await fs.rm(this.resolveUploadDir(uploadId), { recursive: true, force: true });
   }
 }

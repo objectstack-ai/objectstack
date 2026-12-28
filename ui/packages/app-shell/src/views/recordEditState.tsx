@@ -55,13 +55,13 @@ import {
   attributeRecordEditRefusal,
   buildRecordEditBatch,
   masterDetailBaseRecords,
-  useOccSave,
   useRepeatableSave,
   SaveConfirming,
   RecordBodyTableEditor,
   type BodyTableEditHandle,
   type RecordEditSession,
 } from '@object-ui/plugin-form';
+import { useOccSave } from '@object-ui/plugin-form/core';
 import { UploadInFlightNotice, isUntouchedNewRow } from '@object-ui/fields';
 import {
   AlertDialog,

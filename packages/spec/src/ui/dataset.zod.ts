@@ -540,6 +540,11 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
     rollingWindow: 'balance',
     openingBalance: 'balance',
     closingBalance: 'balance',
+    // [#46445] The sum with the opposite sign, by the words of other tools.
+    negate: 'reverseSign',
+    negated: 'reverseSign',
+    oppositeSign: 'reverseSign',
+    showOppositeSign: 'reverseSign',
     // [#26602] Which direction is good news. `betterWhen` is the spelling the
     // card that asked for the key proposed.
     betterWhen: 'polarity',
@@ -714,6 +719,19 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
     + '`at: "start"` is every record before its first day, `at: "end"` every record through its last day. '
     + 'For `sum` and `count`. A stock or an account balance at the start and end of a report.',
   ).meta({ title: 'Balance' }),
+  /**
+   * [#46445] A `sum` answered with the opposite sign, for records that hold what
+   * goes out below zero: `{ aggregate: 'sum', field: 'quantity', filter: {
+   * reason: 'sale' }, reverseSign: true }` answers 9 where the records add up to -9.
+   *
+   * It is the number itself that is turned, so totals, order, a comparison and
+   * a derived measure all go by it. The records behind it stay the sum's, which
+   * a `derived` measure subtracting the sum from nothing would lose.
+   */
+  reverseSign: z.boolean().optional().describe(
+    'Answer the sum with the opposite sign: records that add up to -9 show 9. For `sum` only. Totals, order, '
+    + 'comparison and derived measures use the number shown, and it opens the same records as the sum.',
+  ).meta({ title: 'Opposite Sign' }),
   /** [ADR-0149 D1] See {@link DatasetMemberSynonymsSchema}. */
   synonyms: DatasetMemberSynonymsSchema.optional().meta({ title: 'Synonyms' }),
   /** [ADR-0149 D1, M1 ruled A] A business definition, never a prompt. */
@@ -804,6 +822,28 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
           + 'Delete `balance`, or make the measure a `sum` or a `count`.',
       });
     }
+  }
+
+  // [#46445] Only a sum takes it: a count is never below zero, the least of the
+  // turned values is not the turned least, and nothing has asked for an average.
+  // Each remedy is true of its own case: two turned operands leave a ratio or a
+  // product with the sign it had.
+  if (measure.reverseSign && (measure.aggregate !== 'sum' || measure.derived !== undefined || measure.duration !== undefined)) {
+    const op = measure.derived?.op;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['reverseSign'],
+      message:
+        '`reverseSign` goes with `aggregate: \'sum\'` over a field. '
+        + (op !== undefined
+          ? 'Delete it here: a `derived` measure reads no record itself. '
+            + (op === 'ratio' || op === 'product'
+              ? `A ${op} changes its sign when ONE of the measures it names in \`of\` is a sum with \`reverseSign\`.`
+              : `A ${op} changes its sign when EVERY measure it names in \`of\` is a sum with \`reverseSign\`.`)
+          : measure.duration !== undefined
+            ? 'Delete it: a `duration` is a length of time and is shown as measured.'
+            : 'Delete it, or make the measure a `sum` of a field.'),
+    });
   }
 
   // [#21409] `'*'` is the row wildcard a `count` aggregates (`COUNT(*)`), and

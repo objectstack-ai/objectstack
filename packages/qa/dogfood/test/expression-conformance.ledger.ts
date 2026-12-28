@@ -299,6 +299,18 @@ export const EXPRESSION_SURFACE: ExprSurface[] = [
     note: "EXPERIMENTAL, and deliberately NOT `enforced`: the same posture as `template-title-format`, for the same reason — marking a row `enforced` on a second-hand reading is the invented cell this ledger exists to prevent. What IS measured here is the write path, and it is the point of the split: `requiredWhen` on a column is PRESENTATION ONLY by its own describe — \"this flags the cell inline-invalid in the grid; nothing on the write path reads it ... declaring the requirement here alone enforces nothing\" — while `Field.requiredWhen` (row `cel-field-rule`) is a server-enforced transition gate refused by `evaluateValidationRules`. The server-enforced contract for a grid cell is the CHILD FIELD's own rule, which hydration copies onto an identity-only column; the `parent` binding in `cel-field-rule`'s enforcement is the master-detail header bound for a DETAIL OBJECT's fields, not for these column declarations. Re-state as `enforced` when someone measures the objectui grid site, or as `removed` under ADR-0049 if the presentation copies are retired.",
   },
   {
+    // Not a cover of `cel-inline-grid-cell`: that question is asked for each
+    // cell and binds the line, this one once for the grid and binds the header.
+    id: 'cel-inline-grid-column-in-view',
+    summary: 'inline-grid COLUMN visibility (InlineGridColumn.visibleWhen): does the grid have this column',
+    dialect: 'cel', mode: 'interpret', state: 'enforced', failPolicy: 'fail-soft-log',
+    enforcement:
+      'console (objectui) `ui/packages/fields/src/widgets/columnsInView.ts` `columnIsAway`, read by the line grid and by the pick of a line\'s full form: asked once for the whole grid through `evalFieldPredicate` with only `parent` bound, the document header as edited. BUILD-TIME GATE: lint/validate-expressions.ts `judgeGridColumns` refuses a read of `record`, of any root but `parent`, of an unknown header field, or through a reference',
+    covers: ['data/field.zod.ts:InlineGridColumnSchema.visibleWhen'],
+    proof: 'ui/packages/fields/src/widgets/GridField.columnVisibleWhen-46538.test.tsx',
+    note: 'Presentation only, not a data mask: it decides which columns the grid draws, and a line that holds a value keeps its column. `fail-soft-log` because a fault, or a header that has not been read, SHOWS the column, so a value is never taken out of view by a question nobody could answer. While a column is away its own required rules flag no cell; the child field\'s rules still hold on the write path.',
+  },
+  {
     id: 'cel-ui',
     // "+ submit predicates" left this summary with #9249: `element:form.onSubmit`
     // was the one submit predicate here, and the whole element retired.

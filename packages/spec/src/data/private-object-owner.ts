@@ -25,11 +25,9 @@
  * business objects. Nothing here vouches for a row scope on a platform object.
  */
 
+import { splitSharingModel } from './default-visibility';
 import { isPlatformObjectSchema } from './field-customization';
 import { resolveInjectedSystemColumns } from './injected-system-columns';
-
-/** The sharing models that do not read a record's owner to decide who reads it. */
-const MODELS_OPEN_TO_READ: ReadonlySet<unknown> = new Set(['public_read', 'public_read_write', 'controlled_by_parent']);
 
 /** Will a record of the object carry `owner_id`: declared by the author, or added by the platform? */
 function hasOwnerColumn(def: Record<string, unknown>): boolean {
@@ -44,13 +42,14 @@ function hasOwnerColumn(def: Record<string, unknown>): boolean {
  * Is `object` private, with no owner the platform can read? `private` is read
  * as the runtime reads it: declared, or resolved to because the object declares
  * no model and is not a platform object (ADR-0090 D1), or because the value is
- * not one of the four. Tolerant of an unparsed definition.
+ * not a known one. `company_read` and `company_read_write` are private with the
+ * record's company beside the owner, so they need one too. Tolerant of an unparsed definition.
  */
 export function isPrivateObjectWithoutReadableOwner(object: unknown): boolean {
   if (typeof object !== 'object' || object === null || Array.isArray(object)) return false;
   const def = object as Record<string, unknown>;
   const platform = isPlatformObjectSchema(def);
-  if (def.sharingModel === undefined || def.sharingModel === null ? platform : MODELS_OPEN_TO_READ.has(def.sharingModel)) return false;
+  if (def.sharingModel === undefined || def.sharingModel === null ? platform : splitSharingModel(def.sharingModel).bucket !== 'private') return false;
   // The owner named is the unit, so an `owner_id` beside it changes nothing.
   if (def.ownership === 'business_unit') return true;
   return !platform && !hasOwnerColumn(def);

@@ -114,7 +114,13 @@ export const STORED_EXPRESSION_CROSS_RECORD_INPUT_EXPLANATION: RuleExplanation =
       'an import match a record by it. A `formula` field is the other kind: it has no column and is computed ' +
       'on every read.',
     'A stored expression may read one relationship hop, `record.employee.daily_hours`, and the write reads ' +
-      'that value from the related record, as the writer, when it computes. Nothing computes the row again ' +
+      'that value from the related record when it computes, with the platform\'s rights whoever saves: the ' +
+      'stored value is a fact of the record and does not depend on what the person saving may read. A link ' +
+      'the save itself sets counts only when the person saving may read the linked record, and a value read ' +
+      'through a `tree` parent that is not shared with the person saving is stored blank. Whoever ' +
+      'may read the stored field and the fields it reads is served the stored copy, also for a related record ' +
+      'that is not shared with them, so hide the stored field from a permission set that must not see it. ' +
+      'Nothing computes the row again ' +
       'when the related record changes: there is no list of the rows that read it, and the platform does not ' +
       'recompute rows across records. The stored value keeps what the related record held at this record\'s ' +
       'last write, and every total over it drifts, with no fault and no log. So the build and the object save ' +

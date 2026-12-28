@@ -20,10 +20,8 @@ export const FORM_TOTAL_AMOUNT_UNREADABLE_EXPLANATION: RuleExplanation = {
       'summary over every line after each line write, whoever saves, and sends nobody an amount they may not ' +
       'read. A `sum` needs a stored number, so an amount that is a `formula` field first becomes a `currency` ' +
       'or `number` field with the same `expression`.',
-    'That holds for an amount worked out from the line\'s own fields. A stored amount that reads a linked ' +
-      'record (`record.product.cost`) is emptied when a person who may not read the linked field saves the ' +
-      'line, and the roll-up then counts that line as nothing. Copy the value into a field of the line first, ' +
-      'and let the amount read that field.',
+    'That holds for a stored amount that reads a linked record (`record.product.cost`) too: the server ' +
+      'computes it with the platform\'s rights, whoever saves the line, so the roll-up counts every line.',
     'Changing an existing number or currency field into a summary keeps the values already stored. Each ' +
       'record\'s total is recomputed when one of its lines next changes in a way that can move it, so to ' +
       'correct a total that is already stale, save a field the amount is computed from again on any one line. A ' +

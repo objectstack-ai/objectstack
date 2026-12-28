@@ -371,6 +371,10 @@
               "status": "live",
               "note": "objectui GridField.tsx lookup pick — copies same-named fields from the picked record into sibling columns unless col.autofill === false."
             },
+            "visibleWhen": {
+              "status": "live",
+              "note": "objectui grid-field/GridFieldWidget.tsx via columnsInView.ts#columnIsAway: one CEL predicate for the whole grid (parent scope only); the column leaves the grid and its chooser when FALSE and no line holds a value (#46538)."
+            },
             "readonlyWhen": {
               "status": "live",
               "note": "objectui GridField.tsx — per-row CEL predicate via resolveFieldRuleState (record + parent scope); cell renders read-only when TRUE."
@@ -597,7 +601,7 @@
       "status": "live",
       "verifiedAt": "2026-08-28",
       "proof": "packages/qa/dogfood/test/controlled-by-parent.dogfood.test.ts#cbp-controlled-by-parent",
-      "evidence": "packages/plugins/plugin-sharing/src/sharing-service.ts#effectiveSharingModel (`schema?.sharingModel ?? schema?.security?.sharingModel`, collapsed onto the three behaviours the service enforces; `controlled_by_parent` folds to the master-derived branch and an unrecognised stored value fails CLOSED to `private`)",
+      "evidence": "packages/spec/src/data/default-visibility.ts#defaultVisibilityOf (the one split of the value into who reads and who changes; `controlled_by_parent` folds to the master-derived branch and an unrecognised stored value fails CLOSED to `private`); packages/plugins/plugin-sharing/src/sharing-service.ts#effectiveSharingModel (the bucket the service enforces, with own-company-default.ts#defaultOpensToOwnCompany adding the own-company values on top of it)",
       "note": "ADR-0055 high-risk class (sharing): the `controlled_by_parent` value derives a detail object's access from its master — the security layer injects `masterFK IN (accessible master ids)` on reads and requires master edit-access on by-id writes. The proof asserts a member who cannot read the master can neither read nor by-id-write the detail, and is not over-blocked on a master they own. 2026-08-28: RE-ANCHORED (commit 93ea19bca) and REPOINTED — `sharing-service.ts:54` had rotted onto a blank line between an interface and a `makeShareId` docblock. Re-closed by hand against c459da6bc."
     },
     "sharing": {
@@ -804,7 +808,7 @@
     "isSystem": {
       "status": "live",
       "verifiedAt": "2026-08-28",
-      "evidence": "packages/plugins/plugin-sharing/src/sharing-service.ts#effectiveSharingModel (`schema?.isSystem === true || String(schema?.name ?? '').startsWith('sys_')` on the no-declared-model branch)",
+      "evidence": "packages/spec/src/data/field-customization.ts#isPlatformObjectSchema (`schema.isSystem === true`, asked by default-visibility.ts#defaultVisibilityOf on the no-declared-model branch, whose answer the sharing service's effectiveSharingModel serves)",
       "note": "effectiveSharingModel: an object with no sharingModel and isSystem===true defaults to 'public' (else 'private') — fail-closed org-wide-default posture; ORed with the sys_ name-prefix fallback. Also read by lint/src/validate-security-posture.ts:98 (isSystemObject exempts system objects from the master-detail CRUD-grant lint) and mirrored in metadata-protocol/src/protocol.ts:106. The 2026-06 audit mis-classified as dead (sharing/lint readers not re-verified). 2026-08-28: RE-ANCHORED (commit 93ea19bca) and REPOINTED — `sharing-service.ts:75` had rotted onto `const OWNER_FIELD = 'owner_id'`, a neighbouring constant. Both this entry and `sharingModel` cite the same symbol because one function reads both keys, which the two rotted lines (:54 and :75) obscured by pointing at different unrelated places. Re-closed by hand against c459da6bc."
     },
     "searchableFields": {

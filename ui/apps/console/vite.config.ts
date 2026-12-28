@@ -1486,8 +1486,8 @@ export default defineConfig({
             { name: 'i18n-ns-chart-notes-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]chart-notes[\\/]ko\.ts$/, priority: 84 },
             //
             // The `block-words` namespace (objectstack#44828): what the assistant,
-            // the create and edit app pages and the embeddable form say, one group
-            // per catalogue, `import()`ed by
+            // the create and edit app pages, the embeddable form and the attachments
+            // panel's version dialogs say, one group per catalogue, `import()`ed by
             // `packages/i18n/src/namespaces/block-words/index.ts` when one of them is
             // on the page. The loader module gets a group for the reason above.
             { name: 'i18n-ns-block-words', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]block-words[\\/]index\.ts$/, priority: 84, includeDependenciesRecursively: false },
@@ -1922,7 +1922,7 @@ export default defineConfig({
             // `core.ts` closure belongs in its list.
             {
               name: 'plugin-form-core',
-              test: /[\\/]packages[\\/]plugin-form[\\/]src[\\/](core|autoLayout|sanitize|deriveMasterDetail|schemaDefaults|sectionGroups|fieldGroups|initialFieldFocus|formOwnerLineContext|formCompanyFieldContext|createKeepsField|fieldWriteGate|stateMachineOptions|recordFormStamp|recordPointerPair)\.tsx?$/,
+              test: /[\\/]packages[\\/]plugin-form[\\/]src[\\/](core|autoLayout|sanitize|deriveMasterDetail|schemaDefaults|sectionGroups|fieldGroups|initialFieldFocus|formOwnerLineContext|formCompanyFieldContext|createKeepsField|fieldWriteGate|stateMachineOptions|recordFormStamp|recordPointerPair|occSave)\.tsx?$/,
               priority: 71,
               includeDependenciesRecursively: false,
             },

@@ -42,15 +42,29 @@ export function isAppAskPagePath(pathname: string): boolean {
 }
 
 /**
- * Is `pathname` a page of the app that is code and no designable item: a
- * component page (`/apps/APP/component/NS/NAME`) or one of the approvals pages
- * the inbox opens (`/apps/APP/system/approvals`, `.../ai-approvals`)? In
- * Design mode such a page is held whole (objectstack#46474).
+ * Is `pathname` a page of the app that is code and no designable item? In
+ * Design mode such a page is held whole (objectstack#46474, #46519):
  *
- * As the router ranks them, `/apps/APP/component/view/ID` and
- * `.../component/record/ID` are the pages of an object named `component`, so
- * neither they nor its one-segment pages (`/new`, `/data`) are code.
+ * - a component page (`/apps/APP/component/NS/NAME`). As the router ranks them,
+ *   `.../component/view/ID` and `.../component/record/ID` are the pages of an
+ *   object named `component`, so neither they nor its one-segment pages
+ *   (`/new`, `/data`) are code;
+ * - the shell's own pages that save: approvals, one settings group, app
+ *   management, the profile, the marketplace, the API console, flow runs,
+ *   integrations, the app wizard and the datasources. The settings' first page
+ *   and the audit log save nothing, so they stay live, and every other
+ *   metadata address opens Studio, which ends the mode.
  */
 export function isCodePagePath(pathname: string): boolean {
-  return /^\/apps\/[^/]+\/(?:component\/(?!(?:view|record)\/)[^/]+\/[^/]|system\/(?:ai-)?approvals\/?$)/.test(pathname);
+  return CODE_PAGE_PATH.test(pathname);
 }
+
+const CODE_PAGE_PATH = new RegExp(
+  `^/apps/[^/]+/(?:${[
+    'component/(?!(?:view|record)/)[^/]+/[^/].*',
+    'system/(?:approvals|ai-approvals|apps|profile|settings/[^/]+|marketplace(?:/[^/]+)?)/?',
+    'developer/(?:api-console|flow-runs|integrations)/?',
+    '(?:create-app|edit-app/[^/]+)/?',
+    'metadata/datasource(?:/.*)?',
+  ].join('|')})$`,
+);

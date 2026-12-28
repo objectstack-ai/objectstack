@@ -127,6 +127,7 @@
 
 import { parseCelToAst, sqlPredicateToCel, type CelAstNode } from '@objectstack/formula';
 import {
+  CUSTOM_SHARING_MODELS,
   controlledByParentMasterOf,
   controlledByParentOwnerMayEdit,
   controlledByParentWriteRequiresMasterRead,
@@ -208,7 +209,7 @@ export interface SecurityFinding {
 
 type AnyRec = Record<string, unknown>;
 
-const CANONICAL_OWD = ['private', 'public_read', 'public_read_write', 'controlled_by_parent'] as const;
+const CANONICAL_OWD = [...CUSTOM_SHARING_MODELS, 'controlled_by_parent'] as const;
 /**
  * [ADR-0090 D4] The legacy `sharingModel` spellings a shipped schema once
  * ACCEPTED, and the canonical value each becomes. D4 names exactly these
@@ -1776,7 +1777,8 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
   // grants allowRead with neither readScope nor viewAllRecords: every reader
   // sees ONLY their own records. Legitimate (personal to-dos) often enough
   // that this stays `info` — but it is the #1 "why can't 李四 see the data"
-  // support class, so say it out loud at author time. An object without a
+  // support class, so say it out loud at author time. "Own company" is not
+  // that: its holder reads the records of their company. An object without a
   // readable owner is `security-private-no-readable-owner`'s, not this one's.
   const privateObjects = new Set(
     objects

@@ -167,6 +167,15 @@ All routes are mounted at `/api/v1/storage` (configurable via `basePath`).
 | PUT | `/_local/raw/:token` | Local raw upload (presigned) |
 | GET | `/_local/raw/:token` | Local raw download (presigned) |
 
+The attachment's own doors are at `/api/v1/attachments`, whatever `basePath` is:
+
+| Method | Path | Description |
+|--------|------|-------------|
+| DELETE | `/:id` | The uploader removes their attachment |
+| PATCH | `/:id` | Rename an attachment |
+| GET | `/:id/versions` | List the versions of an attachment, newest first |
+| POST | `/:id/versions/:number/restore` | Make an old version the current one again |
+
 ### Office preview (optional converter)
 
 The two preview routes serve a PDF copy of a docx, xlsx, pptx, doc, xls or ppt

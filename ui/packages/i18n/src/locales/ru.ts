@@ -1832,6 +1832,14 @@ const ru = {
     cancelAttachmentUpload: "Отменить загрузку {{name}}",
     removeFailedUpload: "Убрать",
     attachmentTooLarge: "Размер файла превышает допустимый предел.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "Версия {{version}}",
+    attachmentVersionOpen: "{{name}}, версия {{version}}: показать историю версий",
+    uploadAttachmentVersion: "Загрузить новую версию",
+    attachmentVersionHistory: "История версий",
+    attachmentVersionNow: "{{name}}: теперь версия {{version}}",
+    attachmentNewVersionOf: "Новая версия файла {{name}}",
+    attachmentVersionChanged: "Это вложение только что обновили",
     discussion: "Обсуждение",
     showDiscussion: "Показать обсуждение ({{count}})",
     hideDiscussion: "Скрыть обсуждение",
@@ -2083,6 +2091,9 @@ const ru = {
     leaveConfirm: 'Уйти без сохранения? Несохранённые изменения будут потеряны.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "Не суммируется: разные единицы измерения",
+    notAddedCurrency: "Не суммируется: разные валюты",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
@@ -5135,6 +5146,14 @@ const ru = {
         targetLine: "Целевая линия",
         targetLabel: "Цель",
         secondLayerTableOnly: "Эта диаграмма показывает первую группировку; вторая — в вычисленных значениях.",
+      },
+      readerFilters: {
+        label: "Фильтры для читателя",
+        add: "Добавить фильтр",
+        remove: "Убрать этот фильтр",
+        hint: "По чему можно фильтровать этот отчёт при чтении. Показаны только группировки, которые указывают на записи. Если у записей есть поле дерева, выбор включает всё, что ниже. Выбранное не сохраняется.",
+        none: "В этом источнике данных нет группировок, которые указывают на записи, поэтому фильтровать не по чему.",
+        cleared: "Фильтры для читателя убраны, потому что относились к прежнему источнику данных.",
       },
       missing: {
         source: "Выберите источник данных",
