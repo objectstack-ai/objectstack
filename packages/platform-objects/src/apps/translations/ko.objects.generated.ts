@@ -4354,6 +4354,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "이름"
       },
+      package_id: {
+        label: "패키지 ID"
+      },
       operation: {
         label: "작업",
         options: {

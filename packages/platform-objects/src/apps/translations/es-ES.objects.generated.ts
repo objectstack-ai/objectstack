@@ -4354,6 +4354,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "Nombre"
       },
+      package_id: {
+        label: "ID del paquete"
+      },
       operation: {
         label: "Operación",
         options: {

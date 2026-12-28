@@ -4354,6 +4354,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "名稱"
       },
+      package_id: {
+        label: "套件 ID"
+      },
       operation: {
         label: "操作",
         options: {

@@ -1,7 +1,7 @@
 ---
-'@objectstack/metadata-core': minor
-'@objectstack/metadata-protocol': minor
-'@objectstack/rest': minor
+'@objectstack/metadata-core': patch
+'@objectstack/metadata-protocol': patch
+'@objectstack/rest': patch
 ---
 
 feat(metadata-protocol): every audit row records the package of the item it concerns, and the audit door's 409 names the holders
