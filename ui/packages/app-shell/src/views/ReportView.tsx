@@ -12,6 +12,7 @@ import { ReportBuilderHost } from './ReportBuilderHost.js';
 import { ReportConfigPanel } from './ReportConfigPanel.js';
 import { StudioReturnButton, useStudioReturnPath } from './StudioReturnButton.js';
 import { Pencil, BarChart3, Loader2, Lock } from 'lucide-react';
+import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { useDesignMode } from '../layout/designMode.js';
 // objectstack#39374 — the report is designed in place under the design mode.
@@ -375,17 +376,19 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
   if (!initialReport || !reportData) {
     if (!loading && !initialReport) {
       return (
-        <div className="h-full flex items-center justify-center p-8">
-           <Empty>
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-              <BarChart3 className="h-6 w-6 text-muted-foreground" />
-            </div>
-            <EmptyTitle>{t('empty.reportNotFound')}</EmptyTitle>
-            <EmptyDescription>
-              {t('empty.reportNotFoundDescription', { name: reportName })}
-            </EmptyDescription>
-          </Empty>
-        </div>
+        <RememberedPageFallback>
+          <div className="h-full flex items-center justify-center p-8">
+            <Empty>
+              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+                <BarChart3 className="h-6 w-6 text-muted-foreground" />
+              </div>
+              <EmptyTitle>{t('empty.reportNotFound')}</EmptyTitle>
+              <EmptyDescription>
+                {t('empty.reportNotFoundDescription', { name: reportName })}
+              </EmptyDescription>
+            </Empty>
+          </div>
+        </RememberedPageFallback>
       );
     }
     return (

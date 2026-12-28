@@ -28,6 +28,7 @@ import {
   EmptyDescription,
 } from '@object-ui/components';
 import { LayoutDashboard, Lock, RefreshCw } from 'lucide-react';
+import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
 import { useDesignMode } from '../layout/designMode.js';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
 import { useActionModal } from '../hooks/useActionModal.js';
@@ -365,29 +366,33 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
     // which names the dashboard. ⛔ Not "not found": the dashboard exists.
     if (access.refusal) {
       return (
-        <div className="h-full flex items-center justify-center p-8">
-          <Empty data-testid="dashboard-access-denied">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-              <Lock className="h-6 w-6 text-muted-foreground" />
-            </div>
-            <EmptyTitle>{t('dashboard.widgetForbiddenTitle')}</EmptyTitle>
-            {access.refusal.message && <EmptyDescription>{access.refusal.message}</EmptyDescription>}
-          </Empty>
-        </div>
+        <RememberedPageFallback>
+          <div className="h-full flex items-center justify-center p-8">
+            <Empty data-testid="dashboard-access-denied">
+              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+                <Lock className="h-6 w-6 text-muted-foreground" />
+              </div>
+              <EmptyTitle>{t('dashboard.widgetForbiddenTitle')}</EmptyTitle>
+              {access.refusal.message && <EmptyDescription>{access.refusal.message}</EmptyDescription>}
+            </Empty>
+          </div>
+        </RememberedPageFallback>
       );
     }
     return (
-      <div className="h-full flex items-center justify-center p-8">
-         <Empty>
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <LayoutDashboard className="h-6 w-6 text-muted-foreground" />
-          </div>
-          <EmptyTitle>{t('empty.dashboardNotFound')}</EmptyTitle>
-          <EmptyDescription>
-            {t('empty.dashboardNotFoundDescription', { name: dashboardName })}
-          </EmptyDescription>
-        </Empty>
-      </div>
+      <RememberedPageFallback>
+        <div className="h-full flex items-center justify-center p-8">
+          <Empty>
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+              <LayoutDashboard className="h-6 w-6 text-muted-foreground" />
+            </div>
+            <EmptyTitle>{t('empty.dashboardNotFound')}</EmptyTitle>
+            <EmptyDescription>
+              {t('empty.dashboardNotFoundDescription', { name: dashboardName })}
+            </EmptyDescription>
+          </Empty>
+        </div>
+      </RememberedPageFallback>
     );
   }
 

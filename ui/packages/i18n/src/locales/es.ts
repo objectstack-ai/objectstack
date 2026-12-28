@@ -4652,6 +4652,7 @@ const es = {
       productHome: "Inicio de {{product}}",
       addApp: 'Añadir aplicación',
       areasOf: 'Áreas de {{app}}',
+      lastPage: 'Última página: «{{page}}»',
     },
     activityFeed: {
       title: "Actividad reciente",

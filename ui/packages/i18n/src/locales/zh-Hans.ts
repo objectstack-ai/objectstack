@@ -4672,6 +4672,7 @@ const zh = {
       productHome: '{{product}} 首页',
       addApp: '添加应用',
       areasOf: '{{app}} 的模块',
+      lastPage: '上次在“{{page}}”',
     },
     systemNav: {
       systemSettings: '系统设置',

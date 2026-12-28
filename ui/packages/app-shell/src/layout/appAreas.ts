@@ -19,7 +19,7 @@ import {
   type NavTemplateContext,
   type NavigationVisibilityOptions,
 } from '@object-ui/layout';
-import type { NavigationArea } from '@object-ui/types';
+import type { NavigationArea, NavigationItem } from '@object-ui/types';
 import { withoutUnreadableObjectEntries, type ObjectReadCheck } from '../utils/navObjectReadGate.js';
 import { isSameApp, navigationOnAppAddress } from '../utils/appRoute.js';
 import { withoutAccountMenuGroup } from './accountMenuNav.js';
@@ -75,6 +75,22 @@ export function servedAreas(
   return [...declared, { id: OTHER_AREA_ID, label: 'Other', icon: 'blocks', navigation: rest }];
 }
 
+/** The id an app without areas keeps its one menu under. No declared area has it, as with {@link OTHER_AREA_ID}. */
+export const APP_MENU_ID = 'platform:menu';
+
+/**
+ * Every menu of an app, as areas (objectstack#46560): its areas, or for an app
+ * that declares none the one menu it has, so that what is remembered of a page
+ * is one rule for both. Which apps HAVE areas is {@link servedAreas}' answer.
+ */
+export function appMenus(
+  areas: NavigationArea[],
+  navigation: NavigationArea['navigation'] | null | undefined,
+): NavigationArea[] {
+  if (areas.length > 0 || !navigation || navigation.length === 0) return areas;
+  return [{ id: APP_MENU_ID, label: '', navigation }];
+}
+
 /** Whether the app, as served, could have areas for anyone: the cheap question before the member's own. */
 export function declaresAreas(app: object | null | undefined): boolean {
   return hasAreas(servedAreas(app as Parameters<typeof servedAreas>[0]));
@@ -90,6 +106,15 @@ export function areasOnAppAddress(
     const navigation = navigationOnAppAddress(apps, app, area.navigation);
     return navigation === area.navigation ? area : { ...area, navigation };
   });
+}
+
+/** {@link appMenus} of an app as served, on the app's one address. */
+export function menuAreasOnAppAddress(
+  apps: Parameters<typeof navigationOnAppAddress>[0],
+  app: (AppAreasView['app'] & Parameters<typeof servedAreas>[0]) | null | undefined,
+): NavigationArea[] {
+  const navigation = withoutAccountMenuGroup(Array.isArray(app?.navigation) ? app.navigation : []);
+  return appMenus(areasOnAppAddress(apps, app), navigationOnAppAddress(apps, app, navigation));
 }
 
 /**
@@ -150,27 +175,30 @@ export function firstAreaPage(view: AppAreasView, areaId: string): string | null
   return null;
 }
 
-/** Whether an entry of the area this member sees addresses `path` (a pathname with its search). */
-export function areaHoldsPage(view: AppAreasView, areaId: string, path: string): boolean {
+/** The entry of the area this member sees that addresses `path` (a pathname with its search), or `null`. */
+export function areaPageEntry(view: AppAreasView, areaId: string, path: string): NavigationItem | null {
   const area = view.areas.find((candidate) => candidate.id === areaId);
-  if (!area) return false;
+  if (!area) return null;
   const at = path.indexOf('?');
   try {
     // Asked first: an entry may match on the object alone and leave the rest to the page.
     decodeURIComponent(path);
-    return (
-      resolveActiveNavItem(
-        drawnNavigationEntries(area.navigation ?? [], view.gates),
-        at < 0 ? path : path.slice(0, at),
-        at < 0 ? '' : path.slice(at),
-        view.basePath,
-        view.templateContext,
-      ) !== null
+    return resolveActiveNavItem(
+      drawnNavigationEntries(area.navigation ?? [], view.gates),
+      at < 0 ? path : path.slice(0, at),
+      at < 0 ? '' : path.slice(at),
+      view.basePath,
+      view.templateContext,
     );
   } catch {
     // A stored address with a broken escape (`%zz`) is no page.
-    return false;
+    return null;
   }
+}
+
+/** Whether an entry of the area this member sees addresses `path`. */
+export function areaHoldsPage(view: AppAreasView, areaId: string, path: string): boolean {
+  return areaPageEntry(view, areaId, path) !== null;
 }
 
 /** The area holding the entry the app's declared `landing` names for this member, or `null`. */

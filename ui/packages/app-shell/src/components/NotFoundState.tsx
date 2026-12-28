@@ -20,6 +20,10 @@
  * factory, into every view that draws a not-found state. A screen that already
  * holds `useHomePath()` passes it as `to`.
  *
+ * A page opened because it was the last one open in its app
+ * (objectstack#46560) draws none of this: `RememberedPageFallback` opens the
+ * app's landing instead.
+ *
  * The button names where it goes. A phone's Home is still its app list, so
  * there it reads 「Back to home」. From 768 px up the platform home page is
  * retired (objectstack#36732) and Home is an app's start page, so there it
@@ -37,6 +41,7 @@ import { useObjectTranslation } from '@object-ui/i18n';
 import { useMetadata } from '@object-ui/react';
 import { HOME_LAUNCHER_PATH, resolveDeclaredHomePath, type DeclaredHomeApp } from '../utils/homePath.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
+import { RememberedPageFallback } from './RememberedPageFallback.js';
 
 export interface NotFoundStateProps {
   /** What was not found, e.g. "Record not found". */
@@ -55,18 +60,20 @@ export interface NotFoundStateProps {
 
 export function NotFoundState({ title, description, actions, icon: Icon, testId, className }: NotFoundStateProps) {
   return (
-    <div className={cn('flex h-full w-full items-center justify-center p-4', className)}>
-      <Empty data-testid={testId}>
-        {Icon ? (
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <Icon className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-          </div>
-        ) : null}
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">{actions}</div>
-      </Empty>
-    </div>
+    <RememberedPageFallback>
+      <div className={cn('flex h-full w-full items-center justify-center p-4', className)}>
+        <Empty data-testid={testId}>
+          {Icon ? (
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+              <Icon className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+            </div>
+          ) : null}
+          <EmptyTitle>{title}</EmptyTitle>
+          <EmptyDescription>{description}</EmptyDescription>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">{actions}</div>
+        </Empty>
+      </div>
+    </RememberedPageFallback>
   );
 }
 

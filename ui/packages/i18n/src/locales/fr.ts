@@ -4648,6 +4648,7 @@ const fr = {
       productHome: "Accueil {{product}}",
       addApp: 'Ajouter une application',
       areasOf: 'Zones de {{app}}',
+      lastPage: 'Dernière page : « {{page}} »',
     },
     activityFeed: {
       title: "Activité récente",

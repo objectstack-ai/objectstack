@@ -4647,6 +4647,7 @@ const pt = {
       productHome: "Início do {{product}}",
       addApp: 'Adicionar aplicativo',
       areasOf: 'Áreas de {{app}}',
+      lastPage: 'Última página: “{{page}}”',
     },
     activityFeed: {
       title: "Atividade recente",

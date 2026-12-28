@@ -4543,6 +4543,7 @@ const de = {
       productHome: "{{product}} Startseite",
       addApp: 'App hinzufügen',
       areasOf: 'Bereiche von {{app}}',
+      lastPage: 'Zuletzt bei „{{page}}“',
     },
     activityFeed: {
       title: "Letzte Aktivitäten",

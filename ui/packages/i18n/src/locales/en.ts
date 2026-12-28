@@ -5368,6 +5368,7 @@ const en = {
       productHome: '{{product}} home',
       addApp: 'Add app',
       areasOf: 'Areas of {{app}}',
+      lastPage: 'Last at “{{page}}”',
     },
     systemNav: {
       systemSettings: 'System Settings',
