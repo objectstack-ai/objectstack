@@ -123,7 +123,7 @@
  * branch is the same reference.
  */
 
-import { celRootMemberReads, UNNAMED_MEMBER } from './cel-root-member-reads.js';
+import { celRootMemberReads, proseRootMemberReads, UNNAMED_MEMBER } from './cel-root-member-reads.js';
 
 /** A scrubber's answer meaning "delete this key / drop this entry". */
 const REMOVE: unique symbol = Symbol('remove');
@@ -732,18 +732,17 @@ function placedChild(relatedList: unknown): string | undefined {
  * The members of `roots` a predicate value reads (a bare string or a
  * `{ dialect, source }` envelope), whichever way each read is written, with
  * {@link UNNAMED_MEMBER} for a use of a root that names no field
- * ({@link celRootMemberReads}). An envelope's `meta` is prose: a field it names
- * counts, the word `record` on its own does not.
+ * ({@link celRootMemberReads}). A field named in the text around the reads
+ * counts too: a comment, a quoted string, an envelope's `meta`, which is
+ * `prose` throughout.
  */
-function predicateReads(value: unknown, roots: ReadonlySet<string>): string[] {
-    if (typeof value === 'string') return celRootMemberReads(value, roots);
+function predicateReads(value: unknown, roots: ReadonlySet<string>, prose = false): string[] {
+    if (typeof value === 'string') return [...(prose ? [] : celRootMemberReads(value, roots)), ...proseRootMemberReads(value, roots)];
     if (!value || typeof value !== 'object') return [];
-    if (Array.isArray(value)) return value.flatMap((inner) => predicateReads(inner, roots));
+    if (Array.isArray(value)) return value.flatMap((inner) => predicateReads(inner, roots, prose));
     return Object.entries(value as Record<string, unknown>)
         .filter(([key]) => !VOCABULARY_KEYS.has(key))
-        .flatMap(([key, inner]) => (key === 'meta'
-            ? predicateReads(JSON.stringify(inner)?.replace(/["'\\]/g, ' '), roots).filter((name) => name !== UNNAMED_MEMBER)
-            : predicateReads(inner, roots)));
+        .flatMap(([key, inner]) => predicateReads(inner, roots, prose || key === 'meta'));
 }
 
 /** The predicates a `formColumns` entry carries, over the row (`record`) and the header (`parent`). */

@@ -28,10 +28,12 @@ const TOKEN = new RegExp([
 ].map((part) => part.source).join('|'), 'y');
 
 /**
- * The tokens of `source`, without its blanks and its CEL comments. A comment
- * is looked for only between tokens, so `//` in a quoted string opens none.
+ * The tokens of `source`, without its blanks and its CEL comments, or
+ * `undefined` for a text with a quote that nothing closes, which is no CEL. A
+ * comment is looked for only between tokens, so `//` in a quoted string opens
+ * none.
  */
-function tokenize(source: string): string[] {
+function tokenize(source: string): string[] | undefined {
     const tokens: string[] = [];
     let at = 0;
     while (at < source.length) {
@@ -42,6 +44,9 @@ function tokenize(source: string): string[] {
         }
         TOKEN.lastIndex = at;
         const token = TOKEN.exec(source)![0];
+        if (token === '"' || token === "'") return undefined;
+        // Three quotes open a long string, never an empty one and a third quote.
+        if ((token === '""' || token === "''") && source[at + 2] === token[0]) return undefined;
         if (token.trim() !== '') tokens.push(token);
         at += token.length;
     }
@@ -71,22 +76,30 @@ function memberAt(tokens: readonly string[], index: number): string {
     return key !== undefined && tokens[at + 1] === ']' ? key : UNNAMED_MEMBER;
 }
 
+/** What may stand before and after a comparison that is an operand of its own; `undefined` is the end of the text. */
+const OPERAND_STARTS: ReadonlySet<string | undefined> = new Set([undefined, '(', '[', '{', ',', '?', ':', '&', '|']);
+const OPERAND_ENDS: ReadonlySet<string | undefined> = new Set([undefined, ')', ']', '}', ',', '?', ':', '&', '|']);
+
 /** `record == null`, `null != record`: asks whether the root is there and reads no member. */
 function comparedWithNull(tokens: readonly string[], index: number): boolean {
-    const isComparison = (first: string | undefined, second: string | undefined) => (first === '=' || first === '!') && second === '=';
-    const next = tokens[index + 1];
-    if (isComparison(next, tokens[index + 2]) && tokens[index + 3] === 'null') return true;
-    return next !== '.' && next !== '[' && isComparison(tokens[index - 2], tokens[index - 1]) && tokens[index - 3] === 'null';
+    const comparesAt = (at: number) => (tokens[at] === '=' || tokens[at] === '!') && tokens[at + 1] === '=';
+    if (comparesAt(index + 1) && tokens[index + 3] === 'null') {
+        return OPERAND_STARTS.has(tokens[index - 1]) && OPERAND_ENDS.has(tokens[index + 4]);
+    }
+    return comparesAt(index - 2) && tokens[index - 3] === 'null'
+        && OPERAND_STARTS.has(tokens[index - 4]) && OPERAND_ENDS.has(tokens[index + 1]);
 }
 
 /**
  * Every member of `roots` that `source` reads, in source order, duplicates
  * kept; {@link UNNAMED_MEMBER} for each use of a root that names none. A root's
  * name inside a quoted string or a comment, or as a member of something else
- * (`vars.record`), is not a use of the root.
+ * (`vars.record`), is not a use of the root. A text that is no CEL
+ * ({@link tokenize}) and has a root's name in it reads {@link UNNAMED_MEMBER}.
  */
 export function celRootMemberReads(source: string, roots: ReadonlySet<string>): string[] {
     const tokens = tokenize(source);
+    if (!tokens) return (source.match(/\w+/g) ?? []).some((word) => roots.has(word)) ? [UNNAMED_MEMBER] : [];
     const reads: string[] = [];
     tokens.forEach((token, index) => {
         if (!roots.has(token)) return;
@@ -95,4 +108,14 @@ export function celRootMemberReads(source: string, roots: ReadonlySet<string>): 
         if (!comparedWithNull(tokens, index)) reads.push(memberAt(tokens, index));
     });
     return reads;
+}
+
+/**
+ * The members of `roots` that prose names (`Locked while record.x is set`): a
+ * description, or the comments and quoted strings of a source, which
+ * {@link celRootMemberReads} passes over. The word `record` on its own names
+ * none.
+ */
+export function proseRootMemberReads(text: string, roots: ReadonlySet<string>): string[] {
+    return celRootMemberReads(text.replace(/["'\\/]/g, ' '), roots).filter((name) => name !== UNNAMED_MEMBER);
 }

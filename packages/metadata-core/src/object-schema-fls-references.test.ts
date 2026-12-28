@@ -36,6 +36,7 @@ import {
     OBJECT_SCHEMA_MASK_CASES,
     assertObjectSchemaMaskCase,
 } from './object-schema-fls-contract.js';
+import { celRootMemberReads, UNNAMED_MEMBER } from './cel-root-member-reads.js';
 
 const project = (readable: string[]): ObjectSchemaMaskPosture => ({ kind: 'project', readable: new Set(readable) });
 
@@ -632,6 +633,7 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
                 "$['secret_' + 'score'] > 0", 'has($.secret_score)', '($).secret_score > 0', '[$][0].secret_score > 0',
                 '[$].exists(r, r.secret_score > 0)', "{'a': $}.a.secret_score > 0", '(true ? $ : $).secret_score > 0',
                 "$.exists(k, k == 'secret_score')", "'secret_score' in $", '$ != null && ($).secret_score > 0',
+                "'secret_score' in $ == null", "null != $ in ['secret_score']", "$['secret_score > 0", "true // see $.secret_score", "title == '$.secret_score'",
             ];
             const readers = [
                 ['parent', 'the header field', ['note', 'rate', 'secret_score']],
@@ -655,12 +657,30 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
 
                 it.each([
                     "parent.title == 'x'", "parent['title'] == 'secret_score'", 'parent != null && parent.title != null', 'null != record && record.rate > 0',
-                    'record.note != null || parent.?title.orValue("") == "record"', 'record["rate"] > 0 && previous.rate > 0', 'true ? record.rate > 0 : false', 'record.rate > 0 // not parent.secret_score',
+                    'record.note != null || parent.?title.orValue("") == "record"', 'record["rate"] > 0 && previous.rate > 0', 'true ? record.rate > 0 : false', 'record.rate > 0 // not the secret_score',
                 ])('keeps %s, whose fields the reader sees', (source) => {
                     const column = { name: 'note', [key]: { dialect: 'cel', source, meta: { rationale: "It's about the record, as the record's owner asked" } } };
                     const document = { name: 'thing', fields: fieldsWith({}), fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'task', formColumns: [column] }] };
                     expect((maskWithChild(document, ['note', 'rate']).document as any).fieldGroups[0].formColumns).toEqual([column]);
                 });
+            });
+
+            it.each([
+                'Locked while $.secret_score > 0', 'See https://x.test/a. Locks when $.secret_score > 0', 'Locked:\n$.secret_score > 0',
+                'Locked:\t$.secret_score > 0', "It's $.secret_score that locks it", 'Locks "$.secret_score"', 'a\\$.secret_score',
+            ])('leaves out a predicate whose description names the field: %s', (text) => {
+                for (const [root, , childReadable] of readers) {
+                    for (const meta of [{ rationale: text.split('$').join(root) }, { rationale: { notes: [text.split('$').join(root)] } }]) {
+                        const result = served('readonlyWhen', { dialect: 'cel', source: 'true', meta } as unknown as string, childReadable);
+                        expect((result.document as any).fieldGroups[0].formColumns).toEqual([{ name: 'note' }]);
+                    }
+                }
+            });
+
+            it('reads a long text of unclosed quotes once', () => {
+                const text = "'\\".repeat(200_000);
+                expect(celRootMemberReads(`${text} record.x`, new Set(['record']))).toEqual([UNNAMED_MEMBER]);
+                expect(celRootMemberReads('"""\\'.repeat(100_000), new Set(['record']))).toEqual([]);
             });
 
             it('judges a group of this object\'s own children against this object, and keeps every spelling while nothing is denied', () => {
