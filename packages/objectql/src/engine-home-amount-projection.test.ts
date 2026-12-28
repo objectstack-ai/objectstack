@@ -240,6 +240,81 @@ describe('the home currency is the organization\'s setting, never a default', ()
   });
 });
 
+describe('the unset refusal is worded by the host that owns the setting, and is the engine\'s own otherwise (objectstack#46460)', () => {
+  const ROW = { title: 'i1', currency_code: 'USD', invoice_date: '2026-03-15', amount: 1 };
+  const english = async () => {
+    const t = await boot(invoice(), null);
+    return (await refusalOf(t.engine.insert('fx_invoice', ROW)))!.message;
+  };
+
+  it('a registered wording gives the sentence; the code, status and fields stay the engine\'s', async () => {
+    const t = await boot(invoice(), null);
+    const asked: unknown[] = [];
+    t.engine.setHomeCurrencyUnsetWording((input) => { asked.push(input); return 'Kein Betrag ohne Standardwährung.'; });
+    const err = await refusalOf(t.engine.insert('fx_invoice', ROW, { context: { tenantId: 'org_a', locale: 'de-DE', workspaceLocale: 'fr' } } as any)) as any;
+    expect(err.message).toBe('Kein Betrag ohne Standardwährung.');
+    expect({ code: err.code, status: err.status, httpStatus: err.httpStatus, object: err.object, field: err.field, setting: err.setting })
+      .toEqual({ code: 'ERR_HOME_CURRENCY_UNSET', status: 400, httpStatus: 400, object: 'fx_invoice', field: 'amount', setting: 'localization.currency' });
+    expect(asked).toEqual([{
+      organizationId: 'org_a', object: 'fx_invoice', operation: 'insert', field: 'amount', held: undefined, locale: 'de-DE', workspaceLocale: 'fr',
+    }]);
+    expect(t.storeFor('fx_invoice').size).toBe(0);
+  });
+
+  it('a write that carries no language asks with none, and a setting that holds no currency code is handed over', async () => {
+    const t = await boot(invoice(), 'dollars');
+    const asked: any[] = [];
+    t.engine.setHomeCurrencyUnsetWording((input) => { asked.push(input); return 'worded'; });
+    const err = await refusalOf(t.engine.insert('fx_invoice', ROW));
+    expect(err?.message).toBe('worded');
+    expect(asked).toEqual([{
+      organizationId: undefined, object: 'fx_invoice', operation: 'insert', field: 'amount', held: 'dollars', locale: undefined, workspaceLocale: undefined,
+    }]);
+  });
+
+  it('a wording that throws or rejects never becomes the failure: the English sentence, the same code', async () => {
+    const expected = await english();
+    for (const wording of [
+      () => { throw new Error('i18n is down'); },
+      async () => { throw new Error('settings read failed'); },
+    ]) {
+      const t = await boot(invoice(), null);
+      t.engine.setHomeCurrencyUnsetWording(wording);
+      const err = await refusalOf(t.engine.insert('fx_invoice', ROW));
+      expect({ code: err?.code, status: err?.status, message: err?.message }).toEqual({ code: 'ERR_HOME_CURRENCY_UNSET', status: 400, message: expected });
+      expect(t.storeFor('fx_invoice').size).toBe(0);
+    }
+  });
+
+  it('a wording that answers nothing, blank text or no text leaves the English sentence', async () => {
+    const expected = await english();
+    for (const answer of [undefined, '', '   ', 42, null]) {
+      const t = await boot(invoice(), null);
+      t.engine.setHomeCurrencyUnsetWording(() => answer as never);
+      const err = await refusalOf(t.engine.insert('fx_invoice', ROW));
+      expect({ code: err?.code, message: err?.message }).toEqual({ code: 'ERR_HOME_CURRENCY_UNSET', message: expected });
+    }
+  });
+
+  it('taking the wording away brings the English sentence back', async () => {
+    const expected = await english();
+    const t = await boot(invoice(), null);
+    t.engine.setHomeCurrencyUnsetWording(() => 'worded');
+    t.engine.setHomeCurrencyUnsetWording(undefined);
+    expect((await refusalOf(t.engine.insert('fx_invoice', ROW)))?.message).toBe(expected);
+  });
+
+  it('a record without an amount is stored while no currency is chosen, alone and in a batch, and the wording is never asked', async () => {
+    const t = await boot(invoice(), null);
+    let asked = 0;
+    t.engine.setHomeCurrencyUnsetWording(() => { asked += 1; return 'worded'; });
+    await t.engine.insert('fx_invoice', { title: 'plain' });
+    await t.engine.insert('fx_invoice', [{ title: 'b1' }, { title: 'b2', currency_code: 'USD', invoice_date: '2026-03-15' }, { title: 'b3', amount: null }]);
+    expect([...t.storeFor('fx_invoice').values()].map((r) => r.title).sort()).toEqual(['b1', 'b2', 'b3', 'plain']);
+    expect(asked).toBe(0);
+  });
+});
+
 describe('a datetime document date is dated in the organization\'s localization.timezone', () => {
   // 2026-03-15T17:00Z is 01:00 on 2026-03-16 in Shanghai, and still the 15th in UTC.
   const AT_0100_SHANGHAI = '2026-03-15T17:00:00Z';

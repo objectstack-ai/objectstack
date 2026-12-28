@@ -226,6 +226,7 @@ import {
   type HomeAmountPlanEntry,
   type HomeAmountReads,
   type HomeAmountServing,
+  type HomeCurrencyUnsetWording,
   type HomeLocalizationResolver,
 } from './home-amount-projection.js';
 import { SchemaRegistry, type ArtifactInstallScope } from './registry.js';
@@ -2571,6 +2572,21 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   private homeLocalizationResolver?: HomeLocalizationResolver;
+
+  /**
+   * [objectstack#46460] Who words an `ERR_HOME_CURRENCY_UNSET` refusal for a
+   * person: the host that owns `localization.currency` knows its page, its
+   * labels and their translations, and is asked with the refusal and the
+   * languages the write carries. Optional. With none registered, or when it
+   * answers nothing or throws, the refusal carries the built-in English
+   * sentence; its `code`, status and fields are the same either way.
+   */
+  setHomeCurrencyUnsetWording(wording: HomeCurrencyUnsetWording | undefined): void {
+    // The body lives in `engine-references-and-master-detail.ts` (see `ReferencesAndMasterDetailHost`).
+    return ReferencesAndMasterDetailFacet.setHomeCurrencyUnsetWording.call(referencesAndMasterDetailHost.of(this), wording);
+  }
+
+  private homeCurrencyUnsetWording?: HomeCurrencyUnsetWording;
 
   /**
    * [ADR-0144 D5, D7 parameter 1] What the write-time home projection reads,
@@ -6078,6 +6094,8 @@ export class ObjectQL implements IObjectQLEngine {
       find: (...a) => engine.find(...a),
       findOne: (...a) => engine.findOne(...a),
       homeAmountServing: (...a) => engine.homeAmountServing(...a),
+      get homeCurrencyUnsetWording() { return engine.homeCurrencyUnsetWording; },
+      set homeCurrencyUnsetWording(v) { engine.homeCurrencyUnsetWording = v; },
       get homeLocalizationResolver() { return engine.homeLocalizationResolver; },
       set homeLocalizationResolver(v) { engine.homeLocalizationResolver = v; },
       get i18nService() { return engine.i18nService; },

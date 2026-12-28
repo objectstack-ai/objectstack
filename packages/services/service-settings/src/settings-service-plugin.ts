@@ -42,7 +42,8 @@ import {
 } from './local-crypto-provider.js';
 import { buildConfigChangeAuditSink } from './config-change-audit.js';
 import { buildDeploymentNoticeDoor, DEPLOYMENT_NOTICE_SERVICE } from './deployment-notice.js';
-import { registerLocalizationCurrencyLock, type CurrencyUsageEngine } from './localization-currency-lock.js';
+import { homeCurrencyUnsetSentence, registerLocalizationCurrencyLock, type CurrencyUsageEngine } from './localization-currency-lock.js';
+import type { HomeCurrencyUnsetWording } from '@objectstack/objectql';
 import {
   HomeCurrencyRecord,
   offerHomeCurrencyUninstallCleanup,
@@ -759,6 +760,26 @@ export class SettingsServicePlugin implements Plugin {
         },
       },
     );
+    // [#46460] No currency is stored by a guess any more, so the engine's
+    // refusal of an amount that cannot be converted is what a person who saved
+    // before anyone chose reads first. This service owns the setting, its page
+    // and their translations, so it words that refusal: in the writer's
+    // language, else the language the write carries for the organization, else
+    // the organization's stored one (one settings read, at a refusal only).
+    // An engine without the setter keeps its English sentence.
+    (engine as { setHomeCurrencyUnsetWording?: (wording: HomeCurrencyUnsetWording) => void })
+      .setHomeCurrencyUnsetWording?.(async ({ organizationId, locale, workspaceLocale, held }) => {
+        let language = locale ?? workspaceLocale;
+        if (language === undefined) {
+          try {
+            const stored = await this.service!.get('localization', 'locale', organizationId !== undefined ? { tenantId: organizationId } : {});
+            language = typeof stored?.value === 'string' && stored.value.trim() !== '' ? stored.value : undefined;
+          } catch {
+            language = undefined;
+          }
+        }
+        return homeCurrencyUnsetSentence(language, held);
+      });
     // [ADR-0144 D4] `localization.currency` is the home currency, locked
     // once an exchange rate or a `homeAmount` declaration uses it: the
     // key's write predicate and the page's statement both read this

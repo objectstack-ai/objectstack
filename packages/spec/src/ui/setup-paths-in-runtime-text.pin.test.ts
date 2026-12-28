@@ -188,6 +188,26 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   // The currency-unset refusal and the recompute remedy name the localization page's Default currency.
   { file: 'packages/objectql/src/home-amount-projection.ts', entries: ['nav_settings_localization'] },
   { file: 'packages/objectql/src/home-amount-recompute.ts', entries: ['nav_settings_localization'] },
+  // The same refusal as the settings service words it for a person, in each
+  // language of its copy (objectstack#46460): one `settingPath` line per language.
+  { file: 'packages/services/service-settings/src/localization-currency-lock.ts', entries: ['nav_settings_localization'], only: "settingPath: 'Setup → Company Settings" },
+  ...([
+    ['zh-CN', '公司设置'],
+    ['zh-Hant', '公司設定'],
+    ['ja-JP', '会社設定'],
+    ['ko', '회사 설정'],
+    ['de', 'Unternehmenseinstellungen'],
+    ['fr', 'Paramètres de l’entreprise'],
+    ['es-ES', 'Configuración de la empresa'],
+    ['pt-BR', 'Configurações da empresa'],
+    ['ru', 'Настройки компании'],
+    ['ar', 'إعدادات الشركة'],
+  ] as const).map(([locale, group]) => ({
+    file: 'packages/services/service-settings/src/localization-currency-lock.ts',
+    entries: ['nav_settings_localization'],
+    locale,
+    only: group,
+  })),
   { file: 'content/docs/data-modeling/currency.mdx', entries: ['nav_settings_localization'], only: 'ERR_HOME_CURRENCY_UNSET' },
   { file: 'content/docs/deployment/cli.mdx', entries: ['nav_settings_localization'], only: '`home_currency_unset`' },
   { file: 'content/docs/ui/apps.mdx', entries: ['nav_settings_localization'], only: 'Language & Region → Default' },
