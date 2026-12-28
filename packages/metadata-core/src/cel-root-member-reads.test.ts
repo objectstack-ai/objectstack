@@ -6,7 +6,8 @@
  * itself; the parser is a dev dependency, on a caret range. Whatever text the
  * parser accepts, a member it finds on a root is in the reader's answer, or the
  * answer holds {@link UNNAMED_MEMBER}: the reader names a read or says that it
- * cannot tell, and never passes one over.
+ * cannot tell, and never passes one over. Asked once for the row and once for
+ * the header, as the schema mask asks.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -14,47 +15,55 @@ import fc from 'fast-check';
 import { parseCelToAst } from '@objectstack/formula';
 import { celRootMemberReads, UNNAMED_MEMBER } from './cel-root-member-reads.js';
 
-const ROOTS = new Set(['record', 'parent']);
+/** The roots the mask asks about together (`ROW_ROOTS` and the header in `object-schema-fls-references.ts`): the row's, and the header's. */
+const ROW: ReadonlySet<string> = new Set(['record', 'previous']);
+const HEADER: ReadonlySet<string> = new Set(['parent']);
+const ROOT_SETS = [ROW, HEADER];
 
 interface Node { op: string; args: unknown }
 const isNode = (value: unknown): value is Node => !!value && typeof value === 'object' && typeof (value as Node).op === 'string';
-const isRoot = (value: unknown): boolean => isNode(value) && value.op === 'id' && ROOTS.has(value.args as string);
 const isNull = (value: unknown): boolean => isNode(value) && value.op === 'value' && value.args === null;
 
-/** What the parser reads on the roots: the member's name, or `UNNAMED_MEMBER` for a root used in any other way. */
-function readsInAst(node: unknown): string[] {
-    if (Array.isArray(node)) return node.flatMap(readsInAst);
-    if (!isNode(node)) return [];
-    if (isRoot(node)) return [UNNAMED_MEMBER];
-    if (!Array.isArray(node.args)) return readsInAst(node.args);
-    const [first, second] = node.args as unknown[];
-    if (isRoot(first)) {
-        if ((node.op === '.' || node.op === '.?') && typeof second === 'string') return [second];
-        if ((node.op === '[]' || node.op === '[?]') && isNode(second) && second.op === 'value' && typeof second.args === 'string') return [second.args];
-        if ((node.op === '==' || node.op === '!=') && isNull(second)) return [];
-    }
-    if ((node.op === '==' || node.op === '!=') && isNull(first) && isRoot(second)) return [];
-    return node.args.flatMap(readsInAst);
+/** What the parser reads on `roots`: the member's name, or `UNNAMED_MEMBER` for a root used in any other way. */
+function readsInAst(node: unknown, roots: ReadonlySet<string>): string[] {
+    const isRoot = (value: unknown): boolean => isNode(value) && value.op === 'id' && roots.has(value.args as string);
+    const reads = (inner: unknown): string[] => {
+        if (Array.isArray(inner)) return inner.flatMap(reads);
+        if (!isNode(inner)) return [];
+        if (isRoot(inner)) return [UNNAMED_MEMBER];
+        if (!Array.isArray(inner.args)) return reads(inner.args);
+        const [first, second] = inner.args as unknown[];
+        if (isRoot(first)) {
+            if ((inner.op === '.' || inner.op === '.?') && typeof second === 'string') return [second];
+            if ((inner.op === '[]' || inner.op === '[?]') && isNode(second) && second.op === 'value' && typeof second.args === 'string') return [second.args];
+            if ((inner.op === '==' || inner.op === '!=') && isNull(second)) return [];
+        }
+        if ((inner.op === '==' || inner.op === '!=') && isNull(first) && isRoot(second)) return [];
+        return inner.args.flatMap(reads);
+    };
+    return reads(node);
 }
 
-/** The reads of `source` the reader passes over; `undefined` when the parser refuses the text. */
+/** The reads of `source` the reader passes over, for each root set apart; `undefined` when the parser refuses the text. */
 function passedOver(source: string): string[] | undefined {
     const ast = parseCelToAst(source);
     if (!ast) return undefined;
-    const answer = celRootMemberReads(source, ROOTS);
-    return answer.includes(UNNAMED_MEMBER) ? [] : readsInAst(ast).filter((name) => !answer.includes(name));
+    return ROOT_SETS.flatMap((roots) => {
+        const answer = celRootMemberReads(source, roots);
+        return answer.includes(UNNAMED_MEMBER) ? [] : readsInAst(ast, roots).filter((name) => !answer.includes(name));
+    });
 }
 
 describe('celRootMemberReads against the platform\'s CEL parser', () => {
     it.each([
-        ["record.x > 0 && parent['y'] == 1", ['x', 'y']],
-        ['record.?x.orValue(0) > 0', ['x']],
-        ["parent[?'x'].orValue(0) > 0", ['x']],
-        ['record.size() > 0 || [parent][0].x', [UNNAMED_MEMBER, UNNAMED_MEMBER]],
-        ['record == null || null != parent', []],
-        ["record[b'x'] == 1", [UNNAMED_MEMBER]],
-    ])('CONTROL: the parser\'s own reads of %s', (source, reads) => {
-        expect(readsInAst(parseCelToAst(source))).toEqual(reads);
+        ["record.x > 0 && parent['y'] == previous.z", ['x', 'z'], ['y']],
+        ['record.?x.orValue(0) > 0', ['x'], []],
+        ["parent[?'x'].orValue(0) > 0", [], ['x']],
+        ['record.size() > 0 || [parent][0].x', [UNNAMED_MEMBER], [UNNAMED_MEMBER]],
+        ['record == null || null != parent || previous == null', [], []],
+        ["record[b'x'] == 1", [UNNAMED_MEMBER], []],
+    ])('CONTROL: the parser\'s own reads of %s', (source, row, header) => {
+        expect(ROOT_SETS.map((roots) => readsInAst(parseCelToAst(source), roots))).toEqual([row, header]);
         expect(passedOver(source)).toEqual([]);
     });
 
@@ -72,12 +81,12 @@ describe('celRootMemberReads against the platform\'s CEL parser', () => {
     ])('names the read or cannot tell, where a text could be split in two ways: %j', (source, accepted) => {
         expect(parseCelToAst(source) !== null).toBe(accepted);
         expect(passedOver(source) ?? []).toEqual([]);
-        const answer = celRootMemberReads(source, ROOTS);
+        const answer = celRootMemberReads(source, ROW);
         expect(answer.includes(UNNAMED_MEMBER) || answer.includes('x')).toBe(true);
     });
 
     it('passes no read over in any text the parser accepts', () => {
-        const root = fc.constantFrom('record', 'parent');
+        const root = fc.constantFrom('record', 'previous', 'parent');
         const blank = fc.constantFrom('', '', '', ' ', '\n', '\t', '\r\n', ' // it\'s "record.b"\n', '//\n', ' // \r .\n');
         const text = fc.constantFrom("'a'", '"b"', "'''c'''", '"""d"""', "r'a'", "R\"b\"", "b'c'", "'\\x61'", "'a\\'b'", "r'\\''", '"//"', "'record.a'", "''", '"""a"b\'"""');
         const { predicate } = fc.letrec<{ predicate: string; value: string }>((tie) => ({
@@ -108,7 +117,7 @@ describe('celRootMemberReads against the platform\'s CEL parser', () => {
             const missed = passedOver(source);
             if (missed === undefined) return;
             accepted += 1;
-            if (readsInAst(parseCelToAst(source)).some((name) => name !== UNNAMED_MEMBER)) withRead += 1;
+            if (ROOT_SETS.some((roots) => readsInAst(parseCelToAst(source), roots).some((name) => name !== UNNAMED_MEMBER))) withRead += 1;
             expect(missed, source).toEqual([]);
         }), { numRuns: 5_000, seed: 46538 });
         // The comparison is only worth something on texts the parser took.
