@@ -722,6 +722,12 @@ export interface CurrencyLockOptions {
    * it fails the write, as a failed count does.
    */
   recorded?(organizationId: string | null): Promise<string | undefined>;
+  /**
+   * Told of each change this lock lets through, with the caller's language:
+   * the record holds that save against a first writer's open unit, and
+   * answers a refusal there in that language (`localization-currency-record.ts`).
+   */
+  admitted?(organizationId: string | null, locale: string | undefined): void;
 }
 
 /**
@@ -756,7 +762,10 @@ export function localizationCurrencyWritePredicate(
         constraint: { lockedBy: 'unread', objects: hold.unread.map((o) => o.name) },
       };
     }
-    if (!holdsCurrency(hold)) return undefined;
+    if (!holdsCurrency(hold)) {
+      options.admitted?.(organization, locale);
+      return undefined;
+    }
     return {
       message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(hold, objectLabel, locale)), liftsStoredFor(copy, hold)),
       constraint: usageConstraint(hold),

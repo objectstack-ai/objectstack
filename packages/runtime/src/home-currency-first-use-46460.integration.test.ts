@@ -9,8 +9,14 @@
  *   nothing;
  * - the first row of an object that declares a home amount writes the record
  *   in that row's own unit, so the two commit or roll back together;
+ * - a read of the currency in a unit that stores no row leaves no record;
  * - two first writers at once both store their row, converted into one
- *   currency, under one record.
+ *   currency, under one record;
+ * - a save of the currency and a first writer's open unit exclude each other:
+ *   the save is refused once that unit has committed its record, and is never
+ *   answered a success for a currency the record overrules;
+ * - once every organization has its record, an insert sends the statements it
+ *   sent before this record existed.
  */
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
@@ -82,7 +88,8 @@ for (const { label, concurrent, config } of CELLS) {
 
     const boot = async () => {
       kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
-      await kernel.use(new DriverPlugin(new SqlDriver(made as never) as never));
+      const driver = new SqlDriver(made as never);
+      await kernel.use(new DriverPlugin(driver as never));
       await kernel.use(new ObjectQLPlugin());
       await kernel.use(new AppPlugin(APP));
       await kernel.use(new PlatformObjectsPlugin());
@@ -100,9 +107,22 @@ for (const { label, concurrent, config } of CELLS) {
       await kernel.bootstrap();
       const engine = kernel.getService<ObjectQL>('objectql');
       const settings = kernel.getService<SettingsService>('settings');
+      const sent: Array<{ sql: string; bindings: unknown }> = [];
+      (driver as unknown as { knex: { on(event: 'query', listener: (query: { sql: string; bindings: unknown }) => void): void } }).knex
+        .on('query', ({ sql, bindings }) => sent.push({ sql, bindings }));
       return {
         engine,
         settings,
+        /** The statements `work` sends: each one's first word, and whether any names the record. */
+        statements: async (work: () => Promise<unknown>) => {
+          sent.length = 0;
+          await work();
+          return {
+            verbs: sent.map(({ sql }) => sql.trim().split(/[\s;]+/)[0].toUpperCase()),
+            aboutTheRecord: sent.filter(({ sql, bindings }) => `${sql} ${JSON.stringify(bindings ?? null)}`.includes('internal:home-currency')).length,
+          };
+        },
+        currency: async () => (await settings.get('localization', 'currency', { tenantId: ORG })),
         save: (code: string) => settings.set('localization', 'currency', code, { tenantId: ORG }),
         records: async () => (await engine.find('sys_platform_setting', RECORDS) as Array<{ value: unknown }>).map((r) => r.value),
         bills: async () => (await engine.find(BILL, { context: { isSystem: true }, orderBy: [{ field: 'name', order: 'asc' }] } as never) as Array<Record<string, unknown>>),
@@ -188,23 +208,40 @@ for (const { label, concurrent, config } of CELLS) {
       await expect(t.save('USD')).rejects.toBeInstanceOf(SettingsValidationError);
     }, 120_000);
 
-    it('once a record stands, a writer makes no statement about it', async () => {
+    it('once every organization has its record, an insert sends what it sent before: no unit, and no statement about the record', async () => {
       const t = await fresh();
       await t.save('CNY');
-      await t.engine.insert(BILL, bill('first'), SYS);
-      const driver = kernel!.getService<ObjectQL>('objectql').getDriver(BILL) as unknown as Record<string, (...args: unknown[]) => unknown>;
-      const touched: string[] = [];
-      for (const verb of ['find', 'findOne', 'create', 'count', 'update']) {
-        const real = driver[verb].bind(driver);
-        driver[verb] = (object: unknown, ...rest: unknown[]) => {
-          // The settings cascade reads its own namespace from this table on every write; the record's is another.
-          if (object === 'sys_platform_setting' && JSON.stringify(rest[0] ?? null).includes('internal:home-currency')) touched.push(verb);
-          return real(object, ...rest);
-        };
-      }
-      await t.engine.insert(BILL, bill('second'), SYS);
-      expect(touched).toEqual([]);
+      // Before the record: the insert runs in a unit, where the record is written.
+      const first = await t.statements(() => t.engine.insert(BILL, bill('first'), SYS));
+      expect(first.verbs).toContain('BEGIN');
+      expect(first.aboutTheRecord).toBeGreaterThan(0);
+      // The hooks stand aside after the commit, on their own turn.
+      await expect.poll(async () => (await t.statements(() => t.engine.insert(BILL, bill('next'), SYS))).verbs, { timeout: 10_000 })
+        .not.toContain('BEGIN');
+      const later = await t.statements(() => t.engine.insert(BILL, bill('later'), SYS));
+      expect(later.verbs.filter((verb) => verb === 'INSERT')).toHaveLength(1);
+      expect(later.verbs.filter((verb) => verb !== 'INSERT' && verb !== 'SELECT')).toEqual([]);
+      expect(later.aboutTheRecord).toBe(0);
       expect(await t.records()).toEqual(['CNY']);
+    }, 120_000);
+
+    it('a read of the currency in a unit whose insert was refused leaves no record, and the currency still changes', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      t.engine.registerHook('beforeInsert', async (context: unknown) => {
+        if ((context as { input?: { data?: { name?: unknown } } }).input?.data?.name === 'refused') throw new Error('refused by the app');
+      }, { object: BILL, packageId: 'test.refusal' } as never);
+      await t.engine.transaction(async (trx: unknown) => {
+        const inUnit = { context: { ...(trx as object), tenantId: ORG } } as never;
+        await expect(t.engine.insert(BILL, bill('refused'), inUnit)).rejects.toThrow('refused by the app');
+        // A page read, and a save the lock refuses for another reason, inside the same unit.
+        expect((await t.currency()).value).toBe('CNY');
+        await t.settings.set('localization', 'currency', 'not-a-currency', { tenantId: ORG }).catch(() => undefined);
+      });
+      await expect.poll(() => t.records(), { timeout: 10_000 }).toEqual([]);
+      expect(await t.bills()).toEqual([]);
+      await t.save('USD');
+      expect(await t.currency()).toMatchObject({ value: 'USD', locked: false });
     }, 120_000);
 
     it.skipIf(!concurrent)('two first writers at once both store their row, under one record', async () => {
@@ -246,5 +283,73 @@ for (const { label, concurrent, config } of CELLS) {
         kernel = undefined;
       }
     }, 240_000);
+
+    it.skipIf(!concurrent)('a save while a first writer’s unit is open waits for it: refused once the record is committed, accepted when the writer gives up', async () => {
+      for (const end of ['commit', 'rollback'] as const) {
+        const t = await fresh();
+        await t.save('CNY');
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        let inserted!: () => void;
+        const firstIn = new Promise<void>((resolve) => { inserted = resolve; });
+        const writer = t.engine.transaction(async (trx: unknown) => {
+          await t.engine.insert(BILL, bill('one'), { context: { ...(trx as object), tenantId: ORG } } as never);
+          inserted();
+          await held;
+          if (end === 'rollback') throw new Error('the first writer gives up');
+        }).then(() => 'committed', () => 'rolled back');
+        await firstIn;
+        let answered = false;
+        const save = t.save('USD').then(() => 'saved', (error: unknown) => error).finally(() => { answered = true; });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        // The administrator has no answer while the writer's unit is open.
+        expect(answered, end).toBe(false);
+        release();
+        await writer;
+        const answer = await save;
+        if (end === 'commit') {
+          expect(answer, end).toBeInstanceOf(SettingsValidationError);
+          expect((answer as SettingsValidationError).fields[0].constraint).toEqual({ lockedBy: 'recorded' });
+          expect(await t.currency(), end).toMatchObject({ value: 'CNY', locked: true });
+          expect(await t.records(), end).toEqual(['CNY']);
+          expect((await t.bills()).map((r) => Number(r.amount_home)), end).toEqual([100]);
+        } else {
+          expect(answer, end).toBe('saved');
+          expect(await t.currency(), end).toMatchObject({ value: 'USD', locked: false });
+          expect(await t.records(), end).toEqual([]);
+        }
+        await kernel!.shutdown();
+        kernel = undefined;
+      }
+    }, 240_000);
+
+    // A first writer that arrives during a save waits for it on the record's key,
+    // then reads the currency again and records what the save left. The engine
+    // opens its units at READ COMMITTED on both servers, so that second read sees
+    // the save's commit.
+    it.skipIf(!concurrent)('a first writer that arrives during a save waits for it, and its row and record take the saved currency', async () => {
+      const t = await fresh();
+      await t.save('CNY');
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let written!: () => void;
+      const saveWritten = new Promise<void>((resolve) => { written = resolve; });
+      const save = t.engine.transaction(async () => {
+        await t.save('USD');
+        written();
+        await held;
+      });
+      await saveWritten;
+      // A USD bill: converted at rate 1 into USD, refused for a missing rate into CNY.
+      const writer = t.engine.insert(BILL, { ...bill('during'), code: 'USD' }, SYS).then((row) => row as Record<string, unknown>, (error: unknown) => ({ error: String(error) }));
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      release();
+      await save;
+      const row = await writer;
+      expect(row.error).toBeUndefined();
+      expect(Number(row.amount_home)).toBe(100);
+      expect(await t.records()).toEqual(['USD']);
+      expect(await t.currency()).toMatchObject({ value: 'USD', locked: true });
+    }, 120_000);
   });
 }

@@ -54,7 +54,7 @@ const RECYCLE_BIN = {
 };
 
 /** One database: a driver of plain Maps, read through the engine's own in-memory query reading. */
-function database(opts: { recorded?: Record<string, string>; rates?: Array<[string, number, (string | null)?]>; invoices?: boolean; organizations?: string[]; bin?: boolean } = {}) {
+function database(opts: { recorded?: Record<string, string>; rates?: Array<[string, number, (string | null)?]>; invoices?: boolean; organizations?: string[]; bin?: boolean; units?: boolean } = {}) {
   const store = new Map<string, Map<string, Row>>();
   const rowsOf = (o: string) => {
     let rows = store.get(o);
@@ -71,7 +71,8 @@ function database(opts: { recorded?: Record<string, string>; rates?: Array<[stri
     if (dropped.has(o)) throw new Error(`SQLITE_ERROR: no such table: ${o}`);
   };
   const driver: any = {
-    name: 'memory', version: '0.0.0', supports: {},
+    // `units: false`: a transport that opens no transaction, as the remote Turso one declares.
+    name: 'memory', version: '0.0.0', supports: opts.units === false ? { transactionsUnsupported: true } : {},
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
     async find(o: string, ast: any) { if (unreadable.has(o)) throw new Error('connection reset'); return select(o, ast).map((r) => ({ ...r })); },
     async findOne(o: string, ast: any) { const [hit] = select(o, { ...ast, limit: 1 }); return hit ? { ...hit } : null; },
@@ -417,9 +418,12 @@ describe('a declaration alone records nothing (#46460, ruling record 8142681234)
   });
 
   it('the first stored row records the currency in force, on a driver that opens no unit, and a change is refused from then', async () => {
-    const db = database();
+    const db = database({ units: false });
     const b = await boot(db, {});
     await b.kernel.bootstrap();
+    // No unit can cover the write, so no hook asks for one: the insert is the insert it was.
+    expect(b.engine.canRequireTransaction('fx_invoice')).toBe(false);
+    expect(b.engine.canRequireTransaction('sys_setting')).toBe(false);
     await b.settings().set('localization', 'currency', 'USD');
     await b.settings().set('localization', 'currency', 'CNY');
     await b.engine.insert('fx_invoice', { currency_code: 'CNY', invoice_date: '2026-03-01', amount: 90 }, SYS);

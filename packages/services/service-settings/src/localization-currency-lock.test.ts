@@ -60,7 +60,7 @@ const QUOTE = {
 
 type StoredRow = { object: string; organization_id: string | null; object_name?: string; record_count?: number };
 /** The registered objects; `keep` registers some and stores one row of {@link ORG} in each. */
-type Objects = unknown[] & { keep(...schemas: Array<{ name: string }>): void };
+type Objects = unknown[] & { keep(...schemas: Array<{ name: string } & Record<string, unknown>>): void };
 
 /** One leaf of a `where`: equality, `$in` or `$gt`. */
 function matches(value: unknown, leaf: unknown): boolean {
@@ -81,7 +81,7 @@ function fakeEngine(opts: { rateObjectRegistered?: boolean; binRegistered?: bool
   const rates: Array<{ organization_id: string | null; currency: string }> = [];
   const stored: StoredRow[] = [];
   const objects = Object.assign([QUOTE] as unknown[], {
-    keep(...schemas: Array<{ name: string }>) {
+    keep(...schemas: Array<{ name: string } & Record<string, unknown>>) {
       for (const schema of schemas) {
         objects.push(schema);
         stored.push({ object: schema.name, organization_id: ORG });
