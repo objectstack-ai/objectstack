@@ -15,7 +15,7 @@
  *
  * ⛔ Nothing exported here may import a form component, `./index` or a module
  * that registers, directly or through a neighbour: the subpath is only worth
- * having while its closure stays these pure functions and one hook. The same
+ * having while its closure stays these pure functions and hooks. The same
  * names are still exported from the package root, unchanged. A module added
  * to this file's closure also joins the console's `plugin-form-core` chunk
  * group (`apps/console/vite.config.ts`).
@@ -37,6 +37,14 @@ export { omitServerResolvedDefaults, optionListDefault } from './schemaDefaults'
 export type { FieldDefaultsSchemaLike, OptionListFieldLike } from './schemaDefaults';
 export { resolveSectionGroupReferences } from './sectionGroups';
 export type { ResolveSectionGroupsOptions } from './sectionGroups';
+/**
+ * The guarded save of a record with its "Save conflict" dialog, and the
+ * comparison an edit save sends its fields by: the console's own form page
+ * (`/forms/:name?recordId=`) saves through the same two (objectstack#46618).
+ * The dialog is drawn from the component library, not from a form component.
+ */
+export { useOccSave } from './occSave';
+export { changedFields } from './sanitize';
 export { useInitialFieldFocus } from './initialFieldFocus';
 /**
  * Whether a create form would save a field it opened holding a value: the
