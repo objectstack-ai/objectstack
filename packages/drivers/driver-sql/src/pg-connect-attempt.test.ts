@@ -11,7 +11,7 @@
 
 import { createRequire } from 'node:module';
 import net from 'node:net';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqlDriver } from './sql-driver.js';
 
 const pg = createRequire(import.meta.url)('pg');
@@ -96,6 +96,60 @@ describe('the rules hold whatever the connection settings say', () => {
     const failure = await connectFailure('pg', { ...AT, port: 5432, [name]: 'x' });
     expect(unhandled).toEqual([]);
     expect(failure).toBeInstanceOf(TypeError);
+  });
+
+  describe('against a listener that answers', () => {
+    // Agrees to TLS, and asks a plain start for its password.
+    const server = net.createServer((socket) => {
+      socket.on('error', () => {});
+      socket.once('data', (data) => {
+        socket.write(data.length === 8 ? 'S' : Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 3]));
+      });
+    });
+    let at: Record<string, unknown> = AT;
+    beforeAll(async () => {
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      at = { ...AT, port: (server.address() as net.AddressInfo).port };
+    });
+    afterAll(() => new Promise((resolve) => server.close(resolve)));
+
+    it.each([
+      ['ssl', 'false'], ['ssl', 'require'], ['ssl', 1], ['ssl', { highWaterMark: 'x' }],
+      ['user', 7], ['database', 7], ['application_name', 7], ['fallback_application_name', 7], ['options', ['x']],
+      ['password', 7],
+      ['replication', { toString: 'x' }], ['statement_timeout', { toString: 'x' }], ['lock_timeout', { toString: 'x' }],
+      ['idle_in_transaction_session_timeout', { toString: 'x' }],
+    ])('`%s` as %j is refused by name before a connection opens, and only the attempt reports it', async (name, value) => {
+      let opened = 0;
+      const count = () => { opened += 1; };
+      server.on('connection', count);
+      const failure = await connectFailure('pg', { ...at, [name]: value });
+      server.off('connection', count);
+      expect(unhandled).toEqual([]);
+      expect(failure?.message).toContain(`setting \`${name}\` must be`);
+      expect(opened).toBe(0);
+    });
+
+    it('a text `ssl` in the URL is refused with what to write', async () => {
+      const failure = await connectFailure('pg', { connectionString: `postgresql://app:hunter2@127.0.0.1:${at.port}/app?ssl=false` });
+      expect(unhandled).toEqual([]);
+      expect(failure?.message).toContain('`sslmode=disable`');
+      expect(failure?.message).not.toContain('hunter2');
+    });
+
+    it('CONTROL: a number where `pg` reads one, and a password function, start the attempt', async () => {
+      const password = vi.fn(() => 'secret');
+      const failure = await connectFailure('pg', { ...at, password, statement_timeout: 1000, query_timeout: 1000 });
+      expect(password).toHaveBeenCalled();
+      expect(failure?.message).toBe('timeout expired');
+      expect(unhandled).toEqual([]);
+    });
+  });
+
+  it('a failed attempt releases its socket', async () => {
+    const stream = new net.Socket();
+    await connectFailure('pg', { ...AT, host: 'db\0name', port: 5432, stream: () => stream });
+    expect(stream.destroyed).toBe(true);
   });
 
   it('settings a host builds for each connection', async () => {
