@@ -66,6 +66,7 @@ export function PaletteNavActionGroup({
   items,
   label,
   entryText,
+  rowId,
   onRun,
 }: {
   items: readonly NavigationItem[];
@@ -73,6 +74,8 @@ export function PaletteNavActionGroup({
   label: (item: NavigationItem) => string;
   /** The row's text: the entry's group path and the alias that found it. */
   entryText: (item: NavigationItem) => ReactNode;
+  /** The entry's id among all rows: two areas of an app may each hold an entry of one id (objectstack#46479). */
+  rowId: (item: NavigationItem) => string;
   onRun: (item: NavigationItem) => void;
 }) {
   const { t } = useObjectTranslation();
@@ -85,8 +88,8 @@ export function PaletteNavActionGroup({
           const Icon = getIcon(resolveNavKindIcon(item));
           return (
             <CommandItem
-              key={item.id}
-              value={`${NAV_ACTION_KIND} ${label(item)} ${navActionName(item) ?? ''} ${item.id}`}
+              key={rowId(item)}
+              value={`${NAV_ACTION_KIND} ${label(item)} ${navActionName(item) ?? ''} ${rowId(item)}`}
               onSelect={() => onRun(item)}
             >
               <Icon className="me-2 h-4 w-4" />

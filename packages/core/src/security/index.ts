@@ -290,6 +290,16 @@ export {
   type AdmittingSessionAsk,
 } from './admitting-session.js';
 
+// The mark that carries which session admitted the caller to a write's hooks,
+// and the question asked of the store by it.
+export {
+  admittedSessionOf,
+  assertAdmittedSessionHolds,
+  carryAdmittedSession,
+  withoutAdmittedSession,
+  type AdmittedSession,
+} from './admitted-session.js';
+
 // The ONE own-row delete door (`DELETE <route>` removes one row, only the
 // caller's own): read as the caller, check the owner column, remove as the
 // system attributed to the caller. Each object supplies its door descriptor.
@@ -1001,6 +1011,9 @@ export {
   recordsNameAnOrganization,
   unitedCompanyReach,
 } from './company-reach.js';
+export {
+  OWN_COMPANY_DEFAULT_WITHHELD_KEY, ownCompanyDefaultWithheld, withOwnCompanyDefaultWithheld, withOwnCompanyDefaultWithheldFromTransfer,
+} from './own-company-default.js';
 
 // [#11968] Authorization caching SUBSTRATE, TTL-bounded and invalidated over a
 // best-effort cross-node channel — the channel contract and the boot-time

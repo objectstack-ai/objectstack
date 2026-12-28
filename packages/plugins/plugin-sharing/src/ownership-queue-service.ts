@@ -92,6 +92,14 @@
  * and nothing said so. A read that fails, or a walk that cannot vouch for
  * completion, is a failed read above, never an answer on the pages already
  * read.
+ *
+ * ## One request reads a person's queues once
+ *
+ * [#46524] {@link OwnershipQueueService.queuesOf} is asked by every read and
+ * write of a person whose reads sharing narrows, and each question is about
+ * seven reads. A lead conversion asked 19 times. Its reads therefore go through
+ * {@link HeldQueueReads}, whose docblock says when a held row is served. No
+ * other member of this service reads through it.
  */
 
 import type {
@@ -104,7 +112,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import { QueueMemberType } from '@objectstack/spec/security';
 import { resolveInjectedColumnProvenance } from '@objectstack/spec/data';
-import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
+import { METADATA_ACTIVATION_TABLE, currentInboundRequest, openTransactionOf, type InboundRequest } from '@objectstack/core';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import type { SharingEngine } from './sharing-service.js';
 import { TeamGraphService, readMembershipToCompletion, teamHasMember, teamsHoldingUser, type HeldBy } from './team-graph.js';
@@ -272,6 +280,140 @@ function newPass(
   return { purpose, refuse: onFailedRead === 'refuse', refuseLedger: onFailedLedgerRead === 'refuse', positionActive: new Map(), expansions: new Map(), unitChecks: new Map() };
 }
 
+/**
+ * The objects {@link OwnershipQueueService.queuesOf} reads, and those whose
+ * deletion takes rows of them along. ⛔ A read of an object that is not named
+ * here is never held, so a source added later costs a round trip, not a stale
+ * answer.
+ */
+const QUEUES_READ_FROM: ReadonlySet<string> = new Set([
+  QUEUE_OBJECT, QUEUE_MEMBER_OBJECT, METADATA_ACTIVATION_TABLE,
+  'sys_user_position', 'sys_position', 'sys_member', 'sys_team', 'sys_team_member',
+  'sys_business_unit', 'sys_business_unit_member', 'sys_user', 'sys_organization',
+]);
+
+/** Every other operation on such an object counts as a write, one this list has never heard of included. */
+const READ_OPERATIONS: ReadonlySet<string> = new Set(['find', 'findOne', 'count', 'aggregate']);
+
+/** The longest a row is served after its read opened: the bound of the request's grant rows (`request-grant-rows.ts`). */
+const MAX_HELD_MS = 30_000;
+
+/** The engine seams the hold needs, feature-detected: without them nothing is held. */
+interface WatchedEngine {
+  registerMiddleware?(fn: (ctx: { operation?: unknown; object?: unknown; context?: { transaction?: unknown } | null }, next: () => Promise<void>) => Promise<void>): void;
+  runWhenOpenUnitSettles?(settled: () => void, transaction?: unknown): void;
+  writeEpoch?: { subscribe?(listener: (epoch: number, reason: unknown) => void): unknown };
+}
+
+interface HeldRows {
+  readonly rows: readonly Record<string, unknown>[];
+  /** {@link HeldQueueReads.changes} when the read opened. */
+  readonly changes: number;
+  readonly openedAt: number;
+}
+
+/**
+ * [#46524] The rows one inbound request has read to tell a person's queues.
+ *
+ * What is held is rows, never the answer: which queues the rows give, the
+ * validity window of a position or of a unit membership and the switched-off
+ * names are judged on every question. A row is served to an identical read
+ * (object, filter with its person and organization, columns, order, bound), and
+ * only while a fresh one would agree:
+ *
+ * - **in the same inbound request** (`currentInboundRequest`). Outside one,
+ *   every read is issued as before, and nothing outlives the request;
+ * - **until a write** to any of {@link QUEUES_READ_FROM} starts on the engine,
+ *   by this request or another. While one is in flight, or in a unit of work
+ *   that has not ended, nothing is served and nothing is held, inside the unit
+ *   or outside it. A write under a transaction handle this engine did not open
+ *   counts as ended when its statement returns (`runWhenOpenUnitSettles` is
+ *   never told the end of that one), so there only the request and the last
+ *   point bound what is held;
+ * - **rows read inside a transaction, inside that one only**: its snapshot may
+ *   be older than the request's;
+ * - **until an epoch bump that is no write**: a peer's hint names no object;
+ * - **for {@link MAX_HELD_MS}**, for a write another process commits.
+ *
+ * A read that fails is not held. The write watch is registered by the first
+ * question, so a request that arrived before it holds nothing: a write already
+ * in flight then would have passed it by.
+ */
+class HeldQueueReads {
+  private static readonly watched = new WeakMap<object, HeldQueueReads | null>();
+
+  /** Writes started on the objects read, and bumps that name none. */
+  private changes = 0;
+  private inFlight = 0;
+  private readonly since = performance.now();
+  /** By request, then by the engine or the open transaction the rows were read in, then by the read. */
+  private readonly held = new WeakMap<InboundRequest, WeakMap<object, Map<string, HeldRows>>>();
+
+  private constructor(private readonly engine: OwnershipQueueEngine) {}
+
+  /** `engine`, its reads answered from what the request holds; `engine` itself where nothing may be held. */
+  static over(engine: OwnershipQueueEngine): OwnershipQueueEngine {
+    let reads = this.watched.get(engine);
+    if (reads === undefined) this.watched.set(engine, reads = this.watch(engine));
+    const request = currentInboundRequest();
+    if (!reads || !request || request.arrivedAt < reads.since) return engine;
+    const held = reads;
+    return new Proxy(engine, {
+      get(target, property) {
+        if (property === 'find') return (object: string, query?: unknown) => held.find(request, object, query);
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
+
+  private static watch(engine: OwnershipQueueEngine): HeldQueueReads | null {
+    const seams = engine as OwnershipQueueEngine & WatchedEngine;
+    if (typeof seams.registerMiddleware !== 'function' || typeof seams.writeEpoch?.subscribe !== 'function') return null;
+    const reads = new HeldQueueReads(engine);
+    // ⛔ For every object, never with `{ object }`: a registration keyed to an
+    // object declares a gate on it (`hasObjectMiddleware`).
+    seams.registerMiddleware(async (ctx, next) => {
+      if (!QUEUES_READ_FROM.has(String(ctx?.object)) || READ_OPERATIONS.has(String(ctx?.operation))) return next();
+      reads.changes += 1;
+      reads.inFlight += 1;
+      const settled = () => { reads.inFlight -= 1; };
+      try {
+        await next();
+      } finally {
+        if (typeof seams.runWhenOpenUnitSettles === 'function') seams.runWhenOpenUnitSettles(settled, ctx.context?.transaction);
+        else settled();
+      }
+    });
+    seams.writeEpoch.subscribe((_epoch, reason) => { if (reason !== 'write') reads.changes += 1; });
+    return reads;
+  }
+
+  private async find(request: InboundRequest, object: string, query: unknown): Promise<any[]> {
+    const transaction = openTransactionOf(this.engine) ?? undefined;
+    const holder = transaction ?? this.engine;
+    // A handle that cannot be told from another names no transaction.
+    const mayHold = QUEUES_READ_FROM.has(object) && this.inFlight === 0 && (typeof holder === 'object' || typeof holder === 'function');
+    if (!mayHold) return this.engine.find(object, query);
+    const key = JSON.stringify([object, query]);
+    const { changes } = this;
+    const openedAt = performance.now();
+    let perHolder = this.held.get(request);
+    if (!perHolder) this.held.set(request, perHolder = new WeakMap());
+    for (const from of new Set<object>([holder, this.engine])) {
+      const found = perHolder.get(from)?.get(key);
+      if (found && found.changes === changes && openedAt - found.openedAt < MAX_HELD_MS) return found.rows.map((row) => ({ ...row }));
+    }
+    const rows = await this.engine.find(object, query);
+    if (Array.isArray(rows)) {
+      let own = perHolder.get(holder);
+      if (!own) perHolder.set(holder, own = new Map());
+      own.set(key, { rows: rows.map((row) => ({ ...row })), changes, openedAt });
+    }
+    return rows;
+  }
+}
+
 export class OwnershipQueueService implements IOwnershipQueueService {
   private readonly engine: () => OwnershipQueueEngine | null | undefined;
   private readonly logger?: OptionalSharingLogger;
@@ -394,14 +536,16 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   }
 
   async queuesOf(userId: string, organizationId: string | null): Promise<string[]> {
-    const engine = this.engine();
-    if (!engine || !userId) return [];
+    const asked = this.engine();
+    if (!asked || !userId) return [];
+    // [#46524] The rows this inbound request has read already are not read again.
+    const engine = HeldQueueReads.over(asked);
     // [#46325] Asked under the write lock by every save of a person whose reads
     // sharing narrows, where each wait is a round trip. So reads that do not
     // need each other's answers go together, and none is asked per queue or per
     // specification: three waits, plus a business unit's climb.
     const [declared, authored] = await Promise.all([
-      this.activeDeclaredQueues(),
+      this.activeDeclaredQueues(engine),
       this.authoredQueueNames(engine, organizationId, new Set(this.declaredItems().map((q) => q.name))),
     ]);
     const names = [...new Set([...declared.map((q) => q.name), ...authored])].sort();
@@ -434,7 +578,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
     /** A read that refuses says so for each value it is asked about. */
     const orRefusal = (read: Promise<HeldBy>): Promise<HeldBy> => read.catch((err) => () => { throw err; });
     const [off, heldPositions, heldTeams, units] = await Promise.all([
-      this.switchedOff('position', positions),
+      this.switchedOff('position', positions, false, engine),
       positions.length === 0 ? none : orRefusal(new PositionGraphService({ engine, organizationId }).positionsHeld(userId, positions, organizationId ?? undefined)),
       teams.length === 0 ? none : orRefusal(teamsHoldingUser(engine, teams, userId)),
       direct.length + subtree.length === 0
@@ -864,12 +1008,12 @@ export class OwnershipQueueService implements IOwnershipQueueService {
    * a name two packages declare is refused and serves neither — never the
    * first or the last one listed.
    */
-  private async activeDeclaredQueues(): Promise<DeclaredQueueItem[]> {
+  private async activeDeclaredQueues(engine = this.engine()): Promise<DeclaredQueueItem[]> {
     const items = servedDeclarations(this.engine()?.registry, 'queue', this.declaredItems(), (refusal) =>
       reportRefusedDeclaration(this.logger, this.refusedReported, refusal),
     );
     if (items.length === 0) return [];
-    const off = await this.switchedOff(QUEUE_ACTIVATION_TYPE, items.map((q) => q.name));
+    const off = await this.switchedOff(QUEUE_ACTIVATION_TYPE, items.map((q) => q.name), false, engine);
     return items.filter((q) => !off.has(q.name));
   }
 
@@ -999,9 +1143,8 @@ export class OwnershipQueueService implements IOwnershipQueueService {
    * no ledger object issues no read; a failed read switches nothing off for
    * this call and says so, or rejects under `refuse`.
    */
-  private async switchedOff(type: string, names: readonly string[], refuse = false): Promise<Set<string>> {
+  private async switchedOff(type: string, names: readonly string[], refuse = false, engine = this.engine()): Promise<Set<string>> {
     const off = new Set<string>();
-    const engine = this.engine();
     if (!engine || names.length === 0) return off;
     const getObject = engine.registry?.getObject;
     if (typeof getObject === 'function' && !getObject.call(engine.registry, METADATA_ACTIVATION_TABLE)) return off;

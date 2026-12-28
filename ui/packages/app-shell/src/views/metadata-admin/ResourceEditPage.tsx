@@ -81,6 +81,7 @@ import type {
 import { extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange } from '@object-ui/data-objectstack';
 import { PageShell, WritabilityBadge, defaultReadOnlyHint } from './PageShell.js';
 import { ResourceDetailHeader } from './ResourceDetailHeader.js';
+import { useCodePageHeld } from '../../layout/DesignModePageHold.js';
 import { AppDesignModeBanner, useAppDesignModeTarget } from './AppDesignModeLink.js';
 import {
   PackagedItemReadOnlyBanner,
@@ -3357,11 +3358,13 @@ function MetadataResourceEditPageImpl({
     doSaveRef.current = doSave;
   });
 
-  // Keyboard shortcut — ⌘S / Ctrl+S triggers save when dirty.
+  // Keyboard shortcut — ⌘S / Ctrl+S triggers save when dirty. Not on a page the
+  // app's Design mode holds (objectstack#46519): `inert` stops no window key.
+  const heldInDesignMode = useCodePageHeld();
   React.useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
-        if (!canWrite || readOnly) return;
+        if (heldInDesignMode || !canWrite || readOnly) return;
         if (!editing && !createMode) return;
         e.preventDefault();
         // Second save door — the shortcut must respect the same gate as the
@@ -3373,7 +3376,7 @@ function MetadataResourceEditPageImpl({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [canWrite, readOnly, editing, createMode, saving, isDirty, inspectorBlocking, refusalBlocking, planWithheld]);
+  }, [heldInDesignMode, canWrite, readOnly, editing, createMode, saving, isDirty, inspectorBlocking, refusalBlocking, planWithheld]);
 
   // Leave guard (objectui#13231) — registered with the shell's unsaved-edits
   // seam, which guards every departure it can see while the draft is dirty:

@@ -1686,6 +1686,14 @@ const es = {
     cancelAttachmentUpload: "Cancelar la subida de {{name}}",
     removeFailedUpload: "Quitar",
     attachmentTooLarge: "Este archivo supera el límite de tamaño.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "Versión {{version}}",
+    attachmentVersionOpen: "Versión {{version}} de {{name}}: ver el historial de versiones",
+    uploadAttachmentVersion: "Subir nueva versión",
+    attachmentVersionHistory: "Historial de versiones",
+    attachmentVersionNow: "{{name}} está ahora en la versión {{version}}",
+    attachmentNewVersionOf: "Nueva versión de {{name}}",
+    attachmentVersionChanged: "Alguien acaba de actualizar este adjunto",
     discussion: "Discusión",
     showDiscussion: "Mostrar discusión ({{count}})",
     hideDiscussion: "Ocultar discusión",
@@ -2027,6 +2035,9 @@ const es = {
     leaveConfirm: '¿Salir sin guardar? Se perderán los cambios no guardados.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "No se suma: unidades distintas",
+    notAddedCurrency: "No se suma: monedas distintas",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;

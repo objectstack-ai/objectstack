@@ -63,9 +63,13 @@ pnpm install
 pnpm build
 ```
 
-The README's [Hack on the framework](./README.md#hack-on-the-framework) section
-has the commands for building the Console and running an example app with `pnpm dev`;
-the next section says what each one costs.
+Then build the Console and run the showcase example app; the next section says what each
+command costs:
+
+```bash
+pnpm console:build    # put the Console SPA in packages/console/dist
+pnpm dev              # showcase example: REST + Console on :3000
+```
 
 `pnpm dev` listens on port 3000 and automatically shifts to the next free port
 when 3000 is busy; pin an explicit port with `OS_PORT=3000 pnpm dev` (`PORT` is

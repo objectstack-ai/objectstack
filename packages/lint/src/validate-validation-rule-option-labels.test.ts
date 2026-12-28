@@ -568,6 +568,15 @@ describe('#39792 — a display rule, or a field rule\'s parent root, comparing a
       }
     });
 
+    it('[#46538] so is a line grid column\'s `visibleWhen`, which reads the header', () => {
+      const result = atDoor(line({}, {}), [placing([{ name: 'note', visibleWhen: "parent.status == 'Draft'" }])]);
+      const [found, ...rest] = displayFindings(result.errors);
+      expect(rest).toEqual([]);
+      expect(found!.path).toBe('objects.fx_order.fieldGroups.lines.formColumns[0].visibleWhen');
+      expect(found!.message).toContain('the column is never in the grid, unless a line holds a value');
+      expect(found!.hint).toBe("Compare with the option's value: write 'draft' in place of 'Draft'");
+    });
+
     it('⭐ each ruled position comparing a choice field with an option label is REFUSED at the object door, naming the value', () => {
       const result = atDoor(
         everyPosition("record.status == 'Closed'", "parent.status == 'Draft'"),

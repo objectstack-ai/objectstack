@@ -14,7 +14,7 @@
  * the customer's difference is in force, whether the object takes one, and
  * when it does not, why (`objectDefaultVisibilityUnavailability`,
  * `@objectstack/spec/data`). `unreadable: true` names a stored value that is
- * none of the three, which serves the object `private` until it is repaired
+ * none it knows, which serves the object `private` until it is repaired
  * (ADR-0168 D4.7); a save through this door repairs it.
  *
  * ## The write — this key alone, with its `basedOn` (ADR-0168 D3.1, D3, R10)
@@ -63,7 +63,7 @@
  * widening is confirmed and no sharing rule is reconciled
  * (`reconciledRules: null`). Refused `400 VALIDATION_FAILED`, nothing
  * written: `acknowledge` beside `sharingModel` or `confirmWidening`, an
- * object with no stored value, or a stored value that is none of the three.
+ * object with no stored value, or a stored value that is none it knows.
  *
  * ## After the write (ADR-0168 M1)
  *
@@ -84,9 +84,12 @@
 
 import {
     CUSTOM_SHARING_MODELS,
+    companyDefaultVisibilityRefusal,
+    defaultVisibilityReach,
     isCustomSharingModel,
     objectDefaultVisibilityUnavailability,
     objectDefaultVisibilityUnavailableMessage,
+    widensDefaultVisibility,
     type CustomSharingModel,
     type ObjectDefaultVisibilityUnavailability,
 } from '@objectstack/spec/data';
@@ -127,7 +130,7 @@ export interface ObjectDefaultVisibilityEntry {
     readonly adjustable: boolean;
     /** Why it does not, when it does not. */
     readonly reason?: ObjectDefaultVisibilityUnavailability;
-    /** A stored difference that is none of the three values, served `private` (ADR-0168 D4.7). */
+    /** A stored difference that is no known value, served `private` (ADR-0168 D4.7). */
     readonly unreadable?: true;
     /** The app's paired `.custom` package, where the difference is stored. */
     readonly package?: string;
@@ -165,8 +168,15 @@ export function servedSharingModelOf(definition: unknown): ServedSharingModel {
     return 'private';
 }
 
-/** How wide a value is: its index in {@link CUSTOM_SHARING_MODELS}, narrowest first. */
-const widthOf = (model: ServedSharingModel): number => (CUSTOM_SHARING_MODELS as readonly string[]).indexOf(model);
+/** How wide a value is: how far it reaches for reading, and for changing. */
+const widthOf = (model: ServedSharingModel) => defaultVisibilityReach(model);
+
+/** What more members do under `to` than under `from`: see, change, or both. */
+function widerWords(from: ServedSharingModel, to: ServedSharingModel): string {
+    const before = widthOf(from);
+    const after = widthOf(to);
+    return [...(after.read > before.read ? ['see'] : []), ...(after.write > before.write ? ['change'] : [])].join(' and ');
+}
 
 /** The pair's `sharingModel` as the registry holds it, the pair served first, or `undefined` when none writes it. */
 function pairValueOf(registry: VisibilityRegistry, object: string, pairs: readonly string[]): { packageId: string; value: unknown } | undefined {
@@ -247,9 +257,9 @@ function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null
             + 'restore the app\'s default visibility. `controlled_by_parent` is not a default visibility an adjustment sets.';
         // ADR-0114 D2 `FieldErrorCode` members in `details.fields[]`; `error.code` is the envelope's VALIDATION_FAILED.
         if (value === undefined) {
-            throw validationFailure(message, [{ field: 'sharingModel', code: 'required', message: 'expected one of the three values, or null' }]);
+            throw validationFailure(message, [{ field: 'sharingModel', code: 'required', message: 'expected one of the values, or null' }]);
         }
-        throw validationFailure(message, [{ field: 'sharingModel', code: 'invalid_format', message: 'expected one of the three values, or null' }]);
+        throw validationFailure(message, [{ field: 'sharingModel', code: 'invalid_format', message: 'expected one of the values, or null' }]);
     }
     const confirm = body.confirmWidening;
     if (confirm !== undefined && typeof confirm !== 'boolean') {
@@ -429,15 +439,23 @@ export async function handleObjectDefaultVisibilityRequest(
         }
         // A value equal to the app's is not stored (ADR-0168 D2): the key comes off.
         const value: CustomSharingModel | null = write.sharingModel === entry.appDefault ? null : write.sharingModel;
-        // A wider value is confirmed and says why: both, or nothing is written.
-        if (value !== null && widthOf(value) > widthOf(entry.appDefault) && (!write.confirmWidening || write.changeNote === undefined)) {
+        // "Own company" needs records that name one (ADR-0168 D3.1): never saved where nothing would enforce it.
+        const refusal = companyDefaultVisibilityRefusal(registry.getObjectOwner?.(object)?.definition ?? registry.getObject(object), value);
+        if (refusal !== undefined) {
+            throw validationFailure(`${refusal} Nothing was saved.`, [
+                { field: 'sharingModel', code: 'invalid_value', message: 'the records of this object name no company' },
+            ]);
+        }
+        // A wider value is confirmed and says why: both, or nothing is written. Who reads
+        // and who changes are compared apart, and one that is wider is enough.
+        if (value !== null && widensDefaultVisibility(entry.appDefault, value) && (!write.confirmWidening || write.changeNote === undefined)) {
             const lacking = [
                 ...(!write.confirmWidening ? [{ field: 'confirmWidening', code: 'required', message: 'a wider default visibility needs confirmation' }] : []),
                 ...(write.changeNote === undefined ? [{ field: 'changeNote', code: 'required', message: 'a wider default visibility needs a note saying why' }] : []),
             ];
             throw validationFailure(
                 `Setting object '${object}' to '${value}' is wider than the app's default visibility '${entry.appDefault}': more `
-                + `members will see its records. Send the request again with ${lacking.map((f) => f.field === 'confirmWidening' ? '`confirmWidening: true` to confirm' : 'a `changeNote` saying why').join(' and ')}. `
+                + `members will ${widerWords(entry.appDefault, value)} its records. Send the request again with ${lacking.map((f) => f.field === 'confirmWidening' ? '`confirmWidening: true` to confirm' : 'a `changeNote` saying why').join(' and ')}. `
                 + 'Nothing was saved.',
                 lacking,
             );

@@ -22,7 +22,8 @@
 
 import * as React from 'react';
 import { Database, Loader2 } from 'lucide-react';
-import { useCanvasDataSource } from './canvasDataSource.js';
+import { SchemaRendererContext } from '@object-ui/react';
+import { useCanvasDataSource, useCanvasRendererContext } from './canvasDataSource.js';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { PreviewShell, PreviewErrorBoundary, PreviewEmptyState } from './PreviewShell.js';
 import { t as tr } from '../i18n.js';
@@ -33,6 +34,7 @@ const ReportRenderer = React.lazy(() =>
 
 export function ReportPreview({ draft, locale }: MetadataPreviewProps) {
   const dataSource = useCanvasDataSource();
+  const rendererContext = useCanvasRendererContext();
   const d = draft as any;
 
   // ADR-0021 single-form: a report binds a semantic-layer dataset; a `joined`
@@ -63,7 +65,9 @@ export function ReportPreview({ draft, locale }: MetadataPreviewProps) {
             }
           >
             <div className="p-3 min-h-[200px] max-h-[70vh] overflow-auto">
-              <ReportRenderer schema={draft as any} dataSource={dataSource as any} />
+              <SchemaRendererContext.Provider value={rendererContext}>
+                <ReportRenderer schema={draft as any} dataSource={dataSource as any} />
+              </SchemaRendererContext.Provider>
             </div>
           </React.Suspense>
         </PreviewErrorBoundary>

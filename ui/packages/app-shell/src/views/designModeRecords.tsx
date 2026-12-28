@@ -26,7 +26,8 @@
  *   (`../layout/DesignModePageHold.tsx`, objectstack#46474).
  *
  * ⚠️ The shell's `AdapterCtx` is not held: the mode's own 「Save」 writes the app
- * through it. `PageView` hands a held one to the blocks of its page.
+ * through it. The blocks of an app page and of a record page get a held one, for
+ * a block that writes through it (Revoke on a person's record, objectstack#46519).
  */
 
 import * as React from 'react';

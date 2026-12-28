@@ -8615,8 +8615,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
      * sent.
      */
     drillScopes?: AnalyticsResult['drillScopes'];
-    /** Server-computed marginal aggregates, one entry per requested grouping. */
-    totals?: Array<{ dimensions: string[]; rows: Array<Record<string, unknown>> }>;
+    /**
+     * Server-computed marginal aggregates, one entry per requested grouping. A
+     * measure a total has no number for is named in `notAdded` (objectstack#46447).
+     */
+    totals?: AnalyticsResult['totals'];
   }> {
     await this.connect();
     const url = `${this.baseUrl}/api/v1/analytics/dataset/query${datasetQueryAddress(dataset, options)}`;
@@ -9457,5 +9460,5 @@ export type {
 // fetch logic, so it lives in this package. It implements `@object-ui/types`'s
 // `UploadAdapter`, which `UploadProvider` from `@object-ui/fields` makes
 // ambient for the file, image and avatar widgets.
-export { createObjectStackUploadAdapter } from './upload-adapter';
-export type { ObjectStackUploadAdapterOptions } from './upload-adapter';
+export { completeAttachmentVersion, createObjectStackUploadAdapter } from './upload-adapter';
+export type { CompletedAttachment, NewAttachmentVersion, ObjectStackUploadAdapterOptions } from './upload-adapter';

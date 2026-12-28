@@ -133,6 +133,25 @@ function isEmptyReferenceValue(v: unknown): boolean {
 const CALLER_READ_REFERENCE_TYPES: ReadonlySet<string> = new Set(['master_detail', 'lookup', 'user', 'tree']);
 
 /**
+ * [#46116] The reference types a stored computed field reads through as the
+ * link stands, on a write that is not a system write (ADR-0079, addendum of
+ * 2026-12-27; the loader is `resolveOneHopRelated`). Every write that set such
+ * a link was held to its writer's own read, by the reference check above.
+ *
+ * `tree` is not among them: its parent is held to the writer's own read from
+ * the maintainer's ruling of 2026-12-28 on, so a parent that was stored
+ * earlier may be one its writer's read does not return. A hop through a type
+ * this set does not name reads only the rows the writer's own read returns,
+ * so a type added later is read that way until it is named here.
+ */
+const READ_AS_THE_LINK_STANDS: ReadonlySet<string> = new Set(['master_detail', 'lookup', 'user']);
+
+/** Whether a stored computed field reads a hop through a reference of `type` as the link stands ({@link READ_AS_THE_LINK_STANDS}). */
+export function storedHopReadsLinkAsItStands(type: unknown): boolean {
+  return typeof type === 'string' && READ_AS_THE_LINK_STANDS.has(type) && CALLER_READ_REFERENCE_TYPES.has(type);
+}
+
+/**
  * [#29029] Whether this write's reference check ({@link assertReferencesResolve})
  * runs BEFORE the record's validation rules. A write that is not a system
  * write: yes — a reference its caller cannot read answers
@@ -144,6 +163,144 @@ const CALLER_READ_REFERENCE_TYPES: ReadonlySet<string> = new Set(['master_detail
  */
 export function referencesCheckedBeforeRules(context: unknown): boolean {
   return !(context as { isSystem?: unknown } | null | undefined)?.isSystem;
+}
+
+/** One reference value a write names, as {@link referencesTheCallerNames} answers it. */
+interface NamedReference {
+  name: string;
+  def: any;
+  target: string;
+  value: unknown;
+  /** Whether the caller's own read door is asked for it. */
+  callerReads: boolean;
+  /** Whether it names the master that governs a `controlled_by_parent` row. */
+  governing: boolean;
+}
+
+/**
+ * The reference values of `data` that are the caller's to answer for, one by
+ * one: which fields, which values and through which door. The one place that
+ * decides it, read by {@link assertReferencesResolve} and by
+ * {@link NamedReferenceReads}, so the two cannot name different values. The
+ * exit for a system write is the caller's, before this is asked.
+ */
+function* referencesTheCallerNames(
+  schema: any,
+  data: Record<string, unknown>,
+  supplied: Record<string, unknown> | null | undefined,
+  context: any,
+  update: boolean,
+  wallJudgesOrganization: boolean,
+): Generator<NamedReference> {
+  const fields = schema?.fields;
+  if (!fields) return;
+  const systemWrite = Boolean(context?.isSystem);
+  // [ruling 6429330267] The master a `controlled_by_parent` row stands under
+  // decides who may write the row, so whether the caller reads it is asked on
+  // the write's behalf: a right to read alone puts no row under a record.
+  const governing = (schema.sharingModel ?? schema.security?.sharingModel) === 'controlled_by_parent'
+    ? controlledByParentMasterOf(fields)?.field
+    : undefined;
+
+  for (const name of Object.keys(fields)) {
+    // [#4441, narrowing kept by #4743] A `readonly` field is never the
+    // caller's to answer for — BY CONSTRUCTION, not by exemption.
+    //
+    // This check answers for exactly one thing: "the reference the CALLER
+    // named". `stripReadonlyFields` removes a non-system caller's value from
+    // a readonly field before the write — on BOTH write paths since #14147
+    // moved the create-side strip into this engine and deleted the boundary
+    // copy it used to live in. So a value still sitting in one at
+    // this point was minted by the PLATFORM — outside this check's own stated
+    // scope, whatever it happens to hold. That argument stands on its own and
+    // depends on no particular field: deleting the `continue` would start
+    // rejecting the platform's own writes, which is why it is recorded here
+    // (AGENTS.md PD #13) rather than left to be re-derived.
+    //
+    // Historical note, kept because it is how the narrowing was FOUND (the
+    // dogfood gate, not reasoning) and because the audit next door re-scoped
+    // itself on its removal: `sys_metadata_history.recorded_by` is a
+    // `Field.lookup('sys_user', { readonly: true })` that the metadata
+    // repository once filled with `actor ?? 'system'` — a SENTINEL STRING,
+    // not a user id, on a write carrying no `isSystem`; checking it rejected
+    // ordinary metadata authoring (package create / publish / clone). #4556
+    // replaced that sentinel with NULL, so no platform write puts a non-id in
+    // a reference column any more. The narrowing survives it unchanged
+    // because it never rested on it — but #4551's blanket audit skip did, and
+    // #4743/#5719 duly re-scoped that one (see `inspectDanglingReferences`).
+    //
+    // This does NOT weaken #4441: the fields the issue names —
+    // `sys_position_permission_set.permission_set_id` and
+    // `showcase_task.project` — are ordinary author-facing lookups with no
+    // `readonly`, and both stay enforced (pinned in the unit suite).
+    //
+    // The one readonly value the strip does NOT remove from a non-system
+    // caller is the platform tenant column on a create of an object the
+    // create-side strip does not judge (`staticReadonlyInsertSubject`): a
+    // `sys_` object or a platform-internal `managedBy` bucket. There the
+    // value is the caller's and is stored as sent, so it is judged like any
+    // lookup the caller names ({@link suppliedTenantColumnKeptOnCreate}).
+    //
+    // [ADR-0117] The other one is the owning company on a create, which the
+    // create-side strip leaves to the caller: judged like any lookup too
+    // ({@link suppliedOwningCompanyKeptOnCreate}).
+    if (fields[name]?.readonly === true
+      && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, systemWrite, wallJudgesOrganization)
+      && !suppliedOwningCompanyKeptOnCreate(schema, name, data, supplied, systemWrite, update)) continue;
+    // Only a value the CALLER actually supplied is theirs to answer for.
+    //
+    // Key presence is not enough: a form serializes an unpicked control as
+    // an explicit `null`, and `applyFieldDefaults` then fills it from
+    // `defaultValue` — including the `current_user` token (#2706). The key is
+    // in the payload, but the ID that lands is the PLATFORM's, so validating
+    // it would report a server-derived value as the caller's bad reference
+    // (and reject a perfectly ordinary insert against a driver that has no
+    // `sys_user` row for the acting principal).
+    //
+    // So the value read for the check comes from the post-normalization
+    // `data` (multi-value strings are already split by then), while WHETHER
+    // to check is decided by the caller's own raw value being non-empty.
+    if (!supplied || isEmptyReferenceValue((supplied as Record<string, unknown>)[name])) continue;
+    if (!(name in data)) continue;
+    const def = fields[name];
+    const target = referenceTargetOf(def);
+    if (!target) continue;
+    const raw = (data as Record<string, unknown>)[name];
+    const values = Array.isArray(raw) ? raw : [raw];
+    for (const v of values) {
+      if (v === null || v === undefined || v === '') continue;
+      if (typeof v === 'object') continue;
+      // [#22519, #29029] A master-detail header, a lookup target, a user and a
+      // tree parent must also be one the caller can read — except the one value a service
+      // verb vouches for on its own write: a record the same call authorized
+      // and created (`vouchForReference`, @objectstack/core). Its existence is
+      // still probed; nothing else on the write is admitted by it.
+      const callerReads = CALLER_READ_REFERENCE_TYPES.has(def?.type)
+        && !isVouchedReference(context, schema?.name, name, v);
+      yield { name, def, target, value: v, callerReads, governing: name === governing };
+    }
+  }
+}
+
+/**
+ * [#29062, #29029] Of `refused`, the values this write ADDS: every one but a
+ * value that each row the write lands on already stores, as this caller may
+ * read those rows ({@link storedReferencesCallerReads}). An insert has no
+ * stored rows, so every value stays.
+ */
+async function referencesTheWriteAdds<T extends { name: string; value: unknown }>(
+  host: Pick<ReferentialIntegrityHost, 'find' | 'logger'>,
+  schema: any,
+  refused: ReadonlyArray<T>,
+  storedRows: StoredReferenceRows | undefined,
+  context: any,
+): Promise<T[]> {
+  const storedAsStored = storedRows ? (await storedRows() ?? []).filter(isRow) : [];
+  const stored = storedAsStored.length === 0
+    ? storedAsStored
+    : await storedReferencesCallerReads.call(host, schema?.name, storedAsStored, [...new Set(refused.map((r) => r.name))], context);
+  return refused
+    .filter((r) => stored.length === 0 || !stored.every((row) => storedReferenceIds(row[r.name]).has(String(r.value))));
 }
 
 /**
@@ -317,127 +474,45 @@ export async function assertReferencesResolve(
   const fields = schema?.fields;
   if (!fields || !data) return;
 
-  // [ruling 6429330267] The master a `controlled_by_parent` row stands under
-  // decides who may write the row, so whether the caller reads it is asked on
-  // the write's behalf: a right to read alone puts no row under a record.
-  const governing = (schema.sharingModel ?? schema.security?.sharingModel) === 'controlled_by_parent'
-    ? controlledByParentMasterOf(fields)?.field
-    : undefined;
-
   const refused: Array<{ name: string; def: any; value: unknown; target: string; code?: 'reference_user_banned'; fault?: unknown }> = [];
-  for (const name of Object.keys(fields)) {
-    // [#4441, narrowing kept by #4743] A `readonly` field is never the
-    // caller's to answer for — BY CONSTRUCTION, not by exemption.
-    //
-    // This check answers for exactly one thing: "the reference the CALLER
-    // named". `stripReadonlyFields` removes a non-system caller's value from
-    // a readonly field before the write — on BOTH write paths since #14147
-    // moved the create-side strip into this engine and deleted the boundary
-    // copy it used to live in. So a value still sitting in one at
-    // this point was minted by the PLATFORM — outside this check's own stated
-    // scope, whatever it happens to hold. That argument stands on its own and
-    // depends on no particular field: deleting the `continue` would start
-    // rejecting the platform's own writes, which is why it is recorded here
-    // (AGENTS.md PD #13) rather than left to be re-derived.
-    //
-    // Historical note, kept because it is how the narrowing was FOUND (the
-    // dogfood gate, not reasoning) and because the audit next door re-scoped
-    // itself on its removal: `sys_metadata_history.recorded_by` is a
-    // `Field.lookup('sys_user', { readonly: true })` that the metadata
-    // repository once filled with `actor ?? 'system'` — a SENTINEL STRING,
-    // not a user id, on a write carrying no `isSystem`; checking it rejected
-    // ordinary metadata authoring (package create / publish / clone). #4556
-    // replaced that sentinel with NULL, so no platform write puts a non-id in
-    // a reference column any more. The narrowing survives it unchanged
-    // because it never rested on it — but #4551's blanket audit skip did, and
-    // #4743/#5719 duly re-scoped that one (see `inspectDanglingReferences`).
-    //
-    // This does NOT weaken #4441: the fields the issue names —
-    // `sys_position_permission_set.permission_set_id` and
-    // `showcase_task.project` — are ordinary author-facing lookups with no
-    // `readonly`, and both stay enforced (pinned in the unit suite).
-    //
-    // The one readonly value the strip does NOT remove from a non-system
-    // caller is the platform tenant column on a create of an object the
-    // create-side strip does not judge (`staticReadonlyInsertSubject`): a
-    // `sys_` object or a platform-internal `managedBy` bucket. There the
-    // value is the caller's and is stored as sent, so it is judged like any
-    // lookup the caller names ({@link suppliedTenantColumnKeptOnCreate}).
-    //
-    // [ADR-0117] The other one is the owning company on a create, which the
-    // create-side strip leaves to the caller: judged like any lookup too
-    // ({@link suppliedOwningCompanyKeptOnCreate}).
-    if (fields[name]?.readonly === true
-      && !suppliedTenantColumnKeptOnCreate(schema, name, data, supplied, systemWrite, wallJudgesOrganization === true)
-      && !suppliedOwningCompanyKeptOnCreate(schema, name, data, supplied, systemWrite, storedRows !== undefined)) continue;
-    // Only a value the CALLER actually supplied is theirs to answer for.
-    //
-    // Key presence is not enough: a form serializes an unpicked control as
-    // an explicit `null`, and `applyFieldDefaults` then fills it from
-    // `defaultValue` — including the `current_user` token (#2706). The key is
-    // in the payload, but the ID that lands is the PLATFORM's, so validating
-    // it would report a server-derived value as the caller's bad reference
-    // (and reject a perfectly ordinary insert against a driver that has no
-    // `sys_user` row for the acting principal).
-    //
-    // So the value read for the check comes from the post-normalization
-    // `data` (multi-value strings are already split by then), while WHETHER
-    // to check is decided by the caller's own raw value being non-empty.
-    if (!supplied || isEmptyReferenceValue((supplied as Record<string, unknown>)[name])) continue;
-    if (!(name in data)) continue;
-    const def = fields[name];
-    const target = referenceTargetOf(def);
-    if (!target) continue;
-    const raw = (data as Record<string, unknown>)[name];
-    const values = Array.isArray(raw) ? raw : [raw];
-    for (const v of values) {
-      if (v === null || v === undefined || v === '') continue;
-      if (typeof v === 'object') continue;
-      // [#22519, #29029] A master-detail header, a lookup target, a user and a
-      // tree parent must also be one the caller can read — except the one value a service
-      // verb vouches for on its own write: a record the same call authorized
-      // and created (`vouchForReference`, @objectstack/core). Its existence is
-      // still probed; nothing else on the write is admitted by it.
-      const callerReads = CALLER_READ_REFERENCE_TYPES.has(def?.type)
-        && !isVouchedReference(context, schema?.name, name, v);
-      if (def?.type !== 'master_detail' && target === BAN_CHECKED_USER_OBJECT) {
-        // [#30205] One probe answers both: the row's existence and its ban.
-        // [#29029] The caller's read door comes first: a user it does not
-        // return answers as one that exists nowhere, and its ban is not read.
-        let row: Awaited<ReturnType<typeof this.referenceRow>>;
-        try {
-          row = callerReads
-            ? await this.callerReadableReferenceRow(target, v, context, USER_BAN_FIELDS)
-            : await this.referenceRow(target, v, context, USER_BAN_FIELDS);
-        } catch (err) {
-          if (err instanceof ReferenceReadFault) {
-            refused.push({ name, def, value: v, target, fault: err.fault });
-            continue;
-          }
-          // Fails open like the existence probe: a check that cannot run refuses nothing.
-          this.logger?.warn?.('the reference check could not read the referenced user — neither its existence nor its ban was checked', {
-            object: target, field: name, error: err instanceof Error ? err.message : String(err),
-          });
-          row = null;
-        }
-        if (row === false) refused.push({ name, def, value: v, target });
-        // adr0112-ok: D6 — a field-addressed FieldErrorCode; this entry becomes `{ field, code }` below
-        else if (row !== null && isUserBanInForce(row)) refused.push({ name, def, value: v, target, code: 'reference_user_banned' });
-        continue;
-      }
-      let resolved: boolean | null;
+  for (const { name, def, target, value: v, callerReads, governing } of referencesTheCallerNames(schema, data, supplied, context, storedRows !== undefined, wallJudgesOrganization === true)) {
+    if (def?.type !== 'master_detail' && target === BAN_CHECKED_USER_OBJECT) {
+      // [#30205] One probe answers both: the row's existence and its ban.
+      // [#29029] The caller's read door comes first: a user it does not
+      // return answers as one that exists nowhere, and its ban is not read.
+      let row: Awaited<ReturnType<typeof this.referenceRow>>;
       try {
-        const callerDoor = () => this.callerReadableReferenceExists(target, v, context);
-        resolved = !callerReads
-          ? await this.referenceExists(target, v, context)
-          : await (name === governing ? askedByAWrite(callerDoor) : callerDoor());
+        row = callerReads
+          ? await this.callerReadableReferenceRow(target, v, context, USER_BAN_FIELDS)
+          : await this.referenceRow(target, v, context, USER_BAN_FIELDS);
       } catch (err) {
-        if (!(err instanceof ReferenceReadFault)) throw err;
-        refused.push({ name, def, value: v, target, fault: err.fault });
-        continue;
+        if (err instanceof ReferenceReadFault) {
+          refused.push({ name, def, value: v, target, fault: err.fault });
+          continue;
+        }
+        // Fails open like the existence probe: a check that cannot run refuses nothing.
+        this.logger?.warn?.('the reference check could not read the referenced user — neither its existence nor its ban was checked', {
+          object: target, field: name, error: err instanceof Error ? err.message : String(err),
+        });
+        row = null;
       }
-      if (resolved === false) refused.push({ name, def, value: v, target });
+      if (row === false) refused.push({ name, def, value: v, target });
+      // adr0112-ok: D6 — a field-addressed FieldErrorCode; this entry becomes `{ field, code }` below
+      else if (row !== null && isUserBanInForce(row)) refused.push({ name, def, value: v, target, code: 'reference_user_banned' });
+      continue;
     }
+    let resolved: boolean | null;
+    try {
+      const callerDoor = () => this.callerReadableReferenceExists(target, v, context);
+      resolved = !callerReads
+        ? await this.referenceExists(target, v, context)
+        : await (governing ? askedByAWrite(callerDoor) : callerDoor());
+    } catch (err) {
+      if (!(err instanceof ReferenceReadFault)) throw err;
+      refused.push({ name, def, value: v, target, fault: err.fault });
+      continue;
+    }
+    if (resolved === false) refused.push({ name, def, value: v, target });
   }
   if (refused.length === 0) return judgeTreeLoops();
   // [#29062] A refused value every row this write lands on already stores
@@ -447,12 +522,7 @@ export async function assertReferencesResolve(
   // ({@link storedReferencesCallerReads}): the update's reference forgiveness
   // compares only stored values the caller may read, so a column it cannot
   // read forgives nothing, and its value is refused like any other.
-  const storedAsStored = storedRows ? (await storedRows() ?? []).filter(isRow) : [];
-  const stored = storedAsStored.length === 0
-    ? storedAsStored
-    : await storedReferencesCallerReads.call(this, schema?.name, storedAsStored, [...new Set(refused.map((r) => r.name))], context);
-  const standing = refused
-    .filter((r) => stored.length === 0 || !stored.every((row) => storedReferenceIds(row[r.name]).has(String(r.value))));
+  const standing = await referencesTheWriteAdds(this, schema, refused, storedRows, context);
   // A parent refused here, or one whose read failed, is not judged for a loop.
   if (!standing.some((r) => r.def?.type === 'tree')) await judgeTreeLoops();
   // [#42785] A value whose read failed is not known to be missing: the fault
@@ -751,4 +821,159 @@ export async function masterDetailHeadersCallerReads(
     });
     return new Set();
   }
+}
+
+/**
+ * [#46116] Where a row stands in the first of `arrays` that holds it, by
+ * identity: `-1` for a row none holds. An array is read only when the ones
+ * before it do not hold the row, so a later one may not exist yet.
+ */
+export function rowPositions(...arrays: ReadonlyArray<() => ReadonlyArray<unknown>>): (row: unknown) => number {
+  const positions = new WeakMap<ReadonlyArray<unknown>, Map<unknown, number>>();
+  return (row) => {
+    for (const arrayOf of arrays) {
+      const array = arrayOf();
+      let known = positions.get(array);
+      if (!known || known.size !== array.length) positions.set(array, known = new Map(array.map((one, i) => [one, i])));
+      const at = known.get(row);
+      if (at !== undefined) return at;
+    }
+    return -1;
+  };
+}
+
+/**
+ * [#46116] One write, as its reference check is handed it: the payload, the
+ * values the caller sent, and the rows it lands on (none for a create).
+ */
+export interface WriteOfReferences {
+  data: Record<string, unknown> | null | undefined;
+  supplied: Record<string, unknown> | null | undefined;
+  storedRows?: StoredReferenceRows;
+  wallJudgesOrganization?: boolean;
+}
+
+/** By reference field: the ids a stored computed field's hop reads as records that do not exist. */
+export type ReferencesReadAsMissing = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** [#46116] Per row a write computes over: {@link ReferencesReadAsMissing}, set by {@link NamedReferenceReads.over}. */
+const readAsMissing = new WeakMap<object, ReferencesReadAsMissing>();
+
+/** [#46116] The linked records `row`'s write reads as records that do not exist; `undefined` where it reads every link as it stands. */
+export function referencesReadAsMissing(row: object | null | undefined): ReferencesReadAsMissing | undefined {
+  return row ? readAsMissing.get(row) : undefined;
+}
+
+/**
+ * [#46116] Which linked records the stored computed fields of ONE write read
+ * (ADR-0079, addendum of 2026-12-27, item 7).
+ *
+ * A stored computed field reads its one hop with the platform's rights. A
+ * link the write itself sets counts only when its writer may read the linked
+ * record: a record the writer's own read does not return is read as a record
+ * that does not exist, so the field computes what it computes for an id that
+ * names nothing, and the write is answered the same for both. A link that
+ * already stands is read as it stands, and so is every link of a system write.
+ *
+ * "Sets" is the reference check's own word for it, never a second reading of
+ * the payload: {@link referencesTheCallerNames} names the values, the
+ * writer's own read is the check's (`masterDetailHeadersCallerReads`, asked
+ * for `id` alone, so a field the writer may not read changes nothing), and a
+ * value every row the write lands on already stores is left out by
+ * {@link referencesTheWriteAdds}. So a default, a hook's value for a field
+ * the caller left empty, a `readonly` stamp and a vouched reference are read
+ * as they stand, as the check does not judge them; a hook's value for a
+ * field the caller did send is the caller's, as it is for the check.
+ *
+ * One of these lives as long as its write. A record is asked of the writer's
+ * read once, however many times the write computes.
+ */
+export class NamedReferenceReads {
+  /** By target and id: whether the writer's own read returned the record. */
+  private readonly returned = new Map<string, boolean>();
+
+  constructor(
+    private readonly host: Pick<ReferentialIntegrityHost, 'find' | 'logger'>,
+    private readonly schema: any,
+    private readonly context: any,
+  ) {}
+
+  /**
+   * Note, on each of `records`, the linked records its write reads as missing,
+   * and hand `records` back. `writeOf(k)` is the write `records[k]` belongs
+   * to; rows of one write hand back the same object. `plan` names the
+   * reference fields that are read at all: no other is asked about.
+   */
+  async over<T extends object>(
+    plan: ReadonlyArray<{ hops?: ReadonlyMap<string, unknown> }>,
+    records: ReadonlyArray<T>,
+    writeOf: (index: number) => WriteOfReferences | undefined,
+  ): Promise<ReadonlyArray<T>> {
+    if (this.context?.isSystem) return records;
+    const hops = new Set<string>();
+    for (const entry of plan) for (const field of entry.hops?.keys() ?? []) hops.add(field);
+    if (hops.size === 0) return records;
+
+    const named = new Map<WriteOfReferences, NamedReference[]>();
+    const writes = records.map((_, k) => writeOf(k));
+    for (const write of writes) {
+      if (!write?.data || named.has(write)) continue;
+      const names: NamedReference[] = [];
+      for (const one of referencesTheCallerNames(
+        this.schema, write.data, write.supplied, this.context, write.storedRows !== undefined, write.wallJudgesOrganization === true,
+      )) {
+        // A type outside the set is bound by the loader itself, row by row.
+        if (one.callerReads && hops.has(one.name) && storedHopReadsLinkAsItStands(one.def?.type)) names.push(one);
+      }
+      named.set(write, names);
+    }
+    await this.ask([...named.values()].flat());
+
+    const missing = new Map<WriteOfReferences, ReferencesReadAsMissing | undefined>();
+    for (const [write, names] of named) {
+      const unread = names.filter((one) => this.returned.get(keyOf(one)) === false);
+      const added = unread.length === 0
+        ? unread
+        : await referencesTheWriteAdds(this.host, this.schema, unread, write.storedRows, this.context);
+      const byField = new Map<string, Set<string>>();
+      for (const one of added) {
+        if (!byField.has(one.name)) byField.set(one.name, new Set());
+        byField.get(one.name)!.add(String(one.value));
+      }
+      missing.set(write, byField.size > 0 ? byField : undefined);
+    }
+    records.forEach((record, k) => {
+      const write = writes[k];
+      const reads = write && missing.get(write);
+      if (reads) readAsMissing.set(record, reads);
+    });
+    return records;
+  }
+
+  /** Ask the writer's own read about the records not asked yet: one read per target object. */
+  private async ask(names: ReadonlyArray<NamedReference>): Promise<void> {
+    const asked = new Map<string, { target: string; governing: boolean; ids: Map<string, unknown> }>();
+    for (const one of names) {
+      if (this.returned.has(keyOf(one))) continue;
+      const door = `${one.governing}\u0000${one.target}`;
+      if (!asked.has(door)) asked.set(door, { target: one.target, governing: one.governing, ids: new Map() });
+      asked.get(door)!.ids.set(String(one.value), one.value);
+    }
+    for (const { target, governing, ids } of asked.values()) {
+      const read = () => masterDetailHeadersCallerReads.call(this.host, target, [...ids.values()], this.context, 'throw');
+      let served: ReadonlySet<string>;
+      try {
+        // The master that governs the row is asked on the write's behalf, as the check asks it.
+        served = await (governing ? askedByAWrite(read) : read());
+      } catch (err) {
+        // [#42785] A declared server fault is the write's answer, as it is the check's.
+        throw err instanceof ReferenceReadFault ? err.fault : err;
+      }
+      for (const id of ids.keys()) this.returned.set(`${governing}\u0000${target}\u0000${id}`, served.has(id));
+    }
+  }
+}
+
+function keyOf(one: { governing: boolean; target: string; value: unknown }): string {
+  return `${one.governing}\u0000${one.target}\u0000${String(one.value)}`;
 }

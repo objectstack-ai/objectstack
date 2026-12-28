@@ -73,6 +73,7 @@ import { judgeNamedOwningCompany } from './owning-company-stamp.js';
 import { baseQuantitiesTouched, baseQuantityOutputs, isBaseQuantityRefusal, planBaseQuantities, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
 import { masterDetailHeadersCallerReads, referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { BatchReferenceAnswers } from './reference-check-batch.js';
+import { NamedReferenceReads } from './engine-referential-integrity.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
 import { writeDataOwnKeys } from './write-payload-own-keys.js';
 import {
@@ -276,8 +277,15 @@ async function computePreviewedExpressions(
     return part;
   });
   const image = (i: number): Record<string, unknown> => ({ ...storedRows[i], ...rows[i] });
+  // [#46116] A link a row sets counts for its computed fields only when the
+  // caller may read the linked record, as in the write (`NamedReferenceReads`).
+  const namedReferences = new NamedReferenceReads({ find: (o, q) => host.find(o, q as never), logger: host.facade['logger'] }, schema, context);
   const compute = async (part: FormulaPlanEntry[], at: number[], onFault: StoredExpressionServing['onFault']): Promise<void> => {
-    const computed = await computeStoredExpressions(part, at.map(image), context, { ...serving, onFault });
+    const writes = at.map((i) => ({ data: rows[i], supplied: suppliedRows[i], storedRows: storedRows[i] ? async () => [storedRows[i]] : undefined }));
+    const computed = await computeStoredExpressions(part, at.map(image), context, {
+      ...serving, onFault,
+      relatedFor: async (plan, records) => host.resolveFormulaRelated(schema, plan, await namedReferences.over(plan, records, (k) => writes[k]), context),
+    });
     at.forEach((i, k) => {
       if (mode === 'update') applyStoredExpressionsToPatch(rows[i]!, computed[k]!, storedRows[i]);
       else Object.assign(rows[i]!, computed[k]);

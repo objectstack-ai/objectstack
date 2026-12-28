@@ -202,6 +202,17 @@ export interface AnalyticsResult {
         /** The dimension subset this marginal was grouped by ([] = grand total). */
         dimensions: string[];
         rows: Record<string, unknown>[];
+        /**
+         * The selected measures this total has no number for, and why: their
+         * cells are `null` in every row of the entry, the comparison included.
+         * `unit`: a quantity whose unit is each record's own (`unitMode:
+         * 'record'`), in a total that does not group by the unit. `currency`:
+         * the same for an amount (`currencyMode: 'record'`). A derived measure
+         * over such a measure is named too. It follows from the declaration, not
+         * from the records, so it stands even when they all hold one unit.
+         * Absent when every measure has its number.
+         */
+        notAdded?: Record<string, 'unit' | 'currency'>;
     }>;
     /**
      * The base object of the dataset the answer was computed from: the
