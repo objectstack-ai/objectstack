@@ -6,6 +6,8 @@
  * file; a change made in the interface arrives alone. A new row needs a case.
  */
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+// `checkDocuments` imports it dynamically; loaded here, not inside a case's time limit.
+import '@objectstack/spec/system';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
