@@ -15,8 +15,10 @@
  *   and has nothing to design, so the whole page is held: drawn as it is,
  *   under one sentence, and nothing in it can be pressed.
  *
- * `ConsoleLayout` draws its route in {@link DesignModePageHold}, the mode on or
- * off, so that entering or leaving the mode draws no page anew.
+ * `ConsoleLayout` puts the sentence among its banners, above the route slot, and
+ * `RouteFader`, the element every page already stands in, takes the hold: the
+ * page keeps its place in the slot, the inset that scrolls it stays live, and
+ * entering or leaving the mode draws no page anew.
  */
 
 import * as React from 'react';
@@ -40,9 +42,19 @@ export function DesignModeHeldNote({ className }: { className?: string }) {
   );
 }
 
-export function DesignModePageHold({ children }: { children: React.ReactNode }) {
+/** Whether the page at the current address is code and the app is in Design mode. */
+export function useCodePageHeld(): boolean {
   const { pathname } = useLocation();
-  const held = useDesignModeActive() && isCodePagePath(pathname);
+  return useDesignModeActive() && isCodePagePath(pathname);
+}
+
+/** The sentence over a code page that is held, or nothing. */
+export function DesignModePageNote() {
+  return useCodePageHeld() ? <DesignModeHeldNote className="px-4" /> : null;
+}
+
+/** The upload door of the app's pages: the host's own, refusing while the mode is on. */
+export function DesignModeUploads({ children }: { children: React.ReactNode }) {
   const refusal = useDesignModeRecordRefusal();
   const { adapter, upload } = useUpload();
   const uploads = React.useMemo<UploadAdapter>(
@@ -52,15 +64,5 @@ export function DesignModePageHold({ children }: { children: React.ReactNode }) 
         : { name: 'design-mode', upload: () => Promise.reject(new CanvasWriteRefusedError(refusal)) },
     [adapter, upload, refusal],
   );
-  return (
-    <UploadProvider adapter={uploads}>
-      {/* `contents`: with nothing held, the page stands in the route slot as if these two were not there. */}
-      <div className={held ? 'flex h-full min-h-0 flex-col' : 'contents'}>
-        {held && <DesignModeHeldNote className="px-4" />}
-        <div inert={held} className={held ? 'min-h-0 flex-1 overflow-auto' : 'contents'}>
-          {children}
-        </div>
-      </div>
-    </UploadProvider>
-  );
+  return <UploadProvider adapter={uploads}>{children}</UploadProvider>;
 }

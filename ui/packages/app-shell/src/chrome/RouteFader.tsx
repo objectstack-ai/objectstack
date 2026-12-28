@@ -28,6 +28,7 @@
 
 import * as React from 'react';
 import { useLocation } from 'react-router-dom';
+import { useCodePageHeld } from '../layout/DesignModePageHold.js';
 
 export interface RouteFaderProps {
   children: React.ReactNode;
@@ -38,6 +39,8 @@ const ANIM_CLASSES = ['motion-safe:animate-in', 'motion-safe:fade-in-0', 'motion
 
 export function RouteFader({ children, className }: RouteFaderProps) {
   const location = useLocation();
+  // objectstack#46474 — a page that is code is held whole in Design mode.
+  const held = useCodePageHeld();
   const ref = React.useRef<HTMLDivElement>(null);
   const prevPath = React.useRef(location.pathname);
 
@@ -59,6 +62,7 @@ export function RouteFader({ children, className }: RouteFaderProps) {
   return (
     <div
       ref={ref}
+      inert={held}
       className={[...ANIM_CLASSES, className ?? ''].filter(Boolean).join(' ')}
     >
       {children}

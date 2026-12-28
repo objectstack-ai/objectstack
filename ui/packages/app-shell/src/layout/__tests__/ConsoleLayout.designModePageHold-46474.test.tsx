@@ -6,8 +6,9 @@
  * that writes with a call of its own holds itself; each says why, and each
  * works as before once the mode is left.
  *
- * Real subjects: `ConsoleLayout` with its real design-mode controller, the real
- * file and image fields and the real `HeldInPreview`. The chrome is stubbed, as
+ * Real subjects: `ConsoleLayout` with its real design-mode controller, the
+ * `RouteFader` the console draws its pages in, the real file and image fields
+ * and the real `HeldInPreview`. The chrome is stubbed, as
  * in `ConsoleLayout.designModeActions-46438.test.tsx`.
  */
 
@@ -36,6 +37,7 @@ vi.mock('../../preview/DraftPreviewBar', () => ({ DraftPreviewBar: () => null })
 vi.mock('../../preview/UnpublishedAppBar', () => ({ UnpublishedAppBar: () => null }));
 
 import { ConsoleLayout } from '../ConsoleLayout';
+import { RouteFader } from '../../chrome/RouteFader';
 import { NavigationProvider } from '../../context/NavigationContext';
 import { useDesignMode } from '../designMode';
 import { isCodePagePath } from '../consoleRoutePaths';
@@ -66,7 +68,7 @@ function mountConsole(path: string, page: React.ReactNode, language = 'en') {
           <UploadProvider adapter={{ name: 'store', upload: uploaded }}>
             <ConsoleLayout activeAppName="crm" activeApp={APP} onAppChange={vi.fn()} objects={[]}>
               <Mode />
-              {page}
+              <RouteFader className="h-full">{page}</RouteFader>
             </ConsoleLayout>
           </UploadProvider>
         </NavigationProvider>
@@ -120,6 +122,9 @@ describe('a page that is code (objectstack#46474)', () => {
 
     await press('enter');
     expect(screen.getByText(HELD)).toBeVisible();
+    // Above the route slot, whose scrolling inset stays live over a held page.
+    expect(screen.getByTestId('console-banners')).toContainElement(screen.getByText(HELD));
+    expect(screen.getByTestId('console-route').closest('[inert]')).toBeNull();
     expect(screen.getByLabelText('question')).toBe(box);
     expect(box.closest('[inert]')).not.toBeNull();
 
