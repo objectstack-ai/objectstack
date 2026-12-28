@@ -5043,7 +5043,7 @@ describe('runtime authoring gate on PERMISSION writes — hierarchy scope withou
             severity: 'error',
             path: 'permissions.sales_manager.objects.leave_request.readScope',
         })]);
-        expect((findings[0] as any).message).toContain('`hierarchy-security`');
+        expect((findings[0] as any).message).toContain('@objectstack/plugin-sharing');
         expect(rowsOf(rows, 'active')).toHaveLength(0);
     });
 
@@ -5075,7 +5075,7 @@ describe('runtime authoring gate on PERMISSION writes — hierarchy scope withou
             const findings = hierarchyFindings(list) as Array<{ message?: string; userMessage?: string }>;
             expect(findings).toHaveLength(1);
             expect(findings[0]!.userMessage).toMatch(/^权限集“Sales Manager”中“leave_request”的“记录范围（看）”设为“本部门及下级”，当前环境不支持这一档：/);
-            expect(findings[0]!.message).toContain('`hierarchy-security`');
+            expect(findings[0]!.message).toContain('@objectstack/plugin-sharing');
         }
     });
 

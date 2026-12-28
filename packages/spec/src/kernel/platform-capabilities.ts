@@ -93,12 +93,14 @@ export const PLATFORM_CAPABILITY_TOKENS: readonly string[] = Object.freeze([
   // `OS_PRINT_CHROMIUM_PATH` or `OS_PRINT_BROWSER_ENDPOINT`; with neither the
   // door answers `503` and the console prints from the browser instead.
   'print',
-  // Enterprise / cloud-runtime capabilities (no open-edition provider:
-  // `hierarchy-security` ships in @objectstack/security-enterprise via
-  // `plugins[]`; `ai-seat` / `governance` / `audit-compliance` /
-  // `access-policy-console` are resolved by cloud's objectos-runtime loader
-  // only — this repository installs nothing for them)
+  // The record depths `unit`, `unit_and_below` and `own_and_reports`
+  // (ADR-0057). Record sharing applies them, so nothing has to declare this
+  // token and declaring it mounts what `sharing` mounts. Accepted so that a stack which declares it keeps building.
   'hierarchy-security',
+  // Cloud-runtime capabilities (no open-edition provider: `ai-seat` /
+  // `governance` / `audit-compliance` / `access-policy-console` are resolved by
+  // cloud's objectos-runtime loader only — this repository installs nothing for
+  // them)
   'ai-seat',
   'governance',
   'audit-compliance',
@@ -148,7 +150,7 @@ export function isKnownPlatformCapability(token: string): boolean {
  *                    (bundled as a dependency of `@objectstack/cli`, so a
  *                    `requires` token backed by one resolves out of the box).
  *   - `enterprise` — a separately-licensed enterprise package the app installs
- *                    and wires in via `plugins[]` (e.g. `hierarchy-security`).
+ *                    and wires in via `plugins[]`. No token carries it today.
  *   - `cloud`      — realized only by a cloud runtime tier; there is **no
  *                    installable version in the open edition**. This is the
  *                    boundary framework#3366 makes legible: "add it to your
@@ -264,12 +266,10 @@ export const PLATFORM_CAPABILITY_PROVIDERS: Readonly<Record<string, PlatformCapa
     // The driver library (`playwright-core`) only, loaded on the first browser
     // open; no browser ships with the package or the official image.
     print: { package: '@objectstack/service-print', edition: 'open' },
-    // ── Enterprise / cloud-runtime capabilities ────────────────────────────
-    'hierarchy-security': {
-      package: '@objectstack/security-enterprise',
-      edition: 'enterprise',
-      note: 'ADR-0057 hierarchy scopes ship in the enterprise edition',
-    },
+    // The SAME package as `sharing` above, as a fact about the distribution:
+    // record sharing applies the ADR-0057 record depths itself.
+    'hierarchy-security': { package: '@objectstack/plugin-sharing', edition: 'open' },
+    // ── Cloud-runtime capabilities ─────────────────────────────────────────
     'ai-seat': { package: null, edition: 'cloud', note: 'cloud AI-seat tier' },
     governance: { package: null, edition: 'cloud', note: 'cloud governance tier' },
     'audit-compliance': { package: null, edition: 'cloud', note: 'cloud audit-compliance tier' },
@@ -326,7 +326,7 @@ export interface PlatformPluginWiredRuntime {
  * second description nobody checks is a defect): this roster's key space is
  * DISJOINT from the token-keyed map — package names, not tokens — and the one
  * fact the two can state twice (the edition of a package that also backs a
- * token, today `@objectstack/security-enterprise` behind `hierarchy-security`)
+ * token; no package does today)
  * is drift-tested to agree, in `serve-capability-vocabulary.test.ts` alongside
  * the map's own 1:1 pins. The same test derives membership the other way too:
  * every `enterprise`-edition provider row names a `plugins[]`-wired package (by
@@ -353,8 +353,8 @@ export const PLATFORM_PLUGIN_WIRED_RUNTIMES: Readonly<Record<string, PlatformPlu
       edition: 'enterprise',
       note:
         'closed-source enterprise security runtime; the app wires it in via `plugins[]`. ' +
-        'Also backs the `hierarchy-security` token above (ADR-0057) — the drift test holds ' +
-        'both rows to one edition',
+        'It backs no `requires` token: the record depths of `hierarchy-security` (ADR-0057) ' +
+        'are applied by `@objectstack/plugin-sharing`',
     },
   });
 

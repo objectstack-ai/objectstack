@@ -2250,9 +2250,9 @@ export class ObjectStackProtocolImplementation implements
 
     /**
      * [#26188] Is a hierarchy resolver mounted on this runtime — a service
-     * registered under `HIERARCHY_SCOPE_RESOLVER_SERVICE` (ADR-0057; the
-     * enterprise `hierarchy-security` capability registers one, the open edition
-     * none)? The input the runtime authoring gate refuses an unenforceable
+     * registered under `HIERARCHY_SCOPE_RESOLVER_SERVICE` (ADR-0057;
+     * `@objectstack/plugin-sharing` registers one when no other plugin
+     * did)? The input the runtime authoring gate refuses an unenforceable
      * hierarchy scope with on publish, and warns on a draft save with.
      *
      * Read per write, as {@link rlsMembershipResolverKeys} reads its service, so a

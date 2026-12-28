@@ -600,9 +600,8 @@ export default class Verify extends Command {
    * reported as ADVISORIES.
    *
    * `os verify` used to run none of it, so a stack declaring a capability no
-   * provider here enforces passed green: `requires: ['hierarchy-security']`
-   * with no enterprise provider (the hierarchy scopes then run owner-only,
-   * silently), and every cloud-only token `os validate` refuses. Each finding
+   * provider here enforces passed green: every cloud-only token `os validate`
+   * refuses. Each finding
    * is the sentence `os validate` prints for it, with `validate` naming that
    * door's verdict (`error`: it refuses the stack; `warning`: it reports it).
    * Advisory here by decision: this stage never changes `verify`'s exit code,

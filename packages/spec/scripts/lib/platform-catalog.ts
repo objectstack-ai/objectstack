@@ -195,7 +195,7 @@ export const CAPABILITY_ROWS: Readonly<Record<string, string>> = Object.freeze({
   'record-context': 'get_record_context over MCP',
   knowledge: 'knowledge search and its vector store',
   print: 'record print to PDF',
-  'hierarchy-security': 'hierarchy-relative permission scopes',
+  'hierarchy-security': 'not needed: `sharing` applies it',
   'ai-seat': 'the AI-seat tier',
   governance: 'the governance tier',
   'audit-compliance': 'the audit-compliance tier',

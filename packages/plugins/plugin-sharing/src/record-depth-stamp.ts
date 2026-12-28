@@ -14,7 +14,6 @@
  */
 
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { PLATFORM_CAPABILITY_PROVIDERS } from '@objectstack/spec/kernel';
 import type { IHierarchyScopeResolver, RecordDepth } from '@objectstack/spec/contracts';
 
 const DEPTH_SCOPES: ReadonlySet<unknown> = new Set(['own', 'own_and_reports', 'unit', 'unit_and_below', 'org']);
@@ -44,9 +43,6 @@ export function depthSupportOf(resolver: IHierarchyScopeResolver | null | undefi
   return resolver.appliesDepthLegs === true ? 'legs' : 'scope';
 }
 
-/** The provider of the `hierarchy-security` capability, as the capability registry names it. */
-const PROVIDER = PLATFORM_CAPABILITY_PROVIDERS['hierarchy-security'].package;
-
 /**
  * [ADR-0090 Addendum] Logged once per service instance (one per boot), the
  * first time a unit depth is resolved through a `hierarchy-scope-resolver` that
@@ -56,5 +52,6 @@ const PROVIDER = PLATFORM_CAPABILITY_PROVIDERS['hierarchy-security'].package;
 export const HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE =
   '[sharing] record depth per post is not provided: with it, the `unit` / `unit_and_below` depth of each post ' +
   'applies in the business unit the post is anchored to. The registered hierarchy-scope-resolver does not declare ' +
-  `\`appliesDepthLegs\`. Install a release of ${PROVIDER} that declares it, or set it on your own resolver once it ` +
-  'applies `depthLegs`. No request changes. Logged once per boot.';
+  '`appliesDepthLegs`. Update the plugin that registers it, set the flag on your own resolver once it applies ' +
+  "`depthLegs`, or remove it: the platform's own resolver then answers, and it applies them. " +
+  'No request changes. Logged once per boot.';

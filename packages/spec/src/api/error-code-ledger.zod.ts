@@ -2191,7 +2191,7 @@ export const ERROR_CODE_LEDGER = {
     // inside its `PLUGIN_CONTRACT_VIOLATION` envelope at `kernel.use()`. No
     // `status` of its own — it rides that envelope's.
     'PLUGIN_UI_REQUIRED_KEY_MISSING',
-    // The seven `defineStack` refusals (#14552, #15963) — one code per raise
+    // The `defineStack` refusals (#14552, #15963) — one code per raise
     // site, every one `status: 422` (`StackRefusalError`, `stack.zod.ts`), the
     // findings the site collected on `issues`. Raised by `os validate` /
     // `os build` and the `os serve` / `os migrate` host configs, where a throw
@@ -2199,7 +2199,6 @@ export const ERROR_CODE_LEDGER = {
     // call sites under `packages/runtime/src` + `packages/rest/src`).
     'STACK_CAPABILITY_UNKNOWN',                  // `requires` names a token no runtime provides
     'STACK_CROSS_REFERENCE_INVALID',             // items name objects the stack does not define (the ADR-0130 matrix, plus the duplicate-action-key / global-`update` / mapping-transform findings the same aggregate carries)
-    'STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED', // a HIERARCHY permission scope while `requires` omits `hierarchy-security`
     'STACK_NAMESPACE_PREFIX_INVALID',            // an object name lacks the `manifest.namespace` prefix
     // [#20367 ruling B] The provenance refusal of the same family: an input
     // `composeStacks` was handed that no stack producer built (a plain object,
@@ -2216,16 +2215,15 @@ export const ERROR_CODE_LEDGER = {
     // `door: 'none'` on the same reading as the rows around it.
     'STACK_SINGLE_APP_VIOLATION',                // an `app` or `module` package declares more than one app (ADR-0019 D3 as amended)
     'STACK_TRIGGER_CAPABILITY_REQUIRED',         // an auto-launched flow while `requires` omits `triggers` or `automation` (the pair installs its trigger)
-    // [ADR-0131 D6] The eighth `defineStack` refusal, same family and same
+    // [ADR-0131 D6] Another `defineStack` refusal, same family and same
     // reading (`door: 'none'`, `status: 422`): the package permits the
     // `unmanaged` install mode while it carries what an unmanaged install
     // cannot copy — an item of a runtime-uncreatable type, code, an extension
     // of another package's items. Its install-time counterpart is
     // `UNMANAGED_INSTALL_UNCOPYABLE` under `@objectstack/metadata-protocol`.
     'STACK_UNMANAGED_INSTALL_UNCOPYABLE',
-    // [ruling A on #24910] The third declared-capability refusal of the same
+    // [ruling A on #24910] The other declared-capability refusal of the same
     // family and reading (`door: 'none'`, `status: 422`), beside
-    // `STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED` and
     // `STACK_TRIGGER_CAPABILITY_REQUIRED`: a declared webhook while `requires`
     // omits `webhooks` or `realtime`, the pair that dispatches it. One code for
     // every arm; which token is missing is in the finding.

@@ -24,7 +24,7 @@ import { reservedIdentityNamesCelList, reservedIdentityNameMessage } from './res
  * reserved by ADR-0057 D4). Positions never bind to a business unit at the
  * definition level — that recreates the position-per-department explosion.
  * The anchor has exactly three consumers: the depth anchor for this
- * assignment's readScope/writeScope (enterprise hierarchy resolver), the
+ * assignment's readScope/writeScope (hierarchy resolver), the
  * ADR-0090 D12 delegated-administration boundary ("assignments you create
  * must target your subtree" — enforced by the delegated-admin gate), and the
  * audit fact ("manager OF WHAT"). Capability bits are never BU-scoped.

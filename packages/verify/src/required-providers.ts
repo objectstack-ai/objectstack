@@ -42,7 +42,7 @@
 //     rule, so an app that wires a provider itself, or a suite that passes its
 //     own instance, keeps it.
 //   · A token with no row — a tier token (`auth`, `ui`, `i18n`, `ai`) or a
-//     known token no open package provides (`hierarchy-security`) — mounts
+//     known token no open package provides (`governance`) — mounts
 //     nothing here, as it mounts nothing in `serve`'s resolver.
 //
 // ## What is this boot's own

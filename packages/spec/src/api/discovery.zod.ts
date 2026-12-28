@@ -901,9 +901,9 @@ export const WellKnownCapabilitiesSchema = lazySchema(() => z.object({
    * Whether the hierarchy record-scope depths are ENFORCED on this runtime:
    * `readScope` / `writeScope` set to `unit`, `unit_and_below` or
    * `own_and_reports` (ADR-0057 D1). All three or none: they are resolved by
-   * the one service registered under `hierarchy-scope-resolver`, which the
-   * enterprise capability `hierarchy-security` mounts and the open edition
-   * does not. Without it such a grant is enforced as `own` (owner-only).
+   * the one service registered under `hierarchy-scope-resolver`, which record
+   * sharing (`@objectstack/plugin-sharing`) brings. Without it such a grant is
+   * enforced as `own` (owner-only).
    *
    * Derived, never stated: both producers answer it from the metadata
    * protocol's `hierarchyResolverMounted()` — the predicate the publish gate

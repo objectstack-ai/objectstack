@@ -471,10 +471,10 @@ Access to `sys_audit_log` is governed by the ordinary permission system, with on
 worth naming here.
 
 Permission sets that use the **hierarchy-relative depth scopes** (`own_and_reports` /
-`unit` / `unit_and_below`, ADR-0057) need the enterprise hierarchy resolver shipped by
-`@objectstack/security-enterprise`. The open edition ships no resolver, so those scopes
+`unit` / `unit_and_below`, ADR-0057) are answered by the hierarchy resolver of
+`@objectstack/plugin-sharing`. On a kernel without that plugin those scopes
 **fail closed to `own`** — they never widen visibility without it. A grant written to let
-managers read their reports' audit rows will, on an open build, show them only their own.
+managers read their reports' audit rows then shows them only their own.
 See [Access depth](https://objectstack.ai/docs/permissions/permission-sets#access-depth--readscope--writescope-adr-0057-d1).
 
 `sys_comment`'s record-level edit gates resolve the `sharing` service lazily; without it
@@ -487,8 +487,8 @@ declares this package's edition as `open`; `read` rows are written by this packa
 opt-in is ordinary plugin configuration, so nothing about the capability degrades on an
 open build. The boundary above still applies to `read` rows the same way it applies to
 every other row — they are read through the same permission system, so a grant written with
-a hierarchy-relative scope shows a manager only their own record-view rows without the
-enterprise resolver.
+a hierarchy-relative scope shows a manager only their own record-view rows on a kernel
+without a hierarchy resolver.
 
 ## Exports
 

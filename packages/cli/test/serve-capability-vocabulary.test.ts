@@ -6,6 +6,20 @@ import {
 } from '@objectstack/spec/kernel';
 import { CAPABILITY_PROVIDERS } from '@objectstack/core';
 import Serve from '../src/commands/serve.js';
+// `serve.js` loads these inside function bodies. Paying the first load here keeps
+// it out of a test's timeout (`check:test-source-alias`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/spec/migrations';
 
 // framework#3265 — drift guard: the serve path's provider registries must stay
 // inside the spec-owned platform capability vocabulary, so the standalone
@@ -199,15 +213,11 @@ describe('PLATFORM_PLUGIN_WIRED_RUNTIMES vs providers + serve resolver (#11263)'
     // CapabilityEdition's own definition: `enterprise` = "a separately-licensed
     // enterprise package the app installs and wires in via `plugins[]`". So an
     // enterprise provider row's package IS a plugins[]-wired out-of-repo
-    // runtime and must be declared in the companion roster too — this is what
-    // makes @objectstack/security-enterprise's double listing checked instead
-    // of divergent, and covers the next enterprise token on arrival.
+    // runtime and must be declared in the companion roster too. No token
+    // carries the edition today, so this covers the next one on arrival.
     const enterprisePackages = Object.entries(PLATFORM_CAPABILITY_PROVIDERS)
       .filter(([, p]) => p.edition === 'enterprise' && p.package !== null)
       .map(([token, p]) => [token, p.package as string] as const);
-    // Non-vacuity: hierarchy-security → @objectstack/security-enterprise is the
-    // standing member; an empty population would pass over nothing.
-    expect(enterprisePackages.length).toBeGreaterThan(0);
     for (const [token, pkg] of enterprisePackages) {
       const row = PLATFORM_PLUGIN_WIRED_RUNTIMES[pkg];
       expect(row, `enterprise provider '${token}' names '${pkg}', which has no roster row`).toBeTruthy();

@@ -97,7 +97,7 @@ import { applyPermissionExtensionPairGate } from './security/permission-extensio
 import { AUDIENCE_ANCHOR_POSITIONS } from './identity/position.zod';
 import { BUILTIN_IDENTITY_NAMES } from './identity/builtin-identity-names';
 import { refuseDishonestPositionRenamedFrom } from './identity/position-renamed-from';
-import { PermissionSetSchema, findHierarchyScopeGrants } from './security/permission.zod';
+import { PermissionSetSchema } from './security/permission.zod';
 import { judgePermissionSetOwnerBinding } from './security/permission-set-owner-binding';
 import { judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from './kernel/collection-item-owner-stamp';
 import { isCustomizationPackage } from './kernel/customization-package';
@@ -4710,26 +4710,12 @@ class StackSingleAppViolationError extends StackRefusalError {
 }
 
 /**
- * [ADR-0112 · #15963] A permission grant uses a HIERARCHY scope while `requires`
- * omits `hierarchy-security` — {@link validateHierarchyScopeCapability}, the
- * declared-capability class that fails CLOSED. Spelled `_REQUIRED` like the
- * ledger's other "a declaration is owed and absent" refusals
- * (`WRITABLE_PACKAGE_REQUIRED`).
- */
-class StackHierarchyScopeCapabilityRequiredError extends StackRefusalError {
-  readonly code = 'STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED';
-
-  constructor(message: string, issues: readonly string[]) {
-    super('StackHierarchyScopeCapabilityRequiredError', message, issues);
-  }
-}
-
-/**
  * [ADR-0112 · #15963] An auto-launched flow is declared while `requires` omits
  * `triggers`, `automation`, or both — the pair that installs its trigger
  * (#20332) — {@link validateTriggerCapability}, the declared-capability class
  * that fails SILENT. One code for every arm: which token is missing is in the
- * finding, not in the code. Same `_REQUIRED` spelling as its hierarchy sibling.
+ * finding, not in the code. Spelled `_REQUIRED` like the ledger's other "a
+ * declaration is owed and absent" refusals (`WRITABLE_PACKAGE_REQUIRED`).
  */
 class StackTriggerCapabilityRequiredError extends StackRefusalError {
   readonly code = 'STACK_TRIGGER_CAPABILITY_REQUIRED';
@@ -4745,7 +4731,7 @@ class StackTriggerCapabilityRequiredError extends StackRefusalError {
  * {@link validateWebhookCapability}, the third declared-capability refusal and,
  * like its trigger sibling, of the class that fails SILENT. One code for every
  * arm: which token is missing is in the finding, not in the code. Same
- * `_REQUIRED` spelling as its trigger and hierarchy siblings.
+ * `_REQUIRED` spelling as its trigger sibling.
  */
 class StackWebhookCapabilityRequiredError extends StackRefusalError {
   readonly code = 'STACK_WEBHOOK_CAPABILITY_REQUIRED';
@@ -7329,29 +7315,7 @@ function mergeActionsIntoObjects(config: ObjectStackDefinition): ObjectStackDefi
  * ```
  */
 /**
- * [ADR-0057] HIERARCHY access scopes (`unit` / `unit_and_below` /
- * `own_and_reports`) are an ENTERPRISE capability — their enforcement ships in
- * `@objectstack/security-enterprise`, not the open edition. A stack that uses
- * one MUST declare `requires: ['hierarchy-security']`; otherwise the open
- * runtime would silently fail closed to owner-only (the metadata would lie,
- * ADR-0049). This makes that an authoring-time error instead.
- */
-function validateHierarchyScopeCapability(data: unknown): string[] {
-  const d = data as { requires?: unknown; permissions?: unknown };
-  const requires = Array.isArray(d?.requires) ? (d.requires as string[]) : [];
-  if (requires.includes('hierarchy-security')) return [];
-  // The scope list and the finding sentence are shared with the runtime
-  // metadata save/publish gate, which judges the same grant (#26188).
-  return findHierarchyScopeGrants(d?.permissions).map((g) =>
-    `${g.finding}. ` +
-    `Declare \`requires: ['hierarchy-security']\` (provided by @objectstack/security-enterprise) — ` +
-    `the open edition cannot enforce it and would fail closed to owner-only.`,
-  );
-}
-
-/**
- * Auto-launched flows are an ENFORCED capability class, exactly like the
- * hierarchy scopes above: the trigger that fires a `record_change` /
+ * Auto-launched flows are an ENFORCED capability class: the trigger that fires a `record_change` /
  * `schedule` / `time_relative` / `api` flow ships in `@objectstack/trigger-*`
  * and is installed by the PAIR `requires: ['automation', 'triggers']`.
  * `triggers` mounts the trigger plugins
@@ -7537,8 +7501,8 @@ function validateWebhookCapability(data: unknown): string[] {
  * reference that NO runtime provides, so every runtime would otherwise SILENTLY
  * ignore it (declared ≠ enforced). Fail at the producer, loudly (Prime
  * Directive #12): the vocabulary is the union of every token the framework CLI
- * and cloud's objectos-runtime resolve, plus the enterprise plugin-provided ones
- * (`hierarchy-security` / `ai-seat` / `governance`). The legacy `aiStudio` /
+ * and cloud's objectos-runtime resolve (`ai-seat` / `governance` are the
+ * latter's). The legacy `aiStudio` /
  * `aiSeat` aliases were removed in #3308, so those now reject too. A RETIRED
  * capability (`RETIRED_PLATFORM_CAPABILITY_GUIDANCE`, e.g. `reports`) rejects
  * with its retirement prescription instead of the typo advice. Returns one
@@ -8022,13 +7986,6 @@ function buildDefinedStack(
     const header = `defineStack single-app validation failed (${appErrors.length} issue${appErrors.length === 1 ? '' : 's'}):`;
     const lines = appErrors.map((e) => `  ✗ ${e}`);
     throw new StackSingleAppViolationError(`${header}\n\n${lines.join('\n')}`, appErrors);
-  }
-
-  const hierErrors = validateHierarchyScopeCapability(data);
-  if (hierErrors.length > 0) {
-    const header = `defineStack hierarchy-scope capability validation failed (${hierErrors.length} issue${hierErrors.length === 1 ? '' : 's'}):`;
-    const lines = hierErrors.map((e) => `  ✗ ${e}`);
-    throw new StackHierarchyScopeCapabilityRequiredError(`${header}\n\n${lines.join('\n')}`, hierErrors);
   }
 
   const triggerErrors = validateTriggerCapability(data);
