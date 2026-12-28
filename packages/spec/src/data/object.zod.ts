@@ -37,6 +37,7 @@ import { refuseDishonestClosedStates } from './closed-states';
 import {
   EXTENSION_OWNING_COMPANY_SCHEMA,
   OBJECT_OWNING_COMPANY_SCHEMA,
+  refuseCompanyUniqueWithoutCompany,
   refuseDishonestExtensionInheritFrom,
   refuseDishonestInheritFrom,
   refuseOwnOwningCompanyColumn,
@@ -614,7 +615,8 @@ const declaredIndexUniqueScopeError: z.core.$ZodErrorMap = (issue) => {
   return (
     `Invalid unique scope ${spelled}. Allowed: false, 'organization' ` +
     `(one holder per organization — the driver prepends the NULL-safe ` +
-    `organization key part to \`fields\` at registration), or 'global' ` +
+    `organization key part to \`fields\` at registration), 'company' ` +
+    `(one holder per company, by the company the record itself names), or 'global' ` +
     `(one holder across the whole installation — materialized over exactly ` +
     `\`fields\`). Bare true is not accepted on a declared index: state the ` +
     `scope.${nearMiss}`
@@ -634,7 +636,7 @@ const declaredIndexUniqueScopeError: z.core.$ZodErrorMap = (issue) => {
  * is the key's default.
  */
 const DeclaredIndexUniqueScopeSchema = lazySchema(() =>
-  z.union([z.literal(false), z.literal('global'), z.literal('organization')], {
+  z.union([z.literal(false), z.literal('global'), z.literal('organization'), z.literal('company')], {
     error: declaredIndexUniqueScopeError,
   }),
 );
@@ -675,6 +677,12 @@ export const IndexSchema = lazySchema(() => strictObject({
   //     Materialization lands with #5030's driver PR. On an object with no
   //     organization column it degrades to the listed columns alone,
   //     mirroring field-level behavior.
+  //   - `'company'` — one holder per company, by the company the record names
+  //     (`owning_company_id`): the driver prepends the organization key part
+  //     and `COALESCE(owning_company_id, '__none__')`. An index that lists
+  //     `owning_company_id` itself keeps its place in the key, folded the same
+  //     way. Never degrades: refused on an object the platform writes no
+  //     company on.
   //   - bare `true` — REFUSED since protocol 18 (#5082, ADR-0120 D7). It
   //     was the positional spelling of `'global'`, the one spelling whose
   //     meaning was encoded by position (the #4986 trap): 17.x warned
@@ -689,7 +697,7 @@ export const IndexSchema = lazySchema(() => strictObject({
   // `fields: ['organization_id', 'code']`" survives as valid legacy input,
   // but new code says `unique: 'organization'` — the hand-written composite
   // is NOT NULL-safe (#5030).
-  unique: DeclaredIndexUniqueScopeSchema.optional().default(false).describe("Whether the index enforces uniqueness, and at which scope (ADR-0120). 'global' = materialized over exactly `fields`, no organization column injected — one holder across the whole installation; 'organization' = the driver prepends the NULL-safe organization key part (COALESCE(organization_id, '__global__')) at registration — one holder per organization; false/omitted = not unique. Bare true is refused (retired at protocol 18 — it was the positional spelling of 'global'): state the scope. 'tenant'/'org' are rejected — the word is 'organization'").meta({ title: 'Unique' }),
+  unique: DeclaredIndexUniqueScopeSchema.optional().default(false).describe("Whether the index enforces uniqueness, and at which scope (ADR-0120). 'global' = materialized over exactly `fields`, no organization column injected — one holder across the whole installation; 'organization' = the driver prepends the NULL-safe organization key part (COALESCE(organization_id, '__global__')) at registration — one holder per organization; 'company' = one holder per company, by the company the record itself names: the driver also prepends COALESCE(owning_company_id, '__none__'), so records without a company are one group (refused on an object the platform writes no company on); false/omitted = not unique. Bare true is refused (retired at protocol 18 — it was the positional spelling of 'global'): state the scope. 'tenant'/'org' are rejected — the word is 'organization'").meta({ title: 'Unique' }),
 
 }));
 
@@ -5913,6 +5921,9 @@ const ObjectSchemaBase = strictObject(
   // column the platform writes the company in.
   refuseDishonestInheritFrom(object, ctx);
   refuseOwnOwningCompanyColumn(object, ctx);
+  // [ADR-0120, note of 2026-12-27] …and `unique: 'company'` asks for that
+  // column, on a field or on a declared index.
+  refuseCompanyUniqueWithoutCompany(object, ctx);
   // [cloud#3652 ruling D3] Each `renamedFrom` entry names one earlier key of
   // its field — not its own, not a live sibling's, not one another field
   // claims, once — the same door: only the object holds the field map.

@@ -98,11 +98,14 @@ import {
   RECYCLE_BIN_GRANT_KEYS,
   RECYCLE_BIN_OBJECT,
   RecycleBinSnapshotSchema,
+  isCompanyUnique,
+  isUniqueDeclared,
   type EngineQueryOptions,
   type RecycleBinClearedReference,
   type RecycleBinSnapshotRow,
 } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { SystemFieldName } from '@objectstack/spec/system';
 import type { Logger } from '@objectstack/core';
 import { isUniqueViolationError, keysetWalk, redactBoundStatement, uniqueViolationField } from '@objectstack/types';
 import { objectPermissionGrants, type EffectiveObjectPermission, type TenantLayer0Verdict } from '@objectstack/spec/security';
@@ -117,6 +120,8 @@ import { resolveTenantFieldName } from '../tenancy/system-write-organization.js'
 import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
 import { restoreHooksFor, type RestoreHookHost, type RestoreHooks } from './restore-hooks.js';
+
+const OWNING_COMPANY = SystemFieldName.OWNING_COMPANY_ID;
 
 /**
  * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A] The engine slot
@@ -695,12 +700,14 @@ async function judgeRestore(
     if (await isLive(row.object, { id: row.id })) throw uniqueValueTakenRefusal(entryId, row, 'id', fieldLabelOf.call(this, row.object, 'id', context));
     const tenantField = resolveTenantFieldName(schema);
     for (const [field, def] of Object.entries(fields)) {
-      if (field === 'id' || !(def?.unique === true || def?.unique === 'organization' || def?.unique === 'global')) continue;
+      if (field === 'id' || !isUniqueDeclared(def?.unique)) continue;
       const value = row.values[field];
       if (!holdsValue(value) || (typeof value === 'object')) continue;
       const where: Record<string, unknown> = { [field]: value };
       // A per-organization unique value is unique within the row's own organization.
       if (def.unique !== 'global' && tenantField && holdsValue(row.values[tenantField])) where[tenantField] = row.values[tenantField];
+      // …and a per-company one within the row's own company; the rows without one are one group (ADR-0120, note of 2026-12-27).
+      if (isCompanyUnique(def.unique)) where[OWNING_COMPANY] = row.values[OWNING_COMPANY] ?? null;
       if (await isLive(row.object, where)) throw uniqueValueTakenRefusal(entryId, row, field, fieldLabelOf.call(this, row.object, field, context));
     }
   }

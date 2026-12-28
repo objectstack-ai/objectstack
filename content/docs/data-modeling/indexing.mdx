@@ -15,6 +15,9 @@ indexes: [
   // Unique index — one holder per organization
   { fields: ['email'], unique: 'organization' },
 
+  // Unique index — one holder per company of the organization
+  { fields: ['invoice_no'], unique: 'company' },
+
   // Unique index — one holder across the whole installation
   { fields: ['hostname'], unique: 'global' },
 
@@ -35,6 +38,7 @@ within**:
 | Scope | Meaning | Materializes as |
 |:---|:---|:---|
 | `unique: 'organization'` | One holder **per organization** | `(COALESCE(organization_id, '__global__'), …fields)` |
+| `unique: 'company'` | One holder **per company** of an organization ([see below](#one-holder-per-company)) | `(organization_id, COALESCE(owning_company_id, '__none__'), …fields)` |
 | `unique: 'global'` | One holder across the **whole installation** | exactly the listed column(s) |
 
 ```typescript
@@ -101,6 +105,75 @@ installation-wide unique index rejects the second organization's `CASE-00001`
 on insert. Use `unique: 'organization'` so the constraint matches the sequence
 that feeds it.
 </Callout>
+
+### One holder per company
+
+An organization can hold several companies, and each may number its documents on
+its own: two companies may both have an invoice `INV-0001`. Declare that with
+`unique: 'company'`:
+
+```typescript
+invoice_no: Field.text({ label: 'Invoice number', unique: 'company' }),
+
+indexes: [
+  // you list neither organization_id nor owning_company_id
+  { fields: ['fiscal_year', 'voucher_no'], unique: 'company' },
+]
+```
+
+The company compared is the one the record itself names in `owning_company_id`,
+[the company a record belongs to](/docs/data-modeling/objects#the-company-a-record-belongs-to).
+
+- **Records without a company share one group per organization.** An organization
+  that keeps no companies has only that group, so there `'company'` refuses
+  exactly what `'organization'` refuses.
+- **An empty value is not compared**, as with every other scope.
+- **It opens and closes nothing.** A refused save answers `409 UNIQUE_VIOLATION`
+  as for any unique field, whether or not the person can see the other record.
+- **Keep `'organization'` where one number means one record for the whole
+  group**: a customer number, a product code, anything another system looks up
+  without naming a company. The auto-number sequence counts per organization, so
+  an `autonumber` field gains nothing from `'company'`.
+
+**The object must have a company on its records.** That is an object with
+`ownership: 'user'` (the default) whose table the platform stores. Anywhere else,
+such as `ownership: 'org'`, `systemFields: false` or an `external` object, the
+declaration is refused at parse, and `os validate` names the field or the index. It is
+never read as another scope. An object extension is held to the object it
+extends: where that object has no company, the extension's unique is not built,
+and an error line at start says so.
+
+**Such a value does not name one record.** Each company may hold it, so the
+platform never looks a record up by it alone:
+
+- a reference cell of an import does not try the field;
+- an import or a batch `upsert` whose match key is only this field, or only this
+  index, is refused with a `400`. In an import, add `owning_company_id` to the key
+  and to each row, or match on a field that is unique in the organization.
+
+**Changing the scope of a stored object.** `os migrate plan` shows the change and
+`os migrate apply` makes it. A start alone does not, except in development with
+`autoMigrate: 'safe'`. Until then the old index stands, and a second company's
+number is still refused.
+
+- **From a wider scope to `'company'`** every stored record stays valid. The new
+  index is built first, then the old one goes.
+- **An index you named** keeps its name, so it is dropped and built again under
+  that name, and only with `os migrate apply --allow-destructive`.
+- **An index that lists `owning_company_id` itself** gets stricter: before, records
+  without a company were not compared, and now they are one group. The plan
+  lists the values that two of them share, and the new index is not built until
+  they are resolved.
+- **Back to a wider scope** two companies may hold one value by then. The plan
+  lists those values in the same way.
+
+**MongoDB does not support it yet.** There, an object that declares
+`unique: 'company'` is not served: the start names it and its fields in an error
+line, and every read and write of it is refused with the same sentence, the
+records it already holds included. The rest of the app runs. The same is true of
+an object that an extension of another package adds the scope to. Disabling that
+package is not enough, because the database keeps what it added: uninstall it and
+restart the server, or give its field or index another scope.
 
 ### Already have a hand-written organization composite?
 

@@ -76,6 +76,53 @@ describe('[ADR-0117] the registry and the owning company', () => {
     expect(served()).toBeUndefined();
   });
 
+  describe("[ADR-0120, note of 2026-12-27] unique: 'company'", () => {
+    const STOCK: Body = { name: 'stock', label: 'Stock', ownership: 'business_unit', sharingModel: 'public_read', fields: { code: { type: 'text', label: 'Code' } } };
+    const number = (unique: unknown) => ({ erp_ref: { type: 'text', label: 'ERP number', unique } });
+    let error: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => { error = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+    afterEach(() => { error.mockRestore(); });
+    const errors = () => error.mock.calls.map((c: unknown[]) => String(c[0]));
+
+    it('registers it on an object whose records have a company', () => {
+      own({ ...ORDER, fields: { ...ORDER.fields, ...number('company') }, indexes: [{ fields: ['contract'], unique: 'company' }] });
+      expect(served().fields.erp_ref.unique).toBe('company');
+      expect(served().indexes).toContainEqual({ fields: ['contract'], unique: 'company' });
+    });
+
+    it.each([
+      ['a field', { fields: number('company') }, 'field `erp_ref`'],
+      ['an index', { indexes: [{ fields: ['code'], unique: 'company' }] }, 'the index on (code)'],
+    ])('refuses %s of an object without one, and registers nothing', (_what, over, named) => {
+      expect(() => own({ ...STOCK, ...over })).toThrow(expect.objectContaining({
+        name: 'ObjectCompanyUniqueRefusedError', code: 'INVALID_METADATA', status: 422, message: expect.stringContaining(named),
+      }));
+      expect(served('stock')).toBeUndefined();
+    });
+
+    it('does not build an extension\'s on an object without one, and names it once at error, whichever registers first', () => {
+      registry.registerObject({ name: 'stock', fields: { ...number('company'), note: { type: 'text', label: 'Note' } },
+        indexes: [{ fields: ['code'], unique: 'company' }, { fields: ['note'], unique: 'organization' }] } as any, 'other', undefined, 'extend', 200);
+      own(STOCK);
+      expect(served('stock').fields.erp_ref.unique).toBe(false);
+      expect(served('stock').fields.note).toBeDefined();
+      const uniques = (served('stock').indexes ?? []).filter((i: Body) => i.unique);
+      expect(uniques).toEqual([{ fields: ['note'], unique: 'organization' }]);
+      served('stock');
+      expect(errors()).toHaveLength(2);
+      expect(errors()[0]).toContain('The extension of object "stock" from package "other" declares `unique: \'company\'` on field `erp_ref`');
+      expect(errors()[0]).toContain('It is NOT enforced');
+    });
+
+    it('serves an extension\'s on an object that has one', () => {
+      own(ORDER);
+      extend({ fields: number('company'), indexes: [{ fields: ['erp_ref', 'contract'], unique: 'company' }] }, 'other');
+      expect(served().fields.erp_ref.unique).toBe('company');
+      expect(served().indexes).toContainEqual({ fields: ['erp_ref', 'contract'], unique: 'company' });
+      expect(errors()).toEqual([]);
+    });
+  });
+
   it('leaves the column to the author on an object owned by a unit, whose company the platform does not write', () => {
     const mine = { type: 'lookup', reference: 'department', label: 'Mine' };
     own({ name: 'stock', label: 'Stock', ownership: 'business_unit', sharingModel: 'public_read', fields: { [COLUMN]: mine } });
