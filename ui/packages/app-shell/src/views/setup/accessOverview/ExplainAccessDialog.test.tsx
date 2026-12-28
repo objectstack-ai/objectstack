@@ -30,6 +30,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { CustomSharingModel } from '@objectstack/spec/data';
 import { ExplainDecisionSchema, type ExplainDecision } from '@objectstack/spec/security';
 import { accessOverviewCopy, accessOverviewFormatter, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 import { loadServedVocabulary, servedWords, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
@@ -577,7 +578,7 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
   });
 
   it('own company is named where it opens records to this person for this operation, and nowhere else', () => {
-    const reach = (operation: ExplainDecision['operation'], model: string, effect: 'private' | 'read' | 'public', posture?: 'EXTERNAL') => {
+    const reach = (operation: ExplainDecision['operation'], model: CustomSharingModel, effect: 'private' | 'read' | 'public', posture?: 'EXTERNAL') => {
       const d = structuredClone(SEED.company);
       d.operation = operation;
       if (posture) d.principal.posture = posture;
