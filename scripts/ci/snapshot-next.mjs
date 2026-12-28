@@ -25,6 +25,12 @@
 //       the stable sweep reads release.yml's runs (release-pending-publish.mjs
 //       `collectWaitingRuns` and `collectPublishRuns`). Reads only; a read it
 //       cannot complete is NOT MEASURED, never "clear".
+//   node scripts/ci/snapshot-next.mjs name-version
+//       right before `changeset version --snapshot next`: reads every member's
+//       versions on npm, names the day's next free number, and writes the
+//       `snapshot` block that makes the version step write
+//       `X.Y.Z-next.YYYYMMDD.N` (header, "The version"). Workspace only; the
+//       lane commits none of it.
 //   node scripts/ci/snapshot-next.mjs record-commit --commit SHA
 //       after `changeset version --snapshot next`, before the guard: writes
 //       `gitHead: SHA` into every publishable manifest, the way TypeScript's
@@ -38,12 +44,13 @@
 //       packed manifests, since pnpm substitutes `workspace:*` at pack time --
 //       when a packed manifest still carries a `workspace:` range or a range on
 //       a group member that the snapshot version does not satisfy, or (with
-//       `--commit`) records a `gitHead` other than SHA.
+//       `--commit`) records a `gitHead` other than SHA. It also asks npm once
+//       more, and fails when any member already has the snapshot version there.
 //   node scripts/ci/snapshot-next.mjs verify --record FILE --version V
 //       after the publish: every member's `next` is V and `latest` did not move.
 //   node scripts/ci/snapshot-next.mjs dry-run [--main-ref REF] [--keep]
 //       the rehearsal: the registry reading of `preflight` (reported, not
-//       stopped on), then the bare `changeset version --snapshot next`, then
+//       stopped on), then `name-version`, the bare `changeset version --snapshot next`,
 //       `guard` with the pack, then the tree put back. Publishes nothing and
 //       needs no npm token. Run locally or by the lane before the approval.
 //       It refuses a dirty tree and owns the tree while it runs: the restore
@@ -140,6 +147,28 @@
 // refused. The hour itself is release.yml's to argue, at its `schedule:` block;
 // nothing here spells it.
 //
+// ## The version (ADR-0125, amendment of 2026-12-28, #46435)
+//
+// `X.Y.Z-next.YYYYMMDD.N`, say `19.1.0-next.20261228.1`: the stable version the
+// pending changesets add up to (the number the Version Packages PR shows), the
+// UTC date of the version step, and the day's number, from 1. Changesets has no
+// date-only placeholder, so `name-version` writes the date and the number into
+// the `snapshot` block of the runner's `.changeset/config.json`.
+//
+// N is one more than the highest N ANY member has on npm for that date, over
+// every X.Y.Z. A publish that stopped half way has therefore used its number,
+// and the snapshot that repairs it gets a new one. That matters because
+// `changeset publish` skips a version npm already has: a second build under a
+// used number would complete the first one's group with other code. A read can
+// be minutes old, and the build runs in between, so `guard` asks npm again and
+// refuses a version any member already has.
+//
+// `X.Y.Z-next.N`, a release-candidate cycle's version, has one number after
+// `next` and never matches SNAPSHOT_VERSION. ⚠️ Semver puts a snapshot of a
+// version ABOVE that version's candidates (20261228 > 0), so a caret range on
+// a candidate can resolve to an older snapshot. The packages and the scaffolds
+// pin each other exactly, so none of ours does.
+//
 // ## Where the tooling runs from
 //
 // The preflight selects a commit OLDER than main's tip by construction (the
@@ -193,7 +222,7 @@
 // `snapshotCardIdentity`, the full-run card's own filer and de-dup -- no second
 // filer). The same card files on a publish that fails AFTER the approval, a
 // half-finished publish included: the fix is a fresh complete snapshot with a
-// new timestamp, never a republish into it and never a touch of `latest`. A
+// new number, never a republish into it and never a touch of `latest`. A
 // success files nothing; a quiet skip files nothing; GitHub mails a scheduled
 // run's failure to the cron's author alone, so nothing here relies on that mail.
 //
@@ -278,12 +307,11 @@ export const PUBLISH_SCRIPT_CALL = 'bash scripts/release-snapshot-publish.sh';
 export const PUBLISH_LINE = `${PUBLISH_COMMAND} || publish_status=$?`;
 export const VERSION_COMMAND = 'changeset version --snapshot next';
 
-// The version `changeset version --snapshot next` writes with this repository's
-// `.changeset/config.json` (no `snapshot` block): `0.0.0-<tag>-<UTC datetime>`,
-// the template-less default of @changesets/assemble-release-plan. `0.0.0` puts a
-// snapshot below every stable version, which is what lets the stable lane's
-// dist-tag step move `next` up to each new stable (ADR-0125 amendment, line 7).
-export const SNAPSHOT_VERSION = /^0\.0\.0-next-\d{14}$/;
+// The version the version step writes once `name-version` has run (header, "The
+// version"). A snapshot sits below the stable version it leads up to, so the
+// stable lane's dist-tag step (scripts/release-dist-tags.mjs) moves `next` up
+// when that version ships, and leaves alone a `next` that is already ahead of it.
+export const SNAPSHOT_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-next\.(\d{8})\.([1-9]\d*)$/;
 
 // The @changesets/cli major whose publish rule (point 1 of the header) was read.
 export const CHANGESETS_CLI_MAJOR = 3;
@@ -312,6 +340,7 @@ export const LANE_TOOLING_CALL = `node "${LANE_TOOLING_DIR}/scripts/ci/snapshot-
 export const ROOT_ENV_LINE = `${ROOT_ENV}: \${{ github.workspace }}`;
 // The preflight job's other two refusing calls, and the recorded commit.
 export const STABLE_LANE_CALL = `${LANE_TOOLING_CALL} stable-lane --workflow release.yml`;
+export const NAME_VERSION_CALL = `${LANE_TOOLING_CALL} name-version`;
 export const RECORD_COMMIT_CALL = `${LANE_TOOLING_CALL} record-commit --commit "$COMMIT"`;
 // The quiet skip's switch, and how release.yml spells it on the preflight job's
 // refusing steps: present on the schedule, absent on a dispatch, by one
@@ -557,6 +586,33 @@ export function writeStepOutputs(outputs, env = process.env) {
   return true;
 }
 
+/** The UTC date a snapshot carries: `YYYYMMDD`. */
+export function snapshotDate(now) {
+  return new Date(now).toISOString().slice(0, 10).replaceAll('-', '');
+}
+
+/**
+ * The day's next free number (header, "The version") -- pure. `states` is the
+ * group as read from npm, a member never published being `null`.
+ */
+export function nextSnapshotNumber(states, date) {
+  let highest = 0;
+  for (const state of Object.values(states)) {
+    for (const version of state?.versionList ?? []) {
+      const m = SNAPSHOT_VERSION.exec(version);
+      if (m && m[1] === date) highest = Math.max(highest, Number(m[2]));
+    }
+  }
+  return highest + 1;
+}
+
+/** The members that already have `version` on npm: publishing it again would mix two builds. */
+export function takenVersionProblems(states, version) {
+  const taken = Object.keys(states).filter((name) => states[name]?.versionList?.includes(version)).sort();
+  if (taken.length === 0) return [];
+  return [`${version} is already on npm for ${taken.length} of ${Object.keys(states).length} member(s) (${taken.slice(0, 3).join(', ')}${taken.length > 3 ? ', ...' : ''}). \`changeset publish\` would skip those and add this build's packages beside them. Start a new snapshot; it takes the next number.`];
+}
+
 /** The versions the snapshot step wrote, judged as ONE snapshot of the whole group. */
 export function versionProblems(packages) {
   const problems = [];
@@ -564,7 +620,7 @@ export function versionProblems(packages) {
   for (const { name, version } of packages) {
     versions.add(version);
     if (!SNAPSHOT_VERSION.test(String(version))) {
-      problems.push(`${name}@${version} is not a \`next\` snapshot version (expected 0.0.0-next-YYYYMMDDHHMMSS). Either the version step did not run, or it found no changeset to version.`);
+      problems.push(`${name}@${version} is not a \`next\` snapshot version (expected X.Y.Z-next.YYYYMMDD.N). Either the version step did not run, it ran without \`name-version\`, or it found no changeset to version.`);
     }
   }
   if (packages.length === 0) problems.push('no publishable package was found, so there is nothing to judge -- refusing to pass over nothing');
@@ -643,7 +699,8 @@ export function packedManifestProblems(manifest, { name, version, fixedNames, co
       }
       if (!DEP_FIELDS.includes(field) || !fixed.has(dep)) continue;
       internal += 1;
-      if (!semver.validRange(range) || !semver.satisfies(version, range, { includePrerelease: true })) {
+      // npm's own reading, so no `includePrerelease`: `^18.0.0` never installs 18.4.0-next.*.
+      if (!semver.validRange(range) || !semver.satisfies(version, range)) {
         problems.push(`${name}: ${field}.${dep} is ${JSON.stringify(range)}, which the snapshot ${version} does not satisfy -- an install of ${name}@next would not resolve ${dep}@next`);
       }
     }
@@ -656,7 +713,7 @@ export function packedManifestProblems(manifest, { name, version, fixedNames, co
 // ---------------------------------------------------------------------------
 
 /**
- * One package's registry state: `{ distTags, versions }`, `null` when the
+ * One package's registry state: `{ distTags, versions, versionList }`, `null` when the
  * package has never been published (the abbreviated packument answers 404),
  * and a `RegistryUnreadable` throw when the registry did not answer. The
  * dist-tags endpoint is not used: for a scoped package that was never
@@ -684,7 +741,7 @@ export async function readRegistryState(name, { registry = DEFAULT_REGISTRY, fet
   if (!body || typeof body !== 'object' || typeof body['dist-tags'] !== 'object' || typeof body.versions !== 'object') {
     throw new RegistryUnreadable(`GET ${url} -> no dist-tags / versions in the answer`);
   }
-  return { distTags: { ...body['dist-tags'] }, versions: Object.keys(body.versions).length };
+  return { distTags: { ...body['dist-tags'] }, versions: Object.keys(body.versions).length, versionList: Object.keys(body.versions) };
 }
 
 /**
@@ -816,6 +873,26 @@ export async function preflight({
 }
 
 /**
+ * `name-version` (header, "The version"): the `snapshot` block the version step
+ * reads, written into the tree's `.changeset/config.json`. A workspace edit the
+ * lane never commits. A member npm did not answer for throws: its number could
+ * be a used one.
+ */
+export async function nameVersion({ root = REPO_ROOT, read = readRegistryState, now = Date.now() } = {}) {
+  const path = join(root, '.changeset/config.json');
+  const config = readJson(path);
+  const group = fixedGroup(config);
+  if (group.problem) throw new Error(group.problem);
+  const { states, unread } = await readGroupStates(group.names, { read });
+  if (unread.length > 0) throw new RegistryUnreadable(`the versions of ${unread.length} member(s) were not read, so which number is free today is unknown: ${unread.slice(0, 3).join('; ')}`);
+  const date = snapshotDate(now);
+  const number = nextSnapshotNumber(states, date);
+  config.snapshot = { useCalculatedVersion: true, prereleaseTemplate: `{tag}.${date}.${number}` };
+  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+  return { date, number, members: group.names.length };
+}
+
+/**
  * `record-commit` (header, check 5): `gitHead` -- the commit the snapshot is
  * cut from -- written into every publishable manifest after the version step,
  * the way TypeScript's nightly records its commit. A workspace edit the lane
@@ -857,8 +934,8 @@ function npmrcFiles(root, publishable) {
   return out;
 }
 
-/** After the version step: the static checks, the plan, and (with `packDir`) the packed manifests -- their recorded `gitHead` too, with `commit`. */
-export async function guard({ root = REPO_ROOT, packDir = null, env = process.env, commit = null } = {}) {
+/** After the version step: the static checks, the version still free on npm, the plan, and (with `packDir`) the packed manifests -- their recorded `gitHead` too, with `commit`. */
+export async function guard({ root = REPO_ROOT, packDir = null, env = process.env, commit = null, read = readRegistryState } = {}) {
   const problems = [];
   const pre = preModeRefusal(readOptional(join(root, '.changeset/pre.json')));
   if (pre) problems.push(pre);
@@ -876,6 +953,11 @@ export async function guard({ root = REPO_ROOT, packDir = null, env = process.en
 
   const report = { ok: false, version, tag: SNAPSHOT_TAG, members: group.names.length, planned: 0, packed: 0, internalRanges: 0, packages: [], problems };
   if (problems.length > 0 || !version) return report;
+
+  const { states, unread } = await readGroupStates(group.names, { read });
+  if (unread.length > 0) throw new RegistryUnreadable(`whether ${version} is already on npm was not read for ${unread.length} member(s): ${unread.slice(0, 3).join('; ')}`);
+  problems.push(...takenVersionProblems(states, version));
+  if (problems.length > 0) return report;
 
   const scratch = mkdtempSync(join(tmpdir(), 'snapshot-next-plan-'));
   try {
@@ -984,9 +1066,9 @@ function restoreTree(root, untrackedBefore) {
 /**
  * The dry run's early returns -- a reason recorded for every one, as the catch
  * path records it, so the card never says "no reason was recorded by the run".
- * `pre`, `tree`, `hasChangeset` and `env` are injectable for the self-test.
+ * `pre`, `tree`, `hasChangeset`, `name` and `env` are injectable for the self-test.
  */
-export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegistryState, mainRef = MAIN_REF, quietSkip = false, env = process.env, pre: runPreflight = preflight, tree = treeState, hasChangeset = (r) => existsSync(changesetBin(r)) } = {}) {
+export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegistryState, mainRef = MAIN_REF, quietSkip = false, env = process.env, pre: runPreflight = preflight, tree = treeState, hasChangeset = (r) => existsSync(changesetBin(r)), name = nameVersion } = {}) {
   console.log(`snapshot-next dry-run: nothing is published, tagged or pushed; no npm token is read.`);
   const head = run('git', ['rev-parse', 'HEAD'], { cwd: root }).stdout.trim();
   console.log(`tree: ${root} at ${head}`);
@@ -1011,6 +1093,8 @@ export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegist
   const packDir = mkdtempSync(join(tmpdir(), 'snapshot-next-pack-'));
   let report;
   try {
+    const named = await name({ root, read });
+    console.log(`name-version: number ${named.number} of ${named.date} (UTC) is free on every member.`);
     console.log(`version: ${VERSION_COMMAND} (bare; never \`pnpm run version\`)`);
     const v = run(changesetBin(root), ['version', '--snapshot', SNAPSHOT_TAG], { cwd: root });
     if (v.status !== 0) {
@@ -1028,7 +1112,7 @@ export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegist
     }
     console.log(`version step moved ${moved.length} path(s): ${kinds.manifest} package.json, ${kinds.changelog} CHANGELOG.md, ${kinds.changeset} .changeset/ file(s), ${kinds.other.length} other${kinds.other.length ? ` (${kinds.other.slice(0, 5).join(', ')})` : ''} -- none of it is ever committed.`);
     console.log(`record-commit: gitHead ${head} written into ${recorded} manifest(s) (never committed); the guard reads it back from every packed manifest.`);
-    report = await guard({ root, packDir, commit: head });
+    report = await guard({ root, packDir, commit: head, read });
   } finally {
     if (!keep) restoreTree(root, before);
     rmSync(packDir, { recursive: true, force: true });
@@ -1320,6 +1404,9 @@ export function snapshotWiring(yamlText, publishScriptText) {
       if (!/ --commit /.test(call)) findings.push(`\`${job}\` runs the preflight without \`--commit\` (\`${call.trim()}\`): the same-commit check would not be read`);
     }
   }
+  const nameCalls = snap.filter((line) => line.includes(NAME_VERSION_CALL));
+  const nameAt = at(snap, new RegExp(escapeRe(NAME_VERSION_CALL)));
+  if (nameCalls.length !== 1 || nameAt > versionAt || nameAt < at(snap, tooling('preflight'))) findings.push(`\`${SNAPSHOT_JOB}\` must run \`${NAME_VERSION_CALL}\` exactly once, after its preflight and before the version step (found ${nameCalls.length}): without it the version step writes \`0.0.0-next-<datetime>\``);
   const recordCommitAt = at(snap, new RegExp(escapeRe(RECORD_COMMIT_CALL)));
   if (recordCommitAt === -1) findings.push(`\`${SNAPSHOT_JOB}\` never runs \`${RECORD_COMMIT_CALL}\`: the snapshot would record no commit, and tomorrow's same-commit check could not read it back`);
   else if (!(versionAt < recordCommitAt && recordCommitAt < guardAt)) findings.push(`\`${SNAPSHOT_JOB}\` must run \`record-commit\` after the version step and before the guard`);
@@ -1807,7 +1894,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the RC cycle at both readings: the selected commit and main\'s tip': 8,
   'the fixed group: one group, equal to the publishable set': 5,
   'the debut rule: never published or no latest refuses': 4,
-  'the versions: one 0.0.0-next snapshot of the whole group': 5,
+  'the versions: one X.Y.Z-next.YYYYMMDD.N snapshot of the whole group': 5,
+  'the day\'s number: free on every member, used by a half-finished publish': 10,
   'the tag overrides: publishConfig, .npmrc and the environment': 6,
   'the plan: exactly the group at the snapshot, no git tag': 5,
   'the packed manifests: no workspace range, every intra-group range satisfied': 7,
@@ -1824,12 +1912,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'release.yml: exclusivity, evaluated job by job': 7,
   'release.yml: two clocks on one schedule': 13,
   'release.yml: the daily supersede job': 9,
-  'release.yml: the quiet skip and the card': 20,
+  'release.yml: the quiet skip and the card': 21,
   'release.yml: the lane\'s tooling runs from the workflow\'s own commit': 6,
   'supersede: yesterday\'s scheduled prompt is cancelled, nothing else is': 12,
   'release-snapshot-publish.sh, run with a stubbed changeset: npm\'s answer record': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 25;
+const SELF_TEST_BATTERY_FLOOR = 26;
 
 export async function selfTest() {
   const seen = new Map();
@@ -1847,7 +1935,7 @@ export async function selfTest() {
       failures.push(`[${open}] ${label} -- threw ${err.message}`);
     }
   };
-  const V = '0.0.0-next-20261106120000';
+  const V = '18.4.0-next.20261106.1';
   const FIXED = ['@objectstack/cli', '@objectstack/spec', '@objectstack/service-push'];
 
   battery('the RC cycle: pre mode refuses, exit and absence pass, the unreadable refuses');
@@ -1931,15 +2019,76 @@ export async function selfTest() {
   await t('a member with versions but no latest refuses', () => debutRefusals({ a: { distTags: { next: '1.0.0-next.0' } } }).length === 1);
   await t('every refusal is listed, in name order', () => debutRefusals({ z: null, a: null }).map((r) => r[0]).join() === 'a,z');
 
-  battery('the versions: one 0.0.0-next snapshot of the whole group');
+  battery('the versions: one X.Y.Z-next.YYYYMMDD.N snapshot of the whole group');
   await t('one snapshot version passes and is returned', () => {
     const r = versionProblems([{ name: 'a', version: V }, { name: 'b', version: V }]);
     return r.problems.length === 0 && r.version === V;
   });
   await t('a stable version refuses (the version step did not run)', () => versionProblems([{ name: 'a', version: '18.3.0' }]).problems.length === 1);
-  await t('a calculated-version snapshot refuses (it would sit above the next patch)', () => versionProblems([{ name: 'a', version: '18.4.0-next-20261106120000' }]).problems.length === 1);
-  await t('two snapshot versions refuse', () => versionProblems([{ name: 'a', version: V }, { name: 'b', version: '0.0.0-next-20261106120001' }]).problems.some((p) => p.includes('2 versions')));
+  await t('changesets\' own shapes, a candidate\'s X.Y.Z-next.N and a missing, zero or padded number each refuse', () => ['0.0.0-next-20261106120000', '18.4.0-next-20261106120000', '18.4.0-next.2', '18.4.0-next.20261106', '18.4.0-next.20261106.0', '18.4.0-next.20261106.01', '18.4.0-dev.20261106.1'].every((version) => versionProblems([{ name: 'a', version }]).problems.length === 1));
+  await t('two snapshot versions refuse', () => versionProblems([{ name: 'a', version: V }, { name: 'b', version: '18.4.0-next.20261106.2' }]).problems.some((p) => p.includes('2 versions')));
   await t('no package refuses rather than passing over nothing', () => versionProblems([]).problems.length === 1);
+
+  battery('the day\'s number: free on every member, used by a half-finished publish');
+  const on = (...versionList) => ({ distTags: { latest: '18.3.0' }, versions: versionList.length, versionList });
+  await t('the date is the UTC one, on both sides of midnight', () => snapshotDate('2026-12-28T23:59:59Z') === '20261228' && snapshotDate('2026-12-28T17:00:00-08:00') === '20261229');
+  await t('a day with nothing on npm starts at 1; the old shape, a candidate and another day count for nothing', () => nextSnapshotNumber({ a: on('18.3.0', '0.0.0-next-20261106120000', '18.4.0-next.7', '18.4.0-next.20261105.4'), b: null }, '20261106') === 1);
+  await t('⭐ a publish that reached ONE member has used its number', () => nextSnapshotNumber({ a: on('18.3.0'), b: on('18.3.0', V), c: on('18.3.0') }, '20261106') === 2);
+  await t('the number counts across X.Y.Z, and as a number (10 after 9)', () => nextSnapshotNumber({ a: on('18.4.0-next.20261106.9', '19.0.0-next.20261106.10') }, '20261106') === 11);
+  await t('⭐ a version any member already has is refused, naming it; a free one passes', () => {
+    const taken = takenVersionProblems({ a: on('18.3.0'), b: on(V), c: null }, V);
+    return taken.length === 1 && taken[0].includes('1 of 3') && taken[0].includes('(b)') && takenVersionProblems({ a: on('18.4.0-next.20261106.2'), c: null }, V).length === 0;
+  });
+  await t('order: a day\'s second above its first, the next day above both, all below the stable they lead up to and above the one before', () => {
+    const line = ['18.3.9', V, '18.4.0-next.20261106.2', '18.4.0-next.20261106.10', '18.4.0-next.20261107.1', '18.4.0'];
+    return line.slice(1).every((v, i) => semver.gt(v, line[i]));
+  });
+  await t('⛔ a stable range never resolves to a snapshot', () => ['^18.3.0', '~18.3.0', '18', '>=18.0.0', '*'].every((range) => semver.maxSatisfying(['18.3.0', V], range) === '18.3.0'));
+  {
+    const box = mkdtempSync(join(tmpdir(), 'snapshot-next-name-'));
+    const config = join(box, '.changeset/config.json');
+    mkdirSync(dirname(config));
+    const write = () => writeFileSync(config, JSON.stringify({ fixed: [FIXED], access: 'public' }));
+    const now = Date.parse('2026-11-06T13:40:00Z');
+    try {
+      await t('name-version writes the calculated version and the literal date and number, and keeps the rest of the config', async () => {
+        write();
+        const named = await nameVersion({ root: box, now, read: async (n) => (n === FIXED[1] ? on(V) : on('18.3.0')) });
+        const c = readJson(config);
+        return named.number === 2 && named.date === '20261106' && c.snapshot.useCalculatedVersion === true && c.snapshot.prereleaseTemplate === '{tag}.20261106.2' && c.access === 'public' && c.fixed[0].length === 3;
+      });
+      await t('one member npm did not answer for stops it, and nothing is written', async () => {
+        write();
+        try {
+          await nameVersion({ root: box, now, read: async (n) => { if (n === FIXED[2]) throw new RegistryUnreadable('boom'); return on('18.3.0'); } });
+          return false;
+        } catch (err) {
+          return err instanceof RegistryUnreadable && !Object.hasOwn(readJson(config), 'snapshot');
+        }
+      });
+      await t('⭐ the installed changesets writes that version from the block: a pending minor on 18.3.0 is 18.4.0-next.20261106.2', async () => {
+        const put = (path, text) => { mkdirSync(dirname(join(box, path)), { recursive: true }); writeFileSync(join(box, path), text); };
+        put('package.json', '{"name":"root","private":true,"version":"0.0.0"}');
+        put('pnpm-workspace.yaml', 'packages:\n  - packages/*\n');
+        put('pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
+        const names = FIXED.map((name) => [name, `packages/${name.split('/')[1]}/package.json`]);
+        for (const [name, path] of names) put(path, JSON.stringify({ name, version: '18.3.0', ...(name === FIXED[0] ? { dependencies: { [FIXED[1]]: 'workspace:*' } } : {}) }));
+        put('.changeset/one.md', `---\n"${FIXED[1]}": minor\n---\n\nOne.\n`);
+        put('.changeset/config.json', JSON.stringify({ changelog: false, commit: false, fixed: [FIXED], access: 'public', baseBranch: 'main' }));
+        const git = (...args) => run('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd: box });
+        git('init', '-q', '-b', 'main');
+        git('add', '-A');
+        git('commit', '-qm', 'c');
+        await nameVersion({ root: box, now, read: async () => on('18.3.0', V) });
+        const res = run(changesetBin(REPO_ROOT), ['version', '--snapshot', SNAPSHOT_TAG], { cwd: box });
+        if (res.status !== 0) throw new Error(`changeset version exited ${res.status}: ${(res.stderr || res.stdout).trim().slice(-300)}`);
+        const judged = versionProblems(names.map(([name, path]) => ({ name, version: readJson(join(box, path)).version })));
+        return judged.problems.length === 0 && judged.version === '18.4.0-next.20261106.2';
+      });
+    } finally {
+      rmSync(box, { recursive: true, force: true });
+    }
+  }
 
   battery('the tag overrides: publishConfig, .npmrc and the environment');
   await t('none passes', () => tagOverrideProblems({ manifests: [{ name: 'a', manifest: { publishConfig: { access: 'public' } } }], npmrcs: [{ path: '.npmrc', text: 'auto-install-peers=true\n' }], env: {} }).length === 0);
@@ -1978,7 +2127,7 @@ export async function selfTest() {
   await t('404 reads as never published', async () => (await readRegistryState('@o/a', { fetchImpl: answering(404, {}) })) === null);
   await t('200 reads dist-tags and a version count', async () => {
     const s = await readRegistryState('@o/a', { fetchImpl: answering(200, { 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': {} } }) });
-    return s.distTags.latest === '1.0.0' && s.versions === 1;
+    return s.distTags.latest === '1.0.0' && s.versions === 1 && s.versionList.join() === '1.0.0';
   });
   await t('a 401 (the dist-tags endpoint\'s answer for a never-published scoped name) is unreadable, never "absent"', async () => {
     try {
@@ -2045,7 +2194,7 @@ export async function selfTest() {
         return err instanceof RegistryUnreadable;
       }
     };
-    return (await unreadable(versionDoc(404, {}))) && (await unreadable(versionDoc(200, { version: '0.0.0-next-20261105120000', gitHead: C1 })));
+    return (await unreadable(versionDoc(404, {}))) && (await unreadable(versionDoc(200, { version: '18.4.0-next.20261105.1', gitHead: C1 })));
   });
   // The whole preflight on this repository's real group, every member published,
   // `next` on the anchor at the snapshot, the version document stubbed.
@@ -2343,7 +2492,7 @@ export async function selfTest() {
     git('add', 'a');
     git('commit', '-qm', 'c');
     const passPre = async () => ({ ok: true, members: 0, refusals: [], unread: [], next: { anchor: 'x', version: null, commit: null } });
-    const drive = (over) => dryRun({ root: tree, pre: passPre, env: { GITHUB_OUTPUT: out }, ...over });
+    const drive = (over) => dryRun({ root: tree, pre: passPre, name: async () => ({ date: '20261106', number: 1 }), env: { GITHUB_OUTPUT: out }, ...over });
     const recorded = () => (existsSync(out) ? readFileSync(out, 'utf8') : '');
     const mutedLog = console.log;
     const mutedErr = console.error;
@@ -2610,6 +2759,11 @@ export async function selfTest() {
   });
   await t('a select step that no longer classifies by event (the schedule test gone) is refused', () => fires(mutPre(/\n {14}if \[ "\$\{EVENT_NAME\}" = 'schedule' \]; then\n/, '\n              if false; then\n'), 'does not classify'));
   await t('a preflight (either job) without --commit is refused: the same-commit check would not be read', () => fires(mutPre(/(snapshot-next\.mjs"? preflight --main-ref refs\/remotes\/origin\/main) --commit "\$COMMIT"/, '$1'), 'without `--commit`') && fires(mutSnap(/(snapshot-next\.mjs"? preflight --main-ref refs\/remotes\/origin\/main) --commit "\$COMMIT"/, '$1'), 'without `--commit`'));
+  await t('a snapshot job that never names the version, names it after the version step, or names it twice, is refused', () => {
+    const line = new RegExp(`\\n {8}run: ${escapeRe(NAME_VERSION_CALL)}\\n`);
+    const gone = mutSnap(line, '\n        run: true\n');
+    return fires(gone, 'name-version') && fires(mutSnap(line, `\n        run: ${NAME_VERSION_CALL} && ${NAME_VERSION_CALL}\n      - run: ${NAME_VERSION_CALL}\n`), 'exactly once') && fires(gone.replace(/(\n {10}pnpm exec changeset version --snapshot next\n)/, `$1          ${NAME_VERSION_CALL}\n`), 'before the version step');
+  });
   await t('a snapshot job that never records the commit, records it after the guard, or guards without reading it back, is refused', () => fires(mutSnap(new RegExp(`\\n {8}run: ${escapeRe(RECORD_COMMIT_CALL)}\\n`), '\n        run: true\n'), 'never runs') && fires(mutSnap(new RegExp(`\\n {6}- name: [^\\n]*\\n(?: {8}[^\\n]*\\n)*? {8}run: ${escapeRe(RECORD_COMMIT_CALL)}\\n`), '\n').replace(new RegExp(`(\\n {8}run: ${escapeRe(LANE_TOOLING_CALL)} guard[^\\n]*\\n)`), `$1      - run: ${RECORD_COMMIT_CALL}\n`), 'before the guard') && fires(mutSnap(/(snapshot-next\.mjs"? guard --pack-dir "\$\{RUNNER_TEMP\}\/snapshot-next-pack") --commit "\$COMMIT"/, '$1'), 'read the recorded commit back'));
   await t('⛔ a snapshot job, or a supersede, whose if: does not require an empty `refusal` output is refused: a quiet skip is a GREEN preflight', () => fires(mutSnap(/\n {6}needs\.snapshot-next-preflight\.outputs\.refusal == '' &&\n/, '\n'), `\`${SNAPSHOT_JOB}\`'s \`if:\` does not require`) && fires(mutSup(/\n {6}needs\.snapshot-next-preflight\.outputs\.refusal == '' &&\n/, '\n'), `\`${SUPERSEDE_JOB}\`'s \`if:\` does not require`));
   await t('a card job under success() (which never reaches a failed upstream) is refused, and one that lost a case is refused', () => fires(mutCard(/(\n {4}if: >-\n\s*)always\(\) &&/, '$1success() &&'), 'always()') && fires(mutCard(/ \|\|\n\s*\(needs\.snapshot-next\.result == 'failure' &&\n\s*needs\.snapshot-next\.outputs\.refusal == ''\)/, ''), 'two cases'));
@@ -2636,7 +2790,7 @@ export async function selfTest() {
     return [preLines, snapLines].every((lines) => once(lines, LANE_TOOLING_TAKE) && once(lines, LANE_TOOLING_LINK) && lines.some((l) => l.trim() === ROOT_ENV_LINE) && !lines.some((l) => /\bnode scripts\/ci\/snapshot-next\.mjs\b/.test(l)) && lines.filter((l) => l.includes(LANE_TOOLING_CALL)).length >= 3)
       && idx(preLines, LANE_TOOLING_TAKE) < idx(preLines, 'git checkout --quiet --detach')
       && idx(snapLines, LANE_TOOLING_TAKE) < idx(snapLines, 'uses: ./.github/actions/setup-workspace')
-      && preLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 4 && snapLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 4;
+      && preLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 4 && snapLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 5;
   });
   await t('⛔ a call off the selected commit\'s tree, in either job, is refused', () => fires(mutPre(`${LANE_TOOLING_CALL} preflight`, 'node scripts/ci/snapshot-next.mjs preflight'), 'off the selected commit') && fires(mutSnap(`${LANE_TOOLING_CALL} record-commit`, 'node scripts/ci/snapshot-next.mjs record-commit'), 'off the selected commit'));
   await t('a take moved after the detach is refused, and a job that never takes the tooling is refused', () => {
@@ -2659,8 +2813,8 @@ export async function selfTest() {
   });
 
   battery('supersede: yesterday\'s scheduled prompt is cancelled, nothing else is');
-  const NOW = '2026-11-06T01:17:40Z';
-  const YDAY = '2026-11-05T01:17:35Z';
+  const NOW = '2026-11-06T13:17:40Z';
+  const YDAY = '2026-11-05T13:17:35Z';
   const snapJob = (status, sha = '0123456789ab') => ({ name: `Snapshot next of main ${sha} (awaiting approval)`, status });
   const aRun = (id, over = {}) => ({ id, event: 'schedule', status: 'waiting', createdAt: YDAY, jobs: [snapJob('waiting')], environments: ['release'], ...over });
   const judgeRuns = (runs) => judgeSnapshotPrompts({ runs, currentRunId: '200', currentCreatedAt: NOW });
@@ -2682,8 +2836,8 @@ export async function selfTest() {
     return r.cancel.length === 0 && /stable/.test(r.untouched[0].reason) && PUBLISH_JOB_NAME.test('Publish 18.4.0 to npm (awaiting approval)');
   });
   await t('a run waiting on another environment, or with no snapshot job waiting, is untouched', () => judgeRuns([aRun('100', { environments: ['staging'] })]).cancel.length === 0 && judgeRuns([aRun('100', { jobs: [snapJob('completed')] })]).cancel.length === 0);
-  await t('a run no older than the calling one is untouched', () => judgeRuns([aRun('300', { createdAt: '2026-11-07T01:17:35Z' })]).cancel.length === 0);
-  await t('two older unapproved proposals are both cancelled (each judged on its own)', () => judgeRuns([aRun('100'), aRun('101', { createdAt: '2026-11-04T01:17:35Z' })]).cancel.length === 2);
+  await t('a run no older than the calling one is untouched', () => judgeRuns([aRun('300', { createdAt: '2026-11-07T13:17:35Z' })]).cancel.length === 0);
+  await t('two older unapproved proposals are both cancelled (each judged on its own)', () => judgeRuns([aRun('100'), aRun('101', { createdAt: '2026-11-04T13:17:35Z' })]).cancel.length === 2);
   // The live path, with a stubbed Actions API.
   const stubHttp = ({ waiting = [], scheduled = [], runs = {}, cancelStatus = 202, fail = null }) => {
     const seen = [];
@@ -2933,6 +3087,16 @@ async function main(argv = process.argv.slice(2)) {
     writeStepOutputs({ 'publish-mode': result.mode });
     return 0;
   }
+  if (mode === 'name-version') {
+    try {
+      const named = await nameVersion();
+      console.log(`snapshot-next name-version: this snapshot is number ${named.number} of ${named.date} (UTC), free on all ${named.members} member(s) -- written into .changeset/config.json, never committed.`);
+      return 0;
+    } catch (err) {
+      console.error(`::error::name-version NOT MEASURED -- ${err.message}`);
+      return EXIT_PREREQUISITE_NOT_MET;
+    }
+  }
   if (mode === 'record-commit') {
     try {
       const commit = argValue(argv, '--commit');
@@ -3002,6 +3166,7 @@ async function main(argv = process.argv.slice(2)) {
   console.error(
     'usage: snapshot-next.mjs preflight [--main-ref REF] [--commit SHA] [--record FILE] [--quiet-skip]\n' +
       '       snapshot-next.mjs stable-lane --workflow release.yml [--quiet-skip]\n' +
+      '       snapshot-next.mjs name-version\n' +
       '       snapshot-next.mjs record-commit --commit SHA\n' +
       '       snapshot-next.mjs guard [--pack-dir DIR] [--commit SHA] [--json-out FILE]\n' +
       '       snapshot-next.mjs verify --record FILE --version V\n' +

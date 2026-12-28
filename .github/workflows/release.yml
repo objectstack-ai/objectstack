@@ -257,17 +257,16 @@ on:
     #    queues `snapshot-next` at `environment: release` — a prompt the
     #    maintainer approves or lets stand (line 2) — or, while the automatic
     #    publish is switched on, runs it through `npm-next` (ADR-0125, amendment
-    #    of 2026-12-28). The hour, argued:
-    #      - what the preflight reads is the full battery's nightly tick (ci.yml
-    #        and lint.yml, `0 0 * * *`): a night whose battery is green ON
-    #        main's tip gives a distance-zero commit the same morning. Measured
-    #        over 2026-10-31..11-06, the later of the two nightly runs finished
-    #        between 00:28Z and 00:52Z (per day: 00:52, 00:51, 00:33, 00:41,
-    #        00:47, 00:34, 00:28), so 01:17Z leaves 25 minutes past the slowest
-    #        finish observed;
-    #      - 01:17Z is 09:17 Beijing (UTC+8), the maintainer's morning: the
-    #        prompt is read the morning it is proposed, not after a night of
-    #        aging;
+    #    of 2026-12-28). The hour (moved from 01:17Z by the maintainer's word
+    #    of 2026-12-28, 「开始制作时间可以换，防止UTC 换天」, #46435), argued:
+    #      - the version carries a UTC date (`19.1.0-next.20261228.1`). 13:17Z is
+    #        21:17 Beijing and 05:17 Los Angeles (06:17 in summer), so that date
+    #        is the calendar day in all three places, with hours to spare for a
+    #        late start, the build and an approval;
+    #      - what the preflight reads is the full battery's 12:00Z tick (ci.yml
+    #        and lint.yml run it every 4 hours). Over 2026-12-18..27 the later of
+    #        the two 12:00Z runs finished between 12:37Z and 13:05Z, so a day
+    #        whose battery is green gives a commit of the same hour;
     #      - `:17` keeps off the `:00` crowd GitHub queues worst;
     #      - a battery that runs late costs freshness, never correctness: the
     #        preflight selects the newest commit whose battery is green ON it,
@@ -276,7 +275,7 @@ on:
     #    (`snapshot-next-preflight`, `snapshot-next`, `snapshot-next-supersede`,
     #    `snapshot-next-card`); the self-test refuses a mismatch, so a missed
     #    site cannot land.
-    - cron: '17 1 * * *'
+    - cron: '17 13 * * *'
   # The repair lane (ADR-0125 D4). Takes NO version: both lanes audit main the
   # same way. `force` exists for the one case the push lane's predicate cannot
   # see — a publish that died having already shipped the @objectstack/cli canary
@@ -2308,7 +2307,7 @@ jobs:
   #
   # THE FIVE LANDING DETAILS (maintainer 「同意」 2026-11-06 11:32Z; ADR-0125,
   # amendment of 2026-11-06, which states them):
-  #   1. the hour: `17 1 * * *` (09:17 Beijing), every day — the `schedule:`
+  #   1. the hour: `17 13 * * *` (13:17Z), every day — the `schedule:`
   #      block above argues it;
   #   2. the supersede: as built (`snapshot-next-supersede`, below);
   #   3. THE QUIET SKIP. On the SCHEDULE, five refusals are expected of a daily
@@ -2343,7 +2342,7 @@ jobs:
   #      UNEXPECTED refusal, and a publish that FAILED after the approval, a
   #      half-finished publish included. The card gives the reason, the run
   #      link and the candidate commit, and says that a partial publish is
-  #      fixed by a fresh complete snapshot with a new timestamp — never a
+  #      fixed by a fresh complete snapshot with a new number — never a
   #      republish into it, never a touch of `latest`. A success files nothing;
   #      a quiet skip files nothing. GitHub mails a scheduled run's failure to
   #      the cron's author alone, so nothing here relies on that mail;
@@ -2411,7 +2410,7 @@ jobs:
     # dispatch does, which the select step below still verifies by `GITHUB_REF`.
     # The dispatch arm is unchanged.
     if: >-
-      (github.event_name == 'schedule' && github.event.schedule == '17 1 * * *') ||
+      (github.event_name == 'schedule' && github.event.schedule == '17 13 * * *') ||
       (github.event_name == 'workflow_dispatch' && inputs.snapshot_next &&
        !inputs.refresh_version_pr)
     runs-on: ubuntu-latest
@@ -2686,7 +2685,7 @@ jobs:
     if: >-
       success() &&
       needs.snapshot-next-preflight.outputs.refusal == '' &&
-      ((github.event_name == 'schedule' && github.event.schedule == '17 1 * * *') ||
+      ((github.event_name == 'schedule' && github.event.schedule == '17 13 * * *') ||
        (github.event_name == 'workflow_dispatch' && inputs.snapshot_next &&
         !inputs.refresh_version_pr))
     runs-on: ubuntu-latest
@@ -2846,16 +2845,25 @@ jobs:
           COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
         run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" preflight --main-ref refs/remotes/origin/main --commit "$COMMIT" --record "${RUNNER_TEMP}/snapshot-next-before.json"
 
-      # ⛔ The BARE command, never `pnpm run version`: that chain aborts at
-      # sync-protocol-version.mjs on a major below 1, and the snapshot is
-      # `0.0.0-next-<datetime>`. Nothing it writes is committed.
+      # The version is `X.Y.Z-next.YYYYMMDD.N` (ADR-0125, amendment of 2026-12-28,
+      # #46435): the stable version the pending changesets add up to, today's UTC
+      # date, and the first number no member has on npm for that date. Changesets
+      # has no date-only placeholder, so this writes the date and the number into
+      # the `snapshot` block of the runner's `.changeset/config.json`. A publish
+      # that stopped half way has used its number, so its repair gets a new one.
+      - name: Name the snapshot version (UTC date, the day's next free number; never committed)
+        run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" name-version
+
+      # ⛔ The BARE command, never `pnpm run version`: that chain renders the
+      # stable release's files (protocol version, templates, docs), and a
+      # snapshot is not one. Nothing it writes is committed.
       - name: Version the workspace as a next snapshot (never committed)
         id: version
         run: |
           set -euo pipefail
           pnpm exec changeset version --snapshot next
           version=$(jq -r '.version' packages/cli/package.json)
-          if ! printf '%s' "$version" | grep -Eqx '0\.0\.0-next-[0-9]{14}'; then
+          if ! printf '%s' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+-next\.[0-9]{8}\.[1-9][0-9]*'; then
             echo "::error::the version step left @objectstack/cli at '${version}', not a next snapshot. Refusing."
             exit 1
           fi
@@ -2894,7 +2902,9 @@ jobs:
 
       # THE GUARD: every package publishes under `next` alone, at one snapshot
       # version of the whole group, every packed manifest resolves inside the
-      # snapshot, and every packed manifest records the selected commit. Fails
+      # snapshot, and every packed manifest records the selected commit. It asks
+      # npm once more that no member has this version yet: the build took minutes,
+      # and `changeset publish` skips a version npm already has. Fails
       # the job before anything reaches the registry.
       - name: Guard the publish (dist-tag, versions, plan, packed manifests, recorded commit)
         env:
@@ -2970,7 +2980,7 @@ jobs:
     if: >-
       success() &&
       needs.snapshot-next-preflight.outputs.refusal == '' &&
-      (github.event_name == 'schedule' && github.event.schedule == '17 1 * * *')
+      (github.event_name == 'schedule' && github.event.schedule == '17 13 * * *')
     runs-on: ubuntu-latest
     # The stable sweep's own job reads in about a minute; the install here (for
     # snapshot-next.mjs's `semver` import) is the long pole.
@@ -3023,7 +3033,7 @@ jobs:
   #     the run);
   #   - a publish that FAILED after the approval: the snapshot job failed, a
   #     half-finished publish included. The card says what fixes it — a fresh,
-  #     complete snapshot with a new timestamp — and what never does: a
+  #     complete snapshot with a new number — and what never does: a
   #     republish into the half-published version, or a touch of `latest`. In
   #     the automatic mode the same case reads "the automatic publish failed".
   #     An automatic run the guard step withheld (a re-run, the switch turned
@@ -3040,7 +3050,7 @@ jobs:
     needs: [snapshot-next-preflight, snapshot-next]
     if: >-
       always() &&
-      ((github.event_name == 'schedule' && github.event.schedule == '17 1 * * *') ||
+      ((github.event_name == 'schedule' && github.event.schedule == '17 13 * * *') ||
        (github.event_name == 'workflow_dispatch' && inputs.snapshot_next &&
         !inputs.refresh_version_pr)) &&
       ((needs.snapshot-next-preflight.result == 'failure' &&
