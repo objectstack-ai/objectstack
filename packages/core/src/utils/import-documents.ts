@@ -141,6 +141,8 @@ interface ImportedDocument {
   newId?: string;
   /** The company it is matched in, where its key is unique inside one and could be read; `null` for none. */
   company?: string | null;
+  /** What the record it goes on to write is remembered by, where its key is unique inside a company. */
+  names?: string[];
 }
 
 /** The faults of a document, thrown out of its transaction so that everything it wrote is undone. */
@@ -263,7 +265,9 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
 
   // ── Which company a document is matched in ─────────────────────────────
   let target: MatchTarget | undefined;
-  const matchTarget = async (): Promise<MatchTarget> => target ??= await loadMatchTarget(p, objectName, context);
+  const matchTarget = async (): Promise<MatchTarget> => target ??= await loadMatchTarget(opts, keySets);
+  /** The first row of the document that wrote each record (`ImportedDocument.names`): no later one writes it again. */
+  const writtenBy = new Map<string, number>();
   /** `undefined` where the key is not unique inside a company, or the row leaves it blank. */
   const companyOf = async (data: Record<string, any>): Promise<string | null | undefined> =>
     ((await matchTarget()).isCompanyKey(matchFields) && keySetOf(keySets, data, blankKeyFields)
@@ -277,9 +281,6 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
   };
 
   // ── Which rows are one document ────────────────────────────────────────
-  /** The rows of one document stand apart in the file. */
-  const split = (row: number, at: readonly number[]): ImportRowResult =>
-    invalid(row, say('import_document_split', matchFields.map(labelOf).join(' + '), { object: documentLabel, rows: rowList(at) }));
   const groupRows = async (): Promise<ImportedDocument[]> => {
     const found: ImportedDocument[] = [];
     const places = new Map<string, ImportedDocument[]>();
@@ -338,7 +339,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     for (const same of places.values()) {
       if (same.length < 2) continue;
       const at = same.map((doc) => doc.rows[0]!);
-      for (const doc of same) doc.faults.push(split(doc.rows[0]!, at));
+      const error = say('import_document_split', matchFields.map(labelOf).join(' + '), { object: documentLabel, rows: rowList(at) });
+      for (const doc of same) doc.faults.push(invalid(doc.rows[0]!, error));
     }
     for (const doc of found) {
       if (doc.lines.length <= IMPORT_DOCUMENT_MAX_LINES) continue;
@@ -420,12 +422,12 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
           const found = await find(head, company);
           const fault = matchFault(first, found);
           const stored = typeof found.match === 'object' ? found.match : undefined;
-          // Its company could be read only now, so nobody has compared its key with the other documents of the file.
-          const earlier = stored && company !== undefined && doc.company === undefined
-            ? results.findIndex((r) => r?.ok === true && r.id === String(stored.id)) : -1;
+          if (company !== undefined) doc.names = found.names;
+          const earlier = doc.names?.map((name) => writtenBy.get(name)).find((row) => row !== undefined);
           if (fault) faults.push(fault);
-          else if (earlier >= 0) faults.push(split(first, [earlier, first]));
-          else if (stored) {
+          else if (earlier !== undefined) {
+            faults.push(invalid(first, say('import_document_already_written', matchFields.map(labelOf).join(' + '), { object: documentLabel, rows: earlier + 1 })));
+          } else if (stored) {
             existing = stored;
             const own = company === undefined ? head.data : withoutCompany(head.data);
             head = { ...head, data: withoutHeldKey(own, found.keySet, existing, (f) => metaMap.get(f)?.type) };
@@ -673,6 +675,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       const { id, deleted, drops, warnings } = dryRun ? await preview(doc, prepared)
         : { ...await (prepared.existing ? withoutUndo(() => store(doc, prepared)) : store(doc, prepared)), warnings: undefined };
       if (undo && !prepared.existing && id) undo.created.push(id);
+      if (doc.names) for (const name of id ? [...doc.names, id] : doc.names) writtenBy.set(name, doc.rows[0]!);
       lineCounts.created += prepared.lines.length;
       lineCounts.deleted += deleted;
       reportDocument(doc, action, (row) => ({

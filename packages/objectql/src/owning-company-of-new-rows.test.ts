@@ -86,6 +86,29 @@ describe('[#44091] the company a create would give a row', () => {
     }
   });
 
+  it('a default reads what the insert would store, not the read-only or computed value the caller sent', async () => {
+    const byKind = { defaultValue: { dialect: 'cel', source: "record.kind == 'a' ? 'c_south' : 'c_east'" } };
+    stores.contract!.push({ id: 'c_south', name: 'c', owning_company_id: 'south', organization_id: ORG });
+    for (const [object, kind] of [['conditional', { type: 'text', readonly: true }], ['computed', { type: 'formula', expression: { dialect: 'cel', source: "'b'" } }]] as const) {
+      engine.registry.registerObject({
+        name: object, label: object, owningCompany: { inheritFrom: ['contract'] }, fields: { name, kind: { label: 'Kind', ...kind }, contract: lookup('contract', byKind) },
+      } as any, 'pkg');
+      const row = { name: 'a', kind: 'a' };
+      expect([await asked(object, [row], as('zhang')), await created(object, row, as('zhang'))], object).toEqual([['east'], 'east']);
+    }
+    // Every value the system sends is stored, so a default reads it.
+    const row = { name: 'a', kind: 'a' };
+    expect([await asked('conditional', [row], SYSTEM), await created('conditional', row, SYSTEM)]).toEqual([['south'], 'south']);
+  });
+
+  it('a system write without an organization is of the one the insert finds', async () => {
+    engine.registry.registerObject({ name: 'sys_organization', label: 'Organization', fields: { name } } as any, 'platform');
+    stores.sys_organization = [{ id: ORG, name: 'Group' }];
+    const row = { name: 'a', contract: 'c_east' };
+    const system = { isSystem: true, positions: [], permissions: [] } as any;
+    expect([await asked('invoice', [row], system), await created('invoice', row, system)]).toEqual([['east'], 'east']);
+  });
+
   it('answers row by row in order, stores nothing and leaves the rows as they were', async () => {
     const rows = [{ name: 'a' }, { name: 'b', owning_company_id: 'south' }, { name: 'c', owner_id: 'chen' }, { name: 'd', contract: 'c_east' }];
     const before = structuredClone(rows);

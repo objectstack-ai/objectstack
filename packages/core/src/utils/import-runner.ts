@@ -334,6 +334,12 @@ export interface RunImportOptions {
    * the key set the row was matched by.
    */
   createOnlyFields?: string[];
+  /**
+   * [#44091] The declaration of `objectName`, where the caller has read it. The
+   * runner reads its own; this one says that the key is unique inside a company
+   * only where that read fails.
+   */
+  declaration?: unknown;
   dryRun: boolean;
   runAutomations: boolean;
   /** #3479 / #3493 — treat rows as established historical facts. The write
@@ -1337,13 +1343,28 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
    * for by itself.
    */
   const rowCompanies: Array<string | null | undefined> = [];
+  /**
+   * [#44091] The row that went on to write each record ({@link findExistingIn}'s
+   * `names`), kept where a key of this import is unique inside a company.
+   */
+  let writtenBy: Map<string, number> | undefined;
+  /** Has an earlier row written it? One still waiting for its batch is written, or previewed, now. */
+  const isWritten = async (names: readonly string[]): Promise<boolean> => {
+    for (const name of writtenBy ? names : []) {
+      const at = writtenBy!.get(name);
+      if (at === undefined) continue;
+      if (results[at] === undefined) { await flushPendingPreviews(); await flushPendingCreates(); }
+      if (results[at]?.ok) return true;
+    }
+    return false;
+  };
   const findExisting = async (
     i: number,
     data: Record<string, any>,
     inexactFields: readonly string[],
-  ): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[]; inexactFields?: string[] }> => {
+  ): ReturnType<typeof findExistingIn> => {
     const keySet = keySetOf(data);
-    const target = keySet ? (matchTarget ??= await loadMatchTarget(p, objectName, context)) : undefined;
+    const target = keySet ? (matchTarget ??= await loadMatchTarget(opts, keySets)) : undefined;
     const company = !keySet || !target!.isCompanyKey(keySet) ? undefined
       : rowCompanies[i] !== undefined ? rowCompanies[i] : (await companiesOfRows(opts, [data], writeCtx))[0];
     return findExistingIn(company, {
@@ -1390,6 +1411,15 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
         field: keySet.join(' + '),
         params: { rows: rowNos.join(', ') },
       },
+      { locale: coerceCtx.locale, translate: coerceCtx.translate },
+    );
+  /**
+   * [#44091] The sentence of a row whose record an earlier row of the import has
+   * written: that one stays written, so this row alone is refused.
+   */
+  const alreadyWrittenMessage = (keySet: readonly string[]): string =>
+    renderValidationMessage(
+      { messageKey: 'import_match_key_already_written', label: keySet.map(fieldLabel).join(' + '), field: keySet.join(' + ') },
       { locale: coerceCtx.locale, translate: coerceCtx.translate },
     );
   /**
@@ -1484,9 +1514,10 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   const rowsSharingKey = async (): Promise<Map<number, { rowNos: number[]; keySet: string[] }>> => {
     if (writeMode === 'insert') return new Map();
     const keyColumns = [...new Set(keySets.flat())];
-    const { isCompanyKey } = matchTarget ??= await loadMatchTarget(p, objectName, context);
+    const { isCompanyKey } = matchTarget ??= await loadMatchTarget(opts, keySets);
     const companyKeySets = withCompany(keySets, isCompanyKey);
     const readsCompany = keySets.some(isCompanyKey);
+    if (readsCompany) writtenBy = new Map();
     const decides = (f: string): boolean => keyColumns.includes(f) || (readsCompany && metaMap.get(f)?.reference !== undefined);
     const keyed: Array<Record<string, unknown> | undefined> = [];
     const inexact: string[][] = [];
@@ -1776,6 +1807,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   ): void => {
     const id = extractRecordId(record);
     okCount++; created++;
+    if (id != null) writtenBy?.set(id, index);
     if (collectUndo && id != null) undoLog.created.push(id);
     results[index] = { row: rowNo, ok: true, action: 'created', id,
       ...(note ?? (flushSummaryStale ? { code: 'SUMMARY_RECOMPUTE_FAILED' } : {})),
@@ -2061,21 +2093,12 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
           let nonScalarFields: string[] | undefined;
           let inexactFields: string[] | undefined;
           let handled = false;
-          let earlier = -1;
+          let names: string[] = [];
           if (writeMode !== 'insert') {
-            ({ match: existing, keySet: matchedKeySet, nonScalarFields, inexactFields } = await findExisting(i, data, inexactNumbers));
-            // [#44091] A row whose company could be read only now was compared with
-            // no other row of the file: the record it finds may be one of theirs.
-            if (typeof existing === 'object' && rowCompanies[i] === undefined && matchTarget!.isCompanyKey(matchedKeySet)) {
-              const { id } = existing;
-              earlier = results.findIndex((r) => r?.ok === true && r.id === String(id));
-            }
-            if (earlier >= 0) {
+            ({ match: existing, keySet: matchedKeySet, nonScalarFields, inexactFields, names } = await findExisting(i, data, inexactNumbers));
+            if (await isWritten(names)) {
               errCount++;
-              results[i] = {
-                row: rowNo, ok: false, action: 'failed', code: 'DUPLICATE_MATCH_KEY',
-                error: duplicateMatchKeyMessage([earlier + 1, rowNo], matchedKeySet),
-              };
+              results[i] = { row: rowNo, ok: false, action: 'failed', code: 'DUPLICATE_MATCH_KEY', error: alreadyWrittenMessage(matchedKeySet) };
               handled = true;
             } else if (existing === 'non_scalar' || existing === 'inexact') {
               // [#39764 R-c] A key value that is an object or an array: never
@@ -2116,6 +2139,7 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
           if (!handled) {
             const willUpdate = existing && typeof existing === 'object';
             const willCreate = !willUpdate && (writeMode === 'insert' || writeMode === 'upsert');
+            if (willUpdate || willCreate) for (const name of names) writtenBy?.set(name, i);
 
             if (!willUpdate && !willCreate) {
               // update mode, no match → skip.

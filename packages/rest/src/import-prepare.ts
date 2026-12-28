@@ -449,6 +449,8 @@ function readMatchFieldsBody(raw: unknown): { ok: true; matchFields: string[] | 
 export interface PreparedImport {
     rows: Array<Record<string, any>>;
     metaMap: Map<string, ExportFieldMeta>;
+    /** The object's declaration as this door read it: what the runner goes by where its own read of it fails (#44091). */
+    declaration?: unknown;
     writeMode: 'insert' | 'update' | 'upsert';
     /** One key set, or ordered key sets (first all-non-blank set per row). */
     matchFields: string[] | string[][];
@@ -927,7 +929,7 @@ export async function prepareImportRequest(
     return {
         ok: true,
         prepared: {
-            rows, metaMap, writeMode, matchFields, blankKeyFields, createOnlyFields, dryRun, runAutomations,
+            rows, metaMap, declaration: schema, writeMode, matchFields, blankKeyFields, createOnlyFields, dryRun, runAutomations,
             treatAsHistorical,
             trimWhitespace, nullValues, createMissingOptions, skipBlankMatchKey,
             ...(documents ? { documents } : {}),

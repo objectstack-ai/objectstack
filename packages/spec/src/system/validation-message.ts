@@ -84,6 +84,9 @@
  * the same language. `{{label}}` is the key set by field LABEL (`Email`,
  * `Supplier + Type`), never the API names, and `{{rows}}` the row numbers that
  * carry the key, both filled by the runner.
+ * `import_match_key_already_written` has the same code and names: the row's
+ * company was known only after an earlier row had written the record, so that
+ * row stays written and this one alone is refused.
  *
  * `import_blank_match_key` and `import_multi_value_match_key` are its two
  * other ROW refusals, in the same row report and read the same way. The first
@@ -266,6 +269,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_reference_out_of_scope: '{{label}}: no record matches "{{value}}" ({{scope}})',
     import_reference_scope_unqueryable: '{{label}}: "{{value}}" could not be looked up within {{scope}}: the target field this lookup\'s dependsOn filters by cannot be filtered on, so point that dependsOn entry at a stored field',
     import_duplicate_match_key: 'Rows {{rows}} of this import have the same match key ({{label}}), so none of them was written: keep one row per key and import again',
+    import_match_key_already_written: 'An earlier row of this import already writes the record with this match key ({{label}}), so this row was not written: keep one row per key and import again',
     import_blank_match_key: 'The row has no match key: every key set ({{label}}) has a blank field on it',
     import_multi_value_match_key: 'The match key cannot use {{label}}: a match key compares one value per field, and a field holding a list or a structured value has no one value to compare — match on single-value fields (a code, a name, an email) instead',
     import_ambiguous_match: 'The match key ({{label}}) matches more than one record, so the row was not written: match on fields whose values identify one record',
@@ -276,6 +280,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_document_refused: 'The {{label}} this row belongs to was not written, because of row {{rows}}: correct it and import the {{label}} again with all its rows',
     import_document_rows_disagree: 'Rows {{rows}} name the same {{object}} but do not agree in {{label}}, so it was not written: write the same value in each row, or leave it blank after the first',
     import_document_split: 'The {{object}} is in more than one place of the file (rows {{rows}}, same {{label}}), so it was not written: keep all its rows together',
+    import_document_already_written: 'The {{object}} is already written from row {{rows}} of the file (same {{label}}), so it was not written again from here: keep all its rows together',
     import_document_no_head: 'The row belongs to no {{label}}: no row above it names one, so it was not written: fill the columns of the {{label}} in the first row',
     import_document_too_many_lines: 'The {{label}} has {{count}} lines, and an import writes at most {{max}} for one, so it was not written',
     import_document_judged_on_import: 'The lines of this {{label}} were checked cell by cell only: its totals, the rules that read the stored {{label}}, whether its lines may be changed, and a value that closes it are checked when the import runs',
@@ -343,6 +348,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_reference_out_of_scope: '{{label}}:在 {{scope}} 下未找到与“{{value}}”匹配的记录',
     import_reference_scope_unqueryable: '{{label}}:无法在 {{scope}} 范围内查找“{{value}}”:该查找字段的 dependsOn 所筛选的目标字段无法用于筛选,请把这条 dependsOn 改为指向一个存储字段',
     import_duplicate_match_key: '本次导入的第 {{rows}} 行匹配键({{label}})相同,因此均未写入:每个匹配键只保留一行后重新导入',
+    import_match_key_already_written: '本次导入中更早的一行已写入匹配键({{label}})相同的记录,因此本行未写入:每个匹配键只保留一行后重新导入',
     import_blank_match_key: '该行没有匹配键:每组匹配键({{label}})在该行都有空白字段',
     import_multi_value_match_key: '不能用{{label}}作为匹配键:匹配键每个字段只比较一个值,而列表或结构化值没有单一的值可比较,请改用单值字段(如编码、名称、邮箱)匹配',
     import_ambiguous_match: '匹配键({{label}})匹配到多条记录,因此该行未写入:请改用取值能唯一确定一条记录的字段匹配',
@@ -353,6 +359,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_document_refused: '该行所属的{{label}}未写入,原因在第 {{rows}} 行:修正后,请连同该{{label}}的所有行一起重新导入',
     import_document_rows_disagree: '第 {{rows}} 行是同一个{{object}},但{{label}}的内容不一致,因此未写入:请在每一行填写相同的值,或只在第一行填写',
     import_document_split: '同一个{{object}}出现在文件的不同位置(第 {{rows}} 行,{{label}}相同),因此未写入:请把它的所有行放在一起',
+    import_document_already_written: '文件第 {{rows}} 行已写入同一个{{object}}({{label}}相同),因此这里未再次写入:请把它的所有行放在一起',
     import_document_no_head: '该行不属于任何{{label}}:它上面没有一行填写了{{label}},因此未写入:请在第一行填写{{label}}的各列',
     import_document_too_many_lines: '该{{label}}有 {{count}} 行明细,一次导入每个{{label}}最多写入 {{max}} 行,因此未写入',
     import_document_judged_on_import: '该{{label}}的明细只逐格检查过:合计、需要读取已存入的{{label}}的规则、现在能否改动它的明细,以及会使它不能再改动的状态值,都要到正式导入时才检查',
@@ -417,6 +424,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_reference_out_of_scope: '{{label}}:{{scope}} の範囲に「{{value}}」に一致するレコードが見つかりません',
     import_reference_scope_unqueryable: '{{label}}:{{scope}} の範囲で「{{value}}」を検索できません。この参照項目の dependsOn が絞り込みに使う参照先の項目では絞り込めないため、その dependsOn を保存される項目に向けてください',
     import_duplicate_match_key: 'このインポートの {{rows}} 行目は一致キー({{label}})が同じため、いずれも書き込まれませんでした。キーごとに 1 行だけ残して、もう一度インポートしてください',
+    import_match_key_already_written: 'このインポートの前の行が、一致キー({{label}})が同じレコードをすでに書き込むため、この行は書き込まれませんでした。キーごとに 1 行だけ残して、もう一度インポートしてください',
     import_blank_match_key: 'この行には一致キーがありません。どの一致キーの組み合わせ({{label}})にも空欄の項目があります',
     import_multi_value_match_key: '{{label}} は一致キーに使えません。一致キーは項目ごとに 1 つの値を比較しますが、リストや構造化された値を持つ項目には比較できる 1 つの値がありません。単一値の項目(コード、名前、メールアドレスなど)で照合してください',
     import_ambiguous_match: '一致キー({{label}})に一致するレコードが複数あるため、この行は書き込まれませんでした。値で 1 件のレコードを特定できる項目で照合してください',
@@ -427,6 +435,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_document_refused: 'この行が属する{{label}}は、{{rows}} 行目が原因で書き込まれませんでした。修正してから、その{{label}}のすべての行をもう一度インポートしてください',
     import_document_rows_disagree: '{{rows}} 行目は同じ{{object}}ですが、{{label}}の値が一致しないため、書き込まれませんでした。各行に同じ値を入力するか、最初の行だけに入力してください',
     import_document_split: '同じ{{object}}がファイル内の離れた場所にあるため({{rows}} 行目、{{label}}が同じ)、書き込まれませんでした。すべての行をまとめて並べてください',
+    import_document_already_written: '同じ{{object}}はファイルの {{rows}} 行目からすでに書き込まれるため({{label}}が同じ)、ここからは書き込まれませんでした。すべての行をまとめて並べてください',
     import_document_no_head: 'この行が属する{{label}}がありません。これより上の行に{{label}}が入力されていないため、書き込まれませんでした。最初の行に{{label}}の列を入力してください',
     import_document_too_many_lines: 'この{{label}}には明細が {{count}} 行あり、1 件につきインポートできるのは {{max}} 行までのため、書き込まれませんでした',
     import_document_judged_on_import: 'この{{label}}の明細はセル単位でのみ確認されています。合計、保存済みの{{label}}を参照するルール、明細を変更できるかどうか、{{label}}を以後変更できなくする値は、インポートの実行時に確認されます',
@@ -491,6 +500,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_reference_out_of_scope: '{{label}}: ningún registro coincide con «{{value}}» ({{scope}})',
     import_reference_scope_unqueryable: '{{label}}: no se pudo buscar «{{value}}» dentro de {{scope}}: el campo de destino por el que filtra el dependsOn de esta búsqueda no se puede usar como filtro, así que apunte esa entrada de dependsOn a un campo almacenado',
     import_duplicate_match_key: 'Las filas {{rows}} de esta importación tienen la misma clave de coincidencia ({{label}}), así que no se escribió ninguna: deje una sola fila por clave e importe de nuevo',
+    import_match_key_already_written: 'Una fila anterior de esta importación ya escribe el registro con esta clave de coincidencia ({{label}}), así que esta fila no se escribió: deje una sola fila por clave e importe de nuevo',
     import_blank_match_key: 'La fila no tiene clave de coincidencia: cada conjunto de claves ({{label}}) tiene un campo vacío en ella',
     import_multi_value_match_key: 'La clave de coincidencia no puede usar {{label}}: una clave de coincidencia compara un valor por campo, y un campo que contiene una lista o un valor estructurado no tiene un único valor que comparar; use campos de un solo valor (un código, un nombre, un correo) en su lugar',
     import_ambiguous_match: 'La clave de coincidencia ({{label}}) coincide con más de un registro, así que la fila no se escribió: use campos cuyos valores identifiquen un solo registro',
@@ -501,6 +511,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_document_refused: 'El registro de {{label}} al que pertenece esta fila no se escribió, a causa de la fila {{rows}}: corríjala e importe de nuevo el registro con todas sus filas',
     import_document_rows_disagree: 'Las filas {{rows}} nombran el mismo registro de {{object}} pero no coinciden en {{label}}, así que no se escribió: ponga el mismo valor en cada fila, o déjelo en blanco después de la primera',
     import_document_split: 'El mismo registro de {{object}} está en más de un lugar del archivo (filas {{rows}}, mismo valor en {{label}}), así que no se escribió: mantenga juntas todas sus filas',
+    import_document_already_written: 'El registro de {{object}} ya se escribe desde la fila {{rows}} del archivo (mismo valor en {{label}}), así que no se volvió a escribir desde aquí: mantenga juntas todas sus filas',
     import_document_no_head: 'La fila no pertenece a ningún registro de {{label}}: ninguna fila anterior lo nombra, así que no se escribió: rellene las columnas de {{label}} en la primera fila',
     import_document_too_many_lines: 'El registro de {{label}} tiene {{count}} líneas, y una importación escribe como máximo {{max}} por registro, así que no se escribió',
     import_document_judged_on_import: 'Las líneas de este registro de {{label}} solo se comprobaron celda por celda: sus totales, las reglas que leen el registro guardado, si sus líneas se pueden cambiar y un valor que lo cierra se comprueban al ejecutar la importación',

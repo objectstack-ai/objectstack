@@ -336,6 +336,37 @@ describe('[#44091] a key that is unique inside a company', () => {
     expect(store.orders.map((o) => o[CO])).toEqual(['south']);
   });
 
+  it('a company known only in the document\'s own turn: a record this import has written is not written again, in any order', async () => {
+    const byNote = new Map(meta).set('above', { name: 'above', type: 'lookup', reference: 'order', displayField: 'note', label: 'Above' });
+    const P = ['7', 'P', '', 'x'], late = ['1', 'late', 'P', 'a'], gap = ['9', 'gap', '', 'y'], plain = ['1', 'plain', '', 'b'];
+    for (const [cells, note, product] of [[[P, late, gap, plain], 'late', 'a'], [[P, plain, gap, late], 'plain', 'b']] as const) {
+      store = new Store();
+      store.orders = [{ id: 'e', no: '1', note: 'old', [CO]: 'east' }];
+      const done = await loadIn(cells.map(([no, text, , item]) => ['', no!, text!, item!]), {
+        metaMap: byNote, rows: cells.map(([no, text, above]) => ({ no, note: text, above })),
+      });
+      expect(codes(done)).toEqual(['created', 'updated', 'created', 'DOCUMENT_ROWS_INVALID']);
+      expect(done.results[3]!.error).toMatch(/^The Order is already written from row 2 of the file/);
+      expect(notes().e).toBe(note);
+      expect(store.lines.filter((l) => l.order === 'e').map((l) => l.product)).toEqual([product]);
+    }
+  });
+
+  it('a blank cell of a row that repeats the number is read with the document\'s own', async () => {
+    const asked = vi.fn(async ({ records }: Row) => records.map((r: Row) => r[CO] ?? 'east'));
+    const done = await loadIn([['south', '1', 'S', 'p1'], ['', '1', ' S', 'p2'], ['', '1', 'other', 'p3']], {}, { owningCompaniesOf: asked });
+    // The third row says another note, not another company: one document whose rows disagree.
+    expect(done.documents).toMatchObject({ total: 1, failed: 1 });
+    expect(done.results[0]!.error).toMatch(/do not agree/);
+  });
+
+  it('a declaration that cannot be read: the one the caller read says that the number is unique inside a company', async () => {
+    store.orders = [{ id: 's', no: '1', note: 'old', [CO]: 'south' }];
+    const done = await loadIn([['east', '1', 'E', 'p1']], { declaration: { fields: { no: { unique: 'company' } } } }, { getMetaItem: async () => { throw new Error('busy'); } });
+    expect(codes(done)).toEqual(['created']);
+    expect(notes().s).toBe('old');
+  });
+
   it('a protocol that cannot tell the company imports no such document', async () => {
     store.orders = [{ id: 'e', no: '1', note: 'old', [CO]: 'east' }];
     const done = await loadIn([['east', '1', 'E', 'p1']], {}, { owningCompaniesOf: undefined });

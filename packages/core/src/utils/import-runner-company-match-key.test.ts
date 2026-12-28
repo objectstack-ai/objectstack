@@ -145,16 +145,99 @@ describe('a key that is unique inside a company is read within the company of th
     expect(said(await run(wide.p, [{ no: '1', title: 'x' }]))).toEqual(['updated']);
   });
 
-  it('a row that names an earlier row of the file: its company is read in its own turn, and it does not write that row\'s record again', async () => {
-    const { p, stored } = store([]);
-    const metaWithName = new Map(metaMap).set('parent', { name: 'parent', type: 'lookup', reference: 'invoice', displayField: 'title' });
-    const done = await run(p, [
-      { [CO]: 'south', no: '1', title: 'first' },
-      { no: '2', title: 'second', parent: 'first' },
-      { no: '1', title: 'third', parent: 'first' },
-    ], { metaMap: metaWithName });
-    expect(said(done)).toEqual(['created', 'created', 'DUPLICATE_MATCH_KEY']);
-    expect(done.results[2]!.error).toContain('1, 3');
-    expect(stored.map((r) => [r[CO], r.no, r.title])).toEqual([['south', '1', 'first'], ['south', '2', 'second']]);
+  it('ordered key sets, one of which names the company: the rows of a file are compared by the set each is matched by', async () => {
+    const [e1, e2] = ['1', '2'].map((no) => ({ id: `e${no}`, [CO]: 'east', no, title: 'old' }));
+    for (const [rows, answers, after] of [
+      [[{ no: '1', ref: 'A', title: 'a' }, { no: '1', ref: 'B', title: 'b' }], ['DUPLICATE_MATCH_KEY', 'DUPLICATE_MATCH_KEY'], { e1: 'old', e2: 'old' }],
+      [[{ no: '1', ref: 'A', title: 'a' }, { no: '2', ref: 'A', title: 'b' }], ['updated', 'updated'], { e1: 'a', e2: 'b' }],
+    ] as Array<[Row[], string[], Row]>) for (const dryRun of [true, false]) {
+      const { p, titles } = store([e1!, e2!]);
+      expect(said(await run(p, rows, { matchFields: [[CO, 'ref'], ['no']], dryRun }))).toEqual(answers);
+      expect(titles()).toEqual(dryRun ? { e1: 'old', e2: 'old' } : after);
+    }
+  });
+
+  it('a record reached by the number and by another key set is written once', async () => {
+    const records = [{ id: 'e1', [CO]: 'east', no: '1', ref: 'R1', title: 'old' }];
+    for (const rows of [[{ ref: 'R1', title: 'a' }, { no: '1', title: 'b' }], [{ no: '1', title: 'a' }, { ref: 'R1', title: 'b' }]]) for (const dryRun of [true, false]) {
+      const { p, titles } = store(records, { fields: { no: { unique: 'company' }, ref: { unique: true } } });
+      expect(said(await run(p, rows, { matchFields: [['ref'], ['no']], dryRun }))).toEqual(['updated', 'DUPLICATE_MATCH_KEY']);
+      expect(titles()).toEqual({ e1: dryRun ? 'old' : 'a' });
+    }
+  });
+
+  it('rows that are refused together are asked alone, and only the one at fault has no company', async () => {
+    const { p } = store(BOTH);
+    p.owningCompaniesOf = vi.fn(async ({ records }) => records.map((r: Row) => {
+      if (r.title === 'bad') throw new Error('no such unit');
+      return own(BOTH)(r);
+    }));
+    const done = await run(p, [{ no: '7', title: 'bad' }, { no: '1', title: 'a' }, { [CO]: 'east', no: '1', title: 'b' }]);
+    expect(said(done).slice(1)).toEqual(['DUPLICATE_MATCH_KEY', 'DUPLICATE_MATCH_KEY']);
+  });
+
+  it('a cell that cannot be read takes the row out of the comparison where it is the key or a lookup, not elsewhere', async () => {
+    const meta = new Map(metaMap).set('due', { name: 'due', type: 'date' });
+    const answers = async (cell: Row) => said(await run(store(BOTH).p, [{ no: '1', ...cell }, { no: '1', title: 'b' }], { metaMap: meta }));
+    expect(await answers({ due: 'never' })).toEqual(['invalid_date', 'DUPLICATE_MATCH_KEY']);
+    expect(await answers({ parent: 'nobody' })).toEqual(['reference_not_found', 'updated']);
+  });
+
+  it('a declaration that cannot be read: the one the caller read says so, and another key matches by itself as before', async () => {
+    const company = { fields: { no: { unique: 'company' } } };
+    const unread = { getMetaItem: vi.fn(async () => { throw new Error('busy'); }) };
+    for (const [declaration, answer, title] of [[company, 'created', 'old'], [{ fields: { no: { unique: true } } }, 'updated', 'E'], [undefined, 'updated', 'E']] as const) {
+      const { p, titles } = store([BOTH[1]!], undefined, unread);
+      expect(said(await run(p, [{ no: '1', title: 'E' }], { declaration }))).toEqual([answer]);
+      expect(titles().s1).toBe(title);
+    }
+  });
+});
+
+describe('a row whose lookup names an earlier row of the file: its company is read in its own turn', () => {
+  const byTitle = new Map(metaMap).set('parent', { name: 'parent', type: 'lookup', reference: 'invoice', displayField: 'title' });
+  const first = { no: '7', title: 'first' }, late = { no: '1', title: 'late', parent: 'first' }, plain = { no: '1', title: 'plain' };
+  const e1 = { id: 'e1', [CO]: 'east', no: '1', title: 'old' };
+
+  it.each([
+    ['late, then plain', [first, late, plain], 'late'], ['plain, then late', [first, plain, late], 'plain'],
+    ['both late', [first, late, { ...late, title: 'later' }], 'late'],
+  ])('%s: the record is written once, by the first of them', async (_order, rows, winner) => {
+    for (const records of [[e1], []]) {
+      const { p, stored } = store(records);
+      const done = await run(p, rows, { metaMap: byTitle });
+      expect(said(done)).toEqual(['created', records.length > 0 ? 'updated' : 'created', 'DUPLICATE_MATCH_KEY']);
+      expect(done.errors).toBe(1);
+      expect(stored.filter((r) => r.no === '1').map((r) => [r[CO], r.title])).toEqual([['east', winner]]);
+      // The row before it was written, and the refusal does not deny it.
+      expect(done.results[2]!.error).toMatch(/^An earlier row of this import already writes/);
+    }
+  });
+
+  it('a new record that waits for its batch counts, and one that was refused does not', async () => {
+    const parent = { id: 'p1', [CO]: 'east', no: '7', title: 'first' };
+    for (const refuses of [false, true]) {
+      const { p, stored } = store([parent]);
+      const { createData } = p;
+      p.createManyData = vi.fn(async ({ records }) => ({ records: await Promise.all(records.map(async (data: Row) => (await p.createData({ object: 'invoice', data }) as Row).record)) }));
+      p.createData = vi.fn(async (args) => {
+        if (refuses && args.data.title === 'plain') throw Object.assign(new Error('refused'), { code: 'VALIDATION_FAILED' });
+        return createData(args);
+      });
+      // The company of the second row cannot be told before the first pass is over.
+      const { owningCompaniesOf } = p;
+      let asked = 0;
+      p.owningCompaniesOf = vi.fn(async (args) => { if (asked++ < 3 && args.records.some((r: Row) => r.title === 'late')) throw new Error('busy'); return owningCompaniesOf!(args); });
+      const done = await run(p, [plain, late], { metaMap: byTitle });
+      expect(said(done)).toEqual(refuses ? ['VALIDATION_FAILED', 'created'] : ['created', 'DUPLICATE_MATCH_KEY']);
+      expect(stored.filter((r) => r.no === '1').map((r) => r.title)).toEqual([refuses ? 'late' : 'plain']);
+    }
+  });
+
+  it('of another company, the same number is another record', async () => {
+    const { p, stored } = store([e1]);
+    const done = await run(p, [{ ...first, [CO]: 'south' }, late, plain], { metaMap: byTitle });
+    expect(said(done)).toEqual(['created', 'created', 'updated']);
+    expect(stored.map((r) => [r[CO], r.no, r.title])).toEqual([['east', '1', 'plain'], ['south', '7', 'first'], ['south', '1', 'late']]);
   });
 });

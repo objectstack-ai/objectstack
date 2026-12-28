@@ -27,6 +27,10 @@ const INVOICE = 'imc_invoice';
 const SHOWN = 'imc_shown';
 /** Its owner reads it and nobody else. */
 const PRIVATE = 'imc_private';
+/** Its company is its parent's, which a file may bring in an earlier row. */
+const PLAN = 'imc_plan';
+/** Nobody reads its company column. */
+const HIDDEN = 'imc_hidden';
 const ORDER = 'imc_order';
 const LINE = 'imc_order_line';
 const CUSTOMER = 'imc_customer';
@@ -40,13 +44,15 @@ const invoice = (name: string, sharingModel: string, more: Row = {}) => ObjectSc
     contract: Field.lookup(CONTRACT, { label: 'Contract' }),
   },
 } as never);
+/** The company of the record of the same kind it names by title. */
+const underParent = (name: string) => ({
+  name, label: name, sharingModel: 'public_read_write', nameField: 'title', owningCompany: { inheritFrom: ['parent'] },
+  fields: { no: Field.text({ label: 'No', required: true, unique: 'company' }), title: Field.text({ label: 'Title' }), parent: Field.lookup(name, { label: 'Parent', displayField: 'title' } as never) },
+});
 const objects = [
   ObjectSchema.create({ name: CONTRACT, label: 'Contract', sharingModel: 'public_read_write', nameField: 'name', fields: { name: Field.text({ label: 'Name', required: true }) } }),
-  invoice(INVOICE, 'public_read_write'), invoice(SHOWN, 'public_read'), invoice(PRIVATE, 'private'),
-  ObjectSchema.create({
-    name: ORDER, label: 'Order', sharingModel: 'public_read_write',
-    fields: { no: Field.text({ label: 'No', required: true, unique: 'company' }), title: Field.text({ label: 'Title' }) },
-  }),
+  invoice(INVOICE, 'public_read_write'), invoice(SHOWN, 'public_read'), invoice(PRIVATE, 'private'), invoice(HIDDEN, 'public_read_write'),
+  ObjectSchema.create(underParent(PLAN) as never), ObjectSchema.create({ ...underParent(ORDER), label: 'Order' } as never),
   ObjectSchema.create({
     name: LINE, label: 'Order line', sharingModel: 'controlled_by_parent',
     fields: { order: Field.masterDetail(ORDER, { label: 'Order', required: true }), product: Field.text({ label: 'Product', required: true }) },
@@ -64,7 +70,7 @@ const mappings = [
   defineMapping({ name: 'imc_invoices', label: 'Invoices', targetObject: INVOICE, sourceFormat: 'json', mode: 'upsert', upsertKey: ['no'], fieldMapping: columns }),
   defineMapping({
     name: 'imc_orders', label: 'Orders', targetObject: ORDER, mode: 'upsert', upsertKey: ['no'],
-    fieldMapping: [{ source: 'No', target: 'no' }, { source: 'Title', target: 'title' }, { source: 'Company', target: CO, transform: 'lookup' }],
+    fieldMapping: [{ source: 'No', target: 'no' }, { source: 'Title', target: 'title' }, { source: 'Company', target: CO, transform: 'lookup' }, { source: 'Parent', target: 'parent', transform: 'lookup' }],
     children: [{ targetObject: LINE, fieldMapping: [{ source: 'Product', target: 'product' }], absentLines: 'delete' }],
   }),
 ];
@@ -73,6 +79,7 @@ const all = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: 
 const baseline = PermissionSetSchema.parse({
   name: 'imc_baseline', label: 'Baseline',
   objects: { ...Object.fromEntries(objects.map((o) => [o.name, all])), sys_import_job: { allowRead: true } },
+  fields: { [`${HIDDEN}.${CO}`]: { readable: false, editable: false } },
 });
 
 const PEOPLE = { zhang: 'imc_east', li: 'imc_east', chen: 'imc_south', head: 'imc_finance' } as const;
@@ -95,6 +102,7 @@ const ok = async (who: Person, method: string, path: string, body?: unknown) => 
   return done.body;
 };
 const post = (who: Person, object: string, more: Row) => ok(who, 'POST', `/data/${object}/import`, { format: 'json', writeMode: 'upsert', matchFields: ['no'], ...more });
+const orders = (lines: string[]) => ({ format: 'csv', csv: lines.join('\n'), rows: undefined, matchFields: undefined, writeMode: undefined, mappingName: 'imc_orders' });
 const said = (done: Row) => done.results.map((r: Row) => r.code ?? r.action);
 /** Import as a dry run, then for real: both must say the same. */
 const load = async (who: Person, object: string, rows: Row[], more: Row = {}) => {
@@ -248,9 +256,7 @@ describe('[#44091] an import finds the record of the row\'s own company', () => 
     it('documents with lines: one number under each other in two companies is two orders', async () => {
       await clear(ORDER);
       await put(ORDER, [['imc_east', 'O-1'], ['imc_south', 'O-1']]);
-      const csv = ['No,Company,Title,Product', 'O-1,South,S,Bolt', ',,,Nut', 'O-1,East,E,Washer', 'O-1,,,Screw', 'O-2,South,S2,Pin'].join('\n');
-      const orders = { format: 'csv', csv, rows: undefined, matchFields: undefined, writeMode: undefined, mappingName: 'imc_orders' };
-      const done = await load('zhang', ORDER, [], orders);
+      const done = await load('zhang', ORDER, [], orders(['No,Company,Title,Product', 'O-1,South,S,Bolt', ',,,Nut', 'O-1,East,E,Washer', 'O-1,,,Screw', 'O-2,South,S2,Pin']));
       expect(done.documents, JSON.stringify(done.results)).toMatchObject({ total: 3, created: 1, updated: 2, failed: 0 });
       expect(await held(ORDER)).toEqual(['east/O-1: E', 'south/O-1: S', 'south/O-2: S2']);
       const lines = async (company: string, no: string) => {
@@ -259,6 +265,67 @@ describe('[#44091] an import finds the record of the row\'s own company', () => 
       };
       expect([await lines('imc_south', 'O-1'), await lines('imc_east', 'O-1'), await lines('imc_south', 'O-2')])
         .toEqual([['Bolt', 'Nut'], ['Screw', 'Washer'], ['Pin']]);
+    });
+
+    it.each([['late', 'plain'], ['plain', 'late']])('a company known only in a row\'s own turn: the first of two rows with one number writes, the other does not (%s, %s)', async (...order) => {
+      for (const stored of [true, false]) {
+        await clear(PLAN);
+        if (stored) await put(PLAN, [['imc_east', 'P-1']]);
+        const done = await post('zhang', PLAN, { rows: [{ no: 'P-7', title: 'above' }, ...order.map((title) => ({ no: 'P-1', title, ...(title === 'late' ? { parent: 'above' } : {}) }))] });
+        expect(said(done)).toEqual(['created', stored ? 'updated' : 'created', 'DUPLICATE_MATCH_KEY']);
+        expect(done.results[2].error).toContain('An earlier row of this import already writes the record');
+        expect(await held(PLAN)).toEqual([`east/P-1: ${order[0]}`, 'east/P-7: above']);
+      }
+      await clear(LINE, ORDER);
+      await put(ORDER, [['imc_east', 'O-1']]);
+      const rows = order.map((title) => `O-1,${title},${title === 'late' ? 'above' : ''},${title}`);
+      const done = await post('zhang', ORDER, orders(['No,Title,Parent,Product', 'O-7,above,,Top', rows[0]!, 'O-9,gap,,Gap', rows[1]!]));
+      expect(said(done)).toEqual(['created', 'updated', 'created', 'DOCUMENT_ROWS_INVALID']);
+      expect(await held(ORDER)).toEqual([`east/O-1: ${order[0]}`, 'east/O-7: above', 'east/O-9: gap']);
+      expect((await ql.find(LINE, { limit: 100, ...SYS })).map((l: Row) => l.product).sort()).toEqual(['Gap', 'Top', order[0]]);
+    });
+
+    it('ordered key sets, one of which names the company: the rows are compared by the set each is matched by', async () => {
+      const matchFields = [[CO, 'title'], ['no']];
+      const two = async () => { await clear(INVOICE); await put(INVOICE, [['imc_east', 'INV-1'], ['imc_east', 'INV-2']]); };
+      await two();
+      expect(said(await load('zhang', INVOICE, [{ no: 'INV-1', title: 'A' }, { no: 'INV-1', title: 'B' }], { matchFields }))).toEqual(['DUPLICATE_MATCH_KEY', 'DUPLICATE_MATCH_KEY']);
+      expect(await held(INVOICE)).toEqual(['east/INV-1: old', 'east/INV-2: old']);
+      expect(said(await load('zhang', INVOICE, [{ no: 'INV-1', title: 'A' }, { no: 'INV-2', title: 'A' }], { matchFields }))).toEqual(['updated', 'updated']);
+      expect(await held(INVOICE)).toEqual(['east/INV-1: A', 'east/INV-2: A']);
+    });
+
+    it('a declaration that cannot be read once in a request lets no row over another company\'s record', async () => {
+      const protocol: any = await stack.kernel.getServiceAsync('protocol');
+      const read = protocol.getMetaItem;
+      let left = 0;
+      protocol.getMetaItem = function (args: Row) {
+        return args?.name === INVOICE && --left === 0 ? Promise.reject(new Error('SQLITE_BUSY')) : read.call(this, args);
+      };
+      try {
+        let failed = 0;
+        for (let nth = 1; nth <= 6; nth++) {
+          await clear(INVOICE);
+          await put(INVOICE, [['imc_south', 'INV-001']]);
+          left = nth;
+          const done = await send(token.zhang, 'POST', `/data/${INVOICE}/import`, { format: 'json', writeMode: 'upsert', matchFields: ['no'], rows: [{ no: 'INV-001', title: 'E' }] });
+          if (left <= 0) failed++;
+          left = 0;
+          expect(await held(INVOICE), `read ${nth}: ${done.text}`).toContain('south/INV-001: old');
+        }
+        expect(failed).toBeGreaterThan(1);
+      } finally {
+        delete protocol.getMetaItem;
+      }
+    });
+
+    it('a person who may not read the company column cannot import by such a key', async () => {
+      await three(HIDDEN);
+      for (const dryRun of [true, false]) {
+        const done = await post('zhang', HIDDEN, { rows: [{ no: 'INV-001', title: 'x' }, { no: 'INV-2', title: 'x' }], dryRun });
+        expect(done).toMatchObject({ ok: 0, errors: 2 });
+      }
+      expect(await held(HIDDEN)).toEqual(['east/INV-001: old', 'none/INV-001: old', 'south/INV-001: old']);
     });
 
     it('a pull meets no such key: the object it may write, a synced copy, has no company and cannot declare it', () => {
