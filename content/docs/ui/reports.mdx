@@ -354,6 +354,53 @@ What is deliberately **not** offered: a `joined` report refuses both keys, becau
 may bind different datasets and it draws one table per block. A report has no subscription or
 scheduled delivery, and no `pdf` or `json` export.
 
+## Filters for the reader
+
+A report's `runtimeFilter` is fixed by its author. `userFilters` lets whoever reads the report narrow
+it: each dimension it names becomes a picker of records above the report.
+
+{/* os:check */}
+```typescript
+import { defineReport } from '@objectstack/spec/ui';
+
+export const QuantityByProductReport = defineReport({
+  name: 'showcase_quantity_by_product',
+  label: 'Quantity by Product',
+  type: 'summary',
+  dataset: 'showcase_invoice_line_metrics',
+  rows: ['product'],
+  values: ['quantity', 'line_count'],
+  userFilters: { dimensions: ['category', 'product', 'account'] },
+});
+```
+
+- **A dimension of the dataset** is what each entry names, not an object field. It need not be in
+  `rows` or `columns`: this report has no row for the category and can still be filtered by it. A
+  dimension carries its own relationship path, so `category` reads `product.category`.
+- **Its field must point to records**: a `lookup`, `master_detail`, `tree` or `user` field. `os validate`,
+  `os build` and publishing the report refuse a name the dataset does not declare, and one whose field
+  is a text, a choice, a date or a number. For a period, use [`dateRange`](#period-and-export).
+- **Several records in one picker** mean any of them. Several pickers filter together.
+- **Everything follows the choice**: the table and its totals, the chart, the comparison with the
+  previous period, the export, and the records behind a number.
+- **The choice belongs to the reader.** It is not saved in the report, and it starts empty each time the
+  report is opened.
+
+**Records that form a tree.** When the object a dimension points to has a `tree` field, a choice also
+covers every record below it: choosing *Goods* counts the widgets and the gadgets too. A plain `lookup`
+back to the same object is not a tree, and covers only the chosen record. A choice that covers more
+than 1,000 records shows a message in place of the numbers, never a part of them.
+
+**What a reader sees depends on what they may open.** A picker lists the records the reader has access
+to, and what is below a choice is counted only as far as they can open it. A dimension has no picker for
+a reader who may not read a field on its path or the object it points to. A reader who may not read the
+`tree` field gets the chosen record alone. A line under each picker says what a choice counts.
+
+A `joined` report refuses `userFilters`, because its blocks may bind different datasets.
+
+In the report's **Edit** panel the setting is **Reader filters**, a list picked from the dimensions that
+point to records.
+
 ## Making a report reachable
 
 A report is not reachable because it exists. Give it a navigation entry on an app:
@@ -395,7 +442,7 @@ The panel speaks the reader's language rather than the schema's:
 
 - **Data source** is the bound `dataset`, shown by its label; **Metrics** are its `values`,
   each read as `LABEL · AGGREGATE` (*Amount · Sum*); **Group by** is its `rows`; a matrix adds
-  **Group columns by** (`columns`). Fields show their labels; the machine name is on hover only.
+  **Group columns by** (`columns`). **Reader filters** are its [`userFilters`](#filters-for-the-reader). Fields show their labels; the machine name is on hover only.
 - The chart type list shows each type by name with its icon.
 - The name box shows the report's name in the current language. An edit made in a
   non-default language is stored for that language only, as the inline locale map

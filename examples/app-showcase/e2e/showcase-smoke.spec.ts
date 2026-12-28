@@ -47,6 +47,7 @@ const SURFACES: { name: string; path: string; chart?: boolean }[] = [
   { name: 'Hours by Status', path: base('report/showcase_hours_by_status') },
   { name: 'Status × Priority', path: base('report/showcase_status_priority_matrix') },
   { name: 'Task Overview', path: base('report/showcase_task_overview') },
+  { name: 'Quantity by Product', path: base('report/showcase_quantity_by_product'), chart: true },
   { name: 'Component Gallery', path: base('page/showcase_component_gallery') },
   { name: 'Project Workspace', path: base('page/showcase_project_workspace') },
   { name: 'Task Workbench', path: base('page/showcase_task_workbench') },
