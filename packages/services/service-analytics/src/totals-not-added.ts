@@ -55,11 +55,19 @@ export function notAddedMeasures(
   return found;
 }
 
-/** Empty the cells of `notAdded` in every row, each comparison column with its measure. */
-export function emptyNotAdded(rows: Record<string, unknown>[], notAdded: ReadonlyMap<string, NotAddedReason>): void {
-  for (const row of rows) {
-    for (const measure of notAdded.keys()) {
-      for (const column of [measure, `${measure}__compare`]) if (column in row) row[column] = null;
+/**
+ * Empty the cells of `notAdded` in every row. A column of `shown` that no query
+ * reported is written too: only a `sum` or a `count` gets its cell from
+ * `fillEmptyGroups`, and a total names no measure whose cell is missing.
+ */
+export function emptyNotAdded(
+  rows: Record<string, unknown>[],
+  notAdded: ReadonlyMap<string, NotAddedReason>,
+  shown: readonly string[],
+): void {
+  for (const measure of notAdded.keys()) {
+    for (const column of [measure, `${measure}__compare`]) {
+      for (const row of rows) if (column in row || shown.includes(column)) row[column] = null;
     }
   }
 }

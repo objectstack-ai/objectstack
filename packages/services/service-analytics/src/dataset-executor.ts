@@ -1393,7 +1393,11 @@ export class DatasetExecutor {
           offset: undefined,
           hideZeroRowsBy: undefined,
         }, context, undefined, undefined, undefined, notAdded);
-        emptyNotAdded(sub.rows, notAdded);
+        // A derived measure has no comparison column in the rows either.
+        const isDerived = (m: string) => compiled.derived.some((d) => d.name === m);
+        emptyNotAdded(sub.rows, notAdded, selection.measures.flatMap(
+          (m) => (selection.compareTo && !isDerived(m) ? [m, `${m}__compare`] : [m]),
+        ));
         const named = selection.measures.flatMap((m) => (notAdded.has(m) ? [[m, notAdded.get(m)!] as const] : []));
         totals.push({
           dimensions: grouping,

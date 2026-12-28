@@ -70,6 +70,10 @@ const DATASET = DatasetSchema.parse({
     { name: 'price', aggregate: 'sum', field: 'price' },
     { name: 'worth', aggregate: 'sum', field: 'worth' },
     { name: 'lines', aggregate: 'count' },
+    { name: 'mean', aggregate: 'avg', field: 'qty' },
+    { name: 'largest', aggregate: 'max', field: 'qty', filter: { kind: 'use' } },
+    // Reads the measure declared after it.
+    { name: 'piece_against_line', derived: { op: 'difference', of: ['per_piece', 'per_line'] } },
     { name: 'per_piece', derived: { op: 'ratio', of: ['worth', 'pieces'] } },
     { name: 'per_line', derived: { op: 'ratio', of: ['worth', 'lines'] } },
   ],
@@ -172,6 +176,26 @@ for (const { label, config, live } of CELLS) {
         const { row, notAdded } = await grand({ dimensions: ['unit'], measures: ['per_piece', 'per_line'] });
         expect(row).toMatchObject({ per_piece: null, per_line: 2.5 });
         expect(notAdded).toEqual({ per_piece: 'unit' });
+      });
+
+      it('at any depth: a derived measure over that derived measure has none', async () => {
+        const { row, notAdded } = await grand({ dimensions: ['unit'], measures: ['piece_against_line', 'per_line'] });
+        expect(row).toMatchObject({ piece_against_line: null, per_line: 2.5 });
+        expect(notAdded).toEqual({ piece_against_line: 'unit' });
+      });
+
+      it('an average or a largest value has its empty cell too, and so has its comparison', async () => {
+        const measures = ['mean', 'largest', 'worth'];
+        const { row, notAdded } = await grand({ dimensions: ['item', 'unit'], measures });
+        expect(row).toEqual({ mean: null, largest: null, worth: 10 });
+        expect(notAdded).toEqual({ mean: 'unit', largest: 'unit' });
+        const compared = await grand({
+          dimensions: ['item', 'unit'], measures, ...MARCH, compareTo: { kind: 'previousPeriod', dimension: 'posted' },
+        });
+        expect(compared.row).toEqual({
+          mean: null, mean__compare: null, largest: null, largest__compare: null, worth: 6, worth__compare: 4,
+        });
+        expect((await grand({ dimensions: ['item', 'unit'], measures: ['mean'] })).row).toEqual({ mean: null });
       });
 
       it('alone it is empty, not refused, and its lines are those of the rows', async () => {
