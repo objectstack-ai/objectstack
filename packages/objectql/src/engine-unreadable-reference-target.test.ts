@@ -421,6 +421,19 @@ describe('a non-system write may name as a tree parent only a record the caller 
     expect(await preview('mine')).toEqual([]);
   });
 
+  it.each(['update by id', 'bulk update'] as const)('%s — a read of the parent that the database fails answers that fault, wherever in the tree it sits', async (door) => {
+    engine.registerMiddleware(async (ctx: any, next: () => Promise<void>) => {
+      if (ctx.object === NODE && ctx.operation === 'find' && !ctx.context?.isSystem) {
+        throw Object.assign(new Error('The database refused to run this query'), { code: 'DATABASE_ERROR', status: 500 });
+      }
+      await next();
+    });
+    for (const parent of ['mine', 'below_n1', 'closed_below_n1', NOWHERE]) {
+      expect(envelopeOf(await refusalOf(() => write(door, { parent }))), parent).toEqual({ status: 500, code: 'DATABASE_ERROR', fields: [] });
+    }
+    expect(stored()).toEqual(STORED);
+  });
+
   it('a field computed from the parent has no parent the caller could not read to be computed through, now or on a later system save', async () => {
     await refusalOf(() => write('update by id', { parent: 'closed' }));
     await engine.update(NODE, { name: 'saved by the system' }, { where: { id: 'n1' }, context: SYSTEM } as any);

@@ -295,22 +295,25 @@ export async function assertReferencesResolve(
   msgCtx?: { locale?: string; translate?: any; objectName?: string },
   storedRows?: StoredReferenceRows,
   wallJudgesOrganization?: boolean,
+  treeLoops?: () => Promise<void>,
 ): Promise<void> {
   // [#43730] An update's new `tree` parent must not put a record under itself.
-  // Ahead of the system exit below, because a system write is judged too. An
-  // insert has no stored rows and is judged by its own batch (`engine-insert.ts`).
-  if (storedRows) {
+  // Judged at every exit below that refuses no `tree` value, the system exit
+  // included, because a system write is judged too. An insert has no stored
+  // rows and is judged by its own batch (`engine-insert.ts`); the update
+  // preview hands in its own judgement, over the rows it accepted before.
+  const judgeTreeLoops = treeLoops ?? (async () => {
+    if (!storedRows) return;
     const treeParents = treeParentGuard(schema, (object, query) => this.find(object, query), context, msgCtx as any);
-    if (treeParents && data && treeParents.sets(data)) {
-      const rows = (await storedRows() ?? []).filter(isRow);
-      await treeParents.judge(data, rows.map((stored) => ({ id: stored.id, stored })));
-    }
-  }
+    if (!treeParents || !data || !treeParents.sets(data)) return;
+    const rows = (await storedRows() ?? []).filter(isRow);
+    await treeParents.judge(data, rows.map((stored) => ({ id: stored.id, stored })));
+  });
   // [#28881] A system caller is exempt, except a flow run's elevated write:
   // its elevation is for authorization, and it keeps this check (see
   // `keepsFlowWriteReferenceCheck`, @objectstack/core).
   const systemWrite = Boolean(context?.isSystem);
-  if (systemWrite && !keepsFlowWriteReferenceCheck(context)) return;
+  if (systemWrite && !keepsFlowWriteReferenceCheck(context)) return judgeTreeLoops();
   const fields = schema?.fields;
   if (!fields || !data) return;
 
@@ -428,7 +431,7 @@ export async function assertReferencesResolve(
       if (resolved === false) refused.push({ name, def, value: v, target });
     }
   }
-  if (refused.length === 0) return;
+  if (refused.length === 0) return judgeTreeLoops();
   // [#29062] A refused value every row this write lands on already stores
   // is not a reference the write ADDS, so it is not this caller's to answer
   // for. The stored rows are read only now, once a probe has refused.
@@ -442,6 +445,10 @@ export async function assertReferencesResolve(
     : await storedReferencesCallerReads.call(this, schema?.name, storedAsStored, [...new Set(refused.map((r) => r.name))], context);
   const standing = refused
     .filter((r) => stored.length === 0 || !stored.every((row) => storedReferenceIds(row[r.name]).has(String(r.value))));
+  // The reference check answers for a `tree` value before the loop check does, as
+  // on an insert: a parent refused here, or one whose read failed, is not judged
+  // for a loop. Every other refusal waits for the loop's.
+  if (!standing.some((r) => r.def?.type === 'tree')) await judgeTreeLoops();
   // [#42785] A value whose read failed is not known to be missing: the fault
   // answers for the write, after the forgiveness above, so a write that only
   // repeats a stored reference is not refused for a target it cannot read.
