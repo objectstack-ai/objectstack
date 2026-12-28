@@ -1979,6 +1979,9 @@ const ko = {
     leaveConfirm: '저장하지 않고 나가시겠습니까? 저장하지 않은 변경 사항이 사라집니다.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "단위가 달라 합산하지 않음",
+    notAddedCurrency: "통화가 달라 합산하지 않음",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;

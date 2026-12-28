@@ -22,7 +22,7 @@ metadata:
   tags: project, defineStack, driver, hono, plugin, kernel, service, requires, capability, DI, lifecycle, cli, deploy, ops
 ---
 
-# Platform — ObjectStack Bootstrap & Plugin System
+# Platform — Bootstrap & Plugin System
 
 ## First checks
 
@@ -52,7 +52,7 @@ are `manifest`, `packages`, `objects`, `objectExtensions`, `picklists`,
 `datasourceMapping`, `translations`, `i18n`, `plugins`, `devPlugins`,
 `devHint`, `devLogins`, `demoStaff`, `requires`, `tiers`, `onEnable`, `appName`, `email`, `sms`, `push`.
 
-There is **no** top-level `workflows` or `approvals`:
+**No** `workflows` or `approvals`:
 an approval is a flow with Approval nodes; record
 state machines are a `state_machine` validation rule on each object.
 A phantom key (`roles:`):
@@ -68,7 +68,7 @@ without it boot is refused.
 
 ### `requires:` — which service plugins boot
 
-Tokens marked ° are always-on: only `--preset minimal` drops them. Every other is opt-in (`requires: [...]`), except the host defaults `mcp` and, for a `zh-*` locale in `i18n`, `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`):
+Tokens marked ° are always-on: only `--preset minimal` drops them. Every other is opt-in, except the host defaults `mcp` and, for a `zh-*` locale in `i18n`, `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`):
 
 | Token | Provider package |
 |:--|:--|
@@ -102,5 +102,5 @@ The rest: [`requires:` in detail](./references/bootstrap.md#requires-in-detail).
 | A plugin: kernels, `PluginContext`, an example, its tests | [plugin-development.md](./references/plugin-development.md) |
 | `init` / `start` / `destroy`, dependencies; services | [Plugin Lifecycle](./rules/plugin-lifecycle.md) · [Service Registry](./rules/service-registry.md) |
 | Kernel events (a `data:*` hook registers and never fires) | [plugin-hooks.md](./references/plugin-hooks.md) |
-| The `os` CLI, ports, `os migrate`, `os deploy` to Cloud, `os mcp connect`, push, Docker, health, pitfalls | [operations.md](./references/operations.md) |
+| The `os` CLI, ports, `os migrate`, `os deploy` to Cloud, `os mcp connect`, `os pull` / `os push` (syncable packages), mobile push, Docker, health, pitfalls | [operations.md](./references/operations.md) |
 | App or platform? | **objectstack-project** |

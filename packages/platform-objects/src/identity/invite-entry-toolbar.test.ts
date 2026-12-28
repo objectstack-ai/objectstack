@@ -61,6 +61,7 @@ interface AnyAction {
   target?: string;
   locations?: string[];
   visible?: { source?: string };
+  ai?: { exposed?: boolean; requiresConfirmation?: boolean };
   params?: Array<{ name?: string; field?: string; objectOverride?: string; required?: boolean }>;
 }
 
@@ -184,6 +185,12 @@ describe('invite_user — the mirrors agree (#11544)', () => {
     const keys = (action(object, 'invite_user').params ?? []).map((p) => p.name ?? p.field);
     // #39629: business unit + positions follow email and role on every mirror.
     expect(keys).toEqual(['email', 'role', 'businessUnitId', 'positions']);
+  });
+
+  it.each(ALL_MIRRORS)('%s is exposed to an agent, and the person confirms it first', (_name, object) => {
+    // An agent picks any of the four, so one mirror without the flag would let
+    // it send an invitation nobody confirmed.
+    expect(action(object, 'invite_user').ai).toMatchObject({ exposed: true, requiresConfirmation: true });
   });
 
   it.each(ALL_MIRRORS)('%s requires email and role, and only them', (_name, object) => {

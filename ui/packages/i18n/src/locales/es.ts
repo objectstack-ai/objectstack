@@ -2035,6 +2035,9 @@ const es = {
     leaveConfirm: '¿Salir sin guardar? Se perderán los cambios no guardados.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "No se suma: unidades distintas",
+    notAddedCurrency: "No se suma: monedas distintas",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;
