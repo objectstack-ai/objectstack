@@ -180,6 +180,55 @@ const CODE_FILE = /\.[cm]?[jt]sx?$/;
 const namedInCode = (root, files, text) =>
   files.filter((f) => CODE_FILE.test(f) && stripComments(readFileSync(path.join(root, f), 'utf8')).includes(text));
 
+/** Where a test file can be named from another package. */
+const NAMING_ROOTS = ['packages', 'apps', 'examples', 'ui'];
+/** What every stem of a `TEST_FILE` ends with. */
+const STEM_END = '.test';
+
+/**
+ * For every stem of `stems` (`TEST_FILE` names without their extension): the
+ * files whose code, comments apart, holds it, in `git grep`'s order. One grep
+ * and one read of each file for the whole diff: a grep per test file made a
+ * change to every `ui/` file header cost 15 minutes in each job that asks.
+ */
+function stemsNamedInCode(root, stems) {
+  const users = new Map(stems.map((stem) => [stem, []]));
+  if (users.size === 0) return users;
+  const longest = Math.max(...stems.map((stem) => stem.length));
+  for (const file of filesNaming(root, STEM_END, NAMING_ROOTS)) {
+    if (!CODE_FILE.test(file)) continue;
+    const code = stripComments(readFileSync(path.join(root, file), 'utf8'));
+    const held = new Set();
+    for (let at = code.indexOf(STEM_END); at >= 0; at = code.indexOf(STEM_END, at + 1)) {
+      const end = at + STEM_END.length;
+      for (let start = at; start >= 0 && end - start <= longest; start -= 1) {
+        const text = code.slice(start, end);
+        if (users.has(text)) held.add(text);
+      }
+    }
+    for (const stem of held) users.get(stem).push(file);
+  }
+  return users;
+}
+
+/** The text of every blob of `shas`, read through one `git cat-file --batch`. */
+function blobTexts(root, shas) {
+  const texts = new Map();
+  if (shas.length === 0) return texts;
+  const out = git(root, ['cat-file', '--batch'], { input: `${shas.join('\n')}\n`, encoding: null, maxBuffer: 1024 * 1024 * 1024 });
+  let at = 0;
+  for (const sha of shas) {
+    const lineEnd = out.indexOf(10, at);
+    const header = out.toString('utf8', at, lineEnd);
+    const size = / blob (\d+)$/.exec(header)?.[1];
+    if (size === undefined) throw new Error(`git cat-file could not read ${sha}: ${header}`);
+    at = lineEnd + 1 + Number(size);
+    texts.set(sha, out.toString('utf8', lineEnd + 1, at));
+    at += 1;
+  }
+  return texts;
+}
+
 /** The nearest directory above `file` that holds a tracked manifest, or null for a file only the root owns. */
 function manifestDir(file, manifests) {
   for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) if (manifests.has(`${dir}/package.json`)) return dir;
@@ -196,23 +245,29 @@ function manifestDir(file, manifests) {
 export function classifyDiff({ root = REPO_ROOT, base, head = 'HEAD' }) {
   const fields = git(root, ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', base, head]).split('\0');
   const manifests = new Set(git(root, ['ls-files', '-z', '--', '*package.json']).split('\0'));
-  const files = [];
+  const changes = [];
   for (let i = 0; i + 1 < fields.length; i += 2) {
     const [oldMode, mode, oldSha, sha, status] = fields[i].replace(/^:/, '').split(' ');
     const file = fields[i + 1];
+    changes.push({ file, dir: manifestDir(file, manifests), oldMode, mode, oldSha, sha, status });
+  }
+  const stemOf = (file) => path.posix.basename(file).replace(CODE_FILE, '');
+  const comparable = ({ file, dir, oldMode, mode, status }) =>
+    dir !== null && !TEST_FILE.test(file) && COMMENTED_SOURCE.test(file) && status === 'M' && oldMode === mode && mode.startsWith('100');
+  const naming = stemsNamedInCode(root, [...new Set(changes.filter((c) => c.dir && TEST_FILE.test(c.file)).map((c) => stemOf(c.file)))]);
+  const texts = blobTexts(root, [...new Set(changes.filter(comparable).flatMap((c) => [c.oldSha, c.sha]))]);
+  const files = [];
+  for (const change of changes) {
+    const { file, dir, mode, sha } = change;
     const judge = () => {
-      const dir = manifestDir(file, manifests);
       if (!dir) return ['code', 'outside every package'];
       if (TEST_FILE.test(file)) {
-        const stem = path.posix.basename(file).replace(CODE_FILE, '');
-        const roots = ['packages', 'apps', 'examples', 'ui', `:(exclude)${dir}`];
-        const users = namedInCode(root, filesNaming(root, stem, roots), stem);
+        const users = naming.get(stemOf(file)).filter((f) => !f.startsWith(`${dir}/`));
         return users.length > 0 ? ['code', `a test file, but ${users[0]} names it`] : ['test', 'a test file'];
       }
       if (!COMMENTED_SOURCE.test(file)) return ['code', 'not a source whose comments can be told apart'];
-      if (status !== 'M' || oldMode !== mode || !mode.startsWith('100')) return ['code', 'added, deleted or its mode changed'];
-      const [before, after] = [oldSha, sha].map((blob) => git(root, ['cat-file', 'blob', blob]));
-      return sameCode(before, after) ? ['comment', 'only comments changed'] : ['code', 'its code changed'];
+      if (!comparable(change)) return ['code', 'added, deleted or its mode changed'];
+      return sameCode(texts.get(change.oldSha), texts.get(sha)) ? ['comment', 'only comments changed'] : ['code', 'its code changed'];
     };
     const [kind, why] = judge();
     files.push({ path: file, kind, why, mode, sha });
@@ -448,7 +503,9 @@ async function selfTest() {
     put({
       'tool.mjs': '// y\nf();\n',
       'packages/a/src/i.ts': '// y\nexport const a = 1;\n', 'packages/a/src/read.ts': '// y\nexport const r = 1;\n',
-      'packages/a/src/i.test.ts': 'f(2);\n', 'packages/a/src/kit.test.ts': 'export const kit = 2;\n', 'packages/a/src/v.tsx': '// y\nexport const v = 1;\n',
+      // `it.test` is part of the `kit.test` that b names, so both are named; `new.test` is named in its own package alone.
+      'packages/a/src/it.test.ts': 'it(1);\n',
+      'packages/a/src/i.test.ts': "f('./new.test');\n", 'packages/a/src/kit.test.ts': 'export const kit = 2;\n', 'packages/a/src/v.tsx': '// y\nexport const v = 1;\n',
       'packages/a/src/new.test.ts': 'f();\n', 'packages/a/README.md': 'x\n',
     });
     rmSync(path.join(root, 'packages/a/src/gone.ts'));
@@ -456,6 +513,7 @@ async function selfTest() {
     const kinds = Object.fromEntries(classifyDiff({ root, base }).map((f) => [f.path, f.kind]));
     check('the kind of every changed file', kinds, {
       'packages/a/README.md': 'code', 'packages/a/src/gone.ts': 'code', 'packages/a/src/i.test.ts': 'test', 'packages/a/src/i.ts': 'comment',
+      'packages/a/src/it.test.ts': 'code',
       'packages/a/src/kit.test.ts': 'code', 'packages/a/src/new.test.ts': 'test', 'packages/a/src/read.ts': 'comment', 'packages/a/src/v.tsx': 'code',
       'tool.mjs': 'code',
     });
@@ -466,7 +524,7 @@ async function selfTest() {
     writeFileSync(list, JSON.stringify({ packages: { count: 2, items: [{ name: 'a', path: 'packages/a' }, { name: 'b', path: 'packages/b' }] } }));
     const head = turboHead({ root, base, packages: list, own, log: quiet });
     check('the commit turbo is given holds the code changes alone', fixtureGit('diff', '--name-status', `${base}...${head}`).split('\n'), [
-      'A\tpackages/a/README.md', 'D\tpackages/a/src/gone.ts', 'M\tpackages/a/src/kit.test.ts', 'M\tpackages/a/src/v.tsx', 'M\ttool.mjs',
+      'A\tpackages/a/README.md', 'D\tpackages/a/src/gone.ts', 'A\tpackages/a/src/it.test.ts', 'M\tpackages/a/src/kit.test.ts', 'M\tpackages/a/src/v.tsx', 'M\ttool.mjs',
     ]);
     check('the package of the other files is left to add', JSON.parse(readFileSync(own, 'utf8')), [{ name: 'a', path: 'packages/a' }]);
     writeFileSync(list, JSON.stringify({ packages: { count: 1, items: [{ name: 'b', path: 'packages/b' }] } }));
