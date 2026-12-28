@@ -122,15 +122,21 @@ describe('the page and home skeletons (objectstack#39927)', () => {
     expect(shapeOf('dashboard')).toBe('unmarked');
   });
 
-  it('the home skeleton is a greeting, a row of app tiles and two list cards', () => {
-    const { container } = render(<SkeletonHome />);
-    const inner = container.querySelector('[data-skeleton-shape="home"]')!.firstElementChild!;
-    const [greeting, tiles, lists] = Array.from(inner.children);
-    expect(greeting.children.length).toBe(2);
-    expect(tiles.children.length).toBe(4);
-    // The desktop home lists the apps in its left menu (objectstack#46560).
-    expect(tiles.className).toContain('lg:hidden');
-    expect(lists.children.length).toBe(2);
+  it('the home skeleton is a greeting, a row of app tiles and two list cards; from 1024 px up no tiles (objectstack#46560)', () => {
+    const parts = () => {
+      const { container, unmount } = render(<SkeletonHome />);
+      const inner = container.querySelector('[data-skeleton-shape="home"]')!.firstElementChild!;
+      const counts = Array.from(inner.children, (part) => part.children.length);
+      unmount();
+      return counts;
+    };
+    const { happyDOM } = window as unknown as {
+      happyDOM: { setViewport: (v: { width: number; height: number }) => void };
+    };
+    happyDOM.setViewport({ width: 1023, height: 768 });
+    expect(parts()).toEqual([2, 4, 2]);
+    happyDOM.setViewport({ width: 1024, height: 768 });
+    expect(parts()).toEqual([2, 2]);
   });
 });
 

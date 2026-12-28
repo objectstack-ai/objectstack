@@ -11,6 +11,7 @@
  */
 
 import { Skeleton } from '@object-ui/components';
+import { useDesktopHome } from '../hooks/useDesktopHome.js';
 
 /** App tiles in the row. */
 const TILES = 4;
@@ -18,6 +19,7 @@ const TILES = 4;
 const LIST_ROWS = 3;
 
 export function SkeletonHome() {
+  const desktop = useDesktopHome();
   return (
     <div className="w-full px-4 pt-7 pb-16 sm:px-6 lg:px-8" data-skeleton-shape="home">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
@@ -28,14 +30,16 @@ export function SkeletonHome() {
         </div>
 
         {/* The app tiles. */}
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:hidden">
-          {Array.from({ length: TILES }).map((_, i) => (
-            <div key={`tile-${i}`} className="flex items-center gap-3 rounded-lg border p-3">
-              <Skeleton className="size-9 rounded-md" />
-              <Skeleton className="h-4 flex-1" />
-            </div>
-          ))}
-        </div>
+        {!desktop && (
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {Array.from({ length: TILES }).map((_, i) => (
+              <div key={`tile-${i}`} className="flex items-center gap-3 rounded-lg border p-3">
+                <Skeleton className="size-9 rounded-md" />
+                <Skeleton className="h-4 flex-1" />
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Two list cards. */}
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
