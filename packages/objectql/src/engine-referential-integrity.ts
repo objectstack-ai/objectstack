@@ -445,9 +445,7 @@ export async function assertReferencesResolve(
     : await storedReferencesCallerReads.call(this, schema?.name, storedAsStored, [...new Set(refused.map((r) => r.name))], context);
   const standing = refused
     .filter((r) => stored.length === 0 || !stored.every((row) => storedReferenceIds(row[r.name]).has(String(r.value))));
-  // The reference check answers for a `tree` value before the loop check does, as
-  // on an insert: a parent refused here, or one whose read failed, is not judged
-  // for a loop. Every other refusal waits for the loop's.
+  // A parent refused here, or one whose read failed, is not judged for a loop.
   if (!standing.some((r) => r.def?.type === 'tree')) await judgeTreeLoops();
   // [#42785] A value whose read failed is not known to be missing: the fault
   // answers for the write, after the forgiveness above, so a write that only

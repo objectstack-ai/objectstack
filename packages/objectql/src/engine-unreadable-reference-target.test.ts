@@ -400,10 +400,9 @@ describe('a non-system write may name as a tree parent only a record the caller 
     expect(answer(await refusalOf(() => write(door, { parent: 'mine' }, CAROL)), 'mine')).toBe(answer(nowhere, NOWHERE));
   });
 
-  it.each(['update by id', 'bulk update'] as const)('%s — a parent the caller cannot read answers so wherever in the tree it sits', async (door) => {
+  it.each(['update by id', 'bulk update'] as const)('%s — a parent the caller cannot read answers as one that exists nowhere, whatever else the write holds', async (door) => {
     const nowhere = await refusalOf(() => write(door, { parent: NOWHERE }));
     expect(answer(await refusalOf(() => write(door, { parent: 'closed_below_n1' })), 'closed_below_n1')).toBe(answer(nowhere, NOWHERE));
-    // Beside a loop through another field: the missing parent answers first.
     const beside = await refusalOf(() => write(door, { parent: 'closed_below_n1', other_parent: 'n1' }));
     expect(envelopeOf(beside)).toEqual(notFound('parent'));
     expect(stored()).toEqual(STORED);
