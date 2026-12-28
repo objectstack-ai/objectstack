@@ -408,6 +408,9 @@ const en = {
       lineItem: 'Line item',
       rowTitle: '{{title}} — row {{row}}',
       applyRow: 'Apply',
+      previousLine: 'Previous',
+      nextLine: 'Next',
+      addAnotherLine: 'Add another line',
       openLineChanged: 'The open line has changes that are not applied. Choose {{apply}} or {{cancel}} there first.',
       editorDescription: 'Enter the record and its line items, then save.',
       // A collection's configuration hints (objectui#11160): no `childObject`

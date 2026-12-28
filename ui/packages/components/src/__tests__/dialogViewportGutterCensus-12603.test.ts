@@ -362,6 +362,7 @@ const WIDE_SITES: Array<[file: string, tags: string[]]> = [
   ['packages/components/src/custom/fullscreen-editor.tsx', ['DialogContent']],
   ['packages/fields/src/widgets/ImageLightbox.tsx', ['DialogContent']],
   ['packages/fields/src/widgets/RecordPickerDialog.tsx', ['DialogContent']],
+  ['packages/plugin-form/src/LineDialog.tsx', ['MobileDialogContent']],
   ['packages/plugin-form/src/ModalForm.tsx', ['MobileDialogContent', 'MobileDialogContent']],
   ['packages/plugin-grid/src/ImportWizard.tsx', ['DialogContent', 'DialogContent']],
 ];
