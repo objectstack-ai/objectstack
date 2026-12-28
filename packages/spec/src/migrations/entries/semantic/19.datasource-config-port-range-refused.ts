@@ -16,8 +16,9 @@ export const entry: SemanticMigration = {
     'No database can be reached on such a port, and the schema accepted any whole number. It is now refused '
     + 'wherever a datasource is authored: `os validate`, `os build`, and creating or editing one in Setup or over '
     + 'the API. A connection test answers `ok: false` with the same message. A stored datasource is not rewritten: '
-    + 'it is still listed, opened, corrected and deleted. One stored with `port: 0` keeps connecting to the '
-    + 'driver\'s default port, as before, and is refused at its next save until the port is corrected or taken out.',
+    + 'it is still listed, opened, corrected and deleted. One stored with `port: 0` still opens the '
+    + 'default port on PostgreSQL, MySQL and SQL Server, as before, and like any other is refused at its next save '
+    + 'until the port is corrected or taken out.',
   acceptanceCriteria:
     'Every datasource `config` that names a `port` names one from 1 to 65535, and each still connects to the '
     + 'intended database.',

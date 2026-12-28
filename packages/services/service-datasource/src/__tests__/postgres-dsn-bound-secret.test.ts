@@ -92,7 +92,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { createDefaultDatasourceDriverFactory } from '../default-datasource-driver-factory.js';
+import {
+  createDefaultDatasourceDriverFactory,
+  POSTGRES_DSN_PARAMETERS,
+} from '../default-datasource-driver-factory.js';
 
 const factory = () => createDefaultDatasourceDriverFactory({ dev: false });
 
@@ -371,4 +374,49 @@ describe('#8873 — postgres: a bound secret reaches the CLIENT on the DSN branc
 
     expect(resolved.password).toBe(BOUND_SECRET);
   });
+});
+
+describe('postgres: with a bound secret, the url gives the connection parameters and nothing else', () => {
+  it('the list is what the installed `pg` reads as parameters and not as a client option', async () => {
+    const handle: any = await factory().create({ driver: 'postgres', name: 'pin', config: { url: BARE_USERNAME_DSN } } as any);
+    const { Client } = (handle.driver ?? handle).knex.client.driver;
+    const reads: string[] = [];
+    const config = new Proxy({}, { get: (_t, key) => void reads.push(String(key)) });
+    const client = new Client(config);
+    const all = reads.splice(0);
+    new client.connectionParameters.constructor(config);
+    const parameters = reads.splice(0);
+    // The client reads its parameters first, then its own options.
+    expect(all.slice(0, parameters.length)).toEqual(parameters);
+    const options = new Set(all.slice(parameters.length));
+
+    const passedOn = new Set(parameters.filter((name) => !options.has(name)));
+    // The url itself, and the secret in the password's place.
+    passedOn.delete('connectionString');
+    passedOn.delete('password');
+    expect([...POSTGRES_DSN_PARAMETERS].sort()).toEqual([...passedOn].sort());
+    expect(options).toContain('stream');
+    await handle.disconnect?.();
+  });
+
+  it.each(['stream', 'connection', 'types', 'connectionString', 'Promise', 'keepAlive'])(
+    'a url parameter named `%s` is not passed on, and the datasource connects as the url says',
+    async (name) => {
+      const spec = {
+        name: 'orders',
+        config: { url: `postgresql://app@127.0.0.1:1/app?${name}=x&application_name=from-url` },
+        secret: BOUND_SECRET,
+      };
+      expect(await emittedConnection(spec)).not.toHaveProperty(name);
+      expect(await pgResolved(spec)).toMatchObject({
+        host: '127.0.0.1', port: 1, user: 'app', password: BOUND_SECRET, application_name: 'from-url',
+      });
+
+      const handle: any = await factory().create({ driver: 'postgres', ...spec } as any);
+      const driver = handle.driver ?? handle;
+      const failure = await driver.connect().then(() => undefined, (error: Error) => error);
+      expect(failure?.code).toBe('ECONNREFUSED');
+      await driver.disconnect();
+    },
+  );
 });

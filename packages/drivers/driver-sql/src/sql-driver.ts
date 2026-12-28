@@ -247,6 +247,7 @@ export {
   unsupportedFilterError, withheldFilterDiagnosticOf, withheldFilterError,
 } from './sql-driver-top-level.js';
 // [#29520 codemod] Class head: dialect probes, logger, configuration: the methods of the same names below hand the bodies what they read (`ClassHeadHost`).
+import { withReportedConnectFailure } from './pg-connect-attempt.js';
 import { ClassHeadFacet } from './sql-driver-class-head.js';
 // [#29520 codemod] Lifecycle: the methods of the same names below hand the bodies what they read (`LifecycleHost`).
 import { LifecycleFacet } from './sql-driver-lifecycle.js';
@@ -1495,9 +1496,9 @@ export class SqlDriver implements IDataDriver {
     // `withOracleFederationClient` is the LAST step on purpose: every table
     // above it keys on the configured `client` spelling, and it replaces that
     // spelling with the Oracle client class (a no-op for every other client).
-    this.knex = knex(withOracleFederationClient(
+    this.knex = withReportedConnectFailure(knex(withOracleFederationClient(
       SqlDriver.withConnectBound(this.knexConfigFor(knexConfig, sqliteAbsentFile)),
-    ) as Knex.Config);
+    ) as Knex.Config), SqlDriver.POSTGRES_WIRE_CLIENTS.has(SqlDriver.clientSpelling(knexConfig)));
     this.installQueryTiming();
   }
 

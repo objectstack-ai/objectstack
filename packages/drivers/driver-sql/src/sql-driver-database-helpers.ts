@@ -40,6 +40,7 @@
 import { FILE_REFERENCE_TYPES } from '@objectstack/spec/data';
 import { SqliteDatabaseFileError, makeDatabaseDirectory } from './sqlite-database-file.js';
 import knex from 'knex';
+import { withReportedConnectFailure } from './pg-connect-attempt.js';
 import { JSON_COLUMN_TYPES, PRE_DDL_QUESTION_SCOPE, isMultiValuedColumn } from './sql-driver-top-level.js';
 import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
 import type { SqlDriver as SqlDriverClass } from './sql-driver.js';
@@ -213,7 +214,7 @@ export class DatabaseHelpersFacet {
     // Same connect bound as the main pool (#3769) — this admin connection is
     // opened during boot against the very server we already suspect might be
     // unreachable, so it must not be the one place that waits 30s.
-    const adminKnex = knex(SqlDriver.withConnectBound(adminConfig));
+    const adminKnex = withReportedConnectFailure(knex(SqlDriver.withConnectBound(adminConfig)), this.isPostgres);
     try {
       await adminKnex.raw(statement);
     } finally {

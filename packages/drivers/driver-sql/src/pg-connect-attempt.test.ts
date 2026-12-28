@@ -9,9 +9,12 @@
  * connect timeout is shortened, and every case waits past it.
  */
 
+import { createRequire } from 'node:module';
 import net from 'node:net';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqlDriver } from './sql-driver.js';
+
+const pg = createRequire(import.meta.url)('pg');
 
 const TIMEOUT_MS = 100;
 
@@ -27,15 +30,16 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   process.removeListener('uncaughtException', probe);
   for (const listener of held) process.on('uncaughtException', listener);
 });
 
 /** The connect failure, read after the connect timeout has passed. */
-async function connectFailure(client: string, connection: Record<string, unknown>): Promise<Error | undefined> {
+async function connectFailure(client: string, connection: Record<string, unknown> | (() => Record<string, unknown>)): Promise<Error | undefined> {
   const driver = new SqlDriver({
     client,
-    connection: { connectionTimeoutMillis: TIMEOUT_MS, ...connection },
+    connection: typeof connection === 'function' ? connection : { connectionTimeoutMillis: TIMEOUT_MS, ...connection },
     pool: { min: 0, max: 1 },
   } as never);
   try {
@@ -87,22 +91,38 @@ describe('a PostgreSQL-family connection attempt that fails', () => {
   });
 });
 
-describe('the socket a PostgreSQL-family connection runs on', () => {
-  const connectionOf = (connection: unknown) =>
-    (new SqlDriver({ client: 'pg', connection } as never) as any).knex.client.connectionSettings;
-
-  it('is given to every connection, also beside a connect timeout the host chose', () => {
-    expect(connectionOf('postgresql://app@db/app').stream()).toBeInstanceOf(net.Socket);
-    expect(connectionOf({ ...AT, connectionTimeoutMillis: 60_000 }).stream()).toBeInstanceOf(net.Socket);
+describe('the rules hold whatever the connection settings say', () => {
+  it.each(['stream', 'connection'])('a `%s` that is not one: only the attempt reports it', async (name) => {
+    const failure = await connectFailure('pg', { ...AT, port: 5432, [name]: 'x' });
+    expect(unhandled).toEqual([]);
+    expect(failure).toBeInstanceOf(TypeError);
   });
 
-  it('is a new socket for each connection', () => {
-    const { stream } = connectionOf(AT);
-    expect(stream()).not.toBe(stream());
+  it('settings a host builds for each connection', async () => {
+    const connection = () => ({ ...AT, port: 70000, connectionTimeoutMillis: TIMEOUT_MS });
+    const failure = await connectFailure('pg', connection);
+    expect(unhandled).toEqual([]);
+    expect(failure?.message).toMatch(PORT_RULE);
   });
 
-  it("leaves a host's own stream alone", () => {
-    const stream = () => new net.Socket();
-    expect(connectionOf({ ...AT, stream }).stream).toBe(stream);
+  it('a port from the environment, which the message names', async () => {
+    vi.stubEnv('PGPORT', '70000');
+    const failure = await connectFailure('pg', AT);
+    expect(failure?.message).toMatch(PORT_RULE);
+    expect(failure?.message).toContain('`PGPORT`');
+  });
+
+  it('a unix socket path is not judged by its port', async () => {
+    const failure = await connectFailure('pg', { ...AT, host: '/nonexistent', port: 70000 });
+    expect((failure as { code?: string } | undefined)?.code).toBe('ENOENT');
+    expect(unhandled).toEqual([]);
+  });
+
+  it("CONTROL: a host's own `stream` is the one used, and the shared `pg` module is unchanged", () => {
+    const stream = new net.Socket();
+    const { driver, connectionSettings } = (new SqlDriver({ client: 'pg', connection: { ...AT, stream: () => stream } } as never) as any).knex.client;
+    expect(new driver.Client(connectionSettings).connection.stream).toBe(stream);
+    expect(new driver.Client(connectionSettings)).toBeInstanceOf(pg.Client);
+    expect(driver.Client).not.toBe(pg.Client);
   });
 });
