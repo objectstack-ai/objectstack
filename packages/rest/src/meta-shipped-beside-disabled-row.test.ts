@@ -400,28 +400,45 @@ describe('two or more enabled packages ship the item: a disabled package\'s stor
 });
 
 describe('the `version` a read gives is the one of the row the save writes', () => {
-    /** The one row that counts, which is the row the save writes, and who ships the item. */
-    const CASES: ReadonlyArray<readonly [type: string, row: Seed, shippers: readonly string[]]> = [
-        ['translation', ON_ROW, [ON]], ['translation', ENV_ROW, [ON]], ['view', ENV_ROW, [ON]], ['dashboard', ON_ROW, [ON]],
-        ['translation', ON_ROW, [ON, THIRD]], ['translation', ENV_ROW, [ON, THIRD]], ['dashboard', ENV_ROW, [ON, THIRD]], ['email_template', ENV_ROW, [ON, THIRD]], ['report', ENV_ROW, [ON, THIRD]],
+    /** The rows that count, the disabled package's, who ships the item, and the row a save naming no package writes. */
+    type Case = readonly [type: string, counts: readonly Seed[], off: readonly Seed[], shippers: readonly string[], written: Seed];
+    const CASES: readonly Case[] = [
+        // FROM (`main` c1ee52aa): by name, the version of another row, and the save that sent it back `409 METADATA_CONFLICT`; `/layers` was refused.
+        ...['translation', 'dashboard', 'email_template', 'report'].flatMap((type): Case[] => [
+            [type, [ENV_ROW, THIRD_ROW], [OFF_ROW], [ON], THIRD_ROW],
+            [type, [ENV_ROW, ON_ROW], [OFF_ROW, PAIR_ROW], [ON], ON_ROW],
+        ]),
+        ['translation', [ENV_ROW, ON_ROW], [OFF_ROW, PAIR_ROW], [ON, THIRD], ON_ROW],
+        // FROM: `/layers` was refused, naming the disabled package.
+        ['translation', [ON_ROW], [OFF_ROW], [ON], ON_ROW],
+        ['dashboard', [ON_ROW], [OFF_ROW], [ON], ON_ROW],
+        // FROM: both were refused, naming the two shippers.
+        ['dashboard', [ENV_ROW], [OFF_ROW], [ON, THIRD], ENV_ROW],
+        ['email_template', [ENV_ROW], [OFF_ROW], [ON, THIRD], ENV_ROW],
+        ['report', [ENV_ROW], [OFF_ROW], [ON, THIRD], ENV_ROW],
     ];
+    const DOORS = { 'by name': ['', 'version'], '/layers': ['/layers', 'overlayVersion'] } as const;
+    const titled = CASES.flatMap((c) => (Object.keys(DOORS) as (keyof typeof DOORS)[]).map((door) => [c[0], spelled([...c[1], ...c[2]]), c[3].length, door, c] as const));
 
-    it.each(CASES.flatMap(([type, row, shippers]) => (['by name', '/layers'] as const).map((door) => [type, row[0], shippers.length, door, row, shippers] as const)))('%s, the %s, %i enabled shipper(s), %s', async (type, _label, _count, door, row, shippers) => {
+    it.each(titled)('%s, stored: %s; enabled shippers: %i; %s', async (type, _stored, _shippers, door, [, counts, off, shippers, written]) => {
+        const [path, member] = DOORS[door];
+        const at = { shippers, enableCache: false };
         const versionOf = async (d: Awaited<ReturnType<typeof boot>>) => {
-            const read = await d.get(door === 'by name' ? '/:type/:name' : '/:type/:name/layers', d.at);
+            const read = await d.get(`/:type/:name${path}`, d.at);
             expect(read.status).toBe(200);
-            return read.body[door === 'by name' ? 'version' : 'overlayVersion'];
+            return read.body[member];
         };
-        const without = await versionOf(await boot(type, [row], { shippers, enableCache: false }));
+        const without = await versionOf(await boot(type, counts, at));
         expect(without).toEqual(expect.any(String));
-        for (const order of withOff([row])) {
-            const d = await boot(type, order, { shippers, enableCache: false });
+        const orders = off.reduce<Seed[][]>((all, row) => all.flatMap((seeds) => [...seeds, row].map((_, i) => [...seeds.slice(0, i), row, ...seeds.slice(i)])), [[...counts]]);
+        for (const order of orders) {
+            const d = await boot(type, order, at);
             // The save of a `report` asks for its dataset.
             if (type === 'report') d.registry.registerItem('dataset', { name: 'qa_dataset', object: 'qa_object', dimensions: [], measures: [{ name: 'count', aggregate: 'count' }] } as any, 'name', ON);
             const version = await versionOf(d);
             expect(version, spelled(order)).toBe(without);
             expect(await d.save('saved', version), spelled(order)).toMatchObject({ status: 200 });
-            const saved = [`active:off row@${OFF}`, `active:saved@${row[2] ?? 'null'}`];
+            const saved = order.map((row) => `active:${row === written ? 'saved' : row[0]}@${row[2] ?? 'null'}`).sort();
             expect(d.stored(), spelled(order)).toEqual(saved);
             // CONTROL: the row has moved on, so the same version is stale now.
             expect(await d.save('saved again', version), spelled(order)).toMatchObject({ status: 409, body: { code: 'METADATA_CONFLICT' } });

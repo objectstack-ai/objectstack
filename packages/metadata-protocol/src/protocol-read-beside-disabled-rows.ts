@@ -70,8 +70,10 @@ async function activeRowsAt(
  * disabled package's was served where it was stored first.
  *
  * ⛔ Not the rows the item's lock is judged over: the write gate counts every
- * stored row, and the read reports that gate. Nor for a read that names a
- * package, which picks at that package's address.
+ * stored row, and the read reports that gate. Nor the rows a read that names
+ * a package picks its content from: it picks at that package's address. That
+ * read asks this for one thing, the row of another package that the layered
+ * read reports beside the item: a hidden one is not reported.
  */
 export function countedRowsOf<R extends { readonly package_id?: unknown; readonly metadata?: unknown }>(
     engine: unknown, type: string, name: string, member: string | undefined, rows: readonly R[],
