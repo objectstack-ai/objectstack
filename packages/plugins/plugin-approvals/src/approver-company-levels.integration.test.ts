@@ -632,7 +632,7 @@ describe('an entry that names another organization', () => {
     rig.tenancy.posture = 'isolated';
     await rig.engine.update('sys_business_unit', { id: 'coA', kind: 'company' }, SYS);
     expect(await rig.lookUp()).toEqual({ resolved: 4, changed: 3, failed: 1 });
-    expect(rig.warns.at(-1)[1]).toMatchObject({ request: untold.id, approvers: ['u_named'] });
+    expect(rig.warns.map(([, meta]) => meta).filter((meta) => meta?.request)).toMatchObject([{ request: untold.id, approvers: ['u_named'] }]);
     expect((await rig.stored(only.id)).slate).toEqual(['u_named']);
     for (const { id } of [both, untold]) expect((await rig.stored(id)).slate).toEqual(['m_b', 'u_named']);
     expect(new Set((await rig.stored(two.id)).slate)).toEqual(new Set(['a_only']));
