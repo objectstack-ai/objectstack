@@ -65,6 +65,11 @@ export default defineStack({
 | `external` | A mature external DB — **DDL forbidden**; a schema mismatch **fails** boot. |
 | `validate-only` | Like `external`, but a mismatch **warns** instead of failing. |
 
+On PostgreSQL and MySQL a `managed` datasource creates its database when it connects and the
+database is not there. With `external` and `validate-only` the connect fails with the server's
+own answer, such as `database "analitycs" does not exist`, and nothing is created. **Test
+connection** never creates a database, whatever the mode.
+
 ## 2. Bind objects to the remote tables
 
 A federated object sets `datasource` to the external datasource and declares its

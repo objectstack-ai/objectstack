@@ -9632,7 +9632,7 @@ export class SqlDriver implements IDataDriver {
       get knex() { return driver.knex; },
       get logger() { return driver.logger; },
       mediaColumnIsJson: (...a) => driver.mediaColumnIsJson(...a),
-      get openedEmptyInMemory() { return driver.openedEmptyInMemory; },
+      get openedEmptyInMemory() { return driver.openedEmptyInMemory; }, get schemaMode() { return driver.schemaMode; },
       sqliteFilename: (...a) => driver.sqliteFilename(...a),
       get tenantKeyCertified() { return driver.tenantKeyCertified; },
       set tenantKeyCertified(v) { driver.tenantKeyCertified = v; },

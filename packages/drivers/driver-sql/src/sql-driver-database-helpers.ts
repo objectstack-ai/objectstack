@@ -65,6 +65,7 @@ export interface DatabaseHelpersHost {
   readonly logger: SqlDriverClass['logger'];
   mediaColumnIsJson: SqlDriverClass['mediaColumnIsJson'];
   readonly openedEmptyInMemory: SqlDriverClass['openedEmptyInMemory'];
+  readonly schemaMode: SqlDriverClass['schemaMode'];
   sqliteFilename: SqlDriverClass['sqliteFilename'];
   tenantKeyCertified: SqlDriverClass['tenantKeyCertified'];
   tenantKeyCertifiedReadFailureReported: SqlDriverClass['tenantKeyCertifiedReadFailureReported'];
@@ -118,7 +119,7 @@ export class DatabaseHelpersFacet {
   }
 
   /** The body of `SqlDriver#ensureDatabaseExists`; the method's docblock there is its contract. */
-  static async ensureDatabaseExists(this: Pick<DatabaseHelpersHost, 'createDatabase' | 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex' | 'sqliteFilename'>) {
+  static async ensureDatabaseExists(this: Pick<DatabaseHelpersHost, 'createDatabase' | 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex' | 'schemaMode' | 'sqliteFilename'>) {
     // SQLite auto-creates database files but NOT parent directories.
     // Ensure the directory exists so better-sqlite3 can create the file — with
     // a bounded walk, never Node's recursive mkdir, which loops forever on a
@@ -145,6 +146,9 @@ export class DatabaseHelpersFacet {
     try {
       await this.knex.raw('SELECT 1');
     } catch (e: any) {
+      // [#46606] A guest creates nothing on the server: a database that is not
+      // there is a mistyped name, and the server's own answer says so.
+      if (this.schemaMode !== 'managed') throw e;
       // PostgreSQL: '3D000' = database does not exist
       // MySQL:      'ER_BAD_DB_ERROR' (errno 1049) = unknown database
       if (
