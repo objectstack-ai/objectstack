@@ -21,10 +21,16 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   bootServer, DEAL, freshModules, IN_ORG, ORG, POSITION, SYSTEM, type Server, type SharingModules,
 } from './__tests__/rule-pass.testkit.js';
-import { canonicalHash, declaredRuleVersion } from './declared-rule-backfill.js';
+import {
+  canonicalHash, DECLARED_RULE_BACKFILL_OBJECT, declaredRuleVersion, prepareDeclaredRuleBackfill, runDeclaredRuleBackfill,
+} from './declared-rule-backfill.js';
 import { translateDeclaredSharingRule, type DeclaredSharingRule } from './declared-sharing-rules.js';
+import { SysSharingRuleBackfill } from './objects/index.js';
 import { PassedDateRecompute } from './passed-date-recompute.js';
 import { RECORD_COMPANY_FIELD } from './position-company-holders.js';
+
+// Every case boots a real server, and some then walk two rules over every road: seconds each on a loaded runner.
+vi.setConfig({ testTimeout: 60_000 });
 
 const DECLARED = 'within_declared';
 const STORED = 'srule_within';
@@ -225,6 +231,41 @@ describe('every road gives one answer', () => {
   });
 });
 
+describe('the start of a server that declares the rule', () => {
+  // Under `single` a declared rule is served deployment-wide, by one whole pass.
+  it.each([
+    ['isolated', true, BY_COMPANY], ['single', true, BY_COMPANY], ['isolated', false, EVERYWHERE], ['single', false, EVERYWHERE],
+  ] as const)('%s, the option %s: the first one grants after it listens, a later one has withdrawn before it does', async (posture, within, wanted) => {
+    await world({ within });
+    const { ql, rules } = server!;
+    ql.setTenancyPostureProvider(() => posture);
+    if (posture === 'single') rules.setDeclaredRuleScopes([null]);
+    ql.registerObject(SysSharingRuleBackfill as never);
+    await ql.syncObjectSchema(SysSharingRuleBackfill.name);
+    const deps = { engine: ql as never, rules };
+    const start = async () => {
+      const plan = await prepareDeclaredRuleBackfill(deps);
+      const listening = without(await grants(DECLARED));
+      const { completed, current } = await runDeclaredRuleBackfill({ ...deps, plan });
+      return { listening, completed, current };
+    };
+
+    await emptyGrants();
+    expect(await start(), 'the app was just switched on').toEqual({ listening: {}, completed: [DECLARED], current: [] });
+    expect(await grants(DECLARED)).toEqual(wanted);
+
+    await overGranted(DECLARED);
+    expect(await start(), 'the start after').toEqual({ listening: wanted, completed: [], current: [DECLARED] });
+    expect(await grants(DECLARED)).toEqual(wanted);
+
+    // A rule that holds grants and is owed a pass, as one whose declaration changed.
+    await ql.delete(DECLARED_RULE_BACKFILL_OBJECT, { where: { rule: DECLARED }, multi: true, context: SYSTEM } as never);
+    await overGranted(DECLARED);
+    expect(await start(), 'a pass is owed').toEqual({ listening: wanted, completed: [DECLARED], current: [] });
+    expect(await grants(DECLARED)).toEqual(wanted);
+  });
+});
+
 describe('beside the width of a rule that takes its unit from the record', () => {
   it.each(RULES)('%s that names a position and carries both shares with nobody, on any road', async (_, rule) => {
     await world({ width: 'business_unit' });
@@ -266,33 +307,42 @@ describe('two groups in one organization', () => {
   /** Both rules, by their stored rows and by every road from none and from too many. */
   const everyRoad = async (expected: Record<string, string[]>, why: string) => {
     const { rules } = server!;
-    const now = async (rule: string) => without(await grants(rule));
     const wanted = without(expected);
-    for (const [, rule] of RULES) {
-      expect(await now(rule), `${why}: stored (${rule})`).toEqual(wanted);
-      const row = (await rules.listEveryRule({}, SYSTEM)).find((r) => r.id === rule)!;
-      const start = async (full: boolean) => {
-        await emptyGrants();
-        if (!full) return;
+    const both = async (road: string) => {
+      for (const [, rule] of RULES) expect(without(await grants(rule)), `${why}: ${road} (${rule})`).toEqual(wanted);
+    };
+    const start = async (full: boolean) => {
+      await emptyGrants();
+      if (!full) return;
+      for (const [, rule] of RULES) {
         await server!.driver.bulkCreate('sys_record_share', Object.keys(expected).flatMap((record) => people.map((user) => ({
-          id: `${record}_${user}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: user,
+          id: `${rule}_${record}_${user}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: user,
           access_level: 'read', source: 'rule', source_id: rule, organization_id: ORG,
         }))));
-      };
-      for (const full of [false, true]) {
-        await start(full);
-        for (const record of Object.keys(expected)) await rules.evaluateAllForRecord(DEAL, record, SYSTEM);
-        expect(await now(rule), `${why}: record by record (${rule})`).toEqual(wanted);
-        await start(full);
-        for (const user of people) await rules.reconcileRuleForUser(row, user);
-        expect(await now(rule), `${why}: person by person (${rule})`).toEqual(wanted);
       }
-      await start(true);
-      await rules.revokeRuleGrantsForRetiredRecipients(row);
-      expect(await now(rule), `${why}: the withdrawal (${rule})`).toEqual(wanted);
-      for (const [, each] of RULES) await rules.evaluateRule(each, SYSTEM);
-      expect(await now(rule), `${why}: the whole pass (${rule})`).toEqual(wanted);
+    };
+    const pass = async () => { for (const [, rule] of RULES) await rules.evaluateRule(rule, SYSTEM); };
+
+    await both('stored');
+    const every = await rules.listEveryRule({}, SYSTEM);
+    const rows = RULES.map(([, rule]) => every.find((row) => row.id === rule)!);
+    for (const full of [false, true]) {
+      await start(full);
+      // One call judges the record by both rules.
+      for (const record of Object.keys(expected)) await rules.evaluateAllForRecord(DEAL, record, SYSTEM);
+      await both('record by record');
+      await start(full);
+      for (const row of rows) for (const user of people) await rules.reconcileRuleForUser(row, user);
+      await both('person by person');
     }
+    await start(true);
+    for (const row of rows) await rules.revokeRuleGrantsForRetiredRecipients(row);
+    await both('the withdrawal');
+    await pass();
+    await both('the whole pass, over what is right');
+    await start(false);
+    await pass();
+    await both('the whole pass, from none');
   };
 
   it('a record marked with the top of one group goes to the holders at that top alone, whatever kind it is, and to nobody when there is none', async () => {
