@@ -5,7 +5,7 @@
 "@objectstack/plugin-audit": patch
 ---
 
-Clause-②: no
+Clause-②: yes (widening) — a new `widen_text_to_longtext` drift op
 Metadata-protocol: none
 
 On MySQL, a metadata item larger than 64 KB can be saved, and a record with more than 64 KB of values keeps its activity entry.
