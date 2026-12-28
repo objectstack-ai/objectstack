@@ -60,6 +60,10 @@
 //       untouched), never the calling run. A read the API would not answer
 //       after the retries defers to tomorrow's run: nothing judged, nothing
 //       cancelled, a warning. `--dry-run` prints the verdict and sends no POST.
+//   node scripts/ci/snapshot-next.mjs publish-mode
+//       the preflight's last step: answers `automatic` or `approval` (header,
+//       "The publish mode"). Reads AUTOPUBLISH_SWITCH and GITHUB_EVENT_NAME, and
+//       -- on the schedule with the switch on -- both environments' protection.
 //   node scripts/ci/snapshot-next.mjs --self-test
 //
 //   SNAPSHOT_NEXT_ROOT=DIR  the tree every mode reads and versions, when this
@@ -192,6 +196,30 @@
 // success files nothing; a quiet skip files nothing; GitHub mails a scheduled
 // run's failure to the cron's author alone, so nothing here relies on that mail.
 //
+// ## The publish mode (ADR-0125, amendment of 2026-12-28)
+//
+// `approval` holds the snapshot job at `release`, as the lines above describe.
+// `automatic` runs it in NEXT_ENVIRONMENT, which has no reviewer, with that
+// environment's own token. `judgePublishMode` answers `automatic` only for a
+// SCHEDULED run with the switch exactly `true`, once the settings were read and
+// hold:
+//   - NEXT_ENVIRONMENT exists and admits the branch `main` alone. A job that
+//     names an environment that does not exist CREATES it, with no protection,
+//     so "missing" must be found here and not by the job;
+//   - `release` still has a required reviewer (ADR-0125 D3). The two are read
+//     together because the settings are edited together: reviewers taken off
+//     the wrong environment would release stable versions by themselves.
+// A setting that does not hold, and one that could not be read, is an UNEXPECTED
+// refusal: nothing is published, by either mode, and the card files. It never
+// falls back to `approval` in silence, which would read as a lane that works.
+//
+// `releaseGateWiring` holds the other half in CI, over every workflow of the
+// repository: `publish` stays at the literal `environment: release`, and nothing
+// but the snapshot job names NEXT_ENVIRONMENT or its token, or picks its
+// environment by an expression (one could evaluate to NEXT_ENVIRONMENT). An npm
+// token cannot be held to one dist-tag, so this is what stands between the
+// unattended token and `latest`, with `guard` and the review of workflow changes.
+//
 // ⛔ Nothing here publishes, tags, pushes or writes a dist-tag. `dry-run` runs the
 // version step, `record-commit` and `changeset pack` in the working tree and puts
 // the tree back; `supersede` cancels one kind of waiting run and writes nothing
@@ -226,7 +254,8 @@ export function laneRoot(env = process.env) {
   return env[ROOT_ENV] ? resolve(env[ROOT_ENV]) : resolve(HERE, '../..');
 }
 const REPO_ROOT = laneRoot();
-const RELEASE_WORKFLOW = resolve(HERE, '../../.github/workflows/release.yml');
+const WORKFLOWS_DIR = resolve(HERE, '../../.github/workflows');
+const RELEASE_WORKFLOW = join(WORKFLOWS_DIR, 'release.yml');
 const PUBLISH_SCRIPT = resolve(HERE, '../release-snapshot-publish.sh');
 
 // The one dist-tag this lane writes, and the one command that writes it -- the
@@ -293,6 +322,19 @@ export const DAILY_CRON = /^\d{1,2} \d{1,2} \* \* \*$/;
 // find a waiting snapshot prompt; the self-test holds release.yml's `name:` to
 // render inside it and outside PUBLISH_JOB_NAME.
 export const SNAPSHOT_JOB_NAME = /^Snapshot next of main ([0-9a-f]{12}) \(awaiting approval\)$/;
+// The publish mode (header): the two environments, the unattended one's token,
+// the switch, and how release.yml spells each on the snapshot job. ⛔ Only the
+// exact word `automatic` leaves `release`, so an empty mode is held.
+export const STABLE_ENVIRONMENT = 'release';
+export const NEXT_ENVIRONMENT = 'npm-next';
+export const NEXT_TOKEN_SECRET = 'NPM_NEXT_TOKEN';
+export const AUTOPUBLISH_VARIABLE = 'OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED';
+export const PUBLISH_JOB = 'publish';
+const MODE_OUTPUT = `needs.${PREFLIGHT_JOB}.outputs.publish-mode`;
+export const ENVIRONMENT_LINE = `environment: \${{ ${MODE_OUTPUT} == 'automatic' && '${NEXT_ENVIRONMENT}' || '${STABLE_ENVIRONMENT}' }}`;
+export const SNAPSHOT_NAME_LINE = `name: Snapshot next of main \${{ needs.${PREFLIGHT_JOB}.outputs.commit-short }} \${{ ${MODE_OUTPUT} == 'automatic' && '(automatic)' || '(awaiting approval)' }}`;
+export const TOKEN_LINE = `NPM_TOKEN: \${{ ${MODE_OUTPUT} == 'automatic' && secrets.${NEXT_TOKEN_SECRET} || ${MODE_OUTPUT} != 'automatic' && secrets.NPM_TOKEN || '' }}`;
+export const PUBLISH_MODE_CALL = `${LANE_TOOLING_CALL} publish-mode`;
 // The stable lane's jobs that a snapshot dispatch must not start.
 export const STABLE_JOBS = Object.freeze(['release-integrity', 'full-battery', 'publish', 'docker']);
 // Every job the daily snapshot cron must leave skipped: the stable lane, the
@@ -1045,7 +1087,13 @@ export function snapshotWiring(yamlText, publishScriptText) {
     findings.push(`\`${SNAPSHOT_JOB}\`'s name must say it is a \`next\` snapshot and name the main commit from the preflight (got ${JSON.stringify(name)})`);
   }
   if (PUBLISH_JOB_NAME.test(rendered)) findings.push(`\`${SNAPSHOT_JOB}\`'s name matches the stable prompt shape PUBLISH_JOB_NAME, so it would be read as a stable prompt`);
-  if (!has(snap, /^ {4}environment:\s*release\s*$/)) findings.push(`\`${SNAPSHOT_JOB}\` is not held at \`environment: release\``);
+  if (snap.filter((line) => /^ {4}environment:/.test(line)).join('\n') !== `    ${ENVIRONMENT_LINE}`) findings.push(`\`${SNAPSHOT_JOB}\` is not held at \`environment: release\` outside the automatic mode: its environment must be spelled \`${ENVIRONMENT_LINE}\``);
+  if (nameLine !== `    ${SNAPSHOT_NAME_LINE}`) findings.push(`\`${SNAPSHOT_JOB}\`'s name must say whether it waits for an approval, spelled \`${SNAPSHOT_NAME_LINE}\``);
+  if (snap.filter((line) => /\bNPM_TOKEN:/.test(line)).join('\n') !== `          ${TOKEN_LINE}`) findings.push(`\`${SNAPSHOT_JOB}\` must hand the publish one token per mode, spelled \`${TOKEN_LINE}\``);
+  const modeCalls = pre.map((line, i) => (line.includes(PUBLISH_MODE_CALL) ? i : -1)).filter((i) => i !== -1);
+  if (modeCalls.length !== 1 || modeCalls[0] < pre.findIndex((line) => tooling('dry-run').test(line))) findings.push(`\`${PREFLIGHT_JOB}\` must run \`${PUBLISH_MODE_CALL}\` exactly once, after the dry run`);
+  if (!has(pre, /^ {6}publish-mode: \$\{\{ steps\.publish-mode\.outputs\.publish-mode \}\}$/)) findings.push(`\`${PREFLIGHT_JOB}\` does not hand on the \`publish-mode\` output as its step named it`);
+  if (!has(pre, new RegExp(`^ {10}AUTOPUBLISH_SWITCH: \\$\\{\\{ vars\\.${AUTOPUBLISH_VARIABLE} \\}\\}$`))) findings.push(`\`${PREFLIGHT_JOB}\` does not read the switch from the repository variable \`${AUTOPUBLISH_VARIABLE}\``);
   if (has(pre, /^ {4}environment:/)) findings.push(`\`${PREFLIGHT_JOB}\` carries an environment: its refusals must land before any deployment is queued`);
 
   // Needs, the status function, the group, the permissions.
@@ -1201,7 +1249,7 @@ export function snapshotWiring(yamlText, publishScriptText) {
     const line = pre.find((l) => new RegExp(`^ {6}${key}:`).test(l));
     if (!line) {
       findings.push(`\`${PREFLIGHT_JOB}\` has no \`${key}\` output: the snapshot job, the supersede and the card cannot tell a quiet skip from a pass or a failure`);
-    } else if (['commit', 'stable-lane', 'preflight', 'dry-run'].some((step) => !line.includes(`steps.${step}.outputs.${key}`))) {
+    } else if (['commit', 'stable-lane', 'preflight', 'dry-run', ...(key === 'reason' ? ['publish-mode'] : [])].some((step) => !line.includes(`steps.${step}.outputs.${key}`))) {
       findings.push(`\`${PREFLIGHT_JOB}\`'s \`${key}\` output must read every refusing step (commit, stable-lane, preflight, dry-run): ${line.trim()}`);
     }
   }
@@ -1271,6 +1319,104 @@ export function snapshotWiring(yamlText, publishScriptText) {
     }
   }
   return findings;
+}
+
+/** Every workflow of the repository, by file name. */
+function readWorkflows(dir = WORKFLOWS_DIR) {
+  return new Map(readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).map((name) => [name, readFileSync(join(dir, name), 'utf8')]));
+}
+
+/**
+ * The stable gate, over every workflow (header, "The publish mode"): the stable
+ * publish at the literal `environment: release`, and the unattended environment
+ * and its token named by the snapshot job alone. Empty means it holds.
+ * Environment names are matched without case, as GitHub matches them.
+ */
+export function releaseGateWiring(workflows) {
+  const findings = [];
+  const environmentName = new RegExp(`(^|[^\\w-])${escapeRe(NEXT_ENVIRONMENT)}(?![\\w-])`, 'i');
+  const nextToken = new RegExp(`\\b${NEXT_TOKEN_SECRET}\\b`, 'i');
+  const stableToken = /\bsecrets\b[^}]*\bNPM_TOKEN\b/i;
+  const publish = codeLines(jobBlocks(workflows.get('release.yml') ?? '').get(PUBLISH_JOB));
+  if (publish.length === 0) findings.push(`release.yml has no \`${PUBLISH_JOB}\` job`);
+  if (publish.filter((line) => /^ {4}environment:/.test(line)).join('\n') !== `    environment: ${STABLE_ENVIRONMENT}`) findings.push(`\`${PUBLISH_JOB}\` must be held at the literal \`environment: ${STABLE_ENVIRONMENT}\`: it is the stable publish, and no expression may choose its gate`);
+  for (const [file, text] of workflows) {
+    let job = null;
+    let inJobs = false;
+    let environmentAt = false;
+    for (const line of String(text).split('\n')) {
+      if (/^\s*#/.test(line)) continue;
+      if (/^\S/.test(line)) {
+        inJobs = /^jobs:/.test(line);
+        job = null;
+      }
+      const m = inJobs ? /^ {2}([A-Za-z0-9_-]+):/.exec(line) : null;
+      if (m) job = m[1];
+      const where = `${file}${job ? `, job \`${job}\`` : ''}`;
+      const isSnapshot = file === 'release.yml' && job === SNAPSHOT_JOB;
+      const isStable = file === 'release.yml' && job === PUBLISH_JOB;
+      if (!isSnapshot && environmentName.test(line) && !/^\s*(-\s+)?(name|run):\s/.test(line) && !/^\s*echo\b/.test(line)) findings.push(`${where} names the environment \`${NEXT_ENVIRONMENT}\`, which has no reviewer: only \`${SNAPSHOT_JOB}\` may (${line.trim()})`);
+      if (!isSnapshot && nextToken.test(line)) findings.push(`${where} reads \`${NEXT_TOKEN_SECRET}\`: only \`${SNAPSHOT_JOB}\` may`);
+      if (!isSnapshot && !isStable && stableToken.test(line)) findings.push(`${where} reads \`NPM_TOKEN\`: only \`${PUBLISH_JOB}\` and \`${SNAPSHOT_JOB}\` may`);
+      if (!isStable && /\brelease-publish\.sh\b|\bpnpm\s+run\s+release\b/.test(line)) findings.push(`${where} runs the stable publish: only \`${PUBLISH_JOB}\`, held at \`${STABLE_ENVIRONMENT}\`, may`);
+      // `environment:` as a job key, or its `name:` one level down.
+      const key = /^ {4}["']?environment["']?:\s*(.*)$/.exec(line);
+      const nested = environmentAt ? /^ {6,}["']?name["']?:\s*(.*)$/.exec(line) : null;
+      if (/^ {0,4}\S/.test(line)) environmentAt = Boolean(key);
+      const value = key?.[1] ?? nested?.[1] ?? '';
+      if (!isSnapshot && value && (/\$\{\{/.test(value) || environmentName.test(value))) findings.push(`${where} picks its environment as ${JSON.stringify(value)}: outside \`${SNAPSHOT_JOB}\` an environment is a literal, and never \`${NEXT_ENVIRONMENT}\``);
+    }
+  }
+  return findings;
+}
+
+// ---------------------------------------------------------------------------
+// The publish mode: held for an approval, or automatic through `npm-next`
+// ---------------------------------------------------------------------------
+
+/**
+ * The mode, from the event, the switch and the settings as read -- pure.
+ * `next` and `release` are GitHub's environment documents (`null`: no such
+ * environment), `policies` the branch policies of `next`. Unread settings never
+ * reach here: `publishMode` throws on them.
+ */
+export function judgePublishMode({ event, switchValue, next = null, policies = [], release = null }) {
+  if (switchValue !== 'true') return { mode: 'approval', why: `the switch \`${AUTOPUBLISH_VARIABLE}\` is ${switchValue ? JSON.stringify(switchValue) : 'unset'}, not \`true\``, problems: [] };
+  if (event !== 'schedule') return { mode: 'approval', why: `started by \`${event}\`: only the daily schedule publishes by itself`, problems: [] };
+  const problems = [];
+  if (next === null) {
+    problems.push(`the environment \`${NEXT_ENVIRONMENT}\` does not exist, and a job naming it would create it with no protection`);
+  } else if (next.deployment_branch_policy?.custom_branch_policies !== true || policies.length !== 1 || policies[0].name !== 'main' || (policies[0].type ?? 'branch') !== 'branch') {
+    problems.push(`the environment \`${NEXT_ENVIRONMENT}\` must admit the branch \`main\` alone (its rules: ${policies.map((p) => `${p.type ?? 'branch'} ${p.name}`).join(', ') || 'none'})`);
+  }
+  const reviewers = (release?.protection_rules ?? []).filter((rule) => rule.type === 'required_reviewers').flatMap((rule) => rule.reviewers ?? []);
+  if (reviewers.length === 0) problems.push(`the environment \`${STABLE_ENVIRONMENT}\` has no required reviewer, so a stable release would publish by itself (ADR-0125 D3)`);
+  return problems.length ? { mode: null, why: '', problems } : { mode: 'automatic', why: `the switch is on, \`${NEXT_ENVIRONMENT}\` admits \`main\` alone and \`${STABLE_ENVIRONMENT}\` has a required reviewer`, problems };
+}
+
+/** `publish-mode`: read what the mode depends on, then judge. Reads only; throws on a read that did not answer. */
+export async function publishMode({ env = process.env, http = null, sleep } = {}) {
+  const event = env.GITHUB_EVENT_NAME ?? '';
+  const switchValue = env.AUTOPUBLISH_SWITCH ?? '';
+  const early = judgePublishMode({ event, switchValue });
+  if (early.mode === 'approval') return early;
+  const repo = env.GITHUB_REPOSITORY;
+  if (!repo) throw new Error('GITHUB_REPOSITORY is required');
+  if (!http && !env.GITHUB_TOKEN) throw new Error('GITHUB_TOKEN is required');
+  const reads = retryingReads(http ?? githubHttp({ apiUrl: env.GITHUB_API_URL || 'https://api.github.com', token: env.GITHUB_TOKEN, dryRun: true }), boardReadBudget({ sleep }));
+  const environment = async (name) => {
+    const res = await reads('GET', `/repos/${repo}/environments/${name}`);
+    return res.status === 404 ? null : expectOk(res, `reading the environment ${name}`);
+  };
+  const next = await environment(NEXT_ENVIRONMENT);
+  const release = await environment(STABLE_ENVIRONMENT);
+  let policies = [];
+  if (next?.deployment_branch_policy?.custom_branch_policies === true) {
+    const listed = expectOk(await reads('GET', `/repos/${repo}/environments/${NEXT_ENVIRONMENT}/deployment-branch-policies?per_page=100`), `listing the branch rules of ${NEXT_ENVIRONMENT}`);
+    if (!Array.isArray(listed?.branch_policies)) throw new Error(`the branch rules of ${NEXT_ENVIRONMENT} answered no list`);
+    policies = listed.branch_policies;
+  }
+  return judgePublishMode({ event, switchValue, next, policies, release });
 }
 
 // ---------------------------------------------------------------------------
@@ -1616,7 +1762,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the quiet skip: each expected kind skips on the schedule and refuses loudly on a dispatch; the unexpected stay red': 13,
   'record-commit: gitHead into every manifest, read back by the guard': 4,
   'dry-run: every early return records its reason': 3,
-  'release.yml: the snapshot wiring': 21,
+  'release.yml: the snapshot wiring': 24,
+  'the publish mode: automatic only on the schedule, switched on, with settings that hold': 12,
+  'every workflow: the stable gate, and one job alone at npm-next': 10,
   'release.yml: exclusivity, evaluated job by job': 7,
   'release.yml: two clocks on one schedule': 13,
   'release.yml: the daily supersede job': 9,
@@ -1625,7 +1773,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'supersede: yesterday\'s scheduled prompt is cancelled, nothing else is': 12,
   'release-snapshot-publish.sh, run with a stubbed changeset: npm\'s answer record': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 23;
+const SELF_TEST_BATTERY_FLOOR = 25;
 
 export async function selfTest() {
   const seen = new Map();
@@ -2183,7 +2331,13 @@ export async function selfTest() {
   });
   await t('the approval-screen name renders outside PUBLISH_JOB_NAME', () => !PUBLISH_JOB_NAME.test('Snapshot next of main 0123456789ab (awaiting approval)') && PUBLISH_JOB_NAME.test('Publish 18.3.0 to npm (awaiting approval)'));
   await t('a snapshot job named like a stable prompt is refused', () => fires(yml.replace(/(\n {2}snapshot-next:\n(?: {4}#[^\n]*\n)*) {4}name: [^\n]*/, '$1    name: Publish ${{ needs.snapshot-next-preflight.outputs.commit-short }} to npm (awaiting approval)'), 'stable prompt shape'));
-  await t('a snapshot job without environment: release is refused', () => fires(yml.replace(/(\n {2}snapshot-next:[\s\S]*?\n) {4}environment: release\n/, '$1'), 'environment: release'));
+  await t('a snapshot job without its environment, or with one that leaves release on anything but `automatic`, is refused', () =>
+    fires(yml.replace(`    ${ENVIRONMENT_LINE}\n`, ''), 'environment: release') &&
+    fires(yml.replace(ENVIRONMENT_LINE, `environment: ${NEXT_ENVIRONMENT}`), 'environment: release') &&
+    fires(yml.replace(ENVIRONMENT_LINE, ENVIRONMENT_LINE.replace("== 'automatic' && 'npm-next' || 'release'", "== 'approval' && 'release' || 'npm-next'")), 'environment: release'));
+  await t('a job name that hides the approval, or an approval that hides the automatic mode, is refused', () => fires(yml.replace(SNAPSHOT_NAME_LINE, SNAPSHOT_NAME_LINE.replace("'(awaiting approval)'", "'(automatic)'")), 'waits for an approval'));
+  await t('a token of the wrong mode, or a fallback to the stable token, is refused', () => fires(yml.replace(TOKEN_LINE, 'NPM_TOKEN: ${{ secrets.NPM_NEXT_TOKEN || secrets.NPM_TOKEN }}'), 'one token per mode'));
+  await t('a preflight that never names the mode, or reads another switch, is refused', () => fires(yml.replace(PUBLISH_MODE_CALL, 'true'), 'after the dry run') && fires(yml.replace(`vars.${AUTOPUBLISH_VARIABLE}`, 'vars.OTHER'), 'the repository variable'));
   await t('an if: under !cancelled() is refused', () => fires(yml.replace(/(\n {2}snapshot-next:[\s\S]*?\n {4}if: >-\n\s*)success\(\) &&/, '$1!cancelled() &&'), 'success() &&'));
   await t('the stable publish group is refused', () => fires(yml.replace('group: release-snapshot-next-', 'group: release-publish-'), 'concurrency group'));
   await t('contents: write is refused', () => fires(yml.replace(/(\n {2}snapshot-next:[\s\S]*?\n {6})contents: read/, '$1contents: write'), 'contents: read'));
@@ -2205,6 +2359,59 @@ export async function selfTest() {
   await t('a preflight in either job without --main-ref is refused', () => fires(yml.replace(`${LANE_TOOLING_CALL} preflight --main-ref refs/remotes/origin/main --commit`, `${LANE_TOOLING_CALL} preflight --commit`), '--main-ref') && fires(yml.replace(`${LANE_TOOLING_CALL} preflight --main-ref refs/remotes/origin/main --commit "$COMMIT" --record`, `${LANE_TOOLING_CALL} preflight --commit "$COMMIT" --record`), '--main-ref'));
   await t('a dry run without --main-ref is refused', () => fires(yml.replace(/(snapshot-next\.mjs"? dry-run) --main-ref refs\/remotes\/origin\/main/, '$1'), '--main-ref'));
   await t('pnpm run version in the lane is refused', () => fires(yml.replace(/changeset version --snapshot next\s*\n/, 'changeset version --snapshot next\n          pnpm run version\n'), 'pnpm run version'));
+
+  battery('the publish mode: automatic only on the schedule, switched on, with settings that hold');
+  const GATED = { protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User' }] }, { type: 'branch_policy' }] };
+  const MAIN_ONLY = { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true }, protection_rules: [{ type: 'branch_policy' }] };
+  const HELD = { event: 'schedule', switchValue: 'true', next: MAIN_ONLY, policies: [{ name: 'main', type: 'branch' }], release: GATED };
+  const mode = (over) => judgePublishMode({ ...HELD, ...over });
+  const refusedMode = (over, needle) => mode(over).mode === null && mode(over).problems.some((p) => p.includes(needle));
+  await t('the schedule, the switch on and settings that hold: automatic', () => mode({}).mode === 'automatic' && mode({ policies: [{ name: 'main' }] }).mode === 'automatic');
+  await t('the switch unset, empty, false, 1 or TRUE: approval', () => [undefined, '', 'false', '1', 'TRUE'].every((switchValue) => mode({ switchValue }).mode === 'approval'));
+  await t('a dispatch is held for the approval whatever the switch says', () => mode({ event: 'workflow_dispatch' }).mode === 'approval' && mode({ event: 'push' }).mode === 'approval' && mode({ event: '' }).mode === 'approval');
+  await t('no npm-next environment: refused, never created by the job', () => refusedMode({ next: null, policies: [] }, 'does not exist'));
+  await t('npm-next with no branch rule, or protected branches: refused', () => refusedMode({ next: { deployment_branch_policy: null }, policies: [] }, 'alone') && refusedMode({ next: { deployment_branch_policy: { protected_branches: true, custom_branch_policies: false } }, policies: [] }, 'alone'));
+  await t('npm-next open to another branch, a pattern or a tag: refused', () => [[{ name: 'main' }, { name: 'dev' }], [{ name: '*' }], [{ name: 'main', type: 'tag' }], []].every((policies) => refusedMode({ policies }, 'alone')));
+  await t('release with no required reviewer, an empty list, or gone: refused (D3)', () => [{ protection_rules: [] }, { protection_rules: [{ type: 'required_reviewers', reviewers: [] }] }, null].every((release) => refusedMode({ release }, 'no required reviewer')));
+  const settings = (answers) => async (method, path) => {
+    if (method !== 'GET') throw new Error('a write');
+    const key = Object.keys(answers).find((k) => path.endsWith(k));
+    return answers[key] ?? { status: 404, body: null };
+  };
+  const GOOD = { '/environments/npm-next': { status: 200, body: MAIN_ONLY }, '/environments/release': { status: 200, body: GATED }, '/deployment-branch-policies?per_page=100': { status: 200, body: { branch_policies: [{ name: 'main' }] } } };
+  const modeEnv = { GITHUB_EVENT_NAME: 'schedule', AUTOPUBLISH_SWITCH: 'true', GITHUB_REPOSITORY: 'o/r' };
+  const live = (answers, env = {}) => publishMode({ env: { ...modeEnv, ...env }, http: settings(answers), sleep: async () => {} });
+  await t('read through the API, settings that hold answer automatic', async () => (await live(GOOD)).mode === 'automatic');
+  await t('an environment the API answers 404 for is missing, not unread', async () => (await live({ ...GOOD, '/environments/npm-next': { status: 404, body: null } })).problems.some((p) => p.includes('does not exist')));
+  const throws = async (fn) => fn().then(() => false, () => true);
+  await t('a refused read of either environment or of the rules throws, never an answer', async () => (await Promise.all(Object.keys(GOOD).map((key) => throws(() => live({ ...GOOD, [key]: { status: 403, body: null } }))))).every(Boolean));
+  await t('with the switch off, or on a dispatch, no setting is read', async () => {
+    const none = async () => { throw new Error('read'); };
+    return (await publishMode({ env: { ...modeEnv, AUTOPUBLISH_SWITCH: '' }, http: none })).mode === 'approval' && (await publishMode({ env: { ...modeEnv, GITHUB_EVENT_NAME: 'workflow_dispatch' }, http: none })).mode === 'approval';
+  });
+  await t('the supersede never reads an automatic job as a waiting prompt, and neither is it a stable one', () => !SNAPSHOT_JOB_NAME.test('Snapshot next of main 0123456789ab (automatic)') && !PUBLISH_JOB_NAME.test('Snapshot next of main 0123456789ab (automatic)'));
+
+  battery('every workflow: the stable gate, and one job alone at npm-next');
+  const workflows = readWorkflows();
+  const gate = (file, mutate, needle) => {
+    const text = mutate(workflows.get(file) ?? '');
+    return text !== workflows.get(file) && releaseGateWiring(new Map([...workflows, [file, text]])).some((f) => f.includes(needle));
+  };
+  const otherJob = (body) => () => `on: push\njobs:\n  other:\n    runs-on: ubuntu-latest\n${body}`;
+  await t('the checked-in workflows hold', () => {
+    const f = releaseGateWiring(workflows);
+    if (f.length) failures.push(...f.map((x) => `  gate: ${x}`));
+    return workflows.size > 1 && f.length === 0;
+  });
+  await t('the stable publish at npm-next is refused', () => gate('release.yml', (y) => y.replace('\n    environment: release\n', '\n    environment: npm-next\n'), 'must be held at the literal'));
+  await t('the stable publish with no environment is refused', () => gate('release.yml', (y) => y.replace('\n    environment: release\n', '\n'), 'must be held at the literal'));
+  await t('the stable publish at an environment chosen by an expression is refused', () => gate('release.yml', (y) => y.replace('\n    environment: release\n', `\n    ${ENVIRONMENT_LINE}\n`), 'must be held at the literal'));
+  await t('another job at npm-next is refused, in any case and in the mapping form', () => gate('new.yml', otherJob('    environment: NPM-Next\n'), 'picks its environment') && gate('new.yml', otherJob('    environment:\n      name: npm-next\n'), 'picks its environment'));
+  await t('another job with an environment chosen by an expression is refused, in both forms', () => gate('new.yml', otherJob('    environment: ${{ inputs.where }}\n'), 'picks its environment') && gate('new.yml', otherJob('    environment:\n      url: https://example.com\n      name: ${{ inputs.where }}\n'), 'picks its environment'));
+  await t('another job reading the unattended token is refused', () => gate('new.yml', otherJob('    env:\n      T: ${{ secrets.npm_next_token }}\n'), 'reads `NPM_NEXT_TOKEN`'));
+  await t('another job reading the stable token is refused', () => gate('new.yml', otherJob("    env:\n      T: ${{ secrets['NPM_TOKEN'] }}\n"), 'reads `NPM_TOKEN`'));
+  await t('the stable publish script in any other job, the snapshot job included, is refused', () => gate('new.yml', otherJob('    steps:\n      - run: bash scripts/release-publish.sh\n'), 'runs the stable publish') && gate('release.yml', (y) => y.replace(PUBLISH_SCRIPT_CALL, 'bash scripts/release-publish.sh'), 'runs the stable publish'));
+  await t('an ordinary literal environment is not a finding', () => releaseGateWiring(new Map([...workflows, ['new.yml', otherJob('    environment: staging\n')()]])).length === 0);
 
   battery('release.yml: exclusivity, evaluated job by job');
   // fleet-write's evaluator reads every job's `if:` the way GitHub does; imported
@@ -2355,7 +2562,7 @@ export async function selfTest() {
     return [preLines, snapLines].every((lines) => once(lines, LANE_TOOLING_TAKE) && once(lines, LANE_TOOLING_LINK) && lines.some((l) => l.trim() === ROOT_ENV_LINE) && !lines.some((l) => /\bnode scripts\/ci\/snapshot-next\.mjs\b/.test(l)) && lines.filter((l) => l.includes(LANE_TOOLING_CALL)).length >= 3)
       && idx(preLines, LANE_TOOLING_TAKE) < idx(preLines, 'git checkout --quiet --detach')
       && idx(snapLines, LANE_TOOLING_TAKE) < idx(snapLines, 'uses: ./.github/actions/setup-workspace')
-      && preLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 3 && snapLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 4;
+      && preLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 4 && snapLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 4;
   });
   await t('⛔ a call off the selected commit\'s tree, in either job, is refused', () => fires(mutPre(`${LANE_TOOLING_CALL} preflight`, 'node scripts/ci/snapshot-next.mjs preflight'), 'off the selected commit') && fires(mutSnap(`${LANE_TOOLING_CALL} record-commit`, 'node scripts/ci/snapshot-next.mjs record-commit'), 'off the selected commit'));
   await t('a take moved after the detach is refused, and a job that never takes the tooling is refused', () => {
@@ -2630,6 +2837,28 @@ async function main(argv = process.argv.slice(2)) {
     for (const a of result.read.anomalies) console.log(`::warning::${a}`);
     return concludeProposal('stable lane', { verdict: proposalVerdict({ refusals: result.refusals, unread: result.unread, quietSkip }), refusals: result.refusals, unread: result.unread });
   }
+  if (mode === 'publish-mode') {
+    let result;
+    try {
+      result = await publishMode();
+    } catch (err) {
+      const reason = `the release settings NOT MEASURED -- ${err.message}`;
+      console.error(`::error::${reason}`);
+      writeStepOutputs({ reason });
+      return EXIT_PREREQUISITE_NOT_MET;
+    }
+    if (result.mode === null) {
+      const reason = `the automatic publish is switched on but the settings do not hold: ${result.problems.join('; ')}. Fix the settings, or turn \`${AUTOPUBLISH_VARIABLE}\` off to wait for approvals again`;
+      console.log(`::error::snapshot refused -- ${reason}`);
+      summary(['### `next` snapshot publish mode: REFUSED (unexpected)', '', ...result.problems.map((p) => `- ${p}`)]);
+      writeStepOutputs({ reason });
+      return EXIT_FINDINGS;
+    }
+    console.log(`snapshot-next publish-mode: ${result.mode} -- ${result.why}.`);
+    summary([`### \`next\` snapshot publish mode: \`${result.mode}\``, '', `- ${result.why}`]);
+    writeStepOutputs({ 'publish-mode': result.mode });
+    return 0;
+  }
   if (mode === 'record-commit') {
     try {
       const commit = argValue(argv, '--commit');
@@ -2704,6 +2933,7 @@ async function main(argv = process.argv.slice(2)) {
       '       snapshot-next.mjs verify --record FILE --version V\n' +
       '       snapshot-next.mjs dry-run [--main-ref REF] [--keep] [--quiet-skip]\n' +
       '       snapshot-next.mjs supersede --workflow release.yml [--dry-run]\n' +
+      '       snapshot-next.mjs publish-mode\n' +
       '       snapshot-next.mjs --self-test\n' +
       `       (${ROOT_ENV}=DIR names the tree every mode reads, when this file does not sit in it)`,
   );

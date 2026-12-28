@@ -288,7 +288,10 @@ dist into `packages/console/` (`packages/console/build-dist.sh`). ⛔ Never hand
     without a PASS record is a seat violation, filed and rolled back. No seat judges this.
 
 15. **⛔ A version release is performed by the maintainer, by hand — no AI seat publishes, tags, cuts a Release, or
-    triggers a release, and none merges the Version Packages PR.** **Release-adjacent work stays open to every
+    triggers a release, and none merges the Version Packages PR.** One publish needs no click: the daily scheduled
+    `next` snapshot, through `environment: npm-next`, while an administrator keeps
+    `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` on (ADR-0125); ⛔ no seat turns that switch on, edits
+    either environment, or points another job at `npm-next` or its token. **Release-adjacent work stays open to every
     seat**: the release board, version reconciliation, writing changesets, compiling release notes when asked,
     *verifying* release state (`npm view`, `git ls-remote --tags`) and the relay's `version_pr_runs_approve` stroke
     on that PR's held runs are ordinary tasks. What is reserved is the
@@ -301,7 +304,7 @@ dist into `packages/console/` (`packages/console/build-dist.sh`). ⛔ Never hand
     standing-open by design: it is regenerated six-hourly by `release.yml`'s `version-pr` job — never on a push to
     `main`; push drives the publish lane — so "green, current, and nobody has objected" is its permanent resting
     state, not a signal that it is due. When you find a publish nobody ordered — a tag or an npm version that simply
-    appeared — ⛔ do not "repair" it with a counter-publish: file it as an incident for the maintainer.
+    appeared, and is not that snapshot — ⛔ do not "repair" it with a counter-publish: file it as an incident for the maintainer.
 
     **The existence of a path to a release is not authorization to walk it, and the YAML is not a barrier that
     holds against you.** The publish job is triggered by the **push that lands the Version Packages PR** and held at

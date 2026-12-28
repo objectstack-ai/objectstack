@@ -89,7 +89,7 @@ export function cardCallbacks({ github, owner, repo }) {
  * judged HERE as well as in the job's `if:` -- belt and braces -- from the
  * environment the job hands it: `SNAPSHOT_CARD_PREFLIGHT_RESULT`,
  * `SNAPSHOT_CARD_PREFLIGHT_REFUSAL`, `SNAPSHOT_CARD_SNAPSHOT_RESULT`,
- * `SNAPSHOT_CARD_REASON`, `SNAPSHOT_CARD_COMMIT`. A run that is neither case
+ * `SNAPSHOT_CARD_REASON`, `SNAPSHOT_CARD_COMMIT`, `SNAPSHOT_CARD_PUBLISH_MODE`. A run that is neither case
  * (a success, a quiet skip, an expected refusal refused loudly on a dispatch,
  * a snapshot nobody approved) reads nothing and writes nothing.
  */
@@ -119,6 +119,7 @@ export async function snapshotCardStep({ github, context, core, env = process.en
     event: context.eventName,
     sweptAt: now().toISOString(),
     version: env.SNAPSHOT_CARD_VERSION ?? '',
+    publishMode: env.SNAPSHOT_CARD_PUBLISH_MODE ?? '',
   });
   const outcome = await mod.fileOrRefreshCard({
     identity,

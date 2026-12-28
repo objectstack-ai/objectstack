@@ -1,7 +1,9 @@
 name: Release
 
 # ══════════════════════════════════════════════════════════════════════════════
-# TWO LANES, ONE INVARIANT: ONLY A HUMAN PUBLISHES. (#6170)
+# TWO LANES, ONE INVARIANT: ONLY A HUMAN PUBLISHES A STABLE VERSION. (#6170)
+# (The daily `next` snapshot may publish by itself while its switch is on:
+# ADR-0125, amendment of 2026-12-28, and "THE AUTOMATIC PUBLISH" below.)
 # ══════════════════════════════════════════════════════════════════════════════
 #
 # Maintainer ruling, 2026-08-07 (verbatim, do not translate):
@@ -92,11 +94,13 @@ name: Release
 #                                          jobs above. Cuts the newest commit
 #                                          whose full battery is green ON it,
 #                                          versions it in the workspace only,
-#                                          and publishes under `next` alone
-#                                          after the same environment approval.
-#                                          The daily tick PROPOSES (it starts
-#                                          the preflight, which queues the
-#                                          prompt); a human still publishes.
+#                                          and publishes under `next` alone:
+#                                          after the same environment approval,
+#                                          or, on the daily tick while the
+#                                          automatic publish is switched on,
+#                                          through the `npm-next` environment
+#                                          with no approval (ADR-0125,
+#                                          amendment of 2026-12-28).
 #                                          The scheduled run also cancels
 #                                          yesterday's scheduled proposal that
 #                                          nobody approved (`snapshot-next-
@@ -202,11 +206,12 @@ name: Release
 # from a refresh or a snapshot dispatch — and it cannot start without a human
 # approving it. The one other publish, the `next` snapshot, lives in
 # `snapshot-next`: proposed by the daily cron or by a dispatch (ADR-0125,
-# amendment of 2026-11-06), held at the same environment, no tag at all. That
-# cron is the second clock under `schedule:` below, and it is the ONE exception
-# to "nothing on `schedule` reaches a publishing lane": it starts the PREFLIGHT,
-# which proposes and may queue the prompt, and the publish behind it still
-# cannot start without a human approving it — no `schedule` can publish. On the
+# amendment of 2026-11-06), no tag at all. That cron is the second clock under
+# `schedule:` below, and it is the ONE exception to "nothing on `schedule`
+# reaches a publishing lane": it starts the PREFLIGHT, and the publish behind it
+# waits at the same environment for a human — unless the automatic publish is
+# switched on, when it goes out through `npm-next` (ADR-0125, amendment of
+# 2026-12-28). No `schedule` can publish a STABLE version, either way. On the
 # days the proposal has nothing new or nothing admissible to propose, the
 # preflight skips quietly (green, nothing queued, no card: `snapshot-next-
 # preflight`'s header lists the five reasons), and the lane's two failures —
@@ -236,10 +241,9 @@ on:
   # repository inactivity. Both are acceptable on BOTH clocks here and would not
   # be on a publishing trigger: a refresh that arrives late leaves #4935 stale,
   # which is visible on the PR and fixable by one dispatch; a snapshot proposal
-  # that arrives late, or not at all, costs one day's reminder, and the publish
-  # behind it still waits for a human. This is a second reason the STABLE
-  # publish lane must never be reachable from `schedule`; the daily cron starts
-  # a preflight, never a publish.
+  # that arrives late, or not at all, costs one day's snapshot. This is a second
+  # reason the STABLE publish lane must never be reachable from `schedule`; the
+  # daily cron starts the snapshot preflight, never a stable publish.
   schedule:
     # 1. Version-PR bookkeeping (#11233): `version-pr` alone. Six-hourly is the
     #    stale-window budget: #4935 renders changesets that are already
@@ -250,9 +254,10 @@ on:
     #    ruling record 6677910954, line 1, and the maintainer's 「同意」 of
     #    2026-11-06 11:32Z on the five landing details, item 1: this hour, every
     #    day of the week): `snapshot-next-preflight` alone, which on a pass
-    #    queues `snapshot-next` at `environment: release` — a prompt, never a
-    #    publish; the maintainer approves or lets it stand (line 2). The hour,
-    #    argued:
+    #    queues `snapshot-next` at `environment: release` — a prompt the
+    #    maintainer approves or lets stand (line 2) — or, while the automatic
+    #    publish is switched on, runs it through `npm-next` (ADR-0125, amendment
+    #    of 2026-12-28). The hour, argued:
     #      - what the preflight reads is the full battery's nightly tick (ci.yml
     #        and lint.yml, `0 0 * * *`): a night whose battery is green ON
     #        main's tip gives a distance-zero commit the same morning. Measured
@@ -2344,6 +2349,29 @@ jobs:
   #      the cron's author alone, so nothing here relies on that mail;
   #   5. the text: ADR-0125's amendment of 2026-11-06 states all of this.
   #
+  # THE AUTOMATIC PUBLISH (ADR-0125, amendment of 2026-12-28). The maintainer's
+  # words: 「给 next 单独建一个不需要批准、只允许主分支使用的发布环境，正式版照旧要人批准。」
+  # The preflight's last step names the PUBLISH MODE, and `snapshot-next` reads
+  # it for its environment, its name and its token:
+  #   approval    the lane as the lines above describe it: held at `release`.
+  #               Every dispatch, and every scheduled run while the repository
+  #               variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` is not exactly
+  #               `true`. An unset variable is this mode, so the lane does not
+  #               change until an administrator turns the switch on, and turning
+  #               it off brings the approval back.
+  #   automatic   a SCHEDULED run with the switch on, once the preflight has read
+  #               the settings: `npm-next` exists and admits branch `main` alone,
+  #               and `release` still has a required reviewer. The job runs in
+  #               `npm-next`, which has no reviewer, with that environment's own
+  #               `NPM_NEXT_TOKEN`. A setting that is missing, wrong or unread is
+  #               an UNEXPECTED refusal: red, the card, nothing published.
+  # Lines 2 and 3 above describe the approval mode; everything else in this
+  # header holds in both. ⛔ An npm token cannot be held to one dist-tag, so what
+  # keeps this lane off `latest` is the guard, never the token. ⛔ No other job
+  # names `npm-next` or `NPM_NEXT_TOKEN`, and `publish` stays at the literal
+  # `environment: release`: `snapshot-next.mjs --self-test` reads every workflow
+  # of the repository for both.
+  #
   # What it does, and what it never does:
   #   - snapshots the head of the newest green full-battery run on main, at
   #     distance zero (`scheduled-full-run.mjs --snapshot-commit`, confirmed by
@@ -2362,7 +2390,7 @@ jobs:
   # Every refusal — not on main, no distance-zero green commit, a release-
   # candidate cycle (`.changeset/pre.json` `mode: pre`), a member with no version
   # on npm, the candidate already on `next`, a stable prompt or publish in the
-  # way, a dry run that fails — lands in the PREFLIGHT job, which carries no
+  # way, a dry run that fails, unsafe settings — lands in the PREFLIGHT job, which carries no
   # environment, so no approval prompt ever appears for a snapshot that would be
   # refused. The publish job re-reads the cycle, the debut rule and the
   # same-commit check after the approval, because an approval can come a day
@@ -2414,8 +2442,12 @@ jobs:
       #             so an expected refusal on a dispatch never files it.
       #   reason    the text, on every refusal (expected or not) and on a NOT
       #             MEASURED read, for the summary and the card.
+      #   publish-mode  `automatic` or `approval` (the lane header, "THE AUTOMATIC
+      #             PUBLISH"); empty when the job stopped before naming it. Every
+      #             reader tests for `automatic`, so empty reads as `approval`.
+      publish-mode: ${{ steps.publish-mode.outputs.publish-mode }}
       refusal: ${{ steps.commit.outputs.refusal || steps.stable-lane.outputs.refusal || steps.preflight.outputs.refusal || steps.dry-run.outputs.refusal }}
-      reason: ${{ steps.commit.outputs.reason || steps.stable-lane.outputs.reason || steps.preflight.outputs.reason || steps.dry-run.outputs.reason }}
+      reason: ${{ steps.commit.outputs.reason || steps.stable-lane.outputs.reason || steps.preflight.outputs.reason || steps.dry-run.outputs.reason || steps.publish-mode.outputs.reason }}
     steps:
       # `fetch-depth: 0`: the commit is found on main's first-parent history,
       # and the reader refuses a shallow clone.
@@ -2471,7 +2503,7 @@ jobs:
           {
             echo "## Daily \`next\` snapshot proposal (cron \`${SCHEDULE_CRON}\`, ADR-0125 amendment of 2026-11-06)"
             echo
-            echo "- started by the schedule, not by a person; a pass queues an approval prompt and publishes nothing by itself"
+            echo "- started by the schedule, not by a person; a pass queues an approval prompt, or publishes through \`npm-next\` while the automatic publish is switched on (the last section says which)"
             echo "- a QUIET SKIP below (a green run, nothing queued, no card) is an expected daily outcome: the candidate already on \`next\`, an RC cycle, a member not yet on npm (\`@objectstack/service-push\` has not debuted), no fully green commit, or a stable prompt or publish in the way; its reason is in the section that skipped"
             echo "- a RED run here is UNEXPECTED, and the \`snapshot-next-card\` job files or refreshes the lane's card"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -2611,18 +2643,36 @@ jobs:
         if: steps.commit.outputs.refusal == '' && steps.stable-lane.outputs.refusal == '' && steps.preflight.outputs.refusal == ''
         run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" dry-run --main-ref refs/remotes/origin/main${{ github.event_name == 'schedule' && ' --quiet-skip' || '' }}
 
+      # The publish mode (the lane header, "THE AUTOMATIC PUBLISH"), last, so a
+      # day with nothing to publish never reads the settings. With the switch
+      # off, or on a dispatch, it reads nothing and answers `approval`. With it
+      # on, it reads both environments' protection through the API (public
+      # reads; `actions: read` covers them) and answers `automatic` only when
+      # they hold. No `--quiet-skip`: a setting that does not hold is never an
+      # expected day.
+      - name: Name the publish mode (approval, or automatic through npm-next)
+        id: publish-mode
+        if: steps.commit.outputs.refusal == '' && steps.stable-lane.outputs.refusal == '' && steps.preflight.outputs.refusal == '' && steps.dry-run.outputs.refusal == ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUTOPUBLISH_SWITCH: ${{ vars.OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED }}
+        run: node "${RUNNER_TEMP}/lane-tooling/scripts/ci/snapshot-next.mjs" publish-mode
+
   snapshot-next:
     # The approval screen (ADR-0125 D2, and the amendment's rule for this lane):
     # it says this is a `next` snapshot and names the main commit it is cut
     # from. ⛔ It must never read like the stable prompt, which
     # scripts/release-pending-publish.mjs reads as `Publish <one token> to npm
     # (awaiting approval)` (PUBLISH_JOB_NAME) — pinned by snapshot-next.mjs's
-    # self-test.
-    name: Snapshot next of main ${{ needs.snapshot-next-preflight.outputs.commit-short }} (awaiting approval)
+    # self-test. In the automatic mode nothing waits, and the name says so.
+    name: Snapshot next of main ${{ needs.snapshot-next-preflight.outputs.commit-short }} ${{ needs.snapshot-next-preflight.outputs.publish-mode == 'automatic' && '(automatic)' || '(awaiting approval)' }}
     needs: [snapshot-next-preflight]
-    # Held whole until a required reviewer approves (D2, D3): no checkout, no
-    # build, no version step, no publish before the click.
-    environment: release
+    # `release`: held whole until a required reviewer approves (D2, D3) — no
+    # checkout, no build, no version step, no publish before the click.
+    # `npm-next`: no reviewer, branch `main` alone (the lane header, "THE
+    # AUTOMATIC PUBLISH"). ⛔ Fail-closed by its shape: only the exact word
+    # `automatic` leaves `release`, so an empty or unknown mode is held.
+    environment: ${{ needs.snapshot-next-preflight.outputs.publish-mode == 'automatic' && 'npm-next' || 'release' }}
     # The same two starts as the preflight, spelled again here (no job infers
     # its lane from another's presence): the daily clock, or the dispatch. And
     # the verdict: a quiet skip is a GREEN preflight that recorded a `refusal`,
@@ -2654,6 +2704,11 @@ jobs:
     # The answer is `snapshot-next-supersede` (below), which cancels only a
     # scheduled run whose snapshot job is still WAITING at the environment —
     # no step run, nothing published — and nothing that has started.
+    #
+    # The automatic mode shares the group on purpose: two snapshots publishing at
+    # once could leave `next` on the older one. A DISPATCHED snapshot left
+    # waiting for its approval therefore holds an automatic one back until
+    # somebody approves or cancels it.
     concurrency:
       group: release-snapshot-next-${{ github.ref }}
       cancel-in-progress: false
@@ -2702,12 +2757,19 @@ jobs:
       - name: Guard the approved snapshot (branch, commit)
         env:
           COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
+          PUBLISH_MODE: ${{ needs.snapshot-next-preflight.outputs.publish-mode }}
+          # Only whether it is set; the token itself is read by the publish step.
+          NEXT_TOKEN_SET: ${{ secrets.NPM_NEXT_TOKEN != '' }}
           EVENT_NAME: ${{ github.event_name }}
           SCHEDULE_CRON: ${{ github.event.schedule }}
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
             echo "::error::the snapshot lane may only run on main (got ${GITHUB_REF})."
+            exit 1
+          fi
+          if [ "${PUBLISH_MODE}" = 'automatic' ] && { [ "${EVENT_NAME}" != 'schedule' ] || [ "${NEXT_TOKEN_SET}" != 'true' ]; }; then
+            echo "::error::an automatic snapshot is a scheduled run with the secret NPM_NEXT_TOKEN set in the npm-next environment (event ${EVENT_NAME}, secret set: ${NEXT_TOKEN_SET}). Refusing: this lane never falls back to the stable token."
             exit 1
           fi
           if ! printf '%s' "$COMMIT" | grep -Eqx '[0-9a-f]{40}'; then
@@ -2731,10 +2793,15 @@ jobs:
           else
             started="dispatched by \`${GITHUB_ACTOR}\`"
           fi
+          if [ "${PUBLISH_MODE}" = 'automatic' ]; then
+            authorised="published automatically through \`npm-next\`, with no approval on this run (ADR-0125, amendment of 2026-12-28)"
+          else
+            authorised="authorised by the \`release\` environment approval on this run"
+          fi
           {
             echo "## Publishing a \`next\` snapshot of \`${COMMIT}\`"
             echo
-            echo "- ${started}; authorised by the \`release\` environment approval on this run"
+            echo "- ${started}; ${authorised}"
             echo "- dist-tag: \`next\` alone; no tag, no GitHub Release, \`latest\` untouched"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -2820,7 +2887,10 @@ jobs:
       # created, and this job holds no credential that could push one.
       - name: Publish to npm under next (no git tag)
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          # One token per mode, never the other's: an automatic run is handed
+          # `npm-next`'s own, an approved one the token it always used. The
+          # guard above refused an automatic run with none.
+          NPM_TOKEN: ${{ needs.snapshot-next-preflight.outputs.publish-mode == 'automatic' && secrets.NPM_NEXT_TOKEN || needs.snapshot-next-preflight.outputs.publish-mode != 'automatic' && secrets.NPM_TOKEN || '' }}
         run: |
           set -euo pipefail
           printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$HOME/.npmrc"
@@ -2932,7 +3002,8 @@ jobs:
   #   - a publish that FAILED after the approval: the snapshot job failed, a
   #     half-finished publish included. The card says what fixes it — a fresh,
   #     complete snapshot with a new timestamp — and what never does: a
-  #     republish into the half-published version, or a touch of `latest`.
+  #     republish into the half-published version, or a touch of `latest`. In
+  #     the automatic mode the same case reads "the automatic publish failed".
   # A success files nothing; a quiet skip files nothing.
   #
   # The step reads the step module out of the checkout, so the filer is the
@@ -2971,6 +3042,7 @@ jobs:
           SNAPSHOT_CARD_REASON: ${{ needs.snapshot-next-preflight.outputs.reason }}
           SNAPSHOT_CARD_COMMIT: ${{ needs.snapshot-next-preflight.outputs.commit }}
           SNAPSHOT_CARD_VERSION: ${{ needs.snapshot-next.outputs.version }}
+          SNAPSHOT_CARD_PUBLISH_MODE: ${{ needs.snapshot-next-preflight.outputs.publish-mode }}
         with:
           # The full-run card's retry posture, for the same reasons it gives
           # (scheduled-full-run-card.yml): 403 is NOT exempt (a secondary rate
