@@ -1346,6 +1346,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               key={lineSet}
               value={rows}
               storedRows={original}
+              linesOf={{ parentObject, childObject: schema.childObject, relationshipField: schema.relationshipField }}
               onChange={onChange}
               field={gridField}
               // The child fields' declared `lookupAutofill` pairs, from the

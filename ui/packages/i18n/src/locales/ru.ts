@@ -4770,6 +4770,7 @@ const ru = {
       productHome: "Главная {{product}}",
       addApp: 'Добавить приложение',
       areasOf: 'Области: {{app}}',
+      lastPage: 'В прошлый раз: «{{page}}»',
     },
     activityFeed: {
       title: "Последние действия",

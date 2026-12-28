@@ -989,7 +989,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // ── plugin-gantt ──
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > handleTaskUpdateDefault :: update':
     mapped(['rowEdit'], OBJECT_GANTT),
-  'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > persistDependencies :: update':
+  'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > persistLink > write :: update':
     mapped(['rowEdit'], OBJECT_GANTT),
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > confirmDelete :: delete':
     mapped(['rowDelete'], OBJECT_GANTT),

@@ -39,9 +39,11 @@
  * "not found", a failure offers a Retry that re-runs the page's own read, and
  * the two controls — a 404 and a found record — render as they did before.
  */
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -60,9 +62,10 @@ vi.mock('sonner', () => ({
   }),
 }));
 
-import { MetadataCtx } from '@object-ui/react';
+import { MetadataCtx, notifyDataChanged } from '@object-ui/react';
 import { I18nProvider, type I18nConfig } from '@object-ui/i18n';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { REMEMBERED_PAGE_STATE } from '../components/RememberedPageFallback';
 import { RecordDetailView } from './RecordDetailView';
 
 const BASE = 'http://test.local';
@@ -140,7 +143,7 @@ const NOT_FOUND_DESCRIPTION_EN = 'The record you are looking for does not exist,
 const NOT_FOUND_ZH = '未找到记录';
 
 /** Open the record page; returns the adapter's two record reads, spied, to count the page's reads. */
-async function openRecordPage(config: I18nConfig = EN) {
+async function openRecordPage(config: I18nConfig = EN, state?: object, { embedded = false, known = true } = {}) {
   // The definition as the server serves it in the session's language: a `zh`
   // session holds the `zh` label (objectstack#30390).
   const def = config === ZH ? { ...objectDef, label: '发票' } : objectDef;
@@ -157,10 +160,11 @@ async function openRecordPage(config: I18nConfig = EN) {
   } as never;
   render(
     <I18nProvider config={config} persistLanguage={false}>
-      <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/record/${REC}`]}>
+      <MemoryRouter initialEntries={[{ pathname: `/apps/demo/${OBJECT}/record/${REC}`, state }]}>
         <MetadataCtx.Provider value={metadata}>
           {/* The record page, and the two places its not-found state leads: the object's list and Home. */}
           <Routes>
+            <Route path="/apps/demo" element={<h1>Landing</h1>} />
             <Route path={`/apps/demo/${OBJECT}`} element={<h1>Invoice list</h1>} />
             <Route path="/home" element={<h1>Home page</h1>} />
             {/* The console's record route: the list link is built from its `:appName`. */}
@@ -169,7 +173,8 @@ async function openRecordPage(config: I18nConfig = EN) {
               element={
                 <RecordDetailView
                   dataSource={ds as never}
-                  objects={[def] as never}
+                  objects={(known ? [def] : []) as never}
+                  embedded={embedded}
                   onEdit={() => {}}
                   objectNameOverride={OBJECT}
                   recordIdOverride={REC}
@@ -342,5 +347,44 @@ describe('the not-found state offers a way out: the object list, then Home (obje
     await screen.findByText(NOT_FOUND_ZH, undefined, { timeout: 5000 });
     expect(screen.getByRole('link', { name: /^返回发票/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '返回应用起始页' })).toBeInTheDocument();
+  });
+});
+
+describe('a record opened because it was the last page of its app (objectstack#46560)', () => {
+  const remembered = { [REMEMBERED_PAGE_STATE]: '/apps/demo' };
+
+  it.each([
+    ['gone', 'notFound', 'record-not-found'],
+    ['closed to the person', 'forbidden', 'record-access-denied'],
+  ] as const)('%s: gives way to the landing', async (_what, served, face) => {
+    answer = served;
+    await openRecordPage(EN, remembered);
+    expect(await screen.findByRole('heading', { name: 'Landing' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByTestId(face)).toBeNull();
+  });
+
+  it.each([
+    ['is gone', 'notFound', 'record-not-found', true],
+    ['is closed to the person', 'forbidden', 'record-access-denied', true],
+    ['is of an object nobody knows', 'ok', 'object-not-found', false],
+  ] as const)('a drawer over it whose record %s says so, and the page stays', async (_what, served, face, known) => {
+    answer = served;
+    await openRecordPage(EN, remembered, { embedded: true, known });
+    expect(await screen.findByTestId(face, undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Landing' })).toBeNull();
+  });
+
+  it.each([
+    ['deleted by somebody else', 'notFound', 'record-not-found'],
+    ['closed to the person', 'forbidden', 'record-access-denied'],
+  ] as const)('%s after it was shown: says so in its place', async (_what, served, face) => {
+    const reads = await openRecordPage(EN, remembered);
+    await waitFor(() => expect(screen.queryAllByText('Acme invoice').length).toBeGreaterThan(0), { timeout: 5000 });
+    const before = pageReads(reads);
+    answer = served;
+    act(() => notifyDataChanged({ objectName: OBJECT, recordId: REC }));
+    expect(await screen.findByTestId(face, undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(pageReads(reads)).toBeGreaterThan(before);
+    expect(screen.queryByRole('heading', { name: 'Landing' })).toBeNull();
   });
 });

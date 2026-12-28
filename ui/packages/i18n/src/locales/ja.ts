@@ -4548,6 +4548,7 @@ const ja = {
       productHome: "{{product}} ホーム",
       addApp: 'アプリを追加',
       areasOf: '{{app}} のエリア',
+      lastPage: '前回:「{{page}}」',
     },
     activityFeed: {
       title: "最近の活動",
