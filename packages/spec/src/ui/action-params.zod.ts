@@ -28,7 +28,11 @@
 
 import { z } from 'zod';
 
-import { valueSchemaFor } from '../data/field-value.zod';
+import {
+  FILE_REFERENCE_TYPES,
+  REFERENCE_VALUE_TYPES,
+  valueSchemaFor,
+} from '../data/field-value.zod';
 import type { EngineQueryOptions } from '../data/data-engine.zod';
 import type { FieldErrorCode } from '../api/errors.zod';
 import { lazySchema } from '../shared/lazy-schema';
@@ -165,6 +169,50 @@ function builtinNearMissHint(key: string, allow: ReadonlySet<string>): string {
   return `. Did you mean the built-in "${near}"? Built-in params are never declared on an action — ${origin}`;
 }
 
+/** What a list param holds, for {@link kindToSend}. */
+function listMembers(type: string): string {
+  if (type === 'repeater') return 'objects';
+  if (type === 'vector') return 'numbers';
+  if (REFERENCE_VALUE_TYPES.has(type)) return 'record ids';
+  if (FILE_REFERENCE_TYPES.has(type)) return 'file ids';
+  return type === 'tags' ? 'strings' : 'option values';
+}
+
+/** Is `value` the text of a JSON list (`list: true`) or of a JSON object? */
+function isJsonTextOf(list: boolean, value: unknown): boolean {
+  if (typeof value !== 'string' || !value.trimStart().startsWith(list ? '[' : '{')) return false;
+  try {
+    JSON.parse(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The tail appended to an `invalid_shape` message when the param takes a list
+ * or an object and the value is another JSON type: which of the two to send,
+ * and, when the value is a string that holds it, that the value itself is sent
+ * and not its text. `''` for every other violation.
+ *
+ * Only the text: the verdict, the code and the detail in front of it stay
+ * `valueSchemaFor`'s. The value is never parsed for the caller. An AI caller
+ * that writes a list as JSON text reads here what to change.
+ */
+function kindToSend(type: string, schema: z.ZodType, issue: z.core.$ZodIssue | undefined, value: unknown): string {
+  if (issue?.code !== 'invalid_type' || issue.path.length > 0) return '';
+  const kind = schema.def.type;
+  if (kind === 'array') {
+    const itself = isJsonTextOf(true, value) ? ': the list itself, not its JSON text' : '';
+    return `. Send a list of ${listMembers(type)}${itself}`;
+  }
+  if (kind === 'object' || kind === 'record') {
+    const itself = isJsonTextOf(false, value) ? ': the object itself, not its JSON text' : '';
+    return `. Send an object${type === 'location' ? ' with lat and lng' : ''}${itself}`;
+  }
+  return '';
+}
+
 /**
  * Validate a params bag against an action's resolved param declarations.
  * Returns the list of issues (empty = conformant). Does NOT throw — this is a
@@ -180,7 +228,9 @@ function builtinNearMissHint(key: string, allow: ReadonlySet<string>): string {
  * An unknown key one leading underscore away from a built-in is rejected
  * exactly as before and additionally NAMED with it — see
  * {@link builtinNearMissHint}. Message copy only; the accepted set is the
- * declared params plus `allow`, unchanged.
+ * declared params plus `allow`, unchanged. A value of the wrong JSON type for a
+ * param that takes a list or an object is told which to send, see
+ * {@link kindToSend}: message copy too.
  *
  * ## Several declarations of one name: required only when every one is
  *
@@ -221,7 +271,8 @@ export function validateActionParams(
     const schema = valueSchemaFor({ type: p.type ?? '', multiple: p.multiple, options: p.options }, 'stored');
     const result = schema.safeParse(value);
     if (!result.success) {
-      const detail = result.error.issues[0]?.message ?? 'invalid value';
+      const issue = result.error.issues[0];
+      const detail = `${issue?.message ?? 'invalid value'}${kindToSend(p.type ?? '', schema, issue, value)}`;
       issues.push({
         param: p.name,
         code: 'invalid_shape',
