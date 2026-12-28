@@ -37,6 +37,7 @@ import { tmpdir } from 'node:os';
 import { FILE_DOWNLOAD_CONTROL_SERVICE } from '@objectstack/spec/contracts';
 import type { IStorageService, RouteHandler } from '@objectstack/spec/contracts';
 import { AuthzStoreUnavailableError } from '@objectstack/core';
+import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { StorageServicePlugin } from './storage-service-plugin.js';
@@ -192,7 +193,7 @@ describe('#46121 — view a file without the right to download it', () => {
         file_id, parent_object, parent_id, file_name: 'a.pdf', mime_type: 'application/pdf', size: 2048,
       } as any, { context: SYS });
     }
-    const versioned = await engine.findOne('sys_attachment', { where: { file_id: F_ATTACHED }, context: SYS } as any);
+    const versioned = await engine.findOne('sys_attachment', { where: { file_id: F_ATTACHED }, context: SYS } satisfies EngineQueryOptions);
     for (const [version_number, file_id] of [[1, F_OLD_VERSION], [2, F_ATTACHED]] as const) {
       await engine.insert('sys_attachment_version', { attachment_id: versioned!.id, version_number, file_id } as any, { context: SYS });
     }
