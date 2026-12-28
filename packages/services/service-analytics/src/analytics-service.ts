@@ -128,6 +128,7 @@ import {
 } from './dataset-executor.js';
 import { zeroDecimalsFor, type ZeroDecimals } from './zero-rows.js';
 import { measureDrillScopes, type MeasureSource } from './drill-scope.js';
+import { nestRelationshipPaths } from './strategies/cross-object-where.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import { noteRowRestriction, type RowRestrictionRequest } from './dataset-row-restriction.js';
 import {
@@ -3154,9 +3155,15 @@ export class AnalyticsService implements IAnalyticsService {
     datasetScope: DatasetScope | undefined,
   ): void {
     if (!cube) return;
-    const refusal = storedMetadataBodyAnalyticsRefusal(
-      namedQueryFields(query, cube, datasetScope, this.hopReference),
-    );
+    // The members, and the columns a nested-relation condition names on the
+    // object it reaches ({@link writtenFilterFields}): the engine evaluates
+    // those on the related object, so the family's columns are refused there
+    // as in a member of the table's own.
+    const provider = this.objectDeclarationProvider;
+    const refusal = storedMetadataBodyAnalyticsRefusal([
+      ...namedQueryFields(query, cube, datasetScope, this.hopReference),
+      ...(provider ? writtenFilterFields(query, cube, datasetScope, this.hopReference, declaredReferenceTarget(provider)) : []),
+    ]);
     if (refusal) throw refusal;
   }
 
@@ -4526,6 +4533,10 @@ export class AnalyticsService implements IAnalyticsService {
         filter: scoped.filter,
         measureFilterOf: (m) => scopedMeasureFilter(scoped, m, scoped.cube.name),
         sourceOf: (m) => datasetMeasureSource(scoped, m),
+        nestPaths: (leg) => nestRelationshipPaths(
+          leg, scoped.cube, dataset.object, this.hopReference,
+          (object, field) => this.sourceFieldMeta?.(object, field)?.multiple === true,
+        ),
       });
     }
 

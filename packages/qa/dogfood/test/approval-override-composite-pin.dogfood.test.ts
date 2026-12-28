@@ -96,6 +96,8 @@ interface ServedViewer {
   superseded: boolean;
   /** Send back is offered only where the flow takes it (#42272): never to an override-only viewer. */
   can_send_back: boolean;
+  /** Recall as a colleague who may edit the record (#46496): false here, the step does not say so. */
+  can_recall_as_editor: boolean;
 }
 
 interface ServedAction {
@@ -164,6 +166,7 @@ describe('approval override composite (#16679)', () => {
           reassign_refused_user_ids: [String(listRow.submitter_id)],
           superseded: false,
           can_send_back: false,
+          can_recall_as_editor: false,
         };
         expect(String(listRow.submitter_id)).not.toBe('');
         expect(listRow.viewer).toEqual(expectedViewer);
@@ -338,6 +341,7 @@ describe('the override never approves its actor\'s own request, through the appr
       reassign_refused_user_ids: [adminId],
       superseded: false,
       can_send_back: false,
+      can_recall_as_editor: false,
     });
     const meta = await call(adminToken, 'GET', '/meta/object/sys_approval_request');
     const actions = ((meta.body.item as { actions?: ServedAction[] } | undefined)?.actions ?? []);

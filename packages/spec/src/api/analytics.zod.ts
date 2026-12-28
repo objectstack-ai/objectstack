@@ -294,8 +294,11 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'none of these applies. A drill lists the clicked bucket (`dimensionFields` / '
       + '`drillRawRows` / `drillRawTotals`, `drillRanges`) AND the widget\'s own filter AND '
       + 'this scope. A measure is left out when no list filter on `object` selects its records '
-      + '(a derived measure; a scope that names a relationship path such as `account.region`, '
-      + 'as a key or as a `$field` reference), and a measure left out offers no drill. Keyed '
+      + '(a derived measure; a relationship path under `$not`, in a comparison with a `$field` '
+      + 'reference, under `$or` beside a branch that does not need the same related record, or through '
+      + 'a relationship that holds several records), and a measure left out offers no drill. Every other relationship path, such as '
+      + '`account.region`, is answered as a nested condition, `{ "account": { "region": … } }`, '
+      + 'the form a record list serves. Keyed '
       + 'by measure name: a `__compare` column has no entry (see `compareDrillRanges`). Set on '
       + 'every dataset answer (`POST /analytics/dataset/query`) that has rows; absent on a cube '
       + 'query answer and on a draft-preview answer.',

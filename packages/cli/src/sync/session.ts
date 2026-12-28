@@ -136,7 +136,7 @@ export async function confirmed(question: string, server: SyncServer, { yes, alw
   if (!always && (yes || isLoopbackAddress(server.url))) return true;
   if (!canAskOnTerminal()) {
     throw new SyncStop(always
-      ? 'This step discards changes, so it needs a yes on a terminal.'
+      ? 'This step discards something, so it needs a yes on a terminal.'
       : `This writes to ${server.url}, so it needs a yes: run it on a terminal, or pass --yes.`);
   }
   return askYesNo(`${question} [y/N] `);

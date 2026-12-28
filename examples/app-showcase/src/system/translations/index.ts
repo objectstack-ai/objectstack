@@ -294,7 +294,7 @@ export const ShowcaseTranslationBundle = {
       },
       showcase_product: {
         label: 'Product', pluralLabel: 'Products',
-        fields: { name: { label: 'Name' }, sku: { label: 'SKU' }, description: { label: 'Description' }, unit_price: { label: 'Unit Price' }, active: { label: 'Active' } },
+        fields: { name: { label: 'Name' }, sku: { label: 'SKU' }, description: { label: 'Description' }, category: { label: 'Category' }, unit_price: { label: 'Unit Price' }, active: { label: 'Active' } },
       },
       showcase_team: {
         label: 'Team', pluralLabel: 'Teams',
@@ -929,7 +929,7 @@ export const ShowcaseTranslationBundle = {
       },
       showcase_product: {
         label: '产品', pluralLabel: '产品',
-        fields: { name: { label: '名称' }, sku: { label: 'SKU' }, description: { label: '描述' }, unit_price: { label: '单价' }, active: { label: '启用' } },
+        fields: { name: { label: '名称' }, sku: { label: 'SKU' }, description: { label: '描述' }, category: { label: '分类' }, unit_price: { label: '单价' }, active: { label: '启用' } },
         _sections: { product: { label: '产品' }, pricing: { label: '定价' } },
       },
       showcase_team: {
@@ -1313,6 +1313,7 @@ export const ShowcaseTranslationBundle = {
           nav_report_chart: { label: '工时按状态分布（图表）' },
           nav_report_matrix: { label: '状态 × 优先级' },
           nav_report_joined: { label: '任务总览' },
+          nav_report_filters: { label: '按产品统计数量' },
 
           // The page-authoring gallery, split by authoring KIND. All four
           // headers share one word with `nav_start_here` above, exactly as the
@@ -1467,6 +1468,18 @@ export const ShowcaseTranslationBundle = {
           },
           paid_count: { label: '已付款发票', description: '处于已付款状态的发票张数。' },
           paid_rate: { label: '已付比例', description: '已付款发票所占的比例：已付款发票数除以发票数，以百分比显示。' },
+        },
+      },
+      showcase_invoice_line_metrics: {
+        label: '发票行指标',
+        dimensions: {
+          product: { label: '产品', description: '发票行上的产品；结果显示产品名称。' },
+          category: { label: '分类', description: '产品所属的分类，与产品上填写的一致。' },
+          account: { label: '客户', description: '该行所在发票开给的客户公司；结果显示客户名称。' },
+        },
+        measures: {
+          quantity: { label: '数量', description: '发票行数量的合计，涵盖所有状态的发票。' },
+          line_count: { label: '行数', description: '发票行的条数，涵盖所有状态的发票。' },
         },
       },
       showcase_account_metrics: {
@@ -2005,6 +2018,7 @@ export const ShowcaseTranslationBundle = {
         },
       },
       showcase_hours_by_status_chart: { label: '按状态统计工时（图表）', description: '以柱状图展示按状态统计的预计工时。' },
+      showcase_quantity_by_product: { label: '按产品统计数量（可筛选）', description: '每种产品的数量和发票行数，由看报表的人筛选。' },
     },
     // The docs book: its title and the docs sidebar's section titles, keyed by
     // the book's `name` and each group's `key`. The docs themselves localize

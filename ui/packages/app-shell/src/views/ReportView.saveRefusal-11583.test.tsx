@@ -360,6 +360,13 @@ describe('which reports open in the builder (objectstack#36374, opensInBuilder)'
     expect(opensInBuilder({ ...DATASET_REPORT, values: ['a', 'b'] })).toBe(false);
   });
 
+  it('a report with reader filters keeps the panel, which lists them (objectstack#46446)', () => {
+    expect(opensInBuilder({ ...DATASET_REPORT, userFilters: { dimensions: ['owner'] } })).toBe(false);
+    // Nothing named is nothing to lose: the builder opens as for a report without the key.
+    expect(opensInBuilder({ ...DATASET_REPORT, userFilters: { dimensions: [] } })).toBe(true);
+    expect(opensInBuilder({ ...DATASET_REPORT, userFilters: undefined })).toBe(true);
+  });
+
   it('a saved filter opens in the builder when its 「+ Filter」 can hold it, and keeps the panel when not (objectstack#36645)', () => {
     // The rows the builder's filter edits: implicit equality, an operator map, a flat `$and`.
     expect(opensInBuilder({ ...DATASET_REPORT, runtimeFilter: { stage: 'won' } })).toBe(true);

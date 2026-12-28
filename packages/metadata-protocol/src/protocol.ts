@@ -518,6 +518,7 @@ export {
     narrowStoredMetadataSearch,
     nearMissKey,
     quotedQueryValue,
+    storedMetadataRelationEvaluateRefusal,
     suggestFieldName,
 } from './protocol-list-query-params.js';
 export type { StoredMetadataSearchSchema } from './protocol-list-query-params.js';

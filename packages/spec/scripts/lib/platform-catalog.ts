@@ -198,7 +198,7 @@ export const CAPABILITY_ROWS: Readonly<Record<string, string>> = Object.freeze({
   'record-context': 'get_record_context over MCP',
   knowledge: 'knowledge search and its vector store',
   print: 'record print to PDF',
-  'hierarchy-security': 'nothing: `sharing` applies the depths',
+  'hierarchy-security': '`sharing` applies `unit`, `unit_and_below`, `own_and_reports`',
   'ai-seat': 'the AI-seat tier',
   governance: 'the governance tier',
   'audit-compliance': 'the audit-compliance tier',
@@ -250,8 +250,8 @@ export const PROSE = Object.freeze({
     'second column without the domain is an `os lint` warning.',
   ],
   capabilities: [
-    'Each token mounts a service plugin; a token marked "every boot" is mounted',
-    'whether or not the stack lists it. Declare what the app uses',
+    'A token mounts a service plugin: "every boot" listed or not, "never" not at',
+    'all. Declare what the app uses',
     '(objectstack-platform teaches the switch).',
   ],
   notOwned: [
