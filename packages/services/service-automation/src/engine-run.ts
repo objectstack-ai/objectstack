@@ -1720,14 +1720,18 @@ export class RunModule {
      * No `T | PromiseLike<T>` widening here (unlike the kernel and
      * health-monitor helpers, whose hooks may be synchronous):
      * `NodeExecutor.execute` is declared `Promise`-returning.
+     *
+     * [#46621] In a bulk write the run may have to stand in line before the
+     * node goes on. That time is not charged to the node (`withTimeLimit`,
+     * `@objectstack/core`).
      */
     executeWithTimeout(
-        promise: Promise<NodeExecutionResult>,
+        execute: () => Promise<NodeExecutionResult>,
         timeoutMs: number,
         nodeId: string,
     ): Promise<NodeExecutionResult> {
         // The body lives in ./dag-traversal.ts (#25222).
-        return executeWithTimeout(promise, timeoutMs, nodeId);
+        return executeWithTimeout(execute, timeoutMs, nodeId);
     }
 
     /**

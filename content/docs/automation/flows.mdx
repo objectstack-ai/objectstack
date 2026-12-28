@@ -4385,6 +4385,10 @@ a flow with one such step sends to the service at the same time.
   atomic batch: the lines' flows find what the order's flow wrote.
 - **A run holds its turn** while another branch of it still works, and while it
   waits inside a transaction.
+- **Waiting for its turn does not count against a step's `timeoutMs`.** The
+  limit covers the time the service takes to answer and the step's own work. For
+  a step that writes several records, that work includes the flows of those
+  records.
 
 ### A flow that starts itself [#self-triggering-flow]
 

@@ -14,7 +14,7 @@
  * returns the promise the moved function makes.
  */
 
-import { forkTurn, keepTurn } from '@objectstack/core';
+import { forkTurn, keepTurn, withTimeLimit } from '@objectstack/core';
 import type { FlowParsed, FlowNodeParsed, FlowEdgeParsed, FlowRegionParsed } from '@objectstack/spec/automation';
 import { findRegionEntry } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
@@ -446,7 +446,7 @@ export async function executeNode(
             if (before) assertTextNotWithheld(node, variables);
             if (node.timeoutMs && node.timeoutMs > 0) {
                 const { timeoutMs } = node;
-                result = await forkTurn([execute], ([going]) => this.executeWithTimeout(going, timeoutMs, node.id));
+                result = await this.executeWithTimeout(execute, timeoutMs, node.id);
             } else {
                 result = await execute();
             }
@@ -1194,25 +1194,13 @@ export async function runRegion(
     return regionSteps;
 }
 
-/** The body of `RunModule#executeWithTimeout`, moved unedited; that method's docblock is its contract. */
-export async function executeWithTimeout(
-    promise: Promise<NodeExecutionResult>,
+/** The body of `RunModule#executeWithTimeout`; that method's docblock is its contract. */
+export function executeWithTimeout(
+    execute: () => Promise<NodeExecutionResult>,
     timeoutMs: number,
     nodeId: string,
 ): Promise<NodeExecutionResult> {
-    let guard: ReturnType<typeof setTimeout> | undefined;
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-        guard = setTimeout(() => {
-            reject(new Error(`Node '${nodeId}' timed out after ${timeoutMs}ms`));
-        }, timeoutMs);
-    });
-
-    try {
-        return await Promise.race([promise, timeoutPromise]);
-    } finally {
-        clearTimeout(guard);
-    }
+    return withTimeLimit(timeoutMs, execute, () => new Error(`Node '${nodeId}' timed out after ${timeoutMs}ms`));
 }
 
 /** The body of {@link FlowEvaluation.celScope}, moved unedited; that method's docblock is its contract. */

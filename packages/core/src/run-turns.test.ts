@@ -2,7 +2,7 @@
 
 import { AsyncResource } from 'node:async_hooks';
 import { describe, expect, it } from 'vitest';
-import { forkTurn, keepTurn, runInTurns, waitOutside, type TurnRun } from './run-turns.js';
+import { forkTurn, keepTurn, runInTurns, waitOutside, withTimeLimit, type TurnRun } from './run-turns.js';
 
 const pause = (ms = 1) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -172,6 +172,47 @@ describe('forkTurn', () => {
       run('c', () => work('c')),
     ], 10);
     expect(log).toEqual(['b', 'b on', 'c']);
+  });
+});
+
+describe('withTimeLimit', () => {
+  const late = () => new Error('late');
+  /** Runs `body` as one run, beside one that works from 5 ms on, for 300 ms. */
+  const besideAtWork = async (body: () => Promise<unknown>) => {
+    const { log, run } = stage();
+    let answer: unknown;
+    await runInTurns([
+      run('a', async () => { answer = await body().catch((err: Error) => err.message); log.push('a'); }),
+      run('b', async () => { await waitOutside(() => pause(5)); await pause(300); log.push('b'); }),
+    ], 10);
+    return { answer, log };
+  };
+
+  it('does not count the time the part stands in line, and counts on when it works again', async () => {
+    const quick = () => waitOutside(() => pause(20));
+    expect(await besideAtWork(() => withTimeLimit(150, async () => { await quick(); return 'done'; }, late)))
+      .toEqual({ answer: 'done', log: ['b', 'a'] });
+    expect((await besideAtWork(() => withTimeLimit(150, async () => { await quick(); await pause(400); }, late))).answer).toBe('late');
+  });
+
+  it('nor when the wait is in a part of the part, with or without a limit of its own', async () => {
+    const quick = () => waitOutside(() => pause(20));
+    const both = (going: Array<Promise<unknown>>) => Promise.all(going);
+    expect((await besideAtWork(() => withTimeLimit(150, () => forkTurn([quick, quick], both), late))).answer).toHaveLength(2);
+    expect((await besideAtWork(() => withTimeLimit(150, () => withTimeLimit(140, quick, late), late))).answer).toBeUndefined();
+    // The inner one is late: the run then stands in line with the failure, and the outer limit does not run out over it.
+    expect((await besideAtWork(() => withTimeLimit(150, () => withTimeLimit(15, () => waitOutside(() => pause(600)), () => new Error('inner')), late))).answer).toBe('inner');
+  });
+
+  it('counts the time outside, also while another part stands in line', async () => {
+    const slow = () => waitOutside(() => pause(400));
+    expect((await besideAtWork(() => withTimeLimit(40, slow, late))).answer).toBe('late');
+    expect((await besideAtWork(() => withTimeLimit(40, () => forkTurn([slow, () => waitOutside(() => pause(10))], (going) => Promise.all(going)), late))).answer).toBe('late');
+  });
+
+  it('is a plain time limit outside runInTurns', async () => {
+    expect(await withTimeLimit(200, async () => 1, late)).toBe(1);
+    await expect(withTimeLimit(5, () => pause(100), late)).rejects.toThrow('late');
   });
 });
 

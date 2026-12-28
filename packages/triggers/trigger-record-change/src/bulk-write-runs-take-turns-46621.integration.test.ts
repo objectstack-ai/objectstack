@@ -177,6 +177,22 @@ describe('#46621 — the flows of one bulk write take turns', () => {
     expect(server.most).toBeGreaterThan(1);
   });
 
+  it.each([['the step that calls', false], ['a block around it', true]])(
+    'the time a run stands in line does not count against the time limit of %s',
+    async (_name, block) => {
+      const server = await serve(100, AT_ONCE);
+      const { ql, automation, flow, failed } = await boot();
+      // Ten rows of it are longer than the limit; one answer is far from it.
+      automation.registerNodeExecutor({ type: 'work', async execute() { await pause(150); return { success: true }; } });
+      const calling = block
+        ? { id: 'both', type: 'parallel', label: 'Both', timeoutMs: 700, config: { branches: [1, 2].map((n) => ({ nodes: [call(server.url, { id: `call${n}` })], edges: [] })) } }
+        : call(server.url, { timeoutMs: 700 });
+      flow('record-after-create', [calling, { id: 'work', type: 'work', label: 'Work', config: {} }]);
+      await ql.insert('task', rows(12), sys);
+      expect([await failed(), server.received]).toEqual([0, block ? 24 : 12]);
+    },
+  );
+
   it('two flows on one record keep their order and never overlap', async () => {
     const server = await serve(20);
     const { ql, automation, flow } = await boot();

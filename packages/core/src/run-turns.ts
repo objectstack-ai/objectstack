@@ -22,7 +22,9 @@
  *  - whoever holds a transaction around such a call keeps the turn ({@link keepTurn});
  *  - whoever starts several parts of one run at once, or stops waiting for a
  *    part, starts them through {@link forkTurn}: the run gives its turn up only
- *    while every part of it waits outside.
+ *    while every part of it waits outside;
+ *  - whoever limits the time of a part starts it through {@link withTimeLimit}: the
+ *    time it stands in line for the turn is not its own, and does not count.
  *
  * Outside {@link runInTurns} the others do nothing but call what they are given.
  */
@@ -55,6 +57,8 @@ class Claim {
   private granted: Promise<void> = Promise.resolve();
   private has = false;
   private over = false;
+  /** The time limits that run on parts of this run. */
+  readonly clocks = new Set<Clock>();
 
   constructor(private readonly turn: Turn) {}
 
@@ -99,6 +103,51 @@ interface Part {
   readonly claim: Claim;
   works: boolean;
   over: boolean;
+  /** It is ready to go on and waits for the turn. */
+  inLine?: boolean;
+  /** What it was split into, while it waits for that. */
+  forked?: readonly Part[];
+}
+
+/** What a part, with all it was split into, is at: `line` when it could go on and only lacks the turn. */
+function standing(part: Part): 'busy' | 'line' | 'over' {
+  if (part.over) return 'over';
+  if (part.inLine) return 'line';
+  if (part.works || !part.forked) return 'busy';
+  const of = part.forked.map(standing);
+  return of.includes('busy') || !of.includes('line') ? 'busy' : 'line';
+}
+
+/** A time limit on one part. It stands still while the part stands in line. */
+class Clock {
+  private left: number;
+  private since = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly part: Part, ms: number, private readonly late: () => void) {
+    this.left = ms;
+    part.claim.clocks.add(this);
+    this.look();
+  }
+
+  /** Something in the run has changed: go on or stand still. */
+  look(): void {
+    const inLine = standing(this.part) === 'line';
+    if (inLine === (this.timer === undefined)) return;
+    if (inLine) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+      this.left -= performance.now() - this.since;
+    } else {
+      this.since = performance.now();
+      this.timer = setTimeout(this.late, Math.max(0, this.left));
+    }
+  }
+
+  end(): void {
+    this.part.claim.clocks.delete(this);
+    clearTimeout(this.timer);
+  }
 }
 
 /** One store per process, on `globalThis`, so an ESM and a CJS copy of this package read the same scope. */
@@ -114,8 +163,13 @@ function workingPart(): Part | undefined {
 
 async function goOn(part: Part): Promise<void> {
   if (part.over) return;
-  await part.claim.start();
+  const { claim } = part;
+  part.inLine = true;
+  for (const clock of claim.clocks) clock.look();
+  await claim.start();
+  part.inLine = false;
   part.works = true;
+  for (const clock of claim.clocks) clock.look();
 }
 
 /**
@@ -163,6 +217,7 @@ export async function forkTurn<T, R>(
   const forked = tasks.map((): Part => ({ claim, works: true, over: false }));
   let left = forked.length;
   part.works = false;
+  part.forked = forked;
   claim.add(forked.length - 1);
   const run = async (task: () => Promise<T>, own: Part): Promise<T> => {
     try {
@@ -174,6 +229,7 @@ export async function forkTurn<T, R>(
         // The last one leaves its place to the run, which goes on with it.
         if (left === 0) part.works = true;
         else claim.stop();
+        for (const clock of claim.clocks) clock.look();
       }
     }
   };
@@ -186,7 +242,32 @@ export async function forkTurn<T, R>(
       own.over = true;
       if (own.works) claim.stop();
     }
+    part.forked = undefined;
   }
+}
+
+/**
+ * Do `work`, a part of the current run, and fail with `late()` when it takes
+ * longer than `ms`. The time it stands in line does not count: it was ready to go
+ * on, and another run had the turn. The time it waits outside does, and so does
+ * all the work inside it, the runs of a bulk write of its own included.
+ */
+export async function withTimeLimit<T>(ms: number, work: () => Promise<T>, late: () => Error): Promise<T> {
+  let fail!: () => void;
+  const limit = new Promise<never>((_, reject) => { fail = () => reject(late()); });
+  if (!workingPart()) {
+    const going = work();
+    const timer = setTimeout(fail, ms);
+    try { return await Promise.race([going, limit]); } finally { clearTimeout(timer); }
+  }
+  let clock: Clock | undefined;
+  const timed = (): Promise<T> => {
+    clock = new Clock(parts.getStore()!, ms, fail);
+    return work();
+  };
+  return forkTurn([timed], async (going) => {
+    try { return await Promise.race([...going, limit]); } finally { clock?.end(); }
+  });
 }
 
 /** One run handed to {@link runInTurns}. */
