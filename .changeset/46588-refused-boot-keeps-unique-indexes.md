@@ -5,7 +5,7 @@
 
 fix(metadata-protocol): a boot that refuses to upgrade a 17.x database leaves its unique indexes as they were
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A server that refuses a 17.x database (no organization-ownership marker) had already replaced two unique indexes, on `sys_setting` and `sys_notification_preference`, with a form that does not count rows without an organization as equal. An operator who then went back to 17.x ran on a database that admitted the same user setting, or the same notification preference, twice. It happened on MySQL, PostgreSQL and SQLite.

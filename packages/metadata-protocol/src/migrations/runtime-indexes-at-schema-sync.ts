@@ -373,9 +373,12 @@ export function createRuntimeIndexesAtSchemaSync(
         }
     };
 
+    // Once this kernel's boot has gone on, no later pass can still be refused.
+    let wentOn = false;
     return async ({ bootWentOn = false } = {}) => {
+        wentOn ||= bootWentOn;
         // Each asks about its own table and never throws, so none waits for another's answer.
-        const outcomes = await Promise.all(MIGRATIONS.map(async (migration) => [migration.table, await ensureOne(migration, bootWentOn)] as const));
+        const outcomes = await Promise.all(MIGRATIONS.map(async (migration) => [migration.table, await ensureOne(migration, wentOn)] as const));
         return Object.fromEntries(outcomes);
     };
 }

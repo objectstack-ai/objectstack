@@ -270,6 +270,8 @@ for (const dialect of DIALECTS) {
             for (const table of TABLES) {
                 expect(await readRuntimeIndexStanding(db.exec, table, dialect.client), table).toEqual({ verdict: 'stands' });
             }
+            // A later pass of the same kernel is no longer one that may be refused.
+            expect(await schemaSynced()).not.toContain('held-back');
             const built = await definitions();
             expect(await boot(certified).ready()).toEqual(['created', 'created']);
             expect(await definitions()).toEqual(built);
