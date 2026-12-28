@@ -340,6 +340,8 @@ export class UnitRuleRows {
    * Remove the rows under `source` that name a unit, when it is no rule for a unit that is on.
    * A stored rule is read again under the lock on its row, so one that has just become
    * such a rule keeps the rows its pass wrote; one that is held is left as it is.
+   * No stored rule: another server may declare it and run its pass now. That pass is owed
+   * again first, by the row its pages lock, so that its end does not say the rule is done.
    */
   async withdrawUnserved(source: string): Promise<number> {
     const { host } = this;
@@ -351,6 +353,7 @@ export class UnitRuleRows {
       const [there] = locked ? [locked] : await unitRuleDriver(engine, RULE_TABLE).find(RULE_TABLE, stored, options);
       const rule = there ? host.fromStored(there) : null;
       if (rule && (!locked || (rule.active && this.covers(rule)))) return 0;
+      if (!rule) await host.passes().mark([source]);
       const removed = await unitRuleDriver(engine, SHARE_TABLE).deleteMany(
         SHARE_TABLE, { object: SHARE_TABLE, where: { ...rowsOf(source), recipient_type: { $in: [...UNIT_WORDS] } } } as never, options,
       );
@@ -373,10 +376,11 @@ export class UnitRuleRows {
    * now, the lock is taken here, alone, with the row that orders the rule, in the transaction
    * that records the pass as owed.
    *
-   * ⛔ Throws where it cannot have them: a pass that runs all the same is {@link begin}'s to
+   * It waits a short time alone, since the updates of the object that carry the field queue
+   * behind it and give up themselves. ⛔ Throws where it cannot have them: a pass that runs all the same is {@link begin}'s to
    * mark, and is not the last one.
    */
-  async orderPass(rule: SharingRuleRow, waitMs?: number): Promise<void> {
+  private async orderPass(rule: SharingRuleRow): Promise<void> {
     const { host } = this;
     const version = this.orderedVersion(rule);
     if (version === undefined) return;
@@ -391,7 +395,7 @@ export class UnitRuleRows {
           throw new Error(`[sharing-rule] the sharing rule '${rule.name ?? rule.id}' changed before its recompute began`);
         }
       }
-      await this.lockForRuleWrite([rule], waitMs, 'The recompute');
+      await this.lockForRuleWrite([rule], this.host.recordUnits?.followMs ?? FOLLOW_WAIT_MS, 'The recompute');
       if (!host.isDeclared(rule)) await host.passes().hold(rule.id, version);
     }, SYSTEM_CTX, { require: true });
   }
@@ -406,7 +410,7 @@ export class UnitRuleRows {
     let late = false;
     if (this.takesUnitFromRecord(rule)) {
       late = this.refusalOf(rule) !== null
-        || await this.orderPass(rule, this.host.recordUnits?.followMs ?? FOLLOW_WAIT_MS).then(() => false, () => true);
+        || await this.orderPass(rule).then(() => false, () => true);
     }
     const pass = await this.host.passes().begin(rule.id, this.host.versionOf(rule), { resume: onResumed !== undefined, late });
     if (pass?.after !== undefined) onResumed?.();

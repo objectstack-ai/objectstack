@@ -911,11 +911,6 @@ export class SharingRuleService implements ISharingRuleService {
     return rulePassVersion(rule, true);
   }
 
-  /** [ADR-0172 D7] Put the pass `rule` is owed after every save that read the rule as it was (`UnitRuleRows.orderPass`). Throws where it cannot. */
-  async orderRecordUnitPass(rule: SharingRuleRow): Promise<void> {
-    await this.unitRules?.orderPass(rule);
-  }
-
   /**
    * [ADR-0172 D1] Does `rule` take its business unit from the record where that is not
    * served: grants are stored for each person, or its width is no word this server knows?

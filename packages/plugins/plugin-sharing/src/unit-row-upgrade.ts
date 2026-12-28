@@ -41,8 +41,9 @@
  * It also changes such a rule without the lock of the object. A save open on a server of
  * this release, which read the rule as it was, can then commit a row the rule no longer
  * gives. That server clears the version in the rule's row, or writes one computed without
- * the width, so a look finds it, and puts the pass after that save by the same lock
- * (`UnitRuleRows.orderPass`). What remains is one interval after the later of the two
+ * the width, so a look finds it, and its pass asks for that lock when it begins
+ * (`UnitRuleRows.orderPass`), for a short time: whoever saves a record waits behind it.
+ * Without the lock the pass runs all the same, and the next look runs the rule again. What remains is one interval after the later of the two
  * commits, or two, plus the pass; longer while a transaction that wrote a record of the
  * object stays open.
  *
@@ -87,7 +88,7 @@ export const UNIT_ROW_UPKEEP_INTERVAL_MS = 5 * 60_000;
 /** What the upkeep asks of the rule service. */
 export type UnitRowUpkeepRules = Pick<
   SharingRuleService,
-  | 'declaredRuleScopesKnown' | 'evaluateRule' | 'listDeclaredRules' | 'listEveryRule' | 'orderRecordUnitPass'
+  | 'declaredRuleScopesKnown' | 'evaluateRule' | 'listDeclaredRules' | 'listEveryRule'
   | 'reconcileDeclaredRule' | 'storesUnitRows' | 'unitPassVersion' | 'unitRuleRefusal' | 'withdrawUnservedUnitRows'
 >;
 
@@ -271,7 +272,6 @@ export class UnitRowUpkeep {
     const { engine, rules, shouldStop } = this.deps;
     const refused = rule.active && rules.unitRuleRefusal(rule) !== null;
     try {
-      if (rule.active && !refused) await rules.orderRecordUnitPass(rule);
       if (!isDeclaredSharingRule(rule)) {
         await rules.evaluateRule(rule.id, SYSTEM_CTX);
         return true;
@@ -321,7 +321,9 @@ export class UnitRowUpkeep {
    * is no rule here. So between starts a rule that has a recorded version, or a pass
    * that has just ended or is owed and has moved since the last run, is left to the
    * server that declares it. One that is owed and has not moved is run by nobody: a
-   * rule deleted through an earlier release leaves such a pass behind. At a start
+   * rule deleted through an earlier release leaves such a pass behind. So may one that runs:
+   * a rule that reads a day keeps no place. Whoever ends it must not take the rule for done,
+   * so what is removed is owed again. At a start
    * nothing is spared, as the sweep of grants without a rule spares nothing.
    */
   private async withdrawUnserved(standing: Standing, { atStart = false } = {}): Promise<number> {

@@ -438,6 +438,20 @@ for (const database of DATABASES.filter(({ url }) => url)) {
         expect(await kinds('of_the_next_release')).toEqual({});
       });
 
+      it('go under a pass that runs elsewhere and keeps no place, and its end leaves the rule owed one', async () => {
+        const rule = declaredRule({ criteria: { stage: 'open', valid_on: { $lte: '{today}' } } });
+        await before({ declared: [] });
+        const [theirs, ours] = [await boot({ unitRows: true, declared: [rule] }), await boot({ unitRows: true })];
+        await unitRowOf(DECLARED);
+        const passes = new RulePassProgress(theirs.ql as never);
+        const pass = await passes.begin(DECLARED, 'v');
+        const upkeep = upkeepOn(ours);
+        expect(await upkeep.run()).toEqual(NOTHING);
+        expect(await upkeep.run()).toEqual({ ...NOTHING, withdrawn: 1 });
+        await pass!.finish();
+        expect((await passes.rows()).get(DECLARED)).toMatchObject({ owed: true, begun: false });
+      });
+
       it('are not judged while it is not known where declared rules are served', async () => {
         await before({ declared: [declaredRule()] });
         await t.deals(1);

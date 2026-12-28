@@ -153,20 +153,24 @@ for (const database of DATABASES) {
         expect((await t.rowsOf()).map((row) => row.recipient_type)).toEqual(['unit_and_subordinates']);
       });
 
-      it.runIf(database.id !== 'sqlite')('one that cannot have that order runs, leaves no version, and the next look waits for the save and removes what it stored', async () => {
-        await boot({ recordUnits: { ...WAITS, followMs: 200 } });
+      it.runIf(database.id !== 'sqlite')('one that cannot have that order runs and leaves no version, by the look too, which holds up no save for long; the look after the save removes what it stored', async () => {
+        await boot({ recordUnits: { ...WAITS, followMs: 200, updateMs: 2_000 } });
         await t.unitFieldRule();
+        await t.deals(1, 'open', { unit: EAST });
         await t.evaluate();
         const open = await openWith(t.other, () => t.byOther.insert({ id: 'd1', unit_id: EAST }));
         await changedThere({ criteria_json: '{"stage":"won"}' });
-        await t.evaluate();
+        const upkeep = await upkeepOf();
+        const look = watched(upkeep.run());
+        // It asks for the lock behind the open save, and this update of the field behind it.
+        await pause(REACHES_THE_LOCK_MS / 2);
+        await t.by.update('d00000', { unit_id: SOUTH });
+        expect(await look.done).toMatchObject({ passed: [RULE], failed: [] });
         const { owed, version } = (await pass())!;
         expect([Boolean(owed), version]).toEqual([false, null]);
-        const look = watched((await upkeepOf()).run());
-        await pause(REACHES_THE_LOCK_MS);
-        expect(look.state.ended).toBe(false);
         await open.commit();
-        expect(await look.done).toMatchObject({ passed: [RULE], failed: [] });
+        expect(await t.shared()).toEqual([`d1 ${EAST}`]);
+        expect(await upkeep.run()).toMatchObject({ passed: [RULE], failed: [] });
         expect(await t.rowsOf()).toEqual([]);
         expect((await pass())!.version).toMatch(/^[0-9a-f]{64}$/);
       });

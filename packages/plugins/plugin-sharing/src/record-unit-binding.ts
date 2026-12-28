@@ -10,8 +10,13 @@
  * The two signals `metadata-change-invalidation.ts` of `@objectstack/plugin-security`
  * names, for its reason: both come after the registry has the new definition. A save or a
  * publish of one item reaches `protocol.onMetadataMutation`, a peer's included; a reloaded
- * artifact and an installed package announce `metadata:reloaded`. A datasource is one of
- * the items, since an object that moves to another one can no longer be served.
+ * artifact and an installed package announce `metadata:reloaded`.
+ *
+ * ⛔ Every saved item is heard, whatever its type: an extension gives an object a field
+ * under a type of its own, and an object that moves to another datasource can no longer be
+ * served. A list of the types that matter would miss the next one, and nothing else would
+ * tell: the row of the rule's pass carries the right version. Where the answer is the same,
+ * the hooks bound before stay.
  *
  * ## What a change leaves to do
  *
@@ -36,7 +41,7 @@ export interface RecordUnitBindingDeps {
 }
 
 /** The part of a mutation's announcement that is read here. */
-interface MetadataMutation { readonly type?: string }
+interface MetadataMutation { readonly state?: string }
 
 /** Has `now` a field that counts and that `before` had not? */
 const gained = (before: RecordUnitObject | undefined, now: RecordUnitObject): boolean =>
@@ -71,16 +76,13 @@ export class RecordUnitBinding {
     }
   }
 
-  /** Hear of every saved or published item that can change the answer (a draft changes no registry, so nothing is bound for one); returns how to stop, where there is one. */
+  /** Hear of every saved or published item, but for a draft, which changes no registry; returns how to stop, where there is one. */
   followMutations(protocol: unknown): (() => void) | undefined {
     const source = protocol as { onMetadataMutation?(listener: (event: MetadataMutation) => void): unknown } | null | undefined;
     if (typeof source?.onMetadataMutation !== 'function') return undefined;
     const stop = source.onMetadataMutation((event) => {
-      if (CHANGES_AN_OBJECT.has(String(event?.type))) void this.refresh();
+      if (event?.state !== 'draft') void this.refresh();
     });
     return typeof stop === 'function' ? stop as () => void : undefined;
   }
 }
-
-/** The metadata types whose items say which fields an object has, or where it is stored. */
-const CHANGES_AN_OBJECT: ReadonlySet<string> = new Set(['object', 'field', 'datasource']);
