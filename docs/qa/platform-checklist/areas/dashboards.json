@@ -270,7 +270,7 @@
         "#3415",
         "packages/spec/src/ui/chart.zod.ts (drill semantics: derived filter from clicked category, target enum; its drawer default is not what the report and dataset-widget drills open, see objectstack#36256)",
         "packages/spec/src/ui/dashboard.zod.ts (ADR-0021 dataset-bound drill derives target+filter from the dataset row)",
-        "examples/app-showcase/src/ui/reports/index.ts (drilldown: true on all four reports)"
+        "examples/app-showcase/src/ui/reports/index.ts (drilldown: true on every report)"
       ],
       "history": [
         {
@@ -494,7 +494,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the four seeded reports (showcase_hours_by_status, showcase_status_priority_matrix, showcase_task_overview, showcase_hours_by_status_chart) and the semantic datasets they bind (showcase_task_metrics)"
+          "the four seeded task reports (showcase_hours_by_status, showcase_status_priority_matrix, showcase_task_overview, showcase_hours_by_status_chart) and the semantic datasets they bind (showcase_task_metrics)"
         ],
         "knownGaps": [
           "ReportType 'tabular' is deliberately NOT demonstrated as a report — ADR-0021 Phase 2 converted the flat TaskListReport into the `tabular` ListView on showcase_task (an object-bound row lens, ADR-0017); the coverage test filters it out. Verify the variant via that ListView, do not demand a tabular report fixture"
@@ -584,7 +584,7 @@
         "packages/spec/src/ui/report.zod.ts#ReportType (ReportType enum; block type enum excludes joined)",
         "packages/spec/src/ui/dashboard.zod.ts (ADR-0021 dataset+dimensions+values single form)",
         "packages/spec/src/ui/dataset.zod.ts",
-        "examples/app-showcase/src/ui/reports/index.ts (the four reports + Phase 2 tabular conversion note)",
+        "examples/app-showcase/src/ui/reports/index.ts (the task reports + Phase 2 tabular conversion note)",
         "examples/app-showcase/test/coverage.test.ts ('covers every report type', tabular filtered)",
         "packages/qa/dogfood/test/dashboard-designer-roundtrip.dogfood.test.ts"
       ],

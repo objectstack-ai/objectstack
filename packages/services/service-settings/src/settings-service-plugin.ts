@@ -780,7 +780,11 @@ export class SettingsServicePlugin implements Plugin {
       ),
       // [ADR-0144 D4, ruling record 7957706910] A recorded currency is
       // locked while its record stands, used or not.
-      { recorded: async (organizationId) => this.homeCurrency?.recorded(organizationId) },
+      {
+        recorded: async (organizationId) => this.homeCurrency?.recorded(organizationId),
+        // [#46460] A change let through is held against a first writer's open unit.
+        admitted: (organizationId, locale) => this.homeCurrency?.saveAdmitted(organizationId, locale),
+      },
     );
     return settingsEngine;
   }

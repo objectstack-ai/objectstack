@@ -175,6 +175,7 @@ export function leftOutLines(leftOut: unknown, withheldMaps: unknown): string[] 
   const lines = (Array.isArray(leftOut) ? leftOut as LeftOut[] : []).map((entry) => {
     const what = `${entry.count} ${leftOutNoun(entry)}`;
     const named = Array.isArray(entry.names) && entry.names.length > 0 ? ` (${quoted(entry.names)})` : '';
+    if (entry.type === 'syncable' && entry.reason === 'not_supported') return `${what}: this file cannot carry it. To keep the package synced on another server, push its files there with \`os push\`.`;
     const why = Object.prototype.hasOwnProperty.call(LEFT_OUT_WHY, entry.reason) ? LEFT_OUT_WHY[entry.reason] : undefined;
     return `${what}${named}: ${why ?? `reason given by the runtime: ${String(entry.reason)}.`}`;
   });

@@ -157,6 +157,5 @@ uniqueness is a unique index with its scope
 Grants take `readScope` (`private` reads), `writeScope` (`private`,
 `public_read` writes; `public_read_write` deletes): `own` (default),
 `own_and_reports`, `unit`, `unit_and_below`, `company` (the post's),
-`org`. The three after `own` need
-paid `@objectstack/security-enterprise` (or **fail closed to `own`**)
-and `requires: ['hierarchy-security']`: [Security](./rules/security.md).
+`org`. The three after `own` follow managers and business units;
+declare nothing: [Security](./rules/security.md).

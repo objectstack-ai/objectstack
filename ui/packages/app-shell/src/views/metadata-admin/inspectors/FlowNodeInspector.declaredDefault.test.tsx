@@ -1018,6 +1018,8 @@ describe('the declaration surface this card names', () => {
       'approval.onEmptyApprovers',
       // Who tells the submitter the outcome (#45520): the platform by default.
       'approval.outcomeNotice',
+      // Who can recall a pending request (#46496): the submitter by default.
+      'approval.recallBy',
       // ADR-0019 amendment R6: the restore, on unless the node turns it off.
       'approval.restorePriorValues',
       'boundary_event.boundaryConfig.interrupting',
@@ -1070,6 +1072,7 @@ describe('the declaration surface this card names', () => {
       'approval.escalation.clock',
       'approval.onEmptyApprovers',
       'approval.outcomeNotice',
+      'approval.recallBy',
       'end.outcome',
       'screen.mode',
     ]);

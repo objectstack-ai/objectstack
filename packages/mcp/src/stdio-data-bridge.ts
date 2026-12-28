@@ -1151,6 +1151,13 @@ async function enforceRelationTargetExposure(
   for (const site of relationConditionSites(def?.fields, where)) {
     const position = `${prefix}.${site.field}`;
     await enforceApiExposure(reads, site.target, GATED_ACTIONS.query, context, position);
+    // The engine runs the condition on the target, so a target of the
+    // stored-metadata-body family is asked what a filter of the table itself is
+    // asked below ({@link storedMetadataBodyRefusal}, {@link storedMetadataHashRefusal}),
+    // after its exposure as there. Hoisted declarations: both are defined further down.
+    const familyRefusal = storedMetadataBodyRefusal(site.target, { where: site.condition })
+      ?? storedMetadataHashRefusal(site.target, { where: site.condition });
+    if (familyRefusal) throw familyRefusal;
     await enforceRelationTargetExposure(reads, site.target, site.condition, context, position, depth + 1);
   }
 }
@@ -1163,31 +1170,47 @@ const RELATION_CONDITION_WALK_DEPTH = 8;
 // ---------------------------------------------------------------------------
 
 /**
- * The combinators a filter nests conditions under — exactly the three the
- * filter contract declares (`$and` / `$or` / `$not`), the same set the
- * protocol's data door descends through when it collects the field names a
- * filter evaluates. Any other `$` key names no field of this object.
+ * Every column a filter READS of the object it is asked of: each condition
+ * key's head segment, and the head of every cross-field comparand
+ * (`{ name: { $eq: { $field: 'metadata' } } }` reads `metadata` as surely as a
+ * key does), at any depth. A node is visited as a CONDITION (its non-`$` keys
+ * are columns) or as a COMPARAND (the value under a column key, where only a
+ * `$field` reference is a read), at most once per reading, so a
+ * self-referential in-process filter ends and nothing is left unread: there is
+ * no depth at which the walk stops.
+ *
+ * The protocol data door's collector (`collectFilterReads`,
+ * `@objectstack/metadata-protocol`), which this package cannot import at run
+ * time; `stdio-data-bridge.stored-metadata-comparand.test.ts` holds the two to
+ * the same answer.
  */
-const FILTER_LOGICAL_KEYS: ReadonlySet<string> = new Set(['$and', '$or', '$not']);
-
-/**
- * Every key of a filter that NAMES A FIELD of the object being read, nested
- * combinators descended, structure discarded. A field key's value (an operator
- * bag, or a related object's condition) is not descended into: its keys are not
- * this object's fields. `depth` is a backstop against a self-referential
- * in-process `where`.
- */
-function filterFieldKeys(where: unknown, out: unknown[] = [], depth = 0): unknown[] {
-  if (depth > 32 || !where || typeof where !== 'object' || Array.isArray(where)) return out;
-  for (const [key, value] of Object.entries(where as Record<string, unknown>)) {
-    if (key.startsWith('$')) {
-      if (!FILTER_LOGICAL_KEYS.has(key)) continue;
-      for (const arm of Array.isArray(value) ? value : [value]) filterFieldKeys(arm, out, depth + 1);
+export function filterFieldReads(root: unknown): string[] {
+  const out = new Set<string>();
+  const seenAsCondition = new WeakSet<object>();
+  const seenAsComparand = new WeakSet<object>();
+  const pending: Array<{ node: unknown; condition: boolean }> = [{ node: root, condition: true }];
+  while (pending.length > 0) {
+    const { node, condition } = pending.pop() as { node: unknown; condition: boolean };
+    if (node === null || typeof node !== 'object') continue;
+    const seen = condition ? seenAsCondition : seenAsComparand;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const member of node) pending.push({ node: member, condition });
       continue;
     }
-    out.push(key);
+    const record = node as Record<string, unknown>;
+    if (!condition && typeof record.$field === 'string') out.add(record.$field.split('.')[0] as string);
+    for (const [key, value] of Object.entries(record)) {
+      if (condition && !key.startsWith('$')) {
+        out.add(key.split('.')[0] as string);
+        pending.push({ node: value, condition: false });
+      } else {
+        pending.push({ node: value, condition });
+      }
+    }
   }
-  return out;
+  return [...out];
 }
 
 /**
@@ -1308,8 +1331,8 @@ export function storedMetadataBodyRefusal(
 
   const aggregations = Array.isArray(opts.aggregations) ? opts.aggregations : [];
   const filterFields = [
-    ...filterFieldKeys(opts.where),
-    ...aggregations.flatMap((a) => filterFieldKeys(a?.filter)),
+    ...filterFieldReads(opts.where),
+    ...aggregations.flatMap((a) => filterFieldReads(a?.filter)),
   ];
   if (filterFields.some(reachesStoredBody)) return make('filter', 'filter');
 
@@ -1412,7 +1435,7 @@ export function storedMetadataHashRefusal(
     if (column) return make('groupBy', column);
   }
   const aggregations = Array.isArray(opts.aggregations) ? opts.aggregations : [];
-  for (const field of [...filterFieldKeys(opts.where), ...aggregations.flatMap((a) => filterFieldKeys(a?.filter))]) {
+  for (const field of [...filterFieldReads(opts.where), ...aggregations.flatMap((a) => filterFieldReads(a?.filter))]) {
     const column = hashColumnOf(field);
     if (column) return make('filter', column);
   }
