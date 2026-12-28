@@ -1022,8 +1022,10 @@ the approval's participants.
 | `lockReason` | exactly when `locked` is `true` | `closed_state` or `approval`. When both hold, `closed_state`. |
 | `lockSource` | exactly when `locked` is `true` | `record` (its own state or approval) or `master` (the master of a `master_detail` line). Within a reason, `master` wins. |
 
-`locked` describes a caller's write. A system context is bound by neither lock,
-and the read does not describe it.
+`locked` describes a caller's write, and the read does not describe a system
+context. Neither lock binds the platform's own; app automation that writes as the
+system is bound by an approval's lock from a decision until its outcome
+([the hold](/docs/automation/approvals#hold)).
 
 The approvals-family read (`GET /approvals/records/:object/:id/lock`,
 `POST /approvals/records/:object/locks`, `client.approvals.getRecordLock` and

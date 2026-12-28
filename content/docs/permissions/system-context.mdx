@@ -198,7 +198,7 @@ One of the largest consumers of the flag;
 
 | # | Behaviour when `isSystem` | Package | What you get / what you lose | Symbol |
 |:--|:---|:---|:---|:---|
-| 41 | **Approval record lock released** — a locked record, and its master-detail rows, are writable | plugin-approvals | Get: engine self-writes (the status mirror) pass, and so do system writes to a locked master's detail rows. Lose: the lock that stops edits to the record and its detail rows while an approval is live. Note there is deliberately **no admin exemption** here — only `isSystem` | `bindApprovalLockHook`, `bindDetailRowLockHook` |
+| 41 | **Approval record lock released** — a locked record, and its master-detail rows, are writable | plugin-approvals | Get: engine self-writes (the status mirror) pass, and so do system writes to a locked master's detail rows. Lose: the lock that stops edits to the record and its detail rows while an approval is live. Note there is deliberately **no admin exemption** here — only `isSystem`. On an object that declares `closedStates`, app automation that writes as the system stays held from an approver's decision until the outcome is on the record ([the hold](/docs/automation/approvals#hold)) | `bindApprovalLockHook`, `bindDetailRowLockHook`, `automationWriteOf` |
 | 42 | Delegation write guard bypassed | plugin-approvals | Get: service / seed writes may name another delegator and change any part of another person's delegation (a data import a user runs is that user's write, and is judged) | `bindDelegationWriteGuard` |
 | 43 | Approval actor / submitter / pending-approver checks bypassed (9 sites) | plugin-approvals | Get: approve, reject, recall, reassign without being a pending approver or the submitter, and a decision or comment that attaches files the actor did not upload (every other caller attaches only files it uploaded, in the request's organization) | `isPlatformActor`, `resolveActor`, `sendBack`, `resubmit`, `reassign`, `remind`, `requestInfo`, `comment`, `assertAttachmentsUploadedByCaller` |
 | 44 | Attachment access hooks return early (insert + update + delete, the referenced-file check on insert + update, and the read AST) | service-storage | Lose: attachment visibility scoping | `installAttachmentAccessHooks`, `installAttachmentFileReferenceGate`, `installAttachmentReadVisibility` |
@@ -620,6 +620,7 @@ and CI refuses one that differs from what the tree produces.
 | `packages/platform-objects/src/work/hooks.ts#checkPrimaryRecord` | 1 | 45b |
 | `packages/plugins/organizations/src/organizations-plugin.ts#start` | 1 | 62 |
 | `packages/plugins/plugin-approvals/src/action-locale-middleware.ts#bindActionLocaleMiddleware` | 1 | 17 |
+| `packages/plugins/plugin-approvals/src/app-automation-hold.ts#automationWriteOf` | 1 | 41 |
 | `packages/plugins/plugin-approvals/src/approval-activity-feed.ts#bindApprovalActivityLocale` | 1 | 17 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts#assertAttachmentsUploadedByCaller` | 1 | 43 |
 | `packages/plugins/plugin-approvals/src/approval-service.ts#comment` | 1 | 43 |

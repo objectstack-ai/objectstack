@@ -152,6 +152,8 @@ import { collectInternalWriteResponseFields, isGrantActive, openTransactionOf, s
 import { isCredentialFieldType, resolveDisplayField, utcInstantMs, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { automationWriteOf, outcomeIsOnRecord, runsBehind, wasDecided, type AutomationWrite, type WriterRuns } from './app-automation-hold.js';
+import { heldForAutomationText } from './held-for-automation-text.js';
 import { resolveReadableSnapshotFields, servedUnder, type FieldVisibilitySource } from './payload-redaction.js';
 import { negotiatedReaderLocale, readerLabelsFor, type ReaderLabelI18n } from './reader-locale-labels.js';
 
@@ -688,8 +690,11 @@ export async function recordsHeldByLockingApproval(
 // and the record's direct `master_detail` lines as a pending request under a
 // locking node does, with the passes D5 gives the hold:
 //
-//  - a system context, and a write that carries only the mirror field (the
-//    record lock's own caller-level passes, unchanged);
+//  - the platform's own system context, and a caller's write that carries only
+//    the mirror field (the record lock's own caller-level passes). A system
+//    context an app's automation writes in is none of the platform's. It has a
+//    rule of its own, beside D5's: held here from the decision until the outcome
+//    is on the record, whatever field it writes (`app-automation-hold.ts`);
 //  - a write that carries a run of the approval: its root run is the one the
 //    request records (`flowRootRunId`, ADR-0162 Execution item 7), or it is
 //    one of the runs the request names;
@@ -765,14 +770,6 @@ export async function passageRequestsFor(
   } catch {
     return [];
   }
-}
-
-/** The runs a write carries, as the engine stamped them on its provenance. */
-interface WriterRuns {
-  /** The run that makes the write (`flowRunId`). */
-  run?: string;
-  /** The root run of that run's tree (`flowRootRunId`). */
-  root?: string;
 }
 
 function writerRunsOf(ctx: any): WriterRuns {
@@ -863,16 +860,21 @@ async function writesAsNewerApproval(engine: Pick<MinimalEngine, 'find'>, marked
  * the write is refused. `changedFields` is the update's changed fields for the
  * record itself, where a write that carries only the mirror field passes, and
  * so does a run of a newer approval; a line write passes no field, and is held
- * against that run too.
+ * against that run too. `automation` is set where an app's automation writes as
+ * the system: it is held from a decision until the outcome is on the record,
+ * the mirror field included (`app-automation-hold.ts`).
  */
 async function passageHoldsAgainst(
-  engine: Pick<MinimalEngine, 'find'>,
+  engine: Pick<MinimalEngine, 'find' | 'getSchema'>,
   marked: any,
-  writer: WriterRuns,
+  writes: WriterRuns,
   changedFields?: readonly string[],
+  automation?: AutomationWrite,
 ): Promise<boolean> {
-  if (writesAsApprovalRun(marked, writer)) return false;
-  if (changedFields) {
+  const writer = automation ? runsBehind(marked, automation, writes, !!changedFields) : writes;
+  if (writer === 'passes' || writesAsApprovalRun(marked, writer)) return false;
+  if (automation && (!wasDecided(marked) || await outcomeIsOnRecord(engine, marked, SYSTEM_CTX))) return false;
+  if (changedFields && !automation) {
     const mirror = parseJson<any>(marked?.node_config_json, {})?.approvalStatusField;
     if (typeof mirror === 'string' && mirror && changedFields.every((f) => f === mirror)) return false;
   }
@@ -948,15 +950,19 @@ function byIdAsStored(ctx: any): Array<string | number> | null {
  *     the predicate.
  *   - no predicate at all (`updateMany` over the whole table) → every locked
  *     record of the object.
+ *
+ * With `passageOnly` the pending requests are not asked: only the marked ones
+ * of a passage gate the write.
  */
 async function gatingRequests(
   engine: MinimalEngine,
   ctx: any,
   objectName: string,
+  passageOnly: boolean,
 ): Promise<any[]> {
   const byId = byIdAsStored(ctx);
   if (byId) {
-    const pending = await pendingRequestsForRecords(engine, objectName, byId);
+    const pending = passageOnly ? [] : await pendingRequestsForRecords(engine, objectName, byId);
     return withPassage(pending, await passageRequestsFor(engine, objectName, byId));
   }
 
@@ -969,7 +975,7 @@ async function gatingRequests(
     : null;
 
   const namedIds = whereObj ? asIdList(whereObj.id) : null;
-  const pending = namedIds
+  const pending = passageOnly ? [] : namedIds
     ? await pendingRequestsForRecords(engine, objectName, namedIds)
     : await pendingRequestsForObject(engine, objectName);
   // [ADR-0162 D5, "the hold"] The marked requests of a passage, on an object
@@ -1033,8 +1039,11 @@ export function bindApprovalLockHook(
     // predicate write (#4778: an exemption that only survives on one path turns
     // a fail-open into a false-positive).
 
-    // Allow engine self-writes (status mirror from the approvals service, etc).
-    if ((ctx?.session as any)?.isSystem) return;
+    // Allow the platform's own writes (the status mirror from the approvals
+    // service, etc). A system write of an app's automation is held through a
+    // passage, and by nothing else (`app-automation-hold.ts`).
+    const automation = automationWriteOf(engine, ctx);
+    if ((ctx?.session as any)?.isSystem && !automation) return;
 
     // NOTE (#4839): there is deliberately NO admin exemption here. A privileged
     // admin releases a locked record through the audited #3424 rescue path
@@ -1042,7 +1051,7 @@ export function bindApprovalLockHook(
     // the record while its approval is live. See the module docstring.
 
     // ── Which rows does this write touch, and which of them are locked?
-    const gating = await gatingRequests(engine, ctx, object);
+    const gating = await gatingRequests(engine, ctx, object, !!automation);
     if (gating.length === 0) return;
 
     // The run that OPENED this approval may still write its own target record
@@ -1074,7 +1083,7 @@ export function bindApprovalLockHook(
       if (pending?.status !== 'pending') {
         // [ADR-0162 D5, "the hold"] A marked request of a passage: held
         // whatever its node's `lockRecord`, with the hold's own passes.
-        if (!(await passageHoldsAgainst(engine, pending, writer, changedFields))) continue;
+        if (!(await passageHoldsAgainst(engine, pending, writer, changedFields, automation))) continue;
       } else {
         if (writerRun && pending?.flow_run_id && String(writerRun) === String(pending.flow_run_id)) continue;
 
@@ -1130,7 +1139,9 @@ export function bindApprovalLockHook(
           ? `is held by pending approval request '${String(pending?.id ?? '')}'`
           : `is held between two steps of its approval, after the decision of request '${String(pending?.id ?? '')}'`),
       );
-      const sentence = recordLockRefusal(objectLabel, recordTitleOf(schema, asServed, recordId), locale, translate);
+      const sentence = automation
+        ? heldForAutomationText(objectLabel, locale)
+        : recordLockRefusal(objectLabel, recordTitleOf(schema, asServed, recordId), locale, translate);
       lockedError(sentence, sentence);
     }
   }, { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
@@ -1349,7 +1360,10 @@ const FREE_MASTER_KEPT_MS = 250;
  *
  * ## Exemptions — the record lock's own, carried over
  *
- *   - a SYSTEM session (engine self-writes, seeds, the approvals service);
+ *   - the platform's own SYSTEM session (engine self-writes, seeds, the
+ *     approvals service). A system session an app's automation writes in passes
+ *     while a request is pending, and is held through a passage
+ *     (`app-automation-hold.ts`);
  *   - the run that OPENED the request (`provenance.flowRunId`, #3456 / #3712):
  *     it may keep writing under the record it holds the request against, so a
  *     flow that adjusts the lines between opening the approval and the
@@ -1408,12 +1422,15 @@ export function bindDetailRowLockHook(
   const madeInUnit = RecordsMadeInUnit.of(engine);
   const forgetFreeMasters = () => { freeMasters = new WeakMap(); };
 
-  const guard = (event: 'insert' | 'update' | 'delete') => async (ctx: any) => {
+  const guard = (event: 'insert' | 'update' | 'delete' | 'restore') => async (ctx: any) => {
     const object = (ctx?.object ?? ctx?.objectName) as string | undefined;
     if (!object || isApprovalBookkeepingObject(object)) return;
     const edges = masterEdgesOf(engine, object);
     if (edges.length === 0) return;
-    if ((ctx?.session as any)?.isSystem) return;
+    const automation = automationWriteOf(engine, ctx);
+    if ((ctx?.session as any)?.isSystem && !automation) return;
+    // `beforeRestore` is bound for the hold on app automation.
+    if (event === 'restore' && !automation) return;
 
     const data = (ctx?.input?.data ?? {}) as Record<string, unknown>;
     // An update that changes nothing writes nothing (the record lock's own rule).
@@ -1422,7 +1439,7 @@ export function bindDetailRowLockHook(
     // The masters this write touches, per edge.
     const touched: Array<{ master: string; id: string }> = [];
     let unresolved = false;
-    if (event === 'insert') {
+    if (event === 'insert' || event === 'restore') {
       for (const e of edges) {
         const id = scalarFk(data[e.fk]);
         if (id) touched.push({ master: e.master, id });
@@ -1474,7 +1491,7 @@ export function bindDetailRowLockHook(
     const writer = writerRunsOf(ctx);
     const holdingInPassage = async (marked: readonly any[]): Promise<any[]> => {
       const out: any[] = [];
-      for (const m of marked) if (await passageHoldsAgainst(engine, m, writer)) out.push(m);
+      for (const m of marked) if (await passageHoldsAgainst(engine, m, writer, undefined, automation)) out.push(m);
       return out;
     };
 
@@ -1487,14 +1504,14 @@ export function bindDetailRowLockHook(
         : undefined;
       const { locale, service, translate } = refusalLocalization(ctx, i18nService);
       const masterLabel = readerLabelsFor(service, locale, engine)?.objectLabel(master) ?? declaredLabel;
-      return recordLockRefusal(masterLabel, undefined, locale, translate);
+      return automation ? heldForAutomationText(masterLabel, locale) : recordLockRefusal(masterLabel, undefined, locale, translate);
     };
 
     // Fail closed on a write whose rows could not be named: refused when any
     // record of any master is held by a locking approval.
     if (unresolved) {
       for (const e of edges) {
-        const held = (await pendingRequestsForObject(engine, e.master)) ?? [];
+        const held = automation ? [] : (await pendingRequestsForObject(engine, e.master)) ?? [];
         const locking = [
           ...held.filter((p) => nodeConfigLocksRecord(parseJson<unknown>(p?.node_config_json, {})) && !exempt(p)),
           ...await holdingInPassage(await passageRequestsFor(engine, e.master, null)),
@@ -1510,7 +1527,8 @@ export function bindDetailRowLockHook(
     }
 
     if (touched.length === 0) return;
-    const holder: unknown = inOpenUnit(engine, ctx?.transaction) ? ctx.transaction : ctx?.dispatch?.scope;
+    // An answer for what an approval's own write sets off is that write's alone, and is not kept.
+    const holder: unknown = automation?.setOffBy ? undefined : inOpenUnit(engine, ctx?.transaction) ? ctx.transaction : ctx?.dispatch?.scope;
     // Taken before the question: an answer a request write overtook lands in the map that write dropped.
     let free: Map<string, number> | undefined;
     if (isHolder(holder)) {
@@ -1519,11 +1537,11 @@ export function bindDetailRowLockHook(
     }
     for (const { master, id } of touched) {
       if (madeInUnit.free(holder, master, id)) continue;
-      const key = JSON.stringify([master, id, writer.run, writer.root]);
+      const key = JSON.stringify([master, id, writer.run, writer.root, !!automation]);
       const asked = performance.now();
       if (asked < (free?.get(key) ?? 0)) continue;
       const locking = [
-        ...(await lockingRequestsForRecords(engine, master, [id])).filter((p) => !exempt(p)),
+        ...(automation ? [] : (await lockingRequestsForRecords(engine, master, [id])).filter((p) => !exempt(p))),
         ...await holdingInPassage(await passageRequestsFor(engine, master, [id])),
       ];
       if (locking.length === 0) {
@@ -1543,6 +1561,7 @@ export function bindDetailRowLockHook(
   engine.registerHook('beforeInsert', guard('insert'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   engine.registerHook('beforeUpdate', guard('update'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   engine.registerHook('beforeDelete', guard('delete'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
+  engine.registerHook('beforeRestore', guard('restore'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   for (const event of ['beforeInsert', 'beforeUpdate']) {
     engine.registerHook(event, forgetFreeMasters, { object: 'sys_approval_request', packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   }
