@@ -47,6 +47,7 @@ import {
   type LegacySetRow,
   type UnnamedReason,
 } from './organization-ownership-grants.js';
+import { cloneNameOf, unsettledClones, type UnsettledClone } from './organization-ownership-unsettled-clones.js';
 import { describeSecurityPluginComposition, type SchemaMigrationComposition } from './schema-migration-plugins.js';
 import type { DeclaredSharingRuleSkip } from '@objectstack/plugin-sharing';
 
@@ -246,6 +247,12 @@ export type CeremonyStep = (typeof CEREMONY_STEPS)[number];
 /** The raw-SQL seam: the plan's reader plus the one write verb. */
 export interface ApplyExecutor extends PlanReader {
   execute(sql: string, params?: readonly unknown[]): Promise<void>;
+  /**
+   * An instant (ISO text) in the form the driver stores it in `table.column`
+   * (`IDataDriver.temporalFilterValue`): MySQL refuses the ISO spelling in a
+   * `datetime` column. Absent, the ISO text is bound as it is.
+   */
+  instant?(table: string, column: string, iso: string): unknown;
 }
 
 /**
@@ -824,6 +831,12 @@ interface Run {
   verifiedTemplateIds: Set<string>;
   /** The checkpoint this run writes into (set once the ledger is read). */
   checkpoint?: CeremonyCheckpoint;
+  /**
+   * The steps an earlier run of the ceremony on this database did not finish:
+   * empty when none ran. Read from the ledger as it was stored, whatever plan
+   * it was recorded under.
+   */
+  unfinished?: ReadonlySet<CeremonyStep>;
   /** This apply's `history-renumber` verified `event_seq` and version uniqueness environment-wide. */
   historyVerified?: boolean;
 }
@@ -3164,8 +3177,6 @@ const SEEDED_PROVENANCE = ['package', 'platform'] as const;
  * holds the two equal.
  */
 export const DECLARED_WEBHOOK_REF_PREFIX = 'declared:';
-/** The `name` column's length on `sys_webhook` and `sys_sharing_rule`. */
-const NAME_MAX = 100;
 /** The stored form of an encrypted field's value: `secret:<sys_secret.id>` (objectql's `SECRET_REF_PREFIX`). */
 const SECRET_REF_PREFIX = 'secret:';
 
@@ -3204,13 +3215,15 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
     );
   const [row] = await read();
   if (row && truthy(row.active) === active) return false;
-  const at = (run.opts.now ?? (() => new Date()))().toISOString();
+  const now = (run.opts.now ?? (() => new Date()))().toISOString();
+  const { executor } = databaseFor(run, table);
+  const at = (column: string): unknown => (executor.instant ? executor.instant(table, column, now) : now);
   if (row) {
     await execute(
       run,
       table,
       `UPDATE ${q(table)} SET ${q('active')} = ?${cols.has('updated_at') ? `, ${q('updated_at')} = ?` : ''} WHERE ${q('id')} = ?`,
-      [sql.bind(active), ...(cols.has('updated_at') ? [at] : []), row.id],
+      [sql.bind(active), ...(cols.has('updated_at') ? [at('updated_at')] : []), row.id],
     );
   } else {
     const values: Record<string, unknown> = {
@@ -3219,8 +3232,8 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
       name,
       package_id: packageId,
       active: sql.bind(active),
-      created_at: at,
-      updated_at: at,
+      created_at: at('created_at'),
+      updated_at: at('updated_at'),
     };
     const keys = Object.keys(values).filter((c) => cols.has(c));
     await execute(
@@ -3239,13 +3252,13 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
 
 /**
  * A name for a clone: `<name>_custom`, then `_custom_2`, … — one no row of
- * `table` holds and no package declares (`taken`), within {@link NAME_MAX}.
+ * `table` holds and no package declares (`taken`), within the column's length
+ * ({@link cloneNameOf}).
  */
 async function freeName(run: Run, table: string, base: string, taken: Set<string>): Promise<string> {
   const { sql } = databaseFor(run, table);
   for (let n = 1; ; n++) {
-    const suffix = n === 1 ? '_custom' : `_custom_${n}`;
-    const name = `${base.slice(0, NAME_MAX - suffix.length)}${suffix}`;
+    const name = cloneNameOf(base, n);
     if (taken.has(name)) continue;
     const held = await sql.count(table, `SELECT COUNT(*) AS n FROM ${sql.q(table, table)} WHERE ${sql.q('name', table)} = ?`, [name]);
     if (held === 0) {
@@ -3253,6 +3266,35 @@ async function freeName(run: Run, table: string, base: string, taken: Set<string
       return name;
     }
   }
+}
+
+/**
+ * The clones of `names` a stopped run left in `table` with their declaration
+ * still on ({@link unsettledClones}). Only when an earlier run did not finish
+ * `step`, and only under `single`, the one posture a clone is made under.
+ */
+async function clonesOfStoppedRun(
+  run: Run,
+  step: CeremonyStep,
+  type: string,
+  table: string,
+  names: readonly string[],
+  isClone: (row: Record<string, unknown>) => boolean = () => true,
+  columns: readonly string[] = [],
+): Promise<UnsettledClone[]> {
+  if (!run.unfinished?.has(step) || run.opts.posture !== 'single' || names.length === 0) return [];
+  const cols = await columnsOf(run, table);
+  if (!cols?.has('managed_by') || !cols.has('name')) return [];
+  const { sql } = databaseFor(run, table);
+  const owned = await readAll(run, table, ['name', ...columns], predicateSql(sql, table, cols, [{ column: 'managed_by', equals: 'admin' }]));
+  const switched = new Set<string>();
+  const [activations] = presentTables(run, ACTIVATIONS);
+  if (activations) {
+    const { sql: asql } = databaseFor(run, activations);
+    const rows = await readAll(run, activations, ['name'], { text: `${asql.q('metadata_type', activations)} = ?`, params: [type] });
+    for (const row of rows) switched.add(String(row.name));
+  }
+  return unsettledClones(owned.filter(isClone).map((r) => ({ id: String(r.id), name: String(r.name) })), names, switched);
 }
 
 // ── Step 2e: declared webhooks (18.x step 5a; ADR-0131 D2, D10 fate 2) ──────
@@ -3367,7 +3409,8 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
   const seeded = predicateSql(sql, table, cols, [{ column: 'managed_by', in: SEEDED_PROVENANCE }]);
   const select = ['name', 'managed_by', 'customized', 'active', 'label', 'object_name', 'triggers', 'url', 'method', 'description', 'definition_json', 'headers_secret', 'signing_secret'];
   const rows = await readAll(run, table, select.filter((c) => cols.has(c)), seeded);
-  if (rows.length === 0) return { step, status: 'done', summary, blockers: [], notes };
+  const resumed = run.unfinished?.has(step) === true && run.opts.declaredWebhooks !== undefined;
+  if (rows.length === 0 && !resumed) return { step, status: 'done', summary, blockers: [], notes };
 
   if (!run.opts.declaredWebhooks) {
     return blockedStep(step, summary, [
@@ -3402,6 +3445,30 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
         'Rename each copy to a name no package declares (it becomes that organization\'s own webhook), or delete it; ' +
         'switch the declared webhook on or off through the activation door as the deployment wants; then re-run.',
     ], notes);
+  }
+
+  // What a run that stopped between a clone and its switch still owes. The
+  // clone's own definition names it, which a webhook written by hand does not.
+  const left = await clonesOfStoppedRun(
+    run, step, 'webhook', table, [...declared.keys()],
+    (row) => webhookDefinition(row)?.name === row.name, cols.has('definition_json') ? ['definition_json'] : [],
+  );
+  for (const { id, clone, declared: name } of left) {
+    const holders = declared.get(name) ?? [];
+    if (holders.length > 1 && holders.includes(null)) {
+      notes.push(
+        `${table} ${id}: ${clone} is a clone an earlier run made of the declared webhook ${name}, whose switch it did not ` +
+          'write. The environment and a package both declare that name, so which one to switch is not decided here. Switch ' +
+          `it at its own address (POST /api/v1/security/_activation/webhook/${name}?package=PACKAGE, no package for the environment).`,
+      );
+      continue;
+    }
+    if (!(await setActivation(run, 'webhook', name, holders.length === 1 ? holders[0]! : null, false))) continue;
+    summary.activationRows++;
+    notes.push(
+      `${table} ${id}: ${clone} is the clone an earlier run made of the declared webhook ${name} before it stopped. The ` +
+        `declared ${name} is switched off now, as that run would have done.`,
+    );
   }
 
   const deliveryTables: string[] = [];
@@ -3479,6 +3546,9 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
       summary.mirrorsDeleted++;
       continue;
     }
+    // The declaration is switched off BEFORE the copy leaves its name: a run
+    // stopped between the two finds the copy again, and finishes it.
+    if (!ambiguous && (await setActivation(run, 'webhook', name, packageId, false))) summary.activationRows++;
     const clone = await freeName(run, table, name, taken);
     const { _provenance: _p, _packageId: _k, _packageVersion: _v, ...own } = def ?? {};
     const sets: Array<[string, unknown]> = [
@@ -3495,7 +3565,6 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     );
     const [landed] = await sql.read(table, `SELECT ${q('name')} AS ${q('name')} FROM ${q(table)} WHERE ${q('id')} = ?`, [row.id]);
     if (text(landed?.name) !== clone) throw new Error(`The clone of the declared webhook ${name} (${id}) did not read back as ${clone}.`);
-    if (!ambiguous && (await setActivation(run, 'webhook', name, packageId, false))) summary.activationRows++;
     summary.clones++;
     notes.push(
       `${table} ${id}: customized beyond its switch, so it is now the administrator's own webhook ${clone} (its ` +
@@ -3839,7 +3908,9 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
       for (const row of rows) copies.push({ physical, cols, id: String(row.id), name: String(row.name) });
     }
   }
-  if (copies.length === 0) return { step, status: 'done', summary, blockers: [], notes };
+  const left: UnsettledClone[] = [];
+  for (const { physical } of tables) left.push(...(await clonesOfStoppedRun(run, step, 'sharing_rule', physical, names)));
+  if (copies.length === 0 && left.length === 0) return { step, status: 'done', summary, blockers: [], notes };
   if (run.opts.posture !== 'single') {
     return blockedStep(step, summary, [
       `${SHARING_RULES} holds ${copies.length} stored rule(s) under the name of a rule a package declares ` +
@@ -3855,6 +3926,18 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
   for (const physical of presentTables(run, RECORD_SHARES)) {
     const cols = await columnsOf(run, physical);
     if (cols?.has('source') && cols.has('source_id')) shares.push(physical);
+  }
+  // The declarations are switched off BEFORE a copy leaves its name: a run
+  // stopped between the two finds the copy again, and finishes it.
+  const settled = [...new Set([...copies.map((c) => c.name), ...left.map((c) => c.declared)])].sort();
+  for (const name of settled) {
+    if (await setActivation(run, 'sharing_rule', name, packageOf.get(name) ?? null, false)) summary.activationRows++;
+  }
+  for (const { id, clone, declared: name } of left) {
+    notes.push(
+      `${SHARING_RULES} ${id}: ${clone} is the clone an earlier run made of the declared sharing rule ${name} before it ` +
+        `stopped. The declared ${name} is switched off now, as that run would have done.`,
+    );
   }
   const taken = new Set(names);
   for (const copy of copies) {
@@ -3877,8 +3960,7 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
     summary.clones++;
     notes.push(`${SHARING_RULES} ${copy.id}: now the rule ${clone}, its grants with it; the declared ${copy.name} is switched off.`);
   }
-  for (const name of [...new Set(copies.map((c) => c.name))].sort()) {
-    if (await setActivation(run, 'sharing_rule', name, packageOf.get(name) ?? null, false)) summary.activationRows++;
+  for (const name of settled) {
     for (const physical of shares) {
       const { sql } = databaseFor(run, physical);
       const where = `${sql.q('source', physical)} = ? AND ${sql.q('source_id', physical)} = ?`;
@@ -4174,6 +4256,9 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
   for (const warning of before.warnings) opts.onWarning?.(warning);
 
   const stored = await opts.ledger.read();
+  run.unfinished = new Set(
+    CEREMONY_STEPS.some((s) => stored?.completed?.[s]) ? CEREMONY_STEPS.filter((s) => !stored?.completed?.[s]) : [],
+  );
   // The applied choices outlive a new digest: their rows are already resolved.
   const applied = stored?.metadataChoicesApplied?.length ? { metadataChoicesApplied: [...stored.metadataChoicesApplied] } : {};
   const checkpoint: CeremonyCheckpoint =
