@@ -166,8 +166,17 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
       await next.connect();
       const ask = async () => {
         const trx = await next.beginTransaction({ isolationLevel: 'read_committed' });
-        try { return await next.objectLockFor(T)!({ mode: 'exclusive', transaction: trx, waitMs: 0 }); } finally { await next.rollback(trx); }
+        try {
+          // As a write that asks for the lock: a refusal undoes what it had written.
+          await next.create(T, { id: `engine-${engine}`, status: 'x' }, { transaction: trx });
+          const answer = await next.objectLockFor(T)!({ mode: 'exclusive', transaction: trx, waitMs: 0 });
+          await next.commit(trx);
+          return answer;
+        } finally {
+          if (!trx.isCompleted()) await next.rollback(trx);
+        }
       };
+      const stored = () => drivers[0]!.count(T, { where: { id: `engine-${engine}` } });
       const says = `uses the storage engine ${engine} and has to use InnoDB`;
       try {
         await next.initObjects([{ name: T, fields: { status: { type: 'string' } } }]);
@@ -175,9 +184,11 @@ declareDialectCell(MYSQL_CELL, 'the lock of an object on MySQL (#45965)', (cell)
         await expect(ask()).rejects.toMatchObject({ code: 'LOCK_CONFLICT', status: 409, message: expect.stringContaining(says) });
         await expect(ask(), 'every time').rejects.toMatchObject({ code: 'LOCK_CONFLICT' });
         expect(await rowsNow(), 'no row is added to it').toBe(0);
+        expect(await stored(), 'and nothing is stored').toBe(0);
         await drivers[0]!.execute(`alter table ${OBJECT_LOCK_TABLE} engine = InnoDB`);
         expect(await ask()).toEqual(HELD);
-        expect(await rowsNow()).toBe(OBJECT_LOCK_ROWS);
+        expect([await rowsNow(), await stored()]).toEqual([OBJECT_LOCK_ROWS, 1]);
+        await drivers[0]!.deleteMany(T, { where: {} });
       } finally {
         await next.disconnect();
       }
