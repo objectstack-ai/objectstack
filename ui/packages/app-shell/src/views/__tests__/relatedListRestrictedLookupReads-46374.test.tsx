@@ -50,7 +50,7 @@ type NameRead = (ids: string[]) => Promise<unknown>;
 const page = (data: unknown[], more: Record<string, unknown> = {}) => ({ data, total: data.length, hasMore: false, ...more });
 
 /** Ten lines of ten bills. Each case has bills of its own: a cell keeps what it read for the whole page. */
-function mount({ width = 1280, enlarged = false, names, own }: { width?: number; enlarged?: boolean; names: NameRead; own?: (id: string) => unknown }) {
+function mount({ width = 1280, enlarged = false, names, own, billDefinition = true }: { width?: number; enlarged?: boolean; names: NameRead; own?: (id: string) => unknown; billDefinition?: boolean }) {
   setWidth(width);
   run += 1;
   const bills = Array.from({ length: 10 }, (_, i) => `bill_${run}_${i}`);
@@ -60,7 +60,11 @@ function mount({ width = 1280, enlarged = false, names, own }: { width?: number;
   const watch = new MutationObserver(() => bills.forEach((bill) => { if (document.body.textContent?.includes(bill)) seen.add(bill); }));
   watch.observe(document.body, { childList: true, subtree: true, characterData: true });
   const dataSource: any = {
-    getObjectSchema: vi.fn(async (name: string) => { held.add(name); return SCHEMAS[name]; }),
+    getObjectSchema: vi.fn(async (name: string) => {
+      if (name === 'bill' && !billDefinition) return new Promise(() => {});
+      held.add(name);
+      return SCHEMAS[name];
+    }),
     // As the console's data source answers it: a definition it has read once.
     peekObjectSchema: (name: string) => (held.has(name) ? SCHEMAS[name] : undefined),
     find: vi.fn((object: string, params: any) => (object === 'bill'
@@ -149,11 +153,35 @@ describe.each(FACES)('[#46374] %s', (_name, face) => {
     expect(list.reads()).toEqual({ names: 2, own: 0 });
   });
 
+  it('an answer to rows that were read again since settles nothing for the new ones', async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    const list = mount({ ...face, names: () => new Promise((resolve) => { answers.push(resolve); }) });
+    await waitFor(() => expect(answers).toHaveLength(1));
+    act(() => { window.dispatchEvent(new CustomEvent('objectui:related-changed', { detail: { objectName: 'bill_line' } })); });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => { answers[0](page([])); });
+    expect(screen.queryByText(RESTRICTED)).toBeNull();
+    await act(async () => { answers[1](page(list.bills.map((id, i) => ({ id, number: `PB-${i}` })))); });
+    expect(await screen.findByText('PB-9')).toBeInTheDocument();
+    expect(list.reads()).toEqual({ names: 2, own: 0 });
+  });
+
+  it('a definition of the bills that never comes holds no cell back', async () => {
+    const list = mount({ ...face, billDefinition: false, names: async (ids) => page(ids.slice(0, 4).map((id, i) => ({ id, number: `PB-${i}`, name: `Bill ${i}` }))) });
+    await waitFor(() => expect(screen.getAllByText(RESTRICTED)).toHaveLength(6));
+    expect(screen.getAllByText(/^Bill \d$/)).toHaveLength(4);
+    expect(document.querySelectorAll('[data-slot="pending-reference"]')).toHaveLength(0);
+    expect(list.reads()).toEqual({ names: 1, own: 0 });
+  });
+
   it.each<[string, NameRead]>([
     ['failed', async () => { throw new Error('503'); }],
     ['was refused by a proxy, with a bare 403', async () => { throw refusal(403); }],
     ['was refused because the password expired', async () => { throw refusal(403, 'PASSWORD_EXPIRED'); }],
     ['was cut short', async (ids) => page([{ id: ids[0], number: 'PB-0' }], { total: ids.length, hasMore: true })],
+    ['says there is more, whatever it counts', async () => page([], { hasMore: true })],
+    ['counts more than it holds', async (ids) => page([], { total: ids.length })],
+    ['holds a record without an id', async () => page([{ number: 'PB-X' }])],
     ['does not say it is complete', async () => ({ data: [] })],
   ])('a read of the names that %s settles nothing: the names still resolve', async (_why, names) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});

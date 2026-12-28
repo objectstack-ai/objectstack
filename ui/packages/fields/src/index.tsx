@@ -3082,12 +3082,14 @@ function RestrictedLookupReference({ label }: { label: string }): React.ReactEle
 
 /**
  * A reference whose name its list is reading (objectstack#46374): a quiet bar
- * as tall as the line of text that takes its place, so no row moves when it
- * comes. ⛔ No id: the reader would see it for one moment, on every row.
+ * in a box as tall as {@link RestrictedLookupReference}, whose icon stands
+ * taller than small text, so a row does not grow when that label comes. ⛔ No
+ * id: the reader would see it for one moment, on every row.
  */
 function PendingLookupReference(): React.ReactElement {
   return (
-    <span data-slot="pending-reference" aria-hidden="true" className="inline-flex max-w-full items-center">
+    <span data-slot="pending-reference" aria-hidden="true" className="inline-flex min-w-0 max-w-full items-center">
+      <span className="h-3.5 w-0 shrink-0" />
       {'\u200b'}
       <span className="h-3 w-24 max-w-full animate-pulse rounded bg-muted" />
     </span>

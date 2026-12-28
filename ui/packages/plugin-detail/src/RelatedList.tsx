@@ -2818,16 +2818,17 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   React.useEffect(() => {
     // Skip ids already cached
     const tasks = namesToRead
-      .map(({ fieldName, ids, ...rest }) => ({ ...rest, fieldName, ids: ids.filter((id) => !(id in (lookupLabels[fieldName] || {}))) }))
+      .map(({ fieldName, ids, ...rest }) => ({ ...rest, fieldName, ids: ids.filter((id) => !(String(id) in (lookupLabels[fieldName] || {}))) }))
       .filter(({ ids }) => ids.length > 0);
     if (tasks.length === 0) return;
     let cancelled = false;
     // Each read is taken as it comes: one slow object holds no other column.
     for (const task of tasks) {
-      void readReferenceNames(dataSource!, task).then(({ fieldName, target, names, answers }) => {
-        if (cancelled) return;
-        setNameAnswers((prev) => ({ ...prev, [target]: { ...prev[target], ...answers } }));
-        setLookupLabels((prev) => ({ ...prev, [fieldName]: { ...prev[fieldName], ...names } }));
+      const { fieldName, target } = task;
+      void readReferenceNames(dataSource!, task, (answers) => {
+        if (!cancelled) setNameAnswers((prev) => ({ ...prev, [target]: { ...prev[target], ...answers } }));
+      }).then((names) => {
+        if (!cancelled) setLookupLabels((prev) => ({ ...prev, [fieldName]: { ...prev[fieldName], ...names } }));
       });
     }
     return () => {
