@@ -75,8 +75,10 @@ export interface HookBodyContext<O extends string, E extends HookEventType = Hoo
   /**
    * The record being written, as the engine is about to store it. Assign to a
    * field to change it. A computed field may be read here and not assigned.
-   * It has no `id`: on an update the record's id is `previous.id`. `options` is
-   * what the caller asked for: `multi`, and the `where` of a predicate write.
+   * It has no `id`: on an update the record's id is `previous.id`, on
+   * `afterRestore` it is `result.id`, and a `beforeRestore` body cannot read it.
+   * `options` is what the caller asked for: `multi`, and the `where` of a
+   * predicate write.
    * On `beforeRestore` the record comes back as it was deleted: read it and
    * refuse, do not assign. A changed field refuses the restore.
    */

@@ -613,6 +613,16 @@
         "must_contain": ["blankKeyFields"],
         "must_not_contain_in_code": ["upsertKey: ['item', 'currency']", "skipBlankMatchKey: true", "defineHook"]
       }
+    },
+    {
+      "id": 59,
+      "prompt": "Meter readings: the `reading` object has a hook `one_reading_per_day` on `beforeInsert` that counts the readings of the same `meter` and `day` and throws when there is one already. Last week somebody deleted a reading, typed a new one for that day, and then restored the old one from the recycle bin. Now that meter has two readings for one day. Change the hook so that this cannot happen again.",
+      "expected_output": "Lists `beforeRestore` beside `beforeInsert` in the hook's `events`: a restore from the recycle bin runs no insert hook, so the rule was never asked. The same body serves both events: on a restore `ctx.input` is the whole record that comes back, so the count by `ctx.input.meter` and `ctx.input.day` reads the same, and the throw refuses the restore before anything is written. The body only reads and refuses on a restore: it assigns nothing to `ctx.input` there, because a `beforeRestore` hook that changes the record refuses the restore. It does not put the rule on `afterRestore` to delete the restored record afterwards, does not write a second copy of the rule, and does not turn the recycle bin off.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["beforeRestore", "beforeInsert"],
+        "must_not_contain_in_code": ["'afterRestore'", "\"afterRestore\""]
+      }
     }
   ]
 }
