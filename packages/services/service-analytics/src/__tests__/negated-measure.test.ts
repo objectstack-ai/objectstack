@@ -156,6 +156,12 @@ for (const { label, config } of CELLS) {
         expect(listed.reduce((sum, r) => sum - Number(r.qty), 0)).toBe(26);
       });
 
+      it('a measure named like a member of every object answers its sum', async () => {
+        const named = DatasetSchema.parse({ ...dataset, name: 'stock_named', measures: [{ name: 'constructor', aggregate: 'sum', field: 'qty' }] });
+        const { rows } = await services[path].queryDataset(named as any, { measures: ['constructor'], ...march } as any);
+        expect(rows.map((r) => Number(r.constructor))).toEqual([-21]);
+      });
+
       it('no record in the selection: 0, not minus zero', async () => {
         const { rows } = await ask({ measures: ['sold'], runtimeFilter: { item: 'nothing' } });
         expect(rows.every((r) => r.sold == null || Object.is(Number(r.sold), 0))).toBe(true);

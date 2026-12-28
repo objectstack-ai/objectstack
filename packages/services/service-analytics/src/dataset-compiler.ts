@@ -931,8 +931,9 @@ export function compileDataset(
   const derived: DerivedMeasureSpec[] = [];
   const measureFilters: Record<string, FilterCondition> = {};
   const durations: Record<string, DurationMeasureSpec> = {};
-  const balances: Record<string, BalanceMeasureSpec> = {};
-  const negates: Record<string, true> = {};
+  // No prototype: a measure may be named `constructor`, and these are read by name.
+  const balances: Record<string, BalanceMeasureSpec> = Object.create(null);
+  const negates: Record<string, true> = Object.create(null);
 
   for (const m of dataset.measures) {
     if (m.derived) {

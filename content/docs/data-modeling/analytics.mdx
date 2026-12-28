@@ -316,8 +316,9 @@ it above zero, under *Sold*. `negate: true` turns the sign of a `sum`:
   -9.
 - Totals, order, a `compareTo` column and a `derived` measure all go by the number
   shown. It works together with a measure `filter` and with `balance`.
-- A click opens the records of the sum. A `derived` measure that turns the sign
-  opens none, because a derived measure has no records of its own.
+- A click opens the records of the sum. The list shows the stored values, so 9
+  opens records of -4 and -5. A `derived` measure that turns the sign opens none,
+  because a derived measure has no records of its own.
 - Only a `sum` takes it. Only a dataset query computes it: a query of the cube
   (`POST /analytics/query`) that names such a measure is refused with
   `400 INVALID_FIELD`.
