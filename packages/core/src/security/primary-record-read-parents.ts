@@ -103,7 +103,7 @@ export interface PrimaryRecordParentJudgement {
   withheld: PrimaryRecordParentRefusal[];
 }
 
-type RegisteredSchema = {
+export type RegisteredSchema = {
   name?: unknown;
   sharingModel?: unknown;
   security?: { sharingModel?: unknown } | null;
@@ -161,8 +161,8 @@ function registeredObjects(engine: ParentReadPlanEngine): Map<string, Registered
  * asks nothing). `fault` when a derived scope on the chain names no
  * resolvable master, or the chain returns to an object already on it.
  */
-function derivedScopeChainOf(
-  registry: ReadonlyMap<string, RegisteredSchema>,
+export function derivedScopeChainOf(
+  registry: Pick<ReadonlyMap<string, RegisteredSchema>, 'get' | 'has'>,
   object: string,
 ): { chain: string[]; fault: boolean } {
   const chain = [object];
