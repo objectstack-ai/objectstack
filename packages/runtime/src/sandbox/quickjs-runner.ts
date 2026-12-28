@@ -45,6 +45,7 @@ import {
 } from 'quickjs-emscripten';
 import { resolveSandboxTimeoutMs, sandboxBusinessMessage, isEngineDuplicateRecordEnvelope, isNativeErrorName, INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
 import { runWithLockWaitLimit } from '@objectstack/core';
+import type { ErrorCode } from '@objectstack/spec/api';
 import type { HookBody, ScriptBody, ExpressionBody, HookBodyCapability } from '@objectstack/spec/data';
 import { TransactionUnsupportedError, isUnlandedWriteRefusal, markHookTimeLimit } from '@objectstack/objectql';
 import { INSTALL_BATCH_RECORDS, batchGlobals, readBatchWrites } from './batch-records.js';
@@ -471,6 +472,13 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // call) is a survivor. We track them and dispose any survivors in the
     // finally, before `vm.dispose()`.
     const deferreds = new HostCalls(wallDeadline);
+    // Shared, per-invocation transaction state. `ctx.api.transaction(fn)` opens
+    // it (routing subsequent ctx.api ops through the tx-scoped context) and
+    // closes it on commit/rollback. The execute() finally consults it to roll
+    // back a transaction the body left open (threw mid-tx, or timed out before
+    // its commit/rollback settled).
+    const txState: TxState = { api: null, handle: null, open: false, owned: true, wrote: false, stored: false, askedInside: false, mayBeStored: false };
+
     // Fires only while VM code runs, so `now - sliceStart` is the in-flight slice;
     // added to finished `cpuMs` it is total CPU. Cuts a runaway synchronous loop
     // the instant the CPU budget (or the wall ceiling) is exceeded.
@@ -492,8 +500,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // so `cpuMs` here is inclusive.
     //
     // An ACTION's timeout carries a caller sentence naming the action and its
-    // limit ({@link actionTimeoutSentence}); a hook's or a job's does not, and
-    // keeps the bare fault every door answers with the sanitised 500. Each
+    // limit ({@link actionTimeoutSentence}) and a code that says whether what it
+    // wrote may be stored ({@link actionTimeoutAnswer}); a hook's or a job's does
+    // not, and keeps the bare fault every door answers with the sanitised 500. Each
     // construction keeps its message a literal template, which is what the core
     // sandbox-fault census renders. The action's is marked as the runner's own
     // fault ({@link isRunnerOwnFault}), so an action's refusal catalogue passes
@@ -503,8 +512,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
         if (args.origin.kind === 'action') {
           return markRunnerOwnFault(new SandboxError(
             `action '${args.origin.name}' exceeded CPU budget of ${cpuBudget}ms (after ${pumps} pump iterations)`,
-            actionTimeoutSentence(args.origin.name, cpuBudget, false),
-            { status: 500 },
+            actionTimeoutSentence(args.origin.name, cpuBudget, false, txState.mayBeStored),
+            actionTimeoutAnswer(txState.mayBeStored),
           ));
         }
         return markHookTimeLimit(new SandboxError(
@@ -517,7 +526,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
             return markRunnerOwnFault(new SandboxError(
               `action '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer in the time it was given after that, so it is not known whether its work is stored`,
               unknownCommitSentence(args.origin.name, wallCeiling),
-              { status: 500 },
+              actionTimeoutAnswer(true),
             ));
           }
           return markHookTimeLimit(new SandboxError(
@@ -527,8 +536,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
         if (args.origin.kind === 'action') {
           return markRunnerOwnFault(new SandboxError(
             `action '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms while awaiting host calls (after ${pumps} pump iterations)`,
-            actionTimeoutSentence(args.origin.name, wallCeiling, true),
-            { status: 500 },
+            actionTimeoutSentence(args.origin.name, wallCeiling, true, txState.mayBeStored),
+            actionTimeoutAnswer(txState.mayBeStored),
           ));
         }
         return markHookTimeLimit(new SandboxError(
@@ -537,13 +546,6 @@ export class QuickJSScriptRunner implements ScriptRunner {
       }
       return null;
     };
-
-    // Shared, per-invocation transaction state. `ctx.api.transaction(fn)` opens
-    // it (routing subsequent ctx.api ops through the tx-scoped context) and
-    // closes it on commit/rollback. The execute() finally consults it to roll
-    // back a transaction the body left open (threw mid-tx, or timed out before
-    // its commit/rollback settled).
-    const txState: TxState = { api: null, handle: null, open: false, owned: true, wrote: false, stored: false };
 
     // [#23702] The L2 body's OWN promise — the wrapper's completion value. The
     // pump loop reads its rejection reason to ask whether the body let an
@@ -1249,12 +1251,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
     });
 
     installTxLeaf('__txCommit', async (_flag, onAnswer) => {
-      const { handle, open, owned, wrote } = txState;
+      const { handle, open, owned, wrote, askedInside } = txState;
       txState.api = null;
       txState.handle = null;
       txState.open = false;
       txState.owned = true;
       txState.wrote = false;
+      txState.askedInside = false;
+      // Whatever it answers: a commit that failed may have been carried out.
+      txState.mayBeStored ||= askedInside;
       const commit = apiTx?.commitTransaction;
       // A JOINED transaction is committed by whoever opened it, not here
       // (#6406): committing early would land the body's writes outside the
@@ -1272,6 +1277,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       txState.handle = null;
       txState.open = false;
       txState.owned = true;
+      txState.askedInside = false;
       const rollback = apiTx?.rollbackTransaction;
       // Joined: abstain here too, exactly as the callback faces do (#6406).
       // This leaf is reached from the `ctx.api.transaction` sugar's catch
@@ -1394,6 +1400,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
                 { code: 'NOT_IMPLEMENTED', status: 501, statusCode: 501 },
               );
             }
+            txState.mayBeStored = true;
             const value = await seam(input);
             txState.stored = true;
             if (deferreds.ended) return;
@@ -1916,6 +1923,16 @@ interface TxState {
   wrote: boolean;
   /** Something the body wrote is stored, or will be by whoever owns the transaction it joined. */
   stored: boolean;
+  /** The body asked for a write inside the transaction now open, whatever became of it. */
+  askedInside: boolean;
+  /**
+   * The body asked for a write that no rollback of this runner takes back: one
+   * outside a transaction it opened, or one whose commit went out. Set as the
+   * call is sent, before its answer, for a run stopped at its time limit does
+   * not wait for the answer. `false` is what lets a timeout say that nothing was
+   * saved ({@link actionTimeoutAnswer}); `stored` is about answered calls only.
+   */
+  mayBeStored: boolean;
 }
 
 /**
@@ -1996,6 +2013,10 @@ function installApiMethod(
         // inside the async body) — the tx may have opened after this method
         // was installed.
         const inOwnTransaction = txState.handle != null && txState.owned;
+        if (required === 'api.write') {
+          if (inOwnTransaction) txState.askedInside = true;
+          else txState.mayBeStored = true;
+        }
         const ret = await callApiMethod(txState.api ?? apiAny, objectName, method, args);
         if (required === 'api.write') {
           if (inOwnTransaction) txState.wrote = true;
@@ -3110,37 +3131,54 @@ function bodyCompileFailure(origin: ScriptOrigin, compilerError: string): Sandbo
 }
 
 /**
- * The caller sentence an action that ran out of time answers with: the action's
- * name and the limit it hit, in milliseconds, and nothing the body was doing.
+ * The developer sentence an action that ran out of time answers with: the
+ * action's name, the limit it hit in milliseconds, whether what it wrote may be
+ * stored, and nothing the body was doing. The person who pressed the button
+ * reads another one, in their language and with the action's label
+ * (`action-timeout-message.ts`, set by the body runner).
  *
  * A timeout is neither a refusal nor a crash. It stays a server fault, so the
- * declared status is `500` and no code is declared: the doors answer the
- * status's own `INTERNAL_ERROR` and relay this sentence, as they do for an
- * action body that does not compile ({@link bodyCompileFailure}). What
- * the sentence adds is the one fact a caller cannot get any other way: this
- * action was slow, the platform did not break. A crash keeps the sanitised
- * `Internal server error`, because its native text may carry the data the body
- * was reading; a limit and a name carry none.
+ * declared status is `500`; its code says which of two things is known
+ * ({@link actionTimeoutAnswer}). A crash keeps the sanitised `Internal server
+ * error`, because its native text may carry the data the body was reading; a
+ * limit and a name carry none.
  *
- * Actions only. A hook's or a job's timeout keeps no `innerMessage`, so the
- * `/data` door and the import rows answer it as the sandbox's own fault, as
- * before. The declared `500` is also what keeps this sentence off the `/data`
- * door should an action's timeout ever reach it: that door relays an
- * `innerMessage` only below the server band.
+ * Actions only. A hook's or a job's timeout keeps no `innerMessage` and no code,
+ * so the `/data` door and the import rows answer it as the sandbox's own fault.
+ * The declared `500` is also what keeps this sentence off the `/data` door
+ * should an action's timeout ever reach it: that door relays an `innerMessage`
+ * only below the server band.
  */
-function actionTimeoutSentence(actionName: string, limitMs: number, waitingOnHostCalls: boolean): string {
-  return waitingOnHostCalls
-    ? `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit while waiting on platform calls, and was stopped.`
-    : `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit and was stopped.`;
+function actionTimeoutSentence(actionName: string, limitMs: number, waitingOnHostCalls: boolean, mayBeStored: boolean): string {
+  const waiting = waitingOnHostCalls ? ' while waiting on platform calls,' : '';
+  return `Action '${actionName}' timed out: it exceeded its ${limitMs} ms time limit${waiting} and was stopped. `
+    + (mayBeStored ? 'What it wrote may be stored. Look at the record before you run it again.' : 'Nothing it wrote was saved.');
 }
 
 /**
- * [#45508] The caller sentence of an action whose commit did not answer in time.
+ * [#45508] The developer sentence of an action whose commit did not answer in time.
  * It does not say "stopped": the work may be stored, or be stored a moment later.
  */
 function unknownCommitSentence(actionName: string, limitMs: number): string {
   return `Action '${actionName}' reached its ${limitMs} ms time limit while its work was being saved, so the result is not known. `
     + 'Look at the record before you run it again.';
+}
+
+/** [#46424] The code of an action stopped at its time limit when nothing it wrote is stored. */
+export const ACTION_TIMED_OUT = 'ACTION_TIMED_OUT' satisfies ErrorCode;
+/** [#46424] The code of an action that reached its time limit when what it wrote may be stored. */
+export const ACTION_RESULT_UNKNOWN = 'ACTION_RESULT_UNKNOWN' satisfies ErrorCode;
+export type ActionTimeoutCode = typeof ACTION_TIMED_OUT | typeof ACTION_RESULT_UNKNOWN;
+
+/**
+ * [#46424] What an action's timeout declares. `ACTION_TIMED_OUT` promises that
+ * nothing the body wrote is stored, so it may be pressed again. It is answered
+ * only where the runner knows that: every write the body asked for was in a
+ * transaction this run opened and never committed, which the teardown rolls back
+ * ({@link TxState.mayBeStored}). Every other timeout is `ACTION_RESULT_UNKNOWN`.
+ */
+function actionTimeoutAnswer(mayBeStored: boolean): SandboxErrorInfo {
+  return { code: mayBeStored ? ACTION_RESULT_UNKNOWN : ACTION_TIMED_OUT, status: 500 };
 }
 
 /**
@@ -3315,17 +3353,23 @@ export function isHostRelayedSandboxError(err: unknown): boolean {
 /**
  * The faults this runner made itself that still carry a caller sentence: an
  * action's timeout ({@link actionTimeoutSentence}) and an action body that does
- * not compile ({@link bodyCompileFailure}). Both are `innerMessage` + a
- * declared `500` + no `code`, which is also what a body's own code-less throw
- * of `{ status: 500 }` looks like, so no field tells them apart: identity does,
- * for the reason {@link relayedRefusals} gives. The runner's other faults carry
- * no `innerMessage` and need no mark.
+ * not compile ({@link bodyCompileFailure}). A body's own throw can carry the
+ * same fields, so no field tells them apart: identity does, for the reason
+ * {@link relayedRefusals} gives. The runner's other faults carry no
+ * `innerMessage` and need no mark.
  */
 const runnerOwnFaults = new WeakSet<object>();
 
 function markRunnerOwnFault(err: SandboxError): SandboxError {
   runnerOwnFaults.add(err);
   return err;
+}
+
+/** [#46424] The code of an action's own timeout; `undefined` for every other error, one a body threw with the same code included. */
+export function actionTimeoutCodeOf(err: unknown): ActionTimeoutCode | undefined {
+  if (!isRunnerOwnFault(err)) return undefined;
+  const { code } = err as SandboxError;
+  return code === ACTION_TIMED_OUT || code === ACTION_RESULT_UNKNOWN ? code : undefined;
 }
 
 /**

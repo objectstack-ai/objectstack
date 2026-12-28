@@ -17,6 +17,7 @@ import type { ScriptOrigin } from './script-runner.js';
 const LIMIT = 150;
 const COMMIT = 400;
 const STOPPED = `Action 'post' timed out: it exceeded its ${LIMIT} ms time limit while waiting on platform calls, and was stopped.`;
+const MAYBE = `${STOPPED} What it wrote may be stored. Look at the record before you run it again.`;
 const UNKNOWN = `Action 'post' reached its ${LIMIT} ms time limit while its work was being saved, so the result is not known. Look at the record before you run it again.`;
 const IN_TX = `await ctx.api.transaction(async () => { await ctx.api.object('stock').insert({ n: 1 }); });`;
 
@@ -78,7 +79,7 @@ describe('a commit that is on its way when the time limit ends', () => {
     ['a second transaction', `${IN_TX} ${IN_TX} return 1;`],
   ])('the body asks for another call after it: the call is not sent and the run is stopped (%s)', async (_, source) => {
     const { steps, refusal } = setUp();
-    expect((await refusal(source)).innerMessage).toBe(STOPPED);
+    expect((await refusal(source)).innerMessage).toBe(MAYBE);
     expect(steps).toEqual(['insert', 'commit']);
   });
 
@@ -90,7 +91,7 @@ describe('a commit that is on its way when the time limit ends', () => {
     expect(said.steps).toEqual(['insert', 'commit', 'text', 'text']);
 
     const more = setUp({ text });
-    expect((await more.refusal(`${source} await ctx.api.object('stock').insert({ n: 2 }); return said;`)).innerMessage).toBe(STOPPED);
+    expect((await more.refusal(`${source} await ctx.api.object('stock').insert({ n: 2 }); return said;`)).innerMessage).toBe(MAYBE);
     expect(more.steps).toEqual(['insert', 'commit', 'text', 'text']);
   });
 
@@ -101,19 +102,19 @@ describe('a commit that is on its way when the time limit ends', () => {
       return forever();
     } });
     const began = performance.now();
-    expect((await refusal(`${IN_TX} return await ctx.text('posted');`)).innerMessage).toBe(STOPPED);
+    expect((await refusal(`${IN_TX} return await ctx.text('posted');`)).innerMessage).toBe(MAYBE);
     expect(performance.now() - began).toBeGreaterThanOrEqual(COMMIT + 190);
   });
 
   it('without a commit, a `ctx.text` past the limit is not sent', async () => {
     const { steps, refusal } = setUp({ insert: () => later(5).then(() => skip(LIMIT + 100)) });
-    expect((await refusal(`await ctx.api.object('stock').insert({}); return await ctx.text('posted');`)).innerMessage).toBe(STOPPED);
+    expect((await refusal(`await ctx.api.object('stock').insert({}); return await ctx.text('posted');`)).innerMessage).toBe(MAYBE);
     expect(steps).toEqual(['insert']);
   });
 
   it('another call is still waiting when it is answered: the run is stopped', async () => {
     const { refusal } = setUp({ find: forever });
-    expect((await refusal(`const f = ctx.api.object('stock').find({}); ${IN_TX} await f; return 1;`)).innerMessage).toBe(STOPPED);
+    expect((await refusal(`const f = ctx.api.object('stock').find({}); ${IN_TX} await f; return 1;`)).innerMessage).toBe(MAYBE);
   });
 
   it('the last lines are held to the CPU budget', async () => {
@@ -130,6 +131,7 @@ describe('a commit that is on its way when the time limit ends', () => {
     const error = await refusal(IN_TX, kind);
     expect(performance.now() - began).toBeGreaterThanOrEqual(LIMIT + 190);
     expect(error.innerMessage).toBe(sentence);
+    expect(error.code).toBe(kind === 'action' ? 'ACTION_RESULT_UNKNOWN' : undefined);
     expect(error.message).toContain('it is not known whether its work is stored');
     expect(steps).toEqual(['insert', 'commit']);
   });
@@ -138,8 +140,28 @@ describe('a commit that is on its way when the time limit ends', () => {
 describe('a run that is over its limit before its commit goes out', () => {
   it('does not send the commit, and the transaction is rolled back', async () => {
     const { steps, refusal } = setUp({ insert: () => later(5).then(() => skip(LIMIT + 100)) });
-    expect((await refusal(`${IN_TX} return 1;`)).innerMessage).toBe(STOPPED);
+    expect((await refusal(`${IN_TX} return 1;`)).innerMessage).toBe(`${STOPPED} Nothing it wrote was saved.`);
     expect(steps).toEqual(['insert', 'rollback']);
+  });
+
+  // The answer says that nothing was saved only where the runner knows it.
+  const slow = () => later(5).then(() => skip(LIMIT + 100));
+  const WRITE = `await ctx.api.object('stock').insert({ n: 1 });`;
+  const READ = `await ctx.api.object('stock').find({});`;
+  const lost = () => Promise.reject(new Error('The connection was lost.'));
+  it.each([
+    ['no write', { find: slow }, `${READ} ${READ}`, 'ACTION_TIMED_OUT'],
+    ['a write in its open transaction, not answered', { insert: forever }, IN_TX, 'ACTION_TIMED_OUT'],
+    ['a transaction the body rolled back', { find: slow }, `await ctx.api.transaction(async () => { ${WRITE} throw new Error('no'); }).catch(() => {}); ${READ} ${READ}`, 'ACTION_TIMED_OUT'],
+    ['a read-only transaction that was committed', { find: slow, commit: async () => {} }, `await ctx.api.transaction(async () => {}); ${READ} ${READ}`, 'ACTION_TIMED_OUT'],
+    ['a stored write outside a transaction', { find: slow }, `${WRITE} ${READ} ${READ}`, 'ACTION_RESULT_UNKNOWN'],
+    ['a write outside a transaction, not answered', { insert: forever }, WRITE, 'ACTION_RESULT_UNKNOWN'],
+    ['a write in a transaction it joined', { owned: false, find: slow }, `await ctx.api.transaction(async () => { ${WRITE} ${READ} ${READ} });`, 'ACTION_RESULT_UNKNOWN'],
+    ['a commit that failed, and the body went on', { find: slow, commit: lost }, `await ${IN_TX.slice(6, -1)}.catch(() => {}); ${READ} ${READ}`, 'ACTION_RESULT_UNKNOWN'],
+  ] as const)('%s', async (_, over, source, code) => {
+    const error = await setUp(over).refusal(`${source} return 1;`);
+    expect({ code: error.code, status: error.status }).toEqual({ code, status: 500 });
+    expect(error.innerMessage).toContain(code === 'ACTION_TIMED_OUT' ? 'Nothing it wrote was saved.' : 'What it wrote may be stored.');
   });
 
   it('a joined transaction has no commit of its own to wait for', async () => {
