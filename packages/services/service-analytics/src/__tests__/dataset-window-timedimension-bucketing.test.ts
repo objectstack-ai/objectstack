@@ -23,12 +23,13 @@
  *
  * ## The narrowed criterion (all three arms pinned below)
  *
- * An entry that states NO granularity is bucketed only when the request says
- * that date is being bucketed: the dimension is one of the grid dimensions this
- * query groups by, or `selection.dateGranularity` is set. An entry carrying its
- * own `granularity` was never in question and stays grouped (#4033). The dataset
- * dimension's `dateGranularity` alone is NOT such a signal — it says how this
- * date renders WHEN grouped, not that it should be grouped.
+ * An entry that states NO granularity is bucketed only when the dimension is one
+ * of the grid dimensions this query groups by. An entry carrying its own
+ * `granularity` was never in question and stays grouped (#4033). Neither the
+ * dataset dimension's `dateGranularity` nor `selection.dateGranularity` is such
+ * a signal: each says how big a bucket is WHEN the date is grouped, not that it
+ * should be grouped. The second counted as one until #46376: a dashboard table
+ * by owner with `compareTo` and a month option came back by owner × month.
  *
  * ## compareTo — the same question, answered on both passes (#3588/#4870)
  *
@@ -334,25 +335,25 @@ describe('#5688 — an entry asking to be bucketed still is (#3588/#4033/#4870 g
     });
   });
 
-  it('`selection.dateGranularity` is set → the presentation asked for buckets, so it gets them', async () => {
+  it('`selection.dateGranularity` sizes the bucket of a GRID date, and leaves a window a window (#46376)', async () => {
     const { service, calls } = svc();
-    const result = await service.queryDataset(
-      dataset,
-      {
-        dimensions: ['owner'],
-        measures: ['opp_count'],
-        dateGranularity: 'year',
-        timeDimensions: [{ dimension: 'close_date', dateRange: WINDOW }],
-      },
-      CTX,
-    );
+    const byYear = {
+      measures: ['opp_count'],
+      dateGranularity: 'year' as const,
+      timeDimensions: [{ dimension: 'close_date', dateRange: WINDOW }],
+    };
+    const grid = await service.queryDataset(dataset, { ...byYear, dimensions: ['owner', 'close_date'] }, CTX);
     // The selection's granularity beats the dataset's `month` default — the
     // precedence chain in `resolveDimensionGranularity` is untouched by #5688.
     expect(groupByOf(calls[0])).toEqual(['owner_id', { field: 'close_date', dateGranularity: 'year' }]);
-    expect(result.rows).toEqual([
+    expect(grid.rows).toEqual([
       { owner: 'u1', close_date: '2026', opp_count: 2 },
       { owner: 'u2', close_date: '2026', opp_count: 1 },
     ]);
+
+    const window = await service.queryDataset(dataset, { ...byYear, dimensions: ['owner'] }, CTX);
+    expect(groupByOf(calls[1])).toEqual(['owner_id']);
+    expect(window.rows).toEqual([{ owner: 'u1', opp_count: 2 }, { owner: 'u2', opp_count: 1 }]);
   });
 
   it('control — a dimension declaring NO dateGranularity was never backfilled either way', async () => {
