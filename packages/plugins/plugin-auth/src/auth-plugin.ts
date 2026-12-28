@@ -2520,6 +2520,7 @@ export class AuthPlugin implements Plugin {
         registerApiKeyRestoreGuard(engine, {
           packageId: 'com.objectstack.plugin-auth.api-key-restore-guard',
           logger: ctx.logger,
+          authContext: async () => this.authManager?.getAuthContext(),
         });
         // A reader's own named list views: the body is judged on every save as
         // a ListView for the row's own object. See personal-view-hooks.ts.

@@ -90,6 +90,9 @@ import type { GridFieldWidgetProps } from './grid-field/GridFieldWidget.js';
  *  - `defaultHidden` — collapsed into the column chooser, not dropped
  *    (`deriveColumns` sets it beyond the default-visible budget). Required
  *    columns are never default-hidden.
+ *  - `visibleWhen` — one CEL predicate for the whole grid, over the header as
+ *    `parent` alone. FALSE takes the column out of the grid and out of the
+ *    chooser, unless a line holds a value in it (`./columnsInView.ts`).
  *  - `computed` + `expr` — a read-only column recomputed live from sibling
  *    cells, and written back into the row so it persists and any running total
  *    reflects it. Arithmetic (`+ - * / %`, parentheses, numeric literals,

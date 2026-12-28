@@ -68,6 +68,7 @@ import type { EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
   admitsOrganizationRecord,
+  carryAdmittedSession,
   omitInternalFieldsFromWriteResponse,
   readAccountRow,
 } from '@objectstack/core';
@@ -1374,10 +1375,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     request: { id?: unknown; object_name?: unknown; record_id?: unknown; root_run_id?: unknown } | null | undefined,
     door: string,
     decided?: { requestId: string; actorId: string | null },
-    opts?: { ageBoundMs?: number },
+    opts?: { ageBoundMs?: number; by?: ExecutionContext },
   ): Promise<ApprovalJudgement> {
     const answer = await this.judgeApproval(request, door, decided, opts);
-    if (answer !== 'in_progress' && answer !== 'undetermined') await this.judgeWaitingApprovals(request, door);
+    if (answer !== 'in_progress' && answer !== 'undetermined') await this.judgeWaitingApprovals(request, door, opts?.by);
     return answer;
   }
 
@@ -1389,6 +1390,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private async judgeWaitingApprovals(
     request: { id?: unknown; object_name?: unknown; record_id?: unknown; root_run_id?: unknown } | null | undefined, door: string,
+    by?: ExecutionContext,
   ): Promise<void> {
     if (request?.object_name == null || request.record_id == null) return;
     const marked = await passageRequestsFor(this.engine as any, String(request.object_name), [String(request.record_id)]);
@@ -1400,7 +1402,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const root = String(r.root_run_id ?? '');
       if (!root || seen.has(root)) continue;
       seen.add(root);
-      await this.judgeApproval(r, door);
+      await this.judgeApproval(r, door, undefined, { by });
     }
   }
 
@@ -1409,7 +1411,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     request: { id?: unknown } | null | undefined,
     door: string,
     decided?: { requestId: string; actorId: string | null },
-    opts?: { ageBoundMs?: number },
+    opts?: { ageBoundMs?: number; by?: ExecutionContext },
   ): Promise<ApprovalJudgement> {
     const requestId = request?.id != null ? String(request.id) : '';
     if (!requestId) return 'unstamped';
@@ -1421,7 +1423,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const stamp = stampOf(row);
       if (!row || stamp === undefined || !row.root_run_id) {
         if (!isStopped(row) || !isMarked(row)) return 'unstamped';
-        return await settleStoppedApproval(this.stops, row, [row], opts?.ageBoundMs);
+        return await settleStoppedApproval(this.stops, row, [row], opts?.ageBoundMs, opts?.by);
       }
 
       const approval: any[] = (await this.engine.find('sys_approval_request', {
@@ -1439,7 +1441,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // further request, or as its flow was about to go on after it: its run is
       // ended, and the record's status is not written.
       if (isStopped(latest) && approval.some(isMarked)) {
-        return await settleStoppedApproval(this.stops, latest, approval.filter(isMarked), opts?.ageBoundMs);
+        return await settleStoppedApproval(this.stops, latest, approval.filter(isMarked), opts?.ageBoundMs, opts?.by);
       }
       if (await hasOpenRequest(this.engine, approval)) {
         // [the seat's reading 7257555103 of ruling A3, point 1] "At each
@@ -5356,7 +5358,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0162 Execution item 8] After the resume, the door judges the
     // approval: the outcome is written only once it is over.
     const judge = () => this.judgeApprovalAfterDoor(
-      result.request, `the ${result.decision} decision`, { requestId: String(requestId), actorId: actingUserId(context) },
+      result.request, `the ${result.decision} decision`, { requestId: String(requestId), actorId: actingUserId(context) }, { by: context },
     );
 
     let resumed = false;
@@ -5391,7 +5393,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           result.runId, requestId, `the ${result.decision} decision`,
-          {
+          // The session that admitted the decider goes with their decision,
+          // for the hooks of the resumed run's writes (`@objectstack/core`).
+          carryAdmittedSession(context, {
             branchLabel,
             // #3447 P2: accepted decision outputs ride the resume envelope and
             // land as `<nodeId>.<key>` flow variables — a later approval node's
@@ -5403,7 +5407,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             ...(impersonatedBy ? { impersonatedBy } : {}),
             ...(delegation ?? {}),
             ...(deciderCredential ? { deciderCredential } : {}),
-          },
+          }),
           result.decision,
         );
       } catch (err) {
@@ -5555,7 +5559,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // delegation: the requester and the delegation ride the reject edge's
     // resume. Read before anything is written, so a delegation that cannot be
     // bound refuses the recall whole. `{}` for a recall made in person.
-    const delegated = continuationDelegationOf(context, 'recall an approval request');
+    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'recall an approval request'));
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
     // A recall goes on down the step's `reject` branch, the out-edge that
@@ -5732,7 +5736,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // [ADR-0162 Execution item 8] After the resume or the cancel the recall
     // made, the door judges the approval.
-    await this.judgeApprovalAfterDoor(raw, 'the recall');
+    await this.judgeApprovalAfterDoor(raw, 'the recall', undefined, { by: context });
 
     // [#40763] The approvers it was waiting on are told, and the notices that
     // asked them to act on it leave their bell (`ApprovalNotifier.notifyRecall`).
@@ -6105,16 +6109,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         try {
           outcome = await this.runs.resumeRecordedOutcome(
             runId, requestId, 'the auto-rejection',
-            {
+            carryAdmittedSession(context, {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
               output: { decision: 'reject', autoRejected: true, requestId },
               ...(sender ? { resumedBy: sender, deciderCredential: chainEndedBy } : {}),
               ...(senderImpersonator ? { impersonatedBy: senderImpersonator } : {}),
-            },
+            }),
             'reject',
           );
         } catch (err) {
-          await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) });
+          await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) }, { by: context });
           throw err;
         }
         resumed = outcome.resumed;
@@ -6122,7 +6126,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
       // [ADR-0162 Execution item 8] The auto-rejection is a decision: the door judges the approval.
       // An abandoned approval has told its submitter already, on its own topic.
-      const judged = await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) });
+      const judged = await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) }, { by: context });
       if (raw.submitter_id && judged !== 'abandoned') {
         await this.notifier.notify({
           topic: 'approval.returned',
@@ -6166,23 +6170,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       try {
         outcome = await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the send-back',
-          {
+          carryAdmittedSession(context, {
             branchLabel: APPROVAL_BRANCH_LABELS.revise,
             output: { decision: 'revise', requestId },
             // [ADR-0165 D6] No decider: the revise segment keeps the run's identity.
             ...(chainEndedBy ? { chainEndedBy } : {}),
-          },
+          }),
           'revise',
         );
       } catch (err) {
-        await this.judgeApprovalAfterDoor(raw, 'the send-back');
+        await this.judgeApprovalAfterDoor(raw, 'the send-back', undefined, { by: context });
         throw err;
       }
       resumed = outcome.resumed;
       resumeError = outcome.resumeError;
     }
     // [ADR-0162 Execution item 8] The door judges the approval after the send-back.
-    await this.judgeApprovalAfterDoor(raw, 'the send-back');
+    await this.judgeApprovalAfterDoor(raw, 'the send-back', undefined, { by: context });
 
     if (raw.submitter_id) {
       // [#24978] The approver's own words, when they wrote some, are the body
@@ -6240,7 +6244,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0090 D10] A continuation a delegated agent asks for runs as that
     // delegation: the requester and the delegation ride the resubmit edge's
     // resume, read before anything is written. `{}` for a resubmit in person.
-    const delegated = continuationDelegationOf(context, 'resubmit an approval request');
+    const delegated = carryAdmittedSession(context, continuationDelegationOf(context, 'resubmit an approval request'));
 
     // A colliding pending request on the same record (e.g. a record-change
     // trigger re-fired off an edit made inside the revise window) would make
@@ -6318,14 +6322,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           'resubmit', windows,
         );
       } catch (err) {
-        await this.judgeApprovalAfterDoor(raw, 'the resubmission');
+        await this.judgeApprovalAfterDoor(raw, 'the resubmission', undefined, { by: context });
         throw err;
       }
       resumed = outcome.resumed;
       resumeError = outcome.resumeError;
     }
     // [ADR-0162 Execution item 8] The door judges the approval after the resubmission.
-    await this.judgeApprovalAfterDoor(raw, 'the resubmission');
+    await this.judgeApprovalAfterDoor(raw, 'the resubmission', undefined, { by: context });
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh, runId, resumed, ...(resumeError ? { resumeError } : {}) };

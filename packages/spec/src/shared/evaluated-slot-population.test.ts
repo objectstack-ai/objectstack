@@ -204,11 +204,14 @@ function element(schema: unknown, ...path: string[]): z.ZodType {
 }
 
 /**
- * The 34 declaring positions, keyed the way the ADR-0058 D7 conformance ledger
+ * The 35 declaring positions, keyed the way the ADR-0058 D7 conformance ledger
  * keys them (`file:Schema.field`). Re-derived by identity on this tree, ⛔ not
- * inherited from the card: 31 declaring source lines, two of which are
+ * inherited from the card: 32 declaring source lines, two of which are
  * file-local alias consts mounting two slots each, and one of those alias
  * consts handed into a factory for a third.
+ *
+ * [#46538] It was 34 over 31 lines. `data/field.zod.ts:InlineGridColumnSchema.visibleWhen`
+ * joined: whether a line grid has the column, a new evaluated position.
  *
  * [#39182] It was 33 over 31 lines. `ui/action.zod.ts:actionObject.notices`
  * joined: each action notice's `visible`, the action's own
@@ -241,6 +244,7 @@ const POSITIONS: ReadonlyArray<readonly [string, () => z.ZodType]> = [
   ['data/field.zod.ts:FieldSchema.readonlyWhen', () => slot(FieldSchema, 'readonlyWhen')],
   ['data/field.zod.ts:FieldSchema.requiredWhen', () => slot(FieldSchema, 'requiredWhen')],
   ['data/field.zod.ts:SelectOptionSchema.visibleWhen', () => slot(SelectOptionSchema, 'visibleWhen')],
+  ['data/field.zod.ts:InlineGridColumnSchema.visibleWhen', () => slot(InlineGridColumnSchema, 'visibleWhen')],
   ['data/field.zod.ts:InlineGridColumnSchema.readonlyWhen', () => slot(InlineGridColumnSchema, 'readonlyWhen')],
   ['data/field.zod.ts:InlineGridColumnSchema.requiredWhen', () => slot(InlineGridColumnSchema, 'requiredWhen')],
   ['data/hook.zod.ts:HookSchema.condition', () => slot(HookSchema, 'condition')],
@@ -284,10 +288,10 @@ const POSITIONS: ReadonlyArray<readonly [string, () => z.ZodType]> = [
 ];
 
 describe('every evaluated slot refuses the two shapes no engine can run', () => {
-  it('reaches exactly the 34 declaring positions the census enumerated', () => {
+  it('reaches exactly the 35 declaring positions the census enumerated', () => {
     // A position that stops being reachable must red here rather than fall out
     // of the table: that silent drop is the #17630 failure in another costume.
-    expect(POSITIONS.length).toBe(34);
+    expect(POSITIONS.length).toBe(35);
     for (const [key, get] of POSITIONS) {
       expect(() => get(), `unreachable: ${key}`).not.toThrow();
     }
@@ -328,7 +332,7 @@ describe('every evaluated slot refuses the two shapes no engine can run', () => 
   });
 
   it('CONTROL — the persistence contract is NOT narrowed and still accepts both shapes', () => {
-    // This is what makes the 34 `false`s above a reading. Ruling item 2:
+    // This is what makes the 35 `false`s above a reading. Ruling item 2:
     // `ExpressionSchema` / `ExpressionInputSchema` keep `source` OR `ast`.
     for (const schema of [ExpressionSchema, ExpressionInputSchema, PredicateInputSchema]) {
       expect(schema.safeParse(AST_ONLY).success).toBe(true);
@@ -336,7 +340,7 @@ describe('every evaluated slot refuses the two shapes no engine can run', () => 
     }
   });
 
-  it('CONTROL — a healthy predicate still parses at every one of the 34 positions', () => {
+  it('CONTROL — a healthy predicate still parses at every one of the 35 positions', () => {
     // The narrowing removes accepted shapes and adds none. The settings-manifest
     // pair speaks its own closed non-CEL grammar (#7169), so it gets the
     // predicate that grammar accepts; every other slot gets CEL.
