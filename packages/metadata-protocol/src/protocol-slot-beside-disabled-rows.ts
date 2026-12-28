@@ -140,10 +140,12 @@ function inPlaceOf(host: SlotHost, type: string, { name, member, binding, record
     if (!hides(binding)) return undefined;
     // A row deleted since it was registered is not served from this record.
     const isStored = (id: string | null): boolean => stored.some((row) => (row.package_id || null) === id);
+    const last = [...recorded].reverse().find(([id]) => (id === null || !hides(id)) && isStored(id));
     // Nor is a `doc` row of no package beside the one enabled holder: without
-    // the disabled package's row over it, the disable took it out of the slot.
-    const isHealedAway = (id: string | null, entry: unknown): boolean => id === null && singular === 'doc' && declinesLeftoverDocRow(host, registry, name, entry);
-    const row = [...recorded].reverse().find(([id, entry]) => (id === null || !hides(id)) && isStored(id) && !isHealedAway(id, entry))?.[1];
+    // the disabled package's row over it, the disable took it out of the slot,
+    // and left the slot empty.
+    const isTakenOut = last?.[0] === null && singular === 'doc' && declinesLeftoverDocRow(host, registry, name, last[1]);
+    const row = isTakenOut ? undefined : last?.[1];
     return { row, shippers };
 }
 

@@ -276,6 +276,16 @@ describe('arrangements where the disabled package has more to do with the item t
         });
     });
 
+    // The disable takes the row of no package out of the slot, and leaves it empty: the enabled package's row loaded before is not served from the record.
+    it('doc: it ships the item too, and is disabled after the load: a row of no package that left the slot uncovers no other', async () => {
+        for (const shippers of [[ON, OFF], [OFF, ON]]) for (const seeds of [[ENV_ROW], [ON_ROW, ENV_ROW], [ENV_ROW, ON_ROW]]) {
+            const at = { shippers, when: 'disabled after' } as const;
+            const without = await (await boot('doc', seeds, at)).doors();
+            const d = await boot('doc', [...seeds, OFF_ROW], at);
+            expect(await d.doors(), `${shippers.join()}: ${spelled(seeds)}`).toEqual(without);
+        }
+    });
+
     it('doc: beside a row of no package, the list is answered, as with nothing disabled', async () => {
         const d = await boot('doc', [ENV_ROW, OFF_ROW], { shippers: [ON, THIRD, OFF] });
         expect((await d.get('/:type', { type: 'doc' })).status).toBe(200);
