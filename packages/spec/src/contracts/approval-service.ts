@@ -744,6 +744,18 @@ export interface ApprovalRequestRow {
    *   resubmit doors refuse such a request with `INVALID_STATE`, by the same
    *   read, so the Recall and Resubmit actions read it to hide themselves.
    *   Optional only because a server that predates it does not send it.
+   * - `can_recall_as_editor` — true on a `pending` request whose step says
+   *   `recallBy: 'record_editors'`, for a person who did not submit it and may
+   *   edit its record: the recall door admits them. Computed by the door's own
+   *   rule, on a request read by id and on a list of ONE record
+   *   (`listRequests` with `object` and `recordId`); a list that names no
+   *   record, the inbox, serves `false` without asking. Optional only because
+   *   a server that predates it does not send it.
+   *
+   * A caller who sees a request only through that rule is served its row
+   * alone: `payload`, the record's title and every value read from the record
+   * are left out, and its history, comments and files answer as for a request
+   * the caller may not read.
    *
    * Absent when the row is surfaced outside a service read with a user context
    * (e.g. a raw data-API grid); a `record.viewer.*` predicate then fails closed.
@@ -757,6 +769,7 @@ export interface ApprovalRequestRow {
     reassign_refused_user_id?: string | null;
     reassign_refused_user_ids?: string[];
     superseded?: boolean;
+    can_recall_as_editor?: boolean;
   };
 }
 
@@ -1228,7 +1241,9 @@ export interface ApprovalDecisionAdmissionInput {
    * `returned` request, which the override does not reach. It is judged on
    * the address, not the person: a system context naming the submitter reads
    * `false`, and an administrator who submitted the request but names another
-   * of their addresses reads `true`. A recall's audit row does not record it
+   * of their addresses reads `true`. `false` does not mean the submitter: a
+   * colleague the step's `recallBy: 'record_editors'` admits reads `false`
+   * too, with {@link actorId} naming them. A recall's audit row does not record it
    * (`via_override` is written on decide and reassign rows only).
    * It is an audit fact about the arm this decision took, ⛔ not the decider's
    * standing: an override actor who reassigned the request to themselves
@@ -1338,7 +1353,8 @@ export interface ApprovalDecisionAdmission {
 export interface ApprovalRecallInput {
   /**
    * The actor the recall is recorded against. On a `pending` request: the
-   * submitter, a system context, or a #3424 override actor. On a `returned`
+   * submitter, a system context, a #3424 override actor, or, where the step
+   * says `recallBy: 'record_editors'`, a person who may edit the record. On a `returned`
    * request the submitter alone — see {@link IApprovalService.recall} for why
    * the two sets differ.
    */
@@ -1880,7 +1896,12 @@ export interface IApprovalService {
    * - `pending` — the submitter, a system context, or a #3424 override actor
    *   (the stuck-request recovery path: the same privilege carried by
    *   {@link ApprovalRequestRow}'s `viewer.can_override`, and scoped to
-   *   `pending` for the same reason).
+   *   `pending` for the same reason). Where the request's step says
+   *   `recallBy: 'record_editors'`, also a person of the organization who may
+   *   edit the record at that moment, by the security service's judgement of
+   *   an update of it (`viewer.can_recall_as_editor`): never an agent, a
+   *   service principal, a guest or an external member. The submitter is then
+   *   told who took it back.
    * - `returned` (ADR-0044) — the submitter ALONE, and only on the LATEST
    *   `returned` request of its (run, node): they abandon the revision window
    *   instead of resubmitting, the request flips `returned → recalled`, and
