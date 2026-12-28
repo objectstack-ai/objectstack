@@ -14,7 +14,8 @@ import {
   checkPackageSource, configImportOfPackage, readFolder, readPackageSource, type FolderFiles, type PackageSource,
 } from './package-source.js';
 import { SyncServer, isLoopbackAddress, type ServedPackage } from './server.js';
-import { PACKAGE_INDEX_FILE, SYNCED_TYPES_IN_WORDS, sourceReader, type Finding, type SourceReader } from './source-file.js';
+import { PACKAGE_INDEX_FILE, sourceReader, type Finding, type SourceReader } from './source-file.js';
+import { SYNCED_TYPES_IN_WORDS } from './synced-types.js';
 import { readSyncState, syncStateFile, type SyncState } from './state.js';
 
 /** A stop with its reason, and the lines that go under it. */
