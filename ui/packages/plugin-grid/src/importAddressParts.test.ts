@@ -1,6 +1,6 @@
 /**
  * ObjectUI – Copyright (c) 2024-present ObjectStack Inc.
- * Licensed under MIT.
+ * Licensed under the Apache-2.0 license.
  */
 
 /** The parts of an address as import targets (objectstack#44370). */

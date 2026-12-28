@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -120,7 +120,7 @@ import { Lock } from 'lucide-react';
  * One quick-filter dimension. Generic by design: the page configures
  * which record fields become filter dropdowns; the plugin resolves each one's
  * options from the object schema (select options / lookup reference records) so
- * no business field names are baked into the (MIT) plugin.
+ * no business field names are baked into the plugin.
  */
 export interface QuickFilterDef {
   /** Record field / dot-path the dimension filters on. */
