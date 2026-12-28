@@ -639,7 +639,7 @@ export function applyNormalizedComparison(builder: any, join: 'and' | 'or', expr
   const list = (sqlOp: 'in' | 'not in'): boolean => {
     if (!Array.isArray(value) || value.length === 0) return false;
     // [ADR-0172 D3] A long list is one bound value on PostgreSQL and SQLite.
-    const { sql, bindings } = longListTest(builder, expr, value, sqlOp === 'not in', false) ?? {
+    const { sql, bindings } = longListTest(builder, expr, value, sqlOp === 'not in') ?? {
       sql: `${expr.sql} ${sqlOp} (${value.map(() => '?').join(', ')})`,
       bindings: [...expr.bindings, ...value],
     };

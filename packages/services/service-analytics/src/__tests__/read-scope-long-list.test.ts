@@ -28,7 +28,7 @@ const amounts = (n: number) => Array.from({ length: n }, (_, i) => i * 2 - 10);
 const leaf = (set: string[]) =>
   UnitSharedRecordIds.read({ object: TABLE, user: 'u1', recipientType: 'business_unit', organization: 'org_a', units: set });
 
-const TYPES: Record<string, string> = { label: 'text', amount: 'number' };
+const TYPES: Record<string, string> = { label: 'text', amount: 'number', loose: 'number' };
 const optionsOf = (dialect: string | undefined): ReadScopeCompileOptions => ({
   object: TABLE,
   dialect,
@@ -80,6 +80,11 @@ for (const cell of CELLS) {
         { name: GRANTS, fields: Object.fromEntries(['object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level', 'source', 'organization_id'].map((f) => [f, text])) },
       ]);
       await driver.bulkCreate(TABLE, [...Array.from({ length: ROWS }, (_, i) => ({ id: `r${i}`, label: `t${i}`, amount: i - 10 })), { id: 'empty' }]);
+      // Declared a number, stored as text.
+      await driver.execute(`alter table "${TABLE}" add column loose varchar(40)`);
+      for (let i = 0; i < ROWS; i++) {
+        await driver.execute(`update "${TABLE}" set loose = '${i % 2 ? i : `${i}.0`}' where id = 'r${i}'`);
+      }
       await driver.bulkCreate(GRANTS, Array.from({ length: ROWS / 2 }, (_, i) => ({
         id: `g${i}`, object_name: TABLE, record_id: `r${i}`, recipient_type: 'business_unit', recipient_id: `bu_${i * 50}`,
         access_level: 'read', source: 'rule', organization_id: 'org_a',
@@ -99,6 +104,8 @@ for (const cell of CELLS) {
           ['text $nin', (list) => ({ label: { $nin: list } }), labels(n), true],
           ['number $in', (list) => ({ amount: { $in: list } }), amounts(n), false],
           ['number $nin', (list) => ({ amount: { $nin: list } }), amounts(n), true],
+          ['number $in, stored as text', (list) => ({ loose: { $in: list } }), amounts(n), false],
+          ['number $nin, stored as text', (list) => ({ loose: { $nin: list } }), amounts(n), true],
         ];
         for (const [name, scopeOf, list, negated] of cases) {
           const answer = await idsOf(scopeOf(list));

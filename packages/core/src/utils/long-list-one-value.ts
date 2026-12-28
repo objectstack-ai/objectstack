@@ -12,7 +12,8 @@
  * | Dialect | `$in` | `$nin` |
  * |---|---|---|
  * | PostgreSQL | `col = ANY(?)`, an array | `col <> ALL(?)` |
- * | SQLite | `col IN (SELECT value FROM json_each(?))`, a JSON array | `col NOT IN (…)` |
+ * | SQLite, text | `col IN (SELECT value FROM json_each(?))`, a JSON array | `col NOT IN (…)` |
+ * | SQLite, numbers | `col IN (SELECT value * ? FROM json_each(?))`, with `1` | `col NOT IN (…)` |
  *
  * MySQL is not here: its client writes the values into the statement's text, so
  * nothing is counted (70,000 values answered on MySQL 8.0.46).
@@ -32,15 +33,19 @@
  * PostgreSQL gives the array the column's type and reads each member as it
  * reads a single parameter, so a member it refuses is refused the same way.
  *
- * SQLite compares a JSON member as it is, and does NOT convert a number for a
- * text column, which it does for a bound one. So a list with a number is one
- * value only where the column is declared numeric (`numericColumn`). ⛔ Do not
- * drop that condition, and do not write `SELECT +value` in its place: that
- * converts, but on a REAL column it also rounds the text of a long integer onto
- * its neighbour.
+ * SQLite goes by the column's own storage, which may differ from the field's
+ * declaration, so the two forms must agree on every storage:
  *
- * A list with a member neither form can carry exactly keeps its form
- * ({@link longListAsOneValue} answers `undefined`).
+ * - Text goes as the bare `value`. ⛔ Not as an expression: on a REAL column that
+ *   also rounds the text of a long integer onto its neighbour.
+ * - A number goes as an expression, `value * ?` with `1` bound. A bare `value`
+ *   is NOT converted for a text column, and a bound number is. The bound `1`
+ *   makes it the kind of number the client binds: better-sqlite3 and libsql bind
+ *   every number as REAL, which a text column reads as `5.0`, and sql.js binds a
+ *   32-bit integer as INTEGER, which it reads as `5`. ⛔ Do not write the `1`
+ *   into the statement.
+ * - A list that mixes the two, or has a member neither form can carry exactly,
+ *   keeps its form ({@link longListAsOneValue} answers `undefined`).
  *
  * One rule for the two compilers that bind a list, `driver-sql` and
  * `service-analytics`. ⛔ Neither spells its own.
@@ -52,55 +57,60 @@ export const LONG_LIST_MEMBERS = 1_000;
 /** The dialects on which a long list is bound as one value. */
 export type LongListDialect = 'postgres' | 'sqlite';
 
-/** A long list as one bound value, and the test a column takes against it. */
-export interface LongListOneValue {
-  /** The one value to bind. */
-  readonly value: unknown;
-  /** `column` tested against `placeholder`, which stands for {@link value}. */
-  readonly test: (column: string, placeholder: string, negated: boolean) => string;
-}
+/**
+ * The test of `column` against a long list bound as one value. `bind` takes each
+ * value the test needs, in the order of the text, and answers its placeholder.
+ */
+export type LongListOneValue = (column: string, bind: (value: unknown) => string, negated: boolean) => string;
 
 /** NUL, or half of a surrogate pair: text JSON and a bound value do not carry alike. */
 const NOT_ALIKE_IN_JSON = /[\0\p{Cs}]/u;
 
 /**
- * A number whose decimal text every SQLite build reads back as the same double.
- * SQLite 3.49 rounds some numbers that need an exponent; it reads the rest exactly.
+ * A number whose decimal text every SQLite build reads back as the same double:
+ * a safe integer, or at most 15 digits with no exponent. Some builds round the
+ * text of others onto a neighbour (3.45 at 16 digits, 3.49 with an exponent).
  */
-const isPlainNumber = (member: number): boolean => Number.isFinite(member) && !String(member).includes('e');
+function isPlainNumber(member: number): boolean {
+  if (Number.isInteger(member)) return Number.isSafeInteger(member) && !Object.is(member, -0);
+  const text = String(member);
+  return Number.isFinite(member) && !text.includes('e') && text.replace(/[-.]/g, '').length <= 15;
+}
+
+/** sql.js binds an integer past 32 bits as REAL, as the other clients bind every number, so it is spelled as one. */
+const spelledNumber = (member: unknown): string =>
+  Number.isInteger(member) && member !== ((member as number) | 0) ? `${String(member)}.0` : JSON.stringify(member);
 
 function carriedByPostgres(member: unknown): boolean {
   return member === null || member instanceof Date || ['string', 'number', 'boolean', 'bigint'].includes(typeof member);
 }
 
-function carriedBySqlite(member: unknown, numericColumn: boolean): boolean {
-  if (member === null) return true;
-  if (typeof member === 'string') return !NOT_ALIKE_IN_JSON.test(member);
-  return numericColumn && typeof member === 'number' && isPlainNumber(member);
+/** The JSON text of `members` and the reading of its members, or `undefined` where the list keeps its form. */
+function sqliteJsonList(members: readonly unknown[]): { json: string; numbers: boolean } | undefined {
+  if (members.every((member) => member === null || (typeof member === 'string' && !NOT_ALIKE_IN_JSON.test(member)))) {
+    return { json: JSON.stringify(members), numbers: false };
+  }
+  if (members.every((member) => member === null || (typeof member === 'number' && isPlainNumber(member)))) {
+    return { json: `[${members.map(spelledNumber).join(',')}]`, numbers: true };
+  }
+  return undefined;
 }
-
-const POSTGRES_TEST: LongListOneValue['test'] = (column, placeholder, negated) =>
-  `${column} ${negated ? '<> ALL' : '= ANY'}(${placeholder})`;
-
-const SQLITE_TEST: LongListOneValue['test'] = (column, placeholder, negated) =>
-  `${column} ${negated ? 'NOT IN' : 'IN'} (SELECT value FROM json_each(${placeholder}))`;
 
 /**
  * `members` as one bound value on `dialect`, or `undefined` when the list keeps
- * its form: it is not longer than {@link LONG_LIST_MEMBERS}, or it has a member
- * the one value does not carry exactly. `numericColumn` says that the column is
- * declared to hold numbers; leave it `false` where that is not known.
+ * its form: it is not longer than {@link LONG_LIST_MEMBERS}, or the one value
+ * does not carry its members exactly.
  */
-export function longListAsOneValue(
-  dialect: LongListDialect,
-  members: readonly unknown[],
-  numericColumn: boolean,
-): LongListOneValue | undefined {
+export function longListAsOneValue(dialect: LongListDialect, members: readonly unknown[]): LongListOneValue | undefined {
   if (members.length <= LONG_LIST_MEMBERS) return undefined;
   if (dialect === 'postgres') {
-    return members.every(carriedByPostgres) ? { value: [...members], test: POSTGRES_TEST } : undefined;
+    if (!members.every(carriedByPostgres)) return undefined;
+    return (column, bind, negated) => `${column} ${negated ? '<> ALL' : '= ANY'}(${bind([...members])})`;
   }
-  return members.every((member) => carriedBySqlite(member, numericColumn))
-    ? { value: JSON.stringify(members), test: SQLITE_TEST }
-    : undefined;
+  const list = sqliteJsonList(members);
+  if (list === undefined) return undefined;
+  return (column, bind, negated) => {
+    const member = list.numbers ? `value * ${bind(1)}` : 'value';
+    return `${column} ${negated ? 'NOT IN' : 'IN'} (SELECT ${member} FROM json_each(${bind(list.json)}))`;
+  };
 }

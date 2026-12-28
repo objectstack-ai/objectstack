@@ -35,6 +35,9 @@ const uuid = (i: number): string => `00000000-0000-4000-8000-${String(i).padStar
 /** Text that an array literal or JSON has to quote, each held by one row. */
 const AWKWARD = ['', 'NULL', 'null', '{a,b}', 'a"b', 'a\\b', "it's", 'a,b', ' lead', '1', '1.0', 'é😀', '9007199254740993'];
 
+/** Text under a `number` declaration: a number's spellings, by row. */
+const LOOSE: ((i: number) => string)[] = [(i) => `${i}.0`, String, (i) => `${i}.25`, (i) => ` ${i}`];
+
 /** Value number `i` of each column, for the rows (`i < ROWS`) and for the lists. */
 const VALUE: Record<string, (i: number) => unknown> = {
   label: (i) => AWKWARD[i] ?? `t${i}`,
@@ -102,13 +105,13 @@ function declareLongList(cell: DialectCell): void {
       await driver.bulkCreate(TABLE, [...Array.from({ length: ROWS }, (_, i) => row(i)), { id: 'empty' }]);
 
       const key = cell.id === 'pg' ? 'uuid' : 'varchar(36)';
-      await driver.execute(`create table ${TYPED} (id ${key} primary key, ref ${key}, code integer)`);
+      await driver.execute(`create table ${TYPED} (id ${key} primary key, ref ${key}, code integer, loose varchar(40))`);
       driver.registerExternalObject({
         name: TYPED,
-        fields: { ref: { type: 'text' }, code: { type: 'number' } },
+        fields: { ref: { type: 'text' }, code: { type: 'number' }, loose: { type: 'number' } },
         external: { remoteName: TYPED },
       } as any);
-      await knex(TYPED).insert(Array.from({ length: ROWS }, (_, i) => ({ id: uuid(i), ref: uuid(i + 7), code: i })));
+      await knex(TYPED).insert(Array.from({ length: ROWS }, (_, i) => ({ id: uuid(i), ref: uuid(i + 7), code: i, loose: LOOSE[i % 4]!(i) })));
     }, 60_000);
 
     afterAll(async () => {
@@ -184,6 +187,36 @@ function declareLongList(cell: DialectCell): void {
             expect(await answer(LONG_LIST_MEMBERS + 100)).toEqual(await answer(5));
           });
         }
+      }
+    });
+
+    describe('numbers against a text column: the same rows where the storage differs from the declaration', () => {
+      const LISTS: [string, (n: number) => number[]][] = [
+        ['whole numbers', (n) => Array.from({ length: n }, (_, i) => i)],
+        ['fractions', (n) => Array.from({ length: n }, (_, i) => i + 0.25)],
+      ];
+      for (const [name, list] of LISTS) {
+        for (const op of ['$in', '$nin'] as const) {
+          it(`${op}, ${name}`, async () => {
+            // `loose` is declared a number and stored as text; `label` is declared text.
+            for (const [object, field] of [[TYPED, 'loose'], [TABLE, 'label']] as const) {
+              const members = [...list(2_500), 5_000_000_000];
+              const { answer, bound } = await sent(() => idsOf(object, { [field]: { [op]: members } }));
+              expect(answer, field).toEqual(await inRuns(object, field, op, members));
+              if (cell.id !== 'mysql') expect(bound, field).toBeLessThan(100);
+            }
+          });
+        }
+      }
+
+      if (cell.id === 'sqlite') {
+        it('a stored `4.0` is found, and left out, as by a short list', async () => {
+          for (const n of [5, 2_500]) {
+            const members = Array.from({ length: n }, (_, i) => i + 4);
+            expect(await idsOf(TYPED, { loose: { $in: members } }), `$in of ${n}`).toContain(uuid(4));
+            expect(await idsOf(TYPED, { loose: { $nin: members } }), `$nin of ${n}`).not.toContain(uuid(4));
+          }
+        });
       }
     });
 

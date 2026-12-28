@@ -129,14 +129,19 @@ interface SqlFragment {
 
 /**
  * [ADR-0172 D3] The test of `column` against a long `list` as one bound value,
- * or `undefined` where the list keeps its form. `builder` names the dialect;
- * `numericColumn` says the column is declared to hold numbers.
+ * or `undefined` where the list keeps its form. `builder` names the dialect.
  */
-export function longListTest(builder: any, column: SqlFragment, list: unknown, negated: boolean, numericColumn: boolean): SqlFragment | undefined {
+export function longListTest(builder: any, column: SqlFragment, list: unknown, negated: boolean): SqlFragment | undefined {
   const dialect = LONG_LIST_DIALECTS[builder.client?.dialect];
   if (dialect === undefined || !Array.isArray(list)) return undefined;
-  const long = longListAsOneValue(dialect, list, numericColumn);
-  return long && { sql: long.test(column.sql, '?', negated), bindings: [...column.bindings, long.value] };
+  const long = longListAsOneValue(dialect, list);
+  if (long === undefined) return undefined;
+  const bindings = [...column.bindings];
+  const bind = (value: unknown): string => {
+    bindings.push(value);
+    return '?';
+  };
+  return { sql: long(column.sql, bind, negated), bindings };
 }
 
 /**
@@ -144,8 +149,8 @@ export function longListTest(builder: any, column: SqlFragment, list: unknown, n
  * on Oracle above {@link ORACLE_IN_LIST_MAX_ITEMS} members a parenthesised
  * disjunction of lists that each fit, or one bound value ({@link longListTest}).
  */
-export function emitInList(builder: any, logicalOp: 'and' | 'or', field: string, list: unknown, dialect: InListDialect, numericColumn = false): void {
-  const long = longListTest(builder, { sql: '??', bindings: [field] }, list, false, numericColumn);
+export function emitInList(builder: any, logicalOp: 'and' | 'or', field: string, list: unknown, dialect: InListDialect): void {
+  const long = longListTest(builder, { sql: '??', bindings: [field] }, list, false);
   if (long) {
     builder[logicalOp === 'or' ? 'orWhereRaw' : 'whereRaw'](long.sql, long.bindings);
     return;
@@ -170,8 +175,8 @@ export function emitInList(builder: any, logicalOp: 'and' | 'or', field: string,
  * parenthesised conjunction of lists that each fit, or one bound value
  * ({@link longListTest}).
  */
-export function emitNotInValueTest(qb: any, field: string, list: unknown, dialect: InListDialect, numericColumn = false): void {
-  const long = longListTest(qb, { sql: '??', bindings: [field] }, list, true, numericColumn);
+export function emitNotInValueTest(qb: any, field: string, list: unknown, dialect: InListDialect): void {
+  const long = longListTest(qb, { sql: '??', bindings: [field] }, list, true);
   if (long) {
     qb.orWhereRaw(long.sql, long.bindings);
     return;

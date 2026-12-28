@@ -280,7 +280,7 @@ export class InternalHelpersFacet {
     for (const [column, value] of read.equals) inner.where(column, value);
     for (const [column, values] of read.memberOf) {
       // [ADR-0172 D3] A long set of units is one bound value on PostgreSQL and SQLite.
-      const long = longListTest(inner, { sql: '??', bindings: [column] }, values, false, false);
+      const long = longListTest(inner, { sql: '??', bindings: [column] }, values, false);
       if (long) inner.whereRaw(long.sql, long.bindings);
       else inner.whereIn(column, [...values]);
     }

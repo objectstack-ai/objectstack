@@ -40,7 +40,7 @@ import { lowerFilterCondition, type FilterLoweringOptions } from '@objectstack/s
 import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/data';
 // [#20445] The `$empty` operator's one expansion, asked at {@link compileOperator}'s
 // `$empty` arm for the field's declared row of the ruled per-type table.
-import { expandEmptyOperator, numericColumnFor, type ValueShapeFieldDef } from '@objectstack/spec/data';
+import { expandEmptyOperator, type ValueShapeFieldDef } from '@objectstack/spec/data';
 // [#19995] The engine's own placeholder resolver (`ObjectQL.resolveWhereTokens`
 // is a call to it), run on a read scope, alone, at the ObjectQL merge sites by
 // {@link assertReadScopePlaceholdersResolvable}, and [#20075] before the
@@ -1962,14 +1962,12 @@ function longListSql(
   column: string,
   members: readonly unknown[],
   negated: boolean,
-  numericColumn: boolean,
   params: unknown[],
   opts: ReadScopeCompileOptions,
 ): string | undefined {
   const dialect = normalizeSqlDialect(opts.dialect);
   if (dialect !== 'postgres' && dialect !== 'sqlite') return undefined;
-  const long = longListAsOneValue(dialect, members, numericColumn);
-  return long && long.test(column, bind(params, long.value), negated);
+  return longListAsOneValue(dialect, members)?.(column, (value) => bind(params, value), negated);
 }
 
 /**
@@ -2669,7 +2667,7 @@ function fixedReadLeafSubquerySql(leaf: FixedReadLeaf, params: unknown[], opts: 
   for (const [name, value] of Object.entries(read.equals)) predicates.push(`${quoteIdent(name, 'column')} = ${bind(params, value)}`);
   for (const [name, values] of Object.entries(read.memberOf)) {
     const member = quoteIdent(name, 'column');
-    predicates.push(longListSql(member, values, false, false, params, opts) ?? `${member} IN (${values.map((value) => bind(params, value)).join(', ')})`);
+    predicates.push(longListSql(member, values, false, params, opts) ?? `${member} IN (${values.map((value) => bind(params, value)).join(', ')})`);
   }
   predicates.push(`${column} IS NOT NULL`, `${column} <> ''`);
   return `SELECT ${column} FROM ${quoteIdent(read.table, 'table')} WHERE ${predicates.join(' AND ')}`;
@@ -2767,7 +2765,7 @@ function compileOperator(
   const longList = (negated: boolean): string | undefined => {
     if (!Array.isArray(val) || side(col) !== col) return undefined;
     const members = val.map((v) => comparandInStorageForm(field, v, opts));
-    return longListSql(vcol(), members, negated, numericColumnFor(opts.declaredValueShape?.(field)?.type) !== undefined, params, opts);
+    return longListSql(vcol(), members, negated, params, opts);
   };
   assertNoScalarComparisonOnJsonStoredField(op, val, field, opts);
   switch (op) {
