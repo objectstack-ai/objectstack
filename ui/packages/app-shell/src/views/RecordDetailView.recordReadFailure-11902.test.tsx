@@ -39,6 +39,8 @@
  * "not found", a failure offers a Retry that re-runs the page's own read, and
  * the two controls — a 404 and a found record — render as they did before.
  */
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
