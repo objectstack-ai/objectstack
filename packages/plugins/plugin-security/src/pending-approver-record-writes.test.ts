@@ -6,8 +6,8 @@
 // and each audience below, except that a write by id says "refused" where it
 // said "not found", because the row is one they now read.
 //
-// Whoever reads the record by another right (owner, share, View All) keeps
-// every one of these writes, a step waiting on them or not.
+// Whoever reads the record by another right (owner, share, View All, Modify All)
+// keeps every one of these writes, a step waiting on them or not.
 //
 // The details that ask for READ on their master by declaration, and the share
 // link, are `pending-approver-read-admission.test.ts`'s.
@@ -37,6 +37,7 @@ const setWith = (name: string, record: Record<string, unknown>) => ({
 const EVERY_ROW = setWith('qa_pd_writes_every_row', { readScope: 'own', writeScope: 'org' });
 const REPORTS = setWith('qa_pd_writes_reports_rows', { readScope: 'own', writeScope: 'own_and_reports' });
 const VIEW_ALL = setWith('qa_pd_view_all', { readScope: 'own', writeScope: 'own_and_reports', viewAllRecords: true });
+const MODIFY_ALL = setWith('qa_pd_modify_all', { readScope: 'own', writeScope: 'own', modifyAllRecords: true });
 /** Row rules on the write verbs. */
 const MEMBER = {
   ...setWith('qa_pd_member', {}),
@@ -49,7 +50,7 @@ const context = (set: { name: string }, extra: Record<string, unknown> = {}) =>
 /** `d_review` and `d_shared` are someone else's, `d_own` is the approver's, and each has a second record; a step waits on both of `waitingOn`. */
 const boot = async (waitingOn: readonly string[]) => {
   const h = await bootApprovals({
-    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MEMBER],
+    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MODIFY_ALL, MEMBER],
     fallbackPermissionSet: NOTHING.name,
     objects: [SysRecordShare, ...([[CASE, 'private'], [NOTICE, 'public_read_write']] as const).flatMap(([record, sharingModel]) => [
       { name: record, label: record, sharingModel, fields: { name: textField('name') } },
@@ -162,6 +163,7 @@ describe('a step on a record opens its read, and no write of the record or of it
     ['they own it', 'own', context(EVERY_ROW)],
     ['it is shared with them', 'shared', context(EVERY_ROW)],
     ['they hold View All', 'review', context(VIEW_ALL)],
+    ['they hold Modify All', 'review', context(MODIFY_ALL)],
   ] as const) {
     it(`who reads the record by another right (${right}) keeps every write, a step waiting on them or not`, async () => {
       const [waiting, none] = [await boot([`d_${key}`]), await boot([])];

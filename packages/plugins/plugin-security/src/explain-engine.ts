@@ -91,7 +91,7 @@ import {
 import { grantSetNameOf } from './grant-permission-set-name.js';
 import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { askedByAWrite, isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { askedByAWrite, isAskedByAWrite, isExternalAudienceContext, isUnownedBusinessObject, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { externalGrantHolder } from './external-owd-grant-stamp.js';
 import { unitShareRule, withUnitShareSentences, type UnitShareAnswer, type UnitShareRow } from './explain-unit-shares.js';
 import { owdBaselineSentence, ROW_RULE_MISSING, rowRuleMissingReading, type OwdReading } from './explain-unowned-rows.js';
@@ -3121,14 +3121,16 @@ export async function explainRecordsForAsker(
   const decision = decisionOf({ ...pass, layers: structuredClone(pass.layers) }, undefined);
   // The sharing read filter is the principal's, for the object: no record id
   // reaches it, so it is asked once per (object, context) for the batch, as
-  // one explanation asks it once.
+  // one explanation asks it once. A write's own question (`askedByAWrite`) is
+  // another question, and so are the two reads memoised below.
   const readFilters = new Map<unknown, Map<string, Promise<unknown | null>>>();
   const sharedReadFilter = (ask: NonNullable<ExplainEngineDeps['sharingReadFilter']>) =>
     (object: string, context: any): Promise<unknown | null> => {
       let byObject = readFilters.get(context);
       if (!byObject) readFilters.set(context, (byObject = new Map()));
-      let answer = byObject.get(object);
-      if (!answer) byObject.set(object, (answer = ask(object, context)));
+      const key = `${isAskedByAWrite()}\u0000${object}`;
+      let answer = byObject.get(key);
+      if (!answer) byObject.set(key, (answer = ask(object, context)));
       return answer;
     };
   const verdictById = new Map<string, NonNullable<ExplainDecision['record']>>();

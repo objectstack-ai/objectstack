@@ -1036,9 +1036,8 @@ export class SharingService implements ISharingService {
    * an agent acting on their behalf is not on the slate, and its read is never
    * widened by the delegator's grants (ADR-0090 D10).
    *
-   * ⛔ Nothing on a write's behalf either (`askedByAWrite` in core): the grant
-   * is for reading alone, so a write that needs READ on a row is answered as if
-   * no step waited on the caller.
+   * ⛔ Nothing inside `askedByAWrite` either (core; its doc names who
+   * asks there): that question is answered as if no step waited on the caller.
    */
   private async pendingApproverReadGrants(
     object: string,

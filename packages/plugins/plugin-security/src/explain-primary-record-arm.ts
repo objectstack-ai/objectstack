@@ -29,7 +29,7 @@
  * no resolver.
  */
 
-import { fixedReadLeafRefusal, type ReadableIdsRefusalLog } from '@objectstack/core';
+import { fixedReadLeafRefusal, isAskedByAWrite, type ReadableIdsRefusalLog } from '@objectstack/core';
 import { isComposedReadableIds, isReadableIds, type ReadableIds } from '@objectstack/spec/data';
 
 /** The evaluator the explainer's refusals name. */
@@ -197,7 +197,8 @@ export function resolvePrimaryRecordArmsAtRecord(
 /**
  * A resolver for a batch of explanations: one question per (context, parent
  * object, record id) is read once, and every later record of the batch that points at
- * the same parent record is answered from that read.
+ * the same parent record is answered from that read. A question on a write's
+ * behalf (`askedByAWrite`) is another question.
  */
 export function memoizedReadableParentRecordResolver(): (
   resolve: ReadableParentRecordResolver,
@@ -207,8 +208,9 @@ export function memoizedReadableParentRecordResolver(): (
     let reads = readsByContext.get(context);
     if (reads === undefined) readsByContext.set(context, (reads = new Map()));
     const held = new Set<string>();
+    const onAWritesBehalf = isAskedByAWrite();
     for (const id of ids) {
-      const key = `${parentObject}\u0000${id}`;
+      const key = `${onAWritesBehalf}\u0000${parentObject}\u0000${id}`;
       let read = reads.get(key);
       if (read === undefined) reads.set(key, (read = resolve(parentObject, [id], context).then((set) => set.has(id))));
       if (await read) held.add(id);
