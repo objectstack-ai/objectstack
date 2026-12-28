@@ -533,7 +533,9 @@ const zhHant = {
         harmless: "{{subject}}：這處調整不再起作用。",
         lost: "{{subject}}：這處收緊在新版本裡不再生效，請重新設定。",
         renamed: "應用把這個職位改名為「{{name}}」。",
-        unreadable: "{{subject}}：這份調整讀不出來（{{reason}}），它不起作用。刪除後重新設定。",
+        unreadableSet: "{{subject}}：這份調整無法應用。刪除或修復它之前，這個權限集不授予任何權限（{{reason}}）。",
+        unreadablePosition: "{{subject}}：這份調整無法應用。刪除或修復它之前，這個職位不發任何權限集（{{reason}}）。",
+        unreadableObject: "{{subject}}：這份設定無法應用。刪除或修復它之前，這個物件按「僅負責人」提供（{{reason}}）。",
         vendorAdded: "應用給「{{position}}」新增了權限集「{{set}}」，已生效。",
       },
       action: {
