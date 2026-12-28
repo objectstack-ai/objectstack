@@ -4408,6 +4408,8 @@ const pt = {
       allApps: 'Todos os aplicativos',
       empty: 'Nenhum aplicativo foi configurado para você ainda',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Personalizar a página inicial',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'O que você quer fazer primeiro?',

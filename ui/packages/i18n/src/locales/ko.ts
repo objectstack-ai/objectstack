@@ -4312,6 +4312,8 @@ const ko = {
       allApps: '모든 앱',
       empty: '아직 사용할 수 있는 앱이 설정되지 않았습니다',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: '홈 사용자 지정',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: '먼저 무엇을 하시겠어요?',

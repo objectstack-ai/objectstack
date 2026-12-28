@@ -4519,6 +4519,8 @@ const ru = {
       allApps: 'Все приложения',
       empty: 'Для вас ещё не настроено ни одного приложения',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Настроить главную',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'С чего вы хотите начать?',

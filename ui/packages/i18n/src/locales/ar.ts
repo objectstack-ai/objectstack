@@ -4711,6 +4711,8 @@ const ar = {
       allApps: 'كل التطبيقات',
       empty: 'لم يتم إعداد أي تطبيقات لك بعد',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'تخصيص الصفحة الرئيسية',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'ماذا تريد أن تفعل أولاً؟',
