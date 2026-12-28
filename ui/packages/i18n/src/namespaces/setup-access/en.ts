@@ -537,7 +537,9 @@ const en = {
         harmless: "{{subject}}: this adjustment no longer has any effect.",
         lost: "{{subject}}: this tightening no longer takes effect in the new version. Set it again.",
         renamed: "The app renamed the position to “{{name}}”.",
-        unreadable: "{{subject}}: this adjustment cannot be read ({{reason}}), so it does not apply. Delete it, then set it again.",
+        unreadableSet: "{{subject}}: this adjustment cannot be applied, so the set grants nothing until the adjustment is deleted or repaired ({{reason}}).",
+        unreadablePosition: "{{subject}}: this adjustment cannot be applied, so the position distributes no permission set until the adjustment is deleted or repaired ({{reason}}).",
+        unreadableObject: "{{subject}}: this setting cannot be applied, so only a record’s owner can see it until the setting is deleted or repaired ({{reason}}).",
         vendorAdded: "The app added permission set “{{set}}” to “{{position}}”; it is in force.",
       },
       action: {

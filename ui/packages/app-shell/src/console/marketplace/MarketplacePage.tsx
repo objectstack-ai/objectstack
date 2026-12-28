@@ -78,6 +78,8 @@ import { MarketplaceFacetFilters } from './MarketplaceFacetFilters.js';
 import { CardLanguagesLine } from './MarketplaceLanguages.js';
 import { indexInstalls, updateTarget, type InstallIndex } from './installState.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
+import { ClosedSetsNote } from './ClosedSetsNote.js';
+import { closedSetsOf, type ClosedPermissionSet } from './closedSets.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import {
   confirmationsWith,
@@ -463,6 +465,8 @@ function MarketplacePageBody() {
     // objectstack#43415 — the addresses the answer says the app opens to
     // callers who are not signed in; `null` when it could not read them.
     openAddresses?: OpenAddress[] | null;
+    // The permission sets this update left granting nothing (`closedSets.ts`).
+    closedSets?: ClosedPermissionSet[];
   } | null>(null);
   const [orgDeploy, setOrgDeploy] = useState<OrgDeployState | null>(null);
   // objectstack#43811 — what the control plane's install answer says the app
@@ -695,6 +699,7 @@ function MarketplacePageBody() {
           ...(result.hotLoaded ? { credentials: { packageId: result.manifestId, note: result.credentialNote } } : {}),
           ...(protocolNote ? { protocolNote } : {}),
           openAddresses: result.openAddresses,
+          closedSets: closedSetsOf(result),
         });
         await load();
         // On `hotLoaded` the runtime registered the package before it answered,
@@ -919,6 +924,7 @@ function MarketplacePageBody() {
             <div className={`whitespace-pre-wrap rounded-md border p-3 text-sm ${orgMsg.ok ? 'border-green-500/30 bg-green-500/5 text-green-700 dark:text-green-400' : 'border-destructive/30 bg-destructive/5 text-destructive'}`}>
               {orgMsg.text}
               {orgMsg.protocolNote ? <ProtocolCheckSkippedNote text={orgMsg.protocolNote} /> : null}
+              <ClosedSetsNote sets={orgMsg.closedSets} />
               <OpenAddressesNote source={orgMsg} />
               {orgMsg.ok && orgMsg.credentials ? (
                 <ConnectorCredentialsStep
