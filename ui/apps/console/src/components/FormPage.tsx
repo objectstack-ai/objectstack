@@ -168,6 +168,7 @@ import {
   cn,
 } from '@object-ui/components';
 import {
+  useAppDesignMode,
   SchemaRendererContext,
   declaredUserMessage,
   delegationScopeMessage,
@@ -2655,6 +2656,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   // `language` is the visitor's, read by `buildSections` to collapse a field
   // entry's inline locale map (objectui#13380).
   const { t, language } = useObjectTranslation();
+  const designing = useAppDesignMode();
   /**
    * The fetch the INTERNAL route talks to the API over: the host's
    * authenticated fetch, published by the console shell as
@@ -3111,6 +3113,14 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     // in a field — is that step's Next.
     if (wizardView && !onLastStep) {
       handleWizardNext(loaded.object);
+      return;
+    }
+    // objectstack#46474 — an app in Design mode writes no record, and this form
+    // writes with a request of its own, past that mode's read-only data source.
+    if (mode === 'internal' && designing) {
+      const held = t('grid.readOnlyReason.designMode');
+      setError(held);
+      toast.error(held, { id: outcomeToastId });
       return;
     }
     const refusals = findSubmitRefusals(
