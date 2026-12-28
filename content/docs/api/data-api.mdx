@@ -1371,7 +1371,8 @@ driver/strategy.
 A date bucket in a time zone other than UTC has no single SQL statement on SQLite, MySQL or
 MongoDB, because the server groups it from the matching records. The dry run answers
 `501 NOT_IMPLEMENTED` there, also when the zone is the organization's own. The query itself is
-served. Send `"timezone": "UTC"` to see a statement for UTC days.
+served. On SQLite and MySQL, send `"timezone": "UTC"` to see a statement for UTC days; MongoDB has
+none in any zone.
 
 **Response**: `{ success: true, data: { sql: string, params: unknown[] } }`
 

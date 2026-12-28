@@ -137,13 +137,19 @@ for (const cell of CELLS) {
       expect(await ask(byDay())).toEqual([['2026-03-10', 2], ['2026-03-11', 1]]);
     });
 
+    it('an organization on UTC keeps its days and its statement', async () => {
+      expect(await ask(byDay(), 'UTC')).toEqual([['2026-03-10', 2], ['2026-03-11', 1]]);
+      expect(await analytics.generateSql(byDay(), context('UTC'))).toEqual(await analytics.generateSql(byDay(), context()));
+    });
+
     it('the dry run answers what it answers for the same zone named', async () => {
       const printed = (query: never, zone: string) =>
         analytics.generateSql(query, context(zone)).catch((e: Error & { code?: string }) => ({ code: e.code, message: e.message }));
       const silent = await printed(byDay(), EAST);
       expect(silent).toEqual(await printed(byDay({ timezone: EAST }), EAST));
       expect(silent).toMatchObject(cell.label === 'sqlite'
-        ? { code: 'NOT_IMPLEMENTED' }
+        // The way out it names is UTC, never "no timezone": that is what was refused.
+        ? { code: 'NOT_IMPLEMENTED', message: expect.stringContaining('with timezone "UTC", this dry run renders') }
         : { sql: expect.stringContaining(`AT TIME ZONE '${EAST}'`) });
     });
   });
