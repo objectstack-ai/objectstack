@@ -37,6 +37,7 @@ import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
 import '@objectstack/spec/migrations';
+import '@objectstack/spec/automation';
 
 const ORG = 'org_default';
 const PKG = 'com.example.app';
