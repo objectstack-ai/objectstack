@@ -367,6 +367,21 @@ export const PACKAGE_SEAM_UNREADABLE_MESSAGE =
  */
 const LOAD_REFUSAL = Symbol.for('objectstack.service-package.load-refusal');
 
+/** [#46620] The load refusal of a row whose stored JSON does not parse. Quotes nothing from the row. */
+const UNREADABLE_ROW_REASON =
+  'The stored JSON of this version cannot be read, so the server does not load it. Publish the same version again to '
+  + 'replace it, or delete the package.';
+
+/** A stored JSON column as the object it holds, or `undefined` when it holds none. */
+function parseStoredObject(text: unknown): object | undefined {
+  try {
+    const value: unknown = JSON.parse(text as string);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Brand for the refusal below, so only IT is re-thrown out of the read catches. */
 const SEAM_UNREADABLE = Symbol.for('objectstack.service-package.seam-unreadable');
 
@@ -619,6 +634,24 @@ export class PackageServicePlugin implements Plugin {
       const refused = loadRefusals.get(record.id);
       return refused?.hash === record.hash ? Object.assign(record, { [LOAD_REFUSAL]: refused.reason }) : record;
     };
+    // [#46620] One `sys_packages` row as a record. A row whose JSON does not parse
+    // is still a stored package: answered as one the boot refuses to load, it can
+    // be listed, replaced by publishing the version again, and deleted. Thrown on,
+    // it would fail those three, and the packages beside it in the list.
+    const storedRecord = (row: any): PackageRecord => {
+      const manifest = parseStoredObject(row.manifest);
+      const metadata = parseStoredObject(row.metadata);
+      const record = {
+        id: row.id,
+        version: row.version,
+        manifest: (manifest ?? { id: row.id, version: row.version }) as ObjectStackManifest,
+        metadata: (metadata ?? {}) as PackageMetadata,
+        hash: row.hash,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+      };
+      return manifest && metadata ? withLoadRefusal(record) : Object.assign(record, { [LOAD_REFUSAL]: UNREADABLE_ROW_REASON });
+    };
 
     // Create the package service
     const packageService: PackageService = {
@@ -730,15 +763,7 @@ export class PackageServicePlugin implements Plugin {
           }
 
           const row = rows[0];
-          return withLoadRefusal({
-            id: row.id,
-            version: row.version,
-            manifest: JSON.parse(row.manifest),
-            metadata: JSON.parse(row.metadata),
-            hash: row.hash,
-            created_at: row.created_at,
-            updated_at: row.updated_at,
-          });
+          return storedRecord(row);
         } catch (error) {
           // [commit ab47f6974] The seam refusal is the ONE throw this catch must not
           // swallow: swallowing it would restore the exact `null` the refusal
@@ -773,28 +798,7 @@ export class PackageServicePlugin implements Plugin {
           // answering seam with zero rows still returns `[]` below.
           if (!isResultSet(result)) throw packageSeamUnreadableError();
 
-          return normalizeRows(result).flatMap((row: any): PackageRecord[] => {
-            try {
-              return [withLoadRefusal({
-                id: row.id,
-                version: row.version,
-                manifest: JSON.parse(row.manifest),
-                metadata: JSON.parse(row.metadata),
-                hash: row.hash,
-                created_at: row.created_at,
-                updated_at: row.updated_at,
-              })];
-            } catch (error) {
-              // [#46620] One row whose stored JSON does not parse is that row's
-              // failure: the packages beside it are still listed, and hydrated.
-              logger.error(
-                `Package '${row.id}@${row.version}' is left out of the package list and is not loaded at boot: its `
-                  + 'sys_packages row does not hold readable JSON. Publish that version again to replace the row.',
-                error as Error,
-              );
-              return [];
-            }
-          });
+          return normalizeRows(result).map(storedRecord);
         } catch (error) {
           // [commit ab47f6974] As in `get()`: swallowing the seam refusal would
           // answer "nothing installed" over a driver this method never queried.
@@ -890,7 +894,12 @@ export class PackageServicePlugin implements Plugin {
         // lifetime. A dependency cycle costs nothing but its own order — its
         // members keep list order and the cycle is reported by name; nothing
         // throws out of the hydrate.
-        const rows = await packageService.list();
+        const rows = (await packageService.list()).filter((rec) => {
+          if ((rec as unknown as Record<symbol, unknown>)[LOAD_REFUSAL] === undefined) return true;
+          // [#46620] No refusal is recorded before this loop, so the only mark here is an unreadable row's.
+          logger.error(`Package '${rec.id}@${rec.version}' from sys_packages was NOT loaded. ${UNREADABLE_ROW_REASON}`);
+          return false;
+        });
         const { ordered, cycles } = orderHydrationBatch(rows.map((rec) => {
           const id = rec?.manifest?.id;
           return {

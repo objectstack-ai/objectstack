@@ -9,7 +9,7 @@ Metadata-protocol: none
 
 **A published package is found, and deleting it says so.** `POST /api/v1/packages/publish` stores a package that the running server loads at its next start. Until then `GET /api/v1/packages` left it out, `GET /api/v1/packages/ID` answered `404`, and `DELETE /api/v1/packages/ID` answered `404` after deleting it. Now the three doors agree:
 
-- The list and the detail door serve it with `status: "installing"`, `writable: false` and `disableable: false`. A stored package that the last start refused to load is served with `status: "error"` and the reason in `errorMessage`. A version published over a package that is already installed changes neither door's answer until the next start.
+- The list and the detail door serve it with `status: "installing"`, `writable: false` and `disableable: false`. A stored package that the last start refused to load is served with `status: "error"` and the reason in `errorMessage`. So is a stored package whose JSON cannot be read: publishing the same version again replaces it, and `DELETE` removes it. One such row used to leave the list, and every restart, without any stored package. A version published over a package that is already installed changes neither door's answer until the next start.
 - `DELETE` answers `200`, names the removed version in `message`, and the uninstall is recorded in the audit log. A second `DELETE` answers `404`.
 
 **`DELETE` now refuses two cases it let through before the next start**, with the answers it already gave after it:

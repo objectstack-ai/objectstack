@@ -369,14 +369,61 @@ describe('#46620 a store that was not read is never "not found", and no store is
     expect(await p.listed()).toHaveLength(3);
     expect([list.mock.calls.length, get.mock.calls.length]).toEqual([1, 0]);
   });
+});
 
-  it('one row whose JSON does not parse does not take the others out of the list', async () => {
+describe('#46620 a stored row whose JSON cannot be read', () => {
+  const BROKEN = 'com.acme.broken';
+  const UNREADABLE = `${BROKEN}@1.0.0 error`;
+
+  it.each([
+    ['manifest', '{'], ['manifest', 'null'], ['metadata', '{'],
+  ])('%s = %s: listed and served as `error`, beside the others; DELETE removes it and records it', async (column, text) => {
     const p = await boot(newDir());
     await p.publish(PKG);
-    await p.publish('com.acme.broken');
-    await p.sql("UPDATE sys_packages SET manifest = '{' WHERE id = 'com.acme.broken'");
+    await p.publish(BROKEN);
+    await p.sql(`UPDATE sys_packages SET ${column} = '${text}' WHERE id = '${BROKEN}'`);
 
-    expect(await p.listed()).toEqual([`${PKG}@1.0.0 installing`]);
-    expect((await p.call('GET', '/com.acme.broken')).status).toBe(503);
+    expect((await p.listed()).sort()).toEqual([UNREADABLE, `${PKG}@1.0.0 installing`]);
+    expect((await p.call('GET', `/${BROKEN}`)).data).toMatchObject({
+      status: 'error', errorMessage: expect.stringContaining('cannot be read'), manifest: { id: BROKEN, version: '1.0.0' },
+    });
+
+    expect(await p.call('DELETE', `/${BROKEN}`)).toMatchObject({ status: 200, data: { success: true } });
+    expect(p.events).toEqual([expect.objectContaining({ packageId: BROKEN, version: '1.0.0' })]);
+    expect(await p.rows()).toEqual([`${PKG}@1.0.0`]);
+    expect((await p.call('DELETE', `/${BROKEN}`)).status).toBe(404);
+  });
+
+  it('the restart skips it and loads the others; publishing the version again replaces it', async () => {
+    const dir = newDir();
+    const first = await boot(dir);
+    await first.publish(PKG);
+    await first.publish(BROKEN);
+    await first.sql(`UPDATE sys_packages SET manifest = '{' WHERE id = '${BROKEN}'`);
+    await first.destroy();
+    const p = await boot(dir);
+    expect((await p.listed()).sort()).toEqual([UNREADABLE, `${PKG}@1.0.0 installed`]);
+
+    // The publish route reads the stored version before it writes, so that read must answer.
+    await expect(p.store.get(BROKEN, '1.0.0')).resolves.toMatchObject({ id: BROKEN });
+    await p.publish(BROKEN);
+    const replaced = await p.call('GET', `/${BROKEN}`);
+    expect(replaced.data).toMatchObject({ status: 'installing', manifest: { name: BROKEN } });
+    expect(replaced.data).not.toHaveProperty('errorMessage');
+
+    await p.destroy();
+    expect((await (await boot(dir)).listed()).sort()).toEqual([`${BROKEN}@1.0.0 installed`, `${PKG}@1.0.0 installed`]);
+  });
+
+  it('as the pair of a base it still holds the base, until it is deleted', async () => {
+    const p = await boot(newDir());
+    await p.publish(PKG);
+    await p.publish(PAIR);
+    await p.sql(`UPDATE sys_packages SET manifest = '{' WHERE id = '${PAIR}'`);
+
+    expect(await p.call('DELETE', `/${PKG}`)).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+    expect((await p.call('DELETE', `/${PAIR}`)).status).toBe(200);
+    expect((await p.call('DELETE', `/${PKG}`)).status).toBe(200);
+    expect(await p.rows()).toEqual([]);
   });
 });
