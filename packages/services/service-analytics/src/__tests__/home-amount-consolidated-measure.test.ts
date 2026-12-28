@@ -351,22 +351,15 @@ for (const cell of CELLS) {
           });
 
           it('grouped by the code field: each currency\'s home subtotal, and a grand total equal to the KPI', async () => {
-            const result = await services[face]!.queryDataset(
+            const served = await services[face]!.queryDataset(
               DATASET,
               { dimensions: ['currency'], measures: ['home_total', 'raw_total'], totals: { groupings: [[]] } },
               CTX,
-            ).catch((e: Refusal) => e);
-            // The grand total over `raw_total` drops the code, so the door refuses
-            // it; the home field alone is served under the same grand total.
-            expect((result as Refusal).code).toBe('INVALID_FIELD');
-            expect((result as Refusal).status).toBe(400);
-            expect((result as Refusal).member).toBe('raw_total');
-
-            const served = await services[face]!.queryDataset(
-              DATASET,
-              { dimensions: ['currency'], measures: ['home_total'], totals: { groupings: [[]] } },
-              CTX,
             );
+            // The grand total drops the code, so `raw_total` is empty there and named
+            // (#46447); the home total beside it is served.
+            expect(served.totals?.[0]?.rows[0]).toMatchObject({ raw_total: null });
+            expect(served.totals?.[0]?.notAdded).toEqual({ raw_total: 'currency' });
             expect(byCode(served.rows, 'home_total')).toEqual(HOME_BY_CODE);
             expect(Number((served.totals?.[0]?.rows[0] as Record<string, unknown>).home_total)).toBe(HOME_TOTAL);
             expect(column(served, 'home_total')?.currency).toBe(HOME);
