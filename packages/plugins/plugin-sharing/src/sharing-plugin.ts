@@ -1240,10 +1240,6 @@ export class SharingServicePlugin implements Plugin {
         ctx.logger.warn('SharingServicePlugin: business-unit parent-loop guard not bound', { error: err?.message });
       }
 
-      // [ADR-0117 D9] The second binding: the databases are connected now, so
-      // it is known whether a write of a unit can have a transaction.
-      this.bindCompanyLimit(ctx, engine, { requireTransaction: engine.canRequireTransaction?.('sys_business_unit') === true });
-
       // No unit may take the id a `unique: 'company'` key folds an empty
       // company to (`business-unit-reserved-id-guard.ts`). Bound here for the
       // reason above.
@@ -1252,6 +1248,10 @@ export class SharingServicePlugin implements Plugin {
       } catch (err: any) {
         ctx.logger.warn('SharingServicePlugin: business-unit reserved-id guard not bound', { error: err?.message });
       }
+
+      // [ADR-0117 D9] The second binding: the databases are connected now, so
+      // it is known whether a write of a unit can have a transaction.
+      this.bindCompanyLimit(ctx, engine, { requireTransaction: engine.canRequireTransaction?.('sys_business_unit') === true });
 
       // [#5103] Record delete ⇒ every share on that record is revoked, whatever
       // its source, so no table of dangling grants accumulates. Same reasoning
