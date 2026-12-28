@@ -13,6 +13,7 @@
 // link, are `pending-approver-read-admission.test.ts`'s.
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { SysBusinessUnit, SysBusinessUnitMember } from '@objectstack/platform-objects/identity';
 import { SysRecordShare } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/index.js';
 import { DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
@@ -38,6 +39,7 @@ const EVERY_ROW = setWith('qa_pd_writes_every_row', { readScope: 'own', writeSco
 const REPORTS = setWith('qa_pd_writes_reports_rows', { readScope: 'own', writeScope: 'own_and_reports' });
 const VIEW_ALL = setWith('qa_pd_view_all', { readScope: 'own', writeScope: 'own_and_reports', viewAllRecords: true });
 const MODIFY_ALL = setWith('qa_pd_modify_all', { readScope: 'own', writeScope: 'own', modifyAllRecords: true });
+const COMPANY = setWith('qa_pd_company', { readScope: 'company', writeScope: 'company' });
 /** Row rules on the write verbs. */
 const MEMBER = {
   ...setWith('qa_pd_member', {}),
@@ -47,12 +49,17 @@ const MEMBER = {
 const context = (set: { name: string }, extra: Record<string, unknown> = {}) =>
   ({ userId: 'u_approver', positions: [], permissions: [set.name], tenantId: DEFAULT_ORGANIZATION_ID, ...extra });
 
+/** Two companies side by side. The records of `d_review` are the East's; the others name none. */
+const [EAST, SOUTH] = ['u_east', 'u_south'];
+/** Holds the `company` depth at a post there. */
+const atPostIn = (unit: string) => context(COMPANY, { permissionSetAddresses: [{ packageId: null, name: COMPANY.name, posts: [{ position: 'qa_pd_post', unit }] }] });
+
 /** `d_review` and `d_shared` are someone else's, `d_own` is the approver's, and each has a second record; a step waits on both of `waitingOn`. */
 const boot = async (waitingOn: readonly string[]) => {
   const h = await bootApprovals({
-    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MODIFY_ALL, MEMBER],
+    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MODIFY_ALL, COMPANY, MEMBER],
     fallbackPermissionSet: NOTHING.name,
-    objects: [SysRecordShare, ...([[CASE, 'private'], [NOTICE, 'public_read_write']] as const).flatMap(([record, sharingModel]) => [
+    objects: [SysRecordShare, SysBusinessUnit, SysBusinessUnitMember, ...([[CASE, 'private'], [NOTICE, 'public_read_write']] as const).flatMap(([record, sharingModel]) => [
       { name: record, label: record, sharingModel, fields: { name: textField('name') } },
       {
         name: lineOf(record), label: lineOf(record), sharingModel: 'controlled_by_parent',
@@ -66,9 +73,10 @@ const boot = async (waitingOn: readonly string[]) => {
     seed: async (engine) => {
       const put = (object: string, row: Record<string, unknown>) =>
         engine.insert(object, { owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID, name: String(row.id), ...row }, { context: SYS });
+      for (const id of [EAST, SOUTH]) await engine.insert('sys_business_unit', { id, name: id, kind: 'company', active: true, organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYS });
       for (const record of [CASE, NOTICE]) {
         for (const key of ['review', 'own', 'shared']) {
-          for (const id of [`d_${key}`, `d_${key}_2`]) await put(record, { id, owner_id: key === 'own' ? 'u_approver' : 'u_submitter' });
+          for (const id of [`d_${key}`, `d_${key}_2`]) await put(record, { id, owner_id: key === 'own' ? 'u_approver' : 'u_submitter', owning_company_id: key === 'review' ? EAST : null });
           for (const n of [1, 2]) await put(lineOf(record), { id: `l_${key}_${n}`, record: `d_${key}` });
         }
       }
@@ -134,6 +142,7 @@ const foretold = async (h: Harness, record: string, key: string, ctx: any) => {
 const SCENES = [
   ['private record, read depth own, write depth org', CASE, context(EVERY_ROW)],
   ['private record, read depth own, write depth own_and_reports', CASE, context(REPORTS)],
+  ['private record of a company their post is not in', CASE, atPostIn(SOUTH)],
   ['public_read_write record, an external member', NOTICE, context(MEMBER, { audience: 'external', posture: 'EXTERNAL' })],
 ] as const;
 
@@ -164,6 +173,7 @@ describe('a step on a record opens its read, and no write of the record or of it
     ['it is shared with them', 'shared', context(EVERY_ROW)],
     ['they hold View All', 'review', context(VIEW_ALL)],
     ['they hold Modify All', 'review', context(MODIFY_ALL)],
+    ['it is a record of the company their post is in', 'review', atPostIn(EAST)],
   ] as const) {
     it(`who reads the record by another right (${right}) keeps every write, a step waiting on them or not`, async () => {
       const [waiting, none] = [await boot([`d_${key}`]), await boot([])];
