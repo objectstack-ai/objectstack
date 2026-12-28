@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 127 |
-| Object name statically decidable | 75 |
+| Write call sites | 129 |
+| Object name statically decidable | 77 |
 | Object name chosen at run time | 52 |
 | Object name spelled inline | 50 |
-| Object name spelled through a `const` | 25 |
+| Object name spelled through a `const` | 27 |
 | Object name is an `object: string` parameter | 4 |
 | Object name is some other run-time expression | 48 |
-| Against a tenancy-enabled object | 73 |
-| Against an object declaring tenancy off | 2 |
-| Threading a tenant context | 81 |
+| Against a tenancy-enabled object | 74 |
+| Against an object declaring tenancy off | 3 |
+| Threading a tenant context | 83 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
-| Threading a decidably elevated (`isSystem`) context | 54 |
+| Threading a decidably elevated (`isSystem`) context | 55 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 56 |
-| Receiver carried a readable engine type | 95 |
+| Threading a context of undecidable elevation | 57 |
+| Receiver carried a readable engine type | 97 |
 | Receiver erased, placed by the object NAME | 29 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
@@ -73,6 +73,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/auth-plugin.ts` | `update` | `sys_user` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/auth-plugin.ts` | `update` | `SystemObjectName.USER` | undecidable | elevated | 1 |
 | `packages/plugins/plugin-auth/src/calendar-feed-revocation.ts` | `delete` | `sys_calendar_feed` | enabled | context, elevation undecidable | 1 |
+| `packages/plugins/plugin-auth/src/calendar-feed-routes.ts` | `delete` | `sys_calendar_feed` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/calendar-feed-routes.ts` | `insert` | `sys_calendar_feed` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/calendar-feed-routes.ts` | `update` | `sys_calendar_feed` | enabled | elevated | 2 |
 | `packages/plugins/plugin-auth/src/credential-change-ends-reset-tokens.ts` | `delete` | `VERIFICATION` | undecidable | PROVABLY NONE | 3 |
@@ -130,6 +131,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/scim-identity-source.ts` | `update` | `sys_user` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/service-account-disabled-owner-sweep.ts` | `update` | `sys_user` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/service-account-doors.ts` | `insert` | `sys_api_key` | disabled | context, elevation undecidable | 1 |
+| `packages/plugins/plugin-auth/src/service-account-doors.ts` | `update` | `sys_api_key` | disabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/service-account-doors.ts` | `insert` | `USER_OBJECT` | undecidable | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/service-account-lifecycle.ts` | `update` | `API_KEY_OBJECT` | undecidable | context, elevation undecidable | 3 |
 | `packages/plugins/plugin-auth/src/service-account-lifecycle.ts` | `delete` | `MEMBER_OBJECT` | undecidable | context, elevation undecidable | 1 |
