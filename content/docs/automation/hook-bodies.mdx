@@ -115,6 +115,18 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.activity.append({ object, recordId, type, summary })` | Adds an entry to a record's activity timeline. The platform stamps the calling user as the actor and the package and body as the entry's `origin`. `type` may not be one only the platform records (`SYS_ACTIVITY_PLATFORM_TYPES`), the record must be one the caller can read, and `metadata` takes at most 8,000 characters as JSON. The entry commits or rolls back with the write that runs the body. Refused inside the body's own `ctx.api.transaction`. | `activity.append` |
 | `ctx.connector(name).<method>(...)` _(planned)_ | Outbound HTTP / SaaS calls. **Not yet wired into the sandbox** — ships with the separate Connector spec. | (separate Connector spec) |
 
+### A restore from the recycle bin — `beforeRestore` and `afterRestore`
+
+A body may list the two restore events, alone or beside `beforeInsert`: on a restore it is handed what an insert hook is handed. [Hooks](/docs/automation/hooks#a-restore-from-the-recycle-bin--beforerestore-and-afterrestore) says when each event runs and what a throw takes back. In a body:
+
+- **`ctx.input`** is the whole record as it will be written, with its own `created_at` and `created_by`; a `secret` field is empty. It has no `id`, as on an insert.
+- **`beforeRestore` reads and refuses, and does not assign.** A field the body changed or deleted refuses the restore with `ERR_HOOK_CHANGED_RESTORED_ROW`. In a body shared with `beforeInsert`, assign only when `ctx.event` is `'beforeInsert'`.
+- **`ctx.previous`** is `null`.
+- **`ctx.result`** is the stored record on `afterRestore`, so the record's id is `ctx.result.id` there. A `beforeRestore` body cannot read the id.
+- **`ctx.user`** is the person who restores.
+- **`ctx.notice`** is absent. A body shared with an insert event calls it as `ctx.notice?.(…)`.
+- **`ctx.api`** reads and writes as on the other write events, in the restore's transaction when it has one. It has no call that restores an entry.
+
 ### Which day it is — `ctx.timezone`
 
 A day depends on where you stand: `new Date().toISOString().slice(0, 10)` is the UTC day, which is another day than your organization's for some hours of every day. Turn a moment into a day in the organization's zone:
