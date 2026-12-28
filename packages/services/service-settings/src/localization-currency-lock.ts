@@ -159,7 +159,7 @@ export interface CurrencyHold {
 export const holdsCurrency = (hold: CurrencyHold): boolean => hold.objects.length > 0 || hold.exchangeRates > 0;
 
 /** The relation targets of `names`, transitively: the objects a delete can take a row of one of them into the bin under. */
-function binAncestorsOf(schemaOf: (name: string) => unknown, names: readonly string[]): string[] {
+export function binAncestorsOf(schemaOf: (name: string) => unknown, names: readonly string[]): string[] {
   const seen = new Set<string>(names);
   const queue = [...names];
   while (queue.length > 0) {
