@@ -1187,9 +1187,10 @@ export function FilePreviewDialog({
             {about && <p className="truncate text-xs text-muted-foreground sm:min-w-0 sm:shrink-[99]" title={about}>{about}</p>}
           </div>
           {fileControl && (
-            // The control's arrow keys are its own, in a menu it opened too.
+            // The control's arrow keys are its own, in a menu it opened too. It
+            // keeps its width: a long name is cut, and never pushes it over the buttons.
             <div
-              className={isMobile ? 'shrink-0' : 'min-w-0 flex-1'}
+              className={isMobile ? 'shrink-0' : 'flex-1'}
               onKeyDown={(e) => {
                 if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') e.stopPropagation();
               }}

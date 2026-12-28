@@ -47,6 +47,8 @@ let versions: AttachmentVersion[];
 let calls: Array<{ call: string; body?: any }>;
 let restoreRefusal: string | null;
 let readGate: Promise<void> | undefined;
+/** What the first reads of the rows still answer, when they are older than the versions. */
+let rowsBehind: AttachmentVersion[];
 const sent = (call: string) => calls.filter((c) => c.call === call);
 const VERSIONS = 'GET /attachments/a1/versions';
 const RESTORE = 'POST /attachments/a1/versions/1/restore';
@@ -77,7 +79,7 @@ const comment = (id: string, at: number) => ({
 const dataSource = {
   find: async (object: string, query?: any) => {
     if (object === 'sys_attachment') {
-      const now = versions.find((v) => v.current)!;
+      const now = rowsBehind.shift() ?? versions.find((v) => v.current)!;
       return {
         data: [
           { id: 'a1', file_id: now.fileId, file_name: 'contract.zip', mime_type: 'application/zip', size: 10, version_number: versions.length > 1 ? now.versionNumber : null },
@@ -138,6 +140,7 @@ beforeEach(() => {
   calls = [];
   restoreRefusal = null;
   readGate = undefined;
+  rowsBehind = [];
   vi.stubGlobal('fetch', fetchImpl);
   vi.stubGlobal('open', vi.fn());
 });
@@ -209,6 +212,17 @@ describe('the file preview switches versions (objectstack#46527)', () => {
     release();
     await menuButton(dialog, 3);
     expect(dialog.querySelector('[data-preview-old-version]')).toBeNull();
+  });
+
+  it('a version added since the list was read is shown and downloaded as itself, and the list is read again', async () => {
+    rowsBehind = [version(2, 10, true)];
+    versions = [version(3, 20, true), version(2, 10), version(1, 1)];
+    const { user, dialog } = await open();
+    await menuButton(dialog, 3);
+    expect(dialog).toHaveTextContent('Person 3');
+    await user.click(within(dialog).getAllByRole('button', { name: 'Download' })[0]!);
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith('https://bucket.test/f3', '_blank', 'noopener,noreferrer'));
+    expect(await screen.findByText('Version 3', { selector: '[data-attachment-version-mark]' })).toBeInTheDocument();
   });
 
   it('a refused restore is said over the version still shown', async () => {

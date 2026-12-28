@@ -1112,22 +1112,32 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     problem?: string;
     restoredOver?: number;
   } | null>(null);
+  // An answer that arrives after the reader moved to another attachment is not that one's.
+  const ofPreviewed = (said: { problem?: string; restoredOver?: number }) =>
+    setLook((prev) => (prev && prev.attachmentId === previewRow?.id ? { ...prev, ...said } : prev));
   const currentVersion = previewVersions?.find((version) => version.current);
   const looking =
     look?.attachmentId === versionedId && (look?.restoredOver === undefined || look.restoredOver === currentVersion?.versionNumber);
   const shownVersion =
     (looking ? previewVersions?.find((version) => version.versionNumber === look?.versionNumber) : undefined) ?? currentVersion;
   const oldVersion = shownVersion?.current ? undefined : shownVersion;
+  // Somebody added a version since the list was read: read the list again.
+  const listBehind = !!currentVersion && !!versionedNumber && currentVersion.versionNumber > versionedNumber;
+  React.useEffect(() => {
+    if (listBehind) void refresh(true);
+  }, [listBehind, refresh]);
   if (previewIndex !== null && previewRow && shownVersion) {
     const file = previewFiles[previewIndex]!;
     previewFiles[previewIndex] = {
       ...file,
-      ...(oldVersion
+      // The version's own file, for the current one too: it can be newer than
+      // the row. When the row is at it, the row's name is the one after a rename.
+      ...(oldVersion || shownVersion.fileId !== file.id
         ? {
-            id: oldVersion.fileId,
-            name: oldVersion.fileName ?? file.name,
-            mimeType: oldVersion.mimeType ?? undefined,
-            size: oldVersion.size ?? undefined,
+            id: shownVersion.fileId,
+            name: shownVersion.fileName ?? file.name,
+            mimeType: shownVersion.mimeType ?? undefined,
+            size: shownVersion.size ?? undefined,
           }
         : {}),
       // Of the version, not of the attachment's first upload.
@@ -1542,6 +1552,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             previewVersions && shownVersion && previewVersions.length > 1 ? (
               <React.Suspense fallback={null}>
                 <PreviewVersionMenu
+                  key={previewRow.id}
                   versions={previewVersions}
                   shown={shownVersion}
                   onShow={(version) =>
@@ -1550,8 +1561,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                   restore={(version, current, note) => restoreVersion(attachmentOfRow(previewRow), version, current, note)}
                   canChange={uploadOffered && !uploading && look?.restoredOver === undefined}
                   confirm={confirmDelete}
-                  onRestored={() => setLook((prev) => prev && { ...prev, problem: undefined, restoredOver: currentVersion?.versionNumber })}
-                  onProblem={(problem) => setLook((prev) => prev && { ...prev, problem })}
+                  onRestored={() => ofPreviewed({ problem: undefined, restoredOver: currentVersion?.versionNumber })}
+                  onProblem={(problem) => ofPreviewed({ problem })}
                   describeError={friendlyError}
                   t={t}
                 />
