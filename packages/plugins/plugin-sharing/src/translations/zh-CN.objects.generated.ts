@@ -155,6 +155,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "接收方",
         help: "具体把访问权限给哪一个用户、团队、业务单元、岗位或队列；接收方类型为「字段」时，填写保存共享对象用户的那个记录字段的名称。"
       },
+      within_record_company: {
+        label: "只给记录所属公司的人",
+        help: "仅用于接收方类型「岗位」。每条记录只共享给任职范围覆盖该记录所属公司的岗位人员：在这家公司任职，或在它的上级任职。没有所属公司的记录只给集团顶层的岗位人员。公司不足两家时不起作用。"
+      },
       recipient_expand_as: {
         label: "业务单元范围",
         help: "用于按记录某个字段所填的业务单元来共享的规则：是否包含该单元的下级单元。暂不可用。"

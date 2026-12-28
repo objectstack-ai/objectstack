@@ -653,6 +653,12 @@ export interface SharingRuleRow {
   criteria?: unknown;
   recipient_type: SharingRuleRecipientType;
   recipient_id: string;
+  /**
+   * [ADR-0117 D6] `true` on a `position` rule that shares each record only with
+   * the holders whose post covers the record's company. Absent or `false`: with
+   * every holder.
+   */
+  within_record_company?: boolean | null;
   access_level: ShareAccessLevel;
   active: boolean;
   /**
@@ -681,6 +687,13 @@ export interface DefineSharingRuleInput {
   criteria?: unknown;
   recipientType: SharingRuleRecipientType;
   recipientId: string;
+  /**
+   * [ADR-0117 D6] Share each record only with the holders of the position whose
+   * post covers the record's company. Only with `recipientType: 'position'`;
+   * refused with any other. Omitted: a new rule shares with every holder, and an
+   * existing position rule keeps what it says.
+   */
+  withinRecordCompany?: boolean;
   accessLevel?: ShareAccessLevel;
   active?: boolean;
   /**

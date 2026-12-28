@@ -191,7 +191,7 @@
  */
 
 import { compileCelToFilter } from '@objectstack/formula';
-import { defaultVisibilityOf, referenceCarrierOf } from '@objectstack/spec/data';
+import { defaultVisibilityOf, referenceCarrierOf, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import { indexObjectGraph, objectsAsServed, objectsWithoutTiedFields, recordsOf, type ObjectGraph } from './object-graph.js';
 import {
   crossClassComparisons,
@@ -214,6 +214,9 @@ export const SHARING_RULE_RUNTIME_VARIABLE_CONDITION = 'sharing-rule-runtime-var
 export const SHARING_RULE_OBJECT_NOT_SHAREABLE = 'sharing-rule-object-not-shareable';
 /** The anchor object is a master-detail DETAIL — its shares belong to its master. */
 export const SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT = 'sharing-rule-object-controlled-by-parent';
+
+/** [ADR-0117 D6] The rule shares only within the record's company, and records of the anchor object are marked with none. */
+export const SHARING_RULE_OBJECT_WITHOUT_COMPANY = 'sharing-rule-object-without-company';
 
 export type SharingRuleEnforceabilitySeverity = 'error' | 'warning';
 
@@ -284,7 +287,7 @@ const RUNTIME_VARIABLE_REMEDY =
   "audience in `sharedWith`; what replaces `current_user` depends on the object's sharingModel";
 
 /*
- * [#22161] The verdict clauses. Every finding of the four ids prints one
+ * [#22161] The verdict clauses. Every finding of this rule's ids prints one
  * verdict sentence; what the seeder, the criteria query and the grant
  * pre-flight do with the rule — and the measurements behind it — is each id's
  * `os explain` entry (`rule-explanations.ts`, the "Row-level security and
@@ -545,6 +548,45 @@ function anchorFindings(
 }
 
 /**
+ * [ADR-0117 D6] The arm of `sharedWith.withinRecordCompany`: does a record of
+ * the anchor object carry a company at all?
+ *
+ * The rule asks the record's `owning_company_id` who may have it. The registry
+ * gives that column to an object with an owning person and to no other
+ * (`resolveInjectedSystemColumns`), so on an object of another `ownership` every
+ * record counts as one without a company, and once the organization has two
+ * companies the rule shares with the holders at the top of the group alone. That
+ * is a possible wish and never what "within the record's company" says, so it is a
+ * `warning`. An object this stack does not declare is not judged, as in
+ * {@link anchorFindings}, and the option beside any recipient but a position is the
+ * schema's refusal.
+ */
+function companyFindings(
+  rule: AnyRec,
+  index: number,
+  objectsByName: Map<string, AnyRec>,
+): SharingRuleEnforceabilityFinding[] {
+  const sharedWith = rule.sharedWith as AnyRec | null | undefined;
+  if (!sharedWith || typeof sharedWith !== 'object') return [];
+  if (sharedWith.withinRecordCompany !== true || sharedWith.type !== 'position') return [];
+  const object = str(rule.object);
+  const target = objectsByName.get(object);
+  if (!target || resolveInjectedSystemColumns(target).owningCompany) return [];
+  return [{
+    severity: 'warning',
+    rule: SHARING_RULE_OBJECT_WITHOUT_COMPANY,
+    where: `sharing rule "${str(rule.name) || String(index)}" on object "${object}"`,
+    path: `sharingRules[${index}].sharedWith.withinRecordCompany`,
+    message:
+      `records of "${object}" are not marked with a company, so with two or more companies the rule shares only ` +
+      'with the holders at the top of the group',
+    hint:
+      `Remove \`withinRecordCompany\` to share with every holder of the position, or give "${object}" an owning ` +
+      "person (`ownership: 'user'`) so its records carry a company",
+  }];
+}
+
+/**
  * Gate stack-declared sharing rules on the two things their runtime consumers
  * do with them: lower the `condition` to a `criteria_json` filter, and write a
  * `sys_record_share` row on the `object` the rule is anchored to.
@@ -595,6 +637,7 @@ export function validateSharingRuleEnforceability(stack: unknown): SharingRuleEn
 
   recordsOf(cfg.sharingRules).forEach((rule, index) => {
     anchorFindings(rule, index, objectsByName).forEach((f) => findings.push(f));
+    companyFindings(rule, index, objectsByName).forEach((f) => findings.push(f));
 
     const input = toCompilerInput(rule.condition);
     if (input === null) return;

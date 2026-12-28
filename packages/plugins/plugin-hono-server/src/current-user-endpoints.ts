@@ -513,7 +513,7 @@ const SEVERAL_COMPANIES = 2;
  * as the insert's own reads are (`owning-company-stamp.ts`): the driver's scope
  * stands down on a deployment without a wall. A unit with no organization is
  * asked about only by a caller with none. The boolean is all it discloses. ⛔ It
- * is never a permission: nothing is allowed or refused by a company. A
+ * is never a permission: nothing is allowed or refused by it. A
  * security-wired body tells it only to a caller who may read units
  * ({@link severalCompaniesForReader}).
  *

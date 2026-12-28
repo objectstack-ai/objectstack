@@ -26,7 +26,9 @@
  *
  * Only the people named by a row with a date in the window, page by page, and
  * for each only the rules that can read that row: the rules naming its unit, a
- * unit above it, its position, or a queue. One (rule, person) pair is
+ * unit above it, its position, or a queue, and for a unit membership the rules
+ * that share only within the record's company, which count a post without a unit
+ * by the person's units. One (rule, person) pair is
  * `SharingRuleService.reconcileRuleForUser`: a holder check read from the
  * person's own rows, that person's grants of the rule, and — only when the rule
  * reaches the person — the rule's matching records. ⛔ Never a whole-rule pass:
@@ -79,6 +81,7 @@ import { isGrantActive, isUnitMembershipActive } from '@objectstack/core';
 import type { JobRunOutcome, SharingRuleRow } from '@objectstack/spec/contracts';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
 import type { OptionalSharingLogger } from './logger-shapes.js';
+import { sharesWithinRecordCompany } from './position-company-holders.js';
 import { reprojectPrimaryBu } from './primary-bu-projection.js';
 import {
   ruleReadsRowsOf,
@@ -436,6 +439,11 @@ export class PassedDateRecompute {
         await namingPeople('unit_and_subordinates', every),
         rows,
         (rule, row) => chainOf(row.recipient).has(rule.recipient_id),
+      ),
+      ...peopleOf(
+        (await rules.listEveryRule({ recipientType: 'position' }, SYSTEM_CTX)).filter(sharesWithinRecordCompany),
+        rows,
+        () => true,
       ),
       ...await this.queuePairs(rows, async (look) => [
         ...await look.queuesNaming('business_unit', units, null, { onFailedRead: 'refuse' }),

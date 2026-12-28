@@ -792,9 +792,15 @@ For a detail that follows its master the write scope on the master counts.
 `userActions.transfer` is not asked. Somebody who may edit a record only
 because its [default visibility](/docs/permissions/sharing-rules#own-company) lets own
 company edit does not move it, not even with the transfer grant.
-A move keeps the owner. The record scope
-`company`, a default visibility that says own company, and a row rule or a sharing rule
-whose condition names the column then go by the new company; nobody else's access changes. It leaves an entry in the record's history with the person, the time and
+
+A move keeps the owner. Who reaches the record can change, because these go by the
+new company from then on: the record scope `company`; a default visibility that says
+own company; a [sharing rule](/docs/permissions/sharing-rules) that shares only within
+the record's company (`withinRecordCompany`), which shares the record with the holders
+of its position who cover the new company, and no longer with those who cover only the
+old one; and a row rule or a sharing rule whose condition names the column. An
+[approval addressed to a position](/docs/automation/approvals#position-approvers-by-company)
+that starts after the move asks by the new company too. A move leaves an entry in the record's history with the person, the time and
 the two companies by id, in `metadata.old` and `metadata.new`; the entry's text
 says that the company changed and names neither.
 
