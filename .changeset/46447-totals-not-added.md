@@ -1,11 +1,11 @@
 ---
-'@objectstack/spec': minor
-'@objectstack/service-analytics': minor
-'@object-ui/core': minor
-'@object-ui/data-objectstack': minor
-'@object-ui/i18n': minor
-'@object-ui/plugin-dashboard': minor
-'@object-ui/plugin-report': minor
+'@objectstack/spec': patch
+'@objectstack/service-analytics': patch
+'@object-ui/core': patch
+'@object-ui/data-objectstack': patch
+'@object-ui/i18n': patch
+'@object-ui/plugin-dashboard': patch
+'@object-ui/plugin-report': patch
 ---
 
 feat(service-analytics,ui): a total beside a quantity in different units is answered, with that quantity left empty
