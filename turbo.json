@@ -881,7 +881,8 @@
         "!.turbo/**",
         "!**/node_modules/**",
         "$TURBO_ROOT$/packages/**/*.ts",
-        "$TURBO_ROOT$/skills/objectstack-mcp-build/evals/draft-door-procedure.json"
+        "$TURBO_ROOT$/skills/objectstack-mcp-build/evals/draft-door-procedure.json",
+        "$TURBO_ROOT$/scripts/js-comment-mask.mjs"
       ]
     },
     "@objectstack/runtime#test:repo": {
