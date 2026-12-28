@@ -865,12 +865,17 @@ export async function judgeRuntimeAuthoringRules(
     // nothing and the rules skip the engine's judgement. Bound, because
     // `judgeFilter` reads the engine's own registry through `this`.
     //
-    // ⚠️ It reads the LIVE registry, not the snapshot the rules resolve
-    // names against. An object that exists only in this write's pending
-    // batch or in an organization overlay row is one the engine does not
-    // know, and the engine's answer for that is its own: the field-map
-    // doors answer nothing and the schema-free doors still judge. The
-    // runtime read-scope withhold (#5367) stays the backstop there.
+    // The method itself reads the LIVE registry. [#46713] The gate states to
+    // it the definitions of the objects this write changes (the batch's
+    // object and extension drafts, the written object:
+    // `filter-judge-over-write.ts`), so a row rule on an object that is itself
+    // a draft is judged on that draft, and every other object on its live
+    // definition.
+    //
+    // ⚠️ What stays unjudged is an object in neither: one only an organization
+    // overlay row holds, or a draft this write does not carry. The field-map
+    // doors answer nothing there and the schema-free doors still judge; the
+    // runtime read-scope withhold (#5367) stays the backstop.
     const engineJudge: IObjectQLEngine['judgeFilter'] =
         typeof this.engine.judgeFilter === 'function'
             ? (objectName, where, options) => this.engine.judgeFilter(objectName, where, options)

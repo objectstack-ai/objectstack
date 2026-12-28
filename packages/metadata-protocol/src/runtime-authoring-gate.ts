@@ -97,6 +97,7 @@ import {
     // [ADR-0150 D3] The package an agent's batch skill drafts belong to.
     agentSkillPackageOf,
 } from '@objectstack/metadata-core';
+import { judgeOverWrite, objectsChangedByWrite } from './filter-judge-over-write.js';
 import { objectBodyAsJudged } from './object-write-own-extensions.js';
 import {
     EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED,
@@ -1582,9 +1583,11 @@ export function evaluateRuntimeAuthoringGate(args: {
      * The third input of the #6285 kind: a fact only the host holds (its live
      * engine), gathered by the impure caller — `assertRuntimeAuthoringRules`,
      * which probes `typeof engine.judgeFilter === 'function'` — and passed in
-     * so this function stays pure. Handed to the shared rules unchanged, where
+     * so this function stays pure. Handed to the shared rules, where
      * `validateRlsPredicateEnforceability` judges each read-scope RLS `using`
-     * with it (ADR-0058 D2). Absent (a host without the member, a test
+     * with it (ADR-0058 D2). [#46713] It is told the definitions of the objects
+     * this write changes ({@link judgeOverWrite}), so a rule on an object that
+     * is itself a draft is judged on that draft. Absent (a host without the member, a test
      * double), that judgement is skipped and every rule answers as before.
      */
     judgeFilter?: IObjectQLEngine['judgeFilter'];
@@ -1840,6 +1843,10 @@ export function evaluateRuntimeAuthoringGate(args: {
         args.ownObjectExtensionFields,
         args.pending?.objectExtensions,
     );
+    const judgeFilter = judgeOverWrite(
+        args.judgeFilter,
+        objectsChangedByWrite({ type: args.type, judgedBody, objects, pending: args.pending }),
+    );
     const ruled = runRuntimeAuthoringRules({
         type: args.type,
         item: judgedBody,
@@ -1861,7 +1868,7 @@ export function evaluateRuntimeAuthoringGate(args: {
         ...(subjectObjects !== undefined ? { subjectObjects } : {}),
         ...(subjectPermissions !== undefined ? { subjectPermissions } : {}),
         ...(args.sduiManifest !== undefined ? { sduiManifest: args.sduiManifest } : {}),
-        ...(args.judgeFilter !== undefined ? { judgeFilter: args.judgeFilter } : {}),
+        ...(judgeFilter !== undefined ? { judgeFilter } : {}),
         ...(args.restoredCredentialPaths !== undefined
             ? { restoredCredentialPaths: args.restoredCredentialPaths }
             : {}),

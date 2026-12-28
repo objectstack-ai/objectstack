@@ -1322,8 +1322,8 @@ function admissionRefusalOf(
  *
  * ## What it reads
  *
- * The `where` value, the object's declared field map (`schema`, the
- * registry's), the execution context (for stage 2), and [#33876] the
+ * The `where` value, the object's declared field map (`schema`: the one the
+ * caller stated, else the registry's), the execution context (for stage 2), and [#33876] the
  * declared capabilities of the object's driver (above). No driver call, no
  * data, no hook, no middleware. Execution's own stages read nothing more,
  * measured door by door on #20157.
