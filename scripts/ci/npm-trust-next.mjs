@@ -10,7 +10,7 @@
 //
 // ⛔ `--run` is for the person who holds the npm account that publishes the
 // packages, on their own machine, signed in with `npm login`. Never in CI, and
-// never by an AI seat (AGENTS.md Prime Directive 15). It asks for no token and
+// never by an AI seat (ADR-0125, the amendment for #46481). It asks for no token and
 // handles none: npm keeps the sign-in and asks for the second factor itself.
 //
 // ## What is registered
@@ -26,18 +26,27 @@
 // `trustArgs` is the one place the command is built, and it takes no
 // environment from outside.
 //
+// ⛔ And the environment comes FIRST. While a package is registered, `npm-next`
+// must exist and admit the branch `main` alone: a job that names an environment
+// that does not exist creates it with no protection, so a release.yml changed on
+// any branch could then publish the package. `--run` reads the two settings from
+// GitHub, with no sign-in, and registers nothing when they do not hold. When
+// GitHub does not answer, it says what must hold and goes on, since the person
+// can look at the settings and this script cannot.
+//
 // ## When, and how to go on after a stop
 //
-// npm drops a registration whose first publish does not follow within two days,
-// so this runs on the day the switch is turned on. npm opens a window of five
+// npm drops a registration when the first publish after it does not follow within
+// two days, so this runs on the day the switch is turned on. npm opens a window of five
 // minutes after a second factor when the person ticks that choice, and asks
 // again when it closes; with the pause between two packages that is about
 // eighty packages, so the whole group takes a second factor two or three times.
 //
 // A run that stopped is started again with the same command. npm refuses
-// what a package has already, so after a refusal this asks npm what that is: the registration above is counted as done, another one is named and left
-// alone (npm's `npm trust revoke` removes it), and no answer stops the run,
-// since the next package would fail the same way.
+// what a package has already, so after a refusal this asks npm what that is: the
+// registration above is counted as done, another one is named and left alone
+// (npm's `npm trust revoke` removes it), and no answer stops the run, since the
+// next package would fail the same way.
 //
 // A registration that LAPSED must be deleted before it can be made again
 // (docs.npmjs.com/trusted-publishers), and `npm trust list` does not tell it from
@@ -69,6 +78,29 @@ export function atLeast(version, min) {
   return at === -1 || have[at] > need[at];
 }
 
+/** What is wrong with the unattended environment, from GitHub's documents (`null`: there is none). Empty means it admits `main` alone. */
+export function environmentProblems(environment, policies) {
+  if (environment === null) return [`the environment \`${TRUST.environment}\` does not exist, and a job naming it would create it with no protection`];
+  const alone = environment.deployment_branch_policy?.custom_branch_policies === true && policies.length === 1 && policies[0].name === 'main' && (policies[0].type ?? 'branch') === 'branch';
+  return alone ? [] : [`the environment \`${TRUST.environment}\` must admit the branch \`main\` alone (its rules: ${policies.map((p) => `${p.type ?? 'branch'} ${p.name}`).join(', ') || 'none'})`];
+}
+
+/** The same, read from GitHub with no sign-in; throws when GitHub does not answer. */
+async function readEnvironmentProblems(fetchImpl) {
+  const url = `https://api.github.com/repos/${TRUST.repository}/environments/${TRUST.environment}`;
+  const get = async (path) => {
+    const res = await fetchImpl(`${url}${path}`, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(15_000) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  };
+  const environment = await get('');
+  if (environment?.deployment_branch_policy?.custom_branch_policies !== true) return environmentProblems(environment, []);
+  const listed = await get('/deployment-branch-policies?per_page=100');
+  if (!Array.isArray(listed?.branch_policies)) throw new Error('no list of its branch rules');
+  return environmentProblems(environment, listed.branch_policies);
+}
+
 export function trustArgs(name) {
   return ['trust', 'github', name, '--file', TRUST.file, '--repository', TRUST.repository, '--environment', TRUST.environment, '--allow-publish', '--yes'];
 }
@@ -93,7 +125,7 @@ export function isOurTrust(item) {
  * answers `{ status, stdout }`. Returns what became of each package; `stopped`
  * is the first one npm gave no answer about.
  */
-export async function register(names, { npm, renew = false, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log } = {}) {
+export async function register(names, { npm, renew = false, sleep, log = console.log }) {
   const result = { created: [], renewed: [], already: [], different: [], stopped: null };
   for (const [i, name] of names.entries()) {
     if (i > 0) await sleep(PAUSE_MS);
@@ -163,7 +195,7 @@ function runNpm(args, { capture }) {
   return { status: res.status, stdout: res.stdout ?? '' };
 }
 
-export async function main(argv = process.argv.slice(2), { env = process.env, npm = runNpm, sleep, log = console.log, error = console.error, config = null, tty = process.stdin.isTTY && process.stdout.isTTY } = {}) {
+export async function main(argv = process.argv.slice(2), { env = process.env, npm = runNpm, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log, error = console.error, config = null, fetchImpl = fetch, tty = process.stdin.isTTY && process.stdout.isTTY } = {}) {
   const flags = argv.filter((a) => a.startsWith('-'));
   const run = flags.includes('--run');
   const renew = flags.includes('--renew');
@@ -182,6 +214,14 @@ export async function main(argv = process.argv.slice(2), { env = process.env, np
     if (!tty) throw new Error('npm asks for the second factor only in a terminal: run this in one, with no pipe');
     const version = npm(['--version'], { capture: true }).stdout.trim();
     if (!atLeast(version, TRUST_NPM_MIN)) throw new Error(`npm ${version || '(no version)'} is too old: \`npm trust\` needs ${TRUST_NPM_MIN} or later (npm install -g npm@latest)`);
+    let wrong = [];
+    try {
+      wrong = await readEnvironmentProblems(fetchImpl);
+    } catch (err) {
+      error(`GitHub did not say how the environment ${TRUST.environment} is set up (${err.message}). ⛔ Go on only if it exists and admits the branch main alone (Settings, Environments): otherwise stop this with Ctrl+C now.`);
+      await sleep(10_000);
+    }
+    if (wrong.length) throw new Error(`${wrong.join('; ')}. A repository administrator sets it up first: with the packages registered and the environment missing or wider, any branch could publish them`);
     log(`Registering ${names.length} package(s) for ${TRUST.repository}, ${TRUST.file}, environment ${TRUST.environment}. When npm asks for the second factor, tick the choice to skip it for five minutes; it asks again when they are over.`);
     const r = await register(names, { npm, renew, sleep, log });
     log(`\n${r.created.length} registered now, ${r.renewed.length} renewed, ${r.already.length} already registered, ${r.different.length} with another registration, of ${names.length}.`);

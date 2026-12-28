@@ -227,7 +227,8 @@ Set up once, by a repository administrator, in this order:
    Add no secret: this publish uses no npm token.
 2. **Settings → Environments → release**: check that *Required reviewers* still lists
    someone.
-3. On the day of step 4, the person who holds the npm account that publishes the packages
+3. ⛔ Not before step 1 is done: while a package is registered, `npm-next` must exist and
+   admit `main` alone. On the day of step 4, the person who holds the npm account that publishes the packages
    registers this workflow as their *trusted publisher*, on their own machine, in a checkout
    of `main`. It needs npm 11.15 or later and two-factor authentication on the account:
 
@@ -242,17 +243,21 @@ Set up once, by a repository administrator, in this order:
    asks again when they are over. After a stop, run the same command again: a package
    that is registered already is counted as done. ⛔ Paste no token into a chat, an issue or a
    pull request; nothing here needs one.
-4. Last, on the same day, **Settings → Secrets and variables → Actions → Variables**: create the repository
-   variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`. ⛔ Create no
+4. Last, on the same day, **Settings → Secrets and variables → Actions → Variables**: create
+   the repository variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`. ⛔ Create no
    variable of that name in the `npm-next` environment: there it wins over this one.
+
+A version published this way carries npm's provenance statement. ⚠️ The commit it names is
+the head of `main` when the run started, not always the one that was built: that one is in
+the package, `npm view PKG@VERSION gitHead` (ADR-0125, the amendment for #46481).
 
 **To stop it**, change that variable to `false` or delete it: from the next run on, the
 snapshot waits for an approval at `release` again. A run that is already queued may have
 read the old value: cancel it by hand. Do not cancel one that is already publishing: that
 leaves the group half on npm.
 
-⛔ **Never delete `npm-next`, and never let it admit more than `main`, while the packages are
-registered.** The registrations are kept by npm and do not go with the environment. A job
+⛔ **While the packages are registered, `npm-next` must exist and admit `main` alone**: never
+register before it is set up, never delete it, never widen it. The registrations are kept by npm and do not go with the environment. A job
 that names an environment that does not exist creates it with no protection, so a
 `release.yml` changed on any branch could then publish every package, under `latest` too.
 To end this lane for good, turn the switch off, then remove the registration of every
@@ -262,10 +267,10 @@ While the switch is on, the preflight reads steps 1 and 2 on every day that has 
 to publish, and refuses, with the card, when either does not hold. The job then asks npm
 for every package whether it may publish it, before it names a version, and refuses,
 naming each package npm refused and the command that registers those, when one may not: npm
-drops a registration that no publish follows within two days, and a package that is new to
-the group has none until somebody registers it, after its first stable release.
-That command ends in `--renew`: a registration that lapsed must be deleted before it can be
-made again, and it does both. A snapshot started by hand always waits for an approval, and
+drops a registration when the first publish after it does not follow within two days (a
+day with nothing to publish counts), and a package that is new to the group has none until
+somebody registers it, after its first stable release. That command has `--renew`: a
+registration that lapsed must be deleted before it can be made again, and it does both. A snapshot started by hand always waits for an approval, and
 while one waits, the automatic one queues behind it. A *Re-run* is never automatic: *Re-run
 all jobs* waits for an approval, and *Re-run failed jobs* on an automatic run is refused.
 To publish again the same day, start a snapshot by hand.

@@ -299,7 +299,7 @@ import { ANCHOR_PACKAGE } from '../release-verify-npm.mjs';
 // The five expected refusals, spelled ONCE, where the card's case judgement
 // reads them too (header, "The quiet skip").
 import { SNAPSHOT_EXPECTED_REFUSALS } from './scheduled-full-run.mjs';
-import { atLeast, isOurTrust, main as trustMain, membersToRegister, parseTrustList, TRUST, TRUST_NPM_MIN, TRUST_SCRIPT, trustArgs } from './npm-trust-next.mjs';
+import { atLeast, environmentProblems, isOurTrust, main as trustMain, membersToRegister, parseTrustList, TRUST, TRUST_NPM_MIN, TRUST_SCRIPT, trustArgs } from './npm-trust-next.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The tree this script reads and versions (header, "Where the tooling runs
@@ -1585,12 +1585,7 @@ export function judgePublishMode({ event, attempt, switchValue, next = null, pol
   if (switchValue !== 'true') return { mode: 'approval', why: `the switch \`${AUTOPUBLISH_VARIABLE}\` is ${switchValue ? JSON.stringify(switchValue) : 'unset'}, not \`true\``, problems: [] };
   if (event !== 'schedule') return { mode: 'approval', why: `started by \`${event}\`: only the daily schedule publishes by itself`, problems: [] };
   if (attempt !== '1') return { mode: 'approval', why: `attempt ${attempt || 'unknown'} of a scheduled run: a re-run is a person's act and waits for the approval`, problems: [] };
-  const problems = [];
-  if (next === null) {
-    problems.push(`the environment \`${NEXT_ENVIRONMENT}\` does not exist, and a job naming it would create it with no protection`);
-  } else if (next.deployment_branch_policy?.custom_branch_policies !== true || policies.length !== 1 || policies[0].name !== 'main' || (policies[0].type ?? 'branch') !== 'branch') {
-    problems.push(`the environment \`${NEXT_ENVIRONMENT}\` must admit the branch \`main\` alone (its rules: ${policies.map((p) => `${p.type ?? 'branch'} ${p.name}`).join(', ') || 'none'})`);
-  }
+  const problems = environmentProblems(next, policies);
   const reviewers = (release?.protection_rules ?? []).filter((rule) => rule.type === 'required_reviewers').flatMap((rule) => rule.reviewers ?? []);
   if (reviewers.length === 0) problems.push(`the environment \`${STABLE_ENVIRONMENT}\` has no required reviewer, so a stable release would publish by itself (ADR-0125 D3)`);
   return problems.length ? { mode: null, why: '', problems } : { mode: 'automatic', why: `the switch is on, \`${NEXT_ENVIRONMENT}\` admits \`main\` alone and \`${STABLE_ENVIRONMENT}\` has a required reviewer`, problems };
@@ -2046,7 +2041,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the publish mode: automatic only on the schedule, switched on, with settings that hold': 13,
   'every workflow: the stable gate, and one job alone at npm-next': 15,
   'publishing without a token: the job, then a credential for every package': 11,
-  'npm-trust-next: one registration per package, always with the environment': 13,
+  'npm-trust-next: one registration per package, always with the environment': 15,
   'release.yml: exclusivity, evaluated job by job': 7,
   'release.yml: two clocks on one schedule': 13,
   'release.yml: the daily supersede job': 9,
@@ -2864,7 +2859,7 @@ export async function selfTest() {
   const OURS = { id: '1', type: 'github', ...TRUST, permissions: ['createPackage'] };
   const pretty = (...items) => items.map((item) => `\n${JSON.stringify(item, null, 2)}\n`).join('');
   // npm, stubbed: `has` is what each package is registered as; a create on one that has any is refused.
-  const driveTrust = async (argv, { has = {}, version = '12.2.3', env = {}, tty = true, list = null, broken = [], brokenRevoke = false, pipedNeedsFactor = false } = {}) => {
+  const driveTrust = async (argv, { has = {}, version = '12.2.3', env = {}, tty = true, list = null, broken = [], brokenRevoke = false, pipedNeedsFactor = false, github = GOOD } = {}) => {
     const calls = [];
     const out = [];
     let factor = !pipedNeedsFactor;
@@ -2880,7 +2875,11 @@ export async function selfTest() {
       return { status: 0, stdout: '' };
     };
     const say = (line) => out.push(line);
-    const exit = await trustMain(argv, { env, npm, sleep: async () => {}, log: say, error: say, config: CONFIG, tty });
+    const fetchImpl = async (url) => {
+      const { status, body } = await settings(github)('GET', url);
+      return { status, ok: status < 300, json: async () => body };
+    };
+    const exit = await trustMain(argv, { env, npm, fetchImpl, sleep: async () => {}, log: say, error: say, config: CONFIG, tty });
     return { exit, calls, text: out.join('\n'), creates: calls.filter((c) => c.startsWith('trust github')) };
   };
   await t('⭐ with no flag it prints one command per package and runs none', async () => {
@@ -2891,6 +2890,11 @@ export async function selfTest() {
     const all = await driveTrust(['--run']);
     const one = await driveTrust(['--run', '@o/b']);
     return all.exit === 0 && all.creates.length === 3 && one.exit === 0 && one.creates.length === 1 && one.creates[0].includes(' @o/b ');
+  });
+  await t('⭐ npm-next missing, or open to more than main: nothing is registered', async () => (await Promise.all([{}, { ...GOOD, '/environments/npm-next': { status: 200, body: { deployment_branch_policy: null } } }, { ...GOOD, '/deployment-branch-policies?per_page=100': { status: 200, body: { branch_policies: [{ name: 'main' }, { name: '*' }] } } }].map((github) => driveTrust(['--run'], { github })))).every((r) => r.exit === 1 && r.creates.length === 0 && r.text.includes('npm-next') && r.text.includes('administrator')));
+  await t('GitHub gives no answer about it: the rule is said before the first registration', async () => {
+    const r = await driveTrust(['--run'], { github: { ...GOOD, '/environments/npm-next': { status: 403, body: null } } });
+    return r.exit === 0 && r.creates.length === 3 && r.text.indexOf('admits the branch main alone') !== -1 && r.text.indexOf('admits the branch main alone') < r.text.indexOf('[1/3]');
   });
   await t('⭐ started again after a stop, it counts what is registered and goes on with the rest', async () => {
     const has = {};
