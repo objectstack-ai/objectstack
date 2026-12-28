@@ -5089,7 +5089,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // title nowhere, so the column that would have titled it, or that its
     // title's formula reads, joins the line below.
     const leadCandidates = rowRecordLink
-      ? cardBodyOf(cardColumns, undefined).filter((c) => (c.accessorKey !== statusKey || c === titleCol) && c !== amountCol)
+      ? cardBodyOf(cardColumns, undefined).filter((c) => (c.accessorKey !== statusKey || c === titleCol) && c.accessorKey !== amountCol?.accessorKey)
       : [];
     const subtitleColumnsOf = (titledBy: string | undefined) => {
       const rest = titledBy === undefined ? subtitleCandidates : leadCandidates.filter((c) => c.accessorKey !== titledBy);
