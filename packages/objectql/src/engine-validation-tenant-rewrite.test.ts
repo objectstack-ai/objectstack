@@ -29,7 +29,7 @@
  * through `packagedObjectBaseOf`). For every header they must be one string.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { preferredLocaleFromHeader, translateObject } from '@objectstack/spec/system';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { ObjectQL } from './index.js';
@@ -298,5 +298,63 @@ describe('ADR-0029 D9.2a a tenant-rewritten rule message, on the refusal and on 
         en: { served: PACKAGED, refusal: PACKAGED },
       });
     });
+  });
+});
+
+/**
+ * [#45687] The same divergence rule for the LABELS a refusal names: a field, an
+ * option and the object, each renamed by the tenant while the package
+ * translates the packaged name.
+ */
+describe('[#45687] a tenant-renamed label, in the refusal of a write', () => {
+  const OBJECT = 'tr_order';
+  const order = (renamed: boolean) => ({
+    name: OBJECT,
+    label: 'Order',
+    fields: {
+      amount: { type: 'number', label: renamed ? 'Order value' : 'Amount', required: true },
+      note: { type: 'text', label: ' Note ', required: true },
+    },
+  });
+  const ZH_ORDER = { objects: { [OBJECT]: { label: '订单', fields: { amount: { label: '金额' }, note: { label: '备注' } } } } };
+  let engine: ObjectQL;
+
+  beforeEach(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(makeDriver(), true);
+    await engine.init();
+    engine.setI18nService(servedI18n({ en: {}, 'zh-CN': ZH_ORDER }) as any);
+    engine.registry.registerObject(order(false) as any, PKG);
+    engine.registry.registerObject({ ...order(true), _provenance: 'org' } as any, PKG, undefined, 'overlay');
+  });
+  afterEach(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  const labelsIn = async (locale: string): Promise<Record<string, string>> => {
+    try {
+      await engine.insert(OBJECT, { id: 'o1' }, { context: { locale } } as any);
+    } catch (e: any) {
+      return Object.fromEntries((e?.fields ?? []).map((f: any) => [f.field, f.label]));
+    }
+    throw new Error('expected the write to be rejected');
+  };
+
+  it('names the renamed field as the customer wrote it, and the untouched one by its translation', async () => {
+    expect(await labelsIn('zh-CN')).toEqual({ amount: 'Order value', note: '备注' });
+  });
+
+  it('CONTROL: a reader of the source language reads the labels as they stand', async () => {
+    expect(await labelsIn('en')).toEqual({ amount: 'Order value', note: 'Note' });
+  });
+
+  it('asks for the packaged text once per refusal, and never on a write that refuses nothing', async () => {
+    // The read only the label translation makes; `getPackagedObjectBase` also serves the rule messages.
+    const asked = vi.spyOn(engine.registry, 'getPackagedFieldPatchBases');
+    await engine.insert(OBJECT, { id: 'ok', amount: 1, note: 'n' }, { context: { locale: 'zh-CN' } } as any);
+    expect(asked).not.toHaveBeenCalled();
+    // Two fields are refused, so the count tells "per refusal" from "per field".
+    expect(Object.keys(await labelsIn('zh-CN'))).toHaveLength(2);
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 });

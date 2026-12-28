@@ -43,7 +43,7 @@ interface AppShellProps {
   defaultOpen?: boolean;         // Sidebar default state (default: true)
   branding?: AppShellBranding;   // App branding — four theme fields, see Branding
   rightRail?: React.ReactNode;   // Optional right rail beside the content, not
-                                 // over it (ADR-0057 P3a)
+                                 // over it
   showHeader?: boolean;          // Draw the top bar (default: true); false draws
                                  // no header and does not mount navbar
 }
@@ -78,9 +78,9 @@ the shell then renders no `<header>` element and does not mount `navbar`. It def
 app bar only on a phone (below 768 px). From 768 px up an app page, its docs pages included,
 starts at the window's top: the sidebar's head carries the app menu, search and the
 notification bell, its foot the account menu, the content area the standing banners, and
-the page header its own buttons (objectstack#36112). The documentation portal (`/docs`),
+the page header its own buttons. The documentation portal (`/docs`),
 which belongs to no app, draws the same frame there with a neutral 「Documentation」 head
-in place of the app menu and the docs tree as the sidebar's body (objectstack#37197). On a phone a
+in place of the app menu and the docs tree as the sidebar's body. On a phone a
 record page's own top bar, with its back link to the object's list, is the page's only bar,
 and every other route keeps the app bar.
 
@@ -115,7 +115,7 @@ properties are removed again when the shell unmounts.
 ### Right Rail
 
 `rightRail` renders your node as a flex sibling of the content area, so the rail sits
-**beside** the content and reflows it rather than overlaying it (ADR-0057 P3a). The shell
+**beside** the content and reflows it rather than overlaying it. The shell
 adds no wrapper and no width around it — the node you pass owns its width, border and
 scrolling; omit it and the layout is the unchanged single pane.
 

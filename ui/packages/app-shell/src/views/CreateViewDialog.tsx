@@ -1127,7 +1127,11 @@ export interface InPlaceViewRequest {
   config: Record<string, any> & { type: string; label: string; name: string };
   /** `personal`: one of the reader's own views; `shared`: a view of the object. */
   scope: 'personal' | 'shared';
-  /** Carry the list's unsaved filters and sort into the new view. */
+  /**
+   * Take the filters and the sort of the list on screen into the new view: the
+   * open view's own, with what the reader changed over them. Off, the new view
+   * has neither.
+   */
   includeCurrent: boolean;
   /**
    * objectstack#34908 — a shared view's audience gate as the card's picker
@@ -1161,6 +1165,12 @@ export interface CreateViewCardProps {
   /** The list holds filters or a sort its view does not: offer to include them (on by default). */
   hasUnsavedConditions: boolean;
   /**
+   * The open view has a filter or a sort of its own (`viewHoldsConditions`).
+   * The new view starts from the open one, so the card offers to include
+   * those too, as it offers the unsaved ones (objectstack#42846).
+   */
+  hasOwnConditions?: boolean;
+  /**
    * Create the view and enter it. Resolves `true` once created; `false` when
    * refused (the host has said why), and the card keeps what was entered.
    */
@@ -1183,7 +1193,8 @@ export interface CreateViewCardProps {
  * into it on 「Add view」. Name (beside the chosen type's icon), the view type,
  * the one pick the type needs (kanban: the group-by field; calendar: the date
  * field; a type that needs none shows none), whether to include the list's
- * unsaved filters and sort, and — for a reader who may — personal or shared.
+ * filters and sort (the open view's own and the unsaved ones, one box, drawn
+ * while the list has any), and — for a reader who may — personal or shared.
  * No machine name is asked for: {@link uniqueViewKey} generates it.
  *
  * Picks beyond the type's first are filled with the same defaults the dialog
@@ -1199,6 +1210,7 @@ export function CreateViewCard({
   canCreatePersonal,
   canCreateShared,
   hasUnsavedConditions,
+  hasOwnConditions = false,
   shownFields,
   onCreate,
   onBack,
@@ -1223,6 +1235,7 @@ export function CreateViewCard({
   const [label, setLabel] = useState('');
   const [touched, setTouched] = useState(false);
   const [includeCurrent, setIncludeCurrent] = useState(true);
+  const offersInclude = hasUnsavedConditions || hasOwnConditions;
   const [scope, setScope] = useState<'personal' | 'shared'>(canCreatePersonal ? 'personal' : 'shared');
   const [submitting, setSubmitting] = useState(false);
   const [requiredPermissions, setRequiredPermissions] = useState<string[]>(() => [...(initialRequiredPermissions ?? [])]);
@@ -1277,7 +1290,7 @@ export function CreateViewCard({
       await onCreate({
         config,
         scope,
-        includeCurrent: hasUnsavedConditions && includeCurrent,
+        includeCurrent: offersInclude && includeCurrent,
         ...(offersAudience ? { requiredPermissions } : {}),
       });
     } finally {
@@ -1403,7 +1416,7 @@ export function CreateViewCard({
           );
         })}
 
-        {hasUnsavedConditions && (
+        {offersInclude && (
           <label htmlFor={includeId} className="flex cursor-pointer items-center gap-2 text-sm">
             <input
               id={includeId}

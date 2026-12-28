@@ -62,6 +62,7 @@ import { LookupField, registerAllFields, resolveActionParam, type ResolveActionP
 import { ActionProvider, MetadataCtx, type MetadataContextValue } from '@object-ui/react';
 import { ObjectGrid } from '../ObjectGrid';
 import { resolveBulkActions, resolvePromotedBulkParams, unresolvedFieldOf } from '../resolveBulkActions';
+import { BulkActionDialog } from '../components/BulkActionDialog';
 import { bulkParamToField } from '../components/bulkParamToField';
 
 registerAllFields();
@@ -189,6 +190,43 @@ describe('resolvePromotedBulkParams — the shared resolver on the bulk path (ob
     // …and the widget field the bulk dialog hands `LookupField` carries the
     // same four values under the same names app-shell's `paramToField` emits.
     expect(settings(field)).toEqual(settings(single));
+  });
+
+  it("carries the field's limits, so a typed percent is stored as the field stores it (objectstack#45510)", () => {
+    const limits = { min: 0, max: 100, scale: 2 };
+    const line = { name: 'crm_line', fields: { tax_rate: { type: 'percent', label: 'Tax rate', ...limits } } };
+    const action = { name: 'set_rate', params: [{ field: 'tax_rate', objectOverride: 'crm_line' }] };
+    const [bulk] = resolvePromotedBulkParams(promote(action), ctx([line])).params ?? [];
+    expect(bulkParamToField(bulk, false)).toMatchObject({ type: 'percent', ...limits });
+  });
+
+  it("an amount in the record's currency follows the code the dialog collects (objectstack#45510)", async () => {
+    const line = {
+      name: 'crm_line',
+      fields: {
+        price: { type: 'currency', label: 'Price', currencyConfig: { currencyMode: 'record', currencyField: 'price_code' } },
+        price_code: { type: 'text', label: 'Price currency' },
+      },
+    };
+    const action = {
+      name: 'set_price',
+      label: 'Set price',
+      params: ['price', 'price_code'].map((field) => ({ field, objectOverride: 'crm_line' })),
+    };
+    render(
+      <BulkActionDialog
+        def={resolvePromotedBulkParams(promote(action), ctx([line]))}
+        rows={[{ id: 'r1' }]}
+        resource={GRID_OBJECT}
+        dataSource={{ update: vi.fn(), find: vi.fn(async () => ({ data: [], total: 0 })) } as any}
+        open
+        onClose={() => {}}
+      />,
+    );
+    const price = () => document.getElementById('bulk-param-price') as HTMLInputElement;
+    await waitFor(() => expect(price()).toHaveAttribute('step', 'any'));
+    fireEvent.change(document.getElementById('bulk-param-price_code') as HTMLElement, { target: { value: 'KWD' } });
+    await waitFor(() => expect(price()).toHaveAttribute('step', '0.001'));
   });
 
   it('CONTROL: a literal-typed param is unchanged', () => {

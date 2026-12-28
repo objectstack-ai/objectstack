@@ -4,6 +4,7 @@ import { auditTrustedKeyOf } from './signature.js';
 import type { CheckpointSignedBody } from './signed-body.js';
 import {
   AUDIT_PROOF_BUNDLE_FORMAT,
+  AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT,
   ChainCheck,
   judgingOrder,
   VerdictLedger,
@@ -27,16 +28,21 @@ import {
  * learnt out of band. A key the bundle carries is used only when its
  * fingerprint is one of them AND the key hashes to it, in one of the two
  * admitted encodings (`signature.ts`: Ed25519 raw, ES256 SPKI); the bundle can
- * name a key, never vouch for one. The format stays v1: a reader that admits
- * Ed25519 only reads an ES256 key as untrusted, the fail-closed direction.
+ * name a key, never vouch for one. An ES256 key does not change the format: a
+ * reader that admits Ed25519 only reads one as untrusted, the fail-closed
+ * direction.
  *
  * What the bundle cannot prove is what no checkpoint it carries lists: the
  * rows of a sealed window the live run found unheld are carried as its
- * statement, and read `late` and unsealed here as there; and, as for any hash
- * chain, a chain's newest checkpoints left out leave no gap behind them.
+ * statement, and read `late` and unsealed here as there. So are the checkpoints
+ * that run judged nothing against (`unchecked`, `unnamed_checkpoints`), which
+ * fail here as there: they are information, under no signature, and a bundle
+ * that carries them has a format number of its own (v2), which a reader that
+ * does not know them refuses. And, as for any hash chain, a chain's newest
+ * checkpoints left out leave no gap behind them.
  */
 
-/** A bundle that is not a well-formed `objectstack.audit.proof-bundle.v1`: no verdict is given. */
+/** A bundle that is not well-formed in one of the two formats, v1 and v2: no verdict is given. */
 export class AuditProofBundleError extends Error {
   constructor(message: string) {
     super(message);
@@ -76,8 +82,12 @@ function bundleOf(value: unknown): AuditProofBundle {
   const isObject = (v: unknown): v is Row => typeof v === 'object' && v !== null && !Array.isArray(v);
   const isInstant = (v: unknown) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
   if (!isObject(value)) return refuse('a JSON object is required');
-  if (value.format !== AUDIT_PROOF_BUNDLE_FORMAT) return refuse(`format is ${JSON.stringify(value.format)}, not '${AUDIT_PROOF_BUNDLE_FORMAT}'`);
+  const partial = value.format === AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT;
+  if (!partial && value.format !== AUDIT_PROOF_BUNDLE_FORMAT) {
+    return refuse(`format is ${JSON.stringify(value.format)}, not '${AUDIT_PROOF_BUNDLE_FORMAT}' or '${AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT}'`);
+  }
   if (!isInstant(value.checked_at)) refuse('checked_at: an instant is required');
+  if (value.signer !== undefined && value.signer !== 'local' && value.signer !== 'registered') refuse("signer: 'local' or 'registered' is required, where it is present");
   const scope = value.scope;
   if (!isObject(scope)) return refuse('scope: an object is required');
   if (scope.orgs !== null && (!Array.isArray(scope.orgs) || scope.orgs.some((org) => typeof org !== 'string' || org === ''))) {
@@ -104,6 +114,14 @@ function bundleOf(value: unknown): AuditProofBundle {
       refuse(`${at}.unsealed: a list of { chain, row } is required`);
     }
   }
+  const { unchecked, unnamed_checkpoints: unnamed } = value;
+  if (!partial) {
+    if (unchecked !== undefined || unnamed !== undefined) refuse(`unchecked and unnamed_checkpoints belong to '${AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT}'`);
+  } else {
+    if (!Array.isArray(unchecked) || unchecked.some((name) => typeof name !== 'string' || name === '')) return refuse('unchecked: a list of object names is required');
+    if (typeof unnamed !== 'number' || !Number.isSafeInteger(unnamed) || unnamed < 0) return refuse('unnamed_checkpoints: a count is required');
+    if (unchecked.length === 0 && unnamed === 0) refuse(`'${AUDIT_PROOF_BUNDLE_PARTIAL_FORMAT}' names what its run left unchecked, and this bundle names nothing`);
+  }
   return value as unknown as AuditProofBundle;
 }
 
@@ -124,7 +142,10 @@ class BundleCheck extends VerdictLedger {
 
   async run(): Promise<AuditVerifyReport> {
     for (const object of this.bundle.objects) await new BundleObjectCheck(this, object).run();
-    return this.report(this.bundle.objects.map((o) => o.object));
+    return this.report(this.bundle.objects.map((o) => o.object), {
+      unchecked: this.bundle.unchecked ?? [],
+      unnamed: this.bundle.unnamed_checkpoints ?? 0,
+    });
   }
 
   /** A key the caller trusts, whose public half the bundle carries and hashes to that fingerprint. */

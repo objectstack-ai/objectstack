@@ -495,6 +495,8 @@ describe('door 1 — REST `POST /actions/:object/:action` forwards a same-origin
 
         expect(statusOf(res)).toBe(400);
         expect(messageOf(res)).toContain('browserTimeZone');
+        // [#41477] The code the error catalog gives a value that misses a pattern.
+        expect((res as any)?.response?.body?.error?.details?.fields).toEqual([expect.objectContaining({ field: 'browserTimeZone', code: 'invalid_format' })]);
         expect(injected).toHaveLength(0);
     });
 

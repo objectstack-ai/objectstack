@@ -60,22 +60,25 @@ vi.mock('@object-ui/fields', async (importOriginal) => ({
 }));
 
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
+// Dynamic imports the source under test reaches: their first load is paid here, at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/spec/kernel';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
 async function renderSet(
   objects: Record<string, unknown>,
-  opts: { search?: string; studio?: boolean } = {},
+  opts: { search?: string } = {},
 ): Promise<FakeServer> {
   const server: FakeServer = { set: { name: 'sales_rep', label: 'Sales Rep', objects, fields: {} }, saved: null };
   clientImpl = makeClient(server);
   render(
     <MemoryRouter initialEntries={[`/apps/setup/metadata/permission/sales_rep${opts.search ?? ''}`]}>
-      <PermissionMatrixEditPage
-        type="permission"
-        name="sales_rep"
-        studio={opts.studio ? { tab: 'objects', onTabChange: () => {} } : undefined}
-      />
+      <PermissionMatrixEditPage type="permission" name="sales_rep" />
     </MemoryRouter>,
   );
   await screen.findByText('crm_case');

@@ -66,7 +66,7 @@ function grab(file: keyof typeof FILES, re: RegExp, mustContain: string[] = [], 
 // required, so moving it reaches the measurement below).
 const CARD_ROOT = /'(flex min-w-0 items-center gap-3 rounded-lg border bg-card [^']*)',(?:\s*followsHighlights && '([^']+)',)?/;
 const BODY = /<div className=\{?(?:cn\()?['"](min-w-0 flex-1)['"](?:,\s*followsHighlights && '([^']+)'\))?\}?>\s*\{titleKey !== undefined/;
-const LINE = /'(-ml-3 flex flex-wrap [^']*)',\s*spread && '([^']+)'/;
+const LINE = /'(-ms-3 flex flex-wrap [^']*)',\s*spread && '([^']+)'/;
 const SUBTITLE = /'(mt-0\.5 min-w-0 overflow-hidden [^']*)', spread && '([^']+)'/;
 const SLOT = /'(flex min-w-0 max-w-full items-center)',\s*part\.numeric && 'shrink-0',\s*spread && '([^']+)'/;
 const SEPARATOR = /cn\('(w-3 shrink-0 whitespace-pre text-center)', spread && '([^']+)'\)/;

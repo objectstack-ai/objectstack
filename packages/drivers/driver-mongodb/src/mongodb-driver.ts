@@ -9,8 +9,10 @@
  */
 
 import type { DriverOptions, ValueShapeFieldDef } from '@objectstack/spec/data';
+import { StorageNameMapping } from '@objectstack/spec/system';
 import type { DriverAggregateQuery, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
 import { StandardErrorCode } from '@objectstack/spec/api';
+import type { IsolationLevel } from '@objectstack/spec/shared';
 import {
   MongoClient,
   Db,
@@ -50,7 +52,7 @@ import {
   postProcessAggregation,
   MONGODB_DATE_GRANULARITIES,
 } from './mongodb-aggregation.js';
-import { syncCollectionSchema, dropCollection } from './mongodb-schema.js';
+import { assertNoCompanyUnique, declaresCompanyUnique, syncCollectionSchema, dropCollection } from './mongodb-schema.js';
 import { optionOrderPipeline } from './mongodb-option-order.js';
 import {
   assertSingleTenantPosture,
@@ -60,6 +62,19 @@ import { isStandaloneHello, refusalForUnitFault, standaloneStoreWarning } from '
 import { createLogger, type Logger } from '@objectstack/core';
 
 const DEFAULT_ID_LENGTH = 16;
+
+/**
+ * [#44872] The isolation levels a MongoDB transaction gives, with the read
+ * concern that gives each. `undefined` is the client's own: such a transaction
+ * reads committed documents only. One snapshot for the whole transaction, on a
+ * sharded cluster too, takes read concern `snapshot`.
+ */
+const READ_CONCERNS: ReadonlyMap<string, 'snapshot' | undefined> = new Map<IsolationLevel, 'snapshot' | undefined>([
+  ['read_uncommitted', undefined],
+  ['read_committed', undefined],
+  ['repeatable_read', 'snapshot'],
+  ['snapshot', 'snapshot'],
+]);
 
 /**
  * Drop every own key whose value is `undefined` (#9276).
@@ -232,6 +247,15 @@ export class MongoDBDriver implements IDataDriver {
   private client: MongoClient;
   private db!: Db;
   private config: MongoDBDriverConfig;
+
+  /**
+   * [ADR-0120 D6] The objects that declare `unique: 'company'`, each with that
+   * schema ({@link noteCompanyUniques}). The platform's two sync passes log a refused
+   * sync and go on to serve the object, so the refusal is kept here and
+   * {@link getCollection} repeats it on every read and write: such an object
+   * holds no record its declaration does not cover.
+   */
+  private refusedObjects = new Map<string, unknown>();
 
   /**
    * Declared temporal fields per object, populated by {@link syncSchema} —
@@ -444,6 +468,7 @@ export class MongoDBDriver implements IDataDriver {
   }
 
   async find(object: string, query: DriverQuery, options?: DriverOptions): Promise<Record<string, unknown>[]> {
+    this.assertServed(object);
     if (this.returnsNoRecords(query)) return [];
 
     const collection = this.getCollection(object);
@@ -459,6 +484,7 @@ export class MongoDBDriver implements IDataDriver {
   }
 
   async findOne(object: string, query: DriverQuery, options?: DriverOptions): Promise<Record<string, unknown> | null> {
+    this.assertServed(object);
     // Same guard as `find()`, because this door has the same hole: `findOne`
     // hands `query.limit` to the client through the SAME `buildFindOptions`, so
     // `limit: 0` was read as "no limit" and answered with the first document —
@@ -759,9 +785,25 @@ export class MongoDBDriver implements IDataDriver {
   // Transactions
   // ===========================================================================
 
-  async beginTransaction(_options?: { isolationLevel?: string }): Promise<ClientSession> {
+  /**
+   * [#44872] The level asked for picks the transaction's read concern
+   * ({@link READ_CONCERNS}). MongoDB has nothing as strict as `serializable`, so
+   * that is refused before a session is opened.
+   */
+  async beginTransaction(options?: { isolationLevel?: IsolationLevel }): Promise<ClientSession> {
+    const asked = options?.isolationLevel;
+    if (asked !== undefined && !READ_CONCERNS.has(asked)) {
+      throw Object.assign(
+        new Error(
+          `MongoDB cannot run a transaction at the isolation level "${asked}". It gives: ${[...READ_CONCERNS.keys()].join(', ')}. ` +
+            'Nothing was opened. Ask for one of those, or for none.',
+        ),
+        { code: StandardErrorCode.enum.NOT_IMPLEMENTED, status: 501 },
+      );
+    }
+    const level = asked && READ_CONCERNS.get(asked);
     const session = this.client.startSession();
-    session.startTransaction();
+    session.startTransaction(level && { readConcern: { level } });
     return session;
   }
 
@@ -784,7 +826,9 @@ export class MongoDBDriver implements IDataDriver {
   async syncSchema(object: string, schema: unknown, _options?: DriverOptions): Promise<void> {
     // An object asking for row-level tenant isolation gets none here (#3724) —
     // refuse rather than materialise a collection that silently mixes tenants.
+    this.noteCompanyUniques([{ object, schema }]);
     assertObjectsNotTenantScoped([{ object, schema }]);
+    assertNoCompanyUnique([{ object, schema }]);
 
     const objectDef = schema as { name: string; fields?: Record<string, any> };
     // Learn which fields are temporal BEFORE any write can land, so the write
@@ -799,11 +843,44 @@ export class MongoDBDriver implements IDataDriver {
   async syncSchemasBatch(schemas: Array<{ object: string; schema: unknown }>, options?: DriverOptions): Promise<void> {
     // Pre-scan so the failure names every tenant-scoped object at once instead
     // of surfacing them one boot at a time.
+    this.noteCompanyUniques(schemas);
     assertObjectsNotTenantScoped(schemas);
+    assertNoCompanyUnique(schemas);
 
     for (const { object, schema } of schemas) {
       await this.syncSchema(object, schema, options);
     }
+  }
+
+  /**
+   * The start that runs no schema sync (`OS_SKIP_SCHEMA_SYNC=1`) tells the
+   * driver its objects here. It asks nothing of the database, and only the
+   * refusal of `unique: 'company'` is taken from it: the object is named at
+   * `error`, as a refused sync is, and {@link getCollection} refuses it.
+   */
+  registerObjectMetadata(objects: unknown[]): void {
+    const schemas = objects.map((schema) => ({ object: StorageNameMapping.resolveTableName(schema as { name: string }), schema }));
+    this.noteCompanyUniques(schemas);
+    for (const each of schemas) {
+      try {
+        assertNoCompanyUnique([each]);
+      } catch (refusal) {
+        this.logger.error((refusal as Error).message, undefined, { object: each.object });
+      }
+    }
+  }
+
+  /** Keep which objects declare `unique: 'company'`; one that no longer does is served again. */
+  private noteCompanyUniques(schemas: ReadonlyArray<{ object: string; schema: unknown }>): void {
+    for (const { object, schema } of schemas) {
+      if (declaresCompanyUnique(schema)) this.refusedObjects.set(object, schema);
+      else this.refusedObjects.delete(object);
+    }
+  }
+
+  /** Throws for an object whose declaration this driver does not enforce ({@link refusedObjects}). */
+  private assertServed(object: string): void {
+    if (this.refusedObjects.has(object)) assertNoCompanyUnique([{ object, schema: this.refusedObjects.get(object) }]);
   }
 
   async dropTable(object: string, _options?: DriverOptions): Promise<void> {
@@ -835,7 +912,9 @@ export class MongoDBDriver implements IDataDriver {
     return this.client;
   }
 
+  /** The collection of an object, for every read and write; an object refused at its sync stays refused. */
   private getCollection(name: string): Collection<Document> {
+    this.assertServed(name);
     return this.db.collection(name);
   }
 

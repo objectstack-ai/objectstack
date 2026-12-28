@@ -126,7 +126,9 @@ const answerSchema = (read: SchemaRead) =>
   settle(() => read.resolve({ name: read.objectName, fields: { name: { type: 'text', label: 'Name' } } }));
 const answerRecord = (read: RecordRead, name: string) =>
   settle(() => read.resolve({ id: read.recordId, name }));
-const fail = (read: Deferred<any>, message: string) => settle(() => read.reject(new Error(message)));
+/** The server answered: its words are shown (a request without an answer has none to show). */
+const fail = (read: Deferred<any>, message: string) =>
+  settle(() => read.reject(Object.assign(new Error(message), { httpStatus: 503 })));
 
 async function invalidate() {
   await act(async () => {
@@ -455,7 +457,7 @@ const shownLines = () =>
 
 /** Whether the panel's banner reports `message` (the text the adapter threw). */
 const bannerShows = (message: string) =>
-  Array.from(document.body.querySelectorAll('p')).some((p) => p.textContent === message);
+  Array.from(document.body.querySelectorAll('p, [data-testid="md-lines-load-failed"] span')).some((el) => el.textContent === message);
 
 /** Mounts a panel on `p1` and lands its first load. */
 async function mountLinesShowing(...labels: string[]) {

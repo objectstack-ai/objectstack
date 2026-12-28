@@ -132,7 +132,9 @@ describe('objectstack#43576 — a record node picks a choice field\'s value from
 
   it('writes an expression in place of a picked value', () => {
     const { config } = mount('create_record', { fields: { status: 'draft' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Write as a formula' }));
+    // The node's list box carries the same toggle, so the row's own is named.
+    const valueLine = within(screen.getByTestId('flow-kv-value-line'));
+    fireEvent.click(valueLine.getByRole('button', { name: 'Write as a formula' }));
     expect(screen.queryByTestId('flow-kv-option-value')).not.toBeInTheDocument();
     const source = screen.getByDisplayValue('draft');
     fireEvent.change(source, { target: { value: 'record.status' } });

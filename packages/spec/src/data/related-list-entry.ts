@@ -123,11 +123,13 @@ export function fieldGroupPointerListRefusal(
   );
 }
 
-/** One `relatedLists` entry in its object form: the relationship named, with its own title and columns. */
+/** One `relatedLists` entry in its object form: the relationship named, with its own title, columns and row target. */
 export interface RelatedListEntryObject {
   readonly list: string;
   readonly label?: string;
   readonly columns?: readonly string[];
+  /** [#46178] The lookup of the child whose record a row leads to; absent = the row's own record. */
+  readonly recordLink?: { readonly recordId: string };
 }
 
 /** One `relatedLists` entry: the bare name, or the object form. */

@@ -469,7 +469,12 @@ describe('backfillOrgAdminGrants walks every row in keyset pages', () => {
     const grantPages = pageReads.filter((c) => c.object === 'sys_user_permission_set');
     // A filtered walk's later pages AND the seek onto the filter: `{ $and: [filter, { id: { $gt } }] }`.
     const flat = (where: any) => Object.assign({}, ...(where?.$and ?? [where]));
-    expect(grantPages.map((c) => [flat(c.where).permission_set, flat(c.where).id?.$gt ?? null])).toEqual([
+    // The two sets are walked side by side, each in its own id order.
+    const pagesOf = (set: string) => grantPages
+      .filter((c) => flat(c.where).permission_set === set)
+      .map((c) => [set, flat(c.where).id?.$gt ?? null]);
+    expect(grantPages).toHaveLength(4);
+    expect([...pagesOf('organization_admin'), ...pagesOf('organization_admin_no_bypass')]).toEqual([
       ['organization_admin', null],
       ['organization_admin', 'g2'],
       ['organization_admin', 'g4'],

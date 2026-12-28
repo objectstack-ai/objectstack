@@ -68,10 +68,50 @@
       "import": "./dist/namespaces/grid-import/index.js",
       "default": "./dist/namespaces/grid-import/index.js"
     },
+    "./namespaces/grid-range": {
+      "types": "./dist/namespaces/grid-range/index.d.ts",
+      "import": "./dist/namespaces/grid-range/index.js",
+      "default": "./dist/namespaces/grid-range/index.js"
+    },
+    "./namespaces/list-fields": {
+      "types": "./dist/namespaces/list-fields/index.d.ts",
+      "import": "./dist/namespaces/list-fields/index.js",
+      "default": "./dist/namespaces/list-fields/index.js"
+    },
     "./namespaces/settings-pages": {
       "types": "./dist/namespaces/settings-pages/index.d.ts",
       "import": "./dist/namespaces/settings-pages/index.js",
       "default": "./dist/namespaces/settings-pages/index.js"
+    },
+    "./namespaces/chart-notes": {
+      "types": "./dist/namespaces/chart-notes/index.d.ts",
+      "import": "./dist/namespaces/chart-notes/index.js",
+      "default": "./dist/namespaces/chart-notes/index.js"
+    },
+    "./namespaces/block-words": {
+      "types": "./dist/namespaces/block-words/index.d.ts",
+      "import": "./dist/namespaces/block-words/index.js",
+      "default": "./dist/namespaces/block-words/index.js"
+    },
+    "./namespaces/capability-words": {
+      "types": "./dist/namespaces/capability-words/index.d.ts",
+      "import": "./dist/namespaces/capability-words/index.js",
+      "default": "./dist/namespaces/capability-words/index.js"
+    },
+    "./namespaces/setup-access": {
+      "types": "./dist/namespaces/setup-access/index.d.ts",
+      "import": "./dist/namespaces/setup-access/index.js",
+      "default": "./dist/namespaces/setup-access/index.js"
+    },
+    "./namespaces/setup-access/en": {
+      "types": "./dist/namespaces/setup-access/en.d.ts",
+      "import": "./dist/namespaces/setup-access/en.js",
+      "default": "./dist/namespaces/setup-access/en.js"
+    },
+    "./namespaces/setup-access/zh-Hans": {
+      "types": "./dist/namespaces/setup-access/zh-Hans.d.ts",
+      "import": "./dist/namespaces/setup-access/zh-Hans.js",
+      "default": "./dist/namespaces/setup-access/zh-Hans.js"
     }
   },
   "scripts": {

@@ -10,9 +10,9 @@
  *
  * `ObjectQL.restore(entryId)` is dispatched through the middleware chain as the
  * `restore` operation, on the BUSINESS object the entry's master row belongs
- * to, with no `ast` and no id, as `purge(entryId)` is (`purge.ts`). The verb is
- * outside the hook namespace (`ENGINE_OPERATION_VERBS.restore = false`), so
- * `beforeRestore` / `afterRestore` stay plain names a plugin may dispatch.
+ * to, with no `ast` and no id, as `purge(entryId)` is (`purge.ts`). [#45882] It
+ * names a hook pair, `beforeRestore` / `afterRestore`, dispatched once for each
+ * row of the entry on the row's own object (`restore-hooks.ts`).
  *
  * ## Who may restore (ADR-0148 D5, #30237)
  *
@@ -34,8 +34,9 @@
  *
  * Every row of the entry comes back, the master first and its details after it
  * in the order the snapshot lists them, or none does. A restore that would
- * write something it should not refuses BEFORE it writes, with one of the 409
- * codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`), and the entry stays:
+ * write something it should not refuses BEFORE it writes, and the entry stays.
+ * A reason that an edit is refused for is answered as the write doors answer it
+ * (below); these are the 409 codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`):
  *
  *   - `RESTORE_PACKAGE_UNINSTALLED`: an object of the entry is no longer
  *     registered;
@@ -60,6 +61,26 @@
  *     organizations) is refused by the store's own constraint at the write, and
  *     that violation is answered with the same code.
  *
+ * A re-link to a restored row the caller cannot read is refused 400 by the
+ * `engine.update` that writes it, `reference_not_found` on the field, and what
+ * the restore wrote before it is undone.
+ *
+ * [#44008] A loop is a 400 too: a row that would come back
+ * below itself through a `tree` field is refused `400 VALIDATION_FAILED`, one
+ * `invalid_value` on the field, as an edit that closes a loop is
+ * (`tree-parent-cycle.ts`), in a restore's own words. The entry's rows and its
+ * re-links are judged together, as the restore would leave them: a row alone
+ * can close one (its parent moved below a record that still names the row), and
+ * so can a re-link. A loop that was stored when the rows were deleted is
+ * refused the same way, never repaired. The refusal names a record the restore
+ * does not bring back only when the caller's own read returns it, and tells a
+ * caller who may not query the field no parent of any record
+ * ({@link readableRecords}). Nothing is locked between this check and the
+ * writes: each re-link is judged once more when it is written, by
+ * `engine.update`, and a row alone is not. A record moved in between, or by a
+ * hook of that update, is refused there in the edit's words, and the restore
+ * undone.
+ *
  * The writes then run in one unit of work: in one transaction when every
  * object involved is stored by the bin's driver, and otherwise with each write
  * undone on failure, as the capture compensates (`capture.ts`).
@@ -69,9 +90,11 @@
  * The rows are written through each object's driver, not `engine.insert`: a
  * restore is not a create (ADR-0148 D2), so no insert hook runs, no default or
  * autonumber is issued and `created_by` / `created_at` stand as the snapshot
- * holds them. The re-link of a cleared reference is the opposite case: it
- * edits a live row, so it goes through `engine.update` with the restore's
- * context, as the delete's `set_null` clear went (`engine-cascade-planning.ts`).
+ * holds them. An app's rule about a restored row stands on `beforeRestore`
+ * (`restore-hooks.ts`). The re-link of a cleared reference is the opposite
+ * case: it edits a live row, so it goes through `engine.update` with the
+ * restore's context, as the delete's `set_null` clear went
+ * (`engine-cascade-planning.ts`).
  */
 
 import { judgeClosedStateRestore } from '../closed-state-lock.js';
@@ -79,20 +102,30 @@ import {
   RECYCLE_BIN_GRANT_KEYS,
   RECYCLE_BIN_OBJECT,
   RecycleBinSnapshotSchema,
+  isCompanyUnique,
+  isUniqueDeclared,
+  type EngineQueryOptions,
   type RecycleBinClearedReference,
   type RecycleBinSnapshotRow,
 } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { SystemFieldName } from '@objectstack/spec/system';
 import type { Logger } from '@objectstack/core';
 import { isUniqueViolationError, keysetWalk, redactBoundStatement, uniqueViolationField } from '@objectstack/types';
 import { objectPermissionGrants, type EffectiveObjectPermission, type TenantLayer0Verdict } from '@objectstack/spec/security';
+import { isReadRefusal } from '../engine-file-reference-hydration.js';
+import type { EffectiveObjectPermissionsResolver } from '../engine-security-resolvers.js';
 import type { OperationContext, ReferentialClearOption } from '../engine-top-level.js';
 import { REFERENTIAL_CLEAR_OPTION, declaredMultiValued } from '../engine-top-level.js';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from '../summary-errors.js';
 import { displayLabels } from '../duplicate-record-error.js';
 import type { ValidationMessageContext } from '../validation/record-validator.js';
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
+import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
+import { restoreHooksFor, type RestoreHookHost, type RestoreHooks } from './restore-hooks.js';
+
+const OWNING_COMPANY = SystemFieldName.OWNING_COMPANY_ID;
 
 /**
  * [ADR-0148 D2 risk list; rulings 7837998442 Q1 = A, Q2 = A] The engine slot
@@ -132,7 +165,7 @@ export type ApprovalCancelledRestoreJudge = (
 /** What {@link restoreRecycleBinEntry} reads off the engine. */
 export interface RecycleBinRestoreHost {
   readonly _registry: { getObject(name: string): unknown };
-  readonly logger: Pick<Logger, 'warn' | 'error'>;
+  readonly logger: Pick<Logger, 'debug' | 'warn' | 'error'>;
   /**
    * The approvals plugin's restore judge, read off the engine's
    * {@link APPROVAL_CANCELLED_RESTORE_JUDGE} slot at use; `undefined` when no
@@ -141,16 +174,17 @@ export interface RecycleBinRestoreHost {
   readonly approvalCancelledRestoreJudge: ApprovalCancelledRestoreJudge | undefined;
   /**
    * The registered effective object-permission resolver
-   * (`ObjectQL.registerEffectiveObjectPermissionsResolver`), the map
-   * `/me/permissions` serves; `undefined` when none is registered.
+   * (`ObjectQL.registerEffectiveObjectPermissionsResolver`); `undefined` when
+   * none is registered.
    */
-  readonly effectiveObjectPermissionsResolver: ((context: unknown) => Promise<unknown>) | undefined;
+  readonly effectiveObjectPermissionsResolver: EffectiveObjectPermissionsResolver | undefined;
   getDriver(object: string): any;
   buildDriverOptions(object: string, execCtx?: ExecutionContext): any;
   executeWithMiddleware(ctx: OperationContext, executor: () => Promise<any>): Promise<any>;
   /** The Layer 0 verdict over the engine's own facts (`engine-driver-options.ts`). */
   engineLayer0Verdict(execCtx: ExecutionContext | undefined, activeOrganization: string | undefined): TenantLayer0Verdict;
   transaction<T>(callback: (trxCtx: any) => Promise<T>, baseContext?: any): Promise<T>;
+  find(object: string, query?: EngineQueryOptions): Promise<any[]>;
   update(object: string, data: any, options?: any): Promise<unknown>;
   recomputeSummaries(childObject: string, records: any, previous: any, execCtx?: ExecutionContext): Promise<SummaryRecomputeFailure[]>;
   publishDataEvent(
@@ -160,6 +194,10 @@ export interface RecycleBinRestoreHost {
   ): Promise<void>;
   /** The caller's locale and translator, which a refusal names a field's label in (`engine-validation-messages.ts`). */
   validationMessageContext(object: string, context?: { locale?: string }): ValidationMessageContext;
+  /** [#45882] The insert members the hook contexts of a restore are built from. */
+  readonly hookHost: RestoreHookHost;
+  /** [#45882] Does a hook on `event` match `object`? */
+  hasHooksFor(event: string, object: string): boolean;
 }
 
 /** The options `ObjectQL.restore` takes. */
@@ -430,9 +468,10 @@ function notOwnEntryRefusal(entryId: string, object: string, unanswered: boolean
  *     (`attributedUserId` is attribution only and authorizes nothing);
  *   - any other entry needs `manageRecycleBin` on the entry's object, folded
  *     by the spec's `objectPermissionGrants` over the caller's effective
- *     permission, as the registered resolver answers it (the map
- *     `/me/permissions` serves). No resolver registered, a resolver that
- *     throws, or a map with no entry for the object: refused. Fail closed.
+ *     permission, as the registered resolver answers what the permission sets
+ *     grant ({@link RECYCLE_BIN_MANAGEMENT_QUESTIONS}). No resolver
+ *     registered, a resolver that throws, or a map with no entry for the
+ *     object: refused. Fail closed.
  */
 export async function assertCallerMayRestoreEntry(
   this: Pick<RecycleBinRestoreHost, 'effectiveObjectPermissionsResolver' | 'logger'>,
@@ -442,30 +481,50 @@ export async function assertCallerMayRestoreEntry(
   if (context?.isSystem === true) return;
   const caller = context?.userId;
   if (typeof caller === 'string' && caller !== '' && entry.deletedBy === caller) return;
-  const answer = await callerRecycleBinManagement.call(this, entry.object, context, 'restore of another caller\'s entry', entry.id);
+  const answer = await callerRecycleBinManagement.call(this, 'restore', entry.object, context, entry.id);
   if (answer !== 'manages') throw notOwnEntryRefusal(entry.id, entry.object, answer === 'unanswered');
 }
 
 /**
- * [#30237, ADR-0148 D5] Whether the caller's effective permissions grant
- * `manageRecycleBin` on `object`, folded by the spec's
- * `objectPermissionGrants` over the map the registered resolver answers (the
- * map `/me/permissions` serves). `'unanswered'` when no resolver is
- * registered or it throws, which every caller refuses: fail closed. Asks
- * nothing about the system; each caller answers the system first.
+ * The two acts that ask whether a caller manages an object's recycle bin, and
+ * the permissions each reads:
+ *
+ *   - `listing` shows the object's entries and their stored values, so it reads
+ *     the caller's effective permissions, the object's own
+ *     `requiredPermissions` applied: a caller who may not read the object does
+ *     not manage its listing;
+ *   - `restore` (of an entry someone else deleted) reads what the caller's
+ *     permission sets grant. The object gate has asked the object's
+ *     `requiredPermissions` for the `restore` verb before it.
+ */
+export const RECYCLE_BIN_MANAGEMENT_QUESTIONS = {
+  listing: { act: 'listing', permissions: { grantsOnly: false } },
+  restore: { act: 'restore of another caller\'s entry', permissions: { grantsOnly: true } },
+} as const;
+
+/**
+ * [#30237, ADR-0148 D5] Whether the caller manages the recycle bin of
+ * `object`: whether the permissions `question` reads
+ * ({@link RECYCLE_BIN_MANAGEMENT_QUESTIONS}) grant `manageRecycleBin` on it,
+ * folded by the spec's `objectPermissionGrants` over the map the registered
+ * resolver answers. The question comes first and has no default: every caller
+ * names its own. `'unanswered'` when no resolver is registered or it throws,
+ * which every caller refuses: fail closed. Asks nothing about the system; each
+ * caller answers the system first.
  */
 export async function callerRecycleBinManagement(
   this: Pick<RecycleBinRestoreHost, 'effectiveObjectPermissionsResolver' | 'logger'>,
+  question: keyof typeof RECYCLE_BIN_MANAGEMENT_QUESTIONS,
   object: string,
   context: ExecutionContext | undefined,
-  act: string,
   entryId?: string,
 ): Promise<'manages' | 'not-granted' | 'unanswered'> {
   const resolver = this.effectiveObjectPermissionsResolver;
   if (!resolver) return 'unanswered';
+  const { act, permissions: asked } = RECYCLE_BIN_MANAGEMENT_QUESTIONS[question];
   let permissions: unknown;
   try {
-    permissions = await resolver(context);
+    permissions = await resolver(context, asked);
   } catch (error) {
     this.logger.warn(`[recycle-bin] the effective-permission resolution failed, so the ${act} is refused (failed closed)`, {
       object, ...(entryId !== undefined ? { entryId } : {}), error,
@@ -518,8 +577,9 @@ export async function restoreRecycleBinEntry(
   return await this.executeWithMiddleware(opCtx, async () => {
     if (recycleBinWallDenies.call(this, opCtx.context, opCtx.tenantLayer0Verdict)) return null;
     await assertCallerMayRestoreEntry.call(this, { id, object: entry.object_name as string, deletedBy: entry.deleted_by }, opCtx.context);
-    await judgeRestore.call(this, id, snapshot.rows, instantOf(entry.deleted_at), opCtx.context);
-    const relinked = await writeBack.call(this, id, snapshot.rows, snapshot.clearedReferences, opCtx.context);
+    await judgeRestore.call(this, id, snapshot.rows, snapshot.clearedReferences, instantOf(entry.deleted_at), opCtx.context);
+    const hooks = await restoreHooksFor(this.hookHost, (event, object) => this.hasHooksFor(event, object), snapshot.rows, opCtx.context);
+    const relinked = await writeBack.call(this, id, snapshot.rows, snapshot.clearedReferences, hooks?.context ?? opCtx.context, hooks);
 
     // Roll-ups recompute from the rows that are back (ADR-0148 D2), one call
     // per object, as an insert recomputes from the rows it wrote.
@@ -568,7 +628,9 @@ function instantOf(value: unknown): string | undefined {
  * approval cancelled, parent purged, id or unique value taken), and only then is a parent that is
  * in the bin answered: `RESTORE_PARENT_IN_RECYCLE_BIN` tells the caller that
  * restoring another entry first lets this one through, which is false while a
- * permanent reason stands, so it never hides one.
+ * permanent reason stands, so it never hides one. A parent loop is judged
+ * between the two: a person can open one by moving a record, but restoring
+ * another entry does not.
  *
  * The parents that are neither live nor in this entry are collected across
  * every row and field first, and the bin is asked about all of them at once
@@ -579,6 +641,7 @@ async function judgeRestore(
   this: RecycleBinRestoreHost,
   entryId: string,
   rows: RecycleBinSnapshotRow[],
+  clearedReferences: RecycleBinClearedReference[],
   deletedAt: string | undefined,
   context: ExecutionContext | undefined,
 ): Promise<void> {
@@ -641,12 +704,14 @@ async function judgeRestore(
     if (await isLive(row.object, { id: row.id })) throw uniqueValueTakenRefusal(entryId, row, 'id', fieldLabelOf.call(this, row.object, 'id', context));
     const tenantField = resolveTenantFieldName(schema);
     for (const [field, def] of Object.entries(fields)) {
-      if (field === 'id' || !(def?.unique === true || def?.unique === 'organization' || def?.unique === 'global')) continue;
+      if (field === 'id' || !isUniqueDeclared(def?.unique)) continue;
       const value = row.values[field];
       if (!holdsValue(value) || (typeof value === 'object')) continue;
       const where: Record<string, unknown> = { [field]: value };
       // A per-organization unique value is unique within the row's own organization.
       if (def.unique !== 'global' && tenantField && holdsValue(row.values[tenantField])) where[tenantField] = row.values[tenantField];
+      // …and a per-company one within the row's own company; the rows without one are one group (ADR-0120, note of 2026-12-27).
+      if (isCompanyUnique(def.unique)) where[OWNING_COMPANY] = row.values[OWNING_COMPANY] ?? null;
       if (await isLive(row.object, where)) throw uniqueValueTakenRefusal(entryId, row, field, fieldLabelOf.call(this, row.object, field, context));
     }
   }
@@ -655,15 +720,105 @@ async function judgeRestore(
   //    through another door. Judged before anything is written; a restore in
   //    a system context passes.
   await judgeClosedStateRestore.call(this, liveParents, context);
-  if (missing.length === 0) return;
   // 4. The bin, asked once about every missing parent: one not held is purged
   //    (permanent); then, nothing permanent standing, one held is the reason.
-  const heldBy = await parentEntriesOf.call(this, [...missingParents.values()], entryId, context);
+  const heldBy = missing.length === 0 ? new Map<string, string>() : await parentEntriesOf.call(this, [...missingParents.values()], entryId, context);
   for (const m of missing) {
     if (!heldBy.has(keyOf(m.parent.object, m.parent.id))) throw parentPurgedRefusal(entryId, m.row, m.field, m.parent);
   }
+  await judgeParentLoops.call(this, rows, clearedReferences, context);
+  if (missing.length === 0) return;
   const first = missing[0];
   throw parentInRecycleBinRefusal(entryId, first.row, first.field, first.parent, heldBy.get(keyOf(first.parent.object, first.parent.id))!);
+}
+
+/**
+ * [#44008] Refuse a restore that would put a record below itself through a
+ * `tree` field, judged on the rows and the re-links together
+ * (`TreeParentGuard.judgeRestore`). Read through the driver, as the writes go:
+ * a record the caller may not read still closes a loop.
+ */
+async function judgeParentLoops(
+  this: RecycleBinRestoreHost,
+  rows: RecycleBinSnapshotRow[],
+  clearedReferences: RecycleBinClearedReference[],
+  context: ExecutionContext | undefined,
+): Promise<void> {
+  for (const object of new Set(rows.map((r) => r.object))) {
+    const schema = this._registry.getObject(object);
+    const driver = this.getDriver(object);
+    const driverOptions = this.buildDriverOptions(object, context);
+    const guard = treeParentGuard(
+      schema as Parameters<typeof treeParentGuard>[0],
+      async (_object, { where, fields, limit }) => (await driver.find(object, { object, where, fields, limit }, driverOptions)) ?? [],
+      context,
+      this.validationMessageContext(object, context),
+    );
+    if (!guard) continue;
+    // A `tree` field names its own object, so only that object's references count.
+    const relinks: TreeRelink[] = [];
+    for (const ref of clearedReferences) {
+      if (ref.object !== object || fieldsOf(schema)[ref.field]?.type !== 'tree') continue;
+      const relink = await pendingRelink.call(this, ref, driverOptions);
+      if (relink) relinks.push({ id: ref.id, field: ref.field, parent: relink.next });
+    }
+    await guard.judgeRestore(rows.filter((r) => r.object === object), relinks, (field, ids) => readableRecords.call(this, object, field, ids, context));
+  }
+}
+
+/**
+ * [#44008] Which of `ids`, records of `object`, the caller's own read returns,
+ * for a parent-loop refusal to name; `undefined` when the caller may not query
+ * `field`, and the refusal then tells no parent of any record. The read is the
+ * engine's, as the caller, and sorts by `field`, so it is refused as a listing
+ * sorted by it is, whether or not the ids are stored. A refusal of the caller's
+ * read ({@link isReadRefusal}), or a row answered without the field, gives
+ * `undefined`. A read that fails for any other reason is an error: it is thrown
+ * on, and the restore ends with it before it writes. The system's own read
+ * returns every stored one; a call with no context has no caller to read as,
+ * and may name all.
+ */
+async function readableRecords(
+  this: Pick<RecycleBinRestoreHost, 'find' | 'logger'>,
+  object: string,
+  field: string,
+  ids: readonly string[],
+  context: ExecutionContext | undefined,
+): Promise<ReadonlySet<string> | undefined> {
+  if (!context) return new Set(ids);
+  try {
+    const rows = await this.find(object, { where: { id: { $in: [...ids] } }, fields: ['id', field], orderBy: [{ field }], limit: ids.length, context });
+    return rows.every((row) => Object.prototype.hasOwnProperty.call(row, field)) ? new Set(rows.map((row) => String(row.id))) : undefined;
+  } catch (error) {
+    if (!isReadRefusal(error)) throw error;
+    this.logger.debug(`[recycle-bin] the caller's read of '${object}' by '${field}' was refused, so the refusal of this restore names no parent`, {
+      object, field, error: (error as Error)?.message ?? String(error),
+    });
+    return undefined;
+  }
+}
+
+/**
+ * What re-linking `ref` would write now: the value the field holds and the one
+ * it gets, or `undefined` when the restore leaves it as it is (the object or
+ * the row is gone, or the reference was changed since, {@link relinkedValue}).
+ */
+async function pendingRelink(
+  this: RecycleBinRestoreHost,
+  ref: RecycleBinClearedReference,
+  driverOptions: unknown,
+): Promise<{ previous: unknown; next: unknown } | undefined> {
+  const schema = this._registry.getObject(ref.object);
+  if (!schema) return undefined;
+  const live = ((await this.getDriver(ref.object).find(
+    ref.object,
+    { object: ref.object, where: { id: ref.id }, fields: ['id', ref.field], limit: 1 },
+    driverOptions,
+  )) ?? []) as Array<Record<string, unknown>>;
+  if (live.length === 0) return undefined;
+  const previous = live[0][ref.field];
+  const next = relinkedValue(fieldsOf(schema)[ref.field], previous, ref.value);
+  return next === undefined ? undefined : { previous, next };
 }
 
 /** How many entries one page of {@link parentEntriesOf}'s snapshot walk reads. */
@@ -750,8 +905,9 @@ interface Done {
 }
 
 /**
- * Write the entry back in one unit of work: the rows, master first; the
- * re-links; the entry's removal. Answers how many references were re-linked.
+ * Write the entry back in one unit of work: the `beforeRestore` hooks; the
+ * rows, master first; the re-links; the `afterRestore` hooks; the entry's
+ * removal. Answers how many references were re-linked.
  */
 async function writeBack(
   this: RecycleBinRestoreHost,
@@ -759,6 +915,7 @@ async function writeBack(
   rows: RecycleBinSnapshotRow[],
   clearedReferences: RecycleBinClearedReference[],
   context: ExecutionContext | undefined,
+  hooks: RestoreHooks | undefined,
 ): Promise<number> {
   const binDriver = this.getDriver(RECYCLE_BIN_OBJECT);
   const objects = new Set<string>([...rows.map((r) => r.object), ...clearedReferences.map((r) => r.object)]);
@@ -766,11 +923,13 @@ async function writeBack(
   const run = async (writeContext: ExecutionContext | undefined): Promise<number> => {
     const done: Done[] = [];
     try {
+      await hooks?.before(writeContext);
+      const stored: unknown[] = [];
       for (const row of rows) {
         const driver = this.getDriver(row.object);
         const driverOptions = this.buildDriverOptions(row.object, writeContext);
         try {
-          await driver.create(row.object, { ...row.values, id: row.id }, driverOptions);
+          stored.push(await driver.create(row.object, { ...row.values, id: row.id }, driverOptions));
         } catch (error) {
           if (isUniqueViolationError(error)) {
             // The refusal's question, not a routing one: `uniqueViolationField`
@@ -793,15 +952,9 @@ async function writeBack(
         const field = fieldsOf(schema)[ref.field];
         const driver = this.getDriver(ref.object);
         const driverOptions = this.buildDriverOptions(ref.object, writeContext);
-        const live = ((await driver.find(
-          ref.object,
-          { object: ref.object, where: { id: ref.id }, fields: ['id', ref.field], limit: 1 },
-          driverOptions,
-        )) ?? []) as Array<Record<string, unknown>>;
-        if (live.length === 0) continue;
-        const previous = live[0][ref.field];
-        const next = relinkedValue(field, previous, ref.value);
-        if (next === undefined) continue;
+        const pending = await pendingRelink.call(this, ref, driverOptions);
+        if (!pending) continue;
+        const { previous, next } = pending;
         // The re-link is the engine's referential write, the inverse of the
         // delete walk's `set_null` clear, so it rides the same module-private
         // channel (`REFERENTIAL_CLEAR_OPTION`): `update()` leaves exactly this
@@ -810,7 +963,7 @@ async function writeBack(
         // stripped as a caller forgery under the caller's context. ⛔ Not
         // `isSystem`, and ⛔ not the `__referentialFieldClear` context marker.
         // The undo below is the same kind of write and carries the same channel.
-        const relink: ReferentialClearOption = { object: ref.object, id: ref.id, field: ref.field };
+        const relink: ReferentialClearOption = { kind: 'relink', object: ref.object, id: ref.id, field: ref.field };
         await this.update(ref.object, { id: ref.id, [ref.field]: next }, { context: writeContext, [REFERENTIAL_CLEAR_OPTION]: relink });
         // Through `engine.update`, so the re-link publishes `data.record.updated`
         // when it lands, and its undo publishes one more: a restore that fails
@@ -830,7 +983,9 @@ async function writeBack(
         )) ?? []) as Array<Record<string, unknown>>;
         if (after.length > 0 && relinkedValue(field, after[0][ref.field], ref.value) === undefined) relinked += 1;
       }
-      // The entry goes last: a restore that did not land keeps its entry.
+      await hooks?.after(writeContext, stored);
+      // The entry goes last: a restore that did not land keeps its entry, one
+      // that an `afterRestore` hook refused included.
       await binDriver.delete(RECYCLE_BIN_OBJECT, entryId, this.buildDriverOptions(RECYCLE_BIN_OBJECT, writeContext));
       return relinked;
     } catch (error) {

@@ -48,7 +48,7 @@ const opportunities = defineSeed(Opportunity, {
     { name: 'Acme — Support Tier Upgrade',      account: 'Acme Corp',  stage: 'closed_won', amount:  90_000, probability: 100, close_date: cel`daysAgo(14)` },
     { name: 'Globex — Analytics Pack',          account: 'Globex Ltd', stage: 'closed_won', amount: 110_000, probability: 100, close_date: cel`daysAgo(21)` },
 
-    // --- Previous-quarter wins (drives the "vs last quarter" comparison) ---
+    // --- Previous-quarter wins (drives the "vs previous quarter" comparison) -
     { name: 'Initech — POC',                    account: 'Initech',    stage: 'closed_won', amount:  25_000, probability: 100, close_date: cel`daysAgo(95)` },
     { name: 'Globex — Initial Seats',           account: 'Globex Ltd', stage: 'closed_won', amount: 145_000, probability: 100, close_date: cel`daysAgo(110)` },
 

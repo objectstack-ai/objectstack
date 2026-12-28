@@ -20,10 +20,12 @@ const SHIPPED_PAGE = 'showcase_project_workspace';
  */
 const packageOf = (name: string) => `com.e2e.${name.replace(/_/g, '')}`;
 
-async function authorPackage(request: APIRequestContext, name: string): Promise<string> {
+async function authorPackage(request: APIRequestContext, name: string, dependsOn: string): Promise<string> {
   const pkgId = packageOf(name);
   const res = await request.post(`${API}/api/v1/packages`, {
-    data: { manifest: { id: pkgId, name: `E2E ${name}`, version: '0.1.0', type: 'app' } },
+    // The copied blocks show the shipped page's objects, and a page may show only
+    // objects of its own package, of a declared dependency, or of the platform.
+    data: { manifest: { id: pkgId, name: `E2E ${name}`, version: '0.1.0', type: 'app', dependencies: { [dependsOn]: '*' } } },
   });
   expect(res.ok(), await res.text()).toBeTruthy();
   return pkgId;
@@ -36,7 +38,7 @@ async function authorEditablePage(request: APIRequestContext): Promise<{ name: s
   const body = Object.fromEntries(Object.entries(shipped).filter(([k]) => !k.startsWith('_')));
   const firstRegionBlocks = ((body.regions as { components?: unknown[] }[])[0].components ?? []).length;
   const name = `e2e_save_at_once_${Date.now()}`;
-  const pkgId = await authorPackage(request, name);
+  const pkgId = await authorPackage(request, name, String(shipped._packageId));
   const put = await request.put(`${API}/api/v1/meta/page/${name}?package=${pkgId}`, {
     data: { ...body, name, label: `E2E Save At Once ${name.slice(-6)}` },
   });

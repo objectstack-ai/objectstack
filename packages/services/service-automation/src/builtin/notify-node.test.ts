@@ -4,6 +4,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { AutomationEngine } from '../engine.js';
 import { flowNameResolver } from '../plugin.js';
+import { registerMapNode } from './map-node.js';
+import { registerSubflowNode } from './subflow-node.js';
 import { registerNotifyNode } from './notify-node.js';
 import type { MessagingServiceSurface } from './notify-node.js';
 
@@ -405,7 +407,7 @@ describe('notify click-through defaults to the trigger record', () => {
     let messaging: ReturnType<typeof fakeMessaging>;
 
     /** A record-change run's context: the row that triggered it, and its object. */
-    const recordRun = (event = 'afterInsert') =>
+    const recordRun = (event = 'record-after-create') =>
         ({ record: { id: 't_7', name: 'Pump' }, object: 'repair_ticket', event }) as any;
 
     beforeEach(() => {
@@ -470,12 +472,50 @@ describe('notify click-through defaults to the trigger record', () => {
         expect(messaging.emitted[0].source).toBeUndefined();
     });
 
-    it('does not link a delete event to the record it removed', async () => {
+    // The event is the flow's trigger word, as the record-change trigger hands it over.
+    it.each(['record-after-delete', 'record-before-delete'])('does not link a %s run to the record it removed', async (event) => {
         engine.registerFlow('notify_flow', notifyFlow({ recipients: ['user_1'], title: 'Ticket removed' }));
 
-        await engine.execute('notify_flow', recordRun('afterDelete'));
+        await engine.execute('notify_flow', recordRun(event));
 
+        expect(messaging.emitted).toHaveLength(1);
         expect(messaging.emitted[0].source).toBeUndefined();
+    });
+
+    it.each(['record-after-update', 'record-before-update', 'record-after-write'])('links a %s run to its record', async (event) => {
+        engine.registerFlow('notify_flow', notifyFlow({ recipients: ['user_1'], title: 'Ticket changed' }));
+
+        await engine.execute('notify_flow', recordRun(event));
+
+        expect(messaging.emitted[0].source).toEqual({ object: 'repair_ticket', id: 't_7' });
+    });
+
+    // The runs a delete starts inherit its trigger word. A called flow is about
+    // the deleted record too; a `map` item is a stored record of its own.
+    it('drops the link in a flow the delete run calls, and keeps it for each record it maps over', async () => {
+        registerMapNode(engine, createCtx(messaging.service));
+        registerSubflowNode(engine, createCtx(messaging.service));
+        engine.registerFlow('notify_flow', notifyFlow({ recipients: ['user_1'], title: 'Heads up' }));
+        engine.registerFlow('on_delete', {
+            name: 'on_delete', label: 'On delete', type: 'autolaunched',
+            variables: [{ name: 'tasks', type: 'list', isInput: true }],
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                { id: 'call', type: 'subflow', label: 'Call', config: { flowName: 'notify_flow' } },
+                { id: 'each', type: 'map', label: 'Each', config: { collection: { dialect: 'cel', source: 'tasks' }, flowName: 'notify_flow', itemObject: 'repair_task' } },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [
+                { id: 'e1', source: 'start', target: 'call' },
+                { id: 'e2', source: 'call', target: 'each' },
+                { id: 'e3', source: 'each', target: 'end' },
+            ],
+        } as any);
+
+        const result = await engine.execute('on_delete', { ...recordRun('record-after-delete'), params: { tasks: [{ id: 'k_1' }] } });
+
+        expect(result, JSON.stringify(result)).toMatchObject({ success: true });
+        expect(messaging.emitted.map((n) => n.source)).toEqual([undefined, { object: 'repair_task', id: 'k_1' }]);
     });
 
     // A before-create run's record is the write's input: the driver issues the
@@ -486,7 +526,7 @@ describe('notify click-through defaults to the trigger record', () => {
 
         const result = await engine.execute(
             'notify_flow',
-            { record: { name: 'Pump' }, object: 'repair_ticket', event: 'beforeInsert' } as any,
+            { record: { name: 'Pump' }, object: 'repair_ticket', event: 'record-before-create' } as any,
         );
 
         expect(result.success).toBe(true);
@@ -498,7 +538,7 @@ describe('notify click-through defaults to the trigger record', () => {
     it('links a before-create run whose caller wrote the id', async () => {
         engine.registerFlow('notify_flow', notifyFlow({ recipients: ['user_1'], title: 'Ticket incoming' }));
 
-        await engine.execute('notify_flow', recordRun('beforeInsert'));
+        await engine.execute('notify_flow', recordRun('record-before-create'));
 
         expect(messaging.emitted[0].source).toEqual({ object: 'repair_ticket', id: 't_7' });
     });
@@ -584,7 +624,7 @@ describe('notify in a stored flow: which package its email template resolves fro
     /** Run `notify_flow`, a flow `flowPackage` stores (`null`: of no package), beside the holders of `welcome`. */
     async function recorded(
         holders: ReadonlyArray<string | null>,
-        opts: { flowPackage?: string | null; config?: Record<string, unknown>; disabled?: string; shippedBy?: string } = {},
+        opts: { flowPackage?: string | null; config?: Record<string, unknown>; disabled?: string; shippedBy?: string; overriddenBy?: string } = {},
     ): Promise<unknown> {
         const registry = new SchemaRegistry();
         registry.logLevel = 'silent';
@@ -592,6 +632,11 @@ describe('notify in a stored flow: which package its email template resolves fro
             registry.installPackage({
                 id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.')[1],
                 ...(id === OWN ? { dependencies: { [BASE]: '^1.0.0', [BASE_COPY]: '^1.0.0' } } : {}),
+            } as never, 'authored');
+        }
+        if (opts.overriddenBy) {
+            registry.installPackage({
+                id: opts.overriddenBy, name: opts.overriddenBy, version: '1.0.0', type: 'app', namespace: 'own_custom', dependencies: { [OWN]: '^1.0.0' },
             } as never, 'authored');
         }
         for (const id of holders) {
@@ -614,7 +659,9 @@ describe('notify in a stored flow: which package its email template resolves fro
         registerNotifyNode(engine, ctx);
         engine.setFlowNameResolver(flowNameResolver(ctx));
         if (opts.shippedBy) engine.setPackagedFlowSource((name) => (name === FLOW ? opts.shippedBy : undefined));
-        engine.registerFlow(FLOW, definition, { source: 'runtime', ...(flowPackage === null ? {} : { packageId: flowPackage }) } as never);
+        engine.registerFlow(FLOW, definition, (opts.overriddenBy
+            ? { source: 'override', packageId: opts.overriddenBy }
+            : { source: 'runtime', ...(flowPackage === null ? {} : { packageId: flowPackage }) }) as never);
         const result = await engine.execute(FLOW);
         expect(result.success, String(result.error)).toBe(true);
         expect(messaging.emitted).toHaveLength(1);
@@ -657,6 +704,15 @@ describe('notify in a stored flow: which package its email template resolves fro
 
     it('CONTROL: an environment override of a packaged flow names none, beside two holders too', async () => {
         expect(await recorded([OWN, COPY], { shippedBy: OWN })).toBeUndefined();
+    });
+
+    it('[#44110] a declared override of a packaged flow: its `.custom` package, which reaches the base\'s template', async () => {
+        const customized = { shippedBy: OWN, overriddenBy: `${OWN}.custom` };
+        expect(await recorded([OWN, FAR], customized)).toBe(`${OWN}.custom`);
+        expect(await recorded([OWN], customized)).toBe(`${OWN}.custom`);
+        // Out of its package's reach, or the environment's: none, as before.
+        expect(await recorded([FAR], customized)).toBeUndefined();
+        expect(await recorded([null], customized)).toBeUndefined();
     });
 
     it('a template named in the literal payload is read alike, and an authored caller key is dropped', async () => {

@@ -25,7 +25,7 @@ import { approvalMessages as messages } from './translations/messages.js';
 
 const asUser = (userId: string) => ({ isSystem: false, userId, positions: [], permissions: [] }) as any;
 
-type Edge = { target: string; label?: string; type?: string; isDefault?: boolean };
+type Edge = { target: string; label?: string; type?: string; isDefault?: boolean; condition?: string };
 const APPROVE: Edge = { target: 'yes', label: 'approve' };
 const REJECT: Edge = { target: 'no', label: 'reject' };
 const REVISE: Edge = { target: 'window', label: 'revise' };
@@ -179,6 +179,31 @@ async function expectRefused(world: World, branch: string, call: () => Promise<u
 
 const decide = (w: World, id: string, decision: 'approve' | 'reject', by = 'u1') =>
   w.service.decide(id, { decision, actorId: by, comment: 'x' }, asUser(by));
+
+describe('the decision names the branch, and only the approvals service takes it', () => {
+  // A condition beside the labels: which of two `reject` edges a reject follows.
+  const EDGES: Edge[] = [APPROVE, { ...REJECT, condition: 'true' }, { target: 'yes', label: 'reject', condition: 'false' }];
+
+  for (const [decision, ran] of [['approve', ['yes']], ['reject', ['no']]] as const) {
+    it(`${decision}: a caller's own resume is refused and the run waits for the decision, which follows its branch`, async () => {
+      const w = boot();
+      const req = await w.open(signoff(EDGES));
+      const runId = w.automation.listSuspendedRuns()[0]!.runId;
+      for (const signal of [
+        {}, { branchLabel: decision }, { output: { decision } }, { variables: { decision } },
+        JSON.parse('{"objectstack.automation.resume.serviceAuthority":true,"engineBuilt":true}'),
+      ]) {
+        expect(await w.automation.resume(runId, signal)).toMatchObject({ success: false, code: 'PERMISSION_DENIED' });
+      }
+      expect(w.parked()).toEqual(['review']);
+      expect(w.ran).toEqual([]);
+
+      expect(await decide(w, req.id, decision)).toMatchObject({ finalized: true, resumed: true });
+      expect(w.ran).toEqual(ran);
+      expect(w.parked()).toEqual([]);
+    });
+  }
+});
 
 describe('a decision is taken only when the approval step has a branch for it', () => {
   const shapes: Array<{ name: string; edges: Edge[]; approve: string[] | null; reject: string[] | null }> = [

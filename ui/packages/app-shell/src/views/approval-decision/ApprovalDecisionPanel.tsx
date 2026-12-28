@@ -161,9 +161,13 @@
  *
  * The action has already POSTed and the runtime has already toasted. What the
  * page owes is a re-read, as data and not as a remount (AGENTS.md #8): the
- * request record (its status, `viewer` and tally change) and the timeline (a
- * decision appends a `sys_approval_action` row), both through the
- * invalidation bus their readers already subscribe to.
+ * request record (its status, `viewer` and tally change), the timeline (a
+ * decision appends a `sys_approval_action` row) and the business record, whose
+ * current values the "As submitted" card draws beside the submitted ones
+ * (objectstack#45025), all through the invalidation bus their readers already
+ * subscribe to. The decide route answers after the status field is written and
+ * the flow has run on to its end or its next pause, so the re-read sees those
+ * writes.
  *
  * ## Registered as `record:approval_decision`
  *
@@ -227,7 +231,7 @@ export interface ApprovalDecisionPanelProps {
    * the declared actions run against (`{id}` resolves to it) and the `viewer`
    * block their `visible` predicates read.
    */
-  request: ApprovalRequestLite & { viewer?: unknown } & Pick<ApprovalRequestRow, 'payload' | 'payload_display' | 'payload_withheld' | 'prior_values' | 'opening_reading'>;
+  request: ApprovalRequestLite & { viewer?: unknown } & Pick<ApprovalRequestRow, 'payload' | 'payload_display' | 'payload_withheld' | 'prior_values' | 'prior_values_from_send_back' | 'opening_reading'>;
   className?: string;
 }
 
@@ -291,16 +295,16 @@ function PendingApprovers({ request }: { request: ApprovalRequestLite }) {
             key={`${chip.label}-${chip.group ?? ''}-${i}`}
             variant="outline"
             className="text-xs"
-            // The raw slot belongs on hover, never as the identification.
+            // The raw slot, only where no name answered for it.
             title={chip.title}
             data-testid="approver-chip"
             data-unstaffed={chip.unstaffed ? 'true' : undefined}
           >
             {chip.person ? <PendingPersonReference person={chip.person} /> : chip.label}
-            {chip.detail && <span className="ml-1 text-muted-foreground">· {chip.detail}</span>}
-            {chip.group && <span className="ml-1 text-muted-foreground">· {chip.group}</span>}
+            {chip.detail && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">· {chip.detail}</span>}
+            {chip.group && <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">· {chip.group}</span>}
             {chip.count > 1 && (
-              <span className="ml-1 text-muted-foreground">
+              <span className="ms-1 [unicode-bidi:isolate] text-muted-foreground">
                 · {String(t('approvalsInbox.approverSlots', {
                   defaultValue: 'holds {{count}} approver slot(s)',
                   count: chip.count,
@@ -470,10 +474,13 @@ export function ApprovalDecisionPanel({ request, className }: ApprovalDecisionPa
     [stepLabel],
   );
 
+  const recordObject = request.object_name;
+  const recordId = request.record_id;
   const handleDecided = React.useCallback(() => {
     notifyDataChanged({ objectName: SYS_APPROVAL_REQUEST_OBJECT, recordId: requestId });
     notifyDataChanged({ objectName: APPROVAL_ACTION_OBJECT });
-  }, [requestId]);
+    if (recordObject && recordId) notifyDataChanged({ objectName: recordObject, recordId });
+  }, [requestId, recordObject, recordId]);
 
   const tr = (key: string, defaultValue: string) => String(t(`approvalsInbox.${key}`, { defaultValue }));
   const line = {

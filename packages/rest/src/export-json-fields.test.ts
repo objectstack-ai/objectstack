@@ -104,7 +104,8 @@ async function boot(opts: { withSecurity: boolean; rowCount?: number }) {
   const findData = protocol.findData.bind(protocol);
   (protocol as any).findData = async (args: any) => {
     const result: any = await findData(args);
-    if (args?.object === 'note') {
+    // The list of ids that a file of several reads begins with is no row of it.
+    if (args?.object === 'note' && !args.query.fields) {
       reads.count += 1;
       for (const r of result?.records ?? []) readRows.push({ ...r });
     }

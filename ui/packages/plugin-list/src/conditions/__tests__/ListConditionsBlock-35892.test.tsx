@@ -86,6 +86,28 @@ describe('list-conditions (objectstack#35892)', () => {
     expect(onFiltersChange).toHaveBeenCalledWith(expect.objectContaining({ conditions: [] }), undefined);
   });
 
+  it('filters by a field of the related record, as the list page does (objectstack#43834)', async () => {
+    const onFiltersChange = vi.fn();
+    const defs: Record<string, unknown> = {
+      account: { name: 'account', fields: { industry: { type: 'select', label: 'Industry', options: [{ value: 'tech', label: 'Technology' }] } } },
+    };
+    render(
+      <Host
+        objectDef={{ fields: { ...OBJECT.fields, account: { type: 'lookup', label: 'Account', reference: 'account' } } }}
+        dataSource={{ find: vi.fn(), getObjectSchema: async (name: string) => defs[name] } as never}
+        onFiltersChange={onFiltersChange}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('condition-add-filter'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Fields of Account' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Account › Industry' }));
+    fireEvent.click(await screen.findByTestId('filter-panel-values-option-tech'));
+    expect(onFiltersChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ conditions: [expect.objectContaining({ field: 'account.industry', operator: 'in', value: ['tech'] })] }),
+      ['account', '=', { industry: { $in: ['tech'] } }],
+    );
+  });
+
   it('draws 「Discard」 only while the host passes it, and it is the list page\'s button', () => {
     const onDiscard = vi.fn();
     const { rerender } = render(<Host />);

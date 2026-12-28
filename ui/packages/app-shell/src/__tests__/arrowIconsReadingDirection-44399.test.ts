@@ -55,4 +55,23 @@ describe('the arrows of a right-to-left page (objectstack#44399)', () => {
       .filter((file) => /<(?:Chevrons?|Arrow)(?:Left|Right)(?:Icon)?\b[^>]*scale-x/.test(readFileSync(path.join(UI, file), 'utf-8')));
     expect(mirrored).toEqual([]);
   });
+
+  // objectstack#44676 — an arrow written as text is out of the rule's reach: the element
+  // that holds it turns it. In a line of text that element is a box of its own, because
+  // a browser does not transform an inline one.
+  it.each([
+    ['apps/console/src/pages/DocPage.tsx', 2],
+    ['packages/app-shell/src/views/metadata-admin/DraftReviewPanel.tsx', 1],
+    ['packages/app-shell/src/views/metadata-admin/external/SchemaBrowser.tsx', 1],
+    ['packages/app-shell/src/views/metadata-admin/previews/FieldStub.tsx', 1],
+    ['packages/app-shell/src/views/studio-design/TransitionsField.tsx', 1],
+    ['packages/auth/src/ForgotPasswordForm.tsx', 2],
+    ['packages/plugin-chatbot/src/chat/toolDetail.tsx', 2],
+    ['packages/plugin-list/src/ListViewCompact.tsx', 1],
+    ['packages/plugin-timeline/src/renderer.tsx', 1],
+  ])('%s: %i text arrows turn', (file, count) => {
+    const src = readFileSync(path.join(UI, file), 'utf-8');
+    expect(src.match(/rtl:-scale-x-100">[→←]</g)).toHaveLength(count);
+    expect(src).not.toMatch(/>\s*(?:\{' '\})?[→←] \{|\} [→←]</);
+  });
 });

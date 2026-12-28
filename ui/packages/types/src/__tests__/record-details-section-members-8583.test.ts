@@ -147,7 +147,7 @@ type _EveryMemberTypeMirrorsSpec = Expect<Equal<MemberTypeMirrors[keyof MemberTy
  * spec's shape in both directions. Together: type == list == spec.
  */
 const MIRRORED_SECTION_KEYS = [
-  'name', 'label', 'columns', 'group', 'fields', 'hideEmpty', 'collapsible',
+  'name', 'label', 'columns', 'group', 'fields', 'hideEmpty', 'imageSize', 'collapsible',
   'showBorder', 'defaultCollapsed', 'icon', 'description', 'headerColor', 'count',
 ] as const;
 type _ListIsTheTypesKeySet = Expect<Equal<(typeof MIRRORED_SECTION_KEYS)[number], keyof Section>>;

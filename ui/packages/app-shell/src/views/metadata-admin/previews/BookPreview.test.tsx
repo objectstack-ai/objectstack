@@ -9,7 +9,7 @@ import { BookPreview } from './BookPreview';
 
 afterEach(cleanup);
 
-const NO_DOCUMENTS = /^No published document .*is in this group\.$/;
+const NO_DOCUMENTS = 'No published document is in this group.';
 const LOADING = 'Loading documents…';
 const UNPUBLISHED = 'Not published yet. The documents are listed after you publish.';
 
@@ -215,32 +215,33 @@ describe('BookPreview shows the documents the server resolves (objectstack#43596
   });
 
   it('does not call a group empty when the answer cannot tell', async () => {
-    // `start` takes another package's documents than the read's; the tree left `guides` out.
+    // The tree left `guides` out.
+    renderPublished(async () => ({ name: 'ops_manual', groups: [TREE.groups[0]] }));
+    await within(card('Getting started')).findByText('Read me first');
+    expect(screen.queryByText(LOADING)).toBeNull();
+    expect(screen.queryByText(NO_DOCUMENTS)).toBeNull();
+    expect(within(card('Guides')).getByText(/Members derived from the rule/)).toBeInTheDocument();
+  });
+
+  it('lists the documents of a group that takes another package\'s, and says when it is empty, on a page bound to one package', async () => {
     window.history.replaceState(null, '', '/?package=com.acme.ops');
     const book = {
       ...PUBLISHED,
       groups: [
         { key: 'start', label: 'Getting started', include: 'crm_*', package: 'com.acme.crm' },
-        { key: 'guides', label: 'Guides', include: 'ops_*_guide' },
+        { key: 'guides', label: 'Guides', include: 'hr_*', package: 'com.acme.hr' },
       ],
     };
     renderPublished(
-      async () => ({ name: 'ops_manual', groups: [{ key: 'start', label: 'Getting started', entries: [] }] }),
+      async () => ({
+        ...TREE,
+        groups: [{ ...TREE.groups[0], entries: [{ doc: 'crm_intro', label: 'CRM basics' }] }, TREE.groups[1]],
+      }),
       book,
       book,
     );
-    await waitFor(() => expect(screen.queryByText(LOADING)).toBeNull());
-    expect(screen.queryByText(NO_DOCUMENTS)).toBeNull();
-    expect(within(card('Getting started')).getByText(/takes documents from the package com\.acme\.crm/)).toBeInTheDocument();
-    expect(within(card('Guides')).getByText(/Members derived from the rule/)).toBeInTheDocument();
-  });
-
-  it('says an empty group is empty of the bound package\'s documents, not of every document', async () => {
-    window.history.replaceState(null, '', '/?package=com.acme.ops');
-    renderPublished(async () => TREE);
-    expect(
-      await within(card('Guides')).findByText('No published document of this package is in this group.'),
-    ).toBeInTheDocument();
+    expect(await within(card('Getting started')).findByText('CRM basics')).toBeInTheDocument();
+    expect(within(card('Guides')).getByText(NO_DOCUMENTS)).toBeInTheDocument();
   });
 
   it('offers no link to the tree endpoint, which is not a page', async () => {

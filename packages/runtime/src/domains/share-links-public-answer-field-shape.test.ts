@@ -24,7 +24,10 @@
  *    exists) still serves, in the anonymous-reader shape alone;
  *  - on the dispatcher twin, a security service lookup that fails serves no
  *    field, while a service nothing registered leaves the declarations' shape;
- *  - the messages a conversation link exposes are served in the same shape.
+ *  - the messages a conversation link exposes are served in the same shape;
+ *  - a quantity carries its unit by name (ADR-0158), read off its unit field
+ *    only while the link shares that field, and an organization's own unit is
+ *    named only where the link's owner may read the units.
  *
  * What is real here: the security plugin (its read middleware and its
  * registered `security` service), the owner's resolution through the
@@ -59,6 +62,7 @@ const ORG = 'org_synthetic_01';
 const OTHER_ORG = 'org_synthetic_02';
 const TOKEN = 'tok_synthetic_shape_answer_01';
 const CONVERSATION = 'conv_1';
+const ORDER = 'shape_order';
 
 const SCHEMAS: Record<string, any> = {
   [OBJECT]: {
@@ -77,6 +81,27 @@ const SCHEMAS: Record<string, any> = {
     name: 'ai_conversations',
     publicSharing: { enabled: true, allowedAudiences: ['link_only'], allowedPermissions: ['view'] },
     fields: { id: { name: 'id', type: 'text' }, title: { name: 'title', type: 'text' } },
+  },
+  [ORDER]: {
+    name: ORDER,
+    publicSharing: { enabled: true, allowedAudiences: ['link_only'], allowedPermissions: ['view'] },
+    fields: {
+      id: { name: 'id', type: 'text' },
+      weight: { name: 'weight', type: 'number', label: 'Weight', unitConfig: { unitMode: 'fixed', unit: 'KGM' } },
+      quantity: { name: 'quantity', type: 'number', label: 'Quantity', unitConfig: { unitMode: 'record', unitField: 'unit_code' } },
+      unit_code: { name: 'unit_code', type: 'text', label: 'Unit' },
+      lines: { name: 'lines', type: 'number', label: 'Lines' },
+    },
+  },
+  sys_unit: {
+    name: 'sys_unit',
+    fields: {
+      id: { name: 'id', type: 'text' },
+      code: { name: 'code', type: 'text' },
+      label: { name: 'label', type: 'text' },
+      retired: { name: 'retired', type: 'boolean' },
+      organization_id: { name: 'organization_id', type: 'text' },
+    },
   },
   ai_messages: {
     name: 'ai_messages',
@@ -124,6 +149,28 @@ const BASELINE_SET: PermissionSet = {
     ai_messages: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
   },
 } as any;
+
+/** An owner who reads the order and the organization's units, as every member does. */
+const ORDER_SET: PermissionSet = {
+  name: 'pub_order_owner',
+  objects: {
+    [ORDER]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+    sys_unit: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
+  },
+} as any;
+
+/** The organization's own units, and another organization's unit of the same code. */
+const UNITS = [
+  { id: 'unit_1', code: 'BOX_12', label: '十二件箱', retired: false, organization_id: ORG },
+  { id: 'unit_2', code: 'CRATE_9', label: '旧木箱', retired: true, organization_id: ORG },
+  { id: 'unit_3', code: 'BOX_12', label: 'SYNTH-OTHER-ORG-BOX', retired: false, organization_id: OTHER_ORG },
+];
+
+/** The deployment's i18n service, holding the platform's Chinese name of one standard unit. */
+const UNIT_I18N = {
+  getDefaultLocale: () => 'en',
+  t: (key: string, locale: string) => (locale === 'zh-CN' && key === 'messages.standardUnitKGM' ? '千克' : key),
+};
 
 type Mount = 'plugin route' | 'dispatcher twin';
 const MOUNTS: readonly Mount[] = ['plugin route', 'dispatcher twin'];
@@ -238,6 +285,10 @@ interface Link {
   linkOrganization?: string | null;
   /** Dispatcher twin only: how the `security` lookup answers. */
   securityLookup?: 'served' | 'never-registered' | 'fails';
+  /** The unit code the shared order holds. */
+  unitCode?: string;
+  /** The request's `Accept-Language`. */
+  acceptLanguage?: string;
 }
 
 async function harness(mount: Mount, link: Link = {}) {
@@ -245,6 +296,10 @@ async function harness(mount: Mount, link: Link = {}) {
   const { middleware, security } = await bootSecurity(ownerSet, link.baseline);
   const tables: Record<string, any[]> = {
     [OBJECT]: [{ ...ROW }],
+    [ORDER]: [{
+      id: RECORD, weight: 18.5, quantity: 4, unit_code: link.unitCode ?? 'BOX_12', lines: 3, owner_id: OWNER, organization_id: ORG,
+    }],
+    sys_unit: UNITS.map((unit) => ({ ...unit })),
     ai_conversations: [{ id: CONVERSATION, title: 'SYNTH-TITLE', owner_id: OWNER }],
     ai_messages: [{ id: 'm1', conversation_id: CONVERSATION, content: 'SYNTH-CONTENT', contact_phone: '13987654321', created_at: '2026-01-01T00:00:00.000Z' }],
     sys_user: [{ id: OWNER, email: 'owner@synthetic.test' }],
@@ -264,13 +319,14 @@ async function harness(mount: Mount, link: Link = {}) {
   };
   const engine = bindTestSecurityCatalog(makeEngine(middleware, tables), { permissions: [ownerSet as any] });
   const svc = new ShareLinkService({ engine: engine as any });
+  const headers = link.acceptLanguage ? { 'accept-language': link.acceptLanguage } : {};
 
   return async (route: 'resolve' | 'messages'): Promise<{ status: number; body: any }> => {
     if (mount === 'dispatcher twin') {
       const lookup = link.securityLookup ?? 'served';
       const deps: any = {
         resolveService: async (_c: any, name: string) =>
-          name === SHARE_LINK_SERVICE ? svc : name === 'objectql' ? engine
+          name === SHARE_LINK_SERVICE ? svc : name === 'objectql' ? engine : name === 'i18n' ? UNIT_I18N
             : name === 'security' && lookup === 'served' ? security : undefined,
         resolveServiceOrLoud: async (_c: any, name: string) => {
           if (name === 'security' && lookup === 'fails') throw new Error('security factory failed');
@@ -283,14 +339,14 @@ async function harness(mount: Mount, link: Link = {}) {
         errorFromThrown: (e: any) => apiErrorResponse({ message: String(e?.message ?? e), httpStatus: 500 }),
       };
       const res = await handleShareLinksRequest(deps as DomainHandlerDeps, `/${TOKEN}/${route}`, 'GET', undefined, {}, {
-        executionContext: {}, request: { headers: {} },
+        executionContext: {}, request: { headers },
       } as unknown as HttpProtocolContext);
       if (!res.handled || !res.response) throw new Error(`the dispatcher twin did not handle ${route}`);
       const r = res.response as { status: number; body: any };
       return { status: r.status, body: r.body };
     }
     const http = new RouteRecorder();
-    registerShareLinkRoutes(http as any, svc, engine as any, { basePath: BASE, security: () => security });
+    registerShareLinkRoutes(http as any, svc, engine as any, { basePath: BASE, security: () => security, i18n: () => UNIT_I18N });
     const handler = http.routes.get(`GET ${BASE}/:token/${route}`);
     if (!handler) throw new Error(`${route} route was not mounted`);
     const captured = { status: 200, body: undefined as any };
@@ -300,7 +356,7 @@ async function harness(mount: Mount, link: Link = {}) {
       status: (code: number) => { captured.status = code; return res; },
       header: () => res,
     };
-    await handler({ params: { token: TOKEN }, query: {}, headers: {}, method: 'GET', path: `${BASE}/${TOKEN}/${route}` }, res);
+    await handler({ params: { token: TOKEN }, query: {}, headers, method: 'GET', path: `${BASE}/${TOKEN}/${route}` }, res);
     return captured;
   };
 }
@@ -449,5 +505,46 @@ describe('dispatcher twin: the security service lookup', () => {
     expect(res.body.data.record.bank).toBe('***************1234');
     expect('ssn' in res.body.data.record).toBe(false);
     expect(res.body.data.record.salary).toBe('SYNTH-SALARY-01');
+  });
+});
+
+describe.each(MOUNTS)('%s: a shared quantity carries the unit it is in', (mount) => {
+  const order = async (link: Link = {}) => {
+    const res = await (await harness(mount, { object: ORDER, ownerSet: ORDER_SET, ...link }))('resolve');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return res.body.data as { record: Record<string, unknown>; fields: Record<string, any> };
+  };
+
+  it('a fixed unit by the platform\'s name for it, in the request\'s language', async () => {
+    expect((await order({ acceptLanguage: 'zh-CN,zh;q=0.9' })).fields.weight.unit).toEqual({ code: 'KGM', label: '千克' });
+    expect((await order()).fields.weight.unit).toEqual({ code: 'KGM', label: 'kilogram' });
+  });
+
+  it('a unit in a field by the name the record\'s own organization gave it, on the quantity and on the field', async () => {
+    const { record, fields } = await order();
+    expect(record).toMatchObject({ quantity: 4, unit_code: 'BOX_12' });
+    expect(fields.quantity).toEqual({ label: 'Quantity', type: 'number', unit: { code: 'BOX_12', label: '十二件箱' } });
+    expect(fields.unit_code).toEqual({ label: 'Unit', type: 'text', unit: { code: 'BOX_12', label: '十二件箱' } });
+    expect(fields.lines, 'a plain number names no unit').toEqual({ label: 'Lines', type: 'number' });
+  });
+
+  it.each([
+    ['the link redacts it', { redactFields: ['unit_code'] }],
+    ['the owner may not read it', {
+      ownerSet: { ...(ORDER_SET as any), fields: { [`${ORDER}.unit_code`]: { readable: false, editable: false } } } as PermissionSet,
+    }],
+  ] as Array<[string, Link]>)('a unit field the link does not share is not read for the quantity: %s', async (_why, link) => {
+    const { record, fields } = await order(link);
+    expect(record.quantity).toBe(4);
+    expect(fields.quantity).toEqual({ label: 'Quantity', type: 'number' });
+    expect(JSON.stringify({ record, fields })).not.toMatch(/BOX_12|十二件箱|unit_code/);
+  });
+
+  it('a unit with no name to show keeps its bare code: a retired one, and one the owner may not read', async () => {
+    expect((await order({ unitCode: 'CRATE_9' })).fields.quantity.unit).toEqual({ code: 'CRATE_9' });
+    const { sys_unit: _units, ...objects } = (ORDER_SET as any).objects;
+    const blind = await order({ ownerSet: { ...(ORDER_SET as any), objects } as PermissionSet });
+    expect(blind.fields.quantity.unit).toEqual({ code: 'BOX_12' });
+    expect((await order({ createdBy: null })).fields.quantity.unit, 'no owner to read as').toEqual({ code: 'BOX_12' });
   });
 });

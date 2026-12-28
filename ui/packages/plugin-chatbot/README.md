@@ -597,15 +597,27 @@ export function TurnDrafts({ review, navigate }: {
   by the save rather than at the turn's end says "checked when saved".
 - Rows are grouped by package, in save order; each package has one "Review and
   publish" link to its Pending changes drawer in App Studio. `omitted` shows as "+N more".
-- The card has no publish and no discard control: a person publishes or
+- With `onPublishDraft`, each row has a Publish button that publishes that one
+  draft as the signed-in person. The host sends the item's own publish with
+  the row's `version` as the body's `draftVersion`, so a draft changed since
+  the turn is refused (`409 METADATA_CONFLICT`) and nothing is published. The
+  button is enabled only on a row with a `version` and a publishable verdict;
+  any other row shows it disabled with the reason. The row keeps the result:
+  "Published", "Changed since this turn", or the platform's refusal with its
+  code. The Console's chat pane passes a host that does exactly this.
+  Without the prop the card has no publish control. It never discards: a person
   discards in Studio, through the links.
 - A plain click on a link calls `onOpenReviewLink` with the Console path; a
   modified or middle click keeps the browser's own behaviour, on the href
   `reviewLinkHref` returns. Without either prop the links are ordinary anchors
   on the path itself.
-- The card is drawn on a live answer only: the part is not one of
-  `STORED_ANSWER_DATA_PARTS`, so a conversation reloaded from history shows no
-  card.
+- `useObjectChat` keeps the list by turn for as long as it is mounted. A host
+  that replaces the streamed thread with the stored one (`setMessages`, after a
+  Stop, a broken stream, a Retry or a Regenerate) still draws the card, under
+  that turn's last answer, and `ChatbotEnhanced` keeps each row's publish
+  result. An answer of the turn that brings a list of its own draws that one.
+- The part is not one of `STORED_ANSWER_DATA_PARTS`, so a conversation reloaded
+  from history shows no card.
 - Strings come from the `chatbot.draftReview.*` keys of `@object-ui/i18n`.
 
 ### Continue a stopped turn
@@ -640,13 +652,20 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
   It is not offered while an earlier answer still holds an answered tool
   approval: the chat runtime would write the resume into that answer instead.
   Whether a turn may be resumed is the server's call; the chat never reads it
-  from `reason`.
+  from `reason`. An answer the person stopped is not offered one, and neither
+  is an answer whose resume broke off while the last read of the conversation
+  holds a newer turn end than the one on screen.
 - Pressing it calls `onResumeTurn` with the turn end's `turnId`.
   `useObjectChat().resumeTurn` sends a chat request with
   `resume: { turnId }` (`AiChatRequestSchema.resume`) and no new user message,
   so no user bubble appears, and the rest of the answer streams into the same
   answer. The newest turn end on that answer decides whether Continue is
   offered again.
+- The added text starts a paragraph of its own. A long answer that Continue
+  added text to is not folded when its stream ends, because the new text is at
+  its end; a Collapse button folds it. The mapped message says so as
+  `continued`, which a reload does not restore: it draws each resumed part as
+  an answer of its own.
 - A message sent after the answer makes it no longer the last one, so Continue
   goes away.
 - The turn end is one of `STORED_ANSWER_DATA_PARTS`, so Continue survives a
@@ -728,8 +747,44 @@ export function useChatWithStop(
   the stopped turn's. The console's chat pane looks at once and then at about
   2, 7, 17, 37 and 77 seconds after the Stop, and stops when the person sends
   again.
+- After a Continue the turn keeps its `turnId` and its earlier answer, so the
+  `turnId` alone finds the answer the person had before. `onStopped` then also
+  gives `resumedAnswerIn(messages)`: whether the conversation as read from the
+  store holds the answer this Continue gave. Until it does, a host leaves the
+  streamed text on screen. `onError(error, turn)` names the turn the same way
+  for a stream that broke off, so a host can look for the answer even when its
+  first read of the conversation fails with the connection. Both leave
+  `resumedAnswerIn` out on a request that was no Continue, and no Retry or
+  Regenerate right after one.
 - A Regenerate after a Stop re-sends the stopped turn's `turnId`, so the
   server's per-turn dedup answers from the store when the answer was stored.
+- `reload` (Retry and Regenerate) names the turn its question belongs to, in a
+  restored conversation as in a live one: the `turnId` on the restored message
+  (`initialMessages`, or `setMessages` with the stored rows), and the message's
+  own id only when it carries none. Its request ends on that question, also when
+  the turn has more than one answer. The server then knows the turn, and does
+  not run and store the question a second time.
+- `reload` does nothing while a request runs.
+- A `reload` the server refused before any answer puts back the thread it was
+  pressed on, the question and the answer with it, and `error` says the refusal.
+  A turn that Continue carried on is drawn by the host instead, as below.
+- The server answers a turn it knows with the turn's last answer alone, as text.
+  On a turn that Continue carried on, a `reload` therefore leaves the thread
+  short of what the store holds: the earlier answers, and every tool step and
+  turn end. When it has ended, `useObjectChat({ onRerunEnd })` names the turn,
+  with `carriedOn: true`; `onStopped` and `onError` name it the same way when
+  the request was stopped or failed. A host then reads the conversation and
+  draws it with `setMessages`, as the console's chat pane does. Until that read
+  is in, the earlier answers are not on screen. A request the server refused
+  leaves the question alone on screen, and the chat draws no control to ask it
+  again there: Regenerate sits under an answer, so it is back once the host has
+  drawn the stored ones.
+- A message sent before that read is in moves the thread on, and no callback
+  names its answered turn as one to read. A host that drops the read then has to
+  read again when that request has ended, as the console's chat pane does.
+- When the Continue still runs after the time the server waits for it, or stored
+  no answer, `reload` is given the earlier answer again. The console then keeps
+  looking for the Continue's answer for as long as after a Stop.
 
 ### Rate and save an answer: `rateAnswers`, `saveAnswers`
 

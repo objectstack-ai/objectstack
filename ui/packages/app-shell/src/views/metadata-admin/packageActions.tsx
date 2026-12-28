@@ -22,6 +22,7 @@
  */
 
 import * as React from 'react';
+import type { UninstallPackageApiResponse } from '@objectstack/spec/api';
 import { Copy } from 'lucide-react';
 import {
   AlertDialog,
@@ -39,9 +40,9 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from '@object-ui/components';
-import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useAdapter, useMetadata } from '@object-ui/react';
 import { t, tFormat, translateMetadataType, useMetadataLocale, type SupportedLocale } from './i18n.js';
+import { consoleApiFetch } from './metadataClientFactory.js';
 import {
   holdsAccess,
   readPackageAccessContents,
@@ -64,9 +65,9 @@ import type { InstalledPackageRow, PackageManifestRow } from './PackagesPage.js'
 
 export const PACKAGES_API = '/api/v1/packages';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's shared fetch, authenticated: a read met by a starting system waits, a write is sent once. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 /**
@@ -184,9 +185,23 @@ export type PackageDeleteMode = 'structure' | 'all';
  * metadata row, active and draft, and, unless the author keeps the data, each
  * object's physical table. The server refuses a read-only package
  * (`WRITABLE_PACKAGE_REQUIRED`).
+ *
+ * Answers what the uninstall leaves for the person to know, one sentence each:
+ * records of the package's sync jobs that another job still writes, say.
  */
-export function deletePackage(id: string, mode: PackageDeleteMode): Promise<unknown> {
-  return packagesApiJson(`${packagePath(id)}${mode === 'structure' ? '?keepData=true' : ''}`, { method: 'DELETE' });
+export async function deletePackage(id: string, mode: PackageDeleteMode): Promise<string[]> {
+  const answer = await packagesApiJson<Partial<UninstallPackageApiResponse['data']> | null>(
+    `${packagePath(id)}${mode === 'structure' ? '?keepData=true' : ''}`,
+    { method: 'DELETE' },
+  );
+  return (answer?.advisories ?? []).map((finding) => finding.userMessage || finding.message);
+}
+
+/** The toast options that show what {@link deletePackage} answered under the title, long enough to be read; none for no notice. */
+export function packageNoticesToast(notices: readonly string[]) {
+  return notices.length > 0
+    ? [{ description: notices.join('\n'), classNames: { description: 'whitespace-pre-line' }, duration: 10_000 }]
+    : [];
 }
 
 /**
@@ -399,7 +414,7 @@ export function DuplicatePackageForm({
       />
       <div className="flex items-center gap-1.5">
         <Button size="sm" onClick={go} disabled={busy || !armed}>
-          <Copy className="mr-1.5 h-3.5 w-3.5" />
+          <Copy className="me-1.5 h-3.5 w-3.5" />
           {duplicating ? t('engine.packages.detail.duplicating', locale) : t('engine.packages.detail.duplicateGo', locale)}
         </Button>
         <Button size="sm" variant="outline" onClick={onCancel} disabled={busy}>
@@ -515,7 +530,7 @@ export function PackageDisableAccessSummary({
           <li key={`position:${p.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-position-${p.name}`}>
             <span className="min-w-0 break-words">
               {p.label}
-              {p.label !== p.name && <span className="ml-1 font-mono text-muted-foreground">{p.name}</span>}
+              {p.label !== p.name && <span className="ms-1 font-mono text-muted-foreground [unicode-bidi:isolate]">{p.name}</span>}
             </span>
             <span className="shrink-0 text-muted-foreground">{translateMetadataType('position', locale)}</span>
           </li>
@@ -524,7 +539,7 @@ export function PackageDisableAccessSummary({
           <li key={`permission:${s.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-permission-${s.name}`}>
             <span className="min-w-0 break-words">
               {s.label}
-              {s.label !== s.name && <span className="ml-1 font-mono text-muted-foreground">{s.name}</span>}
+              {s.label !== s.name && <span className="ms-1 font-mono text-muted-foreground [unicode-bidi:isolate]">{s.name}</span>}
             </span>
             <span className="shrink-0 text-muted-foreground">{translateMetadataType('permission', locale)}</span>
           </li>

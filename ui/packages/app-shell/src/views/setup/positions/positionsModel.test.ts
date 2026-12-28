@@ -184,6 +184,17 @@ describe('the everyone suggestions (everyoneSuggestions)', () => {
     expect(out.pending.map((r) => r.id)).toEqual(['1']);
     expect(out.declined.map((r) => r.id)).toEqual(['2']);
     expect([...out.accepted.keys()]).toEqual(['a1']);
+    expect(out.notInForce).toEqual([]);
+  });
+
+  it('an acceptance the server says is not in force is kept apart, and hides no other of the same name (objectstack#45238)', () => {
+    const accepted = { permission_set_name: 'a1', status: 'confirmed' as const, deployment_decision: true };
+    const out = everyoneSuggestions([
+      row({ ...accepted, id: '1', in_force: true }),
+      row({ ...accepted, id: '2', package_id: 'q', in_force: false }),
+    ]);
+    expect(out.accepted.get('a1')?.id).toBe('1');
+    expect(out.notInForce.map((r) => r.id)).toEqual(['2']);
   });
 });
 
@@ -241,6 +252,21 @@ describe('one set\'s summary groups (objectGrantGroups)', () => {
       { objects: ['inquiry'], ops: ['read', 'edit', 'export'] },
       { objects: ['contact'], ops: ['read', 'export'] },
       { objects: ['note'], ops: ['read'] },
+    ]);
+  });
+
+  it('names the delete of one\'s own records, unless the set deletes every record (objectstack#40588)', () => {
+    expect(
+      objectGrantGroups({
+        name: 's',
+        objects: {
+          leave: { allowRead: true, allowDeleteOwn: true },
+          account: { allowRead: true, allowDelete: true, allowDeleteOwn: true },
+        },
+      }),
+    ).toEqual([
+      { objects: ['leave'], ops: ['read', 'deleteOwn'] },
+      { objects: ['account'], ops: ['read', 'delete'] },
     ]);
   });
 });

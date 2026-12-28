@@ -31,6 +31,7 @@ import {
 import { GripVertical, Plus } from 'lucide-react';
 import { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS } from '@objectstack/spec/browser-safe';
 import type { PageTemplate } from '@objectstack/spec/ui';
+import type { DataSource } from '@object-ui/types';
 import type { MetadataSelection } from '../preview-registry.js';
 import {
   BLOCK_TYPE_META,
@@ -42,8 +43,9 @@ import {
   type BlockTypeId,
 } from './block-types.js';
 import { parsePath, hopsToPath, getByPath, setByPath } from '../inspectors/PageBlockInspector.js';
-import { SchemaRenderer, PreviewModeProvider, RecordContextProvider } from '@object-ui/react';
+import { SchemaRenderer, RecordContextProvider } from '@object-ui/react';
 import { PreviewErrorBoundary } from './PreviewShell.js';
+import { ReadOnlyPreview } from './ReadOnlyPreview.js';
 import { isOverlayFormType } from './form-preview.js';
 import { t as tr, tFormat } from '../i18n.js';
 
@@ -113,10 +115,16 @@ export interface CanvasRecordBinding {
   recordId: string | number | null | undefined;
   data: Record<string, unknown>;
   objectSchema?: unknown;
+  /** What the blocks read through; the canvas hands one that writes nothing. */
+  dataSource?: DataSource;
 }
 
 /** The canvas's record binding, for its live blocks at any depth. */
 const CanvasRecordBindingContext = React.createContext<CanvasRecordBinding | null>(null);
+
+/** What the page draws in place of a draft block, for the blocks another block
+ *  of the page changes (`withRestOfPage`, objectstack#45872). */
+const DrawnBlocksContext = React.createContext<ReadonlyMap<object, object> | null>(null);
 
 /** Draw a block's preview against the bound sample record. With no sample there
  *  is no record context at all, which is what a `record:*` block's "bind a
@@ -132,6 +140,7 @@ function BoundToSampleRecord({ children }: { children: React.ReactNode }) {
       recordId={binding.recordId}
       data={binding.data}
       objectSchema={binding.objectSchema}
+      dataSource={binding.dataSource}
       embedded
     >
       {children}
@@ -161,16 +170,17 @@ function BlockLivePreview({
 }) {
   const typeStr = String(block?.type ?? '');
   const { ref, inView } = useLazyInView<HTMLDivElement>();
+  const drawn = (React.useContext(DrawnBlocksContext)?.get(block) ?? block) as Block;
   return (
     <div ref={ref} className={cn('pointer-events-none select-none overflow-hidden p-3', maxHeightClass)}>
       {inView ? (
         <BoundToSampleRecord>
           <PreviewErrorBoundary fallbackHint={tFormat('engine.pageBlockCanvas.renderFailed', locale, { type: typeStr })}>
-            <PreviewModeProvider>
+            <ReadOnlyPreview locale={locale}>
               <React.Suspense fallback={<BlockPreviewPending />}>
-                <SchemaRenderer schema={toCanvasSchema(block) as never} />
+                <SchemaRenderer schema={toCanvasSchema(drawn) as never} />
               </React.Suspense>
-            </PreviewModeProvider>
+            </ReadOnlyPreview>
           </PreviewErrorBoundary>
         </BoundToSampleRecord>
       ) : (
@@ -270,6 +280,8 @@ export interface PageBlockCanvasProps {
   locale?: string;
   /** The sample record the blocks draw against; absent or `null` while there is none. */
   recordBinding?: CanvasRecordBinding | null;
+  /** The draft blocks the page draws differently, each beside what it draws. */
+  drawnBlocks?: ReadonlyMap<object, object> | null;
 }
 
 /** Canonical record-page slots, in render order. A `kind:'slotted'` page
@@ -409,6 +421,7 @@ export function PageBlockCanvas({
   onSelectionChange,
   locale,
   recordBinding = null,
+  drawnBlocks = null,
 }: PageBlockCanvasProps) {
   const readOnly = !onPatch;
   const { regions, shape } = React.useMemo(() => readRegions(draft), [draft]);
@@ -601,6 +614,7 @@ export function PageBlockCanvas({
 
   return (
     <CanvasRecordBindingContext.Provider value={recordBinding}>
+    <DrawnBlocksContext.Provider value={drawnBlocks}>
       <div className="h-full overflow-auto bg-muted/20" onClick={handleBgClick}>
         <div
           className={cn('mx-auto px-6 py-6 space-y-5', columnWidth === null && 'max-w-3xl')}
@@ -647,6 +661,7 @@ export function PageBlockCanvas({
           )}
         </div>
       </div>
+    </DrawnBlocksContext.Provider>
     </CanvasRecordBindingContext.Provider>
   );
 }
@@ -829,7 +844,7 @@ function RegionSection({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground pl-1 mb-2 flex items-center gap-2">
+      <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground ps-1 mb-2 flex items-center gap-2">
         <span>{region.name || tFormat('engine.pageBlockCanvas.regionN', locale, { n: regionIdx + 1 })}</span>
         {region.width && (
           <span className="normal-case text-[10px] text-muted-foreground/60">· {region.width}</span>
@@ -1020,7 +1035,7 @@ function BlockRow({
             draggable={draggable}
             onDragStart={handleDragStart}
             className={cn(
-              'flex w-full items-center justify-between gap-2 rounded-md px-3.5 py-2.5 text-left',
+              'flex w-full items-center justify-between gap-2 rounded-md px-3.5 py-2.5 text-start',
               readOnly && 'cursor-default',
               draggable && 'cursor-grab active:cursor-grabbing',
             )}
@@ -1086,7 +1101,7 @@ function BlockRow({
             />
             <div
               className={cn(
-                'pointer-events-none absolute right-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity',
+                'pointer-events-none absolute end-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity',
                 selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
               )}
             >
@@ -1141,7 +1156,7 @@ function NestedChildren({
       : 1;
   const colsClass = GRID_COLS_CLASS[gridCols] ?? 'grid-cols-1';
   return (
-    <div className="ml-5 mt-1.5 space-y-2.5 border-l border-dashed border-border pl-3">
+    <div className="ms-5 mt-1.5 space-y-2.5 border-s border-dashed border-border ps-3">
       {groups.map((g, gi) => (
         <div key={gi} className="space-y-1.5">
           <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/70">{g.label}</div>
@@ -1173,7 +1188,7 @@ function NestedChildren({
                     />
                     <div
                       className={cn(
-                        'pointer-events-none absolute right-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity',
+                        'pointer-events-none absolute end-1.5 top-1.5 z-20 flex items-center gap-1 transition-opacity',
                         childSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
                       )}
                     >
@@ -1255,11 +1270,11 @@ function AddBlockButton({ onPick, locale }: { onPick: (type: BlockTypeId) => voi
                       key={id}
                       type="button"
                       onClick={() => { onPick(id); setOpen(false); setFilter(''); }}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-sm hover:bg-accent text-left"
+                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded text-sm hover:bg-accent text-start"
                     >
                       <Icon className={cn('h-3.5 w-3.5 shrink-0', tone.icon)} />
                       <span className="truncate">{tr(m.labelKey, locale)}</span>
-                      <code className="ml-auto text-[10px] text-muted-foreground/70 font-mono truncate">{id}</code>
+                      <code className="ms-auto text-[10px] text-muted-foreground/70 font-mono truncate">{id}</code>
                     </button>
                   );
                 })}

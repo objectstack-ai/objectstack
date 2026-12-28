@@ -141,6 +141,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Utilisateur destinataire",
         help: "L’utilisateur destinataire de la livraison. Vide quand le destinataire est une adresse e-mail ou un numéro de téléphone qu’aucun utilisateur ne possède."
       },
+      recipient_address: {
+        label: "Adresse du destinataire",
+        help: "L’adresse e-mail ou le numéro de téléphone auquel la livraison est envoyée. Vide quand le destinataire est un utilisateur (calculé à la lecture)."
+      },
       channel: {
         label: "Canal"
       },
@@ -174,7 +178,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Réclamé par",
-        help: "Identifiant du nœud pendant in_flight"
+        help: "Identifiant du nœud pendant l’état « en cours d’envoi »"
       },
       claimed_at: {
         label: "Réclamé le (ms)"
@@ -347,7 +351,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "Domaine de provenance, par ex. 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        help: "Ce qui a envoyé la requête, par exemple un webhook ou un flux."
       },
       ref_id: {
         label: "ID de référence",
@@ -355,7 +359,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "Clé de dédoublonnage",
-        help: "UNIQUE(source, dedup_key) pour une mise en file au plus une fois"
+        help: "Garantit qu’une même requête n’est mise en file qu’une seule fois. Unique pour chaque « Source »."
       },
       label: {
         label: "Libellé",
@@ -397,7 +401,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "Partition",
-        help: "hash(ref_id) mod partitionCount — précalculé pour un WHERE peu coûteux"
+        help: "La partie de la file à laquelle appartient cette livraison. Elle est calculée à l’avance pour que chaque processus trouve vite ses livraisons."
       },
       status: {
         label: "Statut",

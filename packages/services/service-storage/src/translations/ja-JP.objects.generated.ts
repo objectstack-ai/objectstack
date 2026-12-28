@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const jaJPObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "添付ファイルのバージョン",
+    pluralLabel: "添付ファイルのバージョン",
+    description: "添付ファイルがこれまでに持ったファイル。バージョンごとに 1 行",
+    fields: {
+      id: {
+        label: "添付ファイルバージョン ID"
+      },
+      attachment_id: {
+        label: "添付ファイル",
+        help: "このバージョンが属する添付ファイル。"
+      },
+      version_number: {
+        label: "バージョン",
+        help: "1 つの添付ファイルの中で 1 から順に増えます"
+      },
+      file_id: {
+        label: "ファイル",
+        help: "このバージョンの内容を保存しているファイル。"
+      },
+      file_name: {
+        label: "ファイル名"
+      },
+      mime_type: {
+        label: "MIME タイプ"
+      },
+      size: {
+        label: "サイズ（バイト）"
+      },
+      uploaded_by: {
+        label: "アップロード者"
+      },
+      note: {
+        label: "メモ",
+        help: "このバージョンで変わった点。アップロードした人が書きます"
+      },
+      created_at: {
+        label: "作成日時"
+      }
+    }
+  },
   sys_file: {
     label: "システムファイル",
     pluralLabel: "システムファイル",
@@ -105,7 +146,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "削除日時",
-        help: "トゥームストーンのタイムスタンプ——添付スコープのファイルへの最後の sys_attachment 参照が削除されたときに設定され、猶予期間の後にライフサイクル TTL が行(および sys_file リープガード経由でストレージバイト)を回収します。存続中の行は NULL。"
+        help: "ファイルに削除の印が付いた日時。最後の添付が外されたとき、レコードのファイル項目で使われなくなったとき、またはリンクからアップロードされてまだどのレコードにも追加されていないときに付きます。猶予期間が過ぎると、ファイルとその内容は削除されます。レコードがファイルを使い始めるとクリアされます。"
       }
     }
   },

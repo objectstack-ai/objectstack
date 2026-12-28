@@ -5,19 +5,20 @@
 //
 //   node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film platform [--lang zh --voice <dir>] --out <dir>
+//   node docs/screenshots/product-demo/render-product-demo.mjs --film hoterp --hoterp ../hoterp --out <dir>
 //   node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <dir> --out <dir>
 //
 // One run, from nothing to <dir>/<film>-overview-en.mp4 (3840 x 2160, 60 frames a second): it boots the
 // app on a new database, photographs every screen of the story, speaks the narration offline, and
 // composes picture, score and voice. `hotcrm` (the default) films HotCRM; `platform` films ObjectStack
-// itself through the showcase app of this repository; `shorts` films four short Chinese films on HotCRM,
-// from one boot, with the spoken lines read from `--voice`. README.md has the prerequisites, the licences of
-// what is downloaded, and the exit codes.
+// itself through the showcase app of this repository; `hoterp` films HotERP; `shorts` and `shorts-en` film
+// eight short films on HotCRM, in Chinese and in English, from one boot, with the spoken lines read from
+// `--voice`. README.md has the prerequisites, the licences of what is downloaded, and the exit codes.
 //
 // ## Honesty rules this script enforces rather than trusts
 //
 //   - Every pixel of product UI is a screenshot of the app this run booted (capture.mjs,
-//     capture-platform.mjs). A text, button or region the story needs and the screen does not have stops
+//     capture-platform.mjs, capture-hoterp.mjs). A text, button or region the story needs and the screen does not have stops
 //     the run and is named; nothing is drawn in its place.
 //   - An approval in a film is a real one: the run clicks Approve and Confirm, and films the record that
 //     the server then shows. So are the MCP calls, the one that is carried out and the one that is refused.
@@ -33,6 +34,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { capturePlatform } from './capture-platform.mjs';
+import { captureHoterp } from './capture-hoterp.mjs';
 import { captureShorts } from './capture-shorts.mjs';
 import { captureStory } from './capture.mjs';
 import { Refusal } from './refusal.mjs';
@@ -179,6 +181,7 @@ const bootLog = () => stripAnsi(readFileSync(serverLog, 'utf8'));
 /** Start the app's server and wait until it answers, and has printed `printed` where that is asked for. */
 async function startServer({ what, cmd, argv, cwd, base, env = {}, printed }) {
   serverLog = join(work, 'server.log');
+  serverExited = false;
   const output = openSync(serverLog, 'w');
   server = spawn(cmd, argv, {
     cwd,
@@ -186,7 +189,8 @@ async function startServer({ what, cmd, argv, cwd, base, env = {}, printed }) {
     stdio: ['ignore', output, output], // a file, not a pipe, so a busy parent cannot stall the server
     env: { ...process.env, ...env, FORCE_COLOR: '0', NO_COLOR: '1' },
   });
-  server.on('exit', () => { serverExited = true; });
+  const started = server;
+  server.on('exit', () => { if (server === started) serverExited = true; });
   const deadline = Date.now() + 300_000;
   while (Date.now() < deadline && !serverExited) {
     const res = await fetch(`${base}/api/v1/ready`).catch(() => undefined);
@@ -196,12 +200,18 @@ async function startServer({ what, cmd, argv, cwd, base, env = {}, printed }) {
   throw new Refusal(4, `${what} did not come up at ${base}:\n${bootLog().split('\n').slice(-25).join('\n')}`);
 }
 
+/** A copy of an app's checkout in the work directory, on the checkout's own dependencies. */
+function copyOf(checkout) {
+  const app = join(work, 'app');
+  const skip = new Set(['node_modules', '.git', '.objectstack', 'dist'].map((n) => join(checkout, n)));
+  cpSync(checkout, app, { recursive: true, filter: (p) => !skip.has(p) });
+  symlinkSync(join(checkout, 'node_modules'), join(app, 'node_modules'));
+  return app;
+}
+
 /** Boot a copy of HotCRM, so neither its local state nor this run's touches the other. */
 async function bootHotcrm(hotcrm, locale) {
-  const app = join(work, 'app');
-  const skip = new Set(['node_modules', '.git', '.objectstack', 'dist'].map((n) => join(hotcrm, n)));
-  cpSync(hotcrm, app, { recursive: true, filter: (p) => !skip.has(p) });
-  symlinkSync(join(hotcrm, 'node_modules'), join(app, 'node_modules'));
+  const app = copyOf(hotcrm);
   if (locale) {
     // The seed follows the app's default locale, and only the copy is changed.
     const file = join(app, 'src', 'sales', 'index.ts');
@@ -222,18 +232,40 @@ async function bootHotcrm(hotcrm, locale) {
   return base;
 }
 
-// ── the films ────────────────────────────────────────────────────────────────
-
 /**
- * What differs from film to film: where the app comes from, and how it is booted and walked through.
- * `icon` and `playwright` (the package whose @playwright/test drives the browser) are inside the checkout.
+ * Boot a copy of HotERP twice on one new database: first to load the demo company, then with its jobs
+ * running, because the film needs the plan calculated. With the jobs on, the first start finds the
+ * database locked while it loads.
  */
-const hotcrmCheckout = () => {
-  const root = resolve(opt('--hotcrm') ?? join(REPO, '..', 'hotcrm'));
-  if (!existsSync(join(root, 'objectstack.manifest.json'))) throw new Refusal(2, `no HotCRM checkout at ${root}: pass --hotcrm <dir>`);
+async function bootHoterp(hoterp) {
+  const app = copyOf(hoterp);
+  // The types of its objects are not committed, and the build checks its code against them.
+  await run(join(app, 'node_modules', '.bin', 'objectstack'), ['generate', 'types'], { cwd: app, code: 4, what: 'objectstack generate types' });
+  const port = await freePort();
+  const base = `http://localhost:${port}`;
+  const start = {
+    what: 'HotERP', cwd: app, base, cmd: join(app, 'node_modules', '.bin', 'objectstack'),
+    argv: ['dev', '-p', String(port), '--no-watch', '-d', `file:${join(work, 'demo.sqlite')}`],
+  };
+  const env = { NODE_ENV: 'development', OS_HOME: join(work, 'home') };
+  await startServer({ ...start, env, printed: 'settled' });
+  await stopServer();
+  await startServer({ ...start, env: { ...env, OS_AUTOMATION_SCHEDULED_WORK_ENABLED: 'true' }, printed: 'Press Ctrl+C to stop' });
+  log(`  HotERP is up on :${port}, on a new database with its demo company`);
+  return base;
+}
+
+/** The checkout of an app that has a repository of its own, next to this one unless `--<name>` says where. */
+function checkoutOf(name, title) {
+  const root = resolve(opt(`--${name}`) ?? join(REPO, '..', name));
+  if (!existsSync(join(root, 'objectstack.manifest.json'))) throw new Refusal(2, `no ${title} checkout at ${root}: pass --${name} <dir>`);
   if (!existsSync(join(root, 'node_modules', '.bin', 'objectstack'))) throw new Refusal(2, `${root} has no installed dependencies: run pnpm install there`);
   return root;
-};
+}
+
+// ── the films ────────────────────────────────────────────────────────────────
+
+const hotcrmCheckout = () => checkoutOf('hotcrm', 'HotCRM');
 
 /** A Chinese film and the shorts take their voice from recordings; another English film is spoken here unless `--voice` is given. */
 const recording = (story, line) => join(resolve(opt('--voice')), `${story.id}-${line}.wav`);
@@ -264,6 +296,10 @@ const shorts = (lang, storyboard) => ({
   },
 });
 
+/**
+ * What differs from film to film: where the app comes from, and how it is booted and walked through.
+ * `icon` and `playwright` (the package whose @playwright/test drives the browser) are inside the checkout.
+ */
 const FILMS = {
   hotcrm: {
     langs: ['en'],
@@ -271,10 +307,21 @@ const FILMS = {
     icon: 'assets/icon.svg',
     playwright: 'package.json',
     checkout: hotcrmCheckout,
-    stories: (storyboard) => [{ ...storyboard, file: 'hotcrm-overview-en', seconds: { min: 55, max: 80 } }],
+    stories: (storyboard) => [{ ...storyboard, id: 'hotcrm', file: 'hotcrm-overview-en', seconds: { min: 55, max: 80 } }],
     async record({ root, storyboard, ...run }) {
       const base = await bootHotcrm(root);
       return captureStory({ ...run, base, app: storyboard.app, persona: storyboard.persona });
+    },
+  },
+  hoterp: {
+    langs: ['en'],
+    storyboard: 'hoterp.json',
+    stories: (storyboard) => [{ ...storyboard, id: 'hoterp', file: 'hoterp-overview-en', seconds: { min: 70, max: 100 } }],
+    icon: 'assets/icon.svg',
+    playwright: 'package.json',
+    checkout: () => checkoutOf('hoterp', 'HotERP'),
+    async record({ root, storyboard, ...run }) {
+      return captureHoterp({ ...run, base: await bootHoterp(root), storyboard });
     },
   },
   platform: {

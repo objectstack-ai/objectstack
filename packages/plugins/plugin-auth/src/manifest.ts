@@ -129,9 +129,9 @@ export const authObjectExtensions = [
         label: 'OIDC Client Secret',
         required: false,
         description:
-          'OAuth client secret issued by the IdP, in the engine\'s encrypted credential channel. '
-          + 'Encrypted at rest into sys_secret; reads return a mask, never the secret. Written and '
-          + 'read back only by the better-auth adapter seam (register / update-provider / callback).',
+          'The OAuth client secret issued by the identity provider. It is stored encrypted, and reading it ' +
+          'returns a mask, never the secret. Only registering the provider, updating it and signing in use ' +
+          'it.',
         group: 'Protocol',
       }),
     },

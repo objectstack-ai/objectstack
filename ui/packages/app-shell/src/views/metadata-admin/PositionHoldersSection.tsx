@@ -51,9 +51,13 @@
  * The rule `AssignedUsersSection` gives a permission set (objectstack#34741),
  * read off the same `my-delegable-scope` report: where it names delegated
  * scopes and the position is not among its `assignablePositions`, the server's
- * delegated-administration gate refuses every Add and Remove of the position
- * (`DELEGATION_SCOPE_VIOLATION`), so neither is offered — the holders are
- * still listed ({@link outsideDelegatedPositionScope}). No report (in flight,
+ * delegated-administration gate refuses every Add of the position
+ * (`DELEGATION_SCOPE_VIOLATION`), so Add is not offered. The holders are still
+ * listed ({@link outsideDelegatedPositionScope}). Remove is judged row by row on
+ * the report's `removableAssignments`: the gate admits a removal in a
+ * switched-off business unit of the scope too, where nothing may be given, and
+ * refuses one outside it ({@link reportedRemoval}). A server that does not serve
+ * that list leaves Remove where Add is. No report (in flight,
  * not served, or failed), a tenant-level administrator and a caller holding no
  * delegated scope keep the controls as the affordance gate draws them; the
  * server decides. No client copy of the server's rule beyond that list.
@@ -81,6 +85,7 @@ import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/re
 import { AlertCircle, Loader2, Plus, UserCheck, X } from 'lucide-react';
 import { membershipOrganization, readOrganizationMemberIds, type MemberFilter } from './organization-members.js';
 import { useDelegableScope } from './AssignedUsersSection.js';
+import { reportedRemoval } from '../setup/positions/members/delegatedRemoval.js';
 import { outsideDelegatedPositionScope } from '../setup/positions/members/membersModel.js';
 
 export interface PositionHoldersSectionProps {
@@ -94,6 +99,8 @@ interface HolderRow {
   userId: string;
   label: string;
   email: string;
+  /** The business unit the assignment names, or `null`: a removal is judged on it. */
+  businessUnitId: string | null;
 }
 
 /** The assignment object, and the column that names the position. */
@@ -246,7 +253,8 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
    * edits them — both variants`) — so it is offered Add and Remove; what it may
    * create or remove is bounded on the server by the delegated-administration
    * gate — and where its report puts the position outside what the caller may
-   * assign, neither is offered (`outsideScope`, module doc).
+   * assign, Add is not offered (`outsideScope`), and a row's Remove follows
+   * what the report says may be taken away (module doc).
    */
   const { objects } = useMetadata();
   const perms = usePermissions();
@@ -257,7 +265,10 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
     perms,
   };
   const canAdd = !outsideScope && resolveAffordance('relatedNew', holdingSource).allowed;
-  const canRemove = !outsideScope && resolveAffordance('relatedRowDelete', holdingSource).allowed;
+  const mayDeleteRows = resolveAffordance('relatedRowDelete', holdingSource).allowed;
+  const canRemove = (row: HolderRow): boolean =>
+    mayDeleteRows &&
+    (reportedRemoval(delegable, { position: name, businessUnitId: row.businessUnitId }) ?? !outsideScope);
   const memberOrganization = membershipOrganization(activeOrganizationId, objects);
   /**
    * `sys_user` as the registry serves it, read from the metadata this section
@@ -291,6 +302,7 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
               userId: String(a.user_id),
               label: u ? personLabel(u) : String(a.user_id),
               email: u?.email ?? '',
+              businessUnitId: a.business_unit_id ? String(a.business_unit_id) : null,
             };
           }),
       );
@@ -442,7 +454,7 @@ export function PositionHoldersSection({ name }: PositionHoldersSectionProps): R
                     <div className="text-xs text-muted-foreground truncate">{r.email}</div>
                   )}
                 </div>
-                {canRemove && (
+                {canRemove(r) && (
                   <Button
                     variant="ghost"
                     size="sm"

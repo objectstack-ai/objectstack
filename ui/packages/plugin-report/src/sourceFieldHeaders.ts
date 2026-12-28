@@ -51,8 +51,30 @@ function unwrap(doc: unknown): Record<string, unknown> | null {
   return inner && typeof inner === 'object' && !Array.isArray(inner) ? (inner as Record<string, unknown>) : null;
 }
 
+/** One metadata document, through the host's authenticated fetch when it hands one. Rejects on a refusal. */
+async function readMetaDocument(apiFetch: Fetcher | undefined, url: string): Promise<Record<string, unknown> | null> {
+  const doFetch: Fetcher = apiFetch ?? ((input, init) => fetch(input, init));
+  const res = await doFetch(url, { headers: { accept: 'application/json' }, credentials: 'include' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return unwrap(await res.json());
+}
+
+/**
+ * The dataset's definition, read as the report's own package reads it
+ * (`?callerPackage=`, ADR-0150 D3): the same dataset the report's queries
+ * resolve. Rejects on a refusal.
+ */
+export function readDatasetDocument(
+  apiFetch: Fetcher | undefined,
+  dataset: string,
+  callerPackage?: string,
+): Promise<Record<string, unknown> | null> {
+  const query = callerPackage ? `?${new URLSearchParams({ callerPackage })}` : '';
+  return readMetaDocument(apiFetch, `/api/v1/meta/dataset/${encodeURIComponent(dataset)}${query}`);
+}
+
 /** An object document's field definition by name — `fields` is a record or a list. */
-function fieldDef(objectDoc: Record<string, unknown>, name: string): Record<string, unknown> | undefined {
+export function fieldDef(objectDoc: Record<string, unknown>, name: string): Record<string, unknown> | undefined {
   const fields = objectDoc.fields;
   if (Array.isArray(fields)) {
     return fields.find((f) => f && typeof f === 'object' && (f as { name?: unknown }).name === name) as
@@ -125,14 +147,7 @@ export function useSourceFieldHeaders(
     let cancelled = false;
     (async () => {
       try {
-        const doFetch: Fetcher = apiFetch ?? ((input, init) => fetch(input, init));
-        const getJson = async (url: string) => {
-          const res = await doFetch(url, { headers: { accept: 'application/json' }, credentials: 'include' });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return unwrap(await res.json());
-        };
-        const query = callerPackage ? `?${new URLSearchParams({ callerPackage })}` : '';
-        const datasetDoc = await getJson(`/api/v1/meta/dataset/${encodeURIComponent(dataset)}${query}`);
+        const datasetDoc = await readDatasetDocument(apiFetch, dataset, callerPackage);
         const object = typeof datasetDoc?.object === 'string' ? datasetDoc.object : '';
         if (!datasetDoc || !object) return;
         // The data source's `getObjectSchema` when it answers one (its
@@ -140,7 +155,7 @@ export function useSourceFieldHeaders(
         // else the raw read.
         const objectDoc = typeof dataSource?.getObjectSchema === 'function'
           ? unwrap(await dataSource.getObjectSchema(object))
-          : await getJson(`/api/v1/meta/object/${encodeURIComponent(object)}`);
+          : await readMetaDocument(apiFetch, `/api/v1/meta/object/${encodeURIComponent(object)}`);
         if (!objectDoc || cancelled) return;
         setRead({ key: readKey, object, members: sourceFieldMembers(datasetDoc, objectDoc) });
       } catch {

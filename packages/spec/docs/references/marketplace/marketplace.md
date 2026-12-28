@@ -34,7 +34,9 @@ returns `null`. That set is the one mechanism by which default access reaches th
 members an organization invites; a package that declares none reaches no invited
 member until an admin assigns a set to each person. Lint rule
 `security-anchor-high-privilege` refuses an `isDefault` set that is not anchor-safe;
-no gate refuses a package that declares none, or more than one.
+no gate refuses a package that declares none, or more than one. An anchor-safe set
+may let a member delete the records they own (`allowDeleteOwn`, with
+`allowRestoreOwnDeleted` for the restore); it never carries `allowDelete`.
 
 ### Platform Management Flow
 ```

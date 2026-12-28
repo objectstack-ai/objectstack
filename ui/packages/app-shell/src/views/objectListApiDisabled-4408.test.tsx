@@ -205,3 +205,54 @@ describe('object list · a 404 OBJECT_NOT_FOUND on the plain read path is not an
     expect(dataCalls.every((u) => !/populate=|[$]?search=/.test(decodeURIComponent(u)))).toBe(true);
   });
 });
+
+/**
+ * objectstack#44992: a list filtered by a field of a related object that is
+ * closed names that condition, whichever door the host answers through. The
+ * bodies are the doors' own, pinned where they are produced
+ * (`packages/rest`'s `data-closed-related-object-named-44992.test.ts`,
+ * `packages/qa/http-conformance`'s `hono-declared-envelope.conformance.test.ts`):
+ * `os serve` answers flat, a `createHonoApp` host in the nested envelope.
+ */
+describe('object list · a closed RELATED object is the condition\'s refusal (objectstack#44992)', () => {
+  const DEFS: Record<string, unknown> = {
+    deal: { name: 'deal', nameField: 'name', fields: { name: { type: 'text', label: 'Deal' }, account: { type: 'lookup', label: 'Account', reference: 'account' } } },
+    account: { name: 'account', fields: { name: { type: 'text', label: 'Name' } } },
+  };
+  const sentence = "Object 'account' is not exposed via the API, so the condition on it at 'filter.account' was not evaluated and the query was not run.";
+
+  async function panelFor(status: number, body: unknown) {
+    const ds = makeAdapter(status, body);
+    ds.getObjectSchema = async (name: string) => DEFS[name];
+    const { container } = render(
+      <SchemaRendererProvider dataSource={ds}>
+        <ListView
+          schema={{ type: 'list-view', objectName: 'deal', viewType: 'grid', columns: ['name', 'account'] } as unknown as ListViewSchema}
+          dataSource={ds}
+          initialFilters={{ id: 'root', logic: 'and', conditions: [{ id: 'c', field: 'account.name', operator: 'equals', value: 'x' }] } as never}
+        />
+      </SchemaRendererProvider>,
+    );
+    return waitFor(() => {
+      const el = container.querySelector<HTMLElement>('[data-testid="list-error-state"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+  }
+
+  it.each([
+    ['a createHonoApp host, 404', 404, { success: false, error: { code: 'OBJECT_API_DISABLED', message: sentence, details: { object: 'account' } } }],
+    ['a createHonoApp host, 405', 405, { success: false, error: { code: 'OBJECT_API_METHOD_NOT_ALLOWED', message: sentence, details: { object: 'account', allowed: ['get'] } } }],
+    ['os serve', 404, { error: sentence, code: 'OBJECT_API_DISABLED', object: 'account' }],
+  ])('%s: the list names the condition to remove and offers no retry', async (_door, status, body) => {
+    const panel = await panelFor(status, body);
+    await waitFor(() => expect(panel.textContent).toContain('Remove the condition on “Account” to see this list'));
+    expect(panel.textContent).not.toMatch(/This object/);
+    expect(panel.querySelector('[data-testid="list-error-retry"]')).toBeNull();
+  });
+
+  it('CONTROL: an answer that names no object is read as the list\'s own', async () => {
+    const panel = await panelFor(404, { success: false, error: { code: 'OBJECT_API_DISABLED', message: 'object is not exposed via the API' } });
+    expect(panel.textContent).toContain('This object isn’t available through the API');
+  });
+});

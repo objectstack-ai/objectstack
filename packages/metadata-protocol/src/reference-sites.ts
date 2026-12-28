@@ -133,6 +133,13 @@ export interface ReferenceSite {
     readonly property: string;
     /** Metadata type being referenced. */
     readonly target: string;
+    /**
+     * [#44489] The PRODUCER declares the target (`.meta({ xReference })`), so
+     * the site holds for `fromType` alone: the property's name spells nothing,
+     * and the same name on another type is no reference. Absent where the
+     * naming rule derived the site. See {@link declaredReferenceTarget}.
+     */
+    readonly declared?: true;
 }
 
 /**
@@ -197,7 +204,8 @@ export interface ReferenceSiteIndex {
  * That is a `packages/spec` change and is out of this card's scope by ruling.
  * [#38945] The channel now exists — `.meta({ xReference: '<type>' })`, read by
  * {@link declaredReferenceTarget} — and its first producer is a book group's
- * `pages` (doc names). Moving this row onto it is a separate spec change.
+ * `pages` (doc names). [#44489] The properties that name a permission set as
+ * `permissionSet(s)` declare theirs the same way. Moving this row onto it is a separate spec change.
  */
 const SEMANTIC_REFERENCE_SITES: readonly ReferenceSite[] = [
     { fromType: 'object', property: 'reference', target: 'object' },
@@ -590,7 +598,7 @@ function collectSitesFromSchema(
     let defsKey: string | undefined;
     // The bindings found below the root property being walked, so its walk
     // can be replayed under another source type.
-    let frame: Array<readonly [string, string]> | undefined;
+    let frame: Array<Omit<ReferenceSite, 'fromType'>> | undefined;
 
     const walk = (node: unknown, trail: string, depth: number): void => {
         if (depth > 12) return;
@@ -605,9 +613,9 @@ function collectSitesFromSchema(
                     const pluralTarget = declared === undefined && !singularTarget ? plural.get(key) : undefined;
                     const target = declared ?? singularTarget ?? pluralTarget;
                     if (target && carriesNames(child, defs, pluralTarget !== undefined)) {
-                        const site: ReferenceSite = { fromType, property: key, target };
-                        into.set(`${fromType}|${key}|${target}`, site);
-                        frame?.push([key, target]);
+                        const site = { property: key, target, ...(declared ? { declared: true as const } : {}) };
+                        into.set(`${fromType}|${key}|${target}`, { fromType, ...site });
+                        frame?.push(site);
                     }
                     const branch = `${trail}.${key}`;
                     if (visited.has(branch)) continue;
@@ -643,9 +651,7 @@ function collectSitesFromSchema(
         const cacheKey = `${branch}|${defsKey}|${JSON.stringify(child, withoutProse)}`;
         const replay = sharedWalks.get(cacheKey);
         if (replay) {
-            for (const [key, target] of replay) {
-                into.set(`${fromType}|${key}|${target}`, { fromType, property: key, target });
-            }
+            for (const site of replay) into.set(`${fromType}|${site.property}|${site.target}`, { fromType, ...site });
             return;
         }
         frame = [];
@@ -670,7 +676,7 @@ function withoutProse(key: string, value: unknown): unknown {
 }
 
 /** One derivation's root-property walks ({@link collectSitesFromSchema}); never shared across derivations. */
-type SharedWalkCache = Map<string, ReadonlyArray<readonly [string, string]>>;
+type SharedWalkCache = Map<string, ReadonlyArray<Omit<ReferenceSite, 'fromType'>>>;
 
 /**
  * Build the reference-site index from the metadata type schemas.

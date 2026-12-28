@@ -17,9 +17,10 @@ import { conflictCandidates, readsByNameAfter } from './doc-address';
 import { DocShell } from './DocShell';
 import { useAppDocsBackTo } from './useAppDocsBackTo';
 import { DocsNav, PortalDocsNav, usePackageDocsNavBooks } from './DocsNav';
-import { DocRefusal } from './BookPage';
+import { DocRefusal, NAME_SLOT, NamedSentence } from './BookPage';
 import { useBookData } from './use-book-data';
 import { useActiveHeading } from './useActiveHeading';
+import { useReadAgain } from './useReadAgain';
 import { articleNeighbours, bookHoldsArticle, type BookArticle } from './docs-reading';
 import { resolveBookTree, bookSlug, bookNamedBy, homeBook, labelUncategorized, pkgOfBook, type ResolvedBook } from './book-nav';
 
@@ -105,6 +106,8 @@ export default function DocPage() {
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'refused' | 'conflict' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [candidates, setCandidates] = useState<string[]>([]);
+  // A failed read is asked again after the connection notice's Retry (objectstack#44398).
+  const again = useReadAgain('doc', state === 'loading' ? 'pending' : state === 'error' ? 'failed' : 'answered');
 
   useEffect(() => {
     let cancelled = false;
@@ -165,7 +168,7 @@ export default function DocPage() {
         if (status === 404 || /not found/i.test(err?.message ?? '')) {
           setState('missing');
         } else {
-          setErrorMessage(err?.message ?? 'Failed to load documentation');
+          setErrorMessage(err?.message ?? '');
           setState('error');
         }
       }
@@ -174,7 +177,7 @@ export default function DocPage() {
     return () => {
       cancelled = true;
     };
-  }, [name, packageId, adapter]);
+  }, [name, packageId, adapter, again]);
 
   // Scroll a heading into view ourselves rather than letting the browser
   // follow a bare `#id` href. When the console is served under a sub-path the
@@ -342,11 +345,17 @@ export default function DocPage() {
       <DocShell>
         <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
           <FileQuestion className="h-10 w-10 text-muted-foreground" />
-          <h1 className="text-lg font-semibold">Documentation not found</h1>
-          <p className="text-sm text-muted-foreground">
-            No document named <code className="rounded bg-muted px-1 py-0.5">{name}</code> is installed.
-            It may belong to a package that is not installed, or it was removed in a newer version.
-          </p>
+          <h1 className="text-lg font-semibold">
+            {t('help.docNotFoundTitle', { defaultValue: 'Documentation not found' })}
+          </h1>
+          <NamedSentence
+            sentence={t('help.docNotFoundDescription', {
+              defaultValue:
+                'No document named {{name}} is installed. It may belong to a package that is not installed, or it was removed in a newer version.',
+              name: NAME_SLOT,
+            })}
+            name={name}
+          />
         </div>
       </DocShell>
     );
@@ -372,7 +381,7 @@ export default function DocPage() {
           </p>
           <ul
             aria-label={t('help.docConflictCandidates', { defaultValue: 'Packages that provide this document' })}
-            className="mt-2 flex w-full max-w-md flex-col gap-2 text-left"
+            className="mt-2 flex w-full max-w-md flex-col gap-2 text-start"
           >
             {candidates.map((candidate) => {
               // The package as the portal names it: its home book for this doc.
@@ -409,8 +418,10 @@ export default function DocPage() {
       <DocShell>
         <div className="mx-auto flex max-w-3xl flex-col items-center gap-3 p-10 text-center">
           <AlertCircle className="h-10 w-10 text-destructive" />
-          <h1 className="text-lg font-semibold">Failed to load documentation</h1>
-          <p className="text-sm text-muted-foreground">{errorMessage}</p>
+          <h1 className="text-lg font-semibold">
+            {t('help.loadDocsFailed', { defaultValue: 'Failed to load documentation' })}
+          </h1>
+          {errorMessage ? <p className="text-sm text-muted-foreground">{errorMessage}</p> : null}
         </div>
       </DocShell>
     );
@@ -444,7 +455,7 @@ export default function DocPage() {
         * above it. */}
       <div className="flex min-h-full" data-testid="doc-reader">
         {pageNav ? (
-          <aside className="hidden w-72 shrink-0 border-r lg:block">
+          <aside className="hidden w-72 shrink-0 border-e lg:block">
             <nav
               aria-label={t('help.docsNavigation', { defaultValue: 'Documentation navigation' })}
               className={`sticky overflow-auto px-4 py-6 ${appName ? 'top-0 max-h-[calc(100svh-3rem)]' : 'top-12 max-h-[calc(100svh-3rem)]'}`}
@@ -459,7 +470,7 @@ export default function DocPage() {
               <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
                 <Menu className="h-4 w-4 text-muted-foreground" />
                 <span className="truncate">{resolvedBook?.label ?? docsLabel}</span>
-                <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+                <ChevronDown className="ms-auto h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
               </summary>
               <div className="mt-2 rounded-md border p-3">{pageNav}</div>
             </details>
@@ -512,16 +523,16 @@ export default function DocPage() {
                   <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                     {tocLabel}
                   </div>
-                  <ul className="border-l border-border text-sm">
+                  <ul className="border-s border-border text-sm">
                     {toc.map((item) => {
                       const current = item.id === activeHeading;
                       return (
-                        <li key={item.id} style={{ paddingLeft: (item.depth - 2) * 12 }}>
+                        <li key={item.id} style={{ paddingInlineStart: (item.depth - 2) * 12 }}>
                           <a
                             href={`#${item.id}`}
                             onClick={(e) => onTocClick(e, item.id)}
                             aria-current={current ? 'location' : undefined}
-                            className={`-ml-px block border-l-2 py-1 pl-3 ${
+                            className={`-ms-px block border-s-2 py-1 ps-3 ${
                               current
                                 ? 'border-primary font-medium text-primary'
                                 : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'
@@ -568,7 +579,7 @@ function ArticlePager({
       {previous ? (
         <Link to={href(previous)} rel="prev" className={`${card} hover:bg-muted/50`} data-testid="doc-pager-previous">
           <span className="text-xs text-muted-foreground">{t('help.previousArticle', { defaultValue: 'Previous' })}</span>
-          <span className="font-medium text-primary">← {previous.label}</span>
+          <span className="font-medium text-primary"><span className="rtl:inline-block rtl:-scale-x-100">←</span> {previous.label}</span>
         </Link>
       ) : (
         <div className={`${card} text-muted-foreground`} data-testid="doc-pager-first">
@@ -577,12 +588,12 @@ function ArticlePager({
         </div>
       )}
       {next ? (
-        <Link to={href(next)} rel="next" className={`${card} items-end text-right hover:bg-muted/50`} data-testid="doc-pager-next">
+        <Link to={href(next)} rel="next" className={`${card} items-end text-end hover:bg-muted/50`} data-testid="doc-pager-next">
           <span className="text-xs text-muted-foreground">{t('help.nextArticle', { defaultValue: 'Next' })}</span>
-          <span className="font-medium text-primary">{next.label} →</span>
+          <span className="font-medium text-primary">{next.label} <span className="rtl:inline-block rtl:-scale-x-100">→</span></span>
         </Link>
       ) : (
-        <div className={`${card} items-end text-right text-muted-foreground`} data-testid="doc-pager-last">
+        <div className={`${card} items-end text-end text-muted-foreground`} data-testid="doc-pager-last">
           <span className="text-xs">{t('help.nextArticle', { defaultValue: 'Next' })}</span>
           <span className="text-sm">{t('help.lastInBook', { defaultValue: 'This is the last article in this book' })}</span>
         </div>

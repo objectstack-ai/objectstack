@@ -31,7 +31,7 @@ const STRUCTURAL_FIELD_KEYS = [
   'name', 'storage', 'multiple', 'maxLength', 'precision', 'scale', 'picklist', 'referenceVia',
   'deleteBehavior', 'referenceDeletedWhen', 'autonumberFormat', 'externalId', 'valueDomain', 'returnType',
   // validation verdicts
-  'minLength', 'min', 'max', 'requiredWhen', 'accept', 'maxSize',
+  'minLength', 'min', 'max', 'requiredWhen', 'accept', 'maxSize', 'requiredParts',
   // permission
   'requiredPermissions', 'readonly', 'readonlyWhen', 'maskingRule', 'hidden', 'internal', 'system',
   'referenceNameVisible',

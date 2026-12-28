@@ -128,7 +128,7 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
     if (reading.kind === 'empty') return <EmptyValue {...readonlyHostGroupProps} />;
     if (reading.kind === 'unreadable') {
       return (
-        <pre
+        <pre dir="ltr"
           {...readonlyHostGroupProps}
           data-testid="quiet-hours-unreadable"
           className={cn('text-xs bg-muted p-2 rounded border overflow-auto max-h-40', props.className)}
@@ -148,7 +148,7 @@ export function QuietHoursField({ value, onChange, field: _field, readonly, erro
   if (reading.kind === 'unreadable' && !replacing) {
     return (
       <div className="space-y-2" {...hostGroupProps} data-testid="quiet-hours-unreadable">
-        <pre className={cn('text-xs bg-muted p-2 rounded border overflow-auto max-h-40', props.className)}>
+        <pre dir="ltr" className={cn('text-xs bg-muted p-2 rounded border overflow-auto max-h-40', props.className)}>
           {JSON.stringify(value, null, 2)}
         </pre>
         <p className="text-xs text-muted-foreground">{t('fields.quietHours.unreadable')}</p>

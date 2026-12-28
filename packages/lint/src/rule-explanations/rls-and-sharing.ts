@@ -239,7 +239,13 @@ export const RLS_PREDICATE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
       'column RENAME leaves behind. `RLSCompiler` judges column existence on the COMPILED predicate, so the ' +
       'position and the polarity it is written in make no difference: a leading `field ==`, a negation ' +
       '(`field != x`, `!(field == x)`, `!(field in [...])`) and any arm after the first all lower to the same ' +
-      'tree and all DROP the policy at request time, with one WARN line as the only signal.',
+      'tree and all DROP the policy at request time.',
+    // Measured through the real `SecurityPlugin` on twelve predicate shapes, on
+    // a `using` and on a `check`, alone and beside a policy that compiles.
+    'The signal is this rule\'s error, at `os validate` and `os build`: a running server may log nothing. ' +
+      'When another applicable policy compiles, the drop is not logged, whatever the shape. When none does, a ' +
+      'read under a predicate that starts with `field ==` or `field in` on the missing column returns no rows ' +
+      'and logs nothing. So an empty log does not mean that every policy names real columns.',
     RLS_DROPPED_USING,
     'The object then disappears not because its readers were denied, but because the narrowing they were ' +
       'granted names a column that is not there.',
@@ -275,8 +281,8 @@ export const RLS_PREDICATE_UNKNOWN_USER_VARIABLE_EXPLANATION: RuleExplanation = 
       'and never as scalars. A declared key compared with `==` is `rls-predicate-unenforceable`, as a kernel ' +
       'list key is: the rule knows it holds a list.',
     'The compiler answers `unresolved-variable` for it in EVERY position — including under `!` and in a ' +
-      'trailing `||` arm — so `RLSCompiler` DROPS the policy at request time, and one WARN line is the only ' +
-      'signal.',
+      'trailing `||` arm — so `RLSCompiler` DROPS the policy at request time. A "DENY (fail closed)" WARN is ' +
+      'emitted only when nothing else applicable compiles; when another policy compiles, the drop is not logged.',
     RLS_DROPPED_USING,
     'The object then disappears not because its readers were denied, but because the narrowing they were ' +
       'granted resolves to nothing.',
@@ -456,8 +462,8 @@ export const SHARING_RULE_RUNTIME_VARIABLE_CONDITION_EXPLANATION: RuleExplanatio
       'nothing.',
     'The two doors that widen a `private` object for a non-admin principal both key on WHO OWNS the row or on ' +
       'an explicit share row, never on a property of the record: the ADR-0057 D1 depth scopes (`readScope` / ' +
-      '`writeScope` on the object permission — `own` | `own_and_reports` | `unit` | `unit_and_below` | `org`), ' +
-      'which widen the owner-match to `owner_id IN (…)`; and a `sys_record_share` row, which on this path only a ' +
+      '`writeScope` on the object permission — `own` | `own_and_reports` | `unit` | `unit_and_below` | `company` | `org`), ' +
+      'which widen the owner-match to `owner_id IN (…)`, or with `company` reach the records of a company; and a `sys_record_share` row, which on this path only a ' +
       'criteria sharing rule writes — this rule. So keep the rule for the part of the predicate that is a ' +
       'property of the RECORD (e.g. `record.stage == \'closed_won\'`) and name the audience through ' +
       '`sharedWith`, which is what the `fix:` line says.',

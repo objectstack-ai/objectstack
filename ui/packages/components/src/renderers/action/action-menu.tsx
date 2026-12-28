@@ -17,7 +17,7 @@ import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction } from '@object-ui/react';
+import { useAction, useRecordActionHold } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { I18nLabel } from '@objectstack/spec/ui';
@@ -120,9 +120,12 @@ export const ActionMenuItem: React.FC<{
   // `disabled` predicate, evaluated true — the rule `action:button` follows —
   // drawn the menu-item way: a visible second line that is the item's
   // description. See `./disabled-reason`.
+  // The page's hold, as on `action:button` (objectstack#44855).
+  const heldReason = useRecordActionHold()(action);
   const disabledReason = useDisabledReason(
     hasDeclaredVisibilityGate(action.disabled) && isDisabledPred,
     action.disabledReason,
+    heldReason,
   );
 
   const iconElement = useMemo(() => {
@@ -146,11 +149,13 @@ export const ActionMenuItem: React.FC<{
       // condition → true", which on this key means DISABLE, so `!= null` alone
       // greyed the item out forever. The negated legacy `enabled` leg is
       // behaviour-preserving under the same definition.
-      disabled={hasDeclaredVisibilityGate((action as any).disabled)
-        ? isDisabledPred
-        : hasDeclaredVisibilityGate(action.enabled)
-          ? !isEnabled
-          : false}
+      disabled={heldReason !== undefined || (
+        hasDeclaredVisibilityGate((action as any).disabled)
+          ? isDisabledPred
+          : hasDeclaredVisibilityGate(action.enabled)
+            ? !isEnabled
+            : false
+      )}
       {...menuItemReasonAria(disabledReason)}
       onSelect={(e) => {
         e.preventDefault();
@@ -208,7 +213,8 @@ const ActionAutoTrigger: React.FC<{
   // The item's own disabled verdict, computed the way `ActionMenuItem` does.
   const isDisabledPred = useCondition(toPredicateInput(action.disabled), recordData);
   const isEnabled = useCondition(toPredicateInput(action.enabled), recordData);
-  const isDisabled = Boolean(hostDisabled) || (
+  const heldReason = useRecordActionHold()(action);
+  const isDisabled = Boolean(hostDisabled) || heldReason !== undefined || (
     hasDeclaredVisibilityGate(action.disabled)
       ? isDisabledPred
       : hasDeclaredVisibilityGate(action.enabled)

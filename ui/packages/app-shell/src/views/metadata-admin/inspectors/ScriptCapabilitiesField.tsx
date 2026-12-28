@@ -108,7 +108,7 @@ export function ScriptCapabilitiesField({
               disabled={disabled}
             />
             {CAPABILITY_CALLS[cap as HookBodyCapability] && (
-              <div className="pl-5 font-mono text-[10px] text-muted-foreground/70">
+              <div className="ps-5 font-mono text-[10px] text-muted-foreground/70">
                 {CAPABILITY_CALLS[cap as HookBodyCapability]}
               </div>
             )}

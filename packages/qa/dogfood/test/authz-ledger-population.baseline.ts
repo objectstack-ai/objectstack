@@ -102,7 +102,7 @@ export const LEDGER_POPULATION_BASELINE: readonly string[] = [
   // slice: each domain's anonymous decision became its first statement).
   // `/approvals/act`, `/webhooks/redeliver`, `/webhooks/test` (#40711),
   // `/comments` (#36469), `/personal-views` and `/attachments` (#36506), and
-  // `/calendar-feeds` (#39920) were
+  // `/calendar-feeds` (#39920) and `/jobs/run-again` (#45722) were
   // never enumerated here: they arrived classified. The other 9 domains are here.
   'dispatcher-domain:route-ledger.ts:/.well-known/objectstack',
   'dispatcher-domain:route-ledger.ts:/ai',

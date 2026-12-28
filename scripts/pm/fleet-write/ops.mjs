@@ -518,7 +518,7 @@
  * and the other five jobs skipped). A JSON boolean on that endpoint is not
  * measured, so it is never sent.
  *
- * ## The one workflow the relay starts on ANOTHER repository — cloud's `deploy-staging.yml`
+ * ## The two workflows the relay starts on ANOTHER repository — cloud's `deploy-staging.yml` and `test.yml`
  *
  * cloud's staging is deployed by hand only (the cost ruling in the head
  * comment of cloud's `.github/workflows/deploy-staging.yml`), so a card whose
@@ -532,7 +532,15 @@
  * reachable from it: cloud rebuilds production from `v*` tags alone
  * (`deploy-cloud-prod.yml`).
  *
- * The entry is keyed by repository (`WORKFLOW_DISPATCH_BY_REPO`): the stroke
+ * `test.yml` is cloud's own test workflow. Its entry is `{ force_tests: true }`
+ * — the forced full battery that cloud's release gate wants on the exact commit
+ * a production tag names. The maintainer's choice on issue 44506, verbatim:
+ * 「以后允许，限主干最新版」. So the ref stays `main`, and a seat sends it only
+ * for a production candidate that is main's head; any other candidate is
+ * started by a person. It deploys nothing: the tag, the production deploy and
+ * the environment approval stay the maintainer's.
+ *
+ * The entries are keyed by repository (`WORKFLOW_DISPATCH_BY_REPO`): the stroke
  * names `repo: objectstack-ai/cloud`, so its token is minted for that ONE
  * repository with `actions: write`, exactly as an objectstack dispatch is for
  * objectstack — no second repository, `transfer` stays the only widening of
@@ -542,8 +550,8 @@
  * repository lists was dispatchable on any repository that had a file of
  * that name — the key closes it both ways.
  *
- * READING UNVERIFIED: this checkout cannot read cloud, so the input's name and
- * default are the card's stated facts, not a reading of the file, and the
+ * READING UNVERIFIED: this checkout cannot read cloud, so an input's name and
+ * default are its card's stated facts, not a reading of the file, and the
  * self-test pins the table, never cloud's file. The platform answers an input
  * the file does not declare with a 422 — a FAILED action, nothing started —
  * and the seat's read-back of the run (`dispatch.mjs`) is the first
@@ -718,7 +726,7 @@
  * row's alone, sealed the same way (`advisory_rewrite`, the last of these
  * sections); reading an advisory's text is one row's alone,
  * which seals it (`advisory_read`, the next section); and listing advisories is
- * one row's alone too, narrowed to three states and five fields per advisory
+ * one row's alone too, narrowed to the two open states and five fields per advisory
  * and sealed the same way (`advisory_list`, the section after it):
  * `REFUSED_PATH_FAMILIES` refuses each `security-advisories` path but one
  * advisory's (`ADVISORY_PATH_SHAPE`), the reports endpoint
@@ -992,8 +1000,12 @@
  *   `advisory_list` `GET …/security-advisories?state=S&per_page=100[&after=C]`, and at most one `GET /repos/{repo}`  `public_key` alone
  *
  * The caller names NO state and NO query parameter: the row lists every state
- * in `ADVISORY_LIST_STATES` (`triage`, `draft` and `closed`, every unpublished
- * state the endpoint filters by) on every run, one walk each, and the executor
+ * in `ADVISORY_LIST_STATES` (`triage` and `draft`, the two OPEN states the
+ * endpoint filters by) on every run, one walk each. ⛔ Closed advisories are
+ * left out, and never asked for: they only grow in number, and with them the
+ * listing passed the size one run can carry, so every run was refused whole.
+ * An id the seat holds and the listing lacks is therefore no longer open, and
+ * the seat reads that one by its id, with `advisory_read`. The executor
  * spells every page's path (`advisoryListPagePath`, in
  * `ADVISORY_LIST_PAGE_PATH_SHAPE`). The endpoint pages by CURSOR, not by page
  * number: GitHub's REST description gives it `before`, `after`, `per_page` (at
@@ -1047,7 +1059,7 @@
  * parts, and the public ciphertext's length and part count say nothing of the
  * count. The cap that binds first is that one: 29,939 bytes of JSON, measured
  * with fake items at 206 advisories of `critical` severity (144 bytes each) up
- * to 215 with no severity (138 bytes each; the self-test pins the edge), far under `ADVISORY_LIST_PAGE_CAP` pages of 100 for each of three
+ * to 215 with no severity (138 bytes each; the self-test pins the edge), far under `ADVISORY_LIST_PAGE_CAP` pages of 100 for each of two
  * states. A listing over it is FAILED with nothing emitted, ⛔ never a cut list.
  *
  * Sealed and emitted exactly as `advisory_read`'s answer: `sealAdvisoryRead` to
@@ -1123,8 +1135,8 @@
  * (`sealed_note`, its own kind `sealed`, judged by `advisoryNoteSealedFailure`); the plaintext never enters the
  * actions file, the payload, a dry run, the run's log, its summary, an annotation or a step output. The private half
  * is the repository secret `ADVISORY_NOTE_KEY_SECRET`; the validator writes `ADVISORY_NOTE_OUTPUT`=`yes` for a note's
- * stroke alone, and the workflow hands the secret to the execute step's env as `ADVISORY_NOTE_KEY_ENV` for that stroke
- * and an empty value for every other (`validate.mjs --self-test` pins both).
+ * or an `advisory_rewrite`'s stroke alone, and the workflow hands the secret to the execute step's env as
+ * `ADVISORY_NOTE_KEY_ENV` for that stroke and an empty value for every other (`validate.mjs --self-test` pins both).
  *
  * The executor (`advisoryNoteAction`, `execute.mjs`), in this order, nothing sent before the PATCH:
  *
@@ -1243,9 +1255,10 @@
  * the note's and the rewrite's three; `published` and `withdrawn` refused, because a published severity is public —
  * then the `cvss` fence (below). A fence that fails sends nothing. The action LANDS only when the PATCH answer names the
  * advisory, still in one of those states, and stores the severity sent (`advisorySeverityReadBack`); the seat confirms
- * it afterwards through `advisory_list`'s sealed `severity` field. ⛔ The public run carries the id, the state and the
- * sentence that the answer stores the one sent (`advisorySeverityLandedText`), never the severity word: `advisory_list`
- * seals every unpublished advisory's severity, so no row prints one.
+ * it afterwards in a sealed `severity` field: `advisory_list`'s for a `triage` or `draft` advisory, `advisory_read`'s for
+ * a `closed` one, which the listing leaves out. ⛔ The public run carries the id, the state and the sentence that the
+ * answer stores the one sent (`advisorySeverityLandedText`), never the severity word: both of those rows seal it, so no
+ * row prints one.
  *
  * THE CVSS VECTOR — measured against the REST description, not a live advisory. GitHub's description
  * (`github/rest-api-description`, `descriptions/api.github.com/api.github.com.json` at c9c95fe3, read 2026-11-24,
@@ -1337,7 +1350,7 @@ export const WORKFLOW_DISPATCH_INPUTS = Object.freeze({
 });
 /**
  * The workflow files a `workflow_dispatch` may start on the cloud repository
- * (header: "The one workflow the relay starts on ANOTHER repository"). Not on
+ * (header: "The two workflows the relay starts on ANOTHER repository"). Not on
  * disk here, so its inputs are a reading of cloud's file, recorded in that
  * header; the platform refuses an input the file does not declare with a 422,
  * a FAILED action that starts nothing.
@@ -1345,6 +1358,8 @@ export const WORKFLOW_DISPATCH_INPUTS = Object.freeze({
 export const CLOUD_WORKFLOW_DISPATCH_INPUTS = Object.freeze({
   // Staging's change-detecting lane alone — never a named app list, never `all`.
   'deploy-staging.yml': Object.freeze({ apps: 'affected' }),
+  // The forced full battery alone — an ordinary run (`force_tests: false`) is never the relay's to start.
+  'test.yml': Object.freeze({ force_tests: true }),
 });
 /**
  * The closed table, keyed by the stroke's REPOSITORY and then by file: a file
@@ -1613,9 +1628,20 @@ export function rerunFailedLandedText(v) {
 export const ENQUEUE_FRONT_MUTATION = 'mutation($id: ID!, $head: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, jump: true, expectedHeadOid: $head }) { mergeQueueEntry { position jump state pullRequest { number } } } }';
 export const MERGE_QUEUE_PAGE_SIZE = 100;
 export const MERGE_QUEUE_READ_QUERY = `query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) { entries(first: ${MERGE_QUEUE_PAGE_SIZE}) { totalCount pageInfo { hasNextPage } nodes { position jump state pullRequest { number } } } } } }`;
-/** The Version Packages pull, as the release workflow opens it (AGENTS.md Prime Directive #15) — never jumped. */
+/** The Version Packages pull, as the release workflow opens it (AGENTS.md Prime Directive #15) — never jumped, dequeued or armed. */
 export const VERSION_PACKAGES_HEAD_PREFIX = 'changeset-release/';
 export const VERSION_PACKAGES_TITLE = /^chore: version packages\b/i;
+const NOT_VERSION_PACKAGES = `a pull that is not the Version Packages pull (head ${VERSION_PACKAGES_HEAD_PREFIX}*, or a "chore: version packages" title)`;
+/**
+ * The one check that keeps the relay off the Version Packages pull: `ENQUEUE_FRONT_FENCES`, `DEQUEUE_FENCES` and the
+ * arming (`automerge-approval.mjs`) all ask it. A pull whose head ref was not read does not hold.
+ */
+export const RELEASE_FENCE = Object.freeze({
+  fence: 'release',
+  wants: `${NOT_VERSION_PACKAGES} — its merge is the release trigger`,
+  reads: (c) => `head ref ${c.pull?.head?.ref ?? null}, title ${JSON.stringify(c.pull?.title ?? null)}`,
+  holds: (c) => typeof c.pull?.head?.ref === 'string' && !c.pull.head.ref.startsWith(VERSION_PACKAGES_HEAD_PREFIX) && !VERSION_PACKAGES_TITLE.test(c.pull?.title ?? ''),
+});
 
 /**
  * A queue read's answer as the fences and the read-back see it: `{ present, complete, entries }` —
@@ -1656,12 +1682,7 @@ export const ENQUEUE_FRONT_FENCES = Object.freeze([
     reads: (c) => `head ${shortHead(c.pull?.head?.sha)}, expected ${shortHead(c.expectedHeadSha)}`,
     holds: (c) => typeof c.pull?.head?.sha === 'string' && c.pull.head.sha === c.expectedHeadSha,
   }),
-  Object.freeze({
-    fence: 'release',
-    wants: `a pull that is not the Version Packages pull (head ${VERSION_PACKAGES_HEAD_PREFIX}*, or a "chore: version packages" title) — its merge is the release trigger`,
-    reads: (c) => `head ref ${c.pull?.head?.ref ?? null}, title ${JSON.stringify(c.pull?.title ?? null)}`,
-    holds: (c) => typeof c.pull?.head?.ref === 'string' && !c.pull.head.ref.startsWith(VERSION_PACKAGES_HEAD_PREFIX) && !VERSION_PACKAGES_TITLE.test(c.pull?.title ?? ''),
-  }),
+  RELEASE_FENCE,
   Object.freeze({
     fence: 'governed',
     wants: "a pull whose whole file list touches no governed surface — a governed pull's place in the queue stays a human's",
@@ -1842,12 +1863,7 @@ export const DEQUEUE_FENCES = Object.freeze([
     reads: (c) => `head ${shortHead(c.pull?.head?.sha)}, expected ${shortHead(c.expectedHeadSha)}`,
     holds: (c) => typeof c.pull?.head?.sha === 'string' && c.pull.head.sha === c.expectedHeadSha,
   }),
-  Object.freeze({
-    fence: 'release',
-    wants: `a pull that is not the Version Packages pull (head ${VERSION_PACKAGES_HEAD_PREFIX}*, or a "chore: version packages" title) — its queue place is the maintainer's`,
-    reads: (c) => `head ref ${c.pull?.head?.ref ?? null}, title ${JSON.stringify(c.pull?.title ?? null)}`,
-    holds: (c) => typeof c.pull?.head?.ref === 'string' && !c.pull.head.ref.startsWith(VERSION_PACKAGES_HEAD_PREFIX) && !VERSION_PACKAGES_TITLE.test(c.pull?.title ?? ''),
-  }),
+  Object.freeze({ ...RELEASE_FENCE, wants: `${NOT_VERSION_PACKAGES} — its queue place is the maintainer's` }),
   Object.freeze({
     fence: 'queue',
     wants: 'a base with a merge queue whose entry list was read whole',
@@ -3063,8 +3079,8 @@ export const ADVISORY_READ_LANDED =
 // the pad, the associated data.
 // ---------------------------------------------------------------------------
 
-/** The states `advisory_list` lists — every unpublished state the endpoint filters by, all three on every run. */
-export const ADVISORY_LIST_STATES = Object.freeze(['triage', 'draft', 'closed']);
+/** The states `advisory_list` lists — the two open ones, both on every run; ⛔ never `closed` (header: why, and how one is read). */
+export const ADVISORY_LIST_STATES = Object.freeze(['triage', 'draft']);
 /** The page size a walk asks for — the endpoint's maximum `per_page`. A page shorter than this ends the walk. */
 export const ADVISORY_LIST_PAGE_SIZE = 100;
 /** The most pages one state's walk reads: a walk still pending after this is FAILED, never a truncated answer. */
@@ -3387,7 +3403,7 @@ export const DEPENDABOT_LIST_PAGE_PATH_SHAPE = new RegExp(`^/repos/[^/?]+/[^/?]+
 export const ADVISORY_NOTE_RELAY_PUBLIC_KEY = 'MCowBQYDK2VuAyEATb8KEpCy9BkGdbYXst7rafDRXylL96RBAt+7l5gpmFQ=';
 /** The repository secret that holds the private half — set by the maintainer, by the ruling in the header. */
 export const ADVISORY_NOTE_KEY_SECRET = 'OS_FLEET_ADVISORY_NOTE_KEY';
-/** The variable the execute step hands the private half through — for a stroke the validator marks as a note's alone. */
+/** The variable the execute step hands the private half through — for a note's or a rewrite's stroke alone. */
 export const ADVISORY_NOTE_KEY_ENV = 'FLEET_WRITE_ADVISORY_NOTE_KEY';
 /** The validator's `$GITHUB_OUTPUT` name that marks a note's stroke: `yes` for it, EMPTY for every other. */
 export const ADVISORY_NOTE_OUTPUT = 'advisory_note';
@@ -4258,12 +4274,15 @@ export const OPS = Object.freeze({
   // on the token for enable/disablePullRequestAutoMerge, over and above `pull-requests`.
   // A pull changing `.github/workflows/**` needs `workflows: write` on the enqueuing token
   // too — a literal grant on every stroke, by the maintainer's ruling (comment 6104822731).
+  // `approvalFence` (`automerge-approval.mjs`, judged by the executor): the Version Packages pull is never armed. A pull
+  // that is Tier H on what the relay itself reads is armed only on an authorized approval, or an authorized enqueue that
+  // still stands. A tier that rests on a fact the relay does not read is let through, and the queue guard judges it.
   automerge_enable: Object.freeze({
     permission: 'contents',
     alsoSpends: Object.freeze(['workflows']),
     required: Object.freeze(['pull']),
     optional: Object.freeze([]),
-    requests: (a) => [{ verb: 'POST', path: '/graphql', graphql: { mutation: 'enablePullRequestAutoMerge', query: PR_MUTATIONS.automerge_enable, pull: a.pull, landed: PR_LANDED_STATE.automerge_enable } }],
+    requests: (a) => [{ verb: 'POST', path: '/graphql', approvalFence: { pull: a.pull }, graphql: { mutation: 'enablePullRequestAutoMerge', query: PR_MUTATIONS.automerge_enable, pull: a.pull, landed: PR_LANDED_STATE.automerge_enable } }],
   }),
   automerge_disable: Object.freeze({
     permission: 'contents',

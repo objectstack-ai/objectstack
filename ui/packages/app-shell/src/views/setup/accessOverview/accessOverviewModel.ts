@@ -13,7 +13,6 @@
 
 import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import {
-  CUSTOM_SHARING_MODELS,
   detailMasterOf,
   isCustomSharingModel,
   type CustomSharingModel,
@@ -246,8 +245,11 @@ export interface DefaultVisibilityEntry {
 /** The door's path under the API base. */
 export const DEFAULT_VISIBILITY_PATH = '/security/object-default-visibility';
 
-/** The three values a default visibility takes, narrowest first. */
-export const DEFAULT_VISIBILITY_CHOICES: readonly CustomSharingModel[] = CUSTOM_SHARING_MODELS;
+/**
+ * The values this page offers, narrowest first. The server also takes the three
+ * with "own company"; they have no order of width, so they are not one more row here.
+ */
+export const DEFAULT_VISIBILITY_CHOICES: readonly CustomSharingModel[] = ['private', 'public_read', 'public_read_write'];
 
 const REASONS: readonly ObjectDefaultVisibilityUnavailability[] = ['platform_object', 'controlled_by_parent', 'no_owner_field'];
 
@@ -292,7 +294,7 @@ export function defaultVisibilityEntryOf(json: unknown): DefaultVisibilityEntry 
   return entryOf(dataOf(json));
 }
 
-/** How wide a value is, narrowest first; `-1` for a value that is none of the three. */
+/** How wide a value is, narrowest first; `-1` for a value this page does not offer. */
 export function visibilityWidth(model: string): number {
   return (DEFAULT_VISIBILITY_CHOICES as readonly string[]).indexOf(model);
 }

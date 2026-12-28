@@ -7,6 +7,9 @@ and where a paragraph below reads as a rule, the sentence in `AGENTS.md` is the 
 paragraph back, edit `AGENTS.md` (a governed surface, Tier H) and delete it here in the same PR, so the text
 exists in exactly one place.
 
+The five sections whose back-link names `landing-operations.md` explain rules that moved there (ruling record
+7415367635, plan row PR-7); for them that file is the authority, in the same way.
+
 ## The shared stash
 
 ← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
@@ -116,30 +119,32 @@ The queue rebuilds your PR
 
 ## Arming a red PR hides it
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 Arming a red PR does not queue it, it hides it:
    every poll then misreads "not on `main` yet" as "queued".
 
 ## Advisory checks ride through
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 A check outside the required set is advisory and rides through, and an advisory red
    that lands rides `main`'s merge ref into every later PR until stanched.
 
 ## Two speeds: which runs carry which battery
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 **Two speeds** (ruling record 6120820653): PR and queue runs carry the fast set; `main`'s scheduled (4-hourly) and push runs
    carry the full battery — dogfood, e2e, `Temporal Conformance (live PG + MySQL)` — read by the publish lane before
    any approval. Queue runs also carry the `Dogfood Regression Gate` shards (ruling record
    6663883327), so a dogfood red shows on the queue build; `Dogfood Verify CLI` and
-   `UI Published Artifacts` stay full-battery only. One exception: Temporal Conformance also runs on a queue
+   `UI Published Artifacts` stay full-battery only. Two exceptions: Temporal Conformance also runs on a queue
    entry whose diff hits `ci.yml`'s `temporal_live` paths (ruling record 7146156389), and it is a required
-   context again (ruling record 7238262118), so a red there ejects the entry. The `Dogfood Regression
-   Gate` context is in the required set again (ruling record 6669982756), so a dogfood red ejects the entry.
+   context again (ruling record 7238262118), so a red there ejects the entry; and `Live Database Tests
+   (PostgreSQL + MySQL)` runs on one whose diff hits the `live_packages` paths (#45972), where a red shows but
+   does not stop the merge. The `Dogfood Regression Gate` context is in the required set again (ruling record
+   6669982756), so a dogfood red ejects the entry.
 
 **The queue runs one package of `Test Core` and no `Test UI`** (#43502, a trial; ruling record 7994413674). A queue
 run tests `@objectstack/runtime` when the group's affected set holds it or cannot be read, and a red, cancelled or
@@ -175,7 +180,7 @@ Rules and pins: `scripts/ci/scheduled-full-run.mjs` HALF 4.
 
 ## Re-arm awareness
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 **Re-arm awareness** — none of these is a reason to avoid the queue; all are reasons to
    confirm a PR is still *in* it: a red queue build **ejects** your entry and drops
@@ -197,7 +202,7 @@ Rules and pins: `scripts/ci/scheduled-full-run.mjs` HALF 4.
 
 ## The serial-merge fallback
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 It loses badly
    under load, which is why the queue is the default path, not an optimisation.
@@ -232,6 +237,12 @@ None of this is CI-visible (CI checks out fresh). Only
    `packages/spec/dist` (content-hash, never mtime); for every other row the prescription
    above is the whole remedy — the gate's own pass line says "existence, not freshness"
    so its green cannot be read as vouching for them.
+
+Each part of that prescription cures one row, and no other part does. The build is scoped to the packages in play:
+   `pnpm --filter '<pkg>...' build` rebuilds the package and everything it depends on, so for any package that depends
+   on the spec it refreshes `packages/spec/dist`, `.d.ts` included. `<pkg>^...` leaves the package itself out, which
+   for `@objectstack/spec` is a build of nothing. The closure is far smaller than the workspace (measured in December
+   2026: 2 build tasks for `@objectstack/formula`, 28 for `@objectstack/service-knowledge`, 137 for all).
 
 ## Why a clean merge is not a working merge
 

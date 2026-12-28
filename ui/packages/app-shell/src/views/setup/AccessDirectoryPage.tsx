@@ -32,10 +32,10 @@
 import * as React from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { Alert, AlertDescription } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { MetadataAreaHostContext, type MetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
 import { ENVIRONMENT_SCOPE_QUERY } from '../metadata-admin/catalog-scope.js';
-import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
 import {
   ACCESS_DIRECTORY_CAPABILITY,
   ACCESS_DIRECTORY_PATH,
@@ -44,6 +44,7 @@ import {
   accessDirectoryLocation,
   holdsAccessDirectoryCapability,
 } from './accessDirectory.js';
+import { SetupAccessFrame, useSetupAccessWords } from './positions/setupAccessWords.js';
 
 const MetadataResourceListPage = React.lazy(() =>
   import('../metadata-admin/index.js').then((m) => ({ default: m.MetadataResourceListPage })),
@@ -62,29 +63,37 @@ const ROOT_SUFFIX = ACCESS_DIRECTORY_PATH.slice(ACCESS_DIRECTORY_PATH.indexOf('/
 /** The host the pages read: the cross-package leg's shape, rooted here. */
 const HOST: MetadataAreaHost = { packageId: null, readOnly: false, basePath: ACCESS_DIRECTORY_PATH };
 
-function Loading({ locale }: { locale: string }): React.ReactElement {
+function Loading(): React.ReactElement {
+  const { t } = useObjectTranslation();
   return (
     <div role="status" className="p-6 text-sm text-muted-foreground">
-      {t('engine.studio.loading', locale)}
+      {t('common.loading')}
     </div>
+  );
+}
+
+/** What opening the page needs, to a caller who does not hold it. */
+function NotAllowed(): React.ReactElement {
+  const { say } = useSetupAccessWords('directory');
+  return (
+    <Alert data-testid="access-directory-not-allowed">
+      <AlertDescription>{say('notAllowed', { capability: ACCESS_DIRECTORY_CAPABILITY })}</AlertDescription>
+    </Alert>
   );
 }
 
 export function AccessDirectoryPage(): React.ReactElement {
   const { pathname, search } = useLocation();
   const { '*': splat } = useParams();
-  const locale = useMetadataLocale();
   const { systemPermissions } = usePermissions();
   const allowed = holdsAccessDirectoryCapability(systemPermissions);
 
   if (!allowed) {
     return (
       <div className="p-4 sm:p-6" data-testid="access-directory-page">
-        <Alert data-testid="access-directory-not-allowed">
-          <AlertDescription>
-            {tFormat('engine.setup.accessDirectory.notAllowed', locale, { capability: ACCESS_DIRECTORY_CAPABILITY })}
-          </AlertDescription>
-        </Alert>
+        <SetupAccessFrame>
+          <NotAllowed />
+        </SetupAccessFrame>
       </div>
     );
   }
@@ -110,7 +119,7 @@ export function AccessDirectoryPage(): React.ReactElement {
   return (
     <MetadataAreaHostContext.Provider value={HOST}>
       <div className="h-full overflow-hidden" data-testid="access-directory-page">
-        <React.Suspense fallback={<Loading locale={locale} />}>
+        <React.Suspense fallback={<Loading />}>
           <Routes>
             <Route path={`${SETUP_POSITIONS_TYPE}/*`} element={<SetupPositionsPage />} />
             <Route path={`${SETUP_PERMISSION_SETS_TYPE}/*`} element={<SetupPermissionSetsPage />} />

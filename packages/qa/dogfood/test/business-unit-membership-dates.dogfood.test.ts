@@ -10,9 +10,14 @@
  * answers the deleted row; the current one is the control at each.
  *
  * Two more people have a date that passes while the suite runs, with no write:
- * the periodic pass takes the stored share of the one away and gives it to the
- * other. And one approval request is opened before a membership ends: it stays
+ * the records shared with the unit are gone for the one and there for the other at
+ * that moment, and the periodic pass moves their primary unit. A third has a write that is refused each time: until that is repaired,
+ * an administrator reads in Setup that a date waits. And one approval request is opened before a membership ends: it stays
  * with the approver it was opened for.
+ *
+ * The last case is about the units themselves: three of them in a line, of which
+ * the middle one is switched off and on again, and what two delegated
+ * administrators may give and take away there.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -68,16 +73,21 @@ const base = set({
   objects: { udt_doc: crud, udt_sheet: crud, udt_ticket: crud, udt_routed: crud, sys_user_position: { allowRead: true, allowCreate: true } },
 });
 const extra = set({ name: 'udt_extra', label: 'Extra', objects: { udt_doc: crud } });
-const delegate = set({
-  name: 'udt_delegate', label: 'Delegate',
+const delegateOver = (name: string, businessUnit: string) => set({
+  name, label: name,
   objects: {
     sys_user_position: governed, sys_user_permission_set: governed,
     sys_business_unit: { allowRead: true }, sys_business_unit_member: { allowRead: true }, sys_user: { allowRead: true },
   },
-  adminScope: { businessUnit: 'UDT Unit', includeSubtree: true, manageAssignments: true, assignablePermissionSets: ['udt_extra'] },
+  adminScope: { businessUnit, includeSubtree: true, manageAssignments: true, assignablePermissionSets: ['udt_extra'] },
 });
+const DELEGATES = [
+  delegateOver('udt_delegate', 'UDT Unit'), delegateOver('udt_delegate_top', 'UDT Top'), delegateOver('udt_delegate_middle', 'UDT Middle'),
+];
 
-const PEOPLE = ['owner', 'current', 'ended', 'future', 'deleted', 'leaves', 'joins', 'patched', 'leaver', 'delegate', 'standin'] as const;
+const PEOPLE = ['owner', 'current', 'ended', 'future', 'deleted', 'leaves', 'joins', 'patched', 'stuck', 'leaver', 'delegate', 'standin',
+  // The delegates over a line of three units, and one person in each unit.
+  'over_top', 'over_middle', 'in_top', 'in_middle', 'in_bottom'] as const;
 type Name = (typeof PEOPLE)[number];
 /** The three whose membership counts nowhere: the last is the one with no row. */
 const OUTSIDE = ['ended', 'future', 'deleted'] as const satisfies readonly Name[];
@@ -127,7 +137,7 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     stack = await bootStack(app as never, {
       automation: true,
       ...(posture === 'single' ? {} : { multiTenant: 'posture-only' as const }),
-      security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, base, extra, delegate], fallbackPermissionSet: base.name }),
+      security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, base, extra, ...DELEGATES], fallbackPermissionSet: base.name }),
       extraPlugins: [new RecordChangeTriggerPlugin(), new ApprovalsServicePlugin()],
     } as never);
     ql = await stack.kernel.getServiceAsync<any>('objectql');
@@ -150,6 +160,8 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
       await insert('sys_user_permission_set', { user_id: id[name], permission_set: 'udt_base' });
     }
     await insert('sys_user_permission_set', { user_id: id.delegate, permission_set: 'udt_delegate' });
+    await insert('sys_user_permission_set', { user_id: id.over_top, permission_set: 'udt_delegate_top' });
+    await insert('sys_user_permission_set', { user_id: id.over_middle, permission_set: 'udt_delegate_middle' });
     await insert('sys_business_unit', { id: 'bu_unit', name: 'UDT Unit', kind: 'department', active: true });
     await join('current', { effective_from: at(-30 * DAY), effective_to: at(30 * DAY) });
     await join('ended', { effective_from: at(-30 * DAY), effective_to: at(-DAY) });
@@ -184,7 +196,7 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     }
   });
 
-  it('an ended date an administrator saves takes the stored share away before the save returns; an open request stays', async () => {
+  it('an ended date an administrator saves takes the shared record away before the save returns; an open request stays', async () => {
     const [record] = await rows('udt_doc', { stage: 'business_unit' });
     expect(await reads('patched', 'udt_doc', record.id)).toBe('200');
     const { request, approvers } = await openApproval();
@@ -263,7 +275,7 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     expect(handed.status, JSON.stringify(handed.body)).toBe(201);
   });
 
-  it('a date that passes with no write: the periodic pass takes one stored share away and gives the other', async () => {
+  it('a date that passes with no write takes the shared record from the one and gives it to the other at once', async () => {
     const [record] = await rows('udt_doc', { stage: 'business_unit' });
     const passes = Date.now() + 8_000;
     await join('leaves', { effective_to: new Date(passes).toISOString() });
@@ -273,13 +285,120 @@ describe.each(['single', 'isolated'] as const)('a business unit membership count
     expect(Date.now(), 'the share was read before the date passed').toBeLessThan(passes);
 
     await pause(passes - Date.now() + 50);
-    // The stored share stays until the pass runs: that is the delay the guide names.
-    expect(await reads('leaves', 'udt_doc', record.id)).toBe('200');
+    // The grant names the unit, and who is in it is read with each request: no pass is waited for.
+    const shared = async () => {
+      expect(await reads('leaves', 'udt_doc', record.id)).toBe('404 RECORD_NOT_FOUND');
+      expect(await reads('joins', 'udt_doc', record.id)).toBe('200');
+      expect(await reads('current', 'udt_doc', record.id)).toBe('200');
+    };
+    await shared();
+    // The primary unit is a column of the person: that one waits for the pass.
+    expect(await primaryOf('leaves')).toBe('bu_unit');
     await runPass();
-    expect(await reads('leaves', 'udt_doc', record.id)).toBe('404 RECORD_NOT_FOUND');
-    expect(await reads('joins', 'udt_doc', record.id)).toBe('200');
-    expect(await reads('current', 'udt_doc', record.id)).toBe('200');
+    await shared();
     expect(await primaryOf('leaves')).toBeNull();
     expect(await primaryOf('joins')).toBe('bu_unit');
+  });
+
+  it('a passed date that cannot be applied: the job runs in Setup say since when and for how many, until a run completes', async () => {
+    // What the Setup entry Job Runs asks for: this job's runs, newest first.
+    const lastRun = async (): Promise<{ status: string; error?: string }> => {
+      const { status, body } = await http(admin, 'GET', `/data/sys_job_run?job_name=${JOB}&sort=-started_at&limit=1`);
+      expect(status, JSON.stringify(body)).toBe(200);
+      return (body.data ?? body).records[0];
+    };
+    await runPass();
+    expect((await lastRun()).status).toBe('success');
+
+    // An app's own rule on the user refuses the write of the primary unit.
+    const passes = Date.now() + 3_000;
+    await join('stuck', { effective_to: new Date(passes).toISOString() });
+    await until('the primary unit of the person', async () => (await primaryOf('stuck')) === 'bu_unit');
+    ql.registerHook('beforeUpdate', (ctx: any) => {
+      if (JSON.stringify(ctx.input).includes(id.stuck)) throw new Error('refused by a rule of the app');
+    }, { object: 'sys_user', packageId: 'test.refuses' });
+    expect(Date.now(), 'the write was refused before the date passed').toBeLessThan(passes);
+    await pause(passes - Date.now() + 50);
+    const since = new Date(passes).toISOString().slice(0, 16).replace('T', ' ');
+    for (let run = 0; run < 2; run++) {
+      await runPass();
+      const waiting = await lastRun();
+      expect(waiting.status).toBe('failed');
+      expect(waiting.error).toContain(`Waiting for 1 person since ${since} (UTC): `);
+      for (const named of [id.stuck, membership.stuck, `udt.${posture}.stuck`]) expect(waiting.error).not.toContain(named);
+    }
+    const summary = async () => (await http(admin, 'GET', `/data/sys_job?name=${JOB}`)).body;
+    expect(JSON.stringify(await summary())).toContain('"failures_in_a_row":2');
+
+    ql.unregisterHooksByPackage('test.refuses');
+    await runPass();
+    expect(await lastRun()).toMatchObject({ status: 'success' });
+    expect((await lastRun()).error ?? null).toBeNull();
+    expect(JSON.stringify(await summary())).toContain('"failures_in_a_row":0');
+    expect(await primaryOf('stuck')).toBeNull();
+  });
+
+  it('a delegated administrator gives nothing in a unit that is switched off nor below it, and takes away there', async () => {
+    const VIOLATION = '403 DELEGATION_SCOPE_VIOLATION';
+    const UNIT = { in_top: 'bu_top', in_middle: 'bu_middle', in_bottom: 'bu_bottom' } as const;
+    await insert('sys_business_unit', { id: 'bu_top', name: 'UDT Top', kind: 'department', active: true });
+    await insert('sys_business_unit', { id: 'bu_middle', name: 'UDT Middle', kind: 'department', active: true, parent_business_unit_id: 'bu_top' });
+    await insert('sys_business_unit', { id: 'bu_bottom', name: 'UDT Bottom', kind: 'department', active: true, parent_business_unit_id: 'bu_middle' });
+    for (const name of ['in_top', 'in_middle', 'in_bottom'] as const) {
+      await insert('sys_business_unit_member', { business_unit_id: UNIT[name], user_id: id[name], is_primary: true });
+    }
+    const give = async (by: Name, name: keyof typeof UNIT) => {
+      const position = await http(token[by], 'POST', '/data/sys_user_position', { user_id: id[name], position: 'udt_post', business_unit_id: UNIT[name] });
+      const grant = await http(token[by], 'POST', '/data/sys_user_permission_set', { user_id: id[name], permission_set: 'udt_extra', valid_until: at(DAY), reason: 'cover' });
+      return { position: position.answer, grant: grant.answer, said: [position, grant].map((a) => JSON.stringify(a.body)) };
+    };
+    const change = async (by: Name, table: string, name: keyof typeof UNIT, data: Record<string, unknown>) => {
+      const [row] = await rows(table, { user_id: id[name], ...(table === 'sys_user_position' ? {} : { permission_set: 'udt_extra' }) });
+      return (await http(token[by], 'PATCH', `/data/${table}/${row.id}`, data)).answer;
+    };
+    const remove = async (by: Name, table: string, name: keyof typeof UNIT) => {
+      const [row] = await rows(table, { user_id: id[name], ...(table === 'sys_user_position' ? {} : { permission_set: 'udt_extra' }) });
+      return (await http(token[by], 'DELETE', `/data/${table}/${row.id}`)).answer;
+    };
+    const explain = async (by: Name, name: Name) => (await http(token[by], 'GET', `/security/explain?object=udt_doc&operation=read&userId=${id[name]}`)).answer;
+    const mayGive = async (by: Name) => {
+      const { body } = await http(token[by], 'GET', '/security/my-delegable-scope');
+      return { units: [...body.scopes[0].businessUnitIds].sort(), placeable: [...body.placeableBusinessUnitIds].sort(), positions: body.assignablePositions };
+    };
+    const switchMiddle = async (active: boolean) => expect((await http(admin, 'PATCH', '/data/sys_business_unit/bu_middle', { active })).status).toBe(200);
+
+    // While every unit is on, each delegate gives what it takes away later.
+    expect(await give('over_top', 'in_middle')).toMatchObject({ position: '201', grant: '201' });
+    expect(await give('over_middle', 'in_bottom')).toMatchObject({ position: '201', grant: '201' });
+    expect(await mayGive('over_middle')).toEqual({ units: ['bu_bottom', 'bu_middle'], placeable: ['bu_bottom', 'bu_middle'], positions: ['udt_post'] });
+
+    await switchMiddle(false);
+    for (const by of ['over_top', 'over_middle'] as const) {
+      for (const name of ['in_middle', 'in_bottom'] as const) {
+        const answer = await give(by, name);
+        expect(answer, `${by} to ${name}`).toMatchObject({ position: VIOLATION, grant: VIOLATION });
+        for (const said of answer.said) expect(/'UDT Middle' is switched off/.test(said), said).toBe(by === 'over_middle');
+        expect(await explain(by, name), `${by} explains ${name}`).toBe('403 PERMISSION_DENIED');
+      }
+    }
+    expect(await explain('over_top', 'in_top')).toBe('200');
+    expect(await mayGive('over_top')).toEqual({ units: ['bu_top'], placeable: ['bu_top'], positions: ['udt_post'] });
+    expect(await mayGive('over_middle')).toEqual({ units: [], placeable: [], positions: [] });
+
+    // Out of the unit that is off a row moves; into it, or left in it, none does.
+    expect(await change('over_top', 'sys_user_position', 'in_middle', { reason: 'renewed' })).toBe(VIOLATION);
+    expect(await change('over_top', 'sys_user_position', 'in_middle', { user_id: id.in_top, business_unit_id: 'bu_top' })).toBe('200');
+    expect(await change('over_top', 'sys_user_permission_set', 'in_middle', { user_id: id.in_top })).toBe('200');
+    expect(await change('over_top', 'sys_user_position', 'in_top', { user_id: id.in_middle })).toBe(VIOLATION);
+    expect(await change('over_top', 'sys_user_position', 'in_top', { business_unit_id: 'bu_bottom' })).toBe(VIOLATION);
+    expect(await change('over_top', 'sys_user_permission_set', 'in_top', { user_id: id.in_bottom })).toBe(VIOLATION);
+    // And what a delegate gave there it removes there, its own unit being the one that is off.
+    for (const table of ['sys_user_position', 'sys_user_permission_set']) expect(await remove('over_middle', table, 'in_bottom'), table).toBe('200');
+
+    await switchMiddle(true);
+    expect(await give('over_middle', 'in_middle')).toMatchObject({ position: '201', grant: '201' });
+    expect(await give('over_top', 'in_bottom')).toMatchObject({ position: '201', grant: '201' });
+    expect(await mayGive('over_top')).toMatchObject({ placeable: ['bu_bottom', 'bu_middle', 'bu_top'] });
+    expect(await explain('over_middle', 'in_bottom')).toBe('200');
   });
 });

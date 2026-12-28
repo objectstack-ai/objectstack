@@ -5,6 +5,9 @@
  * opened, the former one's rows leave before the new read, so a read that is
  * still out or has failed never shows them as items of the new type. A re-read
  * of the same type (here: a new client) keeps what it has.
+ *
+ * objectstack#45027 — a list that is open when something is published (the
+ * metadata-refresh pulse) reads again by itself.
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
@@ -68,6 +71,7 @@ vi.mock('./i18n', async (importOriginal) => ({
 
 import { MetadataResourceListPage } from './ResourceListPage';
 import { t, tFormat, translateMetadataType } from './i18n';
+import { emitMetadataRefresh } from '../../assistant/assistantBus';
 
 const page = () => (
   <MemoryRouter initialEntries={['/dashboard']}>
@@ -160,5 +164,85 @@ describe('the same type is read again (objectstack#44482)', () => {
     expect(screen.getByText(FAILURE)).toBeInTheDocument();
     expect(rowsDrawn()).toEqual(['metadata-row-pipeline', 'metadata-row-service']);
     expect(counted()).toBe(allOf(2));
+  });
+});
+
+describe('something is published while the list is open (objectstack#45027)', () => {
+  /** Every publish path sends this pulse when it lands. */
+  const publish = () => act(async () => emitMetadataRefresh());
+  const setHidden = (hidden: boolean) =>
+    act(async () => {
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('an empty list shows the published items without a reload', async () => {
+    render(page());
+    await reads[0].answer([]);
+    expect(screen.getByText(emptyTitle('dashboard'))).toBeInTheDocument();
+
+    await publish();
+    expect(reads.map((r) => r.type)).toEqual(['dashboard', 'dashboard']);
+    expect(loadingLine()).toBeNull();
+    expect(screen.getByText(emptyTitle('dashboard'))).toBeInTheDocument();
+
+    await reads[1].answer(DASHBOARDS);
+    expect(rowsDrawn()).toEqual(['metadata-row-pipeline', 'metadata-row-service']);
+    expect(counted()).toBe(allOf(2));
+    expect(screen.queryByText(emptyTitle('dashboard'))).toBeNull();
+  });
+
+  it('the rows and the search stay while the read is out, and the search holds over the new rows', async () => {
+    await openDashboards();
+    const box = screen.getByTestId('metadata-list-search');
+    fireEvent.change(box, { target: { value: 'service' } });
+    expect(rowsDrawn()).toEqual(['metadata-row-service']);
+
+    await publish();
+    expect(reads).toHaveLength(2);
+    expect(loadingLine()).toBeNull();
+    expect(rowsDrawn()).toEqual(['metadata-row-service']);
+
+    await reads[1].answer([...DASHBOARDS, row('service_week', 'Service week'), row('stock', 'Stock board')]);
+    expect(box).toHaveValue('service');
+    expect(rowsDrawn()).toEqual(['metadata-row-service', 'metadata-row-service_week']);
+    expect(counted()).toBe(allOf(4));
+  });
+
+  it('a list whose read failed reads again, and says it is loading', async () => {
+    render(page());
+    await reads[0].fail();
+    expect(screen.getByText(FAILURE)).toBeInTheDocument();
+
+    await publish();
+    expect(reads).toHaveLength(2);
+    expect(loadingLine()).toBeInTheDocument();
+    expect(screen.queryByText(emptyTitle('dashboard'))).toBeNull();
+    await reads[1].answer(DASHBOARDS);
+    expect(rowsDrawn()).toEqual(['metadata-row-pipeline', 'metadata-row-service']);
+  });
+
+  it('pulses sent together are one read; a hidden tab reads once, when it is shown; a closed list never', async () => {
+    const view = await openDashboards();
+    await act(async () => {
+      emitMetadataRefresh();
+      emitMetadataRefresh();
+    });
+    expect(reads).toHaveLength(2);
+    await reads[1].answer(DASHBOARDS);
+
+    await setHidden(true);
+    await publish();
+    await publish();
+    expect(reads).toHaveLength(2);
+    await setHidden(false);
+    expect(reads).toHaveLength(3);
+    await setHidden(false);
+    expect(reads).toHaveLength(3);
+
+    view.unmount();
+    await publish();
+    expect(reads).toHaveLength(3);
   });
 });

@@ -39,7 +39,7 @@ import {
 type Row = Record<string, any>;
 
 /**
- * Equality, `$in`, `$gt`, `$empty`, `$or` and `$and` — every predicate shape the queue
+ * Equality, `$ne`, `$in`, `$gt`, `$contains`, `$empty`, `$or` and `$and` — every predicate shape the queue
  * reads send (`$gt` is the keyset cursor of a paged read, #29604). Any other
  * combinator or operator is refused rather than misread.
  */
@@ -60,6 +60,14 @@ function matches(row: Row, filter: any): boolean {
       const ops = Object.keys(v as object);
       if (ops.length === 1 && ops[0] === '$empty') {
         if ((rv == null || rv === '') !== Boolean((v as any).$empty)) return false;
+        continue;
+      }
+      if (ops.length === 1 && ops[0] === '$ne') {
+        if (rv === (v as any).$ne) return false;
+        continue;
+      }
+      if (ops.length === 1 && ops[0] === '$contains') {
+        if (!String(rv ?? '').includes(String((v as any).$contains))) return false;
         continue;
       }
       if (ops.length === 1 && ops[0] === '$gt') {
@@ -295,6 +303,92 @@ describe('[ADR-0142 D2] OwnershipQueueService — the one expander', () => {
     expect([...answers].sort()).toEqual([false, true]);
   });
 
+  describe('[#46325] queuesOf asks in sets', () => {
+    /** Every kind of member, a unit under a unit, and a row that has run out. */
+    const EVERY_KIND = (): Record<string, Row[]> => {
+      const tables = BASE_TABLES();
+      const org = { organization_id: 'org_a' };
+      const queue = (name: string, type: string, value: string) => {
+        tables.sys_queue.push({ id: `q_${name}`, name, label: name, ...org });
+        tables.sys_queue_member.push({ id: `qm_${name}`, queue: name, recipient_type: type, recipient_id: value, ...org });
+      };
+      queue('by_unit', 'business_unit', 'bu_top');
+      queue('by_subtree', 'unit_and_subordinates', 'bu_top');
+      queue('by_team', 'team', 't_night');
+      queue('by_role', 'position', 'clerk');
+      queue('by_lapsed', 'position', 'temp');
+      queue('by_person', 'user', 'u_e');
+      tables.sys_business_unit = [
+        { id: 'bu_top', active: true, parent_business_unit_id: null, ...org },
+        { id: 'bu_low', active: true, parent_business_unit_id: 'bu_top', ...org },
+      ];
+      tables.sys_business_unit_member = [
+        { id: 'bm_1', business_unit_id: 'bu_low', user_id: 'u_a', ...org },
+        { id: 'bm_2', business_unit_id: 'bu_top', user_id: 'u_c', ...org },
+      ];
+      tables.sys_member = [
+        { id: 'm_1', user_id: 'u_d', role: 'member, clerk', ...org },
+        { id: 'm_2', user_id: 'u_e', role: 'head_clerk', ...org },
+        { id: 'm_3', user_id: 'u_b', role: 'support_agent', ...org },
+      ];
+      tables.sys_user_position.push({ id: 'up_9', position: 'temp', user_id: 'u_a', valid_until: '2020-01-01T00:00:00.000Z', ...org });
+      return tables;
+    };
+    const USERS = ['u_a', 'u_b', 'u_c', 'u_d', 'u_e', 'u_nobody'];
+    const QUEUES = ['support_tier1', 'billing', 'by_unit', 'by_subtree', 'by_team', 'by_role', 'by_lapsed', 'by_person'];
+
+    it.each([
+      [], ['sys_queue'], ['sys_queue_member'], [METADATA_ACTIVATION_TABLE], ['sys_user_position'], ['sys_member'],
+      ['sys_team_member'], ['sys_business_unit_member'], ['sys_business_unit'],
+    ].map((failOn) => ({ failOn })))('and answers what isMember does for each kind of member, with these reads failing: $failOn', async ({ failOn }) => {
+      const engine = () => service(makeEngine({ declared: SUPPORT_DECLARED, tables: EVERY_KIND(), failOn }));
+      const [asked, single] = [engine(), engine()];
+      const members: string[] = [];
+      for (const user of USERS) {
+        const expected: string[] = [];
+        for (const queue of QUEUES) if (await single.isMember(user, queue, 'org_a')) expected.push(queue);
+        expect({ user, queues: await asked.queuesOf(user, 'org_a') }).toEqual({ user, queues: expected.sort() });
+        members.push(...expected);
+      }
+      if (failOn.length === 0) expect(new Set(members)).toEqual(new Set(QUEUES.filter((name) => name !== 'by_lapsed')));
+    });
+
+    it('a specification that could not be read is named in the log once, and a failed read is not remembered', async () => {
+      const failOn = ['sys_team_member'];
+      const warn = vi.fn();
+      const svc = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn }), { warn });
+      expect(await svc.queuesOf('u_d', 'org_a')).toEqual([]);
+      expect(await svc.queuesOf('u_d', 'org_a')).toEqual([]);
+      expect(warn.mock.calls).toEqual([[expect.stringMatching(/could not be read for a holder check/), expect.objectContaining({ type: 'team', value: 't_night' })]]);
+      failOn.length = 0;
+      expect(await svc.queuesOf('u_d', 'org_a')).toEqual(['support_tier1']);
+    });
+
+    it('in three waits and six reads, however many queues and positions there are', async () => {
+      for (const queues of [2, 30]) {
+        const tables = BASE_TABLES();
+        for (let i = 0; i < queues; i += 1) tables.sys_queue_member.push({ id: `qm_x${i}`, queue: `d_${i}`, recipient_type: 'position', recipient_id: `extra_${i}`, organization_id: 'org_a' });
+        const engine = makeEngine({ declared: Array.from({ length: queues }, (_, i) => ({ name: `d_${i}`, label: `D ${i}`, members: [{ type: 'position', value: `p_${i}` }] })), tables });
+        const waits: string[][] = [];
+        let open: string[] | undefined;
+        const { find } = engine;
+        engine.find = async (object: string, options?: any) => {
+          if (!open) {
+            waits.push(open = []);
+            setImmediate(() => { open = undefined; });
+          }
+          open.push(object);
+          await new Promise((resolve) => setImmediate(resolve));
+          return find(object, options);
+        };
+        await service(engine).queuesOf('u_a', 'org_a');
+        expect(waits.map((reads) => reads.sort())).toEqual([
+          [METADATA_ACTIVATION_TABLE, 'sys_queue'], ['sys_queue_member'], ['sys_member', METADATA_ACTIVATION_TABLE, 'sys_user_position'],
+        ]);
+      }
+    });
+  });
+
   it('queuesNaming looks through from a position or a team to the queues it staffs', async () => {
     const svc = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES() }));
     expect(await svc.queuesNaming('position', new Set(['support_agent']), 'org_a')).toEqual(['support_tier1']);
@@ -495,9 +589,25 @@ describe('[ADR-0142 D2 as amended] OwnershipQueueService — onFailedRead \'refu
   });
 
   it('a caller that asks for it is refused when the activation ledger cannot be read, whatever onFailedRead says', async () => {
-    const svc = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn: [METADATA_ACTIVATION_TABLE] }), { warn: vi.fn() });
+    // A declared queue: whether it is itself switched on is the first thing the
+    // ledger is asked. An organization's own queue has no switch, so there the
+    // first question is the position among its members.
+    const declared = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn: [METADATA_ACTIVATION_TABLE] }), { warn: vi.fn() });
+    const authored = service(makeEngine({
+      tables: {
+        ...BASE_TABLES(),
+        sys_queue: [{ id: 'q_own', name: 'own_queue', label: 'Own', organization_id: 'org_a' }],
+        sys_queue_member: [{ id: 'qm_own', queue: 'own_queue', recipient_type: 'position', recipient_id: 'support_agent', organization_id: 'org_a' }],
+      },
+      failOn: [METADATA_ACTIVATION_TABLE],
+    }), { warn: vi.fn() });
     for (const options of [{ onFailedLedgerRead: 'refuse' }, { ...REFUSE, onFailedLedgerRead: 'refuse' }] as const) {
-      await expect(svc.expandMembers('support_tier1', 'org_a', options)).rejects.toThrow(/position 'support_agent' is switched on could not be read from sys_metadata_activation/);
+      const queueUnread = /queue 'support_tier1' is switched on could not be read from sys_metadata_activation/;
+      await expect(declared.expandMembers('support_tier1', 'org_a', options)).rejects.toThrow(queueUnread);
+      await expect(declared.isMember('nobody', 'support_tier1', 'org_a', options)).rejects.toThrow(queueUnread);
+      const positionUnread = /position 'support_agent' is switched on could not be read from sys_metadata_activation/;
+      await expect(authored.expandMembers('own_queue', 'org_a', options)).rejects.toThrow(positionUnread);
+      await expect(authored.isMember('nobody', 'own_queue', 'org_a', options)).rejects.toThrow(positionUnread);
     }
   });
 
@@ -1238,5 +1348,51 @@ describe('[#34602] OwnershipQueueService.objectsUsingQueues — the per-object q
         expect(answer).toEqual([...new Set(['obj_00', `obj_${String(objects - 1).padStart(2, '0')}`])]);
       }
     });
+  });
+});
+
+// ─── [#44539] The recompute reads the stored row (real engine) ───────────────
+
+describe('[#44539] queue-recipient recompute acts on the stored rows, whatever an app\'s hook answers (real engine)', () => {
+  const open: ObjectQL[] = [];
+  afterEach(async () => {
+    while (open.length) await open.pop()?.destroy();
+  });
+
+  it.each([1, 100, 1_000_000])('member rows and activation-ledger rows, at priority %s', async (priority) => {
+    const engine = new ObjectQL();
+    open.push(engine);
+    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as never, true);
+    await engine.init();
+    const plain = (name: string, fields: Record<string, unknown>) => ({ name, label: name, tenancy: { enabled: false }, fields });
+    const text = { type: 'text' };
+    engine.registry.registerObject(plain('sys_queue_member', { queue: text }) as never, 'test');
+    engine.registry.registerObject(plain(METADATA_ACTIVATION_TABLE, { metadata_type: text, name: text, active: { type: 'boolean' } }) as never, 'test');
+    await engine.syncSchemas();
+
+    const asked: string[][] = [];
+    bindQueueRecipientRecompute(engine as never, {
+      listEveryRule: async ({ recipientIds }: RuleSelection) => { asked.push([...(recipientIds ?? [])].sort()); return []; },
+      revokeRuleGrantsForRetiredRecipients: async () => 0,
+      evaluateRule: async () => ({}),
+    } as never);
+    const hook = (c: any): void => {
+      const said = { queue: 'answer', name: 'answer', metadata_type: 'answer' };
+      if (c.event !== 'afterDelete') c.result = { ...c.result, ...said };
+      if (c.previous) Object.assign(c.previous, said);
+    };
+    for (const event of ['afterInsert', 'afterUpdate', 'afterDelete']) {
+      for (const object of ['sys_queue_member', METADATA_ACTIVATION_TABLE]) engine.registerHook(event, hook, { object, priority });
+    }
+
+    await engine.insert('sys_queue_member', { id: 'm', queue: 'tier1' });
+    await engine.update('sys_queue_member', { id: 'm', queue: 'tier2' });
+    await engine.delete('sys_queue_member', { where: { id: 'm' } });
+    expect(asked.splice(0)).toEqual([['tier1'], ['tier1', 'tier2'], ['tier2']]);
+
+    await engine.insert(METADATA_ACTIVATION_TABLE, { id: 'a', metadata_type: 'queue', name: 'tier1', active: true });
+    await engine.update(METADATA_ACTIVATION_TABLE, { id: 'a', active: false });
+    await engine.delete(METADATA_ACTIVATION_TABLE, { where: { id: 'a' } });
+    expect(asked).toEqual([['tier1'], ['tier1'], ['tier1']]);
   });
 });

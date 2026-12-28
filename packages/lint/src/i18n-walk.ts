@@ -70,6 +70,7 @@
  *   objects.<name>.fields.<field>.label
  *   objects.<name>.fields.<field>.help
  *   objects.<name>.fields.<field>.placeholder
+ *   objects.<name>.fields.<field>.nullLabel   (only where the field authors one)
  *   objects.<name>.fields.<field>.options.<value>
  *     ^ a field an `objectExtensions` entry adds too, keyed under the TARGET
  *       object, whether or not this stack defines it (#42420); and the texts
@@ -124,11 +125,13 @@
  *                          (same shape as object actions)
  *   apps.<app>.label / .description
  *   apps.<app>.navigation.<id>.label
+ *     ^ an area (`areas[]`) and every entry inside it too, by their ids
  *     ^ an item another package CONTRIBUTES into the app through
  *       `manifest.navigationContributions` too, keyed under the TARGET app
  *       (#24993; see `navigationContributionsOf`)
  *   dashboards.<dash>.label / .description
  *   dashboards.<dash>.widgets.<w>.title / .description
+ *   dashboards.<dash>.widgets.<w>.emptyState.title / .message / .link.label
  *   datasets.<dataset>.label / .description
  *   datasets.<dataset>.dimensions.<dim>.label
  *   datasets.<dataset>.measures.<measure>.label
@@ -158,6 +161,7 @@
  *   flows.<flow>.notices.<node_id>.message                     (#28251)
  *   flows.<flow>.records.<node_id>.fields.<field>              (ruling 6913660232)
  *   flows.<flow>.approvals.<node_id>.label                     (#24916)
+ *   flows.<flow>.approvals.<node_id>.groups.<group>
  *   flows.<flow>.nodes.<node_id>.label                         (ruling 7076440876)
  *     ^ walked because the ledger's `flows` row is `live` and warns no
  *       author; a group the ledger does warn on is left out of the walk
@@ -171,6 +175,7 @@
  *   globalActions.<action>.texts.<key>.message)
  *   positions.<position>.label / .description
  *   permissions.<permission_set>.label / .description
+ *   queues.<queue>.label / .description
  *   books.<book>.label / .description
  *   books.<book>.groups.<group_key>.label   (a doc book's section title, #26690)
  *   mappings.<mapping>.label                (a named import mapping's label)
@@ -217,6 +222,7 @@ import { objectExtensionsByTarget, recordsOf, servedFieldGroupsByObject, type Vi
 import { extensionFieldsOf } from './i18n-walk-field-patches.js';
 import { addOwnerRelatedLists, emptyRelatedListTitles, foldRelatedListExtensions } from './related-list-titles.js';
 import { actionNoticeTranslationSlots } from './i18n-walk-action-notices.js';
+import { approvalGroupsOf } from './approval-groups.js';
 import { childTableHeadings } from './i18n-walk-child-table-headings.js';
 
 // ─── Public types ──────────────────────────────────────────────────────
@@ -230,7 +236,8 @@ export interface ExpectedEntry {
    * at {@link path}: a `form` item's section copy is read at
    * `forms.<name>.sections.<section>…` first and at the object-level default
    * `objects.<object>._sections.<section>…` for each key the form's node
-   * lacks. A bundle that carries either has translated the string, so the
+   * lacks, and an area named exactly as its app at `apps.<app>.label`
+   * (objectstack#46246). A bundle that carries either has translated the string, so the
    * coverage gate counts it covered, and `os i18n extract` scaffolds no
    * translated-locale value over one the default already holds.
    *
@@ -304,6 +311,7 @@ export interface ExpectedEntry {
     | 'hook'
     | 'position'
     | 'permission'
+    | 'queue'
     | 'book'
     | 'mapping'
     | 'package'
@@ -1048,7 +1056,7 @@ function pushRelatedListLabels(
 }
 
 /**
- * Emit `objects.<object>.fields.<field>.{label,help,placeholder}` and
+ * Emit `objects.<object>.fields.<field>.{label,help,placeholder,nullLabel}` and
  * `.options.<value>` for ONE field. The one emitter for a field's keys: an
  * object's own field and a field an `objectExtensions` entry adds to it (#42420)
  * are read by the same resolver at the same address, so they are extracted by
@@ -1092,6 +1100,11 @@ function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: s
     { objectName },
   );
   pushOptional(out, ['objects', objectName, 'fields', fieldName, 'placeholder'], field.placeholder, 'field', { objectName });
+  // Only where the field authors one: `translateObject` gives no other field a
+  // word, so an entry filed under a field with none stays dangling.
+  if (field.nullLabel) {
+    pushOptional(out, ['objects', objectName, 'fields', fieldName, 'nullLabel'], field.nullLabel, 'field', { objectName });
+  }
   // [#41414] A child FK's `inlineTitle` / `relatedListTitle` retired in
   // 19.1: the titles are the parent's (`_sections.<group>.label`,
   // `_relatedLists.<list>.label`), so no field key is emitted for them.
@@ -1982,6 +1995,20 @@ export function collectExpectedEntries(
     }
     const nav: any[] = Array.isArray(app.navigation) ? app.navigation : [];
     walkNavigation(nav, appName, out);
+    // An area's name and the entries inside it are keyed in the same map, the
+    // area by its own `id`: the ids `translation-target-unknown` accepts and
+    // the resolver reads.
+    const areas: any[] = Array.isArray(app.areas) ? app.areas : [];
+    for (const area of areas) {
+      // An area named exactly as its app takes the app's translated label in a
+      // language that has none for the area (`translateApp`), so that one
+      // covers it there.
+      const named = typeof area?.label === 'string' && area.label === app.label;
+      walkNavigation([area], appName, out, named ? { fallbackPath: ['apps', appName, 'label'] } : undefined);
+    }
+    for (const area of areas) {
+      if (Array.isArray(area?.navigation)) walkNavigation(area.navigation, appName, out);
+    }
   }
 
   // ── Contributed navigation (ADR-0029 D7, #24993) ─────────────────
@@ -2017,6 +2044,13 @@ export function collectExpectedEntries(
       if (w.description) {
         pushEntry(out, ['dashboards', name, 'widgets', wid, 'description'], w.description, 'widget');
       }
+      const empty = w.emptyState;
+      if (empty && typeof empty === 'object') {
+        const at = ['dashboards', name, 'widgets', wid, 'emptyState'];
+        if (empty.title) pushEntry(out, [...at, 'title'], empty.title, 'widget');
+        if (empty.message) pushEntry(out, [...at, 'message'], empty.message, 'widget');
+        if (empty.link?.label) pushEntry(out, [...at, 'link', 'label'], empty.link.label, 'widget');
+      }
     }
     // Global-filter copy (#16772) — `dashboards.<name>.globalFilters.<key>`,
     // the filter bar drawn above the widget titles. The KEY is imported from
@@ -2049,7 +2083,7 @@ export function collectExpectedEntries(
   // ── Shared option lists (`picklists.<name>.…`) ────────────────────
   walkPicklists(config, out);
 
-  // ── Security catalog (`positions.<name>.…`, `permissions.<name>.…`) ─
+  // ── Security catalog (`positions.<name>.…`, `permissions.<name>.…`, `queues.<name>.…`) ─
   walkSecurityCatalog(config, out);
 
   // ── Doc books (`books.<name>.…`) ──────────────────────────────────
@@ -2352,31 +2386,34 @@ function walkReports(config: any, out: ExpectedEntry[]): void {
   }
 }
 
-// ─── Security catalog (`positions.<name>.…`, `permissions.<name>.…`) ───
+// ─── Security catalog (`positions.<name>.…`, `permissions.<name>.…`, `queues.<name>.…`) ───
 
 /**
  * Emit the security-catalog copy surface:
  *
  *   positions.<name>.label / .description
  *   permissions.<name>.label / .description
+ *   queues.<name>.label / .description
  *
- * Read off the stack's `positions[]` and `permissions[]` (the permission-set
- * collection — the bundle group is spelled as the stack spells it). Both are
- * served through `translatePosition` / `translatePermissionSet`, registered in
+ * Read off the stack's `positions[]`, `permissions[]` (the permission-set
+ * collection — the bundle group is spelled as the stack spells it) and
+ * `queues[]`. All are served through `translatePosition` /
+ * `translatePermissionSet` / `translateQueue`, registered in
  * `METADATA_DOCUMENT_TRANSLATORS`, so the REST boundary localizes them; this
  * pass is the half that writes the skeleton and lets `os i18n check` see the
  * gap.
  *
- * `pushOptional` for every key: a permission set's `label` and both
+ * `pushOptional` for every key: a permission set's `label` and all three
  * `description`s are optional at the authoring site, and no renderer fallback
  * for an absent one is measured, so a string nobody wrote is recorded without
- * an `inline` and never demanded as a translation. A position's `label` is
- * required, so it is always authored text.
+ * an `inline` and never demanded as a translation. A position's and a queue's
+ * `label` are required, so each is always authored text.
  */
 function walkSecurityCatalog(config: any, out: ExpectedEntry[]): void {
   const groups = [
     { group: 'positions', items: config?.positions, source: 'position' },
     { group: 'permissions', items: config?.permissions, source: 'permission' },
+    { group: 'queues', items: config?.queues, source: 'queue' },
   ] as const;
   for (const { group, items, source } of groups) {
     if (!Array.isArray(items)) continue;
@@ -2904,6 +2941,13 @@ function walkScreenFlows(config: any, out: ExpectedEntry[]): void {
       // No id, no key: the request's `current_step` could not name the node.
       if (!nodeId) continue;
       pushOptional(out, ['flows', flowName, 'approvals', nodeId, 'label'], node.label, 'flow', scope);
+      // `groups.<group>`: the approver groups the request names beside each
+      // approver and on each tally. Only `per_group` reads them, and the
+      // group's own text is what an untranslated request shows.
+      if (node.config?.behavior !== 'per_group') continue;
+      for (const group of approvalGroupsOf(node.config)) {
+        pushOptional(out, ['flows', flowName, 'approvals', nodeId, 'groups', group], group, 'flow', scope);
+      }
     }
 
     // [ruling 7076440876] `flows.<flow>.nodes.<node_id>.label` — the label of
@@ -3128,12 +3172,12 @@ function normalizeSectionName(section: any): string | undefined {
     .replace(/^_+|_+$/g, '');
 }
 
-function walkNavigation(nav: any[], appName: string, out: ExpectedEntry[]): void {
+function walkNavigation(nav: any[], appName: string, out: ExpectedEntry[], extra?: Pick<ExpectedEntry, 'fallbackPath'>): void {
   for (const item of nav) {
     if (!item) continue;
     const id = item.id ?? item.name;
     if (id && item.label) {
-      pushEntry(out, ['apps', appName, 'navigation', id, 'label'], item.label, 'navigation', { appName });
+      pushEntry(out, ['apps', appName, 'navigation', id, 'label'], item.label, 'navigation', { appName, ...extra });
     }
     if (Array.isArray(item.items)) walkNavigation(item.items, appName, out);
     if (Array.isArray(item.children)) walkNavigation(item.children, appName, out);

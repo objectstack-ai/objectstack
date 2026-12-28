@@ -258,8 +258,23 @@ export type SettingsOrganizationSource = () => Promise<SystemWriteOrganizationDe
  * A value recorded in the database for one key, answered above its cascade
  * ({@link SettingsService.registerRecordedValue}); `undefined` where nothing
  * is recorded for the caller, so the cascade answers.
+ *
+ * `organization` is the organization the cascade reads this caller's stored
+ * rows as ({@link organizationReachRowOwner}): an id, `null` where the
+ * composition has no organization object, `undefined` where none can be named
+ * (none yet, several, or a wall). Asked on demand and never remembered: a
+ * second organization changes the answer.
+ *
+ * `alongside` sends the reads of the cascade beneath. A provider that asks the
+ * database calls it as it does, so that the two are one round trip and not two;
+ * its own answer still comes first. ⛔ Never called where nothing is read, or
+ * where the cascade must be read after the record (an open unit of work).
  */
-export type SettingsRecordedValue = (ctx: SettingsContext) => Promise<ResolvedSettingValue | undefined>;
+export type SettingsRecordedValue = (
+  ctx: SettingsContext,
+  organization: () => Promise<string | null | undefined>,
+  alongside?: () => void,
+) => Promise<ResolvedSettingValue | undefined>;
 
 /**
  * The capability a namespace's read requires when its manifest declares no
@@ -887,6 +902,9 @@ function describedMapValue(value: unknown): string {
   return Array.isArray(value) ? 'an array' : `a ${typeof value}`;
 }
 
+/** The specifier types whose value is a number. */
+const NUMERIC_TYPES: ReadonlySet<string> = new Set(['number', 'slider']);
+
 /** The declared `type` of one specifier key, or `''` when the manifest declares no such key. */
 function declaredTypeOf(manifest: SettingsManifest, key: string): string {
   const spec = (manifest.specifiers ?? []).find((s) => s.key === key);
@@ -960,6 +978,21 @@ interface RegisteredManifest {
   maps: Map<string, { shape: DeclaredMapShape; declaredKeys: string[] }>;
 }
 
+type BindArguments = Parameters<SettingsService['bindEngine']>;
+
+let bindReads: (service: SettingsService, ...bind: BindArguments) => void;
+
+/**
+ * Let `service` read through `engine`, and go on refusing writes until
+ * `bindEngine` is called: what `SettingsServicePlugin` does in its `start()`.
+ * A plugin that starts later then reads the stored settings, and a write still
+ * waits until the server is ready. Internal to this package: not on the entry
+ * point, and nothing but the plugin has two steps to take.
+ */
+export function bindSettingsReads(service: SettingsService, ...bind: BindArguments): void {
+  bindReads(service, ...bind);
+}
+
 /**
  * Concrete SettingsService. See `src/settings-service.types.ts` for
  * the supporting types and `README.md` for the high-level contract.
@@ -1007,8 +1040,8 @@ export class SettingsService {
   private readonly memory: SettingsRow[] = [];
   /**
    * True while a `bindEngine` call is DECLARED-but-not-yet-arrived — the
-   * pre-bind window. See `SettingsServiceOptions.engineBindPending` for why it
-   * is opt-in, and {@link SettingsEngineNotBoundError} for what the window did
+   * window in which a write is refused, whether or not reads are served yet. See
+   * `SettingsServiceOptions.engineBindPending` for why it is opt-in, and {@link SettingsEngineNotBoundError} for what the window did
    * before this flag existed.
    */
   private engineBindPending: boolean;
@@ -1104,10 +1137,18 @@ export class SettingsService {
       organization?: SettingsOrganizationSource;
     },
   ): void {
-    this.engine = engine;
-    // The window is over: `upsertRow` now takes its engine branch, so the
-    // pre-bind write guard has nothing left to protect.
+    // The window is over, for writes too.
     this.engineBindPending = false;
+    this.adoptEngine(engine, audit, extras);
+  }
+
+  static {
+    bindReads = (service, ...bind) => service.adoptEngine(...bind);
+  }
+
+  /** The body of {@link bindEngine}, which leaves the write window as it is. */
+  private adoptEngine(...[engine, audit, extras]: BindArguments): void {
+    this.engine = engine;
     if (audit) this.audit = audit;
     if (extras?.secretStore) this.secretStore = extras.secretStore;
     if (extras?.auditWriter) this.auditWriter = extras.auditWriter;
@@ -1157,11 +1198,12 @@ export class SettingsService {
   }
 
   /**
-   * Refuse a write issued inside the pre-bind window.
+   * Refuse a write issued before {@link bindEngine} opened writes. An engine
+   * that serves reads only ({@link bindSettingsReads}) does not open them.
    *
    * Placed at the top of the write door, BEFORE the manifest lookup and the
    * capability gate, because it is a precondition of the SERVICE rather
-   * than a verdict on the request: in the window there is no durable store for
+   * than a verdict on the request: in the window the service takes no write for
    * any namespace, any key, or any caller, and answering with a
    * request-specific error first would describe the wrong problem. There is no
    * information-disclosure cost to that ordering here — the window closes at
@@ -1174,13 +1216,14 @@ export class SettingsService {
    * in the window and after it.
    */
   private assertEngineBound(namespace: string, keys: string[]): void {
-    if (!this.engineBindPending || this.engine) return;
+    if (!this.engineBindPending) return;
     throw new SettingsEngineNotBoundError(namespace, keys);
   }
 
   /**
-   * Report a READ issued inside the pre-bind window (#10250) — the read half of
-   * the same window {@link assertEngineBound} refuses writes in.
+   * Report a READ issued before an engine is bound (#10250). That window is the
+   * first part of the one {@link assertEngineBound} refuses writes in: it ends in
+   * the settings plugin's `start()` ({@link bindSettingsReads}).
    *
    * ## Why this reports instead of refusing
    *
@@ -1687,8 +1730,13 @@ export class SettingsService {
     const envRaw = this.env[envName];
     if (typeof envRaw !== 'string') return null;
 
-    // The type the key's default has (ADR-0007 rung 4, see `defaultOf`).
-    const value = coerceEnvValue(envRaw, this.defaultOf(reg, key));
+    // The type the key's default has (ADR-0007 rung 4, see `defaultOf`). A
+    // number row that declares no default is still a number: without the type
+    // it declares, its variable would be served as text.
+    const value = coerceEnvValue(
+      envRaw,
+      this.defaultOf(reg, key) ?? (NUMERIC_TYPES.has(declaredTypeOf(reg.manifest, key)) ? 0 : undefined),
+    );
 
     // Families are judged in the SAME order `validatePatch` judges them —
     // options (when no domain is declared) → pattern → valueDomain → bounds —
@@ -2253,9 +2301,32 @@ export class SettingsService {
   }
 
   /** The recorded answer for one key, where one is registered and answers. */
-  private recordedValueOf(namespace: string, key: string, ctx: SettingsContext): Promise<ResolvedSettingValue | undefined> {
+  private recordedValueOf(namespace: string, key: string, ctx: SettingsContext, alongside: () => void): Promise<ResolvedSettingValue | undefined> {
     const provider = this.recordedValues.get(`${namespace}.${key}`);
-    return provider ? provider(ctx) : Promise.resolve(undefined);
+    return provider
+      ? provider(ctx, async () => organizationReachRowOwner(await this.organizationReachOf(ctx)), alongside)
+      : Promise.resolve(undefined);
+  }
+
+  /**
+   * One key's recorded answer, else what `cascade` answers. A provider that has
+   * to ask the database starts `cascade` with its own read; a recorded value
+   * then answers whatever the cascade read, or failed to read.
+   */
+  private async recordedOr<T>(
+    namespace: string,
+    key: string,
+    ctx: SettingsContext,
+    recordedAs: (recorded: ResolvedSettingValue) => T,
+    cascade: () => Promise<T>,
+  ): Promise<T> {
+    let started: Promise<T> | undefined;
+    const recorded = await this.recordedValueOf(namespace, key, ctx, () => {
+      if (started) return;
+      started = cascade();
+      started.catch(() => {});
+    });
+    return recorded ? recordedAs(recorded) : (started ?? cascade());
   }
 
   /**
@@ -2589,8 +2660,9 @@ export class SettingsService {
     const reg = this.registry.get(namespace);
     if (!reg) throw new UnknownNamespaceError(namespace);
     if (!reg.scopes.has(key)) throw new UnknownKeyError(namespace, key);
-    const recorded = await this.recordedValueOf(namespace, key, ctx);
-    return recorded ? (recorded as ResolvedSettingValue<T>) : this.getCascade<T>(namespace, key, ctx);
+    return this.recordedOr(namespace, key, ctx,
+      (recorded) => recorded as ResolvedSettingValue<T>,
+      () => this.getCascade<T>(namespace, key, ctx));
   }
 
   /** {@link get} beneath a recorded value: the cascade alone, `OS_*` override first. */
@@ -2657,8 +2729,20 @@ export class SettingsService {
     const reg = this.registry.get(namespace);
     if (!reg) throw new UnknownNamespaceError(namespace);
     if (!reg.scopes.has(key)) throw new UnknownKeyError(namespace, key);
-    const recorded = await this.recordedValueOf(namespace, key, ctx);
-    if (recorded) return { resolved: recorded as ResolvedSettingValue<T> };
+    return this.recordedOr<{ resolved: ResolvedSettingValue<T>; row?: { updatedBy: string | null; organizationId: string | null } }>(
+      namespace, key, ctx,
+      (recorded) => ({ resolved: recorded as ResolvedSettingValue<T> }),
+      () => this.getCascadeWithRow<T>(reg, namespace, key, ctx),
+    );
+  }
+
+  /** {@link getWithRow} beneath a recorded value. */
+  private async getCascadeWithRow<T = unknown>(
+    reg: RegisteredManifest,
+    namespace: string,
+    key: string,
+    ctx: SettingsContext,
+  ): Promise<{ resolved: ResolvedSettingValue<T>; row?: { updatedBy: string | null; organizationId: string | null } }> {
     if (this.effectiveEnvOverride(reg, namespace, key)) return { resolved: await this.getCascade<T>(namespace, key, ctx) };
     // The cascade materialises its rungs' rows in chain order, so the
     // effective entry's index names the row it came from; the default rung
@@ -2794,8 +2878,22 @@ export class SettingsService {
     }
     const out: Record<string, ResolvedSettingValue> = {};
     const pending: Array<{ key: string; scope: SpecifierScope; pinned?: true }> = [];
+    // The stored rows, sent with the read of a recorded value: those of the keys
+    // the cascade answers if nothing is recorded.
+    let ahead: { scopes: string; rows: ReturnType<SettingsService['loadRowsOfScopes']> } | undefined;
+    const scopesOf = (scopes: SpecifierScope[]) => [...new Set(scopes)].sort().join();
+    const sendAhead = () => {
+      if (ahead) return;
+      const scopes = keys.filter((key) => {
+        const pin = this.effectiveEnvOverride(reg, namespace, key);
+        return !pin || (beneathPins && pin.value !== null && pin.value !== undefined);
+      }).map((key) => reg.scopes.get(key)!);
+      if (scopes.length === 0) return;
+      ahead = { scopes: scopesOf(scopes), rows: this.loadRowsOfScopes(namespace, scopes, ctx) };
+      ahead.rows.catch(() => {});
+    };
     for (const key of keys) {
-      const recorded = await this.recordedValueOf(namespace, key, ctx);
+      const recorded = await this.recordedValueOf(namespace, key, ctx, sendAhead);
       if (recorded) {
         out[key] = recorded;
         continue;
@@ -2825,23 +2923,11 @@ export class SettingsService {
     if (pending.length > 0) {
       const userKeys = pending.filter((p) => p.scope === 'user');
       const otherKeys = pending.filter((p) => p.scope !== 'user');
-      // [ADR-0131 D7] One load per required `loadRows` argument, as before —
-      // and the global rung, which no argument changes, is read ONCE for both
-      // (see `loadRowSets`).
-      const userId = callerUserIdOf(ctx);
-      const groups: Array<string | null> = [
-        ...(userKeys.length > 0 ? [userId] : []),
-        ...(otherKeys.length > 0 ? [null] : []),
-      ];
-      // ONE organization reach for the whole call — every key is resolved for
-      // the same caller, so the grouping above is by user only. Asked only
-      // when a key below the global rung needs it (see `get`).
-      const reach = pending.some((p) => p.scope !== 'global')
-        ? await this.organizationReachOf(ctx)
-        : UNOWNED;
-      const sets = await this.loadRowSets(namespace, groups, reach);
-      const userRows = userKeys.length > 0 ? sets[0] : [];
-      const otherRows = otherKeys.length > 0 ? sets[sets.length - 1] : [];
+      const scopes = pending.map((p) => p.scope);
+      // A recorded value can leave keys that need other rows than were sent for.
+      const { userId, reach, userRows, otherRows } = await (ahead?.scopes === scopesOf(scopes)
+        ? ahead.rows
+        : this.loadRowsOfScopes(namespace, scopes, ctx));
       const resolve = async (
         { key, scope, pinned }: (typeof pending)[number],
         rows: SettingsRow[],
@@ -2865,6 +2951,37 @@ export class SettingsService {
       }
     }
     return out;
+  }
+
+  /** The stored rows that keys of these scopes are resolved from, for one caller ({@link resolveMany}). */
+  private async loadRowsOfScopes(
+    namespace: string,
+    scopes: readonly SpecifierScope[],
+    ctx: SettingsContext,
+  ): Promise<{ userId: string | null; reach: OrganizationReach; userRows: SettingsRow[]; otherRows: SettingsRow[] }> {
+    const user = scopes.includes('user');
+    const other = scopes.some((scope) => scope !== 'user');
+    // [ADR-0131 D7] One load per required `loadRows` argument, as before —
+    // and the global rung, which no argument changes, is read ONCE for both
+    // (see `loadRowSets`).
+    const userId = callerUserIdOf(ctx);
+    const groups: Array<string | null> = [
+      ...(user ? [userId] : []),
+      ...(other ? [null] : []),
+    ];
+    // ONE organization reach for the whole call — every key is resolved for
+    // the same caller, so the grouping above is by user only. Asked only
+    // when a key below the global rung needs it (see `get`).
+    const reach = scopes.some((scope) => scope !== 'global')
+      ? await this.organizationReachOf(ctx)
+      : UNOWNED;
+    const sets = await this.loadRowSets(namespace, groups, reach);
+    return {
+      userId,
+      reach,
+      userRows: user ? sets[0] : [],
+      otherRows: other ? sets[sets.length - 1] : [],
+    };
   }
 
   /**
@@ -3394,8 +3511,7 @@ export class SettingsService {
     // value passes, so no new history row can name such a key on a hosted
     // process. The census and the reason are in `cloud-managed-settings.ts`.
     assertWriteServed(namespace, Object.keys(patch));
-    // The pre-bind window: refuse rather than resolve against a store nothing
-    // will ever read. See `assertEngineBound`.
+    // Writes are not open yet: refuse. See `assertEngineBound`.
     this.assertEngineBound(namespace, Object.keys(patch));
     const reg = this.registry.get(namespace);
     if (!reg) throw new UnknownNamespaceError(namespace);

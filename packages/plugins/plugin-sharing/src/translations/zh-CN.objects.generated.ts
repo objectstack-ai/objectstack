@@ -29,7 +29,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "记录",
-        help: "object_name 对应对象内该共享记录的主键"
+        help: "被共享记录的 ID，所属对象见「对象」。"
       },
       recipient_type: {
         label: "接收方类型",
@@ -38,12 +38,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           user: "用户",
           group: "组",
           position: "岗位",
-          unit_and_subordinates: "业务单元及下级"
+          unit_and_subordinates: "业务单元及下级",
+          business_unit: "业务单元"
         }
       },
       recipient_id: {
         label: "接收方",
-        help: "获得访问权限的用户 / 组 / 岗位 ID"
+        help: "获得访问权限的用户 / 组 / 岗位 / 业务单元 ID"
       },
       access_level: {
         label: "访问级别",
@@ -154,6 +155,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "接收方",
         help: "具体把访问权限给哪一个用户、团队、业务单元、岗位或队列；接收方类型为「字段」时，填写保存共享对象用户的那个记录字段的名称。"
       },
+      recipient_expand_as: {
+        label: "业务单元范围",
+        help: "用于按记录某个字段所填的业务单元来共享的规则：是否包含该单元的下级单元。暂不可用。"
+      },
       access_level: {
         label: "访问级别",
         help: "接收方可以对匹配到的记录执行的操作——读取，或读取并编辑。",
@@ -219,11 +224,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "对象",
-        help: "所共享记录的对象短名称（例如 ai_conversation、contracts_contract）"
+        help: "被共享记录所属的对象。"
       },
       record_id: {
         label: "记录",
-        help: "object_name 内所共享记录的主键"
+        help: "被共享记录的 ID，所属对象见「对象」。"
       },
       permission: {
         label: "权限",
@@ -483,6 +488,41 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       completed_at: {
         label: "完成时间",
         help: "该版本补授完成的时间。"
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "共享规则重算进度",
+    pluralLabel: "共享规则重算进度",
+    description: "记录每条共享规则是否还欠一次完整重算，以及中断的重算做到了哪里。",
+    fields: {
+      rule: {
+        label: "共享规则",
+        help: "已存储规则的 ID，或代码声明的规则的名称。"
+      },
+      owed: {
+        label: "待重算",
+        help: "该规则的完整重算是否正在运行、已中断或等待运行。"
+      },
+      pass: {
+        label: "重算标识",
+        help: "当前可以在此写入进度的那次重算。每次新的重算，以及每次需要重算的写入，都会替换它。"
+      },
+      version: {
+        label: "版本",
+        help: "记录该进度时规则的哈希值。为其他版本记录的进度不会使用。"
+      },
+      settled_through: {
+        label: "已处理到",
+        help: "授权已处理完的最后一条记录的 ID。从第一条记录开始时为空。"
+      },
+      records_changed: {
+        label: "期间变更的记录数",
+        help: "到此进度为止，重算期间发生变更的记录数。"
+      },
+      finished_at: {
+        label: "完成时间",
+        help: "该规则上一次完整重算完成的时间。"
       }
     }
   }

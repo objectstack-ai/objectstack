@@ -66,6 +66,18 @@ import { Config } from '@oclif/core';
 import { isExitSignal } from '../src/utils/format.js';
 import { APPLY_DROP_GATES } from '../src/utils/apply-drop-gates.js';
 
+// [#10126] Pay the first transform of these dist-resolved workspace deps at
+// MODULE LOAD: the commands reach them through dynamic `import()`s
+// (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
+
 // ⛔ `vi.hoisted`, never a value import of `bootSchemaStack`: a value import of
 // that symbol files a test in the integration tier (`vitest-tiers.ts`).
 const seams = vi.hoisted(() => ({
@@ -258,7 +270,7 @@ const GATES: GateRow[] = [
 ];
 
 /** `apply`'s refusals that are not a drop gate's. */
-const NOT_A_DROP_GATE = ['refused_unloadable_host_config'];
+const NOT_A_DROP_GATE = ['refused_unloadable_host_config', 'refused_installed_packages_not_read'];
 
 // ---------------------------------------------------------------------------
 // Harness

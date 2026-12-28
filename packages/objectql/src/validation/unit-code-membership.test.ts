@@ -347,7 +347,7 @@ describe('the reader the engine passes', () => {
     await read(ORG, ['JIN1']);
     expect(find).toHaveBeenCalledWith('sys_unit', {
       where: { organization_id: ORG, code: { $in: ['JIN1'] } },
-      fields: ['code', 'dimension', 'retired'],
+      fields: ['code', 'dimension', 'ratio', 'retired'],
       context: { isSystem: true, tenantId: ORG, transaction: 'tx1' },
     });
   });

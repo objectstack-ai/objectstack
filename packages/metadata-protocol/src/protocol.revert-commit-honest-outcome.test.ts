@@ -42,6 +42,7 @@ import { objectStorageSyncRefusedNotice } from './protocol-registry-hydration.js
 // here at module scope so the first load lands during collection, not inside a
 // clocked window (`pnpm check:test-source-alias`).
 import '@objectstack/lint';
+import { sortAsAsked, type EngineOrder } from './engine-order.testkit.js';
 
 const PKG = 'app.demo';
 const INSTALLED_PACKAGES: ReadonlySet<string> = new Set([PKG]);
@@ -135,14 +136,16 @@ function makeStubEngine() {
             if (table !== 'sys_metadata') return null;
             return findRow(opts.where)?.row ?? null;
         },
-        async find(table: string, opts?: { where?: Record<string, unknown>; limit?: number }) {
+        async find(table: string, opts?: { where?: Record<string, unknown>; orderBy?: EngineOrder; limit?: number }) {
             const bound = <T>(all: T[]): T[] =>
                 typeof opts?.limit === 'number' ? all.slice(0, opts.limit) : all;
             if (table === 'sys_metadata_commit') {
                 return bound(commits.filter((c) => opts?.where?.package_id === undefined || c.package_id === opts.where.package_id));
             }
             if (table === 'sys_metadata_history') {
-                return bound(historyRows.filter((h) => matchesHistory(h, opts?.where ?? {})));
+                const hits = historyRows.filter((h) => matchesHistory(h, opts?.where ?? {}));
+                sortAsAsked(hits, opts?.orderBy);
+                return bound(hits);
             }
             if (table !== 'sys_metadata') return [];
             return bound(Array.from(rows.values()).filter((r) => matchesWhere(r, opts?.where ?? {})));
@@ -276,7 +279,7 @@ describe('[#33563] revertCommit reports a fault after an item\'s row write in fa
     it('control: a clean restore reverts the item and answers success', async () => {
         const { protocol, rows, commits } = await editedTwice();
 
-        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
         expect(res).toMatchObject({ success: true, revertedCount: 1, failedCount: 0, failed: [] });
         expect(res.reverted).toEqual([{ type: 'object', name: 'ticket', action: 'restored' }]);
@@ -293,7 +296,7 @@ describe('[#33563] revertCommit reports a fault after an item\'s row write in fa
             });
         };
 
-        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
         expect(res.success).toBe(false);
         expect(res.reverted).toEqual([]);
@@ -312,7 +315,7 @@ describe('[#33563] revertCommit reports a fault after an item\'s row write in fa
         vi.spyOn(console, 'error').mockImplementation(() => {});
         engine.syncObjectSchema = async () => { throw new Error('the datasource is read-only'); };
 
-        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
         expect(res.success).toBe(false);
         expect(res.reverted).toEqual([]);
@@ -334,7 +337,7 @@ describe('[#33563] revertCommit reports a fault after an item\'s row write in fa
         projector.fail = true;
         projector.calls = 0;
 
-        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
         expect(projector.calls).toBe(1);
         expect(res.success).toBe(false);
@@ -349,7 +352,7 @@ describe('[#33563] revertCommit reports a fault after an item\'s row write in fa
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         projector.fail = true;
 
-        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
         expect(res.success).toBe(false);
         expect(res.reverted).toEqual([]);
@@ -366,13 +369,43 @@ describe('[#33563] revertCommit reports a fault after an item\'s row write in fa
             throw Object.assign(new Error('The registry is sealed for this object.'), { code: 'NOT_OVERRIDABLE', status: 403 });
         };
 
-        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
         expect(res.success).toBe(false);
         expect(res.failed[0]).toMatchObject({ type: 'object', name: 'ticket', code: 'NOT_OVERRIDABLE' });
         expect(res.failed[0].error).toContain('its row was restored to the body of version 1');
         expect(res.failed[0].error).toContain('The registry is sealed for this object.');
         expect(storedLabel(rows)).toBe('Ticket');
+    });
+
+    it('a store that refuses after its own row write keeps its sentence, though a later item is restored', async () => {
+        const { protocol, engine, rows, commits } = await editedTwice();
+        const note = (label: string) => ({ ...objectBody(label), name: 'note' });
+        await protocol.saveMetaItem({ type: 'object', name: 'note', item: note('Note'), packageId: PKG });
+        await protocol.saveMetaItem({ type: 'object', name: 'note', item: note('Renamed'), packageId: PKG });
+        // The walk goes newest first: `ticket`, then `note`.
+        recordApply(commits, 'c2', ['note', 'ticket'].map((name) => ({ type: 'object', name, existedBefore: true, prevVersion: 1 })));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        // This engine has no transaction, so a refused history row leaves the item's row written.
+        const insert = engine.insert;
+        let refused = 0;
+        engine.insert = async (table: string, data: Record<string, unknown>) => {
+            if (table === 'sys_metadata_history' && data.name === 'ticket') {
+                refused += 1;
+                throw Object.assign(new Error('duplicate'), { code: 'DUPLICATE_RECORD', object: table, field: 'version' });
+            }
+            return insert(table, data);
+        };
+
+        const res = await protocol.revertCommit({ commitId: 'c2', packageId: PKG, laterEdits: 'replace' });
+
+        expect(res).toMatchObject({ success: false, revertedCount: 1, failedCount: 1 });
+        expect(res.reverted).toEqual([{ type: 'object', name: 'note', action: 'restored' }]);
+        expect(res.failed[0]).toMatchObject({ type: 'object', name: 'ticket', code: 'CONCURRENT_UPDATE' });
+        expect(res.failed[0].error).toContain('was saved, but its history row was refused');
+        expect(storedLabel(rows)).toBe('Ticket');
+        expect(refused).toBe(1);
+        expect(warn.mock.calls.filter(([line]) => String(line).includes('revert of object/ticket failed'))).toHaveLength(1);
     });
 
     it('rollbackToPackageCommit carries the step\'s post-row-write fault and answers success false', async () => {
@@ -410,12 +443,12 @@ describe('[#33564] reverting a revert commit restores what the revert replaced',
     it('restore limb: the revert records the version it replaced, and reverting it brings that body back', async () => {
         const { protocol, rows, commits } = await editedTwice();
 
-        const first = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const first = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
         expect(first.success).toBe(true);
         expect(storedLabel(rows)).toBe('Ticket');
         const [revert] = revertsOf(commits, 'c1');
         expect(JSON.parse(revert.items)).toEqual([
-            { type: 'object', name: 'ticket', existedBefore: true, prevVersion: 2 },
+            { type: 'object', name: 'ticket', existedBefore: true, prevVersion: 2, writtenVersion: 3 },
         ]);
 
         const second = await protocol.revertCommit({ commitId: revert.id, packageId: PKG });
@@ -428,12 +461,12 @@ describe('[#33564] reverting a revert commit restores what the revert replaced',
     it('soft-remove limb: the revert records the removed row\'s version, and reverting it writes the row again', async () => {
         const { protocol, rows, commits } = await createdByTheCommit();
 
-        const first = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const first = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
         expect(first.reverted).toEqual([{ type: 'object', name: 'ticket', action: 'removed' }]);
         expect(storedLabel(rows)).toBeUndefined();
         const [revert] = revertsOf(commits, 'c1');
         expect(JSON.parse(revert.items)).toEqual([
-            { type: 'object', name: 'ticket', existedBefore: true, prevVersion: 1 },
+            { type: 'object', name: 'ticket', existedBefore: true, prevVersion: 1, writtenVersion: null },
         ]);
 
         const second = await protocol.revertCommit({ commitId: revert.id, packageId: PKG });
@@ -565,7 +598,7 @@ describe('[#33851] revertCommit reports a non-object write-through fault in fail
                 const { protocol, rows, registered } = await nonObjectEditedTwice(c);
                 registered.length = 0;
 
-                const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+                const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
                 expect(res).toMatchObject({ success: true, revertedCount: 1, failedCount: 0, failed: [] });
                 expect(res.reverted).toEqual([{ type: c.type, name: c.name, action: 'restored' }]);
@@ -579,7 +612,7 @@ describe('[#33851] revertCommit reports a non-object write-through fault in fail
                 vi.spyOn(console, 'warn').mockImplementation(() => {});
                 refuse();
 
-                const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+                const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
                 expect(res.success).toBe(false);
                 expect(res.reverted).toEqual([]);
@@ -665,7 +698,7 @@ describe('[#33851] revertCommit reports a removed item whose registry heal stops
             it('control: a clean soft-remove reverts it and answers success', async () => {
                 const { protocol, rows } = await nonObjectCreatedByTheCommit(c);
 
-                const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+                const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
                 expect(res).toMatchObject({ success: true, revertedCount: 1, failedCount: 0, failed: [] });
                 expect(res.reverted).toEqual([{ type: c.type, name: c.name, action: 'removed' }]);
@@ -677,7 +710,7 @@ describe('[#33851] revertCommit reports a removed item whose registry heal stops
                 const error = vi.spyOn(console, 'error').mockImplementation(() => {});
                 healStops(engine, c.type);
 
-                const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+                const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
                 expect(res.success).toBe(false);
                 expect(res.reverted).toEqual([]);
@@ -739,7 +772,7 @@ describe('[#33851] revertCommit reports a removed item whose registry heal stops
         const error = vi.spyOn(console, 'error').mockImplementation(() => {});
         engine.registry.registerItem = () => { throw REFUSAL(c.type); };
 
-        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
         expect(res.success).toBe(false);
         expect(res.failed[0]).toMatchObject({ type: c.type, name: c.name, code: 'NOT_OVERRIDABLE' });
@@ -804,7 +837,7 @@ describe('[ADR-0159 D5, ADR-0067 D3] a commit\'s page and permission set revert 
         const { protocol, rows } = await commitWithForm(false);
         expect(hasRow(rows, 'form', 'ticket.entry')).toBe(true);
 
-        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
         expect(res.success).toBe(false);
         expect(res.failed.map((f: { type: string; name: string }) => `${f.type}/${f.name}`)).toEqual(['view/ticket.board', 'form/ticket.entry']);
@@ -820,7 +853,7 @@ describe('[ADR-0159 D5, ADR-0067 D3] a commit\'s page and permission set revert 
     it('CONTROL: the view put back, the form is removed too, and the page and the permission set are restored', async () => {
         const { protocol, rows } = await commitWithForm(true);
 
-        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG });
+        const res = await protocol.revertCommit({ commitId: 'c1', packageId: PKG, laterEdits: 'replace' });
 
         expect(res.failed).toEqual([]);
         expect(res.reverted.map((r: { type: string; name: string; action: string }) => `${r.type}/${r.name}:${r.action}`)).toEqual([

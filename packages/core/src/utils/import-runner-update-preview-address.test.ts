@@ -57,7 +57,9 @@ describe('[#22445] the dry run of a matched row names the stored row it would up
 
     expect(s.results[0]).toMatchObject({ ok: true, action: 'updated', id: 'rec_7' });
     expect(validateData).toHaveBeenCalledTimes(1);
-    expect(validateData.mock.calls[0]![0]).toMatchObject({ mode: 'update', data: { code: 'c7', title: 'new', id: 'rec_7' } });
+    // [#45679] Not the code: the record holds it already.
+    expect(validateData.mock.calls[0]![0]).toMatchObject({ mode: 'update' });
+    expect(validateData.mock.calls[0]![0].data).toEqual({ title: 'new', id: 'rec_7' });
   });
 
   it('the matched id wins over an id cell, as the write\'s fold makes it win', async () => {
@@ -71,6 +73,25 @@ describe('[#22445] the dry run of a matched row names the stored row it would up
     // The write binds the matched id too (the protocol folds `{ ...data, id }`).
     await runImport({ ...baseOpts, metaMap: metaWithId, p, writeMode: 'update', dryRun: false, rows: [row] });
     expect(updateData.mock.calls[0]![0]).toMatchObject({ id: 'rec_7' });
+  });
+
+  it('[#45679] a key the record holds in another case is written, and previewed so', async () => {
+    const { p, validateData, updateData } = protocol([{ id: 'rec_7', code: 'c7', title: 'stored' }]);
+    const opts = { ...baseOpts, p, writeMode: 'update' as const, rows: [{ code: 'C7', title: 'new' }] };
+    await runImport({ ...opts, dryRun: true });
+    await runImport({ ...opts, dryRun: false });
+
+    expect(validateData.mock.calls[0]![0].data).toEqual({ code: 'C7', title: 'new', id: 'rec_7' });
+    expect(updateData.mock.calls[0]![0].data).toEqual({ code: 'C7', title: 'new' });
+  });
+
+  it('[#45679] a create-only key column is written on the same terms, any other one is not', async () => {
+    const { p, updateData } = protocol([{ id: 'rec_7', code: 'c7', title: 'stored' }]);
+    const opts = { ...baseOpts, p, writeMode: 'update' as const, dryRun: false };
+    await runImport({ ...opts, createOnlyFields: ['code', 'title'], rows: [{ code: 'c7', title: 'new' }] });
+    await runImport({ ...opts, createOnlyFields: ['code', 'title'], rows: [{ code: 'C7', title: 'new' }] });
+
+    expect(updateData.mock.calls.map(([args]) => args.data)).toEqual([{}, { code: 'C7' }]);
   });
 
   it('control: a create row is previewed in insert mode, with no id added', async () => {

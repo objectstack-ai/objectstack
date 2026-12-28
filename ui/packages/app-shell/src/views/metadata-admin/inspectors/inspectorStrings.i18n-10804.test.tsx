@@ -35,12 +35,10 @@
  * the en row through `tFormat(key, 'en-US', …)` rather than pin its wording
  * (the objectui#10832 review, carried by objectui#10835).
  *
- * ── Left literal on purpose (the objectui#10678 / objectui#10651 ruling) ─────
- * A new widget's default `New TYPE` title is stored author data: it keeps
- * writing the English `WIDGET_TYPE_META[].label` under zh (a control that holds
- * on the base and the head), and the stored `type` does not move. Tokens,
- * author row labels and the code spans inside a message read the same in every
- * locale.
+ * ── A new widget's stored title (objectstack#44760) ──────────────────────────
+ * The default title is written in the author's display language. The stored
+ * `type` does not move. Tokens, author row labels and the code spans inside a
+ * message read the same in every locale.
  */
 
 import * as React from 'react';
@@ -491,16 +489,16 @@ describe('AddWidgetPicker — its words (objectui#10804, objectui#10805)', () =>
   });
 });
 
-describe('AddWidgetPicker — the stored default title stays English (objectui#10804 control)', () => {
-  for (const lang of ['zh', 'en'] as const) {
-    it(`${lang}: picking a bar chart writes type bar and the title New bar chart`, async () => {
+describe('AddWidgetPicker — the stored default title is in the author’s language (objectstack#44760)', () => {
+  for (const [lang, title] of [['zh', '新柱状图'], ['en', 'New bar chart']] as const) {
+    it(`${lang}: picking a bar chart writes type bar and the title ${title}`, async () => {
       const onPatch = vi.fn();
       const picker = await openWidgetPicker(lang, onPatch);
       const entry = Array.from(picker.querySelectorAll('button')).find((b) => b.querySelector('code')?.textContent === 'bar');
       expect(entry, 'the bar entry').toBeTruthy();
       fireEvent.click(entry!);
       const patch = onPatch.mock.calls.at(-1)?.[0] as { widgets?: Array<Record<string, unknown>> } | undefined;
-      expect(patch?.widgets?.[0]).toMatchObject({ type: 'bar', title: 'New bar chart' });
+      expect(patch?.widgets?.[0]).toMatchObject({ type: 'bar', title });
     });
   }
 });

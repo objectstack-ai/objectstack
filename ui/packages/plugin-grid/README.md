@@ -195,7 +195,8 @@ import type {
 
 `RecordPointerCell` is the face a `referenceVia` pointer column draws: given an
 (object name, record id) pair and a data source, it names the record by its
-display name, batching every cell's read into one `find` per object. A page
+display name (a choice name field as its option's label in the reader's
+language), batching every cell's read into one `find` per object. A page
 that lists such pairs outside a grid (the Console's audit log) draws the same
 face.
 
@@ -988,13 +989,29 @@ a user who holds no permission set beyond the baseline (objectui#13330).
 
 On a phone, and wherever a host asks for the card view, each row is a card. Its
 title is the object's declared `nameField`, whether or not a column shows it, or
-the field a host names with `cardTitleField`. When the object has no name of its
+the field a host names with `cardTitleField`. A title field that points at a
+record is drawn as that record's name, and a choice field as its option's label
+in the reader's language, as the table cell draws them. When the object has no name of its
 own (it declares none, or its name field is `id`), the first shown column titles
 the card, drawn as its table cell is, and is not repeated below; an `id` column
 counts last, so it titles the card only when nothing else is shown. Such a title
 holds no link or button of its own, so a tap on it opens the record: a phone
 number, an email, a web address or rich text is the stored text, and a file or
 an image is its name. A checkbox or a switch on a card carries its field's label.
+
+### What a card shows under its title
+
+A card follows the grid's own columns, the ones the table shows and in the same
+order: the first money column is the amount at the card's lower right, the
+object's status field, when a column shows it, is the chip, and the next three
+other columns are the line under the title. To change a card, order the
+columns. A hidden, masked or unreadable column is never on it, and the column
+that titles the card is not repeated.
+
+A grid that declares no columns takes its card from the object's
+`highlightFields`, read the same way. An object that declares none of those
+keeps the first two shown columns. A host may name the fields itself with
+`cardFields`, as a related list does with the columns its relationship declares.
 
 ### Rows that open nothing
 
@@ -1021,20 +1038,51 @@ off a data cell (the selection cell, the row's "⋮" cell) opens the row's
 section only.
 
 - **Copy** writes the cell's value to the clipboard, as Ctrl/Cmd+C on the
-  selected cell does. A masked cell copies nothing, so it is unavailable there.
+  selected cell does. A choice is copied by its label, a percent with its sign
+  (`25%`), a date and time on the page's clock, and a lookup by the
+  name its cell shows. A choice whose label would be read back as another option
+  is copied by its value. A masked cell copies nothing, so it is unavailable there.
 - **Paste** reads the clipboard and writes it into the cell as a paste on the
   selected cell does: the same conversion, the checks the cell's editor makes
   (required, length, range, the email and URL shape) and the same save. Text
   the column cannot read, or a value the checks refuse, is not saved and the
   cell says why. When the browser will not hand the clipboard over, the cell
-  says so and names Ctrl/Cmd+V. It is offered on text, number, currency,
-  percent, email, URL, phone, date and single-choice fields (an option is
-  matched by value or label), and is unavailable on any other type.
+  says so and names Ctrl/Cmd+V. It is offered on text, email,
+  URL, phone, figures (a rating, a slider and a progress bar too), days and times,
+  choices and yes/no, and unavailable on any other type: a lookup, a person, a
+  file, rich text, a structured value such as an address.
 - **Clear** empties the cell and saves it, as Backspace on the selected cell
   does. It is unavailable on a required field and on a yes/no field.
 - Paste and Clear are unavailable on a cell the reader may not edit: a
   read-only or calculated field, a grid that is not editable, a record the
   reader may not update.
+
+Pasted text is read by the rules the file import reads a cell with, apart from
+the differences listed under the table:
+
+| Field | Read | Not read |
+|:--|:--|:--|
+| Figures | `2300.5`, `2,300.50`, `$2,300.50`, `¥5,600`, `(500)` as minus 500 | `2.300,50`, `12 pcs` |
+| Percent | `25%` and `25`, both 25% | `a quarter` |
+| Date, date and time | `2027-01-07`, `2027/1/7`, `2027.1.7`, `20270107`, `2027年1月7日`, then `09:30` after any but `20270107` | `1/7/2027`, `7 Jan 2027`: which part is the month depends on the reader |
+| Choice | an option by its value or its label, in the reader's language or as declared, in any case | a word that names no option |
+| Several choices | options separated by a comma, `;` or `、` | a list with one word that names no option |
+| Yes/no | `true`, `yes`, `1`, `是`, and `false`, `no`, `0`, `否` | any other word |
+| Time | `9:00`, `09:00`, `09:00:30` | `9am`, `09:00Z` |
+
+A cell differs from an imported file in these points:
+
+- **A percent is in percentage points**, as the cell shows it: `25` and `25%` are
+  25%, and `0.25` is 0.25%. The import stores the number the file holds, so a file
+  for a field that stores a fraction holds `0.25`.
+- **A day without a clock, in a date and time cell,** is midnight on the page's
+  clock; the import takes it as midnight UTC. A date and time with a zone, in a
+  date cell, is the day the page shows it on; the import takes the UTC day.
+- **Read here and not by the import:** `2027.1.7`, `2027年1月7日` and `9:00`. A file
+  needs `2027.01.07` and `09:00`, and takes a clock after the `-` and `/` forms
+  only. A choice in double quotes, `"Berlin, Mitte"`, is one choice here.
+- **Read by the import and not here:** a whole number past 9,007,199,254,740,991,
+  and a date and time with a zone in a time cell.
 
 `data-table` hands these to the host's `renderRowContextMenu` as
 `context.cell` (`copy`, `paste`, `clear`, each absent where the table refuses
@@ -1146,6 +1194,18 @@ WAI-ARIA grid pattern (objectui#11068):
   grouped grid navigates within each group's table; the mobile card layout has
   no cells and is unaffected.
 
+### A range of cells
+
+Drag, Shift+click or Shift+arrow selects a rectangle of the drawn rows and columns
+(objectstack#45404). Ctrl/Cmd+C copies it as rows and columns a spreadsheet lines
+up; a pasted value fills it, a pasted block goes in by position; Backspace clears
+it. Cells that cannot take their value keep the one they have and are marked, one
+message says how much changed and why the rest did not, and one Undo takes the whole
+paste back. The grid writes through the data source's `updateRecords`, each record
+with its own changes and version, or one `update` per record where the adapter has
+none. A grid with `onRowSave` selects and copies a range only. The behaviour in
+full: `content/docs/frontend/plugins/plugin-grid.mdx`, "A range of cells".
+
 ### Owning persistence: `onRowSave`
 
 There is one editing model. Every grid that renders editable is select-first and
@@ -1202,6 +1262,8 @@ const persistence = (
 `onBatchSave(allChanges)` handler to a per-record `onRowSave(rowIndex, changes, row)`,
 or drop it and let the grid write through its data source.
 
+- **A commit made while its record is still saving** is sent once that save is
+  over, also when the save is refused or the list has been left meanwhile.
 - **A refused save keeps the edit**: the cell keeps what was typed and says the
   server's reason; the record's next commit sends it again together with the new
   cell, as one update.
@@ -1210,6 +1272,10 @@ or drop it and let the grid write through its data source.
   when no column shows it. A row someone else saved after it was read answers
   `409`, which opens the record page's conflict dialog (Reload latest, Overwrite
   anyway, Cancel).
+- **An `onRowSave` of your own guards its write itself**: send the version of
+  `startedOn ?? row` as `ifMatch`. The fourth argument, `startedOn`, is the row the
+  edit began on, handed over only when the grid has read a newer one since. When that
+  newer row is from a save of your own, send the version of `row`.
 - **Each edit stays on its record**: edits are kept by the record's `id`, not by row
   position, so a re-read in a new order draws and saves every edit on the record it
   was typed on.

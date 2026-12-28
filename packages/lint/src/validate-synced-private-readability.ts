@@ -2,7 +2,9 @@
 
 /**
  * [ADR-0153 D4] A `private` `synced` object that no sharing rule grants read
- * on: no member can read a row of it.
+ * on: no member can read a row of it. Judged only where the object declares an
+ * `owner_id` field of its own; without one, `private` is the
+ * `security-private-no-readable-owner` error, sharing rule or not.
  *
  * ## The mechanism this warns about
  *
@@ -36,8 +38,10 @@
  * ## Deliberately not judged
  *
  *  - An UNSET `sharingModel` on a `synced` object. It is already the
- *    `security-owd-unset` error, whose fix line for a `synced` object is the
- *    same {@link SYNCED_OBJECT_WAY_OUT} this rule prints: one finding, not two.
+ *    `security-owd-unset` error, whose fix line for such an object is the same
+ *    {@link SYNCED_OBJECT_WAY_OUT} this rule prints: one finding, not two.
+ *  - A `synced` object without an `owner_id` field of its own: `private` there
+ *    is the `security-private-no-readable-owner` error, one finding, not two.
  *  - Any model other than `private`. `public_read` and `public_read_write` do
  *    not scope reads by owner; `controlled_by_parent` reads the master's
  *    access. A value outside the canonical four is `security-owd-alias`'s
@@ -49,13 +53,13 @@
  *    `managedBy` (`ObjectExtensionSchema` is strict), and sharing rules are a
  *    stack collection, so no extension changes the verdict.
  *
- * Advisory (warning), never a refusal: the stack is valid, a sharing rule may
- * arrive from another installed package, and refusing it would narrow the
- * published accept set.
+ * Advisory (warning), never a refusal: the stack is valid, and a sharing rule
+ * may arrive from another installed package.
  */
 
+import { isPrivateObjectWithoutReadableOwner } from '@objectstack/spec/data';
 import { recordsOf } from './object-graph.js';
-import { SYNCED_OBJECT_WAY_OUT } from './validate-security-posture.js';
+import { SYNCED_OBJECT_WAY_OUT } from './private-object-posture.js';
 
 export type SyncedPrivateReadabilitySeverity = 'warning';
 
@@ -98,6 +102,7 @@ export function validateSyncedPrivateReadability(stack: AnyRec): SyncedPrivateRe
 
   objects.forEach((obj, i) => {
     if (obj.managedBy !== 'synced' || obj.sharingModel !== 'private') return;
+    if (isPrivateObjectWithoutReadableOwner(obj)) return;
     const name = typeof obj.name === 'string' ? obj.name : `(object ${i})`;
     if (granted.has(name)) return;
     out.push({

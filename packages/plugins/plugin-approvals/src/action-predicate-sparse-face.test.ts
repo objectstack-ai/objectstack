@@ -207,6 +207,21 @@ describe('#8990 — the fail-closed intent survives as a real false, and the lev
     })).toBe(true);
   });
 
+  it('a colleague the step lets recall gets the recall, and no other lever (#46496)', () => {
+    // `can_recall_as_editor` is pending-scoped where it is computed, as `can_override` is.
+    const colleague = {
+      status: 'pending',
+      viewer: { can_act: false, can_override: false, can_override_approve: false, is_submitter: false, can_recall_as_editor: true },
+    };
+    expect(evaluate(visibleOf('approval_recall'), colleague)).toBe(true);
+    for (const name of ['approval_approve', 'approval_reject', 'approval_reassign', 'approval_send_back', 'approval_request_info', 'approval_remind', 'approval_resubmit']) {
+      expect(evaluate(visibleOf(name), colleague), name).toBe(false);
+    }
+    // A stranger, and a server that predates the leaf.
+    expect(evaluate(visibleOf('approval_recall'), { ...colleague, viewer: { ...colleague.viewer, can_recall_as_editor: false } })).toBe(false);
+    expect(evaluate(visibleOf('approval_recall'), { status: 'pending', viewer: { is_submitter: false, can_override: false } })).toBe(false);
+  });
+
   it('the submitter still gets remind / recall on pending and resubmit / recall on returned', () => {
     const submitter = { can_act: false, can_override: false, can_override_approve: false, is_submitter: true };
     expect(evaluate(visibleOf('approval_remind'), { status: 'pending', viewer: submitter })).toBe(true);

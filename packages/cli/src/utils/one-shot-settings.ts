@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ICryptoProvider } from '@objectstack/spec/contracts';
 import type { InstalledPluginRefusal } from '@objectstack/runtime';
 import type { HostCryptoProvider } from '../commands/serve.js';
+import { installedPluginsBeside } from './installed-plugins-reading.js';
 import { resolveStartHome } from './start-home.js';
 
 /**
@@ -281,15 +282,6 @@ function declaredWhere(source: CryptoProviderSource): string {
   return source === 'installed' ? 'as a plugin installed by `os plugin install`' : 'in the host config';
 }
 
-/** A thrown value's message, or words for one that cannot be printed. */
-function thrownMessage(error: unknown): string {
-  try {
-    return String(error instanceof Error ? error.message : error);
-  } catch {
-    return 'a value that cannot be printed';
-  }
-}
-
 /**
  * The host config's `plugins`, each materialized by `serve`'s rules and never
  * booted; none when there is no host config. ⛔ An unreadable config or entry
@@ -355,42 +347,7 @@ async function readInstalledPlugins(
   const { loadHostInstalledPlugins } = await import('./installed-plugins-boot.js');
   const installed = await loadHostInstalledPlugins({ leaveUninstallsPending: true });
   if (installed === null) return [];
-  const taken = new Set<string>();
-  for (const plugin of configPlugins) {
-    try {
-      const name = (plugin as { name?: unknown } | null)?.name;
-      if (typeof name === 'string') taken.add(name);
-    } catch {
-      // a name that cannot be read takes none
-    }
-  }
-  const takenByInstalled = new Set<string>();
-  const refused: InstalledPluginRefusal[] = [...installed.refused];
-  const loaded: unknown[] = [];
-  for (const { record, plugin, declaredServices } of installed.loaded) {
-    const refusal = (error: InstalledPluginRefusal['error'], message: string): void => {
-      refused.push(declaredServices === undefined
-        ? { id: record.id, version: record.version, error, message }
-        : { id: record.id, version: record.version, error, message, declaredServices });
-    };
-    let name: string;
-    try {
-      name = String((plugin as { name?: unknown }).name ?? record.id);
-    } catch (error) {
-      refusal('kernel_refused', `its plugin name cannot be read: ${thrownMessage(error)}`);
-      continue;
-    }
-    if (taken.has(name)) {
-      refusal('plugin_name_taken', `its plugin name '${name}' is a plugin of the host config, and an installed plugin does not replace one.`);
-      continue;
-    }
-    if (takenByInstalled.has(name)) {
-      refusal('plugin_name_taken', `its plugin name '${name}' is an installed plugin read before it, and an installed plugin does not replace one.`);
-      continue;
-    }
-    takenByInstalled.add(name);
-    loaded.push(plugin);
-  }
+  const { loaded, refused } = installedPluginsBeside(installed, configPlugins, 'a plugin of the host config');
   refuseRefused(refused);
   return loaded;
 }

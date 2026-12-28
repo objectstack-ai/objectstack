@@ -606,6 +606,9 @@ export function registerScreenNodes(engine: AutomationEngine, ctx: PluginContext
             description: body(),
             fields,
             ...progressMember(await progress()),
+            // [#44540] The zone the client and the submit check both read the
+            // fields' `visibleWhen` in (`refuseInvalidScreenInput`).
+            ...(context.timezone ? { timezone: context.timezone } : {}),
           },
         };
       },

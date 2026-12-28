@@ -73,6 +73,7 @@ import { formDndAccessibility, type FormDndLookups, type FormDndSlot } from './f
 import { AddFieldPopover } from './AddFieldPopover.js';
 import type { FieldTypeId } from '../metadata-admin/previews/field-types.js';
 import { fieldTypeName } from '../metadata-admin/previews/fieldTypeName.js';
+import { isRightToLeft } from '../../layout/consoleSidebarRail.js';
 import { ContributionMark, contributedItemTitle } from './StudioRailCustomizations.js';
 import { DraftChip } from './StudioDraftMark.js';
 import type { ContributedOnObject } from './contributionRows.js';
@@ -84,7 +85,7 @@ const UNGROUPED = '__ungrouped__';
  * Kept off the layout canvas, and written back untouched on every commit: a
  * field the host names in `systemFieldNames`, or one the platform injects AND
  * hides (`system: true` + `hidden: true` — `__search`,
- * `owning_business_unit_id`; objectui#11780). One test for all three readers
+ * `owning_company_id`; objectui#11780). One test for all three readers
  * below — the density count, the containers, and the write-back — so a field
  * can never be hidden from the canvas and then dropped by the commit.
  */
@@ -139,7 +140,8 @@ function keyboardOverAt(layout: Record<string, string[]>, activeId: string, slot
 /**
  * One arrow-key step of a keyboard drag, in the layout's reading order
  * (objectui#11898): ArrowDown and ArrowRight take the field one place later,
- * ArrowUp and ArrowLeft one place earlier, whatever the canvas's column count.
+ * ArrowUp and ArrowLeft one place earlier, whatever the canvas's column count
+ * (Left and Right change places in a right-to-left page).
  * Past either end of a group the step enters the next group shown, first
  * place going down and last place going up, so an empty group is one step
  * like any other. `null`: the field is already at that end of the canvas.
@@ -162,6 +164,8 @@ function stepSlot(
 }
 
 const STEP_BY_KEY: Readonly<Record<string, 1 | -1>> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+/** Right to left, the next place in a row is on the left. */
+const STEP_BY_KEY_RTL: typeof STEP_BY_KEY = { ArrowDown: 1, ArrowLeft: 1, ArrowUp: -1, ArrowRight: -1 };
 
 /**
  * One arrow key of a keyboard drag, for the keyboard sensor's coordinate
@@ -184,7 +188,7 @@ function keyboardStep(
   from: KeyboardSlot | null,
   moveTo: (slot: KeyboardSlot) => void,
 ): ReturnType<KeyboardCoordinateGetter> {
-  const step = STEP_BY_KEY[event.code];
+  const step = (isRightToLeft(event.target instanceof Element ? event.target : document.documentElement) ? STEP_BY_KEY_RTL : STEP_BY_KEY)[event.code];
   if (!step) return undefined;
   event.preventDefault();
   const { collisionRect, droppableRects } = context;
@@ -472,7 +476,7 @@ export function FormToolbar({
     <div data-testid="form-toolbar" className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-6 py-3">
       {leading}
       {hint}
-      {children ? <div className="ml-auto flex items-center gap-1.5">{children}</div> : null}
+      {children ? <div className="ms-auto flex items-center gap-1.5">{children}</div> : null}
     </div>
   );
 }
@@ -801,7 +805,7 @@ function Section({
             count: fieldIds.length,
           })}
         </span>
-        <div className="ml-auto flex items-center gap-0.5">
+        <div className="ms-auto flex items-center gap-0.5">
           {isDeclared && !readOnly && (
             <>
               {/* A boundary arrow says why it is off, on hover, focus and

@@ -393,7 +393,7 @@ describe('a custom period naming one end filters by that end (objectstack#44212)
     };
   }
 
-  function renderPeriod(report: Record<string, unknown>, opts: { failRead?: boolean; dimensions?: typeof DIMENSIONS; onDrill?: (args: any) => void } = {}) {
+  function renderPeriod(report: Record<string, unknown>, opts: { failRead?: boolean; dimensions?: typeof DIMENSIONS; onDrill?: (args: any) => void; language?: string } = {}) {
     ComponentRegistry.register('chart', () => null);
     const src = makeDrillSource();
     const served = makeApiFetch(opts.dimensions ?? DIMENSIONS);
@@ -401,7 +401,7 @@ describe('a custom period naming one end filters by that end (objectstack#44212)
       ? vi.fn(async () => new Response('{}', { status: 503 }))
       : served.apiFetch;
     render(
-      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+      <I18nProvider config={{ defaultLanguage: opts.language ?? 'en', detectBrowserLanguage: false }}>
         <SchemaRendererProvider dataSource={undefined} apiFetch={apiFetch}>
           <DatasetReportRenderer report={{ ...BASE, ...report }} dataSource={src as any} onDrill={opts.onDrill} />
         </SchemaRendererProvider>
@@ -410,7 +410,7 @@ describe('a custom period naming one end filters by that end (objectstack#44212)
     return { src, apiFetch };
   }
 
-  const setEnd = (label: 'From' | 'To', value: string) =>
+  const setEnd = (label: 'From' | 'To' | '结束', value: string) =>
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
   it.each([
@@ -434,6 +434,16 @@ describe('a custom period naming one end filters by that end (objectstack#44212)
     }
     // The totals row is asked of the same, filtered query.
     expect(src.selections.slice(2).some((s) => s.totals)).toBe(true);
+  });
+
+  it('a dimension that reads no field: the report says so in the reader’s language (objectstack#42555)', async () => {
+    renderPeriod({ dateRange: DECLARED }, { dimensions: [{ name: DECLARED.dimension, type: 'date' }] as never, language: 'zh' });
+    setEnd('结束', '2026-03-15');
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        `数据集“${BASE.dataset}”的日期维度“${DECLARED.dimension}”没有对应的字段，报表无法按这段时间筛选。`,
+      ),
+    );
   });
 
   it('both ends stay the timeDimensions window, with no filter', async () => {

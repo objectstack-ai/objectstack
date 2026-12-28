@@ -7,6 +7,10 @@
  * Notifications, Approvals, Activity — in the current app's shell, at an
  * address that can be bookmarked and that the browser's Back leaves.
  *
+ * A phone comes here from the bottom bar's Notifications and shows one of the
+ * two at a time (objectstack#42846): the list, then the item a tap opens over
+ * it, which Back closes.
+ *
  * The data and its rules are the bell's, unchanged: the same shared feeds,
  * the same coalescing (`groupNotifications`), the same badge counts, the same
  * mark-read writes, the requests' own declared decision actions. What the
@@ -16,13 +20,15 @@
  *
  * Selecting a notification marks it read («看过自动标已读»). A decision taken
  * in the right pane moves the selection to the next request («处理完自动选下一
- * 条»). J / K move through the list.
+ * 条»). J / K move through the list. While the app is in Design mode no read is
+ * written: a row opens and stays unread, and «Mark all read» says why
+ * (objectstack#46474).
  *
  * @module
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button, cn, useIsMobile } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAuth } from '@object-ui/auth';
@@ -43,9 +49,11 @@ import { groupNotifications, type InboxNotification } from '../../layout/inboxGr
 import { approvalRequestTitle } from '../../layout/InboxApprovalItem.js';
 import { ChangedFieldLine } from '../approval-decision/ChangedFields.js';
 import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
-import { ActivityLineText } from '../../layout/activityLineText.js';
+import { ActivityChangeText, ActivityLineText } from '../../layout/activityLineText.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { useShellPageActionsSlot } from '../../layout/shellPageActionsSlot.js';
+import { useDesignModeActive } from '../../layout/designMode.js';
+import { useHeldInDesignMode } from '../designModeRecords.js';
 import {
   INBOX_ITEM_PARAM,
   INBOX_PAGE_TABS,
@@ -78,9 +86,13 @@ const EARLIER_PAGE = 50;
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
 
+/** History state of an item a phone opened from the list, which is one entry back. */
+const OPENED_FROM_LIST = { inboxItemOpenedFromList: true } as const;
+
 export function InboxPage({ dataSource }: InboxPageProps) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const isMobile = useIsMobile();
   const { appName, inboxTab } = useParams<{ appName?: string; inboxTab?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -92,6 +104,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
   const selectedId = searchParams.get(INBOX_ITEM_PARAM);
   const appSegment = resolveHostAppSegment(apps, appName);
 
+  const designing = useDesignModeActive();
   const bell = useInboxBell();
   const activity = useSharedActivityFeed({ enabled: true });
   const approvals = useInboxPageApprovals(bell.pendingApprovalsCount);
@@ -121,9 +134,16 @@ export function InboxPage({ dataSource }: InboxPageProps) {
     [bell.notifications],
   );
   const groups = useMemo(() => {
-    const shown = unreadOnly ? allNotifications.filter((n) => !n.is_read || readHere.has(n.id)) : allNotifications;
-    return groupNotifications(shown);
-  }, [allNotifications, unreadOnly, readHere]);
+    if (!unreadOnly) return groupNotifications(allNotifications);
+    const kept = (n: InboxNotification) => !n.is_read || readHere.has(n.id);
+    // An address that names a message already read still shows it, with the
+    // rest of its topic: after a reload, or on the way back from its record.
+    const named = allNotifications.find((n) => n.id === selectedId);
+    const topic = named && !kept(named)
+      ? groupNotifications(allNotifications).find((g) => g.items.includes(named))?.items
+      : undefined;
+    return groupNotifications(allNotifications.filter((n) => kept(n) || !!topic?.includes(n)));
+  }, [allNotifications, unreadOnly, readHere, selectedId]);
   const canLoadEarlier = !earlier.done && bell.notifications.length >= SHARED_INBOX_WINDOW;
   const loadEarlier = useCallback(() => {
     const userId = user?.id;
@@ -139,7 +159,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
   const markNotificationsRead = useCallback(
     (rows: readonly InboxNotification[]) => {
       const unread = rows.filter((n) => !n.is_read);
-      if (unread.length === 0) return;
+      if (designing || unread.length === 0) return;
       const ids = unread.map((n) => n.id);
       setReadHere((prev) => new Set([...prev, ...ids]));
       const inWindow = new Set(bell.notifications.map((n) => n.id));
@@ -155,9 +175,9 @@ export function InboxPage({ dataSource }: InboxPageProps) {
       // The sidebar's bell reads the same feed: re-read it once the receipts land.
       void Promise.all(writes).then(refreshSharedInbox, refreshSharedInbox);
     },
-    [bell],
+    [bell, designing],
   );
-  const markAllRead = useCallback(() => {
+  const markAllRead = useHeldInDesignMode(useCallback(() => {
     const unread = allNotifications.filter((n) => !n.is_read);
     if (unread.length === 0) return;
     setReadHere((prev) => new Set([...prev, ...unread.map((n) => n.id)]));
@@ -169,7 +189,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
       ? bell.markAllRead()
       : postInboxReadReceipts('read/all');
     void write.then(refreshSharedInbox, refreshSharedInbox);
-  }, [allNotifications, bell, earlier.rows]);
+  }, [allNotifications, bell, earlier.rows]));
 
   // ── The current tab's rows, as ids in list order ─────────────────────────
   const approvalRows = approvals.requests;
@@ -194,8 +214,9 @@ export function InboxPage({ dataSource }: InboxPageProps) {
   // left the list). Showing it is not reading it: only a row the user opens —
   // a click, J / K, or an address naming it — is marked read.
   const autoPicked = useRef<string | null>(null);
+  const openedFromList = (location.state as Partial<typeof OPENED_FROM_LIST> | null)?.inboxItemOpenedFromList === true;
   const select = useCallback(
-    (id: string | null) => {
+    (id: string | null, overList = false) => {
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -203,10 +224,12 @@ export function InboxPage({ dataSource }: InboxPageProps) {
           else next.delete(INBOX_ITEM_PARAM);
           return next;
         },
-        { replace: true },
+        overList
+          ? { state: OPENED_FROM_LIST }
+          : { replace: true, state: openedFromList ? OPENED_FROM_LIST : null },
       );
     },
-    [setSearchParams],
+    [setSearchParams, openedFromList],
   );
 
   // A row the user opens: read it, even when it is the one already shown.
@@ -217,9 +240,10 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         const group = groups.find((g) => g.items.some((n) => n.id === id));
         if (group) markNotificationsRead(group.items);
       }
-      select(id);
+      // On a phone the item covers the list, so Back returns to it.
+      select(id, isMobile);
     },
-    [selectedId, tab, groups, markNotificationsRead, select],
+    [selectedId, tab, groups, markNotificationsRead, select, isMobile],
   );
 
   // Keep a row selected on the desktop: the first one on arrival, and the
@@ -385,13 +409,13 @@ export function InboxPage({ dataSource }: InboxPageProps) {
             type="button"
             onClick={() => goTab('approvals')}
             data-testid="inbox-page-needs-you"
-            className="mx-4 my-3 flex w-[calc(100%-2rem)] items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-left text-sm text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+            className="mx-4 my-3 flex w-[calc(100%-2rem)] items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-start text-sm text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
           >
             <span className="font-semibold">{t('notifications.needsYou', { defaultValue: 'Needs your action' })}</span>
             <span>
               {t('notifications.approvalsPending', { defaultValue: '{{count}} pending approvals', count: counts.approvals })}
             </span>
-            <span className="ml-auto">{t('inboxPage.goApprove', { defaultValue: 'Review ›' })}</span>
+            <span className="ms-auto">{t('inboxPage.goApprove', { defaultValue: 'Review ›' })}</span>
           </button>
         )}
         {groups.length === 0 ? (
@@ -448,7 +472,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
   };
 
   // ── The right pane ───────────────────────────────────────────────────────
-  const back = isMobile ? () => select(null) : undefined;
+  const back = isMobile ? () => (openedFromList ? navigate(-1) : select(null)) : undefined;
   const renderDetail = () => {
     if (tab === 'approvals') {
       const r = approvalRows.find((x) => x.id === selectedId);
@@ -475,7 +499,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         <>
           <InboxDetailHeader
             meta={<><ActivityObjectLabel objectName={a.objectName} /> · {a.user}</>}
-            title={<ActivityLineText item={a} />}
+            title={<ActivityChangeText item={a} />}
             onOpenFull={a.recordId ? () => leaveTo(`/apps/${host}/${a.objectName}/record/${encodeURIComponent(a.recordId!)}`) : undefined}
             onBack={back}
           />
@@ -495,10 +519,12 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         : appSegment;
     const target = resolveNotificationTarget(lead.action_url, recordHost);
     // A record opens at its canonical address, whichever form the link took
-    // (`/OBJECT/ID` would only bounce through the shorthand redirect).
+    // (`/OBJECT/ID` would only bounce through the shorthand redirect), with the
+    // link's query: a comment notice names its comment there (objectstack#46129).
+    const linkQuery = /\?[^#]*/.exec(lead.action_url ?? '')?.[0] ?? '';
     const openFull =
       subject?.kind === 'record'
-        ? () => leaveTo(`/apps/${recordHost}/${subject.objectName}/record/${encodeURIComponent(subject.recordId)}`)
+        ? () => leaveTo(`/apps/${recordHost}/${subject.objectName}/record/${encodeURIComponent(subject.recordId)}${linkQuery}`)
         : target
           ? () => (target.kind === 'external' ? window.open(target.url, '_blank', 'noopener,noreferrer') : leaveTo(target.path))
           : undefined;
@@ -542,8 +568,11 @@ export function InboxPage({ dataSource }: InboxPageProps) {
     );
   };
 
-  const detailShown = !isMobile || !!selectedId;
-  const listShown = !isMobile || !selectedId;
+  // A phone shows the item, else the list: an address naming an item that is no
+  // longer here (a request decided since) opens on the list, not on a blank pane.
+  const selectedGone = listAnswered && !selectedGroup && !ids.includes(selectedId ?? '');
+  const listShown = !isMobile || !selectedId || selectedGone;
+  const detailShown = !isMobile || !listShown;
   return (
     <div className="flex h-full min-h-0 flex-col bg-background" data-testid="inbox-page" data-inbox-tab={tab}>
       <header className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b px-4 pt-3 md:px-6">
@@ -582,7 +611,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
             );
           })}
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2 pb-2">
+        <div className="ms-auto flex flex-wrap items-center gap-2 pb-2">
           {tab === 'notifications' && (
             <>
               <Button
@@ -622,7 +651,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
         {listShown && (
           <section
             aria-label={tabLabel[tab]}
-            className="min-h-0 w-full shrink-0 overflow-y-auto border-r md:w-[360px] lg:w-[400px]"
+            className="min-h-0 w-full shrink-0 overflow-y-auto border-e md:w-[360px] lg:w-[400px]"
             data-testid="inbox-page-list"
           >
             {renderList()}

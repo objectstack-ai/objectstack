@@ -314,7 +314,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '10. The probe: the whole group in one read, three answers': 9,
   '11. The 17.5.0 publish window, replayed on npm\'s own clock': 7,
   '12. The audit step backfills only a version whose whole group is on npm, and no publish or image build of it is in flight': 34,
-  '13. The backfill builds from the version commit\'s tree, as the publish does': 13,
+  '13. The backfill builds from the version commit\'s tree, as the publish does': 15,
   '14. The 18.0.0 publish window: console readable at +16m22s, past the old 900 s': 14,
   '15. Lag or loss: npm\'s own answer per package, parsed from its real log': 26,
   '16. release-publish.sh keeps npm\'s record, prints it, and still pushes tags only after a clean publish': 12,
@@ -2542,7 +2542,7 @@ export async function selfTest() {
       g('worktree', 'add', '--quiet', '--detach', publishTree, vc);
       const landingTree = join(root, 'landing');
       g('worktree', 'add', '--quiet', '--detach', landingTree, landing);
-      const publishD4 = async (tree) => {
+      const publishD4 = async (tree, onNpm = present) => {
         if (!readable) return { status: -1, manifest: '', guide: '', stderr: '' };
         runs += 1;
         const temp = join(root, `step-${runs}`);
@@ -2560,7 +2560,7 @@ export async function selfTest() {
         const env = {
           PATH: `${bin}:${dirname(process.execPath)}:${process.env.PATH ?? ''}`,
           HOME: process.env.HOME ?? root,
-          STUB_NPM_PRESENT: present.join(','),
+          STUB_NPM_PRESENT: onNpm.join(','),
           STUB_LOG: join(temp, 'stub.log'),
           ...resolved,
         };
@@ -2582,6 +2582,17 @@ export async function selfTest() {
         published.guide !== '' && fromLanding.guide !== '' && published.guide !== fromLanding.guide,
         `publish guide ${published.guide.length} bytes, landing guide ${fromLanding.guide.length} bytes`,
       );
+
+      // The previous release, with daily `next` snapshots on npm in the order npm
+      // lists them (semver, so after the last stable version). #46435.
+      const comparedWith = async (...versions) => {
+        const r = await publishD4(publishTree, versions.map((v) => `@objectstack/spec@${v}`));
+        return r.status === 0 ? JSON.parse(r.manifest).release.from : `exit ${r.status}: ${r.stderr}`;
+      };
+      const overSnapshots = await comparedWith('0.0.0-next-20261228021641', '1.0.0', '1.1.0-next.20261228.1', '1.1.0-next.20270104.12');
+      t('the per-release section compares with the last RELEASE, never with a daily snapshot after it', overSnapshots === '1.0.0', overSnapshots);
+      const overCandidate = await comparedWith('1.0.0', '1.1.0-next.3', '1.1.0-next.20261228.1');
+      t('...and a release candidate (`X.Y.Z-next.N`) still counts as one', overCandidate === '1.1.0-next.3', overCandidate);
 
       // The audit, on the landing: everything on npm, no Releases, image present.
       const audit = readable

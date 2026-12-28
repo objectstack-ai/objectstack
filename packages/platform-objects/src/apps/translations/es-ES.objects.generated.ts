@@ -35,7 +35,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "Rol de plataforma",
-        help: "Valor de rol heredado de better-auth (admin, user, …). ObjectStack ya no lo escribe. Para conceder la condición de administrador de la plataforma, incluya el correo verificado del usuario en `OS_PLATFORM_OWNER_EMAIL`; bajo la postura de tenencia `single`, una asignación sin ámbito de `admin_full_access` en `sys_user_permission_set` también la concede."
+        help: "El texto de rol de una versión anterior. ObjectStack ya no lo escribe. Para que un usuario sea administrador de la plataforma, añada su correo verificado a `OS_PLATFORM_OWNER_EMAIL`. En el modo de un solo inquilino, también basta con asignarle sin ámbito el conjunto de permisos «Administrador — Acceso total»."
       },
       banned: {
         label: "Bloqueado",
@@ -69,7 +69,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "Contraseña cambiada el",
-        help: "Fecha y hora del último cambio de contraseña. Sirve de base a password_expiry_days; gestionado por el sistema."
+        help: "Cuándo se cambió la contraseña por última vez. El ajuste «Caducidad de contraseña (días)» cuenta desde ese momento. Gestionado por el sistema."
       },
       phone_number: {
         label: "Número de teléfono",
@@ -89,7 +89,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "MFA exigido desde",
-        help: "Cuándo se aplicó por primera vez el MFA obligatorio a este usuario (inicio del período de gracia). Sirve de base a mfa_required; gestionado por el sistema."
+        help: "Cuándo se aplicó por primera vez a este usuario el ajuste «Requerir autenticación multifactor». El periodo de gracia cuenta desde ese momento. Gestionado por el sistema."
       },
       last_login_at: {
         label: "Último inicio de sesión",
@@ -101,7 +101,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "Acceso a IA",
-        help: "Indica si este usuario dispone de una plaza de IA. La plaza otorga la capacidad `ai_seat`, que da acceso a los asistentes de IA de la aplicación (build y ask). El número de usuarios que pueden tenerla está limitado por las plazas que incluye su licencia."
+        help: "Indica si este usuario dispone de una plaza de IA. La plaza otorga la capacidad que da acceso a los asistentes de IA de la aplicación, para crear y para preguntar. El número de usuarios que pueden tenerla está limitado por las plazas que incluye su licencia."
       },
       principal_kind: {
         label: "Tipo de principal",
@@ -128,11 +128,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "Unidad de negocio principal",
-        help: "Unidad de negocio principal del usuario: una proyección desnormalizada de sys_business_unit_member.is_primary que mantiene plugin-sharing. Permite que una búsqueda de usuarios filtre candidatos por unidad de negocio sin recorrer la tabla de unión de membresías. No la edites directamente; establécela mediante la membresía a la unidad de negocio."
+        help: "Unidad de negocio principal del usuario, copiada de la pertenencia marcada como «Asignación principal», para poder filtrar personas por unidad de negocio. No la edite aquí; establézcala en la pertenencia."
       },
       source: {
         label: "Origen de la identidad",
-        help: "Cómo se creó esta identidad: idp_provisioned (JIT de SSO federado) o env_native (registro local / usuario final de la aplicación). Gestionado por el sistema; no editar.",
+        help: "Cómo se creó esta identidad: «Aprovisionada por IdP» (JIT de SSO federado o un directorio SCIM), «Cuenta local» (registro local, una contraseña local o un usuario final de la aplicación) o «Pendiente del primer inicio de sesión SSO» (añadida en un entorno gestionado, a la espera del primer inicio de sesión con el proveedor de identidad de la organización anfitriona). Gestionado por el sistema; no editar.",
         options: {
           idp_provisioned: "Aprovisionada por IdP",
           env_native: "Cuenta local",
@@ -191,11 +191,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidad de negocio",
-            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Puede dejar los puestos vacíos. Solo se muestran las unidades en las que puede ubicar personas."
           },
           positions: {
             label: "Puestos",
-            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Los puestos necesitan también una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -573,7 +573,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo de la revocación",
-        help: "Por qué se revocó la sesión (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
+        help: "Por qué terminó antes la sesión: inactiva demasiado tiempo (`idle_timeout`), duración máxima alcanzada (`absolute_max`), demasiadas sesiones (`concurrent_cap`), dirección no permitida (`ip_not_allowed`), terminada por el usuario (`user_revoked`) o por un administrador (`admin`), fin de la pertenencia a la organización (`organization_membership_ended`), contraseña restablecida por el usuario (`password_reset`) o por un administrador (`admin_password_reset`), contraseña de desarrollo retirada (`dev_seed_retired`), proveedor de inicio de sesión único eliminado (`sso_provider_deleted`) o necesidad de iniciar sesión de nuevo porque la sesión no registró cómo se inició (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "Proveedor SSO",
@@ -698,7 +698,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "Hashes de contraseñas anteriores",
-        help: "Matriz JSON de hashes de contraseñas anteriores (limitada por password_history_count); solo para impedir su reutilización. Gestionado por el sistema."
+        help: "Hashes de contraseñas anteriores, en JSON. Solo sirven para impedir que se reutilicen; el ajuste «Historial de contraseñas (sin reutilización)» limita cuántos se guardan. Gestionado por el sistema."
       }
     },
     _views: {
@@ -830,11 +830,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidad de negocio",
-            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Puede dejar los puestos vacíos. Solo se muestran las unidades en las que puede ubicar personas."
           },
           positions: {
             label: "Puestos",
-            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Los puestos necesitan también una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -861,7 +861,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Abandonar organización",
-        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización.",
+        confirmText: "¿Abandonar esta organización? Perderá el acceso al sistema y a los miembros de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si vuelve a unirse, tendrá que configurarlos de nuevo.",
         successMessage: "Ha abandonado la organización"
       }
     },
@@ -950,11 +950,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidad de negocio",
-            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Puede dejar los puestos vacíos. Solo se muestran las unidades en las que puede ubicar personas."
           },
           positions: {
             label: "Puestos",
-            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Los puestos necesitan también una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -982,7 +982,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Eliminar miembro",
-        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización.",
+        confirmText: "¿Eliminar a este miembro de la organización? Perderá el acceso a todos los recursos de la organización. Sus claves de API, enlaces de calendario y aplicaciones conectadas de esta organización dejan de funcionar definitivamente: si se le vuelve a añadir, tendrá que configurarlos de nuevo.",
         successMessage: "Miembro eliminado"
       },
       transfer_ownership: {
@@ -1130,11 +1130,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Unidad de negocio",
-            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Elíjala junto con al menos un puesto. Solo se muestran las unidades en las que puede ubicar personas."
+            helpText: "Opcional. La unidad de negocio a la que se une la persona al aceptar. Puede dejar los puestos vacíos. Solo se muestran las unidades en las que puede ubicar personas."
           },
           positions: {
             label: "Puestos",
-            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Elíjalos junto con una unidad de negocio. Solo se muestran los puestos que puede asignar."
+            helpText: "Opcional. Los puestos que ocupa la persona al aceptar. Los puestos necesitan también una unidad de negocio. Solo se muestran los puestos que puede asignar."
           }
         }
       },
@@ -1281,7 +1281,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "Unidad de negocio",
     pluralLabel: "Unidades de negocio",
-    description: "La estructura de su empresa (divisiones, departamentos, regiones y oficinas), usada para delimitar datos e informes.",
+    description: "La estructura de su empresa: divisiones, departamentos, regiones y oficinas. Las reglas de uso compartido pueden compartir registros con una unidad, o con una unidad y las unidades que dependen de ella: los miembros obtienen ese acceso y lo pierden cuando salen de ella. Un conjunto de permisos también puede permitir que cada persona lea todos los registros de su propia unidad (alcance de lectura 'unit').",
     fields: {
       name: {
         label: "Nombre"
@@ -1292,7 +1292,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Tipo",
-        help: "Pista de categorización; no cambia la semántica del grafo.",
+        help: "Un registro nuevo pertenece a una unidad de tipo Empresa, normalmente la más cercana por encima de su propietario; una unidad superior que tiene empresas por debajo nunca se usa. En una unidad de tipo «Empresa», el formulario incluye también el perfil de la empresa: razón social, número fiscal, dirección, cuenta bancaria y logotipo. Los demás tipos sirven para agrupar y para los informes. El tipo no cambia la posición de la unidad en la organización ni a quién abarca.",
         options: {
           company: "Empresa",
           division: "División",
@@ -1304,6 +1304,30 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Ubicación",
         help: "Provincia y ciudad donde se encuentra esta unidad, por ejemplo 浙江省绍兴市. El asistente de IA la usa para responder normas que varían según el lugar, como dietas de viaje distintas dentro y fuera de la provincia. Déjelo vacío para usar la de la unidad superior. Se lee una vez por conversación, así que un cambio se aplica a partir de la siguiente conversación."
+      },
+      legal_name: {
+        label: "Razón social",
+        help: "Nombre completo registrado de la empresa, tal como se imprime en contratos y facturas."
+      },
+      tax_id: {
+        label: "Número fiscal",
+        help: "Número fiscal o de IVA de la empresa, tal como se imprime en las facturas."
+      },
+      registered_address: {
+        label: "Domicilio social",
+        help: "Domicilio registrado de la empresa, escrito tal como debe imprimirse."
+      },
+      bank_name: {
+        label: "Banco",
+        help: "Banco y sucursal donde está la cuenta de cobro de la empresa."
+      },
+      bank_account: {
+        label: "Cuenta bancaria",
+        help: "Cuenta en la que pagan los clientes. De forma predeterminada, todos los miembros internos pueden verla y solo los administradores pueden cambiarla."
+      },
+      logo: {
+        label: "Logotipo",
+        help: "Logotipo que se imprime en los documentos de la empresa."
       },
       parent_business_unit_id: {
         label: "Unidad de negocio principal",
@@ -1323,7 +1347,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Activo",
-        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores que tienen acceso a registros por unidad siguen viendo los de sus miembros."
+        help: "Desactívela para retirar la unidad: el uso compartido y otros accesos concedidos a esta unidad, o a una unidad superior, dejan de llegar a sus miembros y a las unidades que dependen de ella. Las personas de las unidades superiores que tienen acceso a registros por unidad siguen viendo los de sus miembros. Las personas asignadas a un puesto en esta unidad conservan los permisos de ese puesto: para retirarlos, indique «Válido hasta» en la asignación o elimínela."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1398,7 +1422,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Asignación principal",
-        help: "Cuando el usuario pertenece a varias unidades de negocio, este campo marca la canónica para los informes."
+        help: "La unidad de negocio principal de la persona; cada persona tiene como máximo una por organización. La primera unidad de negocio a la que se une la persona en la organización es la principal. También lo es la siguiente a la que se une cuando la principal ha terminado. Al activarla aquí, se desactiva en sus demás unidades de negocio de esa organización."
       },
       effective_from: {
         label: "Vigente desde",
@@ -1715,7 +1739,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Clave",
-        help: "Clave de preferencia (p. ej., theme, locale, plugin.ai.auto_save)."
+        help: "De qué preferencia se trata, por ejemplo el tema o el idioma."
       },
       value: {
         label: "Valor",
@@ -1889,7 +1913,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "ID de descubrimiento del cliente",
-        help: "Identificador opaco que usa el proveedor para localizar este cliente en la ruta de descubrimiento; se mantiene separado del `client_id` público."
+        help: "Identificador con el que el proveedor localiza este cliente durante el descubrimiento. No es el «ID de cliente» público."
       },
       client_secret: {
         label: "Secreto de cliente",
@@ -1919,7 +1943,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "Método de autenticación del endpoint de token",
-        help: "p. ej. client_secret_basic, client_secret_post, none"
+        help: "Cómo demuestra el cliente su identidad al pedir un token, por ejemplo con su secreto en el encabezado de la solicitud (`client_secret_basic`), con su secreto en el cuerpo (`client_secret_post`) o sin demostrarla (`none`)."
       },
       grant_types: {
         label: "Tipos de concesión",
@@ -1935,7 +1959,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "Ámbitos de credenciales de cliente",
-        help: "Lista serializada en JSON de ámbitos que el cliente puede solicitar en la concesión client_credentials, donde no hay un usuario que dé su consentimiento; se mantiene separada de `scopes`, que rige las concesiones delegadas por el usuario."
+        help: "Ámbitos que el cliente puede solicitar cuando inicia sesión en su propio nombre, sin un usuario que dé su consentimiento, como lista JSON. Los que puede solicitar en nombre de un usuario están en «Ámbitos permitidos»."
       },
       subject_type: {
         label: "Tipo de sujeto",
@@ -1943,11 +1967,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "JSON Web Key Set del cliente (para private_key_jwt y la verificación de solicitudes firmadas)."
+        help: "Las claves públicas del cliente (JWKS), con las que se comprueba lo que el cliente firma: sus solicitudes y su prueba de identidad."
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "URL del JSON Web Key Set del cliente."
+        help: "Dirección web donde el cliente publica sus claves públicas (JWKS)."
       },
       dpop_bound_access_tokens: {
         label: "Tokens de acceso vinculados a DPoP",
@@ -2447,7 +2471,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "Leer las notificaciones solo del token de ID",
-        help: "Solo OIDC. Lee el correo electrónico, el nombre y los grupos del token de ID verificado del proveedor de identidad y no llama a su endpoint userinfo. Actívalo para Microsoft Entra ID, cuya respuesta de userinfo no incluye grupos ni preferred_username. Desactivado de forma predeterminada: un proveedor con endpoint userinfo lee sus notificaciones de esa respuesta. Cámbialo con «Editar opciones de inicio de sesión»."
+        help: "Solo OIDC. Lee el correo electrónico, el nombre y los grupos del token de ID verificado del proveedor de identidad y no llama a su endpoint userinfo. Actívalo para Microsoft Entra ID, cuya respuesta de userinfo no incluye grupos ni nombre de usuario. Desactivado de forma predeterminada: un proveedor con endpoint userinfo lee sus notificaciones de esa respuesta. Cámbialo con «Editar opciones de inicio de sesión»."
       },
       sign_out_of_idp: {
         label: "Cerrar también la sesión de la empresa",
@@ -3166,7 +3190,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "Origen del perfil",
-        help: "Proyección de sys_scim_user que aporta actualmente el perfil de este usuario."
+        help: "El usuario SCIM del que procede actualmente el perfil de este usuario."
       },
       revision: {
         label: "Revisión",
@@ -3426,7 +3450,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "Canales suprimidos",
-        help: "Canales que la distribución omitió porque no están disponibles para este inquilino, como [{channel, reason}]; reason es un conjunto cerrado: transport_not_configured."
+        help: "Canales por los que no se envió esta notificación, en JSON, cada uno con su motivo. Hoy hay un solo motivo: el envío por ese canal no está configurado."
       },
       dedup_key: {
         label: "Clave de deduplicación",
@@ -3438,7 +3462,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Registro de origen",
-        help: "ID del registro dentro de source_object."
+        help: "ID del registro relacionado. Su objeto es el indicado en «Objeto de origen»."
       },
       actor_id: {
         label: "Actor",
@@ -3507,17 +3531,21 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "Archivo",
-        help: "Entrada de almacenamiento sys_file que se está adjuntando."
+        help: "El archivo almacenado al que apunta este adjunto."
       },
       file_name: {
         label: "Nombre del archivo",
-        help: "Copia desnormalizada de sys_file.name para renderizado rápido de listas."
+        help: "El nombre del archivo almacenado, copiado aquí para que las listas se carguen rápido."
       },
       mime_type: {
         label: "Tipo MIME"
       },
       size: {
         label: "Tamaño (bytes)"
+      },
+      version_number: {
+        label: "Versión",
+        help: "Qué versión es el archivo actual. Vacío hasta que se sube una segunda versión."
       },
       uploaded_by: {
         label: "Subido por"
@@ -3576,7 +3604,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Adjuntos (JSON)",
-        help: "Adjuntos como un array JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. El contenido que cabe en el presupuesto de plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB brutos combinados — ~350 KB de base64 en el peor caso) va en base64 en `inline`; el contenido mayor se guarda en la capacidad file-storage y el elemento lleva `storageKey` en su lugar, de modo que la fila permanece acotada en ambos casos. filename/contentType/size/hash son evidencia de auditoría PERMANENTE; el contenido fuera de la fila es un artefacto de entrega y se elimina tras un periodo de gracia una vez que la fila alcanza un estado terminal, momento en el que `storageKey` se sustituye por `contentReclaimedAt`."
+        help: "Los adjuntos, en JSON: nombre, tipo, tamaño y hash de cada uno, y su contenido o dónde está guardado. Aquí se guardan hasta 256 KB en total; el contenido mayor va al almacenamiento de archivos y se elimina un tiempo después de terminar el envío. El nombre, el tipo, el tamaño y el hash se conservan como prueba de auditoría."
       },
       status: {
         label: "Estado",
@@ -3606,7 +3634,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Registro relacionado",
-        help: "ID del registro dentro de related_object."
+        help: "ID del registro relacionado. Su objeto es el indicado en «Objeto relacionado»."
       },
       sent_by: {
         label: "Enviado por"
@@ -3662,7 +3690,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Adjuntos (JSON)",
-        help: "Adjuntos como un array JSON de { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. El contenido que cabe en el presupuesto de plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB brutos combinados — ~350 KB de base64 en el peor caso) va en base64 en `inline`; el contenido mayor se guarda en la capacidad file-storage y el elemento lleva `storageKey` en su lugar, de modo que la fila permanece acotada en ambos casos. filename/contentType/size/hash son evidencia de auditoría PERMANENTE; el contenido fuera de la fila es un artefacto de entrega y se elimina tras un periodo de gracia una vez que la fila alcanza un estado terminal, momento en el que `storageKey` se sustituye por `contentReclaimedAt`."
+        help: "Los adjuntos, en JSON: nombre, tipo, tamaño y hash de cada uno, y su contenido o dónde está guardado. Aquí se guardan hasta 256 KB en total; el contenido mayor va al almacenamiento de archivos y se elimina un tiempo después de terminar el envío. El nombre, el tipo, el tamaño y el hash se conservan como prueba de auditoría."
       },
       status: {
         label: "Estado",
@@ -3692,7 +3720,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Registro relacionado",
-        help: "ID del registro dentro de related_object."
+        help: "ID del registro relacionado. Su objeto es el indicado en «Objeto relacionado»."
       },
       sent_by: {
         label: "Enviado por"
@@ -3715,7 +3743,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nombre",
-        help: "Identificador snake_case con puntos (p. ej. auth.password_reset)."
+        help: "El nombre con el que se envía esta plantilla: palabras en minúsculas unidas por puntos y guiones bajos, como `auth.password_reset`."
       },
       package_id: {
         label: "Paquete",
@@ -3772,11 +3800,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "Variables (JSON)",
-        help: "Matriz JSON de {name,type,required,description}."
+        help: "Las variables que usa la plantilla, como lista JSON: nombre, tipo y descripción de cada una, y si es obligatoria."
       },
       managed_by: {
         label: "Gestionado por",
-        help: "Procedencia del registro: platform = integrado en el framework / package = declarado por una aplicación o paquete (sembrado al arrancar a partir de los metadatos email_template declarados) / admin = creado en App Studio.",
+        help: "De dónde procede la plantilla: «Plataforma» viene integrada, «Paquete» la declara una aplicación o un paquete y se añade al arrancar el servidor, «Administrador» se creó en App Studio.",
         options: {
           platform: "Plataforma",
           package: "Paquete",
@@ -3805,7 +3833,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nombre de la tarea",
-        help: "Identificador único de tarea (snake_case), único en toda la instalación: el catálogo de tareas es una propiedad del despliegue, no de una organización."
+        help: "El nombre de la tarea, único en toda la instalación. Las tareas pertenecen al despliegue, no a una organización."
       },
       schedule_type: {
         label: "Tipo de programación",
@@ -3848,11 +3876,30 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Número de fallos"
       },
+      failures_in_a_row: {
+        label: "Fallos seguidos",
+        help: "Ejecuciones fallidas desde la última correcta. Una ejecución con reintentos cuenta una sola vez."
+      },
+      failing_since: {
+        label: "Falla desde",
+        help: "Inicio de la primera ejecución fallida tras la última correcta. Vacío mientras la tarea funciona."
+      },
+      failure_notice_at: {
+        label: "Último aviso de fallo",
+        help: "Cuándo se avisó por última vez a los administradores de que esta tarea sigue fallando"
+      },
       created_at: {
         label: "Creado el"
       },
       updated_at: {
         label: "Actualizado el"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Volver a ejecutar",
+        confirmText: "¿Volver a ejecutar {{ record.name }} ahora? Su última ejecución, del {{ record.last_run_at | datetime }}, no hizo todo su trabajo. Se ejecuta con la fecha de ahora, no con la del día de aquella ejecución. Un flujo que recorre registros por fecha omite los que ya procesó. Cualquier otra tarea empieza desde el principio, así que puede repetir lo que hizo antes de fallar.",
+        successMessage: "{{ result.job }} se ha iniciado. Su nueva ejecución está en esta lista."
       }
     }
   },
@@ -3904,6 +3951,22 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Creado el"
       }
+    },
+    _views: {
+      recent: {
+        label: "Recientes",
+        emptyState: {
+          title: "Sin ejecuciones de tarea",
+          message: "Aún no se ha ejecutado ninguna tarea en segundo plano."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Volver a ejecutar",
+        confirmText: "¿Volver a ejecutar {{ record.job_name }} ahora? Su ejecución del {{ record.started_at | datetime }} no hizo todo su trabajo. Se ejecuta con la fecha de ahora, no con la del día de aquella ejecución. Un flujo que recorre registros por fecha omite los que ya procesó. Cualquier otra tarea empieza desde el principio, así que puede repetir lo que hizo antes de fallar.",
+        successMessage: "{{ result.job }} se ha iniciado. Su nueva ejecución está en esta lista."
+      }
     }
   },
   sys_job_queue: {
@@ -3916,7 +3979,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "Cola",
-        help: "Nombre lógico de la cola (snake_case)."
+        help: "La cola en la que está este mensaje."
       },
       idempotency_key: {
         label: "Clave de idempotencia",
@@ -3928,7 +3991,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "Metadatos (JSON)",
-        help: "Bolsa de metadatos serializada (tenant_id, source_record, ...)."
+        help: "Datos adicionales del mensaje, en JSON, como su organización y el registro del que procede."
       },
       status: {
         label: "Estado",
@@ -4030,6 +4093,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Errores"
       },
+      document_counts: {
+        label: "Documentos y líneas",
+        help: "Se rellena cuando termina una importación de documentos con sus líneas: cuántos documentos y cuántas líneas. Una importación interrumpida puede dejarlo vacío. Los recuentos anteriores son filas del archivo"
+      },
       write_mode: {
         label: "Modo de escritura",
         options: {
@@ -4049,6 +4116,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Motivo del fallo"
+      },
+      error_code: {
+        label: "Código de fallo",
+        help: "Código junto al motivo del fallo; se establece cuando la importación se interrumpió (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Resultados por fila (muestra)",
@@ -4095,7 +4166,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "ID del paquete",
-        help: "Cadena de ID heredada del manifiesto del paquete. Use package_version_id para los registros nuevos."
+        help: "ID del paquete al que pertenece este elemento. Vacío si no pertenece a ningún paquete."
       },
       package_version_id: {
         label: "Versión del paquete",
@@ -4283,6 +4354,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "Nombre"
       },
+      package_id: {
+        label: "ID del paquete"
+      },
       operation: {
         label: "Operación",
         options: {
@@ -4357,7 +4431,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "Elementos",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }]: el plan de reversión."
+        help: "Lo que cambió esta confirmación, en JSON: tipo y nombre de cada elemento, si ya existía y su versión anterior. Sirve para deshacerla."
       },
       item_count: {
         label: "Número de elementos"
@@ -4387,7 +4461,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Clave",
-        help: "Clave del especificador dentro del espacio de nombres (snake_case)."
+        help: "El nombre del ajuste dentro de su espacio de nombres."
       },
       scope: {
         label: "Ámbito",
@@ -4403,11 +4477,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "Valor",
-        help: "Valor codificado en JSON. Null cuando encrypted=true (véase value_enc)."
+        help: "El valor del ajuste, en JSON. Vacío si «Cifrado» está activado; en ese caso, el valor está en «Valor cifrado»."
       },
       encrypted: {
         label: "Cifrado",
-        help: "Si es verdadero, el valor se almacena cifrado en reposo en value_enc; la columna value es null."
+        help: "Si está activado, el valor se guarda cifrado en «Valor cifrado» y «Valor» queda vacío."
       },
       locked: {
         label: "Bloqueado",
@@ -4461,15 +4535,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Clave",
-        help: "Clave del especificador dentro del espacio de nombres (snake_case)."
+        help: "El nombre del ajuste dentro de su espacio de nombres."
       },
       value: {
         label: "Valor",
-        help: "Valor codificado en JSON. Null cuando encrypted=true (véase value_enc)."
+        help: "El valor del ajuste, en JSON. Vacío si «Cifrado» está activado; en ese caso, el valor está en «Valor cifrado»."
       },
       encrypted: {
         label: "Cifrado",
-        help: "Si es verdadero, el valor se almacena cifrado en reposo en value_enc; la columna value es null."
+        help: "Si está activado, el valor se guarda cifrado en «Valor cifrado» y «Valor» queda vacío."
       },
       locked: {
         label: "Bloqueado",
@@ -4481,7 +4555,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "Valor cifrado",
-        help: "Identificador de la fila de sys_secret que contiene el texto cifrado. Se establece solo cuando encrypted=true."
+        help: "Apunta al secreto que guarda el valor cifrado. Solo tiene valor si «Cifrado» está activado."
       },
       updated_by: {
         label: "Actualizado por",
@@ -4496,7 +4570,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Identificador opaco. La referencia vive en la columna propia del productor que lo escribió — `sys_setting.value_enc`, una referencia `secret:` en una fila de negocio o el `credentialsRef` de un origen de datos —, de modo que una fila no referenciada por `sys_setting` no está por ello sin referencias."
+        help: "Identificador del secreto. Quien usa el secreto guarda este identificador: un ajuste, un registro de negocio, un origen de datos o los sellos del registro de auditoría. Por eso, un secreto al que no apunta ningún ajuste puede seguir en uso."
       },
       created_at: {
         label: "Creado el",
@@ -4607,7 +4681,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "ID de solicitud",
-        help: "Se correlaciona con sys_audit_log / tracing."
+        help: "ID de la solicitud que hizo el cambio. Vacío si no se registró ninguno."
       }
     },
     _views: {
@@ -4729,15 +4803,15 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Desviación observada el",
-        help: "Cuándo ADMITIÓ por última vez este despliegue un valor que su propio contrato verificado rechaza, mediante una vía de escape OS_ALLOW_LAX_*. A propósito NO borra verified_at: solo retira la mitad irreversible de lo que autoriza el certificado; se detiene la eliminación de bytes y continúan la validación y la creación de lápidas. Se borra en la siguiente ejecución en modo de aplicación."
+        help: "Cuándo admitió esta implementación por primera vez, desde la última ejecución que escribió cambios, un valor que sus propias reglas verificadas rechazan, porque una excepción (`OS_ALLOW_LAX_*`) estaba activada. Desde entonces ya no se borra definitivamente el contenido de los archivos; las comprobaciones y las marcas de eliminación continúan, y «Verificado el» se conserva. La siguiente ejecución que escriba cambios lo vacía."
       },
       deviation_detail: {
         label: "Detalle de la desviación (JSON)",
-        help: "Primer contraejemplo codificado en JSON detrás de deviation_observed_at (objeto, campo, tipo, problema de análisis), para que un operador pueda encontrar el valor que cerró la compuerta irreversible."
+        help: "El primer valor que dio lugar a «Desviación observada el», en JSON: su objeto, campo y tipo, y qué tenía de incorrecto. Sirve para encontrar el valor que detuvo el borrado definitivo."
       },
       columns_moved_at: {
         label: "Columnas movidas el",
-        help: "Cuándo completó este despliegue por última vez el MOVIMIENTO DE COLUMNAS de esta migración: el paso que cambia el tipo de las columnas migradas y reescribe sus valores con la nueva codificación. Es una prueba distinta de applied_at y verified_at, que solo acreditan el relleno y su autocomprobación: un despliegue puede tener ambos y seguir almacenando la codificación heredada. Un valor nulo indica exactamente eso y es un estado estable esperado, no un error: es lo que debe suponer un consumidor que no pueda leer este campo."
+        help: "Cuándo terminó por última vez esta implementación de mover las columnas de esta migración: darles su nuevo tipo y reescribir sus valores en el nuevo formato. «Aplicado el» y «Verificado el» no incluyen este paso; ambos pueden tener fecha con los valores aún en el formato antiguo. Vacío significa justo eso. Es un estado normal, no un error."
       },
       created_at: {
         label: "Creado el"
@@ -4757,11 +4831,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "ID de ejecución",
-        help: "Identifica una ejecución de un plan. Cada fila es única por (run_id, seq)."
+        help: "Identifica una ejecución de un plan. «N.º de secuencia» numera las entradas dentro de la ejecución."
       },
       seq: {
         label: "N.º de secuencia",
-        help: "Número creciente dentro de cada ejecución, desde 0. Es el que determina el orden: created_at puede coincidir si el reloj es poco preciso y puede desviarse, por lo que la recuperación nunca ordena por él."
+        help: "El número de la entrada dentro de su ejecución, a partir de 0. El orden lo decide este número, no «Creado el»: dos entradas pueden tener la misma hora y los relojes pueden desviarse."
       },
       kind: {
         label: "Tipo",
@@ -4777,7 +4851,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "ID de migración",
-        help: "La migración con nombre a la que pertenece esta ejecución, si la tiene; enlaza con sys_migration.id."
+        help: "La migración con nombre a la que pertenece esta ejecución, si la hay."
       },
       plan_hash: {
         label: "Hash del plan",
@@ -4816,7 +4890,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "Tipo de metadatos",
-        help: "Tipo de registro del elemento ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+        help: "Qué tipo de elemento activa o desactiva esta fila, por ejemplo un flujo, una acción, un conjunto de permisos o un webhook."
       },
       name: {
         label: "Nombre",
@@ -4854,7 +4928,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Origen",
-        help: "Procedencia de la clave. `local`: añadida en este host con `os plugin trust add`. `platform` y `cloud` están reservados para las claves que se guarden en caché desde la cadena de firma del marketplace; todavía nada las escribe.",
+        help: "De dónde procede la clave. «Local»: añadida en este host con `os plugin trust add`. «Plataforma» y «Nube» están reservados para las claves de las firmas del marketplace; todavía no los usa ninguna clave.",
         options: {
           local: "Local",
           platform: "Plataforma",
@@ -4871,7 +4945,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "Añadida por",
-        help: "Quién añadió la clave: en una clave `local`, la cuenta del sistema operativo que ejecutó `os plugin trust add`."
+        help: "Quién añadió la clave. Si su origen es «Local», es la cuenta del sistema operativo que ejecutó `os plugin trust add`."
       },
       added_at: {
         label: "Añadida el",
@@ -4897,11 +4971,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID del reloj",
-        help: "ID de reloj establecido. `lifecycle` es la limpieza del ciclo de vida de ObjectQL y `sharing_passed_dates`, el proceso que aplica las fechas de las pertenencias a unidades y de las asignaciones de puesto cuando pasan. Una fila por reloj."
+        help: "Qué reloj guarda esta fila: el de la limpieza de datos antiguos o el del proceso que aplica las fechas de las pertenencias a unidades de negocio y de las asignaciones de puestos a medida que vencen. Una fila por reloj."
       },
       last_swept_at: {
         label: "Última limpieza",
-        help: "`lifecycle`: cuándo terminó por última vez la limpieza sin errores de política en este almacén de datos; en un almacén que el proceso creó vacío, el momento en que se encontró vacío, ya que en él no puede haber ninguna fila más antigua. `sharing_passed_dates`: el instante hasta el que se ha aplicado toda fecha pasada."
+        help: "Para la limpieza de datos antiguos: cuándo terminó por última vez en este almacén de datos sin errores de directiva o, si el servidor creó el almacén desde cero, cuándo se comprobó que estaba vacío. Para las fechas de pertenencias y asignaciones: el momento hasta el que se han aplicado todas las fechas vencidas."
       },
       created_at: {
         label: "Creado el"
@@ -4934,7 +5008,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "Instantánea",
-        help: "El conjunto en cascada tal como estaba al eliminarlo: primero el registro principal, después sus detalles en el orden de la cascada, más las referencias set_null que la eliminación vació. Se omiten las referencias del canal de secretos."
+        help: "Los registros eliminados tal como estaban al eliminarlos: primero el registro principal, después sus registros de detalle y, por último, los vínculos a ellos que la eliminación vació. Los secretos no se incluyen."
       },
       deleted_by: {
         label: "Eliminado por",
@@ -4950,7 +5024,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Purgar después del",
-        help: "La fecha límite de purga, fijada al eliminar como deleted_at más retention_days. Ninguna entrada se purga antes."
+        help: "Cuándo se puede quitar la entrada definitivamente: «Eliminado el» más «Retención (días)», fijado al eliminar el registro. Antes no se quita automáticamente; quien administra la papelera puede quitarla antes."
       },
       organization_id: {
         label: "Organización",
@@ -4981,6 +5055,37 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Cargada el",
         help: "Cuándo registró por primera vez el cargador de semillas esta clave en esta organización."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Recibo de guardado",
+    pluralLabel: "Recibos de guardado",
+    description: "Indica si un guardado quedó almacenado, una fila por guardado: si se envía de nuevo con la misma clave, se responde desde aquí y no se almacena dos veces. El usuario de la clave es aquel con cuyos permisos se escribe: el propietario de una clave de API o la persona por la que actúa un agente.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "Con una clave del solicitante: hash de la organización, el usuario y esa clave. Si no, un ID aleatorio."
+      },
+      state: {
+        label: "Estado",
+        help: "Indica si el guardado quedó almacenado.",
+        options: {
+          done: "Almacenado",
+          void: "No almacenado"
+        }
+      },
+      fingerprint: {
+        label: "Huella",
+        help: "Hash de lo que se envió. La misma clave con otro contenido se rechaza."
+      },
+      result: {
+        label: "Resultado",
+        help: "Los registros que escribió el guardado, por objeto, ID y acción, en JSON. Sin valores de campos."
+      },
+      created_at: {
+        label: "Creado el",
+        help: "Cuándo se escribió esta fila."
       }
     }
   },
@@ -5269,6 +5374,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Fuente",
         help: "La fuente tal como la nombran los llamadores: NAMESPACE-NAME para la fuente de un paquete; si no, el nombre sin más."
+      },
+      source_label: {
+        label: "Nombre de la fuente",
+        help: "La etiqueta propia de la fuente, tal como la escribió su autor. Se vuelve a escribir cada vez que la fuente se registra con otra."
       },
       package_id: {
         label: "Paquete",

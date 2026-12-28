@@ -9,8 +9,9 @@ import type { RuleExplanation } from '../rule-explanations.js';
 
 /** The ADR-0120 scope words, as the two uniqueness spellings read them (both write it out). */
 const UNIQUE_SCOPE_WORDS =
-  'ADR-0120 gives uniqueness two scope words: `\'organization\'`, one holder per organization, and ' +
-  '`\'global\'`, installation-wide. On a FIELD, bare `unique: true` is the positional synonym of ' +
+  'ADR-0120 gives uniqueness three scope words: `\'organization\'`, one holder per organization, ' +
+  '`\'company\'`, one per company by the company the record names, and `\'global\'`, ' +
+  'installation-wide. On a FIELD, bare `unique: true` is the positional synonym of ' +
   '`\'organization\'` and stays valid; on a declared INDEX the same spelling states no scope, and ' +
   'is judged as `\'global\'`.';
 
@@ -71,6 +72,27 @@ export const UNIQUE_UNSCOPED_DECLARED_INDEX_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const UNIQUE_COMPANY_WITHOUT_COMPANY_EXPLANATION: RuleExplanation = {
+  rule: 'unique/company-without-company',
+  covers: 'where unique per company can be declared',
+  paragraphs: [
+    '`unique: \'company\'` compares records by the company each one names in the platform\'s column ' +
+      '`owning_company_id` (ADR-0120, the note of 2026-12-27). The platform adds that column where a ' +
+      'record has a user owner (`ownership: \'user\'`, the default) and it stores the table: not on ' +
+      'another `ownership`, a managed or `sys_` object, an object with `systemFields: false`, or an ' +
+      '`external` one. There the declaration has nothing to compare by, and it is refused, never ' +
+      'narrowed to another scope.',
+    'Two fixes. `unique: \'organization\'` keeps one holder per organization. Making the records ' +
+      'user-owned gives them a company. Use `\'company\'` for a number each company\'s own system ' +
+      'issues, such as an ERP invoice number; a name, an email address or a tax number belongs to the ' +
+      'whole organization.',
+    'The object\'s parse refuses it at `os validate`, `os build` and the save door, and this rule ' +
+      'where nothing parses, under `os lint`. An extension is judged against the object it extends ' +
+      'where the stack holds that object; elsewhere the registry judges it at the merge, builds no ' +
+      'index for it and names it in the log.',
+  ],
+};
+
 export const UNIQUE_DOUBLE_DECLARATION_EXPLANATION: RuleExplanation = {
   rule: 'unique/double-declaration',
   covers: 'how a field unique and an index unique combine',
@@ -79,13 +101,14 @@ export const UNIQUE_DOUBLE_DECLARATION_EXPLANATION: RuleExplanation = {
       'the two are judged in the scope vocabulary (ADR-0120 D5b), from the two spellings alone with ' +
       'no tenancy inference.',
     UNIQUE_SCOPE_WORDS,
-    'Different scopes CONTRADICT: the installation-wide index is physically stricter and wins, so ' +
-      'the per-organization constraint can never be tripped and one of the two declared intents is ' +
-      'silently dead. The same scope on both sides is REDUNDANT — the same index declared twice — ' +
+    'Different scopes CONTRADICT: the wider index is physically stricter and wins, so ' +
+      'the narrower constraint can never be tripped and one of the two declared intents is ' +
+      'silently dead. Installation-wide is wider than per organization, and that wider than per company. The same scope on both sides is REDUNDANT — the same index declared twice — ' +
       'and dropping one gives the intent a single home.',
     'Either way the fix leaves one spelling. Installation-wide uniqueness is `unique: \'global\'`, on ' +
       'the field or on the declared index; per-organization uniqueness is `unique: \'organization\'`, ' +
-      'preferably field-level on the column, or on the declared index.',
+      'preferably field-level on the column, or on the declared index; per-company uniqueness is ' +
+      '`unique: \'company\'`, the same way.',
     'A composite declared index is not judged here: listing the organization column is the legacy ' +
       'organization spelling, `unique/legacy-organization-composite`\'s question. Advisory: the ' +
       'stack is well-defined, and the cost is an intent that never takes effect.',

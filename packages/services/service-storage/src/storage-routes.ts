@@ -58,7 +58,7 @@ import {
 // arrives through `opts.resolveFileHolder`, which the plugin binds to the reap
 // guard's own `findFileHolder`.
 import type { FileHolder } from './attachment-lifecycle.js';
-import { servedBytesHeaders } from './served-bytes-policy.js';
+import { isInlineContentType, servedBytesHeaders } from './served-bytes-policy.js';
 import { buildKey } from './storage-key.js';
 // [#23306] Re-exported so the server-side attach verbs, which import it from
 // here, lay their keys out exactly as the upload doors do.
@@ -66,6 +66,7 @@ export { buildKey };
 // [#30892] The upload-link doors: the service verbs they call, the one
 // refusal an unusable link gets, and the page a link opens.
 import type { UploadLinkDoor, UploadLinkUpload, UploadLinkView } from './record-file-access.js';
+import { MAX_VERSION_NOTE_LENGTH } from './attachment-new-version.js';
 import {
   UPLOAD_LINK_FORM_COUNT_FIELD,
   UPLOAD_LINK_FILE_COUNT_CODE,
@@ -103,8 +104,35 @@ import {
   type StorageLimitsSnapshot,
 } from './storage-limits.js';
 
-/** Authorization verdict for an attachments-scope download (#2970 item 2). */
-export type FileReadVerdict = 'allow' | 'deny' | 'unauthenticated';
+/**
+ * Authorization verdict for an attachments-scope download (#2970 item 2).
+ *
+ * `'view'` ([#46121]): the caller may read the file and may not take a copy of
+ * it, because the organization restricts downloads and they only view the
+ * record that holds it. The download doors refuse it
+ * `403 FILE_DOWNLOAD_NOT_PERMITTED`; the preview doors show it.
+ */
+export type FileReadVerdict = 'allow' | 'view' | 'deny' | 'unauthenticated';
+
+/** [#46121] What an admitted caller may have: a link this long, to take away or only to look at. */
+interface FileAdmission {
+  ttl: number;
+  viewOnly: boolean;
+}
+
+/** [#46121] The types an `<img>` draws, which the file's own address keeps serving to a person who may only view it. */
+const isInlineImage = (file: FileRecord): boolean =>
+  isInlineContentType(file.mime_type) && /^image\//i.test(String(file.mime_type));
+
+/**
+ * [#46121] The types the Console's preview draws itself from the bytes, and a
+ * browser never renders in place: a CSV as a table, an SVG through an `<img>`,
+ * which runs no script. A `.csv` counts whatever type it was uploaded under,
+ * as it does in the Console.
+ */
+const isDrawnByConsole = (file: FileRecord): boolean =>
+  /^(image\/svg\+xml|(text|application)\/csv|text\/x-csv|text\/comma-separated-values)\s*(;|$)/i.test(String(file.mime_type ?? '')) ||
+  /\.csv$/i.test(String(file.name ?? ''));
 
 /**
  * [#22175] The answer the commit and chunked-completion doors give an uploader
@@ -626,6 +654,15 @@ export interface StorageUploadAttachment {
   eTag?: string;
 }
 
+/** What the commit door's `newVersionOf` names: the upload, and the attachment it is the next version of. */
+export interface StorageUploadNewVersion {
+  fileId: string;
+  attachmentId: string;
+  note?: string;
+  expectedFileId?: string;
+  eTag?: string;
+}
+
 /**
  * Package-internal: attach the request's caller's own pending upload to a
  * record and commit it, as that caller — the commit door's `attachTo` arm.
@@ -641,11 +678,15 @@ export interface StorageUploadAttachment {
  * hand the door an attacher of its own. `undefined` (no `auth` service, or no
  * data engine): the door refuses an `attachTo` with `501`, and a completion
  * without one is unchanged.
+ *
+ * An upload that names an `attachmentId` is the door's `newVersionOf` arm: the
+ * same caller, the service's `uploadNewVersionAs`, and the new version's number
+ * in the answer.
  */
 export type StorageUploadAttacher = (
   req: IHttpRequest,
-  upload: StorageUploadAttachment,
-) => Promise<{ attachmentId: string }>;
+  upload: StorageUploadAttachment | StorageUploadNewVersion,
+) => Promise<{ attachmentId: string; versionNumber?: number }>;
 
 /** The body keys of `attachTo` — `CompleteUploadRequestSchema.attachTo` (`@objectstack/spec/api`). */
 const ATTACH_TO_FIELDS = ['parentObject', 'parentId'] as const;
@@ -670,6 +711,34 @@ function attachTargetOf(value: unknown): { parentObject: string; parentId: strin
   if (typeof parentObject !== 'string' || parentObject.length === 0) return shape;
   if (typeof parentId !== 'string' || parentId.length === 0) return shape;
   return { parentObject, parentId };
+}
+
+/** The body keys of `newVersionOf` — `CompleteUploadRequestSchema.newVersionOf` (`@objectstack/spec/api`). */
+const NEW_VERSION_OF_FIELDS = ['attachmentId', 'note', 'expectedFileId'] as const;
+
+/** The commit door's `newVersionOf`, answered as {@link attachTargetOf} answers `attachTo`. */
+function newVersionTargetOf(value: unknown): Omit<StorageUploadNewVersion, 'fileId' | 'eTag'> | null | string {
+  if (value === undefined) return null;
+  const shape =
+    'newVersionOf is an object with the field attachmentId, a non-empty string: the attachment the upload is the next ' +
+    `version of. It may also carry note, a string of at most ${MAX_VERSION_NOTE_LENGTH} characters, and expectedFileId, ` +
+    'a non-empty string: the file last seen as the current one.';
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return shape;
+  const fields = value as Record<string, unknown>;
+  const known = new Set<string>(NEW_VERSION_OF_FIELDS);
+  const unknown = Object.keys(fields).filter((key) => !known.has(key));
+  if (unknown.length > 0) {
+    return `${unknown.map((k) => `'${k}'`).join(', ')} ${unknown.length === 1 ? 'is not a field' : 'are not fields'} of newVersionOf. ${shape}`;
+  }
+  const { attachmentId, note, expectedFileId } = fields;
+  if (typeof attachmentId !== 'string' || attachmentId.length === 0) return shape;
+  if (note !== undefined && (typeof note !== 'string' || note.length > MAX_VERSION_NOTE_LENGTH)) return shape;
+  if (expectedFileId !== undefined && (typeof expectedFileId !== 'string' || expectedFileId.length === 0)) return shape;
+  return {
+    attachmentId,
+    ...(note !== undefined ? { note } : {}),
+    ...(expectedFileId !== undefined ? { expectedFileId } : {}),
+  };
 }
 
 /**
@@ -832,7 +901,8 @@ export function registerStorageFamily(
   // never a `sys_file` id, so no legacy file has `ref_object` set and none of
   // them start being gated by the parent-derived arm.
   //
-  // Returns the signed-URL TTL to use, or `false` if a response was already
+  // Returns the signed-URL TTL to use and whether the caller may only view the
+  // file ([#46121], each door's to act on), or `false` if a response was already
   // sent (401/403, and since #15999 the `503 SERVICE_UNAVAILABLE` an
   // authorization-store OUTAGE is answered with) and the handler must stop.
   //
@@ -847,8 +917,9 @@ export function registerStorageFamily(
     req: IHttpRequest,
     res: IHttpResponse,
     previewCaller?: PreviewCaller,
-  ): Promise<number | false> => {
-    if (file.acl === 'public_read' && previewCaller !== 'key') return currentLimits().presignedTtl;
+  ): Promise<FileAdmission | false> => {
+    const admitted = (ttl: number, viewOnly = false): FileAdmission => ({ ttl, viewOnly });
+    if (file.acl === 'public_read' && previewCaller !== 'key') return admitted(currentLimits().presignedTtl);
     const fieldOwned = !!file.ref_object && file.ref_id != null && file.ref_id !== '';
     const gated = file.scope === 'attachments' || fieldOwned;
     // [#22431] The unclaimed class asks for a signed-in caller first, with the
@@ -858,7 +929,7 @@ export function registerStorageFamily(
     // presigned TTL it was always minted with.
     if (!gated && previewCaller !== 'session' && !(await requireDownloadSession(req, res))) return false;
     if (!opts.authorizeFileRead) {
-      return currentLimits().presignedTtl;
+      return admitted(currentLimits().presignedTtl);
     }
     let verdict: FileReadVerdict;
     try {
@@ -920,7 +991,25 @@ export function registerStorageFamily(
     // link gets the record-governed lifetime too. Who is served stays the
     // verdict's alone: the session gate above asks it, as for any file no
     // record owns.
-    return gated || releasingRecordOf(file) ? downloadTtl : currentLimits().presignedTtl;
+    return admitted(gated || releasingRecordOf(file) ? downloadTtl : currentLimits().presignedTtl, verdict === 'view');
+  };
+
+  // ── View only (#46121) ───────────────────────────────────────────────
+  // A caller admitted to look at a file and not to take a copy. The refusal
+  // names no record and says what the caller can still do.
+  const refuseDownloadOfViewOnlyFile = (res: IHttpResponse): void =>
+    sendError(res, 403, 'FILE_DOWNLOAD_NOT_PERMITTED', 'You can view this file, but you do not have permission to download it');
+
+  // Showing a file on screen is for a person in the Console. A request that
+  // carries only an API key has no screen, so for it a view-only file is a
+  // refused download. No resolver wired is open mode, as at every gate above.
+  const isSignedInSession = async (req: IHttpRequest): Promise<boolean> => {
+    if (!opts.resolveSession) return true;
+    try {
+      return !!(await opts.resolveSession(req))?.userId;
+    } catch {
+      return false;
+    }
   };
 
   // ── Download servability (#10246) ────────────────────────────────────
@@ -1208,6 +1297,8 @@ export function registerStorageFamily(
     context?: StorageWriteContext,
   ): Promise<void> => {
     try {
+      // Another completion of the same upload may have finished it meanwhile.
+      if ((await store.getSession(uploadId))?.status === 'completed') return;
       await store.updateSession(uploadId, { status: 'failed' }, context);
     } catch (statusErr: any) {
       opts.logger?.warn(
@@ -1336,7 +1427,7 @@ export function registerStorageFamily(
       // statement unscoped and raising `[tenant-audit]`.
       const session = await requireUploadSession(req, res);
       if (session === false) return;
-      const { fileId, eTag, attachTo } = req.body ?? {};
+      const { fileId, eTag, attachTo, newVersionOf } = req.body ?? {};
       if (!fileId) {
         sendError(res, 400, 'INVALID_REQUEST', 'fileId is required');
         return;
@@ -1345,6 +1436,20 @@ export function registerStorageFamily(
       const attach = attachTargetOf(attachTo);
       if (typeof attach === 'string') {
         sendError(res, 400, 'INVALID_REQUEST', attach);
+        return;
+      }
+      const newVersion = newVersionTargetOf(newVersionOf);
+      if (typeof newVersion === 'string') {
+        sendError(res, 400, 'INVALID_REQUEST', newVersion);
+        return;
+      }
+      if (attach && newVersion) {
+        sendError(
+          res,
+          400,
+          'INVALID_REQUEST',
+          'attachTo and newVersionOf cannot be sent together: a file is attached as a new attachment, or as the next version of one.',
+        );
         return;
       }
 
@@ -1380,23 +1485,26 @@ export function registerStorageFamily(
       // attach need not read `sys_file`. ⛔ The generic data door gets no such
       // mark: a `sys_attachment` create through it naming a file the caller
       // cannot read is still refused `reference_not_found`.
-      if (attach) {
+      //
+      // The `newVersionOf` arm takes the same road: the same caller, through
+      // the service's `uploadNewVersionAs`, with the same checks.
+      const target = attach ?? newVersion;
+      if (target) {
         if (!attachUpload || session === null) {
           sendError(
             res,
             501,
             'NOT_IMPLEMENTED',
             'This storage mount cannot attach an upload as its caller: the kernel composes no auth service or no ' +
-              'data engine. Complete the upload without attachTo.',
+              `data engine. Complete the upload without ${attach ? 'attachTo' : 'newVersionOf'}.`,
           );
           return;
         }
-        let attached: { attachmentId: string };
+        let attached: { attachmentId: string; versionNumber?: number };
         try {
           attached = await attachUpload(req, {
             fileId: String(fileId),
-            parentObject: attach.parentObject,
-            parentId: attach.parentId,
+            ...target,
             ...(eTag !== undefined && eTag !== null ? { eTag } : {}),
           });
         } catch (err) {
@@ -1404,7 +1512,11 @@ export function registerStorageFamily(
           return;
         }
         const attachedFile = (await store.getFile(fileId)) ?? file;
-        sendOk(res, { ...committedFileMetadata(attachedFile, fileId), attachmentId: attached.attachmentId });
+        sendOk(res, {
+          ...committedFileMetadata(attachedFile, fileId),
+          attachmentId: attached.attachmentId,
+          ...(attached.versionNumber !== undefined ? { versionNumber: attached.versionNumber } : {}),
+        });
         return;
       }
 
@@ -1643,7 +1755,16 @@ export function registerStorageFamily(
       let eTag = '';
       if (storage.uploadChunk) {
         handUploadKeyToBackend(storage, uploadId, session.key);
-        eTag = await storage.uploadChunk(uploadId, chunkIndex + 1, data);
+        try {
+          eTag = await storage.uploadChunk(uploadId, chunkIndex + 1, data);
+        } catch (chunkErr) {
+          // The upload may have completed while this chunk's body was still
+          // arriving: the backend takes no more chunks then, and the answer is
+          // the one given above.
+          if ((await store.getSession(uploadId))?.status !== 'completed') throw chunkErr;
+          sendError(res, COMPLETED_SESSION_STATUS, COMPLETED_SESSION_CODE, COMPLETED_SESSION_CHUNK_MESSAGE);
+          return;
+        }
       }
 
       // Update session progress — each part records its size (#22283), so
@@ -1900,10 +2021,14 @@ export function registerStorageFamily(
         return;
       }
 
-      const ttl = await authorizeDownload(file, req, res);
-      if (ttl === false) return;
+      const admission = await authorizeDownload(file, req, res);
+      if (admission === false) return;
+      if (admission.viewOnly) {
+        refuseDownloadOfViewOnlyFile(res);
+        return;
+      }
 
-      const url = await mintDownloadUrl(storage, file, ttl);
+      const url = await mintDownloadUrl(storage, file, admission.ttl);
       if (url === null) {
         // See the sibling branch on `GET /files/:fileId`: no adapter capability
         // means no download URL, and handing back an unmounted one is worse
@@ -1944,10 +2069,17 @@ export function registerStorageFamily(
         return;
       }
 
-      const ttl = await authorizeDownload(file, req, res);
-      if (ttl === false) return;
+      const admission = await authorizeDownload(file, req, res);
+      if (admission === false) return;
+      // [#46121] A picture on the page is its file's own address in an
+      // `<img>`, so a person who may only view the file is still served an
+      // image here. Every other type is viewed through the preview doors.
+      if (admission.viewOnly && !(isInlineImage(file) && (await isSignedInSession(req)))) {
+        refuseDownloadOfViewOnlyFile(res);
+        return;
+      }
 
-      const url = await mintDownloadUrl(storage, file, ttl);
+      const url = await mintDownloadUrl(storage, file, admission.ttl);
       if (url === null) {
         // An adapter with neither `getPresignedDownload` nor `getSignedUrl`
         // cannot produce a download URL. This used to redirect to
@@ -1982,6 +2114,13 @@ export function registerStorageFamily(
   // `application/pdf`, inline, named after the source plus `.pdf`. The doors
   // read no query parameter; any one is refused 400 before anything is read.
   //
+  // objectstack#46121 — a caller who may view the file and not download it is
+  // served here and refused at the download doors. For them these doors also
+  // answer the types a browser renders in place (PDF, image, text, media),
+  // and the two the Console draws itself (CSV, SVG), with a link to the file
+  // itself; every other caller opens those through the download door, and is
+  // answered here as before.
+  //
   // objectstack#42573 — when the PDF of an `.xlsx` was converted from a copy
   // cut to the first rows of each sheet, the JSON door says so beside the
   // link: `{ status: 'ready', url, truncation: { maxSheetRows, maxWorkbookRows } }`
@@ -2003,6 +2142,7 @@ export function registerStorageFamily(
   const resolvePreviewUrl = async (
     req: IHttpRequest,
     res: IHttpResponse,
+    door: 'json' | 'redirect',
   ): Promise<{ status: 'ready'; url: string; truncation?: PreviewTruncation } | PreviewGenerating | null> => {
     // ADR-0138 D2: an anonymous request is answered 401 first, before the
     // query, the file or the converter is looked at (`requirePreviewCaller`).
@@ -2025,8 +2165,28 @@ export function registerStorageFamily(
       sendError(res, 404, 'FILE_NOT_FOUND', 'File not found or not downloadable');
       return null;
     }
-    const ttl = await authorizeDownload(file, req, res, caller);
-    if (ttl === false) return null;
+    const admission = await authorizeDownload(file, req, res, caller);
+    if (admission === false) return null;
+    const { ttl, viewOnly } = admission;
+    if (viewOnly) {
+      if (caller === 'key') {
+        refuseDownloadOfViewOnlyFile(res);
+        return null;
+      }
+      // [#46121] The download door, which shows every other caller these types,
+      // is closed to this one, so the file itself is shown from here: inline,
+      // never as an attachment, for the types a browser renders in place. The
+      // types the Console draws from the bytes get a link from the JSON door
+      // only: followed as a redirect, it would save the file.
+      if (isInlineContentType(file.mime_type) || (door === 'json' && isDrawnByConsole(file))) {
+        const url = await mintDownloadUrl(storage, file, ttl);
+        if (url === null) {
+          sendError(res, 501, 'NOT_IMPLEMENTED', 'This storage adapter cannot issue download URLs');
+          return null;
+        }
+        return { status: 'ready', url };
+      }
+    }
 
     const answer = await previewDoor.prepare(file);
     if (!answer.ok) {
@@ -2044,7 +2204,7 @@ export function registerStorageFamily(
 
   mountFamilyRoute('get', `${basePath}/files/:fileId/preview/url`, async (req: IHttpRequest, res: IHttpResponse) => {
     try {
-      const preview = await resolvePreviewUrl(req, res);
+      const preview = await resolvePreviewUrl(req, res, 'json');
       if (preview === null) return;
       if (preview.status === 'generating') {
         const { status, retryAfterSeconds, giveUpAfterSeconds } = preview;
@@ -2059,7 +2219,7 @@ export function registerStorageFamily(
 
   mountFamilyRoute('get', `${basePath}/files/:fileId/preview`, async (req: IHttpRequest, res: IHttpResponse) => {
     try {
-      const preview = await resolvePreviewUrl(req, res);
+      const preview = await resolvePreviewUrl(req, res, 'redirect');
       if (preview === null) return;
       if (preview.status === 'generating') {
         res.header('Retry-After', String(preview.retryAfterSeconds));

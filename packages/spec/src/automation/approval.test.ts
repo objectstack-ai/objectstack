@@ -19,6 +19,7 @@ import {
 } from './approval.zod';
 import { BUILTIN_MEMBERSHIP_ROLES } from '../identity/membership-role';
 import { MetadataTypeSchema } from '../kernel/metadata-plugin.zod';
+import { FlowSchema } from './flow.zod';
 
 describe('ApproverType', () => {
   it('should accept all valid approver types', () => {
@@ -688,5 +689,61 @@ describe('unknown keys are rejected, not stripped', () => {
     };
     expect(js.additionalProperties).toBe(false);
     expect(js.properties?.approvers?.items?.additionalProperties).toBe(false);
+  });
+});
+
+/**
+ * [#46496] Who may take a waiting request back. The runtime half is pinned in
+ * `plugin-approvals` (`record-editor-recall-46496.integration.test.ts`).
+ */
+describe('ApprovalNodeConfig.recallBy', () => {
+  const BASE = { approvers: [{ type: 'position', value: 'finance_manager' }] };
+  const flowWith = (node: Record<string, unknown>) => ({
+    name: 'order_approval', label: 'Order approval', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'review', type: 'approval', label: 'Review', ...node },
+      { id: 'approved', type: 'end', label: 'Approved' },
+      { id: 'rejected', type: 'end', label: 'Rejected' },
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'review' },
+      { id: 'e2', source: 'review', target: 'approved', label: 'approve' },
+      { id: 'e3', source: 'review', target: 'rejected', label: 'reject' },
+    ],
+  });
+
+  it.each(['submitter', 'record_editors'])("'%s' parses, on the config and inside a flow", (value) => {
+    const config = { ...BASE, recallBy: value };
+    expect(ApprovalNodeConfigSchema.parse(config).recallBy).toBe(value);
+    expect(FlowSchema.safeParse(flowWith({ config })).success).toBe(true);
+  });
+
+  it('omitted, it is the submitter', () => {
+    expect(ApprovalNodeConfigSchema.parse(BASE).recallBy).toBe('submitter');
+  });
+
+  it.each(['everyone', true, null, ['record_editors']])('refuses %j at its own path', (value) => {
+    const result = ApprovalNodeConfigSchema.safeParse({ ...BASE, recallBy: value });
+    expect(result.error?.issues.map((i) => i.path.join('.'))).toEqual(['recallBy']);
+  });
+
+  it('belongs to the step config: beside it on the node it is refused', () => {
+    const result = FlowSchema.safeParse(flowWith({ config: BASE, recallBy: 'record_editors' }));
+    expect(result.error?.issues.map((i) => [i.code, i.path.join('.')])).toEqual([['unrecognized_keys', 'nodes.1']]);
+  });
+
+  it('the designer is offered both values and the default, and is told what the wider one brings', () => {
+    const js = getApprovalNodeConfigJsonSchema() as {
+      properties: Record<string, { enum?: string[]; default?: unknown; description?: string }>;
+      required?: string[];
+    };
+    expect(js.properties.recallBy).toMatchObject({ enum: ['submitter', 'record_editors'], default: 'submitter' });
+    expect(js.required ?? []).not.toContain('recallBy');
+    const help = js.properties.recallBy!.description!;
+    expect(help).toContain('an administrator, who always can');
+    expect(help).toContain('everyone in the organization');
+    expect(help).toContain('also in fields the colleague may not change');
+    expect(help).toContain('one sent back for changes stays with its submitter');
   });
 });

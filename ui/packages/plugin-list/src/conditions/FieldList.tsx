@@ -22,8 +22,9 @@
  * picks a field, as the filter and sort panels use it.
  *
  * With `relatedFields` a lookup's row opens to the fields of the record it
- * points at, and one click adds one through `onAdd`. A search lists the ones it
- * finds under a heading of their own, whether or not their lookup is open.
+ * points at, and one click takes one through `onAdd`, or `onPick` in a list
+ * that only picks. A search lists the ones it finds under a heading of their
+ * own, whether or not their lookup is open.
  *
  * Keyboard: the search box keeps focus; ArrowUp / ArrowDown move the active
  * row and Enter picks it. On a grip handle, ArrowUp / ArrowDown move that
@@ -82,9 +83,9 @@ export interface RelatedFieldGroup {
   /** The related fields are still being read: the row opens, and says so. */
   pending?: boolean;
   /**
-   * What `onAdd` can add: `value` is the column (`account.industry`), `label`
-   * its full header, which a search result shows, `shortLabel` the name under
-   * the open lookup.
+   * What a click takes: `value` is the path (`account.industry`), `label` its
+   * full name, which a search result shows, `shortLabel` the name under the
+   * open lookup.
    */
   fields: ReadonlyArray<FieldListItem & { shortLabel: string }>;
 }
@@ -110,7 +111,7 @@ export interface FieldListProps {
   addable?: ReadonlyArray<string>;
   /** One click on an addable row adds it. */
   onAdd?: (name: string) => void;
-  /** The fields of related records that can be added, by lookup. Read only beside `onAdd`. */
+  /** The fields of related records that can be added (`onAdd`) or picked (`onPick`), by lookup. */
   relatedFields?: ReadonlyArray<RelatedFieldGroup>;
   /** Overrides the search box's placeholder and accessible name. */
   searchPlaceholder?: string;
@@ -242,6 +243,8 @@ export function useRelatedFieldGroups(relatedFields: ReadonlyArray<RelatedFieldG
     relatedFields.filter((g) => g.pending || g.fields.length > 0).map((g) => [g.lookup, g] as const),
   );
   return {
+    /** Whether any lookup opens. */
+    opens: groups.size > 0,
     /** The fields listed under `lookup`: its group while that is open and no search runs. */
     openGroup: (lookup: string) => (!q && openLookups.has(lookup) ? groups.get(lookup) : undefined),
     /** The related fields a search finds, whether or not their lookup is open. */
@@ -317,16 +320,17 @@ export function FieldList({
   const shownMatches = sections.shown.filter((f) => matches(f, q));
   const hiddenMatches = sections.hidden.filter((f) => matches(f, q));
   const addableMatches = sections.addable.filter((f) => matches(f, q));
-  const related = useRelatedFieldGroups(onAdd ? relatedFields : NO_RELATED_FIELDS, query, testId);
+  const related = useRelatedFieldGroups(onAdd || onPick ? relatedFields : NO_RELATED_FIELDS, query, testId);
   const { openGroup, matches: relatedMatches } = related;
-  // A manager list (Options → Fields) carries buttons in its rows, so it is a
-  // list of rows rather than a listbox of options.
-  const managing = !!(onOrderChange || onHide || onShow || onAdd);
+  // A manager list (Options → Fields) carries buttons in its rows, as a lookup
+  // that opens does, so it is a list of rows rather than a listbox of options.
+  const managing = !!(onOrderChange || onHide || onShow || onAdd || related.opens);
   const reorderable = !!onOrderChange && !q && sections.shown.length > 1;
 
   const actionOf = (section: Section, field: FieldListItem): (() => void) | undefined => {
     if (field.disabled) return undefined;
-    if (section === 'addable' || section === 'related') return onAdd ? () => onAdd(field.value) : undefined;
+    if (onAdd && (section === 'addable' || section === 'related')) return () => onAdd(field.value);
+    if (section === 'addable') return undefined;
     if (section === 'hidden' && onShow) return () => onShow(field.value);
     return onPick ? () => onPick(field) : undefined;
   };
@@ -401,22 +405,22 @@ export function FieldList({
         {typeIcons && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" data-testid={`${testId}-icon`} />}
         <span className="truncate">{text}</span>
         {managing && section === 'hidden' && onShow && (
-          <EyeOff className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <EyeOff className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         )}
-        {(section === 'addable' || section === 'related') && <Plus className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+        {onAdd && (section === 'addable' || section === 'related') && <Plus className="ms-auto h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </>
     );
     // 44 px below `sm` (WCAG 2.5.5), as the row's own buttons and the search are (objectstack#43935).
     // `w-full`: a picker's button is alone in its row and takes the whole of it (objectstack#44064);
     // beside a manager's buttons `flex-1` sets the width.
     const rowClass = cn(
-      'flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-left text-sm text-foreground max-sm:h-11',
+      'flex h-8 w-full min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-start text-sm text-foreground max-sm:h-11',
       'disabled:cursor-not-allowed disabled:opacity-50',
       isActive && 'bg-accent text-accent-foreground',
     );
     const actionLabel =
       section === 'addable' || section === 'related'
-        ? t('listConditions.fieldList.add', { label })
+        ? onAdd ? t('listConditions.fieldList.add', { label }) : label
         : section === 'hidden' && onShow
           ? t('listConditions.fieldList.show', { label })
           : undefined;
@@ -567,7 +571,7 @@ export function FieldList({
       {header}
       {searchable && (
       <div className="relative border-b p-1.5">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Search className="pointer-events-none absolute start-3.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input
           value={query}
           autoFocus={autoFocus}
@@ -576,7 +580,7 @@ export function FieldList({
           placeholder={placeholder}
           aria-label={placeholder}
           aria-controls={`${testId}-options`}
-          className="h-8 border-0 pl-7 text-sm shadow-none focus-visible:ring-0 max-sm:h-11"
+          className="h-8 border-0 ps-7 text-sm shadow-none focus-visible:ring-0 max-sm:h-11"
           data-testid={`${testId}-search`}
         />
       </div>

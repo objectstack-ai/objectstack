@@ -99,9 +99,9 @@ const end = (id: string): Node => ({ id, type: 'end', label: id });
 const call = (id: string, flowName = 'deal_hold', type: 'subflow' | 'map' = 'subflow'): Node =>
     node(id, type, { flowName, ...(type === 'map' ? { collection: [1] } : {}) });
 const edge = (id: string, source: string, target: string, extra: Record<string, unknown> = {}) => ({ id, source, target, ...extra });
-const WAIT = (id: string): Node => ({ id, type: 'wait', label: id, waitEventConfig: { eventType: 'timer', timerDuration: 'PT1H' } });
+const WAIT = (id: string): Node => ({ id, type: 'wait', label: id, waitEventConfig: { eventType: 'signal', signalName: 'decided' } });
 
-/** A child that parks on a one-hour timer. */
+/** A child that parks on a wait its caller ends. */
 const HOLD = {
     name: 'deal_hold', label: 'Hold', type: 'autolaunched',
     nodes: [START, WAIT('hold'), end('done')],

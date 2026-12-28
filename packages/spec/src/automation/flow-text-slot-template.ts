@@ -244,6 +244,8 @@ export const FLOW_NODE_TEXT_SLOTS: readonly FlowNodeTextSlot[] = [
   { nodeType: 'notify', key: 'title', label: 'notify title' },
   { nodeType: 'notify', key: 'message', label: 'notify message' },
   { nodeType: 'notify', key: 'actionUrl', label: 'notify actionUrl' },
+  // The key a repeated send is recognised by: text no person reads.
+  { nodeType: 'notify', key: 'dedupKey', label: 'notify dedupKey' },
   { nodeType: 'http', key: 'url', label: 'http url' },
   { nodeType: 'http', key: 'headers', label: 'http header', eachValue: true },
   { nodeType: 'screen', key: 'title', label: 'screen title' },

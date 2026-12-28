@@ -155,7 +155,7 @@ export function useApprovalQueueAdvance(requestId: string | undefined, row: unkn
   const label = String(t('approvalsInbox.openNextAfterDecision', { defaultValue: 'Open next after deciding' }));
   return (
     <label
-      className="mr-1 inline-flex cursor-pointer select-none items-center gap-1.5 whitespace-nowrap"
+      className="me-1 inline-flex cursor-pointer select-none items-center gap-1.5 whitespace-nowrap"
       data-testid="approval-queue-open-next"
     >
       <Checkbox checked={openNext} onCheckedChange={(checked) => setOpenNext(checked === true)} aria-label={label} />

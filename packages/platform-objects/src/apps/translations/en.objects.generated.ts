@@ -35,7 +35,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "Platform Role",
-        help: "Legacy better-auth role scalar (admin, user, …). ObjectStack no longer writes it. To grant platform-admin standing, list the user's verified email in `OS_PLATFORM_OWNER_EMAIL`; under the `single` tenancy posture an unscoped `admin_full_access` assignment in `sys_user_permission_set` also confers it."
+        help: "The role text of an earlier version. ObjectStack no longer writes it. To make a user a platform administrator, add their verified email to `OS_PLATFORM_OWNER_EMAIL`. In single-tenant mode, assigning them the permission set “Administrator — Full Access” without a scope does it too."
       },
       banned: {
         label: "Banned",
@@ -69,7 +69,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "Password Changed At",
-        help: "Timestamp of the last password change. Backs password_expiry_days; system-managed."
+        help: "When the password was last changed. The setting “Password expiry (days)” counts from this time. Maintained by the system."
       },
       phone_number: {
         label: "Phone Number",
@@ -89,7 +89,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "MFA Required At",
-        help: "When enforced MFA first applied to this user (grace-period clock). Backs mfa_required; system-managed."
+        help: "When the setting “Require multi-factor authentication” first applied to this user. The grace period counts from this time. Maintained by the system."
       },
       last_login_at: {
         label: "Last Login At",
@@ -101,7 +101,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "AI Access",
-        help: "Whether this user holds an AI seat. A seat grants the `ai_seat` capability, which opens the AI assistants in the app (build and ask). How many users can hold one is limited by the seats your license includes."
+        help: "Whether this user holds an AI seat. A seat grants the capability that opens the AI assistants in the app, for building and for asking questions. How many users can hold one is limited by the seats your license includes."
       },
       principal_kind: {
         label: "Principal Kind",
@@ -128,11 +128,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "Primary Business Unit",
-        help: "The user's primary business unit — a denormalised projection of sys_business_unit_member.is_primary, maintained by plugin-sharing. Lets a user-lookup filter candidates by business unit without traversing the membership junction. Do not edit directly; set it via business-unit membership."
+        help: "The user's primary business unit, copied from the business unit membership marked “Primary Assignment”, so that people can be filtered by business unit. Do not edit it here; set it in the membership."
       },
       source: {
         label: "Identity Source",
-        help: "How this identity was created — idp_provisioned (federated SSO JIT or SCIM directory provisioning), env_native (local signup, a local password, or an app end-user), or idp_pending (added on a managed environment and waiting for the first sign-in through the hosting organisation identity provider). System-managed; do not edit.",
+        help: "How this identity was created: IdP-Provisioned (federated SSO just in time, or a SCIM directory), Local Account (local sign-up, a local password, or an app end user), or Pending SSO Sign-In (added on a managed environment, waiting for the first sign-in through the hosting organisation's identity provider). System-managed; do not edit.",
         options: {
           idp_provisioned: "IdP-Provisioned",
           env_native: "Local Account",
@@ -191,11 +191,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -573,7 +573,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Revoke Reason",
-        help: "Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, sso_provider_deleted, sso_sign_in_renewal, …)."
+        help: "Why the session ended early: idle too long (`idle_timeout`), maximum length reached (`absolute_max`), too many sessions (`concurrent_cap`), address not allowed (`ip_not_allowed`), ended by the user (`user_revoked`) or by an administrator (`admin`), organization membership ended (`organization_membership_ended`), password reset by the user (`password_reset`) or by an administrator (`admin_password_reset`), development password retired (`dev_seed_retired`), single sign-on provider deleted (`sso_provider_deleted`), or a new sign-in needed because the session did not record how it was signed in (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "SSO Provider",
@@ -698,7 +698,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "Previous Password Hashes",
-        help: "JSON array of prior password hashes (bounded by password_history_count); reuse-prevention only. System-managed."
+        help: "Hashes of earlier passwords, as JSON. They only serve to stop a password from being reused; the setting “Password history (no reuse)” limits how many are kept. Maintained by the system."
       }
     },
     _views: {
@@ -830,11 +830,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -861,7 +861,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       leave_organization: {
         label: "Leave Organization",
-        confirmText: "Leave this organization? You will lose access to its system and members.",
+        confirmText: "Leave this organization? You will lose access to its system and members. Your API keys, calendar links and connected apps for this organization stop working for good: if you join again, you must set these up again.",
         successMessage: "You have left the organization"
       }
     },
@@ -950,11 +950,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -982,7 +982,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       remove_member: {
         label: "Remove Member",
-        confirmText: "Remove this member from the organization? They will lose access to all org resources.",
+        confirmText: "Remove this member from the organization? They will lose access to all org resources. Their API keys, calendar links and connected apps for this organization stop working for good: if they are added back, they must set these up again.",
         successMessage: "Member removed"
       },
       transfer_ownership: {
@@ -1130,11 +1130,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           businessUnitId: {
             label: "Business Unit",
-            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+            helpText: "Optional. The business unit the person joins when they accept. You can leave the positions empty. Only units you may place people into are listed."
           },
           positions: {
             label: "Positions",
-            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
+            helpText: "Optional. The positions the person holds when they accept. Positions need a business unit too. Only positions you may assign are listed."
           }
         }
       },
@@ -1281,7 +1281,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "Business Unit",
     pluralLabel: "Business Units",
-    description: "Your company structure — divisions, departments, regions and offices. Sharing rules can share records with a unit, or a unit and the units under it: members get that access, and lose it when they leave. Letting a permission set read every record of a unit (read scope 'unit') needs the enterprise edition.",
+    description: "Your company structure — divisions, departments, regions and offices. Sharing rules can share records with a unit, or a unit and the units under it: members get that access, and lose it when they leave. A permission set can also let people read every record of their own unit (read scope 'unit').",
     fields: {
       name: {
         label: "Name"
@@ -1292,7 +1292,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "Kind",
-        help: "For grouping and reporting only; it does not change where the unit sits in the organization or who it covers.",
+        help: "A new record belongs to a unit of kind Company, normally the nearest one above its owner; a top unit with companies below it is never used. A unit of kind Company also has a company profile on its form: legal name, tax number, address, bank account and logo. The other kinds are for grouping and reporting. The kind does not change where the unit sits in the organization or who it covers.",
         options: {
           company: "Company",
           division: "Division",
@@ -1304,6 +1304,30 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       location: {
         label: "Location",
         help: "Province and city where this unit is, such as 浙江省绍兴市. The AI assistant uses it to answer policies that differ by place, such as in-province and out-of-province travel allowances. Leave it empty to use the parent unit's. It is read once per conversation, so a change applies from the next conversation."
+      },
+      legal_name: {
+        label: "Legal Name",
+        help: "Registered full name of the company, as printed on contracts and invoices."
+      },
+      tax_id: {
+        label: "Tax Number",
+        help: "Tax or VAT number of the company, as printed on invoices."
+      },
+      registered_address: {
+        label: "Registered Address",
+        help: "Registered address of the company, written as it should print."
+      },
+      bank_name: {
+        label: "Bank",
+        help: "Bank and branch that hold the company's receiving account."
+      },
+      bank_account: {
+        label: "Bank Account",
+        help: "Account customers pay into. By default every internal member can see it and only administrators can change it."
+      },
+      logo: {
+        label: "Logo",
+        help: "Logo printed on the company's documents."
       },
       parent_business_unit_id: {
         label: "Parent Business Unit",
@@ -1323,7 +1347,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       active: {
         label: "Active",
-        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it who have record access by unit still see the records of its members."
+        help: "Turn off to retire the unit: sharing and other access given to this unit, or to a unit above it, no longer reaches its members or the units under it. People above it who have record access by unit still see the records of its members. People assigned to a position in this unit keep the permissions of that position: to end those, set Valid Until on the assignment or remove it."
       },
       effective_from: {
         label: "Effective From",
@@ -1398,7 +1422,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       is_primary: {
         label: "Primary Assignment",
-        help: "When the user is in multiple business units, this marks the canonical one for reporting."
+        help: "The person's main business unit; a person has at most one in each organization. The first business unit a person joins there is the main one. So is the next one joined after the main one has ended. Turning it on here turns it off on their other business units in that organization."
       },
       effective_from: {
         label: "Effective From",
@@ -1715,7 +1739,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Key",
-        help: "Preference key (e.g., theme, locale, plugin.ai.auto_save)"
+        help: "Which preference this is, for example the theme or the language."
       },
       value: {
         label: "Value",
@@ -1889,7 +1913,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "Client Discovery ID",
-        help: "Opaque identifier the provider uses to look this client up on the discovery path, kept apart from the public `client_id`"
+        help: "Identifier the provider uses to find this client during discovery. It is not the public “Client ID”."
       },
       client_secret: {
         label: "Client Secret",
@@ -1919,7 +1943,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "Token Endpoint Auth Method",
-        help: "e.g. client_secret_basic, client_secret_post, none"
+        help: "How the client proves who it is when it asks for a token, for example with its secret in the request header (`client_secret_basic`), with its secret in the request body (`client_secret_post`), or not at all (`none`)."
       },
       grant_types: {
         label: "Grant Types",
@@ -1935,7 +1959,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "Client-Credentials Scopes",
-        help: "JSON-serialized list of scopes the client may request on the client_credentials grant, where there is no user to consent — kept apart from `scopes`, which governs user-delegated grants"
+        help: "Scopes the client may request when it signs in as itself, with no user to consent, as a JSON list. What it may request on behalf of a user is in “Allowed Scopes”."
       },
       subject_type: {
         label: "Subject Type",
@@ -1943,11 +1967,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "Client JSON Web Key Set (for private_key_jwt / signed-request verification)"
+        help: "The client's public keys (JWKS), used to check what the client signs: its requests and its proof of identity."
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "URL of the client JSON Web Key Set"
+        help: "Web address where the client publishes its public keys (JWKS)."
       },
       dpop_bound_access_tokens: {
         label: "DPoP-bound Access Tokens",
@@ -2447,7 +2471,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "Read Claims From the ID Token Only",
-        help: "OIDC only. Read the email, name and groups from the identity provider’s verified ID token and do not call its userinfo endpoint. Turn it on for Microsoft Entra ID, whose userinfo answer carries no groups and no preferred_username. Off by default: a provider with a userinfo endpoint reads its claims from that answer. Change it with “Edit Sign-In Options”."
+        help: "OIDC only. Read the email, name and groups from the identity provider’s verified ID token and do not call its userinfo endpoint. Turn it on for Microsoft Entra ID, whose userinfo answer carries no groups and no user name. Off by default: a provider with a userinfo endpoint reads its claims from that answer. Change it with “Edit Sign-In Options”."
       },
       sign_out_of_idp: {
         label: "Sign Out of the Company Sign-In Too",
@@ -3166,7 +3190,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "Profile Source",
-        help: "The sys_scim_user projection currently sourcing this user's profile"
+        help: "The SCIM user this user's profile currently comes from."
       },
       revision: {
         label: "Revision",
@@ -3426,7 +3450,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "Suppressed Channels",
-        help: "Channels fan-out skipped because they are unavailable for this tenant, as [{channel, reason}]; reason is the closed set: transport_not_configured"
+        help: "Channels this notification was not sent through, as JSON, each with its reason. The one reason today is that sending through the channel is not set up."
       },
       dedup_key: {
         label: "Dedup Key",
@@ -3438,7 +3462,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "Source Record",
-        help: "Record id within source_object"
+        help: "ID of the related record. Its object is the one named in Source Object."
       },
       actor_id: {
         label: "Actor",
@@ -3507,17 +3531,21 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "File",
-        help: "The sys_file storage entry being attached"
+        help: "The stored file this attachment points to."
       },
       file_name: {
         label: "File Name",
-        help: "Denormalised copy of sys_file.name for fast list rendering"
+        help: "The stored file's name, copied here so that lists load quickly."
       },
       mime_type: {
         label: "MIME Type"
       },
       size: {
         label: "Size (bytes)"
+      },
+      version_number: {
+        label: "Version",
+        help: "Which version the current file is. Empty until a second version is uploaded."
       },
       uploaded_by: {
         label: "Uploaded By"
@@ -3576,7 +3604,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Attachments (JSON)",
-        help: "Attachments as a JSON array of { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Content up to the plugin-email budget (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB combined raw — ~350 KB of base64 at worst) is base64 in `inline`; larger content goes to the file-storage capability and the element carries `storageKey` instead, so the row stays bounded either way. filename/contentType/size/hash are PERMANENT audit evidence; out-of-row content is a delivery artifact and is deleted a grace window after the row reaches a terminal state, at which point `storageKey` is replaced by `contentReclaimedAt`."
+        help: "The attachments, as JSON: each one's name, type, size, hash, and its content or where the content is stored. Up to 256 KB in total is kept here; larger content goes to the file storage capability and is deleted some time after sending has ended. The name, type, size and hash are kept as audit evidence."
       },
       status: {
         label: "Status",
@@ -3606,7 +3634,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Related Record",
-        help: "Record id within related_object"
+        help: "ID of the related record. Its object is the one named in Related Object."
       },
       sent_by: {
         label: "Sent By"
@@ -3662,7 +3690,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "Attachments (JSON)",
-        help: "Attachments as a JSON array of { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. Content up to the plugin-email budget (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB combined raw — ~350 KB of base64 at worst) is base64 in `inline`; larger content goes to the file-storage capability and the element carries `storageKey` instead, so the row stays bounded either way. filename/contentType/size/hash are PERMANENT audit evidence; out-of-row content is a delivery artifact and is deleted a grace window after the row reaches a terminal state, at which point `storageKey` is replaced by `contentReclaimedAt`."
+        help: "The attachments, as JSON: each one's name, type, size, hash, and its content or where the content is stored. Up to 256 KB in total is kept here; larger content goes to the file storage capability and is deleted some time after sending has ended. The name, type, size and hash are kept as audit evidence."
       },
       status: {
         label: "Status",
@@ -3692,7 +3720,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "Related Record",
-        help: "Record id within related_object"
+        help: "ID of the related record. Its object is the one named in Related Object."
       },
       sent_by: {
         label: "Sent By"
@@ -3715,7 +3743,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Name",
-        help: "Dotted snake_case identifier (e.g. auth.password_reset)"
+        help: "The name used to send this template: lower-case words joined by dots and underscores, such as `auth.password_reset`."
       },
       package_id: {
         label: "Package",
@@ -3772,11 +3800,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "Variables (JSON)",
-        help: "JSON array of {name,type,required,description}"
+        help: "The variables the template uses, as a JSON list: each one's name, type, description, and whether it is required."
       },
       managed_by: {
         label: "Managed By",
-        help: "Record provenance: platform = framework built-in / package = app/package-declared (boot-seeded from declared email_template metadata) / admin = created in App Studio.",
+        help: "Where the template comes from: “platform” is built in, “package” is declared by an app or a package and added when the server starts, “admin” is created in App Studio.",
         options: {
           platform: "platform",
           package: "package",
@@ -3805,7 +3833,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Job Name",
-        help: "Unique job identifier (snake_case), unique across the whole installation — the job catalogue is a property of the deployment, not of an organization"
+        help: "The job's name, unique across the whole installation. Jobs belong to the deployment, not to an organization."
       },
       schedule_type: {
         label: "Schedule Type",
@@ -3848,11 +3876,30 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       failure_count: {
         label: "Failure Count"
       },
+      failures_in_a_row: {
+        label: "Failures in a Row",
+        help: "Runs that have failed since the last successful one. A run with retries counts once."
+      },
+      failing_since: {
+        label: "Failing Since",
+        help: "Start of the first failed run after the last successful one. Empty while the job works."
+      },
+      failure_notice_at: {
+        label: "Last Failure Notice At",
+        help: "When the administrators were last told that this job keeps failing"
+      },
       created_at: {
         label: "Created At"
       },
       updated_at: {
         label: "Updated At"
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Run Again",
+        confirmText: "Run {{ record.name }} again now? Its last run, of {{ record.last_run_at | datetime }}, did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
+        successMessage: "{{ result.job }} has started. Its new run is in this list."
       }
     }
   },
@@ -3904,6 +3951,22 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Created At"
       }
+    },
+    _views: {
+      recent: {
+        label: "Recent",
+        emptyState: {
+          title: "No job runs",
+          message: "No background job has run yet."
+        }
+      }
+    },
+    _actions: {
+      run_again: {
+        label: "Run Again",
+        confirmText: "Run {{ record.job_name }} again now? Its run of {{ record.started_at | datetime }} did not do all of its work. It runs as of now, not for the day of that run. A flow that goes through records by date leaves out the records it has already done. Any other job starts from the beginning, so it may repeat what it did before it failed.",
+        successMessage: "{{ result.job }} has started. Its new run is in this list."
+      }
     }
   },
   sys_job_queue: {
@@ -3916,7 +3979,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "Queue",
-        help: "Logical queue name (snake_case)"
+        help: "The queue this message is in."
       },
       idempotency_key: {
         label: "Idempotency Key",
@@ -3928,7 +3991,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "Metadata (JSON)",
-        help: "Serialized metadata bag (tenant_id, source_record, ...)"
+        help: "Extra details about the message, as JSON, such as its organization and the record it came from."
       },
       status: {
         label: "Status",
@@ -4030,6 +4093,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       error_count: {
         label: "Errors"
       },
+      document_counts: {
+        label: "Documents and Lines",
+        help: "Set when an import of documents with their lines has ended: how many documents and how many lines. An import that was broken off may leave it empty. The counts above are rows of the file"
+      },
       write_mode: {
         label: "Write Mode",
         options: {
@@ -4049,6 +4116,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "Failure Reason"
+      },
+      error_code: {
+        label: "Failure Code",
+        help: "Code beside the failure reason, set when the import was interrupted (IMPORT_JOB_INTERRUPTED)"
       },
       results: {
         label: "Row Results (sample)",
@@ -4095,7 +4166,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "Package ID",
-        help: "Legacy package manifest ID string. Use package_version_id for new records."
+        help: "ID of the package this item belongs to. Empty when it belongs to no package."
       },
       package_version_id: {
         label: "Package Version",
@@ -4283,6 +4354,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       name: {
         label: "Name"
       },
+      package_id: {
+        label: "Package ID"
+      },
       operation: {
         label: "Operation",
         options: {
@@ -4357,7 +4431,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "Items",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan."
+        help: "What this commit changed, as JSON: each item's type, its name, whether it existed before, and its previous version. Used to undo the commit."
       },
       item_count: {
         label: "Item Count"
@@ -4387,7 +4461,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Key",
-        help: "Specifier key inside the namespace (snake_case)."
+        help: "The setting's name within its namespace."
       },
       scope: {
         label: "Scope",
@@ -4403,11 +4477,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "Value",
-        help: "JSON-encoded value. Null when encrypted=true (see value_enc)."
+        help: "The setting's value, as JSON. Empty when “Encrypted” is on; the value is then in “Encrypted Value”."
       },
       encrypted: {
         label: "Encrypted",
-        help: "When true, the value is stored encrypted-at-rest in value_enc; value column is null."
+        help: "When on, the value is stored encrypted in “Encrypted Value” and “Value” stays empty."
       },
       locked: {
         label: "Locked",
@@ -4461,15 +4535,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "Key",
-        help: "Specifier key inside the namespace (snake_case)."
+        help: "The setting's name within its namespace."
       },
       value: {
         label: "Value",
-        help: "JSON-encoded value. Null when encrypted=true (see value_enc)."
+        help: "The setting's value, as JSON. Empty when “Encrypted” is on; the value is then in “Encrypted Value”."
       },
       encrypted: {
         label: "Encrypted",
-        help: "When true, the value is stored encrypted-at-rest in value_enc; value column is null."
+        help: "When on, the value is stored encrypted in “Encrypted Value” and “Value” stays empty."
       },
       locked: {
         label: "Locked",
@@ -4481,7 +4555,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "Encrypted Value",
-        help: "Handle of the sys_secret row holding the ciphertext. Set only when encrypted=true."
+        help: "Points to the secret that holds the encrypted value. Set only when “Encrypted” is on."
       },
       updated_by: {
         label: "Updated By",
@@ -4496,7 +4570,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "Opaque handle. The reference lives in the writing producer's own holder column — `sys_setting.value_enc`, a `secret:` ref on a business row, or a datasource `credentialsRef` — so a row unreferenced by `sys_setting` is not thereby unreferenced."
+        help: "Identifier of the secret. Whatever uses the secret keeps this identifier: a setting, a business record, a data source or the seals of the audit log. A secret that no setting points to may therefore still be in use."
       },
       created_at: {
         label: "Created At",
@@ -4607,7 +4681,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "Request ID",
-        help: "Correlates with sys_audit_log / tracing."
+        help: "ID of the request that made the change. Empty when none was recorded."
       }
     },
     _views: {
@@ -4729,15 +4803,15 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "Deviation Observed At",
-        help: "When this deployment last ADMITTED a value its own verified contract rejects, through an OS_ALLOW_LAX_* escape hatch. Deliberately does NOT clear verified_at: it withdraws only the irreversible half of what the certificate authorises — byte deletion stops, validation and tombstoning continue. Cleared by the next apply-mode run."
+        help: "When this deployment first let in, since the last run that writes changes, a value that its own verified rules reject, because an override (`OS_ALLOW_LAX_*`) was on. From then on, file contents are no longer deleted for good; checks and deletion marks continue, and “Verified At” is kept. Cleared by the next run that writes changes."
       },
       deviation_detail: {
         label: "Deviation Detail (JSON)",
-        help: "JSON-encoded first counterexample behind deviation_observed_at (object, field, type, parse issue), so an operator can find the value that closed the irreversible gate."
+        help: "The first value behind “Deviation Observed At”, as JSON: its object, field and type, and what was wrong with it. Use it to find the value that stopped the final deletion."
       },
       columns_moved_at: {
         label: "Columns Moved At",
-        help: "When this deployment last completed the COLUMN MOVE for this migration — the step that retypes the migrated columns and rewrites the values they hold into the new encoding. Separate evidence from applied_at and verified_at, which attest the backfill and its self-check only: a deployment can carry both and still store the legacy encoding. Null says exactly that, and is an expected steady state rather than an error — it is what a consumer that cannot read this field must assume."
+        help: "When this deployment last finished moving the columns of this migration: giving them their new type and rewriting their values in the new format. “Applied At” and “Verified At” do not cover this step; both can be set while the values are still in the old format. Empty means exactly that. It is a normal state, not an error."
       },
       created_at: {
         label: "Created At"
@@ -4757,11 +4831,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "Run ID",
-        help: "Identifies one run of one plan. Rows are keyed (run_id, seq)."
+        help: "Identifies one run of one plan. “Sequence” numbers the entries within the run."
       },
       seq: {
         label: "Sequence",
-        help: "Monotonic per-run sequence, from 0. The ORDERING AUTHORITY — created_at can tie at coarse clock resolution and can skew, so recovery never orders by it."
+        help: "The entry's number within its run, counting up from 0. This number decides the order, not “Created At”: two entries can have the same time, and clocks can be off."
       },
       kind: {
         label: "Kind",
@@ -4777,7 +4851,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "Migration ID",
-        help: "The named migration this run belongs to, when it has one — joins to sys_migration.id."
+        help: "The named migration this run belongs to, if it has one."
       },
       plan_hash: {
         label: "Plan Hash",
@@ -4816,7 +4890,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "Metadata Type",
-        help: "The artifact's registry type ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+        help: "What kind of item this row turns on or off, such as a flow, an action, a permission set or a webhook."
       },
       name: {
         label: "Name",
@@ -4854,7 +4928,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Source",
-        help: "Where the key came from. `local`: added on this host by `os plugin trust add`. `platform` and `cloud` are reserved for keys cached from the marketplace signing chain; nothing writes them yet.",
+        help: "Where the key came from. “Local”: added on this host with `os plugin trust add`. “Platform” and “Cloud” are reserved for keys that come with the marketplace's signatures; no key has them yet.",
         options: {
           local: "Local",
           platform: "Platform",
@@ -4871,7 +4945,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "Added By",
-        help: "Who added the key: for a `local` key, the operating-system account that ran `os plugin trust add`."
+        help: "Who added the key. For a key whose source is “Local”, it is the operating system account that ran `os plugin trust add`."
       },
       added_at: {
         label: "Added At",
@@ -4897,11 +4971,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "Clock ID",
-        help: "Well-known clock id: `lifecycle` is the ObjectQL lifecycle sweep, `sharing_passed_dates` the pass that applies unit membership and position assignment dates as they pass. One row per clock."
+        help: "Which clock this row keeps: that of the clean-up of old data, or that of the pass that applies the dates of business unit memberships and position assignments as they pass. One row per clock."
       },
       last_swept_at: {
         label: "Last Swept At",
-        help: "`lifecycle`: when the sweep last completed with no policy error on this datastore; on a datastore the process created from empty, the time the store was found empty, since no row there can be older. `sharing_passed_dates`: the instant up to which every passed date has been applied."
+        help: "For the clean-up of old data: when it last finished on this data store without a policy error, or, if the server created the store from empty, when the store was found empty. For the membership and assignment dates: the time up to which every passed date has been applied."
       },
       created_at: {
         label: "Created At"
@@ -4934,7 +5008,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "Snapshot",
-        help: "The cascade set as it stood at delete time, the master first, then its details in cascade order, plus the set_null references the delete cleared. Secret-channel refs are left out."
+        help: "The deleted records as they were when they were deleted: the main record first, then its detail records, then the links to them that the deletion cleared. Secrets are left out."
       },
       deleted_by: {
         label: "Deleted By",
@@ -4950,7 +5024,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "Purge After",
-        help: "The purge deadline, stamped at delete time as deleted_at plus retention_days. No entry is purged before it."
+        help: "When the entry may be removed for good: “Deleted At” plus “Retention (days)”, fixed when the record is deleted. It is not removed automatically before then; someone who manages the recycle bin can remove it earlier."
       },
       organization_id: {
         label: "Organization",
@@ -4981,6 +5055,37 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       created_at: {
         label: "Landed At",
         help: "When the seed loader first recorded the key in this organization."
+      }
+    }
+  },
+  sys_write_receipt: {
+    label: "Write Receipt",
+    pluralLabel: "Write Receipts",
+    description: "Whether a save was stored, one row per save: a save that is sent again under the same key is answered from it and not stored twice. The user in the key is the one the write is authorized as: the owner of an API key, the person an agent acts for.",
+    fields: {
+      id: {
+        label: "ID",
+        help: "With a key of the caller: a hash of the organization, the user and that key. Otherwise a random id."
+      },
+      state: {
+        label: "State",
+        help: "Whether the save was stored.",
+        options: {
+          done: "Stored",
+          void: "Not stored"
+        }
+      },
+      fingerprint: {
+        label: "Fingerprint",
+        help: "A hash of what was sent. The same key with other content is refused."
+      },
+      result: {
+        label: "Result",
+        help: "The records the save wrote, by object, id and action, as JSON. No field values."
+      },
+      created_at: {
+        label: "Created At",
+        help: "When this row was written."
       }
     }
   },
@@ -5269,6 +5374,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       source: {
         label: "Source",
         help: "The source as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise."
+      },
+      source_label: {
+        label: "Source Name",
+        help: "The source's own label, as its author wrote it. Written again whenever the source is registered with another one."
       },
       package_id: {
         label: "Package",

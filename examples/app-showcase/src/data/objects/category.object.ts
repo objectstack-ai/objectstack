@@ -3,8 +3,11 @@
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 /**
- * Category — a self-referencing hierarchy (tree). `parent` points back at
- * the same object, exercising recursive/hierarchical relationships.
+ * Category — a self-referencing hierarchy. `parent` is a `tree` field, so the
+ * platform knows that these records form a tree: the server refuses a loop, and
+ * the reader filter of a report (`showcase_quantity_by_product`) that offers
+ * categories counts everything below the chosen one. `showcase_business_unit`
+ * is the other form, a plain lookup back to its own object.
  */
 export const Category = ObjectSchema.create({
   name: 'showcase_category',
@@ -20,7 +23,7 @@ export const Category = ObjectSchema.create({
 
   fields: {
     name: Field.text({ label: 'Name', required: true, searchable: true, maxLength: 120, group: 'category' }),
-    parent: Field.lookup('showcase_category', { label: 'Parent Category', allowCreate: true, group: 'category' }),
+    parent: { type: 'tree', label: 'Parent Category', reference: 'showcase_category', group: 'category' },
     color: Field.color({ label: 'Color', group: 'display' }),
     sort_order: Field.number({ label: 'Sort Order', min: 0, defaultValue: 0, group: 'display' }),
   },

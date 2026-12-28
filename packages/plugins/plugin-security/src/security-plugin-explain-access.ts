@@ -67,18 +67,21 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import { resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { askedByAWrite, isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withOwnCompanyDefaultWithheld, withOwnCompanyDefaultWithheldFromTransfer, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
-import { resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
+import { resolveCeilingDepth, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
+import type { UnitShareAnswer, UnitShareRow } from './explain-unit-shares.js';
 import { withEngineTimezone } from './engine-context-timezone.js';
-import { grantRowPolicySpeaks } from './external-owd-grant-stamp.js';
+import {
+  declaresAllRecords, externalGrantHolder, externalGrantPatch, grantRowPolicySpeaks, type GrantHolder,
+} from './external-owd-grant-stamp.js';
+import { delegatedSharingReadFilter } from './security-plugin-read-filter.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
-import { pendingApproverReadAdmission } from './pending-approver-read-admission.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
 import { resolveModifyAllRecordAccess } from './security-plugin-sharing-verdicts.js';
 import { computedFieldsNotServedWhole, foldComputedFieldReads } from './field-masker.js';
@@ -87,7 +90,6 @@ import {
   delegatedOrganizationRefusal,
   explainAccessForAsker,
   explainRecordsForAsker,
-  intersectDelegatedScope,
   readSysUserRow,
   resolveDelegatorContext,
 } from './explain-engine.js';
@@ -101,6 +103,7 @@ import {
  * for which members are getters.
  */
 export interface ExplainAccessHost {
+  readonly companyDepth: SecurityPlugin['companyDepth'];
   readonly baselinePermissionSets: SecurityPlugin['baselinePermissionSets'];
   readonly logger: SecurityPlugin['logger'];
   readonly delegatedAdminGate: SecurityPlugin['delegatedAdminGate'];
@@ -117,6 +120,7 @@ export interface ExplainAccessHost {
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
   foldFieldRequiredPermissions: SecurityPlugin['foldFieldRequiredPermissions'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
+  pendingApproverUngrantedRead: SecurityPlugin['pendingApproverUngrantedRead'];
   readRowById: SecurityPlugin['readRowById'];
   resolveHopWithheldFields: SecurityPlugin['resolveHopWithheldFields'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
@@ -157,24 +161,33 @@ export async function mayDescribeAnotherUser(
   userId: string,
   callerContext?: any,
 ): Promise<boolean> {
-  if (callerContext?.isSystem === true) return true;
+  return (await describableAmong.call(this, [userId], callerContext)).has(userId);
+}
+
+/**
+ * {@link mayDescribeAnotherUser} for several people at once: those of `userIds`
+ * the caller may describe. The caller's own sets and scopes are resolved once
+ * for all, and each read names every person.
+ */
+export async function describableAmong(
+  this: Pick<ExplainAccessHost, 'delegatedAdminGate' | 'permissionEvaluator' | 'resolvePermissionSetsForContext'>,
+  userIds: readonly string[],
+  callerContext?: any,
+): Promise<Set<string>> {
+  if (callerContext?.isSystem === true) return new Set(userIds);
   const callerSets = await this.resolvePermissionSetsForContext(callerContext).catch(() => []);
-  const held = this.permissionEvaluator.getSystemPermissions(callerSets);
-  if (held.has('manage_users')) return true;
-  const organizationLevel = this.delegatedAdminGate
-    ? await this.delegatedAdminGate
-        .organizationAdminCoversUser(callerSets, userId, callerContext)
-        .catch(() => false)
-    : false;
-  return organizationLevel || (this.delegatedAdminGate
-    ? await this.delegatedAdminGate
-        .scopesCoverUser(callerSets, userId, callerContext)
-        .catch(() => false)
-    : false);
+  if (this.permissionEvaluator.getSystemPermissions(callerSets).has('manage_users')) return new Set(userIds);
+  const gate = this.delegatedAdminGate;
+  if (!gate) return new Set();
+  const covered = await gate.organizationAdminCoversUsers(callerSets, userIds, callerContext).catch(() => new Set<string>());
+  const others = userIds.filter((id) => !covered.has(id));
+  if (others.length === 0) return covered;
+  const delegated = await gate.scopesCoverUsers(callerSets, others, callerContext).catch(() => new Set<string>());
+  return new Set([...covered, ...delegated]);
 }
 
 /** The members of the security plugin the explain answer reads. */
-type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
+type ExplainCallerHost = Pick<ExplainAccessHost, 'companyDepth' | 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
 
 /**
  * The `security/explain` answer for a caller: the body both explain doors
@@ -415,8 +428,27 @@ async function explainForCallerSettledOnce(
       : false;
     return { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess };
   };
-  const withWriteScope = async (o: string, c: any): Promise<any> =>
-    actsOnBehalfOf(c) ? c : { ...c, __writeScope: await this.resolveWriteScopeForSharing(o, c) };
+  // Step 2.6's other stamp on a by-id write, on EVERY object: whether a grant's
+  // row rule speaks for an external member, so the object's own model stands.
+  // Whose grants answer is step 2.6's own choice (`externalGrantHolder`), and
+  // `depths` are the write's own depths ({@link declaresAllRecords}).
+  const rowRuleStamp = async (
+    o: string, c: any, op: 'update' | 'delete', depths: ReadonlyArray<RecordDepth | undefined>, delegator?: GrantHolder,
+  ): Promise<Record<string, unknown>> => {
+    if (!isExternalAudienceContext(c)) return {};
+    const meta = await this.getObjectSecurityMeta(o);
+    const own: GrantHolder = { sets: await this.resolvePermissionSetsForContext(c), context: c };
+    const { sets, context: holder } = externalGrantHolder(meta, own, delegator);
+    return externalGrantPatch(
+      c, o, 'write', (rlsOp) => this.collectRLSPolicies(sets, o, rlsOp, (holder?.positions ?? []) as string[], holder), op,
+      declaresAllRecords(meta, this.permissionEvaluator, 'write', o, sets, depths),
+    );
+  };
+  const withWriteScope = async (o: string, c: any, op: 'update' | 'delete'): Promise<any> => {
+    if (actsOnBehalfOf(c)) return c;
+    const depth = await this.resolveWriteScopeForSharing(o, c);
+    return { ...c, __writeScope: depth, ...(await rowRuleStamp(o, c, op, [depth])) };
+  };
   /**
    * [#24646 / ADR-0090 D10] The two contexts the by-id write path hands
    * plugin-sharing's per-record gate for an on-behalf-of principal, built as
@@ -436,7 +468,7 @@ async function explainForCallerSettledOnce(
    * the organization the write runs in, on a walled posture: the prologue
    * refuses it there ({@link delegatedOrganizationRefusal}).
    */
-  const delegatedWriteContexts = async (o: string, c: any): Promise<{ agent: any; delegator: any } | null> => {
+  const delegatedWriteContexts = async (o: string, c: any, op: 'update' | 'delete'): Promise<{ agent: any; delegator: any } | null> => {
     const del = await resolveDelegatorContext(this.ql, c);
     if (del.kind !== 'resolved') return null;
     if (delegatedOrganizationRefusal(c, del.context, this.tenancyPosture) !== undefined) return null;
@@ -446,11 +478,12 @@ async function explainForCallerSettledOnce(
       this.getObjectSecurityMeta(o),
     ]);
     const delegatorDepth = await resolveRecordDepth(this, 'write', o, del.context, delegatorSets, { isPrivate: meta.isPrivate });
-    const declared = this.permissionEvaluator.getDeclaredScope('write', o, sets, { isPrivate: meta.isPrivate });
+    const agentDepth = await resolveCeilingDepth(this, 'write', o, c, sets, { isPrivate: meta.isPrivate });
     const agent = {
       ...c,
-      __writeScope: { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope } satisfies RecordDepth,
+      __writeScope: agentDepth,
       __delegatorWriteScope: delegatorDepth,
+      ...(await rowRuleStamp(o, c, op, [agentDepth, delegatorDepth], { sets: delegatorSets, context: del.context })),
     };
     return { agent, delegator: { ...agent, userId: c.onBehalfOf.userId, onBehalfOf: undefined, __writeScope: delegatorDepth } };
   };
@@ -461,10 +494,10 @@ async function explainForCallerSettledOnce(
    * admits, as the delegator — the sharing middleware's two calls, in its
    * order ({@link delegatedWriteContexts}).
    */
-  const delegatedWriteGate = (gate: (o: string, rid: string, c: any) => Promise<boolean>) =>
+  const delegatedWriteGate = (op: 'update' | 'delete', gate: (o: string, rid: string, c: any) => Promise<boolean>) =>
     async (o: string, rid: string, c: any): Promise<boolean> => {
-      if (!actsOnBehalfOf(c)) return gate(o, rid, await withWriteScope(o, c));
-      const legs = await delegatedWriteContexts(o, c);
+      if (!actsOnBehalfOf(c)) return gate(o, rid, await withWriteScope(o, c, op));
+      const legs = await delegatedWriteContexts(o, c, op);
       if (!legs) return false;
       if (!(await gate(o, rid, legs.agent))) return false;
       return gate(o, rid, legs.delegator);
@@ -477,6 +510,25 @@ async function explainForCallerSettledOnce(
   // direction).
   const readFilterWithReadScope = (o: string, c: any): Promise<unknown | null> =>
     this.resolveSharingReadFilter(o, { ...c, __readScope: undefined });
+  // An agent acting for an external member, on an object without an owner: the
+  // read door's own two calls, whose stamps the bare delegated context lacks.
+  // `null` hands every other delegated read back to the call below it.
+  const delegatedUnownedReadFilter = async (o: string, c: any): Promise<{ filter: unknown | null } | null> => {
+    if (!isExternalAudienceContext(c) || !(await this.getObjectSecurityMeta(o)).unownedBusinessObject) return null;
+    const del = await resolveDelegatorContext(this.ql, c);
+    if (del.kind !== 'resolved') return null;
+    if (delegatedOrganizationRefusal(c, del.context, this.tenancyPosture) !== undefined) return { filter: { id: '__deny_all__' } };
+    const [sets, delegatorSets] = await Promise.all([
+      this.resolvePermissionSetsForContext(c),
+      this.resolvePermissionSetsForContext(del.context),
+    ]);
+    return { filter: await delegatedSharingReadFilter.call(this, o, { sets, context: c }, { sets: delegatorSets, context: del.context }) };
+  };
+
+  // [ADR-0170 D4] One reader for the whole explanation, a batch included: it
+  // reads the explained person's units once, and is dropped with it. The name
+  // is `UNIT_GRANTS_SERVICE` in plugin-sharing, which registers it.
+  let unitGrants: { read(request: { object: string; userId?: string; rows: readonly UnitShareRow[]; askedBy: unknown }): Promise<Array<UnitShareAnswer | null>> } | undefined;
 
   /**
    * [#29112] The engine's deps for one explanation: of the record `rid`, or
@@ -495,6 +547,7 @@ async function explainForCallerSettledOnce(
       sharingServiceWired: this.resolveKernelService?.('sharing') != null,
       resolveSets: (c: any) => this.resolvePermissionSetsForContext(c),
       evaluator: this.permissionEvaluator,
+      companyDepth: this.companyDepth,
       getObjectSecurityMeta: (o: string) => this.getObjectSecurityMeta(o),
       requiredCaps: (meta: any, engineOp: string) => requiredCapsForOperation(meta, engineOp),
       computeRlsFilter: (sets, o, engineOp, c) => this.computeRlsFilter(sets as any, o, engineOp, c),
@@ -556,7 +609,7 @@ async function explainForCallerSettledOnce(
       // the pending approver's read — asked through the same judgment the
       // read door, `canReadObject` and `getReadFilter` ask.
       pendingApproverReadScope: (o, engineOp, c, delSets) =>
-        pendingApproverReadAdmission(this.resolveKernelService, o, engineOp, c, delSets as any),
+        this.pendingApproverUngrantedRead(o, engineOp, c, delSets as any),
       // ── record-grained deps (only consulted when recordId is present) ──
       computeLayeredRlsFilter: async (sets, o, engineOp, c) =>
         this.computeLayeredRlsFilter(
@@ -576,8 +629,11 @@ async function explainForCallerSettledOnce(
       },
       ...(sharing && typeof sharing.buildReadFilter === 'function'
         ? {
-            sharingReadFilter: (o: string, c: any) =>
-              actsOnBehalfOf(c) ? sharing.buildReadFilter(o, c) : readFilterWithReadScope(o, c),
+            sharingReadFilter: async (o: string, c: any) => {
+              if (!actsOnBehalfOf(c)) return readFilterWithReadScope(o, c);
+              const unowned = await delegatedUnownedReadFilter(o, c);
+              return unowned ? unowned.filter : sharing.buildReadFilter(o, c);
+            },
           }
         : {}),
       // [ADR-0155 D4, Q2 as ruled] A share-grant leaf in that filter, resolved
@@ -644,6 +700,13 @@ async function explainForCallerSettledOnce(
         // manager — the exact behaviour this binding had before the gate.
         ? { listRecordShares: (o: string, rid: string) => sharing.listShares(o, rid, { isSystem: true }) }
         : {}),
+      // [ADR-0170 D4] …and what a row among them that names a business unit
+      // gives the explained person, from the service that enforces it. The
+      // units' names are read as the person asking may read them.
+      unitShares: async (o, rows, c) => {
+        unitGrants ??= this.resolveKernelService?.('unitGrants')?.forOperation();
+        return await unitGrants?.read({ object: o, userId: c?.userId, rows, askedBy: callerContext }) ?? [];
+      },
       // [ADR-0155 ② ruled R2] Whether share grants count on the object at all:
       // the sharing service's own verdict, asked of it, never restated here.
       ...(sharing && typeof sharing.shareGrantsInertReason === 'function'
@@ -656,13 +719,17 @@ async function explainForCallerSettledOnce(
       ...(sharing && typeof sharing.listApprovalReadGrants === 'function'
         ? { listApprovalReadGrants: (o: string, rid: string, c: any) => sharing.listApprovalReadGrants(o, rid, c) }
         : {}),
+      // [ADR-0168 D3.1] Whether the default visibility admits the EXPLAINED principal for the record's company.
+      ...(sharing && typeof sharing.ownCompanyDefaultAdmits === 'function'
+        ? { ownCompanyDefaultAdmits: (o: string, rid: string, c: any, op: 'read' | 'write') => sharing.ownCompanyDefaultAdmits(o, rid, c, op) }
+        : {}),
       ...(sharing && typeof sharing.canEdit === 'function'
-        ? { canEditRecord: delegatedWriteGate((o, rid, c) => sharing.canEdit(o, rid, c)) }
+        ? { canEditRecord: delegatedWriteGate('update', (o, rid, c) => sharing.canEdit(o, rid, c)) }
         : {}),
       // [ADR-0111 D3] The narrower delete gate — an edit share opens update
       // but not delete, so a delete explanation must consult this.
       ...(sharing && typeof sharing.canDelete === 'function'
-        ? { canDeleteRecord: delegatedWriteGate((o, rid, c) => sharing.canDelete(o, rid, c)) }
+        ? { canDeleteRecord: delegatedWriteGate('delete', (o, rid, c) => sharing.canDelete(o, rid, c)) }
         : {}),
       // [#5493 / ADR-0105 D3] The by-id write gate's deferral, asked through
       // the sharing service's own probe, the member its middleware asks
@@ -675,8 +742,8 @@ async function explainForCallerSettledOnce(
       ...(sharing && typeof sharing.probeAuthoredRowWrite === 'function'
         ? {
             probeAuthoredRowWrite: async (o: string, rid: string, op: AuthoredRowWriteOperation, c: any) => {
-              if (!actsOnBehalfOf(c)) return sharing.probeAuthoredRowWrite(o, rid, op, await withWriteScope(o, c));
-              const legs = await delegatedWriteContexts(o, c);
+              if (!actsOnBehalfOf(c)) return sharing.probeAuthoredRowWrite(o, rid, op, await withWriteScope(o, c, op));
+              const legs = await delegatedWriteContexts(o, c, op);
               return legs ? sharing.probeAuthoredRowWrite(o, rid, op, legs.agent) : 'abstain';
             },
           }
@@ -685,6 +752,8 @@ async function explainForCallerSettledOnce(
       // the caller-context by-id read, every data middleware included.
       recordAbsentToCaller: (o: string, rid: string, c: any) =>
         absentUnderCallerRead(() => this.readRowById(o, rid, c)),
+      recordAbsentToWrite: (o: string, rid: string, c: any) =>
+        askedByAWrite(() => absentUnderCallerRead(() => this.readRowById(o, rid, c))),
       // [ADR-0055] The master-detail write check a by-id update, delete or
       // transfer meets at step 2.8, served as
       // `ISecurityService.checkControlledByParentWrite` and asked with the
@@ -699,7 +768,8 @@ async function explainForCallerSettledOnce(
       // access path's queue basis), and the tri-state sharing write verdict
       // the ownership gate's claim admission reads.
       ...(ownershipQueues ? { queueMember: (u: string, q: string, org: string | null) => ownershipQueues.isMember(u, q, org) } : {}),
-      claimVerdict: (o: string, rid: string, c: any) => this.resolveSharingWriteVerdict('update', o, rid, c),
+      // A default visibility opens no change of owner, so the claim is asked without it, as at the gate.
+      claimVerdict: (o: string, rid: string, c: any) => this.resolveSharingWriteVerdict('update', o, rid, withOwnCompanyDefaultWithheld(c ?? {})),
     };
   };
 
@@ -728,8 +798,10 @@ async function explainForCallerSettledOnce(
   };
   // [#42434] Each operation is evaluated as the singular call evaluates it,
   // against the context settled once above, and settled on its own.
+  // [ADR-0168 D3.1] A transfer is asked as the write door asks it: without what own company opens to a colleague.
+  const contextOf = (op: ExplainOperation) => (op === 'transfer' ? withOwnCompanyDefaultWithheldFromTransfer(targetContext) : targetContext);
   const evaluate = (op: ExplainOperation): Promise<ExplainDecision> => recordIds
-    ? explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation: op, context: targetContext }, recordIds, asker)
-    : explainAccessForAsker(depsFor(recordId), { object, operation: op, context: targetContext, recordId }, asker);
+    ? explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation: op, context: contextOf(op) }, recordIds, asker)
+    : explainAccessForAsker(depsFor(recordId), { object, operation: op, context: contextOf(op), recordId }, asker);
   return Promise.allSettled(operations.map(evaluate));
 }

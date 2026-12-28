@@ -22,7 +22,7 @@
 // re-gated behind the dispatch prerequisites would bind nothing and this proof
 // would fail.
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MessagingServicePlugin } from '@objectstack/service-messaging';
 import { AutoEnqueuer, WebhookOutboxPlugin } from '@objectstack/plugin-webhooks';
@@ -99,7 +99,8 @@ describe('objectstack verify WEBHOOK: a declared webhook is dispatched from the 
         payload: { recordId: 't1' },
         timestamp: '2026-10-19T00:00:00.000Z',
       });
-      await new Promise((r) => setTimeout(r, 0));
+      // The enqueue follows a read of what the webhook sent about the record before.
+      await vi.waitFor(() => expect(enqueued).toHaveLength(1), { timeout: 5_000 });
     } finally {
       await enqueuer.stop();
     }

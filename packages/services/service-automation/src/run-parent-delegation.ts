@@ -40,6 +40,8 @@
 
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
+import { carryAdmittedSession } from '@objectstack/core';
+import { handUpPassedSteps } from './resume-judges.js';
 import { runOnBehalfOf, type SeededRunContext } from './runtime-identity.js';
 import type { SuspendedRun } from './engine.js';
 
@@ -81,11 +83,16 @@ function endingActOf(context: AutomationContext | undefined): EndingAct | undefi
 /**
  * Carry onto `signal`, the parent resume the engine built for a child that
  * ended, the delegation the child's ending segment ran as
- * (`endingContext`). Returns `signal`.
+ * (`endingContext`), the session that admitted it (`admitted-session.ts`,
+ * `@objectstack/core`), and the steps passed under it (./resume-judges.ts).
+ * Returns `signal`.
  */
 export function carryChildEndingDelegation(signal: ResumeSignal, endingContext: AutomationContext | undefined): ResumeSignal {
     const act = endingActOf(endingContext);
     if (act) Object.assign(signal, { [CHILD_ENDING_DELEGATION]: act });
+    // The parent goes on in the same request: the session that admitted it goes with it.
+    Object.assign(signal, carryAdmittedSession(endingContext, {}));
+    handUpPassedSteps(signal, endingContext);
     return signal;
 }
 
@@ -95,6 +102,11 @@ export function carryChildEndingDelegation(signal: ResumeSignal, endingContext: 
  */
 export function withChildEndingContext<R extends AutomationResult>(result: R, endingContext: AutomationContext | undefined): R {
     return Object.assign(result, { [CHILD_ENDING_CONTEXT]: endingContext ?? null });
+}
+
+/** The context {@link withChildEndingContext} handed back on `childResult`; `undefined` when it handed back none. */
+export function childEndingContextOf(childResult: AutomationResult): AutomationContext | undefined {
+    return ((childResult as unknown as Record<symbol, unknown>)[CHILD_ENDING_CONTEXT] as AutomationContext | null | undefined) ?? undefined;
 }
 
 /**

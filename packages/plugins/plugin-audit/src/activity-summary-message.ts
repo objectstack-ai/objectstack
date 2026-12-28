@@ -77,6 +77,15 @@
  * authored sentence as stored. A tenant that reworded a packaged milestone's
  * `summary` keeps its words (ADR-0029 D9.2a), as a reworded validation message
  * does.
+ *
+ * ## A record with no title
+ *
+ * [#45078] The mirror stores the record's id as the label of a record that has
+ * no title, and `record_label` keeps it. An id tells a reader nothing, so no
+ * sentence quotes it: a label that is the record's own id
+ * ({@link isRecordIdLabel}) composes through the template's `…Untitled` twin,
+ * which names the object alone. The code keeps its shape, so a row stored
+ * before the twins existed reads without its id as well.
  */
 
 import {
@@ -367,30 +376,47 @@ export function boundedChangeSide(field: unknown, value: ActivitySummaryValue, m
 }
 
 /**
+ * [#45078] Whether a stored label is no title but the writer's floor for a
+ * record without one: the record's own id, or nothing where the write reported
+ * no id (`audit-writers.ts` `recordLabel`).
+ */
+function isRecordIdLabel(label: string, recordId: unknown): boolean {
+  return label === '' || (recordId !== undefined && recordId !== null && label === String(recordId));
+}
+
+/**
  * The summary `message` reads as in `locale`, or `undefined` when that locale
  * has no template for it. A locale whose bundle answers only the field-less
  * `activityUpdated` (an app's own locale, written before the named-field
  * template existed) gets that localized frame for a named-field code, never an
  * English one with its field names.
+ *
+ * [#45078] `recordId` is the id of the record the row is about. A label that is
+ * that id composes through the `…Untitled` twin, which has no place for it. A
+ * locale whose bundle has the template and not its twin (an app's own locale)
+ * keeps its own frame, the label in it, rather than change language.
  */
 export function composeActivitySummary(
   message: ActivitySummaryMessage,
   locale: ActivitySummaryLocale,
+  recordId?: unknown,
 ): string | undefined {
   const { translate } = locale;
   switch (message.key) {
     case 'activityCreated':
     case 'activityDeleted':
-    case 'activityUpdated':
-      return translate(`messages.${message.key}`, {
-        object: objectLabelIn(locale, message.object),
-        label: message.label,
-      });
+    case 'activityUpdated': {
+      const frame = { object: objectLabelIn(locale, message.object), label: message.label };
+      const untitled = isRecordIdLabel(message.label, recordId)
+        ? translate(`messages.${message.key}Untitled`, frame)
+        : undefined;
+      return untitled ?? translate(`messages.${message.key}`, frame);
+    }
     case 'activityUpdatedFields': {
       const frame = { object: objectLabelIn(locale, message.object), label: message.label };
-      if (translate('messages.activityUpdatedFields', { ...frame, fields: '' }) === undefined) {
-        return translate('messages.activityUpdated', frame);
-      }
+      const has = (key: string): boolean => translate(`messages.${key}`, { ...frame, fields: '' }) !== undefined;
+      const untitled = isRecordIdLabel(message.label, recordId) && has('activityUpdatedFieldsUntitled');
+      if (!untitled && !has('activityUpdatedFields')) return translate('messages.activityUpdated', frame);
       const fields = locale.getObjectDef(message.object)?.fields;
       const items = message.fields.map((key) => fieldLabelForSummary(key, fields?.[key]));
       if (message.more > 0) {
@@ -399,7 +425,10 @@ export function composeActivitySummary(
             interpolate(enMessages.activityMoreFields as string, { count: message.more }),
         );
       }
-      return translate('messages.activityUpdatedFields', { ...frame, fields: listJoinerFor(locale.locale)(items) });
+      return translate(`messages.${untitled ? 'activityUpdatedFieldsUntitled' : 'activityUpdatedFields'}`, {
+        ...frame,
+        fields: listJoinerFor(locale.locale)(items),
+      });
     }
     case 'fieldChanges': {
       const fields = locale.getObjectDef(message.object)?.fields;
@@ -443,8 +472,16 @@ export function composeActivitySummary(
 }
 
 /** The stored sentence for `message`: the write locale's, else the English catalog's. */
-export function composeStoredSummary(message: ActivitySummaryMessage, locale: ActivitySummaryLocale): string {
-  return composeActivitySummary(message, locale) ?? composeActivitySummary(message, withEnglishMessages(locale)) ?? '';
+export function composeStoredSummary(
+  message: ActivitySummaryMessage,
+  locale: ActivitySummaryLocale,
+  recordId?: unknown,
+): string {
+  return (
+    composeActivitySummary(message, locale, recordId) ??
+    composeActivitySummary(message, withEnglishMessages(locale), recordId) ??
+    ''
+  );
 }
 
 const SINGLE_TEMPLATE_KEYS: ReadonlySet<string> = new Set(['activityCreated', 'activityDeleted', 'activityUpdated']);
@@ -702,7 +739,7 @@ export function localizeActivityRow(
     const message = readActivitySummaryMessage(metadata[ACTIVITY_SUMMARY_MESSAGE_KEY]);
     if (message) {
       try {
-        const text = composeActivitySummary(message, locale);
+        const text = composeActivitySummary(message, locale, row.record_id);
         if (text) row.summary = text;
       } catch {
         // Composing must never fail the read: the stored sentence stands.
@@ -776,7 +813,7 @@ export function installActivitySummaryLocale(
   engine.registerMiddleware(
     async (ctx, next) => {
       if (ctx.operation !== 'find' && ctx.operation !== 'findOne') return next();
-      const added = ensureJudgedColumnsProjected(ctx.ast, ['summary'], ['metadata']);
+      const added = ensureJudgedColumnsProjected(ctx.ast, ['summary'], ['metadata', 'record_id']);
       await next();
       const list = (Array.isArray(ctx.result) ? ctx.result : ctx.result ? [ctx.result] : []) as unknown[];
       const locale = readerSummaryLocale(getI18n(), ctx.context?.locale, getObjectDef, getPackagedObjectBase);

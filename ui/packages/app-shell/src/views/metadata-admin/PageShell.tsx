@@ -198,8 +198,8 @@ export function WritabilityBadge({
         }
         title={
           entry?.overrideSource === 'env'
-            ? 'Writable via the OS_METADATA_WRITABLE env var: it opens the items no package ships, never an item a package ships'
-            : 'Writable per ADR-0005 overlay opt-in'
+            ? t('engine.typeState.writableEnv', locale)
+            : t('engine.typeState.writableOverlay', locale)
         }
         data-state-word={word}
       >
@@ -333,10 +333,10 @@ export function PageShell({
             {subtitle && (
               <div className="text-xs text-muted-foreground truncate">{subtitle}</div>
             )}
-            {/* `ml-auto` keeps stats and actions right-aligned on whichever
+            {/* `ms-auto` keeps stats and actions at the end on whichever
                 line they land on; they wrap among themselves only when even
                 a line of their own is too narrow. */}
-            <div className="ml-auto flex flex-wrap items-center justify-end gap-2 min-w-0">
+            <div className="ms-auto flex flex-wrap items-center justify-end gap-2 min-w-0">
               {stats?.map((s, i) => (
                 <div
                   key={i}

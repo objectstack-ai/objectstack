@@ -252,7 +252,7 @@ describe('ChatbotEnhanced (AI Elements composition)', () => {
     expect(screen.queryByText(/query_data/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Picked the query_data tool/i)).not.toBeInTheDocument();
     // Sources trigger renders count
-    expect(screen.getByText(/Used 1 sources/i)).toBeInTheDocument();
+    expect(screen.getByText(/Used 1 source$/i)).toBeInTheDocument();
   });
 
   it('renders raw tool invocations and reasoning in debug mode', () => {

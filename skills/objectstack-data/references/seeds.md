@@ -1,6 +1,6 @@
 ## Seed Data & Fixtures (`defineSeed()`)
 
-`check:skill-examples` skips every block here: each seeds an object imported from the app's object files.
+`check:skill-examples` skips every `defineSeed` block here: each seeds an object imported from the app's object files.
 
 > The factory is `defineSeed` — **not** `defineDataset`, the unrelated
 > analytics semantic layer (`@objectstack/spec/ui`).
@@ -14,7 +14,6 @@
 ```ts
 import { defineSeed } from '@objectstack/spec/data';
 import { Status } from '../objects/status.object';
-import { Category } from '../objects/category.object';
 
 export const statusSeed = defineSeed(Status, {
   externalId: 'code',
@@ -25,15 +24,7 @@ export const statusSeed = defineSeed(Status, {
   ],
 });
 
-export const categorySeed = defineSeed(Category, {
-  externalId: 'slug',
-  env: ['dev', 'test'],
-  records: [
-    { slug: 'electronics', name: 'Electronics' },
-  ],
-});
-
-export const SeedData = [statusSeed, categorySeed];
+export const SeedData = [statusSeed];
 ```
 
 ### `Seed` fields
@@ -83,20 +74,11 @@ person deleted; `seed-replayer` with `{ reseed: true }` restores it.
 ### Columns the app owns — `columns.FIELD.applyOn`
 
 For a column a job or an admin advances after the first load, declare
-`applyOn: 'create'`: written when the seed creates the row, left as the row
+`columns: { status: { applyOn: 'create' } }`: written when the seed creates the row, left as the row
 holds it on every replay (`update` never writes it).
 Each key must be a field of the object or an injected system column —
 `defineSeed` refuses one that is not. Same values and meaning as an import
 mapping entry's `applyOn` (objectstack-api).
-
-```ts
-defineSeed(Invoice, {
-  externalId: 'number',
-  mode: 'upsert',
-  columns: { status: { applyOn: 'create' } },
-  records: [{ number: 'INV-001', status: 'draft', amount: 1200 }],
-});
-```
 
 ### `externalId` selection
 
@@ -112,10 +94,11 @@ Externally sourced rows key on `'external_id'`.
 
 ### Relationship references
 
-For `lookup` fields, supply the target record's **natural key**. The
-loader resolves it, and lookups order the load:
-a child loads after its parent however the array lists them (array order
-only breaks ties).
+For a reference field (`lookup`, `master_detail`, `user`, `tree`), supply the
+target record's **natural key**. The loader resolves it, and a reference to
+another object orders the load: a child loads after its parent however the
+array lists them (array order only breaks ties). A `tree` parent is a row of
+the same dataset and may come after its child.
 
 > If a lookup value matches no natural key, the loader falls back to
 > resolving it as the target's `id`. Rely on it only for records you didn't
@@ -188,3 +171,34 @@ So never mask or placeholder a sample value: no `138****4207`,
 `https://example.com/a` for a `url`; a `select` value is an option `value`,
 never its label. Never downgrade a field type (an `address` to `text`) to make a
 seed load.
+
+### A file that keeps arriving: a named import mapping
+
+<!-- os:check -->
+```ts
+import { defineMapping } from '@objectstack/spec/data';
+
+defineMapping({
+  name: 'purchase_order_file', targetObject: 'purchase_order',
+  mode: 'upsert', upsertKey: ['order_no'],
+  fieldMapping: [{ source: 'Order No.', target: 'order_no' }],
+  children: [{
+    targetObject: 'purchase_order_line', absentLines: 'delete',
+    fieldMapping: [{ source: 'Product', target: 'product' }],
+  }],
+});
+```
+
+Register it in `defineStack({ mappings })`. `POST /api/v1/data/:object/import` applies it
+with `mappingName` and writes only the columns it maps.
+
+- `children` (one): each file row is one line; a row that fills no document column, or
+  repeats its key, belongs to the document above. The lines' object has a `master_detail`
+  to the document. A document is written with its lines or not at all.
+- `absentLines: 'delete'`: required with `upsert` and `update`, refused with `insert`. The
+  file's lines replace the stored ones (a document with no line in the file keeps its own),
+  so the lines' object is `sharingModel: 'controlled_by_parent'`.
+- `blankKeyFields: ['customer']`: a row blank in that `upsertKey` field matches only a
+  record blank there (the price for everybody); without it an upsert creates the row again
+  at every import. ⛔ Not a field the object fills itself on create (a default, an
+  `autonumber`, `owner_id`): that upsert is refused.

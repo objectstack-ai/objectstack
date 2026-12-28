@@ -22,6 +22,7 @@
  * All props are read off `schema.properties` per the spec's
  * `UIComponent.properties` convention; `schema.props` is also accepted
  * as a fallback so authors transitioning between conventions keep working.
+ * The node's own `style` and `className` go on the element each block draws.
  * `element:number` reads its query from the node-level `dataSource` binding
  * ONLY: its `object` and its `filter` (objectui#10909, objectui#11880).
  */
@@ -44,6 +45,7 @@ import {
   useAdapter,
   useAction,
   useActionTextLocalizer,
+  useRecordActionHold,
   useDataInvalidation,
   useElementDataSource,
   useFilterScope,
@@ -65,6 +67,9 @@ import { LazyIcon } from '../../lib/lazy-icon';
 import { renderInlineMarkdown } from '../../lib/inline-markdown';
 import { Button, Separator, Skeleton } from '../../ui';
 import { readProps } from './readProps';
+import { KOREAN_WRAP_CLASS } from './text-wrap';
+import { hostElementProps, usePressHandlers } from './as-trigger';
+import { DisabledReasonTrigger, describedByWithReason, useDisabledReason } from '../action/disabled-reason';
 import { readActionEntryParamValues } from '../action/static-params';
 import { useAddressedPageAction } from './page-action-address';
 
@@ -84,6 +89,11 @@ import { useAddressedPageAction } from './page-action-address';
 // element:text
 // ---------------------------------------------------------------------------
 
+/**
+ * A written side is the side the author asked for, in every language. An
+ * absent `align` is nobody's choice, so it follows the reading direction
+ * (objectstack#45247).
+ */
 const ALIGN_CLASS = {
   left: 'text-left',
   center: 'text-center',
@@ -191,13 +201,19 @@ function ElementTextRenderer({ schema }: { schema: any }) {
   const { language } = useObjectTranslation();
   const locale = useDisplayLocale();
   const variant = props.variant ?? 'body';
-  const align = props.align ?? 'left';
   // A value outside the contract is refused by every gate before it gets here;
   // if one arrives anyway it renders as `body` did before this change.
   const Tag = VARIANT_TAG[variant] ?? 'p';
   return (
     <Tag
-      className={cn('whitespace-pre-line', VARIANT_CLASS[variant] ?? VARIANT_CLASS.body, ALIGN_CLASS[align], schema?.className)}
+      className={cn(
+        'whitespace-pre-line',
+        KOREAN_WRAP_CLASS,
+        VARIANT_CLASS[variant] ?? VARIANT_CLASS.body,
+        props.align ? ALIGN_CLASS[props.align] : 'text-start',
+        schema?.className,
+      )}
+      style={schema?.style}
       {...resolveInlineAriaProps(props.aria, locale)}
     >
       {renderInlineMarkdown(pickLocalized(props.content, language), ELEMENT_TEXT_MARKDOWN)}
@@ -237,7 +253,7 @@ ComponentRegistry.register('text', ElementTextRenderer, {
         'One of the nine text styles ui:text uses: h1-h6 (rendered as that heading level), body, caption or overline. '
         + 'The earlier spellings heading and subheading are refused; write h2 or h3 instead.',
     },
-    { name: 'align', type: 'enum', enum: ['left', 'center', 'right'] },
+    { name: 'align', type: 'enum', enum: ['left', 'center', 'right'], description: 'Text alignment. A written side is kept in every language; omitted, the text starts on the side the language is read from' },
   ],
 });
 
@@ -246,7 +262,7 @@ ComponentRegistry.register('text', ElementTextRenderer, {
 // ---------------------------------------------------------------------------
 
 function ElementDividerRenderer({ schema }: { schema: any }) {
-  return <Separator className={cn('my-4', schema?.className)} />;
+  return <Separator className={cn('my-4', schema?.className)} style={schema?.style} />;
 }
 
 ComponentRegistry.register('divider', ElementDividerRenderer, {
@@ -288,7 +304,7 @@ function ElementImageRenderer({ schema }: { schema: any }) {
           'flex items-center justify-center rounded-md border border-dashed bg-muted/30 text-xs text-muted-foreground',
           schema?.className,
         )}
-        style={{ height: props.height ?? 120 }}
+        style={{ height: props.height ?? 120, ...schema?.style }}
         data-testid="element-image-no-source"
       >
         {t('element.image.noSource', { defaultValue: 'No image source' })}
@@ -300,7 +316,7 @@ function ElementImageRenderer({ schema }: { schema: any }) {
       src={props.src}
       alt={props.alt ?? ''}
       className={cn('w-full rounded-md', FIT_CLASS[fit] ?? FIT_CLASS.cover, schema?.className)}
-      style={props.height ? { height: props.height } : undefined}
+      style={props.height ? { height: props.height, ...schema?.style } : schema?.style}
       {...resolveInlineAriaProps(props.aria, locale)}
     />
   );
@@ -332,7 +348,7 @@ const SHADCN_BUTTON_SIZE: Record<string, string> = {
 };
 
 
-function ElementButtonRenderer({ schema }: { schema: any }) {
+function ElementButtonRenderer({ schema, ...hostProps }: { schema: any; [key: string]: unknown }) {
   const props = readProps<{
     label?: unknown;
     variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'link';
@@ -493,23 +509,37 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
     () => runPayload(addressPayload && { ...addressPayload }),
     [runPayload, addressPayload],
   );
-  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled, runAddressed);
+  // On a record page the button's action waits while the page holds unsaved
+  // changes or a save is under way (objectstack#44855).
+  const held = useDisabledReason(false, undefined, useRecordActionHold()(declaredAction));
+  useAddressedPageAction(addressPayload, !!declaredAction && !props.disabled && !held, runAddressed);
 
-  return (
+  // This button may be the trigger of a menu, popover, tooltip or hover card:
+  // what that block puts on its trigger goes on the element drawn here.
+  const { onClick: hostClick, ...elementProps } = hostElementProps(hostProps);
+  const pressHandlers = usePressHandlers(declaredAction && !props.disabled && !held ? handleClick : undefined, hostClick);
+  // The button's own `aria` stands over what a host put on its trigger.
+  const ariaProps: Record<string, unknown> = { ...elementProps, ...resolveInlineAriaProps(props.aria, locale) };
+
+  const button = (
     <Button
+      {...elementProps}
       type="button"
       variant={variant}
       size={size}
-      disabled={props.disabled || running}
+      disabled={props.disabled || held !== undefined || running}
       className={cn(schema?.className)}
-      onClick={declaredAction ? handleClick : undefined}
+      style={schema?.style}
+      {...pressHandlers}
       {...resolveInlineAriaProps(props.aria, locale)}
+      aria-describedby={describedByWithReason(ariaProps['aria-describedby'], held)}
     >
       {iconPosition === 'left' && icon}
       {label}
       {iconPosition === 'right' && icon}
     </Button>
   );
+  return <DisabledReasonTrigger reason={held}>{button}</DisabledReasonTrigger>;
 }
 
 ComponentRegistry.register('button', ElementButtonRenderer, {
@@ -767,6 +797,7 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
     return (
       <div
         className={cn('text-xs text-muted-foreground', schema?.className)}
+        style={schema?.style}
         data-testid="element-number-no-object"
         {...resolveInlineAriaProps(props.aria, locale)}
       >
@@ -782,6 +813,7 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
     return (
       <div
         className={cn(schema?.className)}
+        style={schema?.style}
         data-testid="element-number-withheld"
         {...resolveInlineAriaProps(props.aria, locale)}
       >
@@ -791,7 +823,11 @@ function ElementNumberRenderer({ schema }: { schema: any }) {
   }
 
   return (
-    <div className={cn('flex flex-col gap-1', schema?.className)} {...resolveInlineAriaProps(props.aria, locale)}>
+    <div
+      className={cn('flex flex-col gap-1', schema?.className)}
+      style={schema?.style}
+      {...resolveInlineAriaProps(props.aria, locale)}
+    >
       {/* objectstack#44330 — a withheld field named only in the filter was left
           out of the read; the notice says so, so the number is never silently
           computed over a wider set. */}

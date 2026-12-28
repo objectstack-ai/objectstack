@@ -3905,8 +3905,10 @@ export type SqlWindowFunctionQuery = Omit<DriverQuery, 'windowFunctions'> & {
  *
  * `record_key` is a numeric `id`: a number while one names it exactly, else its
  * text (`presentRecordKey`).
+ *
+ * `binary_uuid` is a uuid MySQL keeps as 16 bytes: its text (`mysql-binary-uuid.ts`).
  */
-export type ReadPresentationKind = 'datetime' | 'date' | 'time' | 'boolean' | 'number' | 'record_key' | 'audit_timestamp';
+export type ReadPresentationKind = 'datetime' | 'date' | 'time' | 'boolean' | 'number' | 'record_key' | 'audit_timestamp' | 'binary_uuid';
 
 /**
  * Journal modes the driver knows how to ask a file-backed SQLite database for.

@@ -30,9 +30,17 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { RESUME_OPERATOR_ADMISSION, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from '../validation-failure.js';
+
+/** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
+const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
+/** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 function makeDispatcher() {
     const spies = {
@@ -132,6 +140,18 @@ describe('#9416 — a type-mismatched value on an accepted key is refused, not d
         expect((r.details?.fields[0] as any).message).toMatch(/expected a string/);
         expect(r.message).toMatch(/`branchLabel`/);
         expect(r.message).toMatch(/expected a string/);
+        expect(r.spies.resume).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, unknown, string]>([
+        ...NON_STRINGS.map(([label, value]): [string, unknown, string] => [label, value, 'invalid_type']),
+        ['an empty string', '', 'invalid_value'],
+    ])('`screenNodeId` must be the id of a screen — refuses %s, never reads it as none named', async (_label, value, code) => {
+        const r = await refusalFor({ inputs: { note: 'x' }, screenNodeId: value });
+        expect(r.status).toBe(VALIDATION_FAILED_STATUS);
+        expect(r.details?.fields).toMatchObject([{ field: 'screenNodeId', code }]);
+        expect(r.message).toMatch(/`screenNodeId`/);
+        expect(r.message).toMatch(/expected the id of the screen this answers/);
         expect(r.spies.resume).not.toHaveBeenCalled();
     });
 
@@ -238,6 +258,16 @@ describe('#9416 — a body that is not a JSON object is refused', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('#9416 — every currently-valid submission still succeeds, unchanged', () => {
+    it('forwards `screenNodeId`, the screen the answer is for, and adds none of its own', async () => {
+        const named = await acceptedFor({ inputs: { new_assignee: 'ada' }, screenNodeId: 'reassign' });
+        expect(named.status).toBe(200);
+        expect(named.spies.resume).toHaveBeenCalledWith('run_1', {
+            variables: { new_assignee: 'ada' }, screenNodeId: 'reassign', ...RECORD_CHECK,
+        });
+        const unnamed = await acceptedFor({ inputs: { new_assignee: 'ada' } });
+        expect((unnamed.spies.resume.mock.calls[0] as unknown[])[1]).not.toHaveProperty('screenNodeId');
+    });
+
     it('forwards all four accepted keys exactly as before', async () => {
         const { status, spies } = await acceptedFor({
             inputs: { new_assignee: 'ada' },
@@ -249,6 +279,7 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
             variables: { new_assignee: 'ada' },
             output: { comment: 'ok' },
             branchLabel: 'approve',
+            ...RECORD_CHECK,
         });
     });
 
@@ -259,7 +290,7 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
         // `automation-resume-inputs-variables.test.ts`.
         const alias = await acceptedFor({ variables: { note: 'hi' } });
         expect(alias.status).toBe(200);
-        expect(alias.spies.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'hi' } });
+        expect(alias.spies.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'hi' }, ...RECORD_CHECK });
     });
 
     it.each([
@@ -272,7 +303,7 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
         // value that is absent.
         const { status, spies } = await acceptedFor(body);
         expect(status).toBe(200);
-        expect(spies.resume).toHaveBeenCalledWith('run_1', {});
+        expect(spies.resume).toHaveBeenCalledWith('run_1', OPERATOR_CHECK);
     });
 
     it.each([
@@ -282,7 +313,7 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
     ])('accepts %s — empty is a legal value of the right type', async (_label, body, expected) => {
         const { status, spies } = await acceptedFor(body);
         expect(status).toBe(200);
-        expect(spies.resume).toHaveBeenCalledWith('run_1', expected);
+        expect(spies.resume).toHaveBeenCalledWith('run_1', { ...expected, ...OPERATOR_CHECK });
     });
 
     it('treats an `undefined` value as ABSENT, not mis-shaped', async () => {
@@ -291,7 +322,7 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
         // inputs" and must not become a 400.
         const { status, spies } = await acceptedFor({ inputs: undefined, branchLabel: undefined });
         expect(status).toBe(200);
-        expect(spies.resume).toHaveBeenCalledWith('run_1', {});
+        expect(spies.resume).toHaveBeenCalledWith('run_1', OPERATOR_CHECK);
     });
 
     it('still forwards the INNER bag verbatim — the engine, not the route, judges its contents', async () => {
@@ -306,6 +337,7 @@ describe('#9416 — every currently-valid submission still succeeds, unchanged',
         expect(spies.resume).toHaveBeenCalledWith('run_1', {
             variables: { new_assignee: 'ada', 'collect.note': 'hi', price$: 3, nested: { deep: [1, 2] } },
             output: { decision: 'ok', $internal: true },
+            ...RECORD_CHECK,
         });
     });
 });

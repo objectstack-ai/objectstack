@@ -70,7 +70,7 @@ export const SysAttachment = ObjectSchema.create({
     file_id: Field.lookup('sys_file', {
       label: 'File',
       required: true,
-      description: 'The sys_file storage entry being attached',
+      description: 'The stored file this attachment points to.',
       group: 'File',
     }),
 
@@ -79,7 +79,7 @@ export const SysAttachment = ObjectSchema.create({
       required: false,
       searchable: true,
       maxLength: 255,
-      description: 'Denormalised copy of sys_file.name for fast list rendering',
+      description: "The stored file's name, copied here so that lists load quickly.",
       group: 'File',
     }),
 
@@ -93,6 +93,19 @@ export const SysAttachment = ObjectSchema.create({
     size: Field.number({
       label: 'Size (bytes)',
       required: false,
+      group: 'File',
+    }),
+
+    // Platform-written. Empty means the attachment has one version and
+    // no `sys_attachment_version` row (service-storage). The upload of a second
+    // version writes a row for the first file too: that row is what holds it. A
+    // non-system caller cannot set it: `readonly` drops it from an update, and
+    // service-storage's create hook drops it from a create.
+    version_number: Field.number({
+      label: 'Version',
+      required: false,
+      readonly: true,
+      description: 'Which version the current file is. Empty until a second version is uploaded.',
       group: 'File',
     }),
 

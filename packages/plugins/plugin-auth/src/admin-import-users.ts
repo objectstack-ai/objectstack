@@ -139,11 +139,23 @@
  *    already holds it — a re-run batch is idempotent), `unresolved` (the
  *    catalog holds no position by that name: the refusal's
  *    `fields[].field === 'position'`, `reference_not_found`) or `refused`
- *    (any other refusal, its `code` carried). A cell that is not a list
+ *    (any other refusal, its `code` carried, or an assignment that has ended,
+ *    #46339: the import reports it and never renews it). A cell that is not a list
  *    reads `'unreadable'`. The sentence rides `rows[].error` when it is free;
  *    ⛔ no `rows[].code`, for {@link noteManagerFailure}'s reason. The import
  *    only ADDS assignments: ⛔ it never removes a position a user holds.
  *  - **The pass does not run on `dryRun`**, for the manager pass's reason.
+ *
+ * ## `business_unit` — the person's department (#44077)
+ *
+ * One unit per row, by code or by name, written after the rows land under the
+ * importing administrator's own access: see `admin-import-users-business-unit.ts`.
+ * The row's positions are held in that unit, and the answer names the unit of
+ * each. A row that names no unit writes its positions with none, and a row
+ * whose unit was not assigned gets no position. A person holds a position once
+ * in each unit (#45334): one they hold in other units only is assigned in the
+ * row's unit too, and the assignments they have stay as they are. A row that
+ * names no unit adds nothing to a position the person holds in any unit.
  *
  * ## The fields a package adds, and the columns nothing takes (#42798)
  *
@@ -184,7 +196,8 @@ import type {
   ImportRowResult,
 } from '@objectstack/rest';
 import { prepareImportRequest, runImport } from '@objectstack/rest';
-import { resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
+import { isGrantActive, isGrantExpired, type AdmittingSessionAsk } from '@objectstack/core';
+import { isUniqueViolationError, resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
 import { generatePlaceholderEmail, isPlaceholderEmail } from './placeholder-email.js';
 import {
   generateTemporaryPassword,
@@ -214,6 +227,11 @@ import {
   type ImportActorAccess,
   type ImportAddedFieldOutcome,
 } from './admin-import-users-added-fields.js';
+import {
+  businessUnitPass,
+  type ImportBusinessUnitOutcome,
+  type ImportNamedUnit,
+} from './admin-import-users-business-unit.js';
 import { signInPhoneNumberHeld, storeSignInPhoneNumber } from './sign-in-phone-number.js';
 import { temporaryPasswordLength } from './temporary-password-length.js';
 import { SYS_USER_IMPORT_UPDATE_FIELDS } from './sys-user-writable-fields.js';
@@ -248,6 +266,9 @@ const MANAGER_COLUMN = 'manager_id';
  * `admin/import-sso-users` reads.
  */
 const POSITIONS_COLUMN = 'positions';
+
+/** [#44077] The column a row names its department in: a business unit's code or name. */
+const BUSINESS_UNIT_COLUMN = 'business_unit';
 
 /**
  * Profile fields an upsert row may modify on an EXISTING user — shared with
@@ -349,6 +370,8 @@ export interface IdentityImportDeps {
    * join.
    */
   getCallerActiveOrganizationId?(): Promise<string | null>;
+  /** Does the administrator's session still hold in the store? Asked before the first write and before each account. */
+  sessionHolds?: AdmittingSessionAsk;
   /** `error` receives, once, a failure answered with the generic message (`mapAuthApiError`). */
   logger?: { warn(msg: string): void; error?(message: string, error?: Error): void };
 }
@@ -492,21 +515,47 @@ export type ImportManagerOutcome = 'linked' | 'unresolved' | SetUserManagerRefus
 /**
  * [#33113] One named position's outcome on a row.
  *
- * - `assigned` — the `sys_user_position` row was written;
- * - `already_assigned` — the user already held it (an upserted row), so
- *   nothing was written;
+ * - `assigned` — the `sys_user_position` row was written. [#46339] With `cause`
+ *   `later_step_failed`, a step that ran after the write (a hook) failed, and
+ *   `code` is that failure's own; the assignment is stored all the same;
+ * - `already_assigned` — nothing was written, because the user already held it:
+ *   in the business unit the row names, with no unit, or, on a row whose unit is
+ *   not named or was not assigned, in any unit. [#46339] With `cause`
+ *   `position_assignment_not_started`, that assignment starts at a later date;
+ * - `held_elsewhere` — [#45334] not added: the user holds it in another
+ *   business unit than the one the row names, and the database refused a second
+ *   one, because it still has the key that allowed a position once per person in
+ *   an organization (see {@link OLD_KEY_REMEDY});
  * - `unresolved` — the catalog holds no position by that name;
  * - `refused` — any other refusal of the assignment; `code` is the refusal's
  *   own error code (e.g. `PERMISSION_DENIED`, or `VALIDATION_FAILED` for a
  *   user who is not a member of the assignment's organization). Also every
  *   position of a request whose grants cannot be judged at all:
  *   `NOT_IMPLEMENTED` (the host wires no grant seam) or `PERMISSION_DENIED`
- *   (the caller's own access does not resolve).
+ *   (the caller's own access does not resolve). [#44077] With no `code` and
+ *   `cause` instead: nothing was asked, because the row names a business unit
+ *   that was not assigned (`rows[].businessUnit` says why), or [#46339] the
+ *   user's assignment of the position has ended (`position_assignment_ended`),
+ *   as an ended business unit membership is reported.
  */
 export interface ImportPositionOutcome {
   position: string;
-  outcome: 'assigned' | 'already_assigned' | 'unresolved' | 'refused';
+  outcome: 'assigned' | 'already_assigned' | 'held_elsewhere' | 'unresolved' | 'refused';
+  /**
+   * [#44077] The unit the user now holds the position in. Absent when they
+   * hold it with no unit, and when they do not hold it. [#45334] Where they
+   * hold it in several, the row's own unit is named; without that one, an
+   * assignment with no unit comes first, and then the assignment with the
+   * lowest id. [#46339] An assignment in force comes before one that is not. On
+   * `position_assignment_ended`, the unit of the assignment that ended.
+   */
+  businessUnit?: ImportNamedUnit;
   code?: string;
+  cause?:
+    | 'business_unit_not_assigned'
+    | 'position_assignment_ended'
+    | 'position_assignment_not_started'
+    | 'later_step_failed';
 }
 
 /**
@@ -535,6 +584,11 @@ export interface IdentityImportRowResult extends ImportRowResult {
    * a list of names. Absent means the cell was empty.
    */
   positions?: ImportPositionOutcome[] | 'unreadable';
+  /**
+   * [#44077] Present only on rows that landed and named a business unit: what
+   * became of it. Absent means the cell was empty.
+   */
+  businessUnit?: ImportBusinessUnitOutcome;
   /**
    * [#42798] Present only on rows that landed with a value for a field an
    * installed package adds: one entry per such field.
@@ -669,36 +723,171 @@ async function resolveImportInviter(
 }
 
 /**
+ * [#45334] What lifts a refusal of the old key, for the row's sentence. The steps
+ * are those of `content/docs/permissions/positions.mdx`: the first run builds the
+ * new rule where no start has, and only the next one retires the old key.
+ */
+const OLD_KEY_REMEDY = 'This database still allows a position once per person in an organization, whatever the '
+  + 'business unit. Whoever runs the system has to update it with `os migrate apply` (a second run is needed where '
+  + 'the first one had to build the new rule), then import this row again. MySQL before 8.0.13 and MariaDB before '
+  + '10.3 need a newer server version first.';
+
+/** One stored assignment of a position: its unit, if it has one, and where its dates put it now. */
+interface PositionHold {
+  unit: string | undefined;
+  state: 'in_force' | 'not_started' | 'ended';
+}
+
+/**
+ * The assignments a user has of each of `positions`: one with no unit first,
+ * then by the assignment's id. One read for all of a row's positions, in the
+ * organization the rows join. [#46339] The dates are judged by the predicates
+ * that every reader of permissions asks (ADR-0091 D2).
+ */
+async function readHolds(
+  engine: IdentityImportEngine,
+  userId: string,
+  positions: string[],
+  organizationId: string | undefined,
+): Promise<Map<string, PositionHold[]>> {
+  const found = await engine.find('sys_user_position', {
+    where: { user_id: userId, position: { $in: positions }, ...(organizationId ? { organization_id: organizationId } : {}) },
+    fields: ['id', 'position', 'business_unit_id', 'valid_from', 'valid_until'], context: SYSTEM_CTX,
+  });
+  const nowMs = Date.now();
+  const rows = (Array.isArray(found) ? found : []).map((r) => ({
+    id: String(r.id), position: String(r.position), unit: r.business_unit_id ? String(r.business_unit_id) : undefined,
+    state: isGrantActive(r, nowMs) ? 'in_force' as const : isGrantExpired(r, nowMs) ? 'ended' as const : 'not_started' as const,
+  }));
+  rows.sort((a, b) => Number(!!a.unit) - Number(!!b.unit) || (a.id < b.id ? -1 : 1));
+  const holds = new Map<string, PositionHold[]>();
+  for (const { position, unit, state } of rows) holds.set(position, [...(holds.get(position) ?? []), { unit, state }]);
+  return holds;
+}
+
+/**
  * [#33113] Assign one landed row's positions, each through the data engine
  * under the administrator's own context, and answer one outcome per position.
  *
  * ⛔ The checks are NOT re-derived here: the catalog refusal, the delegated
  * administration gate and the membership refusal run on the insert, and their
- * answer is classified, never re-worded. Only an UPDATED row is read for an
- * existing hold first — a row this batch just created holds nothing — so a
+ * answer is classified, never re-worded. What the user holds is read first, so a
  * re-run batch reports `already_assigned` rather than a duplicate refusal.
+ *
+ * [#44077] `unit` is the business unit the row's positions are held in:
+ * `undefined` when the row names none, `null` when it names one that was not
+ * assigned, and then ⛔ nothing is written.
+ *
+ * [#45334] A position the user holds in other units only is written in `unit` as
+ * well; their other assignments are never touched. One they hold in `unit`, or
+ * with no unit, is not written again. With no `unit`, held anywhere is held: an
+ * assignment without a unit would widen the user's access.
+ *
+ * [#46339] An assignment in force answers before one that starts later, and that
+ * one before one that has ended. An ended one is reported, ⛔ never renewed, and
+ * it stands in the way only where the row asks for the same assignment: with no
+ * unit, or in another one, it gives no access, so `unit` gets its own.
+ *
+ * [#46339] A failed insert may have stored the row: a hook that runs after the
+ * write, outside a transaction, does not take it back. So what the user holds
+ * is read again, and an assignment that is there now and was not before is
+ * `assigned`, with the failure beside it.
+ *
+ * [#46339] The users exist by now, and a created one's temporary password is only
+ * in the answer. So a first read that fails costs the row its positions and never
+ * the request: they are `refused` with the failure's code, ⛔ never read as "holds
+ * nothing", which could widen the user's access.
+ *
+ * A duplicate refusal of `sys_user_position` is read against what the user holds by then. The row's
+ * unit among it: another request assigned the position at the same moment.
+ * Another unit alone: the database still has the old key (`held_elsewhere`).
  */
 async function assignRowPositions(
   grant: { engine: IdentityImportEngine; context: Record<string, unknown> },
   userId: string,
   positions: string[],
-  existingUser: boolean,
+  unit: ImportNamedUnit | null | undefined,
+  organizationId: string | undefined,
+  nameOf: (unitId: string, context: Record<string, unknown>) => Promise<ImportNamedUnit>,
+  logger: IdentityImportDeps['logger'],
 ): Promise<ImportPositionOutcome[]> {
+  const read = () => readHolds(grant.engine, userId, positions, organizationId);
+  /** The assignment that answers for this row, or `undefined` when none does and one may be written. */
+  const heldFor = (holds: Map<string, PositionHold[]>, position: string): PositionHold | undefined => {
+    const all = holds.get(position) ?? [];
+    const own = unit ? all.find((h) => h.unit === unit.id) : undefined;
+    const mine = unit
+      ? [...(own ? [own] : []), ...all.filter((h) => h.unit === undefined && h.state !== 'ended')]
+      // A unit that was not assigned comes first: with it, there may be nothing to report as ended.
+      : all.filter((h) => unit === undefined || h.state !== 'ended');
+    return mine.find((h) => h.state === 'in_force') ?? mine.find((h) => h.state === 'not_started') ?? mine[0];
+  };
+  const answer = async (
+    position: string,
+    outcome: ImportPositionOutcome['outcome'],
+    heldIn: string | undefined,
+    why: Pick<ImportPositionOutcome, 'cause' | 'code'> = {},
+  ): Promise<ImportPositionOutcome> => ({
+    position,
+    outcome,
+    ...why,
+    ...(heldIn ? { businessUnit: heldIn === unit?.id ? unit : await nameOf(heldIn, grant.context) } : {}),
+  });
+  const answerHeld = (position: string, held: PositionHold) =>
+    held.state === 'ended' ? answer(position, 'refused', held.unit, { cause: 'position_assignment_ended' })
+      : answer(position, 'already_assigned', held.unit, held.state === 'not_started' ? { cause: 'position_assignment_not_started' } : {});
+
+  let before: Map<string, PositionHold[]>;
+  try {
+    before = await read();
+  } catch (error) {
+    logger?.warn(
+      `[AuthPlugin] import-users: the read of the positions user ${userId} holds FAILED, so none was assigned. `
+        + `Cause: ${(error as Error)?.message ?? error}`,
+    );
+    const { code } = resolveThrownHttpError(error, 500);
+    return positions.map((position) => ({ position, outcome: 'refused', code }));
+  }
   const outcomes: ImportPositionOutcome[] = [];
   for (const position of positions) {
-    if (existingUser) {
-      const held = await grant.engine.find('sys_user_position', {
-        where: { user_id: userId, position }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
-      });
-      if (Array.isArray(held) && held.length > 0) {
-        outcomes.push({ position, outcome: 'already_assigned' });
-        continue;
-      }
+    const held = heldFor(before, position);
+    if (held) {
+      outcomes.push(await answerHeld(position, held));
+      continue;
+    }
+    if (unit === null) {
+      outcomes.push({ position, outcome: 'refused', cause: 'business_unit_not_assigned' });
+      continue;
     }
     try {
-      await grant.engine.insert('sys_user_position', { user_id: userId, position }, { context: grant.context });
-      outcomes.push({ position, outcome: 'assigned' });
+      await grant.engine.insert(
+        'sys_user_position',
+        { user_id: userId, position, ...(unit ? { business_unit_id: unit.id } : {}) },
+        { context: grant.context },
+      );
+      outcomes.push(await answer(position, 'assigned', unit?.id));
     } catch (error) {
+      // A read that fails here leaves the refusal as it came.
+      const now = await read().catch(() => new Map<string, PositionHold[]>());
+      const holds = now.get(position) ?? [];
+      // A duplicate on another object is a hook's own write, and says nothing about this key.
+      if (isUniqueViolationError(error) && (error as { object?: unknown }).object === 'sys_user_position') {
+        const taken = heldFor(now, position);
+        if (taken) {
+          outcomes.push(await answerHeld(position, taken));
+          continue;
+        }
+        const elsewhere = holds.find((h) => h.state === 'in_force') ?? holds[0];
+        if (elsewhere) {
+          outcomes.push(await answer(position, 'held_elsewhere', elsewhere.unit));
+          continue;
+        }
+      } else if (holds.some((h) => h.unit === unit?.id)) {
+        outcomes.push(await answer(position, 'assigned', unit?.id, {
+          cause: 'later_step_failed', code: resolveThrownHttpError(error, 500).code,
+        }));
+        continue;
+      }
       const fields = validationFailureDetails(error)?.fields ?? [];
       const namesNoPosition = fields.some(
         (f: any) => f?.field === 'position' && f?.code === 'reference_not_found',
@@ -814,6 +1003,15 @@ export async function runAdminImportUsers(
   // [#33113] The positions each row named, by ORIGINAL row number. `undefined`
   // means the row named none; `'unreadable'` that the cell was not a list.
   const positionsWanted: Array<string[] | 'unreadable' | undefined> = new Array(prepared.rows.length);
+  // [#42798] The fields an installed package adds, saved after the rows land.
+  const added = addedFieldsPass(engine, deps.logger);
+  // [#44077] The business unit each row named. A package's field of that name
+  // keeps the column.
+  const businessUnits = businessUnitPass(
+    engine,
+    deps.logger,
+    added.fields.has(BUSINESS_UNIT_COLUMN) ? undefined : BUSINESS_UNIT_COLUMN,
+  );
   for (let i = 0; i < prepared.rows.length; i++) {
     const row = { ...prepared.rows[i] };
     // [#18028] Read the manager cell and STRIP it before anything else sees the
@@ -825,6 +1023,8 @@ export async function runAdminImportUsers(
     // second pass owns it.
     const positionList = readNameList(row[POSITIONS_COLUMN], POSITIONS_COLUMN);
     delete row[POSITIONS_COLUMN];
+    // [#44077] And the business unit cell.
+    businessUnits.take(i, row, prepared.nullValues);
     const identity = resolveRowIdentity(row, { policy, phoneEnabled, emailInviteOk, smsInviteOk });
     if (identity.invalid) {
       results[i] = { row: i + 1, ok: false, action: 'failed', code: identity.invalid.code, error: identity.invalid.error };
@@ -873,6 +1073,7 @@ export async function runAdminImportUsers(
   // the administrator's current organization, settled before any row is
   // written, by create-user's own settlement: no current organization ⇒ the
   // whole import is refused, as one creation is.
+  if (!prepared.dryRun) await deps.sessionHolds?.();
   const settled = await settleCurrentOrganizationJoin({ ...deps, getAuthApi: async () => authApi });
   if (settled && 'status' in settled) return settled;
   const join: CurrentOrganizationJoin | undefined = settled;
@@ -915,14 +1116,15 @@ export async function runAdminImportUsers(
   // before this column existed, and each named position is reported refused
   // on its row with the reason's code (see the second pass). Not read on a
   // dry run, which assigns nothing. [#42798] The added fields are saved under
-  // the same access, so a file that names one reads it as well.
-  const added = addedFieldsPass(engine, deps.logger);
+  // the same access, so a file that names one reads it as well, and [#44077] so
+  // does a file that names a business unit.
   let actorAccess: ImportActorAccess | undefined;
   let grant: { engine: IdentityImportEngine; context: Record<string, unknown> } | undefined;
   let grantBlocked: { code: 'NOT_IMPLEMENTED' | 'PERMISSION_DENIED'; message: string } | undefined;
   if (
     !prepared.dryRun
-    && (positionsWanted.some((w) => Array.isArray(w)) || added.wanted(validRows, prepared.nullValues))
+    && (positionsWanted.some((w) => Array.isArray(w)) || businessUnits.wanted()
+      || added.wanted(validRows, prepared.nullValues))
   ) {
     const seam = deps.createGrant;
     const context = seam ? await seam.resolveActorContext() : undefined;
@@ -1036,6 +1238,7 @@ export async function runAdminImportUsers(
       // one unit of work, so a refused join or a number that cannot be stored
       // leaves no account behind (see "Current organization").
       const id = await inRowUnit('created', async () => {
+        await deps.sessionHolds?.();
         const created = await authApi.createUser({
           body: {
             email,
@@ -1354,6 +1557,10 @@ export async function runAdminImportUsers(
       }
     }
 
+    // ── Second pass — the business units (#44077) ────────────────────────
+    // Before the positions, which are held in the unit the row names.
+    await businessUnits.place(results, actorAccess, join?.organizationId, (i) => Array.isArray(positionsWanted[i]));
+
     // ── Second pass — the position assignments (#33113, ruling 6920428750) ──
     // After `runImport`, beside the manager pass: every row of the batch exists,
     // so each assignment names a real user id.
@@ -1381,21 +1588,69 @@ export async function runAdminImportUsers(
         if (r.error === undefined) r.error = blocked.message;
         continue;
       }
-      const outcomes = await assignRowPositions(grant!, r.id, wanted, r.action === 'updated');
+      const unit = businessUnits.unitOf(i);
+      const outcomes = await assignRowPositions(
+        grant!, r.id, wanted, unit, join?.organizationId, businessUnits.nameOf, deps.logger,
+      );
       r.positions = outcomes;
       const failed: string[] = [];
+      const oldKey: string[] = [];
+      const oldKeyEnded: string[] = [];
+      const noUnit: string[] = [];
+      const ended: string[] = [];
+      const notStarted: string[] = [];
+      const laterStep: string[] = [];
       for (const o of outcomes) {
-        if (o.outcome === 'assigned') positionLinks.assigned++;
-        else if (o.outcome === 'already_assigned') positionLinks.alreadyAssigned++;
-        else {
-          if (o.outcome === 'unresolved') positionLinks.unresolved++;
-          else positionLinks.refused++;
+        if (o.outcome === 'assigned') {
+          positionLinks.assigned++;
+          if (o.cause === 'later_step_failed') laterStep.push(o.position);
+        } else if (o.outcome === 'already_assigned') {
+          positionLinks.alreadyAssigned++;
+          if (o.cause === 'position_assignment_not_started') notStarted.push(o.position);
+          else if (unit && !o.businessUnit) noUnit.push(o.position);
+        } else if (o.outcome === 'unresolved') {
+          positionLinks.unresolved++;
           failed.push(o.position);
+        } else {
+          positionLinks.refused++;
+          // [#46339] One held with no unit is named here only when it has ended: otherwise it is `already_assigned`.
+          (o.outcome === 'held_elsewhere' ? (o.businessUnit ? oldKey : oldKeyEnded)
+            : o.cause === 'position_assignment_ended' ? ended : failed).push(o.position);
         }
       }
-      if (failed.length > 0 && r.error === undefined) {
-        r.error = `${failed.length === 1 ? 'Position' : 'Positions'} ${failed.join(', ')} could not be assigned `
-          + '(see rows[].positions for each reason). This row landed; only those assignments did not.';
+      if (r.error === undefined) {
+        const notes: string[] = [];
+        if (failed.length > 0) {
+          notes.push(`${failed.length === 1 ? 'Position' : 'Positions'} ${failed.join(', ')} could not be assigned `
+            + '(see rows[].positions for each reason). This row landed; only those assignments did not.');
+        }
+        // [#45334] Refused by the old key; [#44077] held already, with no unit.
+        if (oldKey.length > 0) {
+          notes.push(`${oldKey.join(', ')}: not added in the business unit this row names, because the user has `
+            + `an assignment of it in another one (see rows[].positions for where). ${OLD_KEY_REMEDY}`);
+        }
+        if (oldKeyEnded.length > 0) {
+          notes.push(`${oldKeyEnded.join(', ')}: not added in the business unit this row names, because the user has `
+            + `an assignment of it with no business unit, which has ended. ${OLD_KEY_REMEDY}`);
+        }
+        if (noUnit.length > 0) {
+          notes.push(`${noUnit.join(', ')}: already held, with no business unit, so nothing was added in the one this `
+            + 'row names. The import does not change a position a user holds.');
+        }
+        // [#46339] An assignment outside its dates, and one stored before a later step failed.
+        if (ended.length > 0) {
+          notes.push(`${ended.join(', ')}: the user held this before, and that assignment has ended, so nothing was `
+            + 'added. To give it again, clear its Valid Until date or move it to a later day.');
+        }
+        if (notStarted.length > 0) {
+          notes.push(`${notStarted.join(', ')}: already assigned, but that assignment has not started: its Valid From `
+            + 'date is still to come. Nothing was added.');
+        }
+        if (laterStep.length > 0) {
+          notes.push(`${laterStep.join(', ')}: assigned, and the user holds it, but a later step failed (see `
+            + 'rows[].positions for its code). Whatever that step does was not done.');
+        }
+        if (notes.length > 0) r.error = notes.join(' ');
       }
     }
 
@@ -1449,6 +1704,8 @@ export async function runAdminImportUsers(
             manager: managerLinks,
             // [#33113] And the position assignments.
             positions: positionLinks,
+            // [#44077] And the business units.
+            businessUnits: businessUnits.counts,
             // [#42798] And the package-added fields.
             addedFields: added.counts,
             // [#34535] The organization a multi-org run joined its rows to.
@@ -1516,6 +1773,8 @@ export async function runAdminImportUsers(
           // [#33113] Per named position; like `manager`, failures on rows that
           // landed are reported here and on the row, not folded into `errors`.
           positions: positionLinks,
+          // [#44077] Per row that named a business unit, on the same terms.
+          businessUnits: businessUnits.counts,
           // [#42798] Per added field, zeros on a dry run like the two above;
           // and the columns that held a value nothing took.
           addedFields: added.counts,

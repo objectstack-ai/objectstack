@@ -502,7 +502,8 @@ export const SysApprovalRequest = ObjectSchema.create({
     // the snapshot, as one JSON value: `prior_values`, the values the fields
     // the run's triggering update changed held before that update (null when
     // the run was not started by an update of this record: holding none is a
-    // recorded fact, apart from an empty set); `opening_reading`, the stored
+    // recorded fact, apart from an empty set), with the names of those first
+    // read at a send-back; `opening_reading`, the stored
     // record as this request opened, kept on every request; and
     // `send_back_reading`, the record as the request was sent back, once it
     // is. Engine-written; null on a request opened before requests recorded
@@ -669,10 +670,16 @@ export const SysApprovalRequest = ObjectSchema.create({
   // door accepts (`assertReviseEdge`: a `revise` out-edge into an
   // `approval_revise` node), asked of that check itself
   // (`approval-service/send-back-offer.ts`): the Send back action reads it.
+  //
+  // [#46496] `can_recall_as_editor` is true on a pending request whose step
+  // says `recallBy: 'record_editors'`, for a person who did not submit it and
+  // may edit its record: the recall door's own question
+  // (`approval-service/record-editor-recall.ts`). The Recall action reads it.
   attachedOnRead: {
     viewer: {
       can_act: 'boolean', can_send_back: 'boolean', can_override: 'boolean', can_override_approve: 'boolean', is_submitter: 'boolean',
       reassign_refused_user_id: 'text', reassign_refused_user_ids: 'tags', superseded: 'boolean',
+      can_recall_as_editor: 'boolean',
     },
   },
 
@@ -1036,11 +1043,16 @@ export const SysApprovalRequest = ObjectSchema.create({
       // on its run supersedes it (the door's `assertLatestForRun`), so the
       // submitter arm reads the served `viewer.superseded`. An absent leaf (a
       // server that predates it) keeps the button; the door still refuses.
+      //
+      // [#46496] The third arm is the colleague who may edit the record, where
+      // the step lets them. As with the override, the flag is pending-only
+      // where it is computed.
       visible:
         'has(record.status) && (record.status == "pending" || record.status == "returned")' +
         ' && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true' +
         ' && !(record.status == "returned" && has(record.viewer.superseded) && record.viewer.superseded == true)' +
-        ' || has(record.viewer) && has(record.viewer.can_override) && record.viewer.can_override == true',
+        ' || has(record.viewer) && has(record.viewer.can_override) && record.viewer.can_override == true' +
+        ' || has(record.viewer) && has(record.viewer.can_recall_as_editor) && record.viewer.can_recall_as_editor == true',
       locations: ['record_section'],
       successMessage: 'Recalled "{{ result.request.record_title }}"',
       refreshAfter: true,
@@ -1050,7 +1062,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Withdraw an approval request (the record: a sys_approval_request id) that the user submitted, with an optional comment, while it is pending or was sent back for revision. Approvers can no longer act on it and the record is unlocked for editing; a recalled request is closed, so sending the record for approval again goes through the app\'s own submit action. Only the submitter of the request, or an administrator who may override a stuck pending request, may recall it; anyone else is refused. Ask the human to confirm before calling.',
+          'Withdraw an approval request (the record: a sys_approval_request id) that the user submitted, with an optional comment, while it is pending or was sent back for revision. Approvers can no longer act on it and the record is unlocked for editing; a recalled request is closed, so sending the record for approval again goes through the app\'s own submit action. Only the submitter of the request, an administrator who may override a stuck pending request, or, where the approval step allows it and the request is pending, a person who may edit the record, may recall it; anyone else is refused. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },

@@ -244,11 +244,11 @@ describe('a list cell\'s right-click menu (objectstack#36289)', () => {
     expect(clipboard.written).toEqual(['C-1']);
   });
 
-  it('a lookup and a multi-select take no pasted text: Paste unavailable, Clear available', async () => {
+  it('a lookup takes no pasted text: Paste unavailable, Clear available (control: a multi-select takes option names)', async () => {
     const g = await renderGrid();
-    for (const column of ['owner', 'tags']) {
+    for (const [column, unavailable] of [['owner', true], ['tags', false]] as const) {
       const menu = await g.openMenu(g.cell('Acme', column));
-      expect(isUnavailable(item(menu, 'row-context-cell-paste'))).toBe(true);
+      expect(isUnavailable(item(menu, 'row-context-cell-paste')), column).toBe(unavailable);
       expect(isUnavailable(item(menu, 'row-context-cell-clear'))).toBe(false);
       fireEvent.keyDown(menu, { key: 'Escape' });
       await waitFor(() => expect(screen.queryByTestId('row-context-menu')).toBeNull());

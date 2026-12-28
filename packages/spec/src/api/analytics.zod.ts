@@ -92,6 +92,13 @@ export const AnalyticsQueryRequestSchema = lazySchema(() =>
   }).strict()
 );
 
+/** One map per row: date dimension name to the half-open range its records fall in. */
+const drillRangeRows = () => z.array(z.record(z.string(), z.object({
+  field: z.string().describe('The date dimension\'s own `field`'),
+  gte: z.string().describe('Inclusive lower bound of the range'),
+  lt: z.string().describe('Exclusive upper bound of the range'),
+})));
+
 /**
  * Query Response (JSON)
  *
@@ -197,6 +204,13 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
         .describe('The dimension subset this marginal was grouped by (empty array = grand total)'),
       rows: z.array(z.record(z.string(), z.unknown()))
         .describe('The grouping\'s dimension columns plus the same measure columns as the main rows'),
+      notAdded: z.record(z.string(), z.enum(['unit', 'currency'])).optional().describe(
+        'The selected measures this total has no number for, by name, each with the reason: their cells are `null` in '
+        + 'every row of the entry, the comparison included. `unit`: a quantity whose unit is each record\'s own '
+        + '(`unitMode: \'record\'`), in a total that does not group by the unit. `currency`: the same for an amount '
+        + '(`currencyMode: \'record\'`). A derived measure over such a measure is named too. It follows from the '
+        + 'declaration, not from the records. Absent when every measure has its number.',
+      ),
     })).optional().describe(
       'Marginal aggregates - one entry per requested totals grouping, in '
       + 'request order, each computed with the measure\'s true aggregate over '
@@ -233,11 +247,7 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'groups by, so the grand-total grouping yields an empty map per row. Set only '
       + 'when `dimensionFields` is and the answer carries at least one `totals` grouping.',
     ),
-    drillRanges: z.array(z.record(z.string(), z.object({
-      field: z.string().describe('The date dimension\'s own `field`'),
-      gte: z.string().describe('Inclusive lower bound of the range'),
-      lt: z.string().describe('Exclusive upper bound of the range'),
-    }))).optional().describe(
+    drillRanges: drillRangeRows().optional().describe(
       'Drill-through sidecar for date ranges, aligned to `rows` by index: date '
       + 'dimension name to the half-open range `[gte, lt)` that row\'s records fall in '
       + 'on that dimension\'s field. A time bucket gets the span it covers; a '
@@ -252,6 +262,36 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'dimension with a `field`; independent of `dimensionFields`. Absent on a cube '
       + 'query answer.',
     ),
+    compareDrillRanges: drillRangeRows().optional().describe(
+      'Drill-through sidecar for the `<measure>__compare` columns, aligned to `rows` by '
+      + 'index and shaped as `drillRanges`: the ranges of the records that row\'s comparison '
+      + 'counted, with the shifted window (and the bucket counted in it) on the dimension '
+      + '`compareTo` compares, and every other bucket and `dateRange` window as in '
+      + '`drillRanges`. A drill on a `__compare` number lists these ranges in place of '
+      + '`drillRanges` and of the date windows it sent as `timeDimensions`, AND the equality '
+      + 'dimensions AND the base measure\'s `drillScopes` entry AND the request\'s '
+      + '`runtimeFilter`; `{}` on a row the '
+      + 'comparison counted nothing for. Set only on a dataset answer that has rows and a '
+      + '`compareTo`, when every window the comparison ran in has an exact range and the '
+      + 'compared dimension, when grouped, has a granularity. Absent on a cube query answer '
+      + 'and on a draft-preview answer.',
+    ),
+    balanceDrillRanges: z.array(z.record(z.string(), z.record(z.string(), z.object({
+      field: z.string().describe('The date dimension\'s own `field`'),
+      lt: z.string().optional().describe('Exclusive upper bound; left out for a period with no end, whose balance reads each record that has a date'),
+    })))).optional().describe(
+      'Drill-through sidecar for balance measures (a dataset measure with `balance`), aligned to '
+      + '`rows` by index: each balance column, its `__compare` column included, to the date '
+      + 'dimension name and the range that number read, which has no lower bound. A drill on such '
+      + 'a number lists these ranges in place of the row\'s `drillRanges` on that field, of the '
+      + 'date window sent as `timeDimensions` and of the bounds `runtimeFilter` puts on `field`, '
+      + 'AND the equality dimensions AND the measure\'s `drillScopes` entry AND the rest of '
+      + '`runtimeFilter`. An empty map means no period was chosen: every record of the row. A '
+      + 'column left out of the map offers no drill, and its measure has no `drillScopes` entry: nothing lies before a period with no start, '
+      + 'the period starts after a bound (`$gt`) or ends at an instant, or its date is on a related record. Set only on a dataset '
+      + 'answer that has rows and selects a balance measure; absent on a cube query answer and on '
+      + 'a draft-preview answer.',
+    ),
     drillScopes: z.record(z.string(), FilterConditionSchema).optional().describe(
       'Drill-through sidecar per measure: each selected measure name to the list filter, on '
       + 'the answer\'s `object`, that selects the records that measure aggregates: the '
@@ -261,11 +301,14 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'none of these applies. A drill lists the clicked bucket (`dimensionFields` / '
       + '`drillRawRows` / `drillRawTotals`, `drillRanges`) AND the widget\'s own filter AND '
       + 'this scope. A measure is left out when no list filter on `object` selects its records '
-      + '(a derived measure; a scope that names a relationship path such as `account.region`, '
-      + 'as a key or as a `$field` reference), and a measure left out offers no drill. Keyed '
-      + 'by measure name: a `__compare` column has no entry. Set on every dataset answer '
-      + '(`POST /analytics/dataset/query`) that has rows; absent on a cube query answer and '
-      + 'on a draft-preview answer.',
+      + '(a derived measure; a relationship path under `$not`, in a comparison with a `$field` '
+      + 'reference, under `$or` beside a branch that does not need the same related record, or through '
+      + 'a relationship that holds several records), and a measure left out offers no drill. Every other relationship path, such as '
+      + '`account.region`, is answered as a nested condition, `{ "account": { "region": … } }`, '
+      + 'the form a record list serves. Keyed '
+      + 'by measure name: a `__compare` column has no entry (see `compareDrillRanges`). Set on '
+      + 'every dataset answer (`POST /analytics/dataset/query`) that has rows; absent on a cube '
+      + 'query answer and on a draft-preview answer.',
     ),
   }),
 }));
@@ -411,8 +454,9 @@ export function datasetCompareKindRefusalMessage(
     : 'Refused past the schema door, by the analytics executor that received it (DATASET_INVALID / 400)';
   return (
     `compareTo.kind ${JSON.stringify(input)} is not a comparison window this platform implements. `
-    + "The two it runs are 'previousPeriod' (the equal-length window ending the day before this one "
-    + "starts) and 'previousYear' (the same window one calendar year back). Name one of those, or "
+    + "The two it runs are 'previousPeriod' (the window ending the day before this one starts: whole "
+    + 'calendar months step back by that many months, any other window by its number of days) and '
+    + "'previousYear' (the same window one calendar year back). Name one of those, or "
     + `drop compareTo. ${refusedAt}: an unrecognised spelling used to reach the executor and answer `
     + 'with a previous-period comparison under an ordinary 200, which no status, header or field in '
     + 'the response distinguished from the comparison the caller asked for.'
@@ -429,12 +473,12 @@ export function datasetCompareKindRefusalMessage(
 const COMPARE_TO_OFFSET_ON_THE_WIRE_RETIRED =
   '`compareTo.offset` is not a member of this contract and never was — the analytics executor has '
   + 'no `offset` concept, so a body carrying one reached it and threw. Write the kind instead: '
-  + "`compareTo: { kind: 'previousPeriod' }` for the equal-length window immediately before, "
+  + "`compareTo: { kind: 'previousPeriod' }` for the window just before this one, "
   + "`compareTo: { kind: 'previousYear' }` for the same window a calendar year back — "
   + "`{ offset: '1y' }` is exactly `previousYear`. For any other duration (`'7d'`, `'1M'`, …) there "
   + 'is no faithful one-key rewrite: state the window you want on the `timeDimensions[]` entry this '
-  + 'comparison anchors on, and compare it with `previousPeriod`, which shifts by whatever length '
-  + 'that window resolves to.';
+  + 'comparison anchors on, and compare it with `previousPeriod`, which steps whole calendar months '
+  + '(a month, a quarter, a year) back by that many months, and any other window back by its number of days.';
 
 // The bare-string form the pre-#5011 dashboard documented. It is not a key, so
 // `guidance` cannot reach it: it arrives as `invalid_type` (a string where an
@@ -511,8 +555,10 @@ export const DatasetCompareToSchema = lazySchema(() => strictObject(
     /**
      * Which comparison window to run.
      *
-     * `previousPeriod` = the equal-length window immediately before the
-     * resolved one; `previousYear` = the same window one calendar year back.
+     * `previousPeriod` = the window just before the resolved one: whole calendar
+     * months step back by that many months, any other window by its number of
+     * days (`shared/previous-window.ts`); `previousYear` = the same window one
+     * calendar year back.
      * Those are the two the executor implements, and the refusal for anything
      * else is the shared sentence, not zod's bare option list — an
      * unrecognised spelling used to come back as a previous-period comparison
@@ -521,8 +567,9 @@ export const DatasetCompareToSchema = lazySchema(() => strictObject(
     kind: z.enum(['previousPeriod', 'previousYear'], {
       error: (issue) => datasetCompareKindRefusalMessage(issue.input, 'schema'),
     }).describe(
-      'Comparison window: previousPeriod (equal-length, immediately before) or previousYear '
-      + '(the same window one calendar year back)',
+      'Comparison window: previousPeriod (just before this one: whole calendar months step back by '
+      + 'that many months, any other window by its number of days) or previousYear (the same window '
+      + 'one calendar year back)',
     ),
     /**
      * The time dimension (by name) whose `dateRange` is shifted.
@@ -662,6 +709,9 @@ export const DatasetSelectionSchema = lazySchema(() => {
         values: 'measures',
       },
       guidance: {
+        // The report's switch: a boolean there, a list of dimensions here.
+        hideZeroRows: '`hideZeroRows` is a report key. A selection names the dimensions that make one drawn row: '
+          + "`hideZeroRowsBy: ['item']`.",
         cube: '`cube` is an `AnalyticsQuery` member, not a selection member — a dataset selection '
           + 'names no cube. The dataset is addressed one level up, beside `selection`: '
           + '`dataset` (an inline definition) or `datasetName` (a saved one).',
@@ -734,7 +784,10 @@ export const DatasetSelectionSchema = lazySchema(() => {
       offset: shared.offset,
       /**
        * Compare-to directive — runs a shifted query and attaches
-       * `<measure>__compare` columns.
+       * `<measure>__compare` columns. On a bucketed time axis, a bucket the
+       * shifted window has no counterpart for (29 to 31 March against February)
+       * answers `null` there; one whose counterpart holds no records answers
+       * the empty value of its aggregate (`0` for a count or a sum).
        */
       compareTo: DatasetCompareToSchema.optional().describe(
         'Period-over-period comparison window ({ kind, dimension? }); attaches `<measure>__compare` '
@@ -747,6 +800,26 @@ export const DatasetSelectionSchema = lazySchema(() => {
       totals: DatasetTotalsSchema.optional().describe(
         'Server-side marginal aggregates; each grouping is a dimension subset to additionally '
         + 'aggregate by, `[]` being the grand total',
+      ),
+      /**
+       * Leave out the groups whose every number is zero. The list names the
+       * selected dimensions that make ONE drawn row: every dimension for a flat
+       * table, the down axis for a cross-tab, whose row is then kept or left
+       * out whole. A group is left out when every selected measure and every
+       * `<measure>__compare` column of every grid row in it is 0 or empty, at
+       * the decimal places the summed field declares.
+       *
+       * Applied to the assembled grid, before `order` and `limit`, so a page is
+       * full. {@link DatasetTotalsSchema} groupings are aggregated without it:
+       * a total is what it is when the member is absent.
+       *
+       * ⛔ Whether each name is a SELECTED dimension is judged by the executor,
+       * as an `order` key is; this schema sees no dataset.
+       */
+      hideZeroRowsBy: z.array(z.string()).min(1).optional().describe(
+        'Leave out the groups whose every measure is 0 or empty; names the selected dimensions that make one drawn '
+        + 'row. Applied before `order` and `limit`, so every group is read before `limit` cuts a page; `totals` are '
+        + 'unchanged',
       ),
       timezone: shared.timezone,
     },

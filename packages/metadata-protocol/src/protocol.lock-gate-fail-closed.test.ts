@@ -224,11 +224,13 @@ function engineWithTransientLockReadFault(opts: {
 }
 
 /**
- * The gate's own overlay read, the first `sys_metadata` read of a save or a
- * delete. [#21761] A `find`: the gate selects its lock from every row of the
+ * The gate's own overlay read, the first read of the ITEM's `sys_metadata` rows
+ * in a save or a delete. [#44844] The first save of a process fills the bundle
+ * members before it, a read by type that names no item and carries no number. [#21761] A `find`: the gate selects its lock from every row of the
  * item in scope, not from the one row `findOne` returns.
  */
 const GATE_READ = 'find:sys_metadata#1';
+const firstItemRead = (h: Harness) => h.calls.find((call) => call.includes('#'));
 
 /** A protocol in TENANT scope — control-plane (`environmentId` undefined) skips both gates. */
 function protocolFor(h: Harness) {
@@ -298,7 +300,7 @@ describe('[#5706] an unreadable lock state refuses the write instead of allowing
         // The regression, verbatim: this used to resolve `{ success: true }`.
         expectNoOverlayWrite(h);
         // It really was the GATE's read that failed — it is the first one.
-        expect(h.calls[0]).toBe(GATE_READ);
+        expect(firstItemRead(h)).toBe(GATE_READ);
     });
 
     it('delete is refused with 503 on the same unreadable lock state', async () => {
@@ -308,7 +310,7 @@ describe('[#5706] an unreadable lock state refuses the write instead of allowing
 
         expectStoreUnavailable(caught);
         expectNoOverlayWrite(h);
-        expect(h.calls[0]).toBe(GATE_READ);
+        expect(firstItemRead(h)).toBe(GATE_READ);
     });
 
     it('a `full` lock is protected on both gates by the same read', async () => {
@@ -394,7 +396,7 @@ describe('[#5706] the benign unprovisioned store is still not an outage', () => 
         const res: any = await save(protocolFor(h), TEST_PKG);
 
         expect(res.success).toBe(true);
-        expect(h.calls[0]).toBe(GATE_READ);
+        expect(firstItemRead(h)).toBe(GATE_READ);
     });
 
     it('first boot: delete is likewise not turned into a 503', async () => {

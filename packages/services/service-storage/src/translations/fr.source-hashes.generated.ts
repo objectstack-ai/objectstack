@@ -18,5 +18,7 @@
  */
 
 export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_attachment_version.fields.note.label": "f78f61778f71bf68",
+  "objects.sys_attachment_version.fields.version_number.label": "b74a37c0879ec50e",
   "objects.sys_file.fields.etag.label": "a62e7fe0bac46fcb",
 };

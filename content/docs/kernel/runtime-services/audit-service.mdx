@@ -51,9 +51,9 @@ services.audit.recordAuthEvent(event: {
     the account lockout refused at any other door that ends in a session (a one-time
     code, a sign-in link, the second-factor step, an identity provider's callback, the
     device grant; `reason: 'ACCOUNT_LOCKED'`), or any `/sign-in/*` request the IP
-    allow-list refused (ADR-0069 D5) — and the refused password sign-in that stamped the
-    account lockout (`lockoutThreshold`, ADR-0069 D2). They exist without any session.
-  - `identity_linked` / `identity_unlinked` are **binding events** (ADR-0166 D5): a sign-in
+    allow-list refused — and the refused password sign-in that stamped the
+    account lockout (`lockoutThreshold`). They exist without any session.
+  - `identity_linked` / `identity_unlinked` are **binding events**: a sign-in
     method's identity bound to a person (every `sys_account` row of a provider created,
     never the password row), a person's own unlink (`/unlink-account`) and an
     administrator's unlink (`/admin/unlink-account`). Like an account
@@ -88,9 +88,9 @@ services.audit.recordAuthEvent(event: {
   `ACCOUNT_LOCKED` or `IP_NOT_ALLOWED`) and, for `account_locked`, the lock's `locked_until`
   and `threshold`. It never carries the attempted credential.
   - A sign-in an authentication **policy** holds or refuses also names the policy, in
-    `rule`. A sign-in held by enforced MFA (ADR-0069 D3) is not refused — the session is
+    `rule`. A sign-in held by enforced MFA is not refused — the session is
     minted — so its own `login` row carries `reason: 'MFA_REQUIRED'` and
-    `rule: 'mfa_required'`. A sign-in the IP allow-list refuses (ADR-0069 D5), by the
+    `rule: 'mfa_required'`. A sign-in the IP allow-list refuses, by the
     deployment's list or by the organization's own list when the session is created, is a
     `login_failed` with `reason: 'IP_NOT_ALLOWED'`, `rule: 'ip_allow_list'` and
     `attempts`, below; the organization's refusal also names the organization. A refused
@@ -137,7 +137,7 @@ caller's side:
   any event but `login_failed`. A caller that passes such an event records nothing and is
   told nothing.
 - The most common cause of a failing insert is a datasource split rather than a broken
-  write: `sys_audit_log` carries an ADR-0057 `audit` lifecycle class, which routes it to a
+  write: `sys_audit_log` carries an `audit` lifecycle class, which routes it to a
   dedicated `telemetry` datasource whenever one is registered — no boot registers one by
   default, and setting `OS_TELEMETRY_DB` to a path provisions it as a separate SQLite file.
   A "no such table" here usually means the write ran against a different datasource than

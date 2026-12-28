@@ -10,7 +10,7 @@ import React, { useMemo } from 'react';
 import type { PivotTableSchema, PivotAggregation } from '@object-ui/types';
 import { cn } from '@object-ui/components';
 import type { DrillEvent } from '@object-ui/core';
-import { useSafeTranslate } from '@object-ui/i18n';
+import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { WidgetEmptyState } from './WidgetEmptyState';
 
 function useTotalLabel(): string {
@@ -212,6 +212,9 @@ export const OrderedPivotTable: React.FC<OrderedPivotTableProps> = ({ schema, cl
     columnColors,
   } = schema;
   const totalLabel = useTotalLabel();
+  const { t } = useObjectTranslation();
+  // How a row or column whose key is empty is spoken.
+  const emptyKey = t('detail.activityEmptyValue', { defaultValue: '(empty)' });
 
   // The host's handler is the switch (see `onDrillDown`); nothing on the node is.
   const drillEnabled = typeof onDrillDown === 'function';
@@ -320,8 +323,11 @@ export const OrderedPivotTable: React.FC<OrderedPivotTableProps> = ({ schema, cl
         )}
         <div role="alert" className="flex flex-col items-center justify-center py-8 text-destructive">
           <p className="text-xs">
-            Unsupported aggregation &ldquo;{String(aggregation)}&rdquo; — this pivot table renders{' '}
-            {[...PIVOT_AGGREGATIONS].join(', ')}.
+            {t('dashboard.pivot.unsupportedAggregation', {
+              defaultValue: 'Unsupported aggregation “{{aggregation}}” — this pivot table renders {{supported}}.',
+              aggregation: String(aggregation),
+              supported: [...PIVOT_AGGREGATIONS].join(', '),
+            })}
           </p>
         </div>
       </div>
@@ -363,12 +369,12 @@ export const OrderedPivotTable: React.FC<OrderedPivotTableProps> = ({ schema, cl
                     columnColors?.[col] ?? 'text-muted-foreground',
                     cellInteractive,
                   )}
-                  title={col === '' ? `${columnField}: (empty)` : `${columnField}: ${col}`}
+                  title={`${columnField}: ${col || emptyKey}`}
                   role={drillEnabled ? 'button' : undefined}
                   tabIndex={drillEnabled ? 0 : undefined}
                   onClick={drillEnabled ? onClick : undefined}
                   onKeyDown={drillEnabled ? drillKey(onClick) : undefined}
-                  aria-label={drillEnabled ? `Drill into ${columnField}: ${col || '(empty)'}` : undefined}
+                  aria-label={drillEnabled ? t('dashboard.pivot.drillHeader', { defaultValue: 'Drill into {{field}}: {{value}}', field: columnField, value: col || emptyKey }) : undefined}
                 >
                   {displayKey(col, columnLabels)}
                 </th>
@@ -392,7 +398,7 @@ export const OrderedPivotTable: React.FC<OrderedPivotTableProps> = ({ schema, cl
                 tabIndex={drillEnabled ? 0 : undefined}
                 onClick={drillEnabled ? () => fireDrill({ scope: 'row', rowKey: row }) : undefined}
                 onKeyDown={drillEnabled ? drillKey(() => fireDrill({ scope: 'row', rowKey: row })) : undefined}
-                aria-label={drillEnabled ? `Drill into ${rowField}: ${row || '(empty)'}` : undefined}
+                aria-label={drillEnabled ? t('dashboard.pivot.drillHeader', { defaultValue: 'Drill into {{field}}: {{value}}', field: rowField, value: row || emptyKey }) : undefined}
               >
                 {displayKey(row, rowLabels)}
               </td>
@@ -411,7 +417,13 @@ export const OrderedPivotTable: React.FC<OrderedPivotTableProps> = ({ schema, cl
                     tabIndex={drillEnabled ? 0 : undefined}
                     onClick={drillEnabled ? onClick : undefined}
                     onKeyDown={drillEnabled ? drillKey(onClick) : undefined}
-                    aria-label={drillEnabled ? `Drill into ${rowField}=${row || '(empty)'}, ${columnField}=${col || '(empty)'}` : undefined}
+                    aria-label={drillEnabled
+                      ? t('dashboard.pivot.drillCell', {
+                          defaultValue: 'Drill into {{row}}, {{column}}',
+                          row: `${rowField}=${row || emptyKey}`,
+                          column: `${columnField}=${col || emptyKey}`,
+                        })
+                      : undefined}
                   >
                     {fmt(value)}
                   </td>

@@ -3,7 +3,7 @@
 /**
  * [ADR-0155 D2, D4] What `driver-sql`'s filter compiler and the Turso remote
  * transport's compiler share for a FIXED-READ LEAF (`@objectstack/spec/data`'s
- * `isFixedReadLeaf`: `SharedRecordIds` today): the walk that finds a leaf no
+ * `isFixedReadLeaf`: `SharedRecordIds`, and `UnitSharedRecordIds` of ADR-0170 D3): the walk that finds a leaf no
  * compiler here compiles, and the predicates of the fixed inner read the leaf
  * describes. Each compiler builds its own SQL from them, every value bound,
  * ⛔ never spliced into the statement.
@@ -38,7 +38,9 @@
  *    (`NOT (id IN (…))`) answers every row the set does not hold. On a dialect
  *    that stores the empty string as NULL (Oracle) `<> ''` is `<> NULL`, which
  *    is never true and would empty the set, so the half is omitted there:
- *    `IS NOT NULL` already excludes the empty id;
+ *    `IS NOT NULL` already excludes the empty id. A compiler may spell the half
+ *    another way that is true for the same rows: `driver-sql` does on PostgreSQL,
+ *    for its planner (`fixedReadLeafSubquery`);
  *  - **no tenant scope** (`tenantScope: 'none'`, ADR-0155 ① ruled A): ⛔ the
  *    compiler applies none to the inner read. The outer statement's wall is
  *    untouched.

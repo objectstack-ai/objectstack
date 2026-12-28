@@ -275,9 +275,13 @@ export const SysSession = ObjectSchema.create({
       // upgrade) was ended at a boot or at a provider delete, so its owner
       // signs in once more (`plugin-auth/sso-sign-in-renewal.ts`).
       description:
-        'Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, '
-        + 'admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, '
-        + 'sso_provider_deleted, sso_sign_in_renewal, …).',
+        'Why the session ended early: idle too long (`idle_timeout`), maximum length reached ' +
+        '(`absolute_max`), too many sessions (`concurrent_cap`), address not allowed (`ip_not_allowed`), ' +
+        'ended by the user (`user_revoked`) or by an administrator (`admin`), organization membership ended ' +
+        '(`organization_membership_ended`), password reset by the user (`password_reset`) or by an ' +
+        'administrator (`admin_password_reset`), development password retired (`dev_seed_retired`), single ' +
+        'sign-on provider deleted (`sso_provider_deleted`), or a new sign-in needed because the session did ' +
+        'not record how it was signed in (`sso_sign_in_renewal`).',
     }),
 
     // ── How the session was obtained ─────────────────────────────

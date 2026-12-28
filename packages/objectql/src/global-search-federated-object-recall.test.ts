@@ -324,13 +324,16 @@ describe('[#9469] unscoped global search over a federated object, recall ON', ()
   let h: Harness;
   beforeEach(async () => { h = await makeHarness(true); });
 
-  it('REFUSAL IS REAL: the harness backend does refuse an unresolvable WHERE column', async () => {
+  it('REFUSAL IS REAL: an unresolvable WHERE column is refused', async () => {
     // Guards every "did not refuse" assertion in this file. Without it they
-    // would all pass against a driver that quietly answers any column, and the
-    // suite would be green on a tree where the defect is fully present.
+    // would all pass against a tree that quietly answers any column, and the
+    // suite would be green on a tree where the defect is fully present. The
+    // engine refuses an unresolvable field up front (the data door's answer),
+    // before the federated backend is reached; a broken refusal would let the
+    // column through and this control would catch it.
     await expect(
       h.engine.find(EXT_CUSTOMER, { filter: { nosuchcol: { $eq: 'x' } } } as never),
-    ).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+    ).rejects.toMatchObject({ code: 'INVALID_FIELD', status: 400 });
   });
 
   it('the federated object carries NO companion column; the managed one does', async () => {

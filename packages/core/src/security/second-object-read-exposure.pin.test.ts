@@ -133,6 +133,15 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/metadata-protocol/src/protocol.ts', call: 'this.servedExpand(' },
     pin: 'packages/metadata-protocol/src/protocol.expand-target-exposure.test.ts',
   },
+  // [#43835] The field names inside an `expand` entry, judged on the related object's declaration.
+  'packages/metadata-protocol/src/protocol-expand-projections.ts': {
+    kind: 'executes',
+    read: "the check of each `expand` entry's `fields`, made on the tree the data door's `servedExpand` returned",
+    decidedIn: 'packages/metadata-protocol/src/protocol-query-validation.ts',
+    also:
+      'reads no record: `referenceTargetOf` names the object an entry points at, whose declared field names the ' +
+      'refusal may suggest; an entry whose target is withheld is no longer in that tree, so it is not judged or named.',
+  },
   // [#29986] The codemod split moved the body of `ObjectQL.expandRelatedRecords` out of engine.ts.
   'packages/objectql/src/engine-summaries-and-expansion.ts': {
     kind: 'executes',
@@ -202,6 +211,18 @@ const CALLERS: Record<string, Classification> = {
     decision: { file: 'packages/plugins/plugin-audit/src/audit-writers.ts', fn: 'servesSummaryTitleTarget' },
     wiring: { file: 'packages/plugins/plugin-audit/src/audit-writers.ts', call: 'servesSummaryTitleTarget(objectName' },
     pin: 'packages/plugins/plugin-audit/src/audit-lookup-summary.test.ts',
+  },
+  // The calendar feed's condition on a field of a related record, lowered as the list lowers it.
+  'packages/plugins/plugin-auth/src/calendar-feed-source.ts': {
+    kind: 'decided',
+    read:
+      "the calendar feed's condition on a field of a related record (`viewFilterToAst` asks a saved view's " +
+      "`account.industry` in the nested form, and the engine reads the related object as the link's owner to lower it), " +
+      'refused rather than withheld: the link then serves nothing',
+    operation: 'list',
+    decision: { file: 'packages/plugins/plugin-auth/src/calendar-feed-source.ts', fn: 'comparisonReader' },
+    wiring: { file: 'packages/plugins/plugin-auth/src/calendar-feed-source.ts', call: 'comparisonReader(engine.registry, view.objectName)' },
+    pin: 'packages/plugins/plugin-auth/src/calendar-feed-related-filter-44702.test.ts',
   },
   'packages/plugins/plugin-audit/src/activity-field-redaction.ts': {
     kind: 'executes',
@@ -300,6 +321,24 @@ const CALLERS: Record<string, Classification> = {
       "each target the decision before the engine reads it: the data door's `refuseUnservedRelationTarget`, the MCP " +
       "stdio data bridge's `enforceRelationTargetExposure` and the runtime `callData`'s `refuseUnservedRelationTargets`",
   },
+  // [#44081] The company of a new record (ADR-0117).
+  'packages/objectql/src/owning-company-stamp.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "names the object a declared source lookup points at, to read one column of the source record, the company it " +
+      'belongs to (`owning_company_id`), and write it on the record being created. It serves no field, no title, no order ' +
+      'and no match of the target. The reference check runs first, so a source the caller cannot read refuses the insert ' +
+      'as one that does not exist, before anything is stored. Pinned by `packages/objectql/src/owning-company-stamp.test.ts`',
+  },
+  // [#44290] Whether the entries of an `updateEach` may be read together.
+  'packages/objectql/src/engine-update-each.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      '`updateEach` asks whether a field refers to the object being updated, and whether an entry\'s condition reads a ' +
+      'referenced record, only to choose between one shared read and a run for each entry; it reads no record of the ' +
+      'target and serves nothing of it. A condition on a referenced record is lowered by the update itself ' +
+      '(`relation-filter-lowering.ts`), as for a single call',
+  },
   // [#37308] A knowledge search's record scope (ADR-0161 K8, item 17).
   'packages/services/service-knowledge/src/knowledge-search-scope.ts': {
     kind: 'not-a-served-read',
@@ -347,6 +386,12 @@ const CALLERS: Record<string, Classification> = {
       'built metadata artifact offline, only to score whether the reference resolves to an object the build carries; ' +
       'it reads no record and serves nothing of the target to any caller',
   },
+  'packages/cli/src/utils/app-object-types.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      '`os generate types` writes each reference field of the app as the name of the object it points at, from the ' +
+      "app's own config, into a declaration file; it opens no database and reads no record",
+  },
   'packages/qa/scenarios/src/score/scenario-tags.ts': {
     kind: 'not-a-served-read',
     reason:
@@ -381,6 +426,12 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
   },
+  // [#44742] A reference a delete clears, beside a rule that reads through a reference: asks which fields are
+  // references and names the target in the message only.
+  'packages/lint/src/validate-cleared-reference-rule-reads.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
   // [#32529] A stored expression's hop judged as a warning: names the target in the message only.
   'packages/lint/src/stored-expression-inputs.ts': {
     kind: 'not-a-served-read',
@@ -406,6 +457,33 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
   },
+  // [#46178] A related list's `recordLink.recordId` judged as a single reference of the child: asks only whether a
+  // target is declared.
+  'packages/lint/src/related-list-record-link.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
+  // [#45942] A form total's line amount, followed through a reference to the field that closes it: judged on the
+  // declared permissions, and names the target's field in the message only.
+  'packages/lint/src/validate-form-total-visibility.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
+  // [#44086] A record moved to another company: which objects are details of it.
+  'packages/core/src/security/move-record-company.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      'names the object a `master_detail` field points at, to find the details of a record; the details are counted and ' +
+      'moved as the caller, on an object whose own exposure serves `update` (asked here), and the answer carries counts, ' +
+      'ids and company names, never a field of the target',
+  },
+  // [#44086] The company a new record would be given: the source document or master the form names.
+  'packages/objectql/src/owning-company-default.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "asks whether the caller can read the record a declared source or the master points at, projected to `id`; the " +
+      "answer is the company the insert itself would write, never a field of that record",
+  },
   // [#35146] The post-publish build probes' two landed-data checks.
   'packages/metadata-protocol/src/build-probes.ts': {
     kind: 'not-a-served-read',
@@ -422,6 +500,22 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: "resolves a seed's references at install, under the system identity; serves nothing to a caller",
   },
+  // [#46507] The stored metadata tables' rule, asked of a query that reaches them through a reference field.
+  'packages/metadata-protocol/src/protocol-list-query-params.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "`storedMetadataRelationEvaluateRefusal` names the object an `expand` entry's reference field points at, only " +
+      "to ask whether the query evaluates a stored metadata table's body or content-hash column there; it answers a " +
+      'refusal of the whole query or nothing, reads no row, and serves no field, name, order or match of the target',
+  },
+  // [#44613] The upgrade preview's seed keys: which records the seeds of the new version name.
+  'packages/objectql/src/package-upgrade-seed-keys.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "resolves the references a package's seed rows are keyed on, by the seed loader's own rule and under the " +
+      "upgrade preview's system identity, only to match a seed row to its record; the preview answers counts of " +
+      'rows, never a field of the target',
+  },
   // [#33795] The batch scope's rule-read test (ruling 6928862195 B).
   'packages/objectql/src/summary-rule-reads.ts': {
     kind: 'not-a-served-read',
@@ -430,11 +524,20 @@ const CALLERS: Record<string, Classification> = {
       'registry, only to decide whether a roll-up recompute inside a bulk update runs at once or at the end of the ' +
       'batch; it reads no record and serves nothing of the target to any caller',
   },
+  // [#44447] The judge of a roll-up an administrator declares.
+  'packages/objectql/src/roll-up-refusal.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "names the object a roll-up's written `relationshipField` refers to, only to refuse at the metadata save a field " +
+      'that is no reference to the object declaring the roll-up; it reads declarations from the registry, no record, ' +
+      'and serves nothing of the target. Pinned by `packages/objectql/src/roll-up-refusal.test.ts`',
+  },
   // ADR-0100: the credential-column guard's filter / sort half.
   'packages/objectql/src/credential-evaluation-guard.ts': {
     kind: 'not-a-served-read',
     reason:
-      "names the object an `expand` entry the caller wrote targets, only to read that object's DECLARED credential " +
+      "names the object an `expand` entry the caller wrote targets, or (for a roll-up's filter) one a nested-relation " +
+      "condition reaches, only to read that object's DECLARED credential " +
       'fields from the registry and refuse (`INVALID_FIELD` / 400) a filter or sort key on one; it reads no record and ' +
       "serves nothing of the target — the expanded read itself is the engine's `expandRelatedRecords`. Pinned by " +
       '`packages/objectql/src/credential-evaluation-guard.test.ts` (the expand refusals assert the driver was never asked)',
@@ -479,6 +582,18 @@ const CALLERS: Record<string, Classification> = {
       'the write-path reference-existence check (`assertReferencesResolve`): it asks whether a caller-supplied id ' +
       "resolves on the target (the engine's `referenceExists` probe) and answers `reference_not_found` or nothing, " +
       'never a field of the target',
+  },
+  // [#44795] The save's holds: the records its links name, and the parent whose total it moves.
+  'packages/objectql/src/reference-row-lock.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      'a save holds other records until its transaction ends, in three places: those its links name, at the write ' +
+      '(`writeHoldingReferences`) and before an update locks its own row (`holdReferencesFirst`), and the parent whose ' +
+      'total the write moves (`rollsUpInto`). A link is checked before the record it names is held. All three read ' +
+      'through `holdAll`, which asks for the `id` alone. The first ' +
+      'answers what the reference check answers (`engine-referential-integrity.ts`, its row), `reference_not_found` with ' +
+      "the caller's own value; the other two answer nothing; a wait that fails is `LOCK_CONFLICT`. No field of the target " +
+      'is in any of them. Pinned by `packages/objectql/src/reference-row-lock.test.ts` (each hold that asks for more than the `id` fails)',
   },
   // The grant-holder membership refusal's hand-off to that check.
   'packages/plugins/plugin-security/src/grant-holder-membership-refusal.ts': {
@@ -710,6 +825,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
       expect(decided.map((d) => d.decision.fn).sort()).toEqual([
         'assertObjectsExposed',
         'assertObjectsExposed',
+        'comparisonReader',
         'refuseUnservedRelationTarget',
         'relatedReadOf',
         'servesExpansionTarget',

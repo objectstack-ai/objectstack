@@ -130,6 +130,11 @@ function makeFakeEngine() {
       if (table === 'sys_metadata_history') {
         return historyRows.filter((h) => matchesHistory(h, opts.where));
       }
+      // The promotion's read is the item's rows of every state (#44844).
+      if (opts.where.state === undefined || opts.where.state === 'draft') {
+        draftLookups += 1;
+        beforeDraftLookup?.(draftLookups);
+      }
       return Array.from(rows.values()).filter((r) => {
         if (opts.where.type && r.type !== opts.where.type) return false;
         if (

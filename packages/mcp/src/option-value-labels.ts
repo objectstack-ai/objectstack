@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { filterValuesNotAnOption, notAnOptionMembers, type FilterFieldDefinition } from '@objectstack/core';
 import { declaresOptions } from '@objectstack/formula';
 import type { McpDataBridge } from './mcp-http-tools.js';
 
@@ -180,4 +181,27 @@ export function pageWithOptionValueLabels(
   if (!Array.isArray(records)) return answer;
   const columns = new Map<string, string>([...labels.keys()].map((name) => [name, name]));
   return { ...(answer as Record<string, unknown>), records: withOptionValueLabels(records, columns, labels, reserved) };
+}
+
+/**
+ * [#45413] `answer` with `notAnOption` and `ifNotAnOption` beside its members
+ * when one of `filters` compares a choice field with a value that is none of
+ * its options (`filterValuesNotAnOption`, `@objectstack/core`, the reading
+ * `query_dataset` makes too), else `answer` itself. `def` is the object as the
+ * caller is served it in their locale, so a field it leaves out is not named.
+ * `locales` is asked only when there is something to say.
+ */
+export async function withNotAnOption(
+  answer: unknown,
+  filters: readonly unknown[],
+  def: Record<string, unknown> | undefined,
+  locales: () => Promise<readonly string[]>,
+): Promise<unknown> {
+  const fields = def?.fields;
+  if (fields === null || typeof fields !== 'object' || Array.isArray(fields)) return answer;
+  if (answer === null || typeof answer !== 'object' || Array.isArray(answer)) return answer;
+  const entries = filterValuesNotAnOption(filters, (name) => (
+    Object.prototype.hasOwnProperty.call(fields, name) ? (fields as Record<string, FilterFieldDefinition | null>)[name] : undefined
+  ));
+  return entries.length > 0 ? { ...answer, ...notAnOptionMembers(entries, await locales()) } : answer;
 }

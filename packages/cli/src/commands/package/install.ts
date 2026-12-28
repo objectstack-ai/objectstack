@@ -502,6 +502,8 @@ export default class PackageInstall extends Command {
           printError("Upgrade stopped — it would change what this system's access choices cover");
           console.log('');
           for (const finding of findings) console.log(`  • ${finding.describe ?? JSON.stringify(finding)}`);
+          // Beside the findings: what the upgrade does that no token is asked for.
+          printInstallAdvisories(details.advisories);
           console.log('');
           console.log('  Review each finding. To upgrade anyway, confirm exactly these findings:');
           console.log(`    ${retry} --confirm-access-upgrade ${details.findingSet}`);
@@ -518,6 +520,7 @@ export default class PackageInstall extends Command {
           const { headline, lines } = renderSchemaUpgradeRefusal(refusal, retry);
           printError(headline);
           for (const line of lines) console.log(line);
+          printInstallAdvisories(details.advisories);
           this.exit(1);
           return;
         }
@@ -621,7 +624,7 @@ export default class PackageInstall extends Command {
       if (org && typeof org === 'object' && typeof org.packageId === 'string') {
         console.log('');
         printSuccess(
-          'Organization customization installed — its positions and permission sets are items of this runtime\'s '
+          'Organization customization installed — its items are now in this runtime\'s '
           + 'own organization customization package, editable here; items it already held are kept',
         );
         printKV('  Package',   `${org.packageId}${org.created === true ? ' (created by this install)' : ''}`);
@@ -675,6 +678,18 @@ export default class PackageInstall extends Command {
           for (const entry of strippedLocks) {
             const reason = typeof entry.reason === 'string' ? ` — ${entry.reason}` : '';
             console.log(`    ${String(entry.type)}.${String(entry.name)}: ${String(entry.lock)}${reason}`);
+          }
+        }
+        // [#43630] Every change the copy made to an item it did copy — today a
+        // form written without a public link another form holds — one line
+        // each, `TYPE.NAME: CODE — LINK`. A runtime that states none prints none.
+        const notes: Array<{ type?: unknown; name?: unknown; code?: unknown; publicLink?: unknown }> =
+          Array.isArray(data.notes) ? data.notes : [];
+        if (notes.length > 0) {
+          printKV('  Items changed', `${notes.length} — the copy changed these items to stand beside this environment's own`);
+          for (const entry of notes) {
+            const link = typeof entry.publicLink === 'string' ? ` — ${entry.publicLink}` : '';
+            console.log(`    ${String(entry.type)}.${String(entry.name)}: ${String(entry.code)}${link}`);
           }
         }
         const from = data.installedFrom;

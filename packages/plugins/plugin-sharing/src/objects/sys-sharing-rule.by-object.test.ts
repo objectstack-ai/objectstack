@@ -61,6 +61,8 @@ describe('sharing list views — no grouping on a field that stores an object AP
       sys_assignment_rule: ['object_name'],
       // The declared-rule backfill marker names a rule, never an object.
       sys_sharing_rule_backfill: [],
+      // Where a rule's recompute stands names the rule, never an object.
+      sys_sharing_rule_pass: [],
     });
   });
 

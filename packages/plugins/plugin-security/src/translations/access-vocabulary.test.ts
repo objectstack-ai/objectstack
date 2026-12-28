@@ -7,6 +7,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { CUSTOM_SHARING_MODELS } from '@objectstack/spec/data';
+import { accessValueParam } from '../access-adjustment-cell-words.js';
 import * as vocabulary from './access-vocabulary.js';
 import { enAccessVocabularyMessages as EN } from './access-vocabulary.js';
 import { SecurityTranslations } from './index.js';
@@ -34,6 +36,13 @@ describe('[#42617] the access vocabulary', () => {
         expect(holes(table[id]!), `${name} ${id}`).toEqual(holes(EN[id as keyof typeof EN]));
       }
     }
+  });
+
+  it('every value of a default visibility has a word of its own', () => {
+    const keys = CUSTOM_SHARING_MODELS.map((value) =>
+      (accessValueParam({ type: 'object_extension', cell: 'sharingModel' } as Parameters<typeof accessValueParam>[0], value) as { key?: string }).key);
+    expect(keys.every((key) => key?.startsWith('messages.securityAccessVisibility')), JSON.stringify(keys)).toBe(true);
+    expect(new Set(keys).size).toBe(CUSTOM_SHARING_MODELS.length);
   });
 
   it('en and zh-CN are Setup\'s words', () => {

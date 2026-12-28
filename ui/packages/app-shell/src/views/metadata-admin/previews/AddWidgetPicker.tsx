@@ -109,7 +109,7 @@ export function AddWidgetPicker({ onAdd, label = 'Add widget' }: AddWidgetPicker
                     <button
                       key={t.id}
                       type="button"
-                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-accent"
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs hover:bg-accent"
                       onClick={() => {
                         onAdd(t.id);
                         setOpen(false);
@@ -117,7 +117,7 @@ export function AddWidgetPicker({ onAdd, label = 'Add widget' }: AddWidgetPicker
                     >
                       <Icon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                       <span className="font-medium truncate">{tr(t.labelKey, locale)}</span>
-                      <code className="ml-auto text-[10px] text-muted-foreground">{t.id}</code>
+                      <code className="ms-auto text-[10px] text-muted-foreground">{t.id}</code>
                     </button>
                   );
                 })}

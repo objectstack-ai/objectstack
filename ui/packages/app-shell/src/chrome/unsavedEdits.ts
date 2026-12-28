@@ -21,6 +21,10 @@
  *   Design, the go-home shortcut, a page's own crumb. Those call `navigate()`
  *   (or reload the document) from a menu item, which no link listener sees, so
  *   each one goes through {@link confirmUnsavedLeave}.
+ * - **A link the page follows itself** (an authored `a` block runs its address
+ *   as an action): the click asks, and {@link confirmUnsavedLeaveTo} takes that
+ *   answer for the same address, so one departure asks once
+ *   (objectstack#45197).
  *
  * The listeners are installed while at least one page is registered, and
  * removed the moment the last one goes clean (a save, a discard) or unmounts.
@@ -62,7 +66,9 @@ interface Registration {
    * The in-app addresses a link may open without dropping these edits: a
    * holder that outlives the page (the shell's design mode, which keeps its
    * changes from page to page of one app) names the pages it keeps them on.
-   * Absent, every other page drops them.
+   * So does a page whose open item is in the query (Studio's permission set and
+   * position pages): the path alone does not say which item an address opens.
+   * Absent, every other path drops them, and this one keeps them.
    */
   readonly keeps?: (url: URL) => boolean;
 }
@@ -83,14 +89,45 @@ const registrations = new Set<Registration>();
  */
 let leaveConfirmed = false;
 
-/** The question of the most recent registration that `url` would drop, every one when no `url`. */
-function latestMessage(url?: URL): string | undefined {
+/**
+ * The address a link's click was just allowed to leave for, and the page it was
+ * asked on: what {@link confirmUnsavedLeaveTo} need not ask again. It ends with
+ * the next click, once it is used, and once the page is another one.
+ */
+let allowedByClick: { readonly to: string; readonly from: string } | null = null;
+
+/**
+ * An in-app address, read from the app's root whether or not it is written with
+ * a leading slash (an authored page writes `apps/<app>/<object>`), or `null`
+ * when it is none. Neither the page's own address nor the host's `<base>` takes
+ * part: the page that follows its own link does not read them either.
+ */
+function appAddress(address: string): string | null {
+  try {
+    return new URL(address, window.location.origin).href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The question of the most recent registration that `url` would drop, every one
+ * when no `url`. `samePath`: a link on the path already shown, which only a
+ * registration that says so ({@link Registration.keeps}) would lose edits to.
+ */
+function latestMessage(url?: URL, samePath = false): string | undefined {
   let message: string | undefined;
   for (const registration of registrations) {
-    if (url && registration.keeps?.(url)) continue;
+    if (url && (registration.keeps?.(url) ?? samePath)) continue;
     message = registration.message;
   }
   return message;
+}
+
+/** The link a click landed on, if any. */
+function linkOf(e: MouseEvent): HTMLAnchorElement | null {
+  const target = e.target instanceof Element ? e.target : null;
+  return (target?.closest('a[href]') as HTMLAnchorElement | null | undefined) ?? null;
 }
 
 /**
@@ -98,20 +135,20 @@ function latestMessage(url?: URL): string | undefined {
  * `null` when it stays. Mirrors what the router itself skips: a modified or non-primary click
  * (new tab / window), a link that opens elsewhere or downloads, a link to
  * another origin (the `beforeunload` prompt covers that one), and a link to the
- * page already shown — the view stays mounted and keeps its edits.
+ * address already shown. A link that changes only the query is returned: the
+ * open item can be in it (objectstack#46596).
  */
 function leavesThisPage(e: MouseEvent): URL | null {
   if (e.defaultPrevented) return null;
   if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
-  const target = e.target instanceof Element ? e.target : null;
-  const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+  const anchor = linkOf(e);
   if (!anchor) return null;
   if (anchor.target && anchor.target !== '_self') return null;
   if (anchor.hasAttribute('download')) return null;
   try {
     const url = new URL(anchor.href, window.location.href);
     if (url.origin !== window.location.origin) return null;
-    if (url.pathname === window.location.pathname) return null;
+    if (url.pathname === window.location.pathname && url.search === window.location.search) return null;
     return url;
   } catch {
     return null;
@@ -126,12 +163,18 @@ function onBeforeUnload(e: BeforeUnloadEvent): void {
 }
 
 function onDocumentClick(e: MouseEvent): void {
+  allowedByClick = null;
   if (registrations.size === 0) return;
   const url = leavesThisPage(e);
   if (!url) return;
-  const message = latestMessage(url);
+  const message = latestMessage(url, url.pathname === window.location.pathname);
   if (message === undefined) return;
-  if (window.confirm(message)) return;
+  if (window.confirm(message)) {
+    // As the link is written, not as the browser resolves it: see `appAddress`.
+    const to = appAddress(linkOf(e)?.getAttribute('href') ?? '');
+    allowedByClick = to === null ? null : { to, from: window.location.href };
+    return;
+  }
   // Kept: the router never sees the click, so the URL and the edits stay.
   e.preventDefault();
   e.stopPropagation();
@@ -145,6 +188,7 @@ function install(): void {
 function uninstall(): void {
   window.removeEventListener('beforeunload', onBeforeUnload);
   document.removeEventListener('click', onDocumentClick, true);
+  allowedByClick = null;
 }
 
 /**
@@ -188,17 +232,38 @@ export function hasUnsavedEdits(): boolean {
  * edits, and otherwise only after the user confirms the registered question.
  * On Cancel `go` never runs, so the URL, the organization and the edits stay.
  *
+ * `href` is the page `go` opens, as a link to it would carry it (the router's
+ * basename included), where the caller knows it: edits kept on that page
+ * ({@link UnsavedEditsOptions.keeps}) are then not asked about, as on a link.
+ *
  * A `go` that returns a promise (one that ends in a document load, such as an
  * organization switch) keeps the `beforeunload` prompt quiet until it settles:
  * the user has answered once already.
  */
-export function confirmUnsavedLeave(go: () => unknown): void {
-  const message = latestMessage();
+export function confirmUnsavedLeave(go: () => unknown, href?: string): void {
+  const message = latestMessage(href === undefined ? undefined : new URL(href, window.location.origin));
   if (message === undefined) {
     go();
     return;
   }
-  if (!window.confirm(message)) return;
+  if (window.confirm(message)) leaveAsAgreed(go);
+}
+
+/**
+ * {@link confirmUnsavedLeave} for a departure whose address is known: it does
+ * not ask when the click on a link to that address, on this page, has just been
+ * answered with yes. Every other way to it (an action's button, a shortcut)
+ * asks here, once.
+ */
+export function confirmUnsavedLeaveTo(address: string, go: () => unknown): void {
+  const allowed = allowedByClick;
+  allowedByClick = null;
+  if (allowed && allowed.from === window.location.href && allowed.to === appAddress(address)) leaveAsAgreed(go);
+  else confirmUnsavedLeave(go);
+}
+
+/** Run a departure the user agreed to, with the `beforeunload` prompt quiet meanwhile. */
+function leaveAsAgreed(go: () => unknown): void {
   leaveConfirmed = true;
   let result: unknown;
   try {

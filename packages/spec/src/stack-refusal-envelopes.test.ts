@@ -22,7 +22,7 @@
  * `stack.test.ts` and `stack-requires.test.ts` read that prose); `issues`
  * carrying one entry per finding; and the CONTROL — the same fixture with the
  * one offending detail removed is accepted, so a refusal cannot satisfy the
- * assertions for the wrong reason. Then a census over all seven sites: seven
+ * assertions for the wrong reason. Then a census over every site:
  * distinct `STACK_*` codes, every `status` 422, and no `name` spelled
  * `ValidationError`, which `validationFailureDetails` (`@objectstack/types`)
  * would duck-type as a RECORD-validation failure and answer as
@@ -134,27 +134,6 @@ const rows: Array<{
     finding: 'at most one app',
   },
   {
-    site: 'hierarchy-scope capability — a HIERARCHY scope without hierarchy-security',
-    code: 'STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED',
-    header: 'defineStack hierarchy-scope capability validation failed',
-    refused: {
-      manifest,
-      objects: [task],
-      permissions: [
-        { name: 'managers', label: 'Managers', objects: { [task.name]: { allowRead: true, readScope: 'unit_and_below' } } },
-      ],
-    },
-    accepted: {
-      manifest,
-      objects: [task],
-      requires: ['hierarchy-security'],
-      permissions: [
-        { name: 'managers', label: 'Managers', objects: { [task.name]: { allowRead: true, readScope: 'unit_and_below' } } },
-      ],
-    },
-    finding: "uses readScope='unit_and_below', a HIERARCHY scope",
-  },
-  {
     site: 'trigger capability — an auto-launched flow without triggers',
     code: 'STACK_TRIGGER_CAPABILITY_REQUIRED',
     header: 'defineStack trigger capability validation failed',
@@ -255,18 +234,18 @@ describe('every defineStack refusal carries an ADR-0112 envelope', () => {
     });
   });
 
-  describe('census over all nine refusal sites', () => {
+  describe('census over all eight refusal sites', () => {
     const crossReference = { manifest, objects: [task], data: [{ object: 'missing_object', records: [] }] };
     const everySite = [...rows.map((r) => r.refused), { manifest: {} }, crossReference];
 
-    it('nine sites, nine distinct STACK_* codes, every status 422', () => {
+    it('eight sites, eight distinct STACK_* codes, every status 422', () => {
       const envelopes = everySite.map((config) => refusal(config));
       for (const envelope of envelopes) {
         expect(envelope).toBeInstanceOf(Error);
         expect(envelope?.code).toMatch(/^STACK_[A-Z_]+$/);
         expect(envelope?.status).toBe(422);
       }
-      expect(new Set(envelopes.map((e) => e?.code)).size).toBe(9);
+      expect(new Set(envelopes.map((e) => e?.code)).size).toBe(8);
       expect(envelopes.map((e) => e?.code)).toContain('STACK_CROSS_REFERENCE_INVALID');
     });
 

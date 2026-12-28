@@ -47,7 +47,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { FilterBuilder, retypeFilterValue, operatorsForFieldType } from '../custom/filter-builder';
+import { FilterBuilder, retypeFilterValue, reshapeFilterValue, operatorsForFieldType } from '../custom/filter-builder';
 import { RETIRED_FIELD_TYPES, resetRetiredFieldTypeReports, setDisplayTimeZone } from '@object-ui/core';
 
 /**
@@ -562,6 +562,23 @@ describe('`retypeFilterValue` — one shape at a time', () => {
           true,
         );
       }
+    }
+  });
+});
+
+describe('a value that names another field of the record (objectstack#45477)', () => {
+  const other = { $field: 'on_order' };
+
+  it('is handed back as written by every value family, never read as a value', () => {
+    for (const type of ['text', 'number', 'boolean', 'date', 'datetime', 'time', 'select']) {
+      expect(retypeFilterValue(other, type, 'greater_than'), type).toBe(other);
+    }
+  });
+
+  it('leaves nothing behind in a list or a range, which hold values only', () => {
+    for (const operator of ['in', 'between']) {
+      expect(reshapeFilterValue(other, operator)).toEqual([]);
+      expect(retypeFilterValue(other, 'number', operator)).toEqual([]);
     }
   });
 });

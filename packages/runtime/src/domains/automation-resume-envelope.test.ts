@@ -12,7 +12,7 @@
  * treated as EMPTY; the run completed and the submitted value never reached the
  * flow. Maintainer ruling 2026-08-15 (Option A, landed in commit a4331227b): an unknown top-level
  * key is refused, located, naming the offending key(s) and the accepted set —
- * exactly `inputs` / `variables` / `output` / `branchLabel`.
+ * exactly `inputs` / `variables` / `output` / `branchLabel` / `screenNodeId`.
  *
  * The refusal is thrown as the same duck-typed validation failure the toggle
  * arm's closed set throws; both HTTP error exits map it to `400
@@ -31,9 +31,17 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { RESUME_OPERATOR_ADMISSION, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { validationFailureDetails } from '../validation-failure.js';
+
+/** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
+const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
+/** The record check the door puts on a signal that supplies a variable (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 function makeDispatcher() {
     const spies = {
@@ -91,6 +99,7 @@ describe('#8796 — the resume body refuses an unknown top-level key', () => {
         expect(thrown.message).toMatch(/`variables`/);
         expect(thrown.message).toMatch(/`output`/);
         expect(thrown.message).toMatch(/`branchLabel`/);
+        expect(thrown.message).toMatch(/`screenNodeId`/);
         // The refusal pin's load-bearing half: the request never reached the
         // engine, so the suspension was not consumed and a corrected retry is
         // legitimate.
@@ -183,6 +192,7 @@ describe('#8796 — a body made only of accepted keys is unaffected', () => {
             variables: { new_assignee: 'ada' },
             output: { comment: 'ok' },
             branchLabel: 'approve',
+            ...RECORD_CHECK,
         });
     });
 
@@ -192,7 +202,7 @@ describe('#8796 — a body made only of accepted keys is unaffected', () => {
             RESUME, 'POST', { variables: { note: 'hi' } }, CTX,
         );
         expect(result.response?.status).toBe(200);
-        expect(spies.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'hi' } });
+        expect(spies.resume).toHaveBeenCalledWith('run_1', { variables: { note: 'hi' }, ...RECORD_CHECK });
     });
 
     it.each([
@@ -206,6 +216,6 @@ describe('#8796 — a body made only of accepted keys is unaffected', () => {
         const { dispatcher, spies } = makeDispatcher();
         const result = await dispatcher.handleAutomation(RESUME, 'POST', body, CTX);
         expect(result.response?.status).toBe(200);
-        expect(spies.resume).toHaveBeenCalledWith('run_1', {});
+        expect(spies.resume).toHaveBeenCalledWith('run_1', OPERATOR_CHECK);
     });
 });

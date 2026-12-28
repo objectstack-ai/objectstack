@@ -27,13 +27,13 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectQL, ObjectQLPlugin, assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SharingServicePlugin } from './sharing-plugin.js';
 import { DECLARED_RULE_RECONCILE_PAGE } from './declared-rule-reconcile.js';
-import { DECLARED_RULE_BACKFILL_OBJECT, declaredRuleVersion } from './declared-rule-backfill.js';
+import { DECLARED_RULE_BACKFILL_OBJECT, declaredRuleVersion, prepareDeclaredRuleBackfill } from './declared-rule-backfill.js';
 import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 
 const TASK = 'qa_bootfill_task';
@@ -209,11 +209,14 @@ describe('declared-rule backfill: once per rule version, across every organizati
       // Counted, not timed: the reads of the rule's object and of its grants
       // each grow with pages of rows, and neither with the number of
       // organizations. Per page: the sweep, the fresh read of those records
-      // and the re-check of the ones written to (three reads at most).
+      // and the re-check of the ones written to (three reads at most). The
+      // pass wrote grants, so a second run of both halves confirms them: per
+      // page of grants the records under them, per page of records the sweep
+      // and the fresh read.
       expect(sweeps(finds).length).toBeGreaterThan(0);
-      expect(sweeps(finds).length).toBeLessThanOrEqual(3 * pages);
+      expect(sweeps(finds).length).toBeLessThanOrEqual((3 + 3) * pages);
       expect(finds.filter((f) => f.object === 'sys_record_share' && f.query.includes(RULE) && f.query.includes('"id"')).length)
-        .toBeLessThanOrEqual(3 * pages + 1);
+        .toBeLessThanOrEqual((3 * pages + 1) * 2);
       expect(await markers(ql)).toHaveLength(1);
     });
   }, 120_000);
@@ -278,7 +281,8 @@ describe('declared-rule backfill: one organization\'s failure stays in it', () =
 });
 
 describe('declared-rule backfill: the boot does not wait for it, and pending reads only narrow', () => {
-  it('serves before the pass has granted anything; the assignee lacks the grant until it lands, and no one gains a read', async () => {
+  // Under `single` the rule is served deployment-wide: its pass is one whole pass, no halves.
+  it.each(['isolated', 'single'] as const)('%s: serves before the pass has granted anything; the assignee lacks the grant until it lands, and no one gains a read', async (posture) => {
     const ORGANIZATIONS = 3;
     const file = await seed(ORGANIZATIONS);
     // Hold every grant write until the test releases it.
@@ -295,7 +299,7 @@ describe('declared-rule backfill: the boot does not wait for it, and pending rea
         }, { object: 'sys_record_share' });
       },
     } as Plugin;
-    const { kernel, ql, sharing } = await boot(file, { sharing: true, extra: holdGrants });
+    const { kernel, ql, sharing } = await boot(file, { sharing: true, posture, extra: holdGrants });
     try {
       // `bootstrap()` resolved with the pass still holding its first grant.
       await expect.poll(() => held, { timeout: 10_000 }).toBe(true);
@@ -440,17 +444,17 @@ describe('declared-rule backfill: a changed version', () => {
     });
   }, 120_000);
 
-  it('revokes what the new version no longer warrants before the server listens', async () => {
+  it.each(['isolated', 'single'] as const)('%s: revokes what the new version no longer warrants before the server listens', async (posture) => {
     const ORGANIZATIONS = 3;
     const file = await seed(ORGANIZATIONS);
-    await withBackfilledBoot(file, {}, async ({ ql }) => {
+    await withBackfilledBoot(file, { posture }, async ({ ql }) => {
       expect(grantsOn(await ruleGrants(ql), taskId(1, 0))).toEqual([assigneeId(1)]);
     });
     // Narrower: task 1.0 no longer matches. The background half only touches
     // matched records, so the grant is gone by the time bootstrap() returns
     // only if the revoke ran before listening.
     const { kernel, ql, sharing } = await boot(file, {
-      sharing: true, condition: "record.assignee_id != null && record.title != 'task 1.0'",
+      sharing: true, posture, condition: "record.assignee_id != null && record.title != 'task 1.0'",
     });
     try {
       const grants = await ruleGrants(ql);
@@ -461,6 +465,38 @@ describe('declared-rule backfill: a changed version', () => {
       await shutdown(kernel);
     }
   }, 120_000);
+
+  it('walks every rule\'s grants before the server listens when it cannot tell which rules hold any', async () => {
+    const halves: string[] = [];
+    const rules = (holding: () => Promise<ReadonlySet<string> | null>) => ({
+      listDeclaredRules: async () => [{
+        name: RULE, object: TASK, criteria: {}, recipientType: 'field', recipientId: 'assignee_id', accessLevel: 'read', active: true,
+      } as unknown as DeclaredSharingRule],
+      declaredRulesHoldingGrants: holding,
+      declaredRuleRecipientChecks: async () => async () => 0,
+      reconcileDeclaredRule: async (_name: string, { half }: { half?: string }) => {
+        halves.push(String(half));
+        return {
+          ruleId: RULE, matchedRecords: 0, expandedUsers: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, grantsRefused: 0, changedDuringPass: 0,
+        };
+      },
+    });
+    const engine = {
+      find: async () => [],
+      insert: async () => ({}),
+      update: async (_object: string, data: any, options?: any) => { assertEngineUpdateDispatch(data, options); return 0; },
+      delete: async (_object: string, options?: any) => { assertEngineDeleteDispatch(options); return 0; },
+    };
+    const prepared = async (holding: () => Promise<ReadonlySet<string> | null>) => {
+      halves.length = 0;
+      const plan = await prepareDeclaredRuleBackfill({ engine, rules: rules(holding) });
+      return { halves: [...halves], pending: plan.pending.map((p) => p.whole) };
+    };
+    expect(await prepared(async () => { throw new Error('statement timeout'); })).toEqual({ halves: ['revoke'], pending: [undefined] });
+    expect(await prepared(async () => null)).toEqual({ halves: ['revoke'], pending: [undefined] });
+    expect(await prepared(async () => new Set([RULE]))).toEqual({ halves: ['revoke'], pending: [undefined] });
+    expect(await prepared(async () => new Set())).toEqual({ halves: [], pending: ['no-grants'] });
+  });
 
   it('raises no level before the server listens: a wider version waits for the grant half', async () => {
     const ORGANIZATIONS = 3;

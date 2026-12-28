@@ -4,7 +4,7 @@
  * objectstack#30197 — an inline KPI tile whose window is already past
  * (`yesterday`, `last_month`, `last_7_days`) and which asks for
  * `compareTo: { kind: 'previousPeriod' }` shows the change against the window
- * just before it, labelled "vs previous period".
+ * just before it, labelled by the unit it steps back by (objectstack#45811).
  *
  * Before the fix `yesterday` and `last_month` kept their tokens, so the
  * comparison aggregate ran over the current window again and the tile painted
@@ -38,6 +38,7 @@ const CASES = [
     preset: 'last_month' as const,
     currentFrom: iso(new Date(today.getFullYear(), today.getMonth() - 1, 1)),
     previous: [iso(new Date(today.getFullYear(), today.getMonth() - 2, 1)), iso(new Date(today.getFullYear(), today.getMonth() - 1, 0))],
+    label: /vs previous month/i,
     staleLabel: /vs last month/i,
   },
   {
@@ -45,6 +46,7 @@ const CASES = [
     preset: 'yesterday' as const,
     currentFrom: iso(addDays(-1)),
     previous: [iso(addDays(-2)), iso(addDays(-2))],
+    label: /vs previous period/i,
     staleLabel: /vs yesterday/i,
   },
   {
@@ -52,12 +54,13 @@ const CASES = [
     preset: 'last_7_days' as const,
     currentFrom: iso(addDays(-7)),
     previous: [iso(addDays(-15)), iso(addDays(-8))],
+    label: /vs previous period/i,
     staleLabel: /vs yesterday/i,
   },
 ];
 
 describe('object-metric compareTo on an already-past preset window (#30197)', () => {
-  it.each(CASES)('$preset compares with the window just before it', async ({ preset, currentFrom, previous, staleLabel }) => {
+  it.each(CASES)('$preset compares with the window just before it', async ({ preset, currentFrom, previous, label, staleLabel }) => {
     const [start, end] = DATE_RANGE_PRESET_MACRO_WINDOWS[preset];
     const aggregate = vi.fn(async (_object: string, q: any) => {
       const window = q?.filter?.close_date ?? {};
@@ -86,7 +89,7 @@ describe('object-metric compareTo on an already-past preset window (#30197)', ()
 
     // 120 against 100: a non-zero change, under the window's own label.
     expect(await screen.findByText('20%')).toBeInTheDocument();
-    expect(await screen.findByText(/vs previous period/i)).toBeInTheDocument();
+    expect(await screen.findByText(label)).toBeInTheDocument();
     expect(screen.queryByText(staleLabel)).not.toBeInTheDocument();
   });
 });

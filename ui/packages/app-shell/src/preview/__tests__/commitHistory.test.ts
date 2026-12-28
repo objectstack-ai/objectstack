@@ -25,8 +25,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  CommitRevertConfirmation,
   CommitStoreError,
   fetchCommits,
+  isCommitRevertConfirmation,
   isCommitStoreUnreachable,
   revertCommit,
 } from '../commitHistory';
@@ -289,10 +291,68 @@ describe('revertCommit — the WRITE half gets the same classification', () => {
     expect(err.message).toBe('nothing to revert');
   });
 
-  it('resolves on success', async () => {
-    mockFetch(jsonResponse(200, { success: true, data: { success: true } }));
+  it('resolves on success with what the revert did', async () => {
+    mockFetch(jsonResponse(200, { success: true, data: { success: true, revertedCount: 2, reverted: [{}, {}], failed: [] } }));
 
-    await expect(revertCommit('com.x', 'c1')).resolves.toBeUndefined();
+    await expect(revertCommit('com.x', 'c1')).resolves.toEqual({ success: true, revertedCount: 2, keptCount: 0, failed: [] });
+  });
+});
+
+describe('revertCommit — items changed since the commit (ADR-0067 D3)', () => {
+  const FINDING = { type: 'dashboard', name: 'sales', change: 'edited', by: 'u_peer', at: '2026-12-24T03:00:00.000Z', describe: 'changed' };
+  const REFUSAL = {
+    success: false,
+    error: {
+      code: 'COMMIT_REVERT_CONFIRMATION_REQUIRED',
+      message: 'Commit c1 was not reverted.',
+      httpStatus: 409,
+      details: { commitId: 'c1', findings: [FINDING, { type: 'view', name: 'all', change: 'unknown', by: null, at: null, describe: 'x' }], findingSet: 'commit-revert:abc', confirmWith: 'laterEdits' },
+    },
+  };
+
+  it('the refusal rejects with the findings and their token, and is no store failure', async () => {
+    mockFetch(jsonResponse(409, REFUSAL));
+
+    const err = await revertCommit('com.x', 'c1').catch((e: unknown) => e);
+
+    expect(isCommitRevertConfirmation(err)).toBe(true);
+    expect(err).toBeInstanceOf(CommitRevertConfirmation);
+    expect((err as CommitRevertConfirmation).findingSet).toBe('commit-revert:abc');
+    expect((err as CommitRevertConfirmation).findings).toEqual([
+      { type: 'dashboard', name: 'sales', change: 'edited', by: 'u_peer', at: '2026-12-24T03:00:00.000Z' },
+      { type: 'view', name: 'all', change: 'unknown' },
+    ]);
+    expect(isCommitStoreUnreachable(err)).toBe(false);
+  });
+
+  it('a 409 of another code stays an ordinary failure with the server sentence', async () => {
+    mockFetch(jsonResponse(409, { success: false, error: { code: 'METADATA_CONFLICT', message: 'Conflict on dashboard/sales', httpStatus: 409 } }));
+
+    const err = await revertCommit('com.x', 'c1').catch((e: unknown) => e);
+
+    expect(isCommitRevertConfirmation(err)).toBe(false);
+    expect((err as CommitStoreError).message).toBe('Conflict on dashboard/sales');
+  });
+
+  it('sends the choice and the token it answers', async () => {
+    mockFetch(jsonResponse(200, { success: true, data: { success: true, revertedCount: 1, failed: [], kept: [{ type: 'dashboard', name: 'sales', change: 'edited' }] } }));
+
+    const outcome = await revertCommit('com.x', 'c1', { laterEdits: 'keep', findingSet: 'commit-revert:abc' });
+
+    const [, init] = vi.mocked(fetch).mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toEqual({ laterEdits: 'keep', findingSet: 'commit-revert:abc' });
+    expect(outcome).toEqual({ success: true, revertedCount: 1, keptCount: 1, failed: [] });
+  });
+
+  it('a revert that ran and could not revert every item resolves, naming what failed', async () => {
+    mockFetch(jsonResponse(200, {
+      success: true,
+      data: { success: false, revertedCount: 1, failedCount: 1, reverted: [{}], failed: [{ type: 'dashboard', name: 'sales', error: 'Version 3 not found', code: 'VERSION_NOT_FOUND' }] },
+    }));
+
+    await expect(revertCommit('com.x', 'c1')).resolves.toEqual({
+      success: false, revertedCount: 1, keptCount: 0, failed: [{ type: 'dashboard', name: 'sales', error: 'Version 3 not found' }],
+    });
   });
 });
 

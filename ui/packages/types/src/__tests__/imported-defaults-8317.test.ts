@@ -140,6 +140,7 @@ import {
   ResponsiveStylesSchema as SpecResponsiveStylesSchema,
   objectNavTargetExclusivity,
   navItemVisibleDataNeedsDataSource,
+  navItemRecordIdDataNeedsDataSource,
   checkListViewCalendarVisualization,
   checkListViewChartBinding,
   checkListViewTimesheetBinding,
@@ -147,6 +148,7 @@ import {
   checkDashboardWidgetStageOrder,
   checkDashboardWidgetMetricMeasureArity,
   checkDashboardWidgetChartMeasureArity,
+  checkDashboardWidgetEmptyState,
   checkDashboardReservedDateRangeGlobalFilters,
   checkPageRequiresKind,
   checkPageRegionPlacement,
@@ -726,6 +728,8 @@ describe('the import boundary strips every imported default (objectui#8317)', ()
       // objectui#13076: the spec's `visible`-reads-`data` rule, which `@objectstack/spec` mounts on its
       // whole navigation union; chained on `NavigationItemSchema`'s flat arm and its `doc` arm.
       ['navItemVisibleDataNeedsDataSource', navItemVisibleDataNeedsDataSource],
+      // objectstack#43544: the same omission in an `object` entry's `recordId`, on the flat arm.
+      ['navItemRecordIdDataNeedsDataSource', navItemRecordIdDataNeedsDataSource],
       // objectui#7715 (ruling B1): the spec's exported object-level checks that
       // `ListViewSchema` and `PageNodeSchema` re-attach after `specFieldsExcept`
       // rebuilt them without the spec object's own checks.
@@ -740,6 +744,8 @@ describe('the import boundary strips every imported default (objectui#8317)', ()
       // (objectui#11334 / objectui#11417) and the page `requires` ⇄ `kind` check on
       // `PageNodeSchema` and `PageKindNodeSchema`.
       ['checkDashboardWidgetChartMeasureArity', checkDashboardWidgetChartMeasureArity],
+      // objectstack#44680: the widget's `emptyState` is refused where it always draws a number.
+      ['checkDashboardWidgetEmptyState', checkDashboardWidgetEmptyState],
       ['checkPageRequiresKind', checkPageRequiresKind],
       // objectstack#29213: the spec's reserved-`dateRange` dashboard check, re-attached on
       // `DashboardComponentSchema` under the same ruling.

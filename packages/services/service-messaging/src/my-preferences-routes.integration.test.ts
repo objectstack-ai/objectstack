@@ -30,6 +30,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { MY_PREFERENCES_ROUTE, registerMyPreferencesRoutes } from './my-preferences-routes.js';
 import { MessagingService } from './messaging-service.js';
 import { EFFECTIVE_PREFERENCES_READ_CAP } from './preference-resolver.js';
+import { flowTopicNameSources, readFlowTopicNames } from './flow-topic-names.js';
 import { NotificationPreference } from './objects/notification-preference.object.js';
 import type { MessagingChannel } from './channel.js';
 import type { NotificationTopicDescriptor, NotificationTopicI18n } from './notification-topic-registry.js';
@@ -103,6 +104,10 @@ function door(
         settings?: unknown;
         /** Topics registered beside the four below. */
         topics?: NotificationTopicDescriptor[];
+        /** The environment's flows; none when absent. */
+        flows?: unknown[];
+        /** The served `email_template` items. */
+        templates?: unknown[];
     } = {},
 ) {
     const handlers = new Map<string, (req: unknown, res: unknown) => Promise<void>>();
@@ -157,9 +162,16 @@ function door(
         getData: () => ql as never,
         readFlows: async () => {
             if (opts.failFlows) throw new Error('the flow list could not be read');
-            return [];
+            return opts.flows ?? [];
         },
         registeredTopics: (locale) => service.notificationTopics.render(opts.i18n, locale),
+        flowTopicNames: (steps, locale) =>
+            readFlowTopicNames(
+                flowTopicNameSources(<T>(name: string) =>
+                    (name === 'protocol' ? { getMetaItemsForExecution: async () => ({ items: opts.templates ?? [] }) } : undefined) as T | undefined),
+                steps,
+                locale,
+            ),
         effectivePreferences: (userId, organizationId, topics, channels) =>
             service.effectivePreferencesFor(userId, organizationId, topics, channels),
     });
@@ -412,6 +424,31 @@ describe("the caller's own preferences door — the topic texts in the caller's 
         expect(topicOf((await d.call({ bearer: 'alice' })).body.data, 'approval.approved')).toMatchObject({ label: '申请已批准' });
         // The request's own header still wins over the setting.
         expect(topicOf((await d.call({ bearer: 'alice', acceptLanguage: 'en' })).body.data, 'approval.approved')).toMatchObject({ label: 'Request approved' });
+    });
+});
+
+describe("the caller's own preferences door — a flow topic's name", () => {
+    it("is its template's, in the caller's language, and carries no description; one with no template has its key alone", async () => {
+        const d = door(await boot(), {
+            flows: [{
+                name: 'won',
+                nodes: [
+                    { id: 'a', type: 'notify', config: { topic: 'deal.won', template: 'deal_won_mail' } },
+                    { id: 'b', type: 'notify', config: { topic: 'deal.lost', title: 'Lost' } },
+                ],
+            }],
+            templates: [
+                { name: 'deal_won_mail', locale: 'en-US', label: 'Deal won' },
+                { name: 'deal_won_mail', locale: 'zh-CN', label: '商机赢单' },
+            ],
+        });
+        const { data } = (await d.call({ bearer: 'alice', acceptLanguage: 'zh-CN,zh;q=0.9' })).body;
+        expect(topicOf(data, 'deal.won')).toMatchObject({ label: '商机赢单' });
+        expect(topicOf(data, 'deal.won')).not.toHaveProperty('description');
+        expect(topicOf(data, 'deal.lost')).not.toHaveProperty('label');
+        expect(topicOf(data, 'approval.reminder')).toMatchObject({ label: 'approval.reminder', description: 'When approval.reminder fires.' });
+        const english = (await d.call({ bearer: 'alice', acceptLanguage: 'en' })).body.data;
+        expect(topicOf(english, 'deal.won')).toMatchObject({ label: 'Deal won' });
     });
 });
 

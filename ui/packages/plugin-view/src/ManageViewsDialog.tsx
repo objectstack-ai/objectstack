@@ -557,7 +557,7 @@ export const ManageViewsDialog: React.FC<ManageViewsDialogProps> = ({
         <DialogHeader className="px-5 pt-5 pb-3">
           <DialogTitle className="text-base">{vt('view.manageViews', 'Manage views')}</DialogTitle>
           <DialogDescription className="text-xs">
-            {vt('view.manageViewsDescription', 'Reorder, rename, pin, or delete every view in this object.')}
+            {vt('view.manageViewsDescription', 'Reorder, rename, pin, or delete the shared views of this object. Your own views are renamed and deleted in the view switcher, under “My views”.')}
           </DialogDescription>
         </DialogHeader>
 

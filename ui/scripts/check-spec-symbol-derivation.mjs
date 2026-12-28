@@ -476,6 +476,16 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 //
 // Key format: "<package>:<symbol>".
 const ALLOW = {
+  "@object-ui/types:ActionContext": {
+    reason:
+      "Two LAYERS under one name, measured when `@objectstack/spec/ui` began exporting " +
+      "`ActionContext`. The spec's type is the `ctx` an action BODY gets in the server's sandbox " +
+      "(api, input, recordId, record, user, session, log); this one is the client action runner's " +
+      "open data bag (data, record, selectedRecords, pageVariables, user, and any key a host " +
+      "passes). Neither is assignable to the other, so neither import nor derivation fits. It is a " +
+      "PUBLISHED export of the package, so renaming it changes a public name and belongs to its own card.",
+    issue: 44648,
+  },
   "@object-ui/components:EmptyState": {
     reason:
       "Two LAYERS under one name, measured when `@objectstack/spec` 17.6.0 began exporting " +
@@ -684,12 +694,9 @@ const ALLOW = {
   //
   // ⚠️ What the entry carried beyond the waiver is NOT lost, and must not be:
   // packages/auth/src/__tests__/auth-spec-parity.test.ts still fails if the
-  // spec's `AuthProvider` stops being an enum of provider ids, and
-  // `AuthProviderConfig` is still RENAMED to `AuthProviderOptions` rather than
-  // excused, because that one names the spec's OAuth registration shape and IS
-  // readable as canonical by the next session. A structural skip covers the
-  // component; it does not cover the config, and nothing here should be read as
-  // saying components are exempt in general.
+  // spec's `AuthProvider` stops being an enum of provider ids. A structural skip
+  // covers the component only, and nothing here should be read as saying
+  // components are exempt in general.
   "@object-ui/types:NavigationItem": {
     reason:
       "Precise upstream, still not bindable — guard header case 2c. objectstack#4171 landed and " +

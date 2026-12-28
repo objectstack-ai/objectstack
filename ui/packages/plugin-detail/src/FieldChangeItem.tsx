@@ -127,7 +127,7 @@ export const FieldChangeItem: React.FC<FieldChangeItemProps> = ({
       )}
       {value(before, 'old', oldRef)}
       {/* The arrow is text, so the line reads and copies as `Label: old → new`. */}
-      <span className="shrink-0 text-muted-foreground" data-field-change-arrow="">
+      <span className="shrink-0 text-muted-foreground rtl:-scale-x-100" data-field-change-arrow="">
         {' → '}
       </span>
       {value(after, 'new', newRef)}

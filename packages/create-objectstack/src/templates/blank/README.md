@@ -1,7 +1,6 @@
 # Blank
 
-An empty ObjectStack environment: one app, with the platform's tasks and notes
-in its menu, ready for your own objects.
+An empty ObjectStack project: no app and no objects, ready for your own.
 
 ## Getting started
 
@@ -29,46 +28,48 @@ curl -b cookies.txt "http://localhost:3000/api/v1/data/<your_object>"
 
 ## What this project starts with
 
-One app and nothing of your own yet:
+Nothing of its own: this project ships no app and no objects. It holds the
+settings, one empty directory for each kind of thing you can add, the
+languages you chose, and `app.test.ts`, a test that boots the project (see
+[Verify your changes](#verify-your-changes)).
 
-- `src/apps/main.app.ts` — the app, **Workspace**, with Tasks and Notes in its
-  menu.
-- `app.test.ts` — a test that boots the app and reads its menu (see
-  [Verify your changes](#verify-your-changes)).
+Tasks, notes and approvals are there without it: they are in the **Workbench**,
+the platform's own app, which every environment has.
 
-**Tasks and Notes are the platform's own objects** (`sys_task`, `sys_note`),
-which every environment carries. This project declares no copy of them: the
-menu points at them, so they stay when your app changes, and a task or a note
-never changes who may see the record it is about.
-
-Add your first object, its list view and a menu entry for it:
+Add your first object, then an app that lists it:
 
 ```bash
 npx objectstack generate object invoice
-npx objectstack generate view invoice
+npx objectstack generate app billing --object invoice
 ```
 
-Each command writes a file and its export line in the directory's `index.ts`,
-and prints what to add elsewhere (the menu entry in `src/apps/main.app.ts`, the
-permission set entry). The object's API name carries this project's namespace,
-`<namespace>_invoice`. The `objectstack-data` skill covers objects and fields;
-describing the app you want to your coding agent is the intended path.
+Keep that order: the app's menu opens the object, so the object has to exist
+first. Each command writes a file and its export line in the directory's
+`index.ts`, so the object and the app are part of the project with no other
+edit. The names carry this project's namespace: `<namespace>_invoice` and
+`<namespace>_billing_app`. The `objectstack-data` skill covers objects and
+fields; describing the app you want to your coding agent is the intended path.
 
 ## The Console
 
 `pnpm dev` also serves the admin Console at `http://localhost:3000/_console/`,
-and prints the link on boot. Open it and you will see this project's app,
-**Workspace**, beside the platform's own apps (Setup, Account), with Tasks and
-Notes in its menu.
+and prints the link on boot. Open it and you will see the platform's own apps
+(Workbench, Setup, Account) and none of this project's, because it has none
+yet.
 
-**An object appears in Console navigation only when an app lists it.** A
-package whose manifest type is `app` holds at most one app, so
-`src/apps/main.app.ts` is the one: to show an object you add, add a navigation
-entry for it to that app's `navigation` (a `group` entry with children nests
-them) rather than a second app, and give it a list view. `objectstack generate
-view OBJECT` writes the view and its export line together; the Console renders
-both after the next `pnpm dev` rebuild. The `objectstack-ui` skill covers the
-shape.
+**An object appears in Console navigation only when an app lists it.** An
+object you add is served over the REST API and MCP right away, but the Console
+has no menu entry for it until an app has one. The two commands are:
+
+1. `objectstack generate object NAME` writes the object.
+2. `objectstack generate app NAME --object OBJECT` writes the app, in
+   `src/apps/`, with that object in its menu.
+
+A package whose manifest type is `app` holds at most one app. So for the next
+object, add an entry to that app's `navigation` (a `group` entry with children
+nests them) rather than a second app. `objectstack generate view OBJECT` adds
+a list view, where you choose the columns. The Console shows each change after
+the next `pnpm dev` rebuild. The `objectstack-ui` skill covers the shape.
 
 ## Your app is an MCP server
 
@@ -122,11 +123,9 @@ Keep `en`: it is the source language, the one the others fall back to.
 
 - `objectstack.config.ts` — environment manifest (objects, API, plugins), and
   the wiring for every directory below
-- `src/apps/` — the app, `main.app.ts`, described in
-  [The Console](#the-console)
 - `src/translations/` — one file per language, described in
   [Languages](#languages)
-- `src/objects/`, `src/views/`, `src/actions/`, `src/flows/`,
+- `src/objects/`, `src/apps/`, `src/views/`, `src/actions/`, `src/flows/`,
   `src/dashboards/`, `src/datasets/` (analytics datasets), `src/skills/`,
   `src/picklists/`, `src/security/` (permission sets), `src/data/` (sample
   rows, seeded on each boot) and `src/knowledge/` (knowledge sources) — empty
@@ -208,10 +207,11 @@ otherwise fail *silently at runtime* — e.g. a bare `done` (instead of
 `record.done`) in an action predicate that would hide the action on every
 record. See `AGENTS.md` for the full convention.
 
-`pnpm test` checks what the app *does*. `app.test.ts` boots this app's stack
-in-process with `bootStack` from `@objectstack/verify` (in-memory database, no
-server) and reads its menu through the route the Console uses. Write your own
-the same way, as you add objects: `stack.hooks.run` makes a real write through
+`pnpm test` checks what the app *does*. `app.test.ts` boots this project's
+stack in-process with `bootStack` from `@objectstack/verify` (in-memory
+database, no server) and reads it through the routes the Console uses: it
+serves the objects and the app `src/` holds, and the project's name in each of
+its languages. Write your own the same way, as you add objects: `stack.hooks.run` makes a real write through
 validation, permissions and hooks, and the same handle runs flows and actions,
 seeds fixtures and reads rows as a given user.
 
@@ -266,10 +266,11 @@ database (locally, `.objectstack/data/`) as an item of the package
 
 ## Next steps
 
+- Add an object, then an app that lists it:
+  [What this project starts with](#what-this-project-starts-with) has the two
+  commands. See the `objectstack-data` skill for the object.
 - Open the Console (`pnpm dev`, then `http://localhost:3000/_console/`) and
-  add a task.
-- Add an object: see the `objectstack-data` skill, and
-  [What this project starts with](#what-this-project-starts-with).
+  add a record.
 - Add a view or a menu entry: see `objectstack-ui`.
 - Add a flow or automation: see `objectstack-automation`.
 - Add an AI agent: see `objectstack-ai`.

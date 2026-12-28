@@ -22,7 +22,7 @@ import {
   type AppBundlePeek,
   type ObjectStackAdapter,
 } from '@object-ui/data-objectstack';
-import { isActionSwitchedOff, markSwitchedOffActions, markSwitchedOffActionsByObject, normalizeSchemaReferenceKeys } from '@object-ui/core';
+import { applyOwningCompanyOffer, isActionSwitchedOff, markSwitchedOffActions, markSwitchedOffActionsByObject, normalizeSchemaReferenceKeys, subscribeSeveralCompanies } from '@object-ui/core';
 import { errorCodeIs } from '@object-ui/types';
 import { resolveInlineMode } from '@object-ui/plugin-form/core';
 import {
@@ -489,10 +489,12 @@ export function extractItems(res: unknown): any[] {
  * 1. a legacy `reference_to` / `referenceTo` is folded onto `reference`;
  * 2. [objectstack#27504] the envelope's `disabledActions`, keyed by object:
  *    each object's switched-off action entries are stamped (symbol key), so
- *    the action gates stop offering them.
+ *    the action gates stop offering them;
+ * 3. [objectstack#44083] the company column is shown or hidden by the session's
+ *    answer (`applyOwningCompanyOffer`).
  */
 function ingestObjectList(items: any[], res: unknown): void {
-  for (const it of items) normalizeSchemaReferenceKeys(it);
+  for (const it of items) applyOwningCompanyOffer(normalizeSchemaReferenceKeys(it));
   if (res && typeof res === 'object' && !Array.isArray(res)) {
     markSwitchedOffActionsByObject(items, (res as { disabledActions?: unknown }).disabledActions);
   }
@@ -1368,7 +1370,8 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   const answeredBundleRef = useRef<AppBundleItems | null>(null);
   /**
    * objectstack#43577 — {@link answeredBundleRef} as a refresh pulse found it,
-   * until a bundle answers again: what a by-name read (`readBundledItem`) keeps
+   * until a bundle answers again: what a by-name read (`readBundledItem`) and
+   * what points at an object (`readBundledReferencing`, objectstack#46501) keep
    * answering while the pulse's reload is on the wire. Set by the pulse alone,
    * so an app entered meanwhile without one is still waited for.
    */
@@ -1398,6 +1401,16 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       Promise.resolve().then(() => setVersion(v => v + 1));
     }
   }, [store]);
+
+  // objectstack#44083 — a definition held before the session's answer about the
+  // organization's companies landed, or read under another organization's
+  // answer, follows the answer in place. Nothing is asked again.
+  useEffect(() => subscribeSeveralCompanies(() => {
+    const entry = cacheRef.current.get('object');
+    for (const item of [...(entry?.items ?? []), ...(entry?.byName.values() ?? [])]) applyOwningCompanyOffer(item);
+    for (const scope of scopesRef.current.values()) for (const item of scope.items) applyOwningCompanyOffer(item);
+    bump(['object']);
+  }), [bump]);
 
   // ── objectstack#42692 — reads about one object ───────────────────────────
   //
@@ -1539,8 +1552,13 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     (appName: string | undefined, objectName: string): BundledRead<readonly string[]> => {
       const peek = appName ? peekBundle() : null;
       if (!peek || !appName) return BUNDLE_MISS;
-      if (peek.status !== 'ready') return BUNDLE_PENDING;
-      const app = peek.items.get('app')?.get(appName);
+      // objectstack#46501 — a bundle reloading after a refresh pulse still
+      // answers what it last answered, as `readBundledItem` does, so the pulse
+      // never sends a drawn record back to its skeleton: that remounts it, and
+      // drops what was typed there and not saved.
+      const items = peek.status === 'ready' ? peek.items : pulsedBundleRef.current;
+      if (!items) return BUNDLE_PENDING;
+      const app = items.get('app')?.get(appName);
       if (!app) {
         // The bundle held is not `appName`'s: it is entered from an effect of
         // this same commit, so the read stays pending, and this provider's
@@ -1550,10 +1568,10 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         bundleAppAskedRef.current = appName;
         return BUNDLE_PENDING;
       }
-      if (!navigationReachesObject(app.item, objectName) || !peek.items.get('object')?.has(objectName)) {
+      if (!navigationReachesObject(app.item, objectName) || !items.get('object')?.has(objectName)) {
         return BUNDLE_MISS;
       }
-      return bundledReferencing(peek.items, objectName);
+      return bundledReferencing(items, objectName);
     },
     [peekBundle],
   );
@@ -1763,7 +1781,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
           // `@object-ui/app-shell`, so the raw def reaches out-of-repo
           // consumers too. Idempotent and in place, so a def the list pass
           // already stamped is untouched.
-          if (type === 'object' && item) normalizeSchemaReferenceKeys(item);
+          if (type === 'object' && item) applyOwningCompanyOffer(normalizeSchemaReferenceKeys(item));
           if (item) entry.byName.set(name, item);
           debug(`fetched item type=${type} name=${name} in ${Date.now() - started}ms`);
           pending!.delete(name);
@@ -1798,7 +1816,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         (res: unknown) => {
           const item = extractItem(res);
           // The by-name serve path's object canonicalization (objectui#7650), as above.
-          if (type === 'object' && item) normalizeSchemaReferenceKeys(item);
+          if (type === 'object' && item) applyOwningCompanyOffer(normalizeSchemaReferenceKeys(item));
           debug(`fetched item type=${type} name=${name} package=${packageId}`);
           return { item, failed: false };
         },
@@ -2025,8 +2043,30 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         held.missing = held.missing.filter((name) => !landed.has(name));
       }
     }
+    // objectstack#46501 — asked again, the answer may name an object that
+    // began to point here (a publish added it). A drawn record waits for the
+    // views of every object it lists, so that object's are read before it is
+    // named, the way `viewsForObjects` reads them: by the object, else the
+    // `/meta/view` list. The record keeps the answer it has until then. A read
+    // that fails holds nothing back, and one dropped meanwhile (another
+    // organization, an invalidation) is not made up for by the list.
+    const before = referencing.peek(objectName);
+    const added = before?.state === 'ready'
+      ? items.map((it: any) => it.name as string).filter((name) => !before.value.includes(name))
+      : [];
+    if (before?.state === 'ready' && added.length > 0) {
+      const listed = getEntry('view');
+      const readViewsOf = listed.status === 'idle' && before.value.length + added.length < VIEWS_BY_OBJECT_LIMIT ? itemsOfObjectReader('view') : null;
+      if (readViewsOf) for (const name of added) viewsByObject.read(name, () => readViewsOf(name));
+      await Promise.all(added.map((name) => viewsByObject.atRest(name)));
+      const wantsList = (name: string) => {
+        const views = viewsByObject.peek(name);
+        return views ? views.state === 'failed' : !readViewsOf;
+      };
+      if (!typeAnswered(listed) && added.some(wantsList)) await ensureType('view');
+    }
     return Object.freeze(items.map((it: any) => it.name as string));
-  }, []);
+  }, [ensureType, getEntry, itemsOfObjectReader, referencing, viewsByObject]);
 
   /** See `BundledReads.objectsReferencing`: the app bundle's answer, else the server's. */
   const readObjectsReferencing = useCallback(
@@ -2037,6 +2077,9 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         // The whole list in hand, or on the wire for another reader, says it too.
         const whole = getEntry('object').status;
         if (whole === 'ready' || whole === 'loading') return BUNDLE_MISS;
+        // Not asked yet while the bundle reloads after a refresh pulse: the
+        // new one may say it, so it is waited for (`peekBundle`, read above).
+        if (appName && pulsedBundleRef.current) return BUNDLE_PENDING;
         const client = (adapterRef.current as Partial<ObjectStackAdapter> | undefined)?.getClient?.();
         if (typeof client?.meta?.getReferences !== 'function') return BUNDLE_MISS;
       }
@@ -2388,12 +2431,15 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       // objectstack#35932 — a bundle reloading after a refresh pulse still
       // answers with the items it last answered (`answeredBundleRef`), so the
       // pulse never sends a drawn route back to its skeleton (which remounts it).
-      // Only when those items hold every asked object: one outside them waits
-      // for the reload, as before, rather than asking the `/meta/view` list.
+      // Only when those items hold every asked object, or the object's own
+      // read answered it (objectstack#46501: a drawn record of another app):
+      // any other waits for the reload, as before, rather than asking the
+      // `/meta/view` list.
       const answered = peek?.status === 'pending' ? answeredBundleRef.current : null;
+      const answers = (name: string) => answered?.get('object')?.has(name) || viewsByObject.peek(name)?.state === 'ready';
       const items = peek?.status === 'ready'
         ? peek.items
-        : answered && asked.every((name) => answered.get('object')?.has(name)) ? answered : null;
+        : answered && asked.every(answers) ? answered : null;
       if (items) {
         const bundledObjects = items.get('object');
         const fromBundle = (bundledViews(items) as { value: unknown[] }).value;
@@ -2421,8 +2467,10 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       }
       // objectstack#35932 — a list refetching in place still answers: the
       // scope stays settled on the views it holds, so a refresh pulse never
-      // sends a drawn route back to its skeleton (which remounts it).
-      if (listed.status === 'ready' || (listed.status === 'loading' && listed.answered)) return { views: listed.items, settled: true };
+      // sends a drawn route back to its skeleton (which remounts it). So does
+      // one that a pulse could not read again (objectstack#46501); one that
+      // never answered waits for an app's bundle.
+      if (typeAnswered(listed) && (listed.status !== 'error' || listed.items.length > 0 || pulsedBundleRef.current)) return { views: listed.items, settled: true };
       // `none` here is an app not entered YET: `peekBundle` answers null once
       // the commit has settled without one.
       if (peek) return { views: NO_VIEWS, settled: false };
@@ -2436,6 +2484,8 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   // of its answers is `recordPagesRead.ts`'s. A bundle reloading after a
   // refresh pulse answers with the items it last answered when they hold the
   // object, as `viewsForObjects` does, so the pulse never unsettles a route.
+  // Nor does it wait for the reload where the object's own read answered
+  // (objectstack#46501: an approval request drawn in the inbox).
   const readRecordPages = useCallback(
     (objectName: string) => {
       const peek = peekBundle();
@@ -2443,7 +2493,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       const listed = getEntry('page');
       return recordPagesOf(objectName, {
         bundle: peek?.status === 'ready' ? peek.items : answered?.get('object')?.has(objectName) ? answered : null,
-        bundlePending: !!peek && peek.status !== 'ready',
+        bundlePending: !!peek && peek.status !== 'ready' && pagesByObject.peek(objectName)?.state !== 'ready',
         listInHand: listed.status === 'ready' || (listed.status === 'loading' && listed.answered) ? listed.items : null,
         readByObject: () => {
           const asked = pagesByObject.peek(objectName);
@@ -2569,6 +2619,12 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
             const state = entry.names.get(name);
             if (state === 'answered') continue;
             if (state === 'pending') {
+              // objectstack#46501 — a name last answered missing, asked again
+              // in place by a refresh, keeps that answer until the new one
+              // lands, as a served one keeps its item above: a drawn page that
+              // names it stays. One that then fails is reported below: a read
+              // that got no answer never says `missing`.
+              if (entry.missing.includes(name)) continue;
               namesSettled = false;
               continue;
             }

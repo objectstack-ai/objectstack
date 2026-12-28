@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-sharing/src/unit-row-storage.ts",
+  "adrs": [
+    "ADR-0170"
+  ],
+  "invariant": "ADR-0170 P3 and D5: one answer per deployment, unit rows only where every condition D5's write order rests on is declared by the driver or proved on its dialect, person rows otherwise, with the reason said at boot. No environment variable, setting or plugin option may turn unit rows on, because an instance that wrote them beside one that did not would have its rows removed."
+}

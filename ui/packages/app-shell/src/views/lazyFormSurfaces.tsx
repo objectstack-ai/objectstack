@@ -20,17 +20,21 @@
  * below is erased, and that is the only reason this module may name the entry.
  */
 
-import { lazy, Suspense, type ComponentProps } from 'react';
+import { lazy, Suspense, type ComponentProps, type ReactNode } from 'react';
 import type { ModalForm as ModalFormComponent, ObjectForm as ObjectFormComponent } from '@object-ui/plugin-form';
 
 const ModalFormChunk = lazy(() => import('@object-ui/plugin-form').then((m) => ({ default: m.ModalForm })));
 const ObjectFormChunk = lazy(() => import('@object-ui/plugin-form').then((m) => ({ default: m.ObjectForm })));
 
-/** `ModalForm`, loaded on first draw. Nothing shows until the form chunk is in. */
-export function LazyModalForm(props: ComponentProps<typeof ModalFormComponent>) {
+/**
+ * `ModalForm`, loaded on first draw. Nothing shows until the form chunk is in;
+ * `children` are mounted in the same commit as the form (objectstack#44504).
+ */
+export function LazyModalForm({ children, ...props }: ComponentProps<typeof ModalFormComponent> & { children?: ReactNode }) {
   return (
     <Suspense fallback={null}>
       <ModalFormChunk {...props} />
+      {children}
     </Suspense>
   );
 }

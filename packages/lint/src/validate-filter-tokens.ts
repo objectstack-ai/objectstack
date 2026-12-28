@@ -9,6 +9,7 @@ import {
 
 import { scanForFilters, walkAuthoredFilters, type AuthoredFilter, type FilterSurface } from './filter-walk.js';
 import { recordsOf } from './object-graph.js';
+import { subjectCollection } from './subject-reads.js';
 
 /**
  * Build-time filter-placeholder diagnostics (issue #3574).
@@ -298,7 +299,7 @@ function judgeGlobalFilterDefaults(
   scope: RecordScope,
   out: FilterTokenFinding[],
 ): void {
-  recordsOf(stack[key]).forEach((dashboard, i) => {
+  recordsOf(subjectCollection(stack, key)).forEach((dashboard, i) => {
     const filters = Array.isArray(dashboard.globalFilters) ? (dashboard.globalFilters as unknown[]) : [];
     filters.forEach((entry, j) => {
       if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return;
@@ -338,7 +339,7 @@ export function validateFilterTokens(stack: Record<string, unknown> | undefined 
   // one call over the whole list produced.
   for (const surface of TOKEN_FILTER_SURFACES) {
     if (surface.kind === 'page') {
-      recordsOf(stack[surface.key]).forEach((page, i) => {
+      recordsOf(subjectCollection(stack, surface.key)).forEach((page, i) => {
         scanForFilters(
           page,
           `${surface.key}[${i}]`,

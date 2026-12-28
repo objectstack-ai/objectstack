@@ -3,7 +3,7 @@
 ## Daily-loop commands
 
 | Command | What it does |
-|:--------|:-------------|
+|:--|:--|
 | `os init` | Scaffold a new project (alternative to `npx create-objectstack`) |
 | `os dev` | Start the dev server with hot metadata reload. `--seed-admin` (default **on** for plain `os dev`) seeds a loginable dev admin **in-process via the runtime** (env vars `OS_SEED_ADMIN*`) with **no login** yet (default `admin@objectos.ai` / `admin123`; override with `--admin-email` / `--admin-password`; disable with `--no-seed-admin`). `--fresh` = ephemeral clean OS_HOME/DB, implies `--seed-admin`. |
 | `os dev --ui` | Also mount the bundled Console portal at `/_console/` (there is no separate `os studio` command) |
@@ -15,9 +15,9 @@
 ## Build & runtime
 
 | Command | What it does |
-|:--------|:-------------|
+|:--|:--|
 | `os build` | Compile TS metadata, bundle, and produce `dist/` |
-| `os compile` | Compile to portable JSON artifact (for runtime hydration) |
+| `os compile` | Compile to portable JSON artifact |
 | `os serve` | Serve a compiled stack in production mode |
 | `os start` | Quick-start a server: auto-compiles `objectstack.config.ts` when no artifact is present, and falls back to an empty kernel with the Console + marketplace when there is no config at all. It does **not** validate env or apply migrations — run `os validate` / `os migrate apply` yourself |
 | `os generate <kind>` | Scaffold `object` `view` `action` `flow` `dashboard` `app` `skill` `picklist` `permission` `dataset` `form`; the agent kind is retired, write `defineAgent` by hand (ADR-0164) |
@@ -104,21 +104,35 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 > `os package install`'s install-local endpoint is served by `MarketplaceInstallLocalPlugin`
 > (`@objectstack/cloud-connection`, ADR-0008/0009).
 
+## Syncable packages
+
+`os pull` / `os push` (ADR-0171) keep the files of a small NEW package of plain data in step with a running server where people go on adjusting it in Studio: objects with their fields, list views, one app menu, translations. Flows, pages, hooks and code stay in `src/`; existing packages, `os dev` and `os build` do not change. [Guide](https://objectstack.ai/docs/deployment/syncable-packages).
+
+- **Mark:** `syncable: true` in the manifest of `packages/<id>/index.ts`. `defineStack` refuses such a stack (`os validate`, `os build`), so `objectstack.config.ts` never imports it.
+- **The files are read, never run.** One definition per file, named for it (`objects/ticket.object.ts`, `views/ticket.view.ts`, `apps/desk.app.ts`, `translations/fr.translation.ts`), with its export line in the folder's `index.ts`. Literal values only: `ObjectSchema.create`, `Field.*` and `defineTranslationBundle` are the only calls; a constant, a spread, a template holding a value or an import outside `@objectstack/spec` is refused.
+- **Order:** `os pull` before editing and before pushing; edit; `os push`; commit after a pull. A local and a remote server alike: `--url` / `--token` or `OS_RUNTIME_URL` / `OS_RUNTIME_TOKEN`, else the `use-runtime` runtime.
+- **Conflict:** `os pull` leaves git conflict marks in the file and exits 1. Keep one side, delete the marker lines, push.
+- **Confirmations (ADR-0171 D4):** `--yes` answers only the question for a server not on this machine. `--replace` and `--allow-data-loss TYPE/NAME` need a person's yes on a terminal, on a local server too: tell the person what would be lost and let them run it. ⛔ A push stopped by a change that was not pulled is answered by `os pull`, never by `--replace`. With no sync recorded here (`.objectstack/sync/` is per machine and git-ignored) and the two sides differing, both commands stop and a person picks the side with `--replace`: on `os pull` the server's, on `os push` the files'.
+- **Exit 1** means something is not in step, or a stop before anything is written (no key, a key without the right to change metadata or to see everything, a file that cannot be synced, a config that imports the folder, a question with no terminal), or a push whose outcome is unknown (push again). The output names each thing; a no answered on purpose exits 0.
+
 ## Mobile push
 
-`requires: ['push']` reads the top-level `push` key (`PushServiceConfigSchema`).
-Served today: `transport: 'direct'` only, one block per vendor, at least one:
+`requires: ['push']` reads the `push` key (`PushServiceConfigSchema`).
+No key or `{}` is the hosted relay under the server's cloud binding (unbound,
+the server boots and sends nothing); boot refuses it only when `OS_CLOUD_URL`
+is `off`, `none`, `local` or `disabled`. White-label: `transport: 'direct'`,
+one block per vendor, at least one:
 
+<!-- os:check -->
 ```ts
-push: { transport: 'direct',
-  apns: { teamId, keyId, topic: 'com.acme.app', environment: 'production', credentialRef: 'APNS_P8_KEY' },
-  fcm: { projectId, credentialRef: 'FCM_SA_JSON' } },
+import { defineStack } from '@objectstack/spec';
+export default defineStack({ requires: ['push'], push: { transport: 'direct',
+  apns: { teamId: 'A1B2C3D4E5', keyId: 'K1L2M3N4P5', topic: 'com.acme.app', environment: 'production', credentialRef: 'APNS_P8_KEY' },
+  fcm: { projectId: 'acme', credentialRef: 'FCM_SA_JSON' } } });
 ```
 
-`credentialRef` names each secret (the `.p8` key, the service-account JSON; an
-env-var name in the open tier), never holds it: `privateKey`, `serviceAccount` or
-a PEM/JSON value is refused. The relay transport (also what `{}` or no key reads
-as) is refused at boot until its sender ships.
+`credentialRef` names each secret (an env-var name in the open tier); an inline
+`privateKey`, `serviceAccount` or PEM/JSON value is refused.
 
 ## Shipping a plugin
 
@@ -158,7 +172,7 @@ Memory and MongoDB may loudly refuse a query capability SQL serves.
 ### Wiring a driver yourself
 
 `plugins:` is for plugins the CLI cannot infer (connector executors, your
-own plugins), never a driver. Construct `DriverPlugin` yourself only when
+own plugins). Construct `DriverPlugin` yourself only when
 **you** own the runtime — embedding via `Runtime` / `ObjectKernel`, or a test
 that boots a kernel directly:
 `new DriverPlugin(new SqlDriver({ client: 'pg', connection: process.env.DATABASE_URL }))`
@@ -169,15 +183,15 @@ that boots a kernel directly:
 
 | Package | Export | Use When |
 |:--------|:-------|:---------|
-| `@objectstack/hono` | `createHonoApp({ kernel, prefix })` | You own the server: embed ObjectStack routes in your own Hono app. |
-| `@objectstack/plugin-hono-server` | `HonoServerPlugin` | ObjectStack owns the server: a kernel plugin that hosts the Hono app and opens the listening socket. |
+| `@objectstack/hono` | `createHonoApp({ kernel, prefix })` | You own the server |
+| `@objectstack/plugin-hono-server` | `HonoServerPlugin` | ObjectStack owns the socket |
 
 To integrate another framework, mount the Hono app (a web-standard `fetch`
 handler) or call the dispatcher yourself. `createHonoApp` creates an
 `HttpDispatcher`, mounts explicit routes for auth and discovery, and delegates
 everything else to it. The auth service's `basePath` defaults to
-`/api/v1/auth` (`AuthPlugin`); when a `prefix` it is not inside refuses the
-boot, the refusal names both values.
+`/api/v1/auth` (`AuthPlugin`); a `prefix` it is not inside refuses the boot,
+naming both.
 Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, maxRequests } }`
 (without `enabled: true`: unmetered, no warning); `server.security.rateLimit` reaches only the CLI's own server.
 
@@ -202,7 +216,7 @@ Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, ma
   `GET /ready` under the API prefix.
 - **Logs:** plugins log via `ctx.logger`. Logger config is a **kernel
   construction** option (`new ObjectKernel({ logger })`), not a `defineStack` key.
-- **Metrics:** use the kernel's built-ins — `kernel.getPluginMetrics()`
+- **Metrics:** the kernel's built-ins — `kernel.getPluginStartupDurations()`
   and `await kernel.checkAllPluginsHealth()`.
   There is no `metrics` service and no `@objectstack/plugin-prometheus`.
 

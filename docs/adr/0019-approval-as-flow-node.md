@@ -1,6 +1,6 @@
 # ADR-0019: Collapse Approval into Flow — one engine, approval as a durable-pause node
 
-**Status**: Accepted (2026-05-31) — fully implemented (A1–A5) · **Amended** (2026-12-11, #40399 — the approval node restores the pre-submission values when a request is rejected or recalled; in force from the maintainer's merge of the PR that carries it, and built since, by PRs #41023, #41079 and #41111: see the 2026-12-11 amendment below)
+**Status**: Accepted (2026-05-31) — fully implemented (A1–A5) · **Amended** (2026-12-11, #40399 — the approval node restores the pre-submission values when a request is rejected or recalled; in force from the maintainer's merge of the PR that carries it, and built since, by PRs #41023, #41079 and #41111: see the 2026-12-11 amendment below) · **Amended** (2026-12-27, #46263) — two dated notes carried by this record. Under [R8](#r8--beside-adr-0044-the-revise-window): where an object closes on a status field an approval mirrors onto, a newer approval closes an older one — a newer approval decided on the record refuses a further request of the older one; a newer request opened on the same field since the older approval's outcome was written there, decided or not, stops the older approval's own later flow (built by #44682, #44915 and #45271; the maintainer's answers of 2026-12-24 「不再走,平台拦下(推荐)」 and 2026-12-25 「不能,以新审批为准」). Under the 2026-07-28 resume-seam addendum (#3801): whoever continues a paused run supplies only what the waiting step asks for, in data and in route. R8 and the addendum are left as written.
 **Shares its number with**: [`0019-app-as-consumer-unit`](./0019-app-as-consumer-unit.md) (App as the Consumer-Facing Unit) — an unrelated decision under the same number. Numbers are never reassigned (AGENTS.md Prime Directive 13); cite this record unambiguously as `ADR-0019-approval-as-flow-node`.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0018](./0018-unified-node-action-registry.md) (open action registry — approval becomes a consumer), [ADR-0009](./0009-execution-pinned-metadata.md) (execution pinning — reconcile to one mechanism), [ADR-0012](./0012-notification-platform.md) (outbox / `notify`), [ADR-0010](./0010-nl-to-flow-authoring.md) + [ADR-0011](./0011-actions-as-ai-tools.md) (AI authoring — the design center)
@@ -244,6 +244,15 @@ already-authorized call started.
 (signal flavor) placed by the flow author, which the type-keyed gate cannot distinguish from any
 other wait. A raw resume there still forces a resubmit without a `sys_approval_action` row. Filed as
 a follow-up — closing it needs a per-suspension owner claim rather than a node-type one.
+
+> **Note (2026-12-25, #45057), on the maintainer's four answers of 2026-12-24T16:12Z and
+> 2026-12-25T01:57Z — what a resume may supply.** Whoever continues a paused run supplies what the
+> waiting step asks for, in data and in route, and nothing else, at a step with a form and without one
+> alike; a record a resume names is one the caller can read; a timed wait ends at its time, or by an
+> operator. A refused resume applies nothing and leaves the run paused. The engine's own continuations
+> and the approvals service's decisions are not a caller's resume. *(#46144.)* A resume's data is kept
+> under the waiting step's id and takes only a place the run holds nothing in; what an earlier resume
+> of that step sent may be sent again, and a list is sent whole.
 
 ## Addendum (2026-07-28, #3853) — the chain walk covers `map:` too, and the transport owns the `$` namespace
 
@@ -538,6 +547,100 @@ restore again.
 After a refused restore the way on is the app's own: change the rule or the hook, and edit the
 record.
 
+> **Amendment (2026-12-27, card
+> [#46056](https://github.com/objectstack-ai/objectstack/issues/46056), PR
+> [#46136](https://github.com/objectstack-ai/objectstack/pull/46136)) — a number goes back with its
+> unit.** In force from the maintainer's merge of that PR. The rules above decide each field by
+> itself. A number whose unit or currency stands in another field is not a value without that
+> field: a load saved from 500 to 600 gram, which the approval's own flow then writes as 0.6
+> kilogram, came back as 500 kilogram, because the save had not changed the unit and the unit was
+> not in the set. This happened with no send-back too. The text above is left as written; for these
+> fields this amendment stands before it.
+>
+> **The rule.** A number, the fields that say what it is in, and the other numbers in them are one
+> **group**. Where the set holds a member of a group, and the unit no longer holds its value from
+> before the triggering save (the moment of [R8](#r8--beside-adr-0044-the-revise-window)'s
+> amendment of the same date) or somebody changed it after the request opened, **the whole group
+> goes back, or the whole group stays as it is.** The unit goes back to that moment. A number goes
+> back to **the last value the approvals read of it in that unit**. Otherwise each number is
+> decided by itself, as before, with one difference, and the points below speak of the first case.
+> The difference holds for every number, also for an amount whose currency stands on its parent
+> record: a unit or a currency that the engine refuses (the list in point 4) counts as a closed
+> value there too. The refused number stays, and so does every other field of the set in the same
+> unit that would have to be written. Each is recorded as a closed value, and the other fields of
+> the set go back. Before this amendment such a refusal refused the whole restore, as the text
+> above says of any refusal.
+>
+> 1. **What a group is.** A number that names the field of its unit or currency on the same record
+>    (`unitConfig` with `unitMode: 'record'` and its `unitField`, or `currencyConfig` with
+>    `currencyMode: 'record'` and its `currencyField`); that field; the app's factor of the unit
+>    (`unitConfig.baseQuantity.factorField`); the field of the base unit, where the base quantity
+>    names its unit in a field; and every other number that names one of these fields. "The unit"
+>    in this amendment is the unit or currency with the factor and the base unit. All members are
+>    of [R2](#r2--which-values-the-fields-the-triggering-save-changed)'s kind, so the status mirror
+>    field is never one. What the engine computes from a number (the base quantity, the factor
+>    used, the home amount, the rate used) is no member: where the set holds one, it is recorded
+>    with its number and decides nothing. A currency that stands on the parent record is not
+>    reached, as no other record is. Fields that belong together and do not declare it are decided
+>    one by one.
+> 2. **The value a number goes back to.** The readings are those the requests already hold: the
+>    record before the triggering save, as each request opened, and as each was sent back. Where
+>    other approvals stand or stood on the record, theirs count too, with the record as each
+>    approval's save left it ([R8](#r8--beside-adr-0044-the-revise-window)'s amendment, point 3). A
+>    number of the set goes back to the last reading that holds it in the unit that goes back and
+>    is not later than the one its prior value was read at: before the save, or, for a number first
+>    changed in a revise window, that window's send-back. A number outside the set goes back to the
+>    last reading that holds it in that unit. So a value that somebody else set of such a number in
+>    the old unit, and that a request read, is not lost. Where no reading holds a number of the
+>    group in that unit, the group stays.
+> 3. **One of them moved.** Where the moved-value test above finds that somebody changed a member
+>    after the request opened, the group stays. That holds also for a member that reads its old
+>    value, and for one that is not in the set: half of that person's change would not be their
+>    value any more. What the approval's own flow wrote before the request opened is in the opening
+>    reading, and is not a move. A recall from the revise window makes no such test
+>    ([R8](#r8--beside-adr-0044-the-revise-window)). The write is conditional on the record as it
+>    was read: on its `updated_at`, or, on an object without one, on the values of the fields it
+>    writes and of every member of the group. So a change to one member that lands in between is
+>    not written over.
+> 4. **One of them cannot be written.** The group stays, and the other fields of the set go back,
+>    where a member would have to be written to a closed value
+>    ([R7](#r7--beside-adr-0162-a-restore-never-writes-a-closed-value)); where the engine refuses
+>    the unit or the currency (a unit retired since, an unknown or empty one, one of another
+>    dimension, one with no factor; no currency, one with no exchange rate, no home currency set),
+>    which counts as a closed value; and where a `readonlyWhen` holds on a member that would be
+>    written, or on a factor that is sent beside its unit and holds its value. The restore asks for
+>    that lock with the write itself: the engine then refuses the write before anything is written,
+>    and the restore writes again without the group. For a member this replaces the drop that the
+>    text above describes. A field outside a group is dropped and recorded as before.
+> 5. **A member holds its value already.** It is not written, the others are, and all count as put
+>    back.
+> 6. **A rule or a hook of the app refuses the write.** The engine refuses it whole, so no field
+>    goes back, and the refusal is told as above.
+> 7. **What is recorded.** The restore's row ([R5](#r5--what-is-told-and-to-whom)) names each
+>    member that is in the set, and each other member that somebody changed, that has no value to
+>    go back to, or that does not hold that value. All carry the one outcome of the group: put
+>    back, a closed value (point 4), not landed (a lock), or moved. Moved is also the reason for a
+>    group that stays by point 2, or by points 3 and 5 of
+>    [R8](#r8--beside-adr-0044-the-revise-window)'s amendment; of such a group by point 5 only the
+>    members of the set are named.
+> 8. **The limit.** A value that no request read is not known. Somebody changes another number of
+>    the group while the first step is pending, and the approval's flow converts the record to
+>    another unit before the next step opens: no reading holds that person's value in the old unit,
+>    and the number goes back to the older one that the first step's request read as it opened.
+>
+> **Nothing more is stored.** The unit's value from before the save is the set's where the save
+> changed the unit. Otherwise it is read off the submitted record that the approval's first request
+> keeps (`payload_json`); where that record does not hold it, the group stays. The set of a request
+> does not grow by the other members. A request that was open when this is released is put back by
+> this rule too; the one exception is in [R8](#r8--beside-adr-0044-the-revise-window)'s amendment
+> of the same date.
+>
+> **Where the code is.**
+> `packages/plugins/plugin-approvals/src/approval-service/values-before-save.ts#withUnits`,
+> `packages/plugins/plugin-approvals/src/approval-service/prior-values-restore.ts#decide`, and the
+> pins in `packages/plugins/plugin-approvals/src/restore-prior-values-40399.integration.test.ts` and
+> `packages/plugins/plugin-approvals/src/approval-service/prior-values-restore-40399.test.ts`.
+
 ### R5 — What is told, and to whom
 
 The card's items 3 and 4.
@@ -646,6 +749,9 @@ around the window.
     set it does not join, so no restore puts it back, after a send-back as before one. On a field
     of the set, the test of [R4](#r4--the-restore-write) decides, for each request against its own
     opening reading.
+    *(Amended 2026-12-27, #46056: "no restore puts it back" does not hold for a unit and the
+    numbers in it. Where the set holds a number of that unit and the unit has to go back, the
+    restore can write them too, as the amendment in [R4](#r4--the-restore-write) says.)*
   - **Inside the window, writers are not told apart.** ADR-0044 D6 opens the record to every
     editor there, and two readings name no writer. A change another writer makes inside the
     window, an integration's sync or another flow's write, joins as the submitter's revision
@@ -707,6 +813,22 @@ around the window.
 >    request writes its own. No restore puts back a field that one of the overlapping approvals
 >    mirrors onto.
 >
+>    *(Added 2026-12-25 on card
+>    [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built by PR
+>    [#43797](https://github.com/objectstack-ai/objectstack/pull/43797), merge `6fe2a343b`. The
+>    point above is left as written.)* An approval that ended with no decision in another way is not
+>    counted either: one that was recalled, by a person or by the sweep, and one whose opening was
+>    cancelled. It stops counting once what it changed was put back. And an outcome that is held
+>    back ([ADR-0162
+>    D5](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md))
+>    reads this point as a `returned` request does: it writes the field only where no approval that
+>    opened after it was decided, and it waits while one is not over, with no timer. Where a newer
+>    approval ended without approving and the record still holds a value it brought that the older
+>    one was not decided on, the outcome is not written, and the field is left as an abandoned
+>    approval leaves it. An approval that stopped between two steps has no outcome and does not
+>    wait. Code: `packages/plugins/plugin-approvals/src/approval-service/late-outcome.ts`; the
+>    customer's words are in `content/docs/automation/approvals.mdx`.
+>
 > [What this amendment does not reach](#what-this-amendment-does-not-reach) says of a second
 > approval started from inside the revise window that its prior values are the first submission's
 > and not the originals. That stays true of its prior values. By the rule above the record goes
@@ -726,6 +848,109 @@ around the window.
 > and the pins in
 > `packages/plugins/plugin-approvals/src/approval-overlapping-restore.integration.test.ts`, which
 > run random orders of up to three approvals against the rule.
+
+> **Amendment (2026-12-27, card
+> [#46056](https://github.com/objectstack-ai/objectstack/issues/46056), PR
+> [#46136](https://github.com/objectstack-ai/objectstack/pull/46136)) — every field goes back to
+> one moment.** In force from the maintainer's merge of that PR. ▲9 above puts a field that joined
+> the set in a revise window back to what the send-back read. The other fields go back to before
+> the save that started the approval. The record then held values of two moments. The text above is
+> left as written; the last value it names for such a field is replaced by this one.
+>
+> **The rule.** The moment is **before the save that started the approval, for every field of the
+> set**, also for one that was first changed in a revise window. The save left such a field alone,
+> so its value then is the one in the submitted record that the approval's first request keeps
+> (`payload_json`). Where that record does not hold the field, it goes back to what the send-back
+> read, as before. A number whose unit has to go back follows [R4](#r4--the-restore-write)'s
+> amendment of the same date: its unit goes back to this moment, and the number to the last value
+> read in that unit.
+>
+> 1. **What joins the set does not change.** A field joins where its value differs from the
+>    send-back's reading, as ▲9 says, and only the value it goes back to is another one. The two
+>    differ where something wrote the field between the save and the send-back: the approval's own
+>    flow, or another writer.
+> 2. **What it costs.** Where another writer set a field while the request was pending, and the
+>    same field is then changed in the window, a reject, or a recall from the window, puts back the
+>    value from before the save and not that writer's. A field that nobody changes in the window is
+>    not in the set, and that writer's value stays, as before. Two things differ for a group of
+>    [R4](#r4--the-restore-write)'s amendment. A unit that such a writer changed goes back with a
+>    number of the set once the request was sent back, at a recall from the window or a reject of
+>    the next round: that round's opening reading holds that writer's unit, so it does not read as
+>    moved. And a number that was first changed in the window, and whose unit has to go back, goes
+>    back to the last value read in that unit. Where somebody else changed it between the save and
+>    the send-back, and the send-back read it in the old unit, it goes back to that reading and not
+>    to the value from before the save. The approver's page names the value from before the save
+>    for a field that the request records as joined at a send-back, which is then the older one.
+> 3. **Where approvals overlap**, the earliest value (point 3 of the Note above) of a field that
+>    joined in a window is the one from before its approval's own save, and it counts from that
+>    approval's opening, as the save's own fields do. Where another approval was approved after
+>    that opening, the approved values are the moment, as point 2 of the Note says. Where an
+>    approval that keeps its changes (point 6 of the Note) opened a request in between, and the
+>    field is in its set or its set is not recorded, the send-back's reading stands, so that what
+>    it keeps is not undone. For a group, the unit is taken from the earliest moment of its members
+>    in the set, and the numbers follow [R4](#r4--the-restore-write)'s amendment. The readings are
+>    those of every approval on the record, with the record as each one's save left it. Where an
+>    approval ended and put its own changes back, a reading taken while those changes stood, after
+>    its save and up to its end, counts without the fields of its set and with all the others, and
+>    the record just before its save counts whole. Where several such approvals overlapped, that
+>    time runs to the end of the last. So a value that such an approval had set and put back is not
+>    taken, and one that somebody else set, and that it read, is. Where the unit holds its value
+>    and a number's own moment had another unit, the number goes back to the last value read in the
+>    unit that stands, and stays where none was. Where an approval that keeps its changes opened a
+>    request after the moment, and the unit is in its set or its set is not recorded, the group
+>    stays.
+> 4. **A held-back rejection** (point 7 of the Note) is written also where the record holds what
+>    this restore puts back, and not only the values of the request's set: a field of the set at
+>    its value from before the save, and a member of a group at any value this approval read of it,
+>    or that any approval read or saved before this request opened. What the first newer approval
+>    found is, for the members of a group, the record before that approval's save, where its set is
+>    recorded. For every held-back outcome a number counts only where the same reading holds the
+>    unit that the record holds now: a number beside another unit is a change that nobody approved,
+>    and the outcome is not written.
+> 5. **An older request.** The set is stored as before, and the value to put back is decided as the
+>    restore is written, so a request that was open when this is released is put back by this rule
+>    too. One exception: an approval with a request opened before requests recorded which fields
+>    joined at a send-back, and that was sent back since, does not tell a value of the save from
+>    one of the window where the send-back read the same value. Such a value is put back as it is
+>    held. Where it is a number of a group, that holds only where the record before the save, every
+>    reading since and the record now hold one and the same unit. Otherwise, and where it is the
+>    unit itself, the members of that group that are in the set stay. The same goes for a field
+>    first changed in a window that the submitted record does not hold. Such an approval that was
+>    never sent back follows the rule in full. A field that a server of an earlier release let join
+>    without recording it is taken for the save's, and goes back to the value held.
+>
+> **Where the code is.**
+> `packages/plugins/plugin-approvals/src/approval-service/values-before-save.ts#heldBeforeSave`,
+> `packages/plugins/plugin-approvals/src/approval-service/overlapping-approvals.ts#overlappingApprovals`,
+> `packages/plugins/plugin-approvals/src/approval-service/late-outcome.ts#unapprovedChange`, and the
+> pins that [R4](#r4--the-restore-write)'s amendment names, with those in
+> `packages/plugins/plugin-approvals/src/approval-overlapping-restore.integration.test.ts` and
+> `packages/plugins/plugin-approvals/src/approval-late-outcome.integration.test.ts`.
+
+> **Note (2026-12-27, #46263; built by #44682, #44915 and #45271), on the maintainer's answers of 2026-12-24T03:11Z
+> 「不再走,平台拦下(推荐)」 and 2026-12-25T00:10Z 「不能,以新审批为准」 — a newer approval closes an older
+> one.** Where an object closes on a status field an approval mirrors onto, a newer approval settles
+> what an older one may still do. *Newer* is the approval whose first request opened later. Two rules
+> follow, each with its own test.
+>
+> - **An approval opens no further request** once a newer approval was *decided* on the record — it
+>   ended in a value the object closes on, and the field reads a closed value now. A resubmission of the
+>   older approval's returned request is refused, with nothing recorded; the request can still be
+>   recalled. Where the app moved the field to an open value since, the older approval goes on.
+> - **A later step of such an older approval opens nothing** and follows none of its out-edges: its run
+>   is cancelled, a batch goes on to its next item, the submitter and the administrators are told, the
+>   status field is not written, and the values the approval changed follow
+>   [R1](#r1--the-rule-and-the-transitions-it-acts-on) (seat, 2026-12-24).
+> - **The flow after an approval goes no further** from a pause once a newer approval *opened* a request
+>   on the same field since the older approval's own outcome was written on the record as a value the
+>   object closes on, whatever became of that request. This reads the approvals only; what the record
+>   holds now does not count. The run
+>   is cancelled, a batch goes on to its next item, the submitter and the administrators are told, and
+>   the record is not written.
+> - **Where the object closes on `rejected` alone**, the flow after an approval that was approved goes
+>   no further once a newer one was rejected and the field reads a closed value; where the app moved the
+>   field to an open value since, the older approval goes on (seat, 2026-12-25T00:30Z). The mirror case,
+>   an object that closes on `approved`, is the one above.
 
 ### The card's five defaults
 
@@ -755,7 +980,7 @@ Each is this amendment's choice inside the order. Where another reading was weig
 | ▲6 | R4, R5 | A refused restore puts back nothing and undoes nothing. No verb runs it again. It is told to the person at the door, or to the administrators where nobody is. |
 | ▲7 | R6 | `validate` reports a `true` that cannot act, and a `reject` edge that leads to more approval. Both findings refuse nothing. |
 | ▲8 | R7 | The restore never writes a closed value, at a reject as at a recall. |
-| ▲9 | R8 | Fields first changed inside the revise window join the set, measured from a reading taken at the send-back. A prior value the set already holds never changes. Writers are not told apart inside the window, so another writer's change there joins and is put back too. A recall inside the window restores without the moved-value test. |
+| ▲9 | R8 | Fields first changed inside the revise window join the set, measured from a reading taken at the send-back. A prior value the set already holds never changes. Writers are not told apart inside the window, so another writer's change there joins and is put back too. A recall inside the window restores without the moved-value test. *(Amended 2026-12-27, #46056: such a field joins as before, and goes back to its value from before the triggering save. A number whose unit has to go back goes back with it, to the last value read in that unit. See the amendments in R8 and R4.)* |
 | ▲10 | R3, R5, R6 | Three names: the request field `prior_values_json`, the audit kind `restore`, the node key `restorePriorValues`. The build's PRs carry them, with their declarations. |
 | ▲11 | R1 | Beside the dead-run sweep the card names, the restore acts on two more abandonments: the close of a request whose run the engine ended, and an approval abandoned between two steps on an object that declares `closedStates`. |
 
@@ -785,6 +1010,9 @@ Each is this amendment's choice inside the order. Where another reading was weig
   window. Those fields do not join the set, and a reject at the later step leaves them. Where
   such a write touched a field of the set, the next request's opening reading has it, and the
   reject puts that field back to its original.
+  *(Amended 2026-12-27, #46056: where the set holds a number of that unit, a unit or currency such a
+  write changed goes back, and the other numbers in it with it, as the amendment in
+  [R4](#r4--the-restore-write) says.)*
 - **What other automation already did with the submitted values.** A message that was sent stays
   sent. A flow that pushed the value elsewhere sees the restore as an update and can push it back
   ([R4](#r4--the-restore-write)). Nothing here does that for it.
@@ -810,6 +1038,10 @@ Each is this amendment's choice inside the order. Where another reading was weig
   activity name the field. An app whose integrations or flows write a record while it is sent
   back either gates those writes on the mirrored status field or switches the restore off on the
   node. A change made while a request is pending never joins the set.
+  *(Amended 2026-12-27, #46056: it still never joins. It can be put back all the same: on a field
+  that is then changed in a revise window, and on a unit and the numbers in it. See the amendments
+  in [R8](#r8--beside-adr-0044-the-revise-window) and
+  [R4](#r4--the-restore-write).)*
 - **Each request stores one more JSON value**: the prior values, and the reading of the record at
   its opening. The approver's view can show before and after.
 - **Under a node that does not lock, a skipped field keeps a value no approval approved.** That is

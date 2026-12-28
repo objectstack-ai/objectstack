@@ -8,6 +8,7 @@ import {
   drainScheduledFires,
   openScheduledFire,
   skippedTickMessage,
+  type RunHoldAnswer,
   type ScheduledFire,
 } from './scheduled-fire.js';
 
@@ -243,6 +244,23 @@ export class IntervalJobAdapter implements IJobService {
       if (this.scheduledInFlight.get(record.name) === fire) this.scheduledInFlight.delete(record.name);
       finish();
     }
+  }
+
+  /**
+   * Keep `name` to one run that is not a timer's (#45722): the same latch, held
+   * until `release()`. This adapter has no cluster lock, so it covers this
+   * process, as it does for the timer. See `CronJobAdapter.holdRun`.
+   */
+  async holdRun(name: string): Promise<RunHoldAnswer> {
+    if (this.scheduledInFlight.has(name)) return 'running';
+    const { fire, finish } = openScheduledFire(true);
+    this.scheduledInFlight.set(name, fire);
+    return {
+      release: async () => {
+        if (this.scheduledInFlight.get(name) === fire) this.scheduledInFlight.delete(name);
+        finish();
+      },
+    };
   }
 
   private async executeJob(record: JobRecord, trigger: JobRunTrigger, data?: unknown): Promise<void> {

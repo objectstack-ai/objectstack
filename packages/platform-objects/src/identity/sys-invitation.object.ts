@@ -141,15 +141,17 @@ export const SysInvitation = ObjectSchema.create({
         // `member` alone. Declared on the param, not inherited from the
         // field, so the gate narrows this dialog and no other picker.
         { field: 'role', required: true, options: [...INVITATION_ROLE_OPTIONS], helpText: MEMBERSHIP_ROLE_PARAM_HELP },
-        // [ADR-0105 D8] Optional placement: unit + positions, both or neither,
+        // [ADR-0105 D8] Optional placement: a unit, with or without positions,
         // narrowed by the console to what this caller may delegate (#39629).
         ...INVITE_PLACEMENT_PARAMS,
       ],
-      // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
+      // ADR-0011 identity-actions note, bucket E: exposed, with the
+      // confirmation that bucket leaves to the author (maintainer ruling).
       ai: {
         exposed: true,
         description:
           'Invite a person by email address to join the current organization with a role (params: email, role). They join when they accept the invitation. Use when the user asks to invite someone who is not a member yet; the role options are only the roles the caller may grant.' + ' ' + INVITE_PLACEMENT_AI_CLAUSE,
+        requiresConfirmation: true,
       },
     },
     {

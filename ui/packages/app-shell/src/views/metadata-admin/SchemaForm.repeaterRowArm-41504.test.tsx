@@ -75,6 +75,7 @@ const navItems = {
         id: { type: 'string', title: 'ID' },
         type: { type: 'string', const: 'url', title: 'Type' },
         url: { type: 'string', title: 'URL', description: DEV_PROSE },
+        target: { type: 'string', enum: ['_self', '_blank'], title: 'Target' },
         dataSource: {
           type: 'object',
           title: 'Data Source',
@@ -231,6 +232,16 @@ describe('repeater rows resolve their own union member (objectstack#41504)', () 
     // Nor does a sub-field of an object sub-field (the nested Data Source form).
     expect(screen.getByText('Provider')).toBeInTheDocument();
     expect(screen.queryByText(NESTED_PROSE)).toBeNull();
+  });
+
+  it("offers a link row's target by name, never as `_self` / `_blank` (objectstack#39768)", () => {
+    render(<Harness initial={[{ id: 'docs', type: 'url', url: '/x', target: '_blank' }]} />);
+    const trigger = within(openRow(1)).getByRole('combobox', { name: /^Target/ });
+    expect(trigger).toHaveTextContent('New tab');
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const names = within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent);
+    expect(names).toEqual(expect.arrayContaining(['Same tab', 'New tab']));
+    expect(names.join(' ')).not.toMatch(/_self|_blank/);
   });
 
   it('an unset optional object sub-field draws no required markers; a required row key does', () => {

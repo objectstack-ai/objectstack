@@ -85,7 +85,7 @@ export function UnpublishedChangesStrip({
         {t(acts ? 'engine.edit.unpublishedChanges' : 'engine.edit.unpublishedChangesReadOnly', locale)}
       </span>
       {acts && (
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-2">
           <Button
             type="button"
             size="sm"
@@ -240,7 +240,7 @@ export function useStudioItemDraft(options: StudioItemDraftOptions): StudioItemD
         target: at.target,
         refusal: isPublishConflictKeptEditing(error)
           ? { message: error instanceof Error ? error.message : String(error) }
-          : publishRefusal(publishFailureOf(type, name, error), type, latest.current.bodyOf(), at.locale),
+          : publishRefusal(publishFailureOf(type, name, error), type, latest.current.bodyOf(), at.locale, at.drafts().packageId),
       });
     } finally {
       setAction(null);

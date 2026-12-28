@@ -21,8 +21,23 @@ import { PrintService, type PrintEngine } from './print-service.js';
 /** The service-registry slot the plugin registers {@link PrintService} under. */
 export const PRINT_SERVICE = 'print' as const;
 
-/** Plugin configuration: where the engine runs and where it loads the console from. */
-export type PrintServicePluginOptions = PrintPlacementOptions;
+/** Plugin configuration: where the engine runs, where it loads the console from, and whether a boot contacts it. */
+export interface PrintServicePluginOptions extends PrintPlacementOptions {
+  /**
+   * Whether `start()` opens the engine once and reports what it found. Default
+   * `true`: a deployment learns at boot that its browser does not answer.
+   *
+   * `false` is for a host that boots one kernel per environment against a
+   * remote browser billed by the session: a boot then opens no browser and
+   * waits for none. The engine reads `unprobed` until the first print, which
+   * opens it. A placement that is missing or misconfigured is reported at boot
+   * either way, since reading it contacts nothing.
+   *
+   * The host's choice when it composes the plugin, so it has no environment
+   * variable.
+   */
+  probeAtStart?: boolean;
+}
 
 /**
  * PrintServicePlugin — registers the `print` service and its one HTTP door.
@@ -51,7 +66,9 @@ export type PrintServicePluginOptions = PrintPlacementOptions;
  *     remedy, so a deployment learns it at boot and never at its first print.
  *     An engine nobody configured logs the same remedy at `info`: the plugin
  *     is composed on every boot, so a deployment that does not print would
- *     otherwise warn on every start about a choice it made. Printing is a
+ *     otherwise warn on every start about a choice it made. A host that passes
+ *     `probeAtStart: false` contacts no engine here, and says so at `info`: the
+ *     first print opens the browser. Printing is a
  *     capability, not a store: a missing engine makes the deployment visibly
  *     smaller and loses nothing, and the console prints from the browser.
  *   - `kernel:ready`: the services a print needs (the auth service's
@@ -93,6 +110,7 @@ export class PrintServicePlugin implements Plugin {
     };
     const service: PrintService = new PrintService({
       placement,
+      probeAtStart: this.options.probeAtStart !== false,
       driver,
       getEngine: () => optional<PrintEngine>('objectql'),
       getMinter: () => principalSessionMinterOf(optional<IAuthService>('auth')),
@@ -127,6 +145,13 @@ export class PrintServicePlugin implements Plugin {
       resolved.placement === 'local'
         ? `local executable ${resolved.target}`
         : `remote endpoint ${describeEndpoint(resolved.target)}`;
+    if (this.options.probeAtStart === false) {
+      ctx.logger.info(
+        `PrintServicePlugin: the ${where} was not contacted at start (probeAtStart is false); the first print opens it. ` +
+          `Console at ${describeConsoleUrl(resolved.consoleUrl)}`,
+      );
+      return;
+    }
     await service.probe();
     const probed = service.status();
     if (probed.version === undefined) {

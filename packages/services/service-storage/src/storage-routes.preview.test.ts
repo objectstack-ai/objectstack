@@ -304,6 +304,40 @@ describe('the preview doors answer the download gate first, unchanged', () => {
     expect(fake.requests).toEqual([]);
   });
 
+  it('[#46121] a file the caller may only view is shown to a session, inline, and refused to an API key', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const doc = await seedFile(adapter, store, { ref_object: 'account', ref_id: 'a1', ref_field: 'doc' });
+    const pdf = await seedFile(adapter, store, {
+      name: 'a.pdf', mime_type: 'application/pdf', ref_object: 'account', ref_id: 'a1', ref_field: 'pdf',
+    });
+    const view = { preview: { converterUrl: fake.url }, authorizeFileRead: async () => 'view' as const };
+    const signedIn = mount(adapter, store, { ...view, resolveSession: async () => ({ userId: 'u1' }) });
+    // The Office copy, as for everyone; the PDF is the file itself, with no conversion.
+    expect((await settle(signedIn, URL_ROUTE, { params: { fileId: doc.id } })).body.data).toMatchObject({ status: 'ready' });
+    const converted = fake.requests.length;
+    expect((await drive(signedIn, URL_ROUTE, { params: { fileId: pdf.id } })).body.data).toMatchObject({ status: 'ready' });
+    expect((await drive(signedIn, REDIRECT_ROUTE, { params: { fileId: pdf.id } })).status).toBe(302);
+    expect(fake.requests.length).toBe(converted);
+    // A CSV and an SVG are drawn by the Console from the bytes: a link from the JSON door, never a redirect that saves them.
+    for (const drawn of [
+      { name: 'a.csv', mime_type: 'application/vnd.ms-excel' },
+      { name: 'a.svg', mime_type: 'image/svg+xml' },
+    ]) {
+      const { id } = await seedFile(adapter, store, { ...drawn, ref_object: 'account', ref_id: 'a1', ref_field: 'f' });
+      const before = fake.requests.length;
+      expect((await drive(signedIn, URL_ROUTE, { params: { fileId: id } })).body.data).toMatchObject({ status: 'ready' });
+      expect(fake.requests.length).toBe(before);
+      expect((await drive(signedIn, REDIRECT_ROUTE, { params: { fileId: id } })).status).not.toBe(302);
+    }
+
+    const keyed = mount(adapter, store, { ...view, resolveSession: async () => null });
+    for (const fileId of [doc.id, pdf.id]) {
+      const refused = await drive(keyed, URL_ROUTE, { params: { fileId }, headers: { 'x-api-key': 'osk_not_a_real_key' } });
+      expect([refused.status, refused.body.error.code]).toEqual([403, 'FILE_DOWNLOAD_NOT_PERMITTED']);
+    }
+  });
+
   it('a query parameter is refused 400 before anything is read', async () => {
     const adapter = await tmpAdapter();
     const store = new StorageMetadataStore(null);
@@ -539,6 +573,24 @@ describe('the preview doors with a converter', () => {
     expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).body.error.code).toBe('PREVIEW_CONVERTER_BUSY');
     expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
   });
+
+  for (const route of [URL_ROUTE, REDIRECT_ROUTE]) {
+    it(`a 402 (the month's allowance is used up) answers 403 PREVIEW_LIMIT_REACHED on ${route}, not recorded`, async () => {
+      const adapter = await tmpAdapter();
+      const store = new StorageMetadataStore(null);
+      const file = await seedFile(adapter, store);
+      fake.answer = { kind: 'status', status: 402 };
+      const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+      const answer = await settle(routes, route, { params: { fileId: file.id }, headers: { 'accept-language': 'zh-CN' } });
+      expect(answer.status).toBe(403);
+      expect(answer.body.error).toMatchObject({ code: 'PREVIEW_LIMIT_REACHED', userMessage: '本月的在线预览次数已用完，请下载查看。' });
+      expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+      // The next month: the same file converts.
+      fake.answer = { kind: 'pdf' };
+      pastTheRememberedWindow();
+      expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    });
+  }
 
   it('an unreachable converter answers 502 PREVIEW_CONVERTER_UNREACHABLE, not recorded', async () => {
     const adapter = await tmpAdapter();

@@ -124,7 +124,9 @@ export const SysMetadataActivation = ObjectSchema.create({
       required: true,
       searchable: true,
       maxLength: 100,
-      description: "The artifact's registry type ('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent').",
+      description:
+        'What kind of item this row turns on or off, such as a flow, an action, a permission set or a ' +
+        'webhook.',
       group: 'Identity',
     }),
 

@@ -18,7 +18,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 // Partial mock: only `useObjectTranslation` is replaced. `@object-ui/components`
 // (Sheet -> dialog -> close-label) reaches for `createSafeTranslation` from this
@@ -28,13 +28,21 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
   useObjectTranslation: () => ({
     t: (_k: string, o?: { defaultValue?: string }) => o?.defaultValue ?? _k,
   }),
+  useDisplayLocale: () => 'en',
+}));
+
+// The directory the changed-since dialog names its actors from.
+vi.mock('@object-ui/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@object-ui/react')>()),
+  useAdapter: () => ({ find: async () => [{ id: 'u_peer', name: 'Peer Person' }] }),
 }));
 
 const toastError = vi.fn();
+const toastSuccess = vi.fn();
 vi.mock('sonner', () => ({
   toast: {
     error: (...args: unknown[]) => toastError(...args),
-    success: vi.fn(),
+    success: (...args: unknown[]) => toastSuccess(...args),
   },
 }));
 
@@ -43,6 +51,7 @@ import { CommitTimeline } from '../CommitTimeline';
 afterEach(() => {
   vi.restoreAllMocks();
   toastError.mockReset();
+  toastSuccess.mockReset();
 });
 
 const OUTAGE_ENVELOPE = {
@@ -166,5 +175,99 @@ describe('CommitTimeline — fail-loud: an error is never an empty history', () 
       expect(screen.getByText('No history yet for this app.')).toBeInTheDocument(),
     );
     expect(screen.queryByTestId('commit-history-error')).not.toBeInTheDocument();
+  });
+});
+
+describe('CommitTimeline — a revert of a commit changed since asks first (ADR-0067 D3)', () => {
+  const finding = (name: string) => ({ type: 'dashboard', name, change: 'edited', by: 'u_peer', at: '2026-12-24T03:00:00.000Z', describe: 'x' });
+  const refusal = (...names: string[]) => ({
+    status: 409,
+    body: {
+      success: false,
+      error: {
+        code: 'COMMIT_REVERT_CONFIRMATION_REQUIRED', message: 'not reverted', httpStatus: 409,
+        details: { commitId: 'c1', findings: names.map(finding), findingSet: `set:${names.join()}`, confirmWith: 'laterEdits' },
+      },
+    },
+  });
+  const ran = (data: Record<string, unknown>) => ({ status: 200, body: { success: true, data: { reverted: [], failed: [], ...data } } });
+
+  /** One apply commit of `itemCount` items; each revert call takes the next answer. Returns the calls made. */
+  function mockApi(itemCount: number, answers: Array<{ status: number; body: unknown }>) {
+    const calls = { reads: 0, reverts: [] as unknown[] };
+    global.fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const revert = init?.method === 'POST';
+      if (revert) calls.reverts.push(JSON.parse(String(init?.body)));
+      else calls.reads += 1;
+      const answer = revert ? answers[calls.reverts.length - 1]! : { status: 200, body: { commits: [{ id: 'c1', operation: 'apply', itemCount }] } };
+      return { headers: new Headers(), ok: answer.status < 300, status: answer.status, json: async () => answer.body };
+    }) as unknown as typeof fetch;
+    return calls;
+  }
+  const clickRevert = async () => fireEvent.click(await screen.findByTestId('commit-revert'));
+
+  it('names what was changed, who and when, and reverts the rest when the later edits are kept', async () => {
+    const calls = mockApi(2, [refusal('sales'), ran({ success: true, revertedCount: 1, kept: [{}] })]);
+    const onReverted = vi.fn();
+    render(<CommitTimeline open onOpenChange={() => {}} packageId="com.x" onReverted={onReverted} />);
+
+    await clickRevert();
+    const item = await screen.findByTestId('commit-changed-item');
+    expect(item).toHaveTextContent('dashboard/sales');
+    expect(item).toHaveTextContent('Edited');
+    await waitFor(() => expect(item).toHaveTextContent('Peer Person'));
+    expect(item).toHaveTextContent('2026');
+    expect(toastError).not.toHaveBeenCalled();
+    expect(calls.reads).toBe(1);
+
+    fireEvent.click(screen.getByTestId('commit-changed-keep'));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Reverted — the later edits were kept.'));
+    expect(calls.reverts).toEqual([{}, { laterEdits: 'keep', findingSet: 'set:sales' }]);
+    await waitFor(() => expect(calls.reads).toBe(2));
+    expect(onReverted).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('commit-changed-since')).not.toBeInTheDocument();
+  });
+
+  it('offers only "revert everything" and cancel when every item was changed since', async () => {
+    const calls = mockApi(1, [refusal('sales'), ran({ success: true, revertedCount: 1, replaced: [{}] })]);
+    renderTimeline();
+
+    await clickRevert();
+    await screen.findByTestId('commit-changed-since');
+    expect(screen.queryByTestId('commit-changed-keep')).not.toBeInTheDocument();
+    expect(screen.getByTestId('commit-changed-cancel')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('commit-changed-replace'));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Reverted — the change has been undone.'));
+    expect(calls.reverts[1]).toEqual({ laterEdits: 'replace', findingSet: 'set:sales' });
+  });
+
+  it('cancel sends nothing more; a choice made for an older state shows the items as they stand now', async () => {
+    const calls = mockApi(3, [refusal('sales'), refusal('sales', 'costs')]);
+    renderTimeline();
+
+    await clickRevert();
+    fireEvent.click(await screen.findByTestId('commit-changed-keep'));
+    await waitFor(() => expect(screen.getAllByTestId('commit-changed-item')).toHaveLength(2));
+    fireEvent.click(screen.getByTestId('commit-changed-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('commit-changed-since')).not.toBeInTheDocument());
+    expect(calls.reverts).toHaveLength(2);
+    expect(toastError).not.toHaveBeenCalled();
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('a revert that could not revert every item says what happened, never "HTTP 200", and reads the list again', async () => {
+    const calls = mockApi(2, [ran({ success: false, revertedCount: 1, failed: [{ type: 'dashboard', name: 'sales', error: 'Version 3 not found' }] })]);
+    const onReverted = vi.fn();
+    render(<CommitTimeline open onOpenChange={() => {}} packageId="com.x" onReverted={onReverted} />);
+
+    await clickRevert();
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    const said = String(toastError.mock.calls[0]![0]);
+    expect(said).toContain('The revert is incomplete.');
+    expect(said).toContain('dashboard/sales: Version 3 not found');
+    expect(said).not.toContain('HTTP 200');
+    await waitFor(() => expect(calls.reads).toBe(2));
+    expect(onReverted).toHaveBeenCalledTimes(1);
   });
 });

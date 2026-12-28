@@ -193,13 +193,10 @@ export const SysEmail = ObjectSchema.create({
       label: 'Attachments (JSON)',
       required: false,
       description:
-        'Attachments as a JSON array of { filename, contentType?, size, hash, cid?, contentForm, '
-        + 'inline?, storageKey?, contentReclaimedAt? }. Content up to the plugin-email budget '
-        + '(SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 256 KiB combined raw — ~350 KB of base64 at worst) is base64 in '
-        + '`inline`; larger content goes to the file-storage capability and the element carries `storageKey` '
-        + 'instead, so the row stays bounded either way. filename/contentType/size/hash are PERMANENT audit '
-        + 'evidence; out-of-row content is a delivery artifact and is deleted a grace window after the row '
-        + 'reaches a terminal state, at which point `storageKey` is replaced by `contentReclaimedAt`.',
+        "The attachments, as JSON: each one's name, type, size, hash, and its content or where the content " +
+        'is stored. Up to 256 KB in total is kept here; larger content goes to the file storage capability ' +
+        'and is deleted some time after sending has ended. The name, type, size and hash are kept as audit ' +
+        'evidence.',
       group: 'Content',
     }),
 
@@ -260,7 +257,7 @@ export const SysEmail = ObjectSchema.create({
       label: 'Related Record',
       required: false,
       maxLength: 100,
-      description: 'Record id within related_object',
+      description: 'ID of the related record. Its object is the one named in Related Object.',
       group: 'Source',
     }),
 

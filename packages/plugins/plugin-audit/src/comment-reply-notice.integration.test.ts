@@ -107,10 +107,20 @@ async function boot(): Promise<Rig> {
   });
   register({
     name: TASK,
+    enable: { files: true },
     label: 'Task',
     fields: {
       id: { name: 'id', label: 'Id', type: 'text', primaryKey: true },
       title: { name: 'title', label: 'Title', type: 'text' },
+    },
+  });
+  register({
+    name: 'sys_attachment',
+    label: 'Attachment',
+    fields: {
+      id: { name: 'id', label: 'Id', type: 'text', primaryKey: true },
+      parent_object: { name: 'parent_object', label: 'Parent object', type: 'text' },
+      parent_id: { name: 'parent_id', label: 'Parent', type: 'text' },
     },
   });
   // The ledger and timeline the same writers fill on every write here.
@@ -192,10 +202,10 @@ let seq = 0;
 async function say(
   engine: ObjectQL,
   author: string,
-  opts: { parentId?: string; mentions?: string[]; body?: string; record?: string } = {},
+  opts: { parentId?: string; mentions?: string[]; body?: string; record?: string; attachment?: string } = {},
 ): Promise<string> {
   const row: any = await engine.insert('sys_comment', {
-    thread_id: `${TASK}:${opts.record ?? 't1'}`,
+    thread_id: opts.attachment ? `sys_attachment:${opts.attachment}` : `${TASK}:${opts.record ?? 't1'}`,
     body: opts.body ?? `note ${++seq}`,
     author_id: author,
     author_name: author.slice(2, 3).toUpperCase() + author.slice(3),
@@ -257,6 +267,19 @@ describe('a reply notifies the thread\'s starter and earlier repliers', () => {
       [`${ALICE}@example.com`, 'Carol replied to your comment'],
       [`${BOB}@example.com`, 'Carol replied in a comment thread you are in'],
     ]);
+  });
+
+  it('[#44020] a formatted reply reads as plain words in the inbox notice and the e-mail; a typed tag stays text', async () => {
+    rig = await boot();
+    const root = await say(rig.engine, ALICE);
+    await say(rig.engine, BOB, { parentId: root, body: '**Done**, @Alice Moss:\n- [x] the <b>dates</b>\n- `npm run *all*`\n> 90 days in rows[0][1], see __init__\n[Urgent]: call' });
+
+    await drained(rig.engine);
+    const words = 'Done, @Alice Moss:\n• [x] the <b>dates</b>\n• npm run *all*\n> 90 days in rows[0][1], see __init__\n[Urgent]: call';
+    const inbox = (await rig.engine.find('sys_inbox_message', { where: { topic: 'collab.reply', user_id: ALICE }, context: SYSTEM })) as any[];
+    expect(inbox.map((r) => r.body_md)).toEqual([words]);
+    expect(rig.sent).toHaveLength(1);
+    expect(readText(rig.sent[0]).split('\n\n')[0]).toBe(words);
   });
 
   it('a reply that mentions the starter gives them the mention notice only, not a second one', async () => {
@@ -404,6 +427,18 @@ describe('[#36410] a comment notice opens the record with its comment panel at t
     const id = await say(rig.engine, ALICE, { mentions: [CAROL] });
     await drained(rig.engine);
     expect(await inboxLinks(rig.engine, 'collab.mention', CAROL)).toEqual([`/${TASK}/t1?comments=${id}`]);
+  });
+
+  it('[#46129] a comment on an attachment opens the record at that file and its thread', async () => {
+    rig = await boot();
+    await rig.engine.insert('sys_attachment', { id: 'a1', parent_object: TASK, parent_id: 't1' }, { context: SYSTEM });
+    const root = await say(rig.engine, ALICE, { attachment: 'a1', mentions: [CAROL] });
+    const reply = await say(rig.engine, BOB, { attachment: 'a1', parentId: root });
+    await drained(rig.engine);
+    const file = `/${TASK}/t1?attachment=a1`;
+    expect(await inboxLinks(rig.engine, 'collab.mention', CAROL)).toEqual([`${file}&comments=${root}`]);
+    expect(await inboxLinks(rig.engine, 'collab.reply', ALICE)).toEqual([`${file}&comments=${root}&comment=${reply}`]);
+    expect(rig.emitted.map((e) => e.source)).toEqual(rig.emitted.map(() => ({ object: TASK, id: 't1' })));
   });
 
   it('a mention in a reply: the thread\'s top-level comment and the reply', async () => {

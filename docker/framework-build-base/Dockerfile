@@ -37,7 +37,7 @@
 # workflow checks out with persist-credentials: false), no build secret, no
 # token in any layer.
 
-FROM node:22-slim
+FROM node:24-slim
 
 # python3/make/g++ for native modules (the install compiles some from source),
 # git for the build scripts that shell out to it.

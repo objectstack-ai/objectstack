@@ -83,6 +83,13 @@ function expectManaged(answer: { status: number; body?: any }, namespace: string
   expect(answer.body?.error?.details?.namespace).toBe(namespace);
 }
 
+/** The answer of a namespace nobody registered: the feature is absent, not managed. */
+function expectNotOffered(answer: { status: number; body?: any }): void {
+  expect(answer.status).toBe(404);
+  expect(answer.body?.error?.code).toBe('UNKNOWN_NAMESPACE');
+  expect(answer.body?.error?.details?.managedBy).toBeUndefined();
+}
+
 const keysOf = (manifest: any): string[] =>
   (manifest?.specifiers ?? []).map((s: any) => s.key).filter((k: unknown): k is string => typeof k === 'string');
 const idsOf = (manifest: any, type: string): string[] =>
@@ -97,9 +104,9 @@ describe('#33891 — the hosted projection table', () => {
     for (const key of served) expect(declared, key).toContain(key);
     for (const key of HIDDEN_AI) expect(served.has(key), key).toBe(false);
     // The ruled split: provider, model, credentials, temperature, max output
-    // and timeout hidden; titles and observability served.
+    // and timeout hidden; the conversation titles served.
     expect(HIDDEN_AI).toEqual(expect.arrayContaining(['provider', 'openai_model', 'openai_api_key', 'temperature', 'max_tokens', 'request_timeout_ms']));
-    expect([...served].sort()).toEqual(['log_prompts', 'title_generation_enabled', 'title_max_length', 'trace_enabled']);
+    expect([...served].sort()).toEqual(['title_generation_enabled', 'title_max_length']);
   });
 
   it('classifies every ai action: each button on the page is refused, and each refused id is a button or an action the page runs', () => {
@@ -145,13 +152,13 @@ for (const managed of [true, false]) {
       else expect(answer.status).toBe(200);
     });
 
-    it('GET /api/settings/ai serves titles and observability; the hidden keys, their sections and the refused buttons only self-hosted', async () => {
+    it('GET /api/settings/ai serves the conversation titles; the hidden keys, their sections and the refused buttons only self-hosted', async () => {
       const answer = await call(http, READ, { namespace: 'ai' });
       expect(answer.status).toBe(200);
       const { manifest, values } = answer.body?.data ?? {};
       expect(keysOf(manifest)).toEqual(expect.arrayContaining([...CLOUD_MANAGED_SERVED_AI_KEYS]));
       expect(Object.keys(values)).toEqual(expect.arrayContaining([...CLOUD_MANAGED_SERVED_AI_KEYS]));
-      expect(idsOf(manifest, 'group')).toEqual(expect.arrayContaining(['titles', 'observability']));
+      expect(idsOf(manifest, 'group')).toEqual(expect.arrayContaining(['titles']));
       if (managed) {
         for (const key of HIDDEN_AI) {
           expect(keysOf(manifest), key).not.toContain(key);
@@ -201,9 +208,28 @@ for (const managed of [true, false]) {
     });
 
     it('a write of served ai keys only is written either way', async () => {
-      const answer = await call(http, WRITE, { namespace: 'ai' }, { title_max_length: 24, trace_enabled: false });
+      const answer = await call(http, WRITE, { namespace: 'ai' }, { title_max_length: 24, title_generation_enabled: false });
       expect(answer.status).toBe(200);
       expect((await service.get('ai', 'title_max_length')).value).toBe(24);
+    });
+
+    it('text messages: listed, read, written and tested only self-hosted; hosted answers as for no such page', async () => {
+      const listed = (await call(http, LIST, {})).body?.data?.manifests as any[];
+      const read = await call(http, READ, { namespace: 'sms' });
+      const write = await call(http, WRITE, { namespace: 'sms' }, { daily_quota: 5 });
+      const test = await call(http, ACTION, { namespace: 'sms', actionId: 'test' }, { values: {} });
+      expect(listed.some((m) => m.namespace === 'sms')).toBe(!managed);
+      const unknown = await call(http, READ, { namespace: 'no_such_page' });
+      if (managed) {
+        for (const answer of [read, write, test, unknown]) expectNotOffered(answer);
+      } else {
+        expect([read.status, write.status]).toEqual([200, 200]);
+        // This composition registers no `sms/test` handler: refused for that, not as an absent page.
+        expect(test.status).not.toBe(404);
+        expectNotOffered(unknown);
+      }
+      // The registry stays whole either way (secret attribution reads it).
+      expect(service.listManifests().some((m) => m.namespace === 'sms')).toBe(true);
     });
 
     const refusedActions: ReadonlyArray<readonly [string, string]> = [
@@ -233,7 +259,11 @@ describe('#33891 — the Setup entry', () => {
     expect(items.find((i) => i.id === 'nav_settings_storage')?.visible).toBe('features.cloudManaged != true');
   });
 
-  it('the AI entry stays: its titles and observability are served when hosted', () => {
+  it('the SMS Channel entry is drawn only where the environment is not cloud-managed', () => {
+    expect(items.find((i) => i.id === 'nav_settings_sms')?.visible).toBe('features.cloudManaged != true');
+  });
+
+  it('the AI entry stays: its conversation titles are served when hosted', () => {
     const ai = items.find((i) => i.id === 'nav_settings_ai');
     expect(ai).toBeDefined();
     expect(ai?.visible).toBeUndefined();

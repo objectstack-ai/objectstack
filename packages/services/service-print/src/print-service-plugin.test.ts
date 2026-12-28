@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
 import { PRINT_SERVICE, PrintServicePlugin } from './print-service-plugin.js';
@@ -137,4 +139,56 @@ describe('PrintServicePlugin.start — absence is loud, once', () => {
     expect(status).toMatchObject({ state: 'unavailable', placement: 'remote' });
     expect(JSON.stringify(status)).not.toContain(SECRET);
   }, 30_000);
+});
+
+describe('PrintServicePlugin.start — probeAtStart', () => {
+  /** A listener that counts the connections a boot opens, and drops each. */
+  async function countingEndpoint() {
+    let connections = 0;
+    const server = createServer((socket) => {
+      connections += 1;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return {
+      endpoint: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/devtools/browser?token=${SECRET}`,
+      count: () => connections,
+      close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    };
+  }
+  const consoleUrl = 'https://acme.example.com/_console';
+
+  it('false: the boot opens no connection, says so once at info, and the engine reads unprobed', async () => {
+    const e = await countingEndpoint();
+    try {
+      const { logged, service, services } = await boot({ browserEndpoint: e.endpoint, consoleUrl, probeAtStart: false });
+      expect(e.count()).toBe(0);
+      expect(logged).toHaveLength(1);
+      expect(logged[0]!.level).toBe('info');
+      expect(logged[0]!.message).toContain('probeAtStart');
+      expect(JSON.stringify(logged)).not.toContain(SECRET);
+      services.set('auth', { mintPrincipalSession: async () => undefined });
+      services.set('objectql', {});
+      expect(service.status()).toMatchObject({ state: 'unprobed', placement: 'remote' });
+    } finally {
+      await e.close();
+    }
+  });
+
+  it('absent: the boot contacts the endpoint, as before', async () => {
+    const e = await countingEndpoint();
+    try {
+      const { service } = await boot({ browserEndpoint: e.endpoint, consoleUrl });
+      expect(e.count()).toBeGreaterThan(0);
+      expect(service.status().state).toBe('unavailable');
+    } finally {
+      await e.close();
+    }
+  }, 30_000);
+
+  it('false: a misconfigured placement is still one warn at boot', async () => {
+    const { logged, service } = await boot({ browserEndpoint: 'https://not-a-websocket.example.com', consoleUrl, probeAtStart: false });
+    expect(logged.map((l) => l.level)).toEqual(['warn']);
+    expect(service.status().state).toBe('misconfigured');
+  });
 });

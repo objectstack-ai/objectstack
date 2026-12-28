@@ -77,6 +77,18 @@ describe('bindHooksToEngine', () => {
     expect(result.errors[0]).toMatchObject({ hook: 'h3', code: 'INVALID_REFERENCE', status: 400 });
   });
 
+  it('refuses a function with `capabilities` that no build turned into a body', () => {
+    const engine = makeEngine();
+    const waiting: Hook = { name: 'h4', object: 'account', events: ['beforeInsert'], handler: () => {}, capabilities: [] };
+    const bind = (hook: Hook, strict = false) => bindHooksToEngine(engine, [hook], { packageId: 'p', strict });
+    expect(bind(waiting)).toMatchObject({ registered: 0, skipped: 1, errors: [{ hook: 'h4', code: 'VALIDATION_ERROR', status: 400 }] });
+    expect(() => bind(waiting, true)).toThrow(/Hook 'h4' was not bound: .*`os build`/);
+    // No schema parsed this one: a `body` that is no object is no body.
+    expect(bind({ ...waiting, body: 'return 1' as never }).registered).toBe(0);
+    // The inline form, without the list, runs in process as it always has.
+    expect(bind({ ...waiting, capabilities: undefined }).registered).toBe(1);
+  });
+
   // #4001: `normalizeObjects` used to widen a blank target to `['*']`, the
   // engine's match-everything sentinel — so a hook whose target was empty
   // registered on EVERY object, on every event it listed, silently. The binder
@@ -328,6 +340,19 @@ describe('wrapDeclarativeHook', () => {
     };
     const wrapped = wrapDeclarativeHook(meta, meta.handler as any);
     await expect(wrapped(makeCtx())).rejects.toThrow(/timed out/);
+  });
+
+  it('a run that has refused already ends the hook with its refusal at the time-out', async () => {
+    const refusal = Object.assign(new Error('not a unit of this item'), { code: 'NOT_A_UNIT' });
+    const meta: Hook = {
+      name: 'timeout', object: 'a', events: ['beforeInsert'], priority: 100,
+      timeoutMs: 20,
+      handler: (ctx: any) => {
+        ctx[Symbol.for('objectstack.hookRunWait')].refusal = () => refusal;
+        return new Promise<void>(() => {});
+      },
+    };
+    await expect(wrapDeclarativeHook(meta, meta.handler as any)(makeCtx())).rejects.toBe(refusal);
   });
 
   it('swallows errors when onError=log', async () => {

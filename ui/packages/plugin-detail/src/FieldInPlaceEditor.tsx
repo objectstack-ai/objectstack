@@ -20,6 +20,7 @@
  * - A two-state value (`toggle`) flips and saves on the click itself; its
  *   layer is drawn only to say why a save was refused.
  * - An unchanged value writes nothing.
+ * - While a file uploads, a save is refused: the editor stays open and says so.
  * - A `markdown`, `html` or `richtext` value is edited in the long-content
  *   panel (`LongContentEditorPanel`, objectstack#40011): its own size, the
  *   type's editor (for `markdown`, the record form's visual / source editor,
@@ -32,6 +33,11 @@
  * field with the editor left open and the typed value kept, the 409 dialog and
  * the fill-in dialog. The record is read again after a save, so every
  * condition that depends on the field is judged anew.
+ *
+ * A record the page read again under the open editor (objectstack#44608) leaves
+ * the typed value alone. When that read brought another value for THIS field,
+ * the save goes out on the version the edit began on, so the server's 409 asks
+ * before the newer value is replaced.
  */
 
 import * as React from 'react';
@@ -45,13 +51,15 @@ import {
 import {
   DISCRETE_EDIT_TYPES,
   FieldEditWidget,
+  UploadInFlightNotice,
   hasFieldEditWidget,
   hasInCellPanelEditWidget,
 } from '@object-ui/fields';
-import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
+import { InlineEditProvider, useInlineEdit, useOpenRowEdit } from '@object-ui/react';
 import type { FieldMetadata } from '@object-ui/types';
 import { InlineEditSaveBar, type InlineEditSave } from './InlineEditSaveBar';
-import { InlineFieldInput } from './InlineFieldInput';
+import { InlineFieldInput, fieldRowPartId } from './InlineFieldInput';
+import { InlineEditUploadGateProvider, useInlineEditUploadGate } from './inlineEditUploadGate';
 import {
   LONG_CONTENT_LAYER_CLASS,
   LongContentEditorPanel,
@@ -83,6 +91,14 @@ export interface FieldInPlaceEditorProps {
   onClose: () => void;
   /** The field's label, as the row shows it (the long-content panel's header). */
   label?: string;
+  /**
+   * The id of the label the row draws beside the value: the accessible name of
+   * the editor and of its input, as in the whole-record edit
+   * (`InlineFieldInputProps`, objectstack#44886).
+   */
+  'aria-labelledby'?: string;
+  /** The field must have a value, as its object declares it. */
+  'aria-required'?: boolean;
 }
 
 /** Types whose editor is multi-line: Enter is a new line there. */
@@ -98,6 +114,13 @@ const MULTI_LINE_TYPES = new Set(['textarea', 'markdown', 'html', 'richtext']);
 const ANCHOR_WIDE = 'min-w-[max(var(--radix-popper-anchor-width),12rem)]';
 // Written out whole, not composed: Tailwind finds a class only as literal text.
 const CONTENT_WIDE = 'min-w-48 has-[[data-in-cell-face=input]]:min-w-[max(var(--radix-popper-anchor-width),12rem)]';
+
+/**
+ * An address is five inputs, two side by side. At the 12rem floor each half
+ * shows about four characters, so the layer takes a width that shows a city
+ * and a postal code whole, or all the room there is on a narrow screen.
+ */
+const ADDRESS_WIDE = 'min-w-[min(28rem,var(--radix-popper-available-width))]';
 
 /** Whether a field type flips between two states on a click. */
 export function isToggleFieldType(type: unknown): boolean {
@@ -120,7 +143,9 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 export const FieldInPlaceEditor: React.FC<FieldInPlaceEditorProps> = (props) => (
   <InlineEditProvider canEdit>
-    <FieldInPlaceSession {...props} />
+    <InlineEditUploadGateProvider>
+      <FieldInPlaceSession {...props} />
+    </InlineEditUploadGateProvider>
   </InlineEditProvider>
 );
 
@@ -132,10 +157,21 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   toggle = false,
   onClose,
   label,
+  'aria-labelledby': labelledBy,
+  'aria-required': required,
 }) => {
+  const refusalId = fieldRowPartId(React.useId(), name, 'refusal');
   const session = useInlineEdit();
+  const uploadGate = useInlineEditUploadGate();
+  const uploading = !!uploadGate?.uploading;
   const saveRef = React.useRef<InlineEditSave | null>(null);
-  const savedValue = record?.[name];
+  // The record the edit began on: what the reader saw, and types over.
+  const [startedOn] = React.useState(record);
+  const savedValue = startedOn?.[name];
+  // Only a change of this field is a question for the reader. A newer version
+  // that left it alone, such as the reader's own save of the field before, is
+  // the one to write over.
+  const savedOver = sameValue(savedValue, record?.[name]) ? record : startedOn;
   const [value, setValue] = React.useState<unknown>(toggle ? savedValue !== true : savedValue);
   // The value last handed over, read by a save that runs before a re-render.
   const stagedRef = React.useRef<{ value: unknown } | null>(toggle ? { value: savedValue !== true } : null);
@@ -149,6 +185,8 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   }, [enter, name]);
 
   const editing = !!session?.editing;
+  // The session ends once its save has settled, every question on the way included.
+  useOpenRowEdit(writer.recordId, editing);
   React.useEffect(() => {
     if (editing) {
       enteredRef.current = true;
@@ -158,14 +196,17 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
   }, [editing]);
 
   const commit = React.useCallback(() => {
-    if (!session || session.saving) return;
+    // While a file uploads nothing is staged yet, so a save here would end the
+    // edit and drop the file. The editor stays open and says why; Esc still
+    // discards (objectstack#44729).
+    if (!session || session.saving || uploading) return;
     const staged = stagedRef.current;
     if (!staged || sameValue(staged.value, savedValue)) {
       session.cancel();
       return;
     }
     void saveRef.current?.({ [name]: staged.value });
-  }, [session, savedValue, name]);
+  }, [session, uploading, savedValue, name]);
 
   // A two-state value saves on the click that opened the session.
   const toggledRef = React.useRef(false);
@@ -215,7 +256,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
       dataSource={writer.dataSource}
       objectName={writer.objectName}
       recordId={writer.recordId}
-      data={record}
+      data={savedOver}
       refresh={writer.refresh}
       onNotExecuted={setNotExecutedNotice}
     />
@@ -261,6 +302,11 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
     );
   }
 
+  const aria = {
+    'aria-labelledby': labelledBy,
+    'aria-describedby': reason ? refusalId : undefined,
+    'aria-required': required || undefined,
+  };
   const onChange = (next: unknown) => {
     stage(next);
     if (discrete) commit();
@@ -287,6 +333,8 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         setFullscreen(true);
       }}
       saving={!!session?.saving}
+      error={reason}
+      aria={aria}
     />
   ) : type && (hasFieldEditWidget(type) || hasInCellPanelEditWidget(type)) ? (
       <FieldEditWidget
@@ -297,6 +345,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         onCommit={commit}
         autoFocus
         error={reason}
+        {...aria}
+        // With an id a checkbox leaves out its own hidden label, as in `InlineFieldInput`.
+        id={labelledBy ? `${labelledBy}-control` : undefined}
         dataSource={writer.dataSource}
         dependentValues={record}
       />
@@ -308,6 +359,7 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         dataSource={writer.dataSource}
         autoFocus
         error={reason}
+        {...aria}
         dependentValues={record}
       />
     );
@@ -322,6 +374,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         side="bottom"
         align="start"
         sideOffset={-anchorHeight}
+        // Wide enough to reach a phone's edges: keep the page's margin there.
+        collisionPadding={type === 'address' ? 16 : undefined}
+        aria-labelledby={labelledBy}
         data-field-in-place-editor={name}
         data-owns-escape=""
         className={cn(
@@ -329,8 +384,9 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
             ? cn(LONG_CONTENT_LAYER_CLASS, 'max-h-(--radix-popper-available-height) overflow-auto p-0 shadow-lg')
             : cn(
                 'w-max max-w-[min(32rem,var(--radix-popper-available-width))]',
-                multiLine ? ANCHOR_WIDE : CONTENT_WIDE,
-                'max-h-(--radix-popper-available-height) overflow-auto p-1 shadow-lg',
+                type === 'address' ? ADDRESS_WIDE : multiLine ? ANCHOR_WIDE : CONTENT_WIDE,
+                'max-h-(--radix-popper-available-height) overflow-auto shadow-lg',
+                type === 'address' ? 'p-3' : 'p-1',
                 'has-[[data-in-cell-face=input]]:p-0 has-[[data-in-cell-face=input]]:border-2 has-[[data-in-cell-face=input]]:border-primary',
               ),
         )}
@@ -351,14 +407,22 @@ const FieldInPlaceSession: React.FC<FieldInPlaceEditorProps> = ({
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.defaultPrevented || isImeKey(e) || e.shiftKey) return;
           if (multiLine && !(e.metaKey || e.ctrlKey)) return;
+          // On a picker's closed button Enter opens its list; once a pick changed
+          // the value, Enter saves it.
+          if (!changed && (e.target as HTMLElement).closest('button[role="combobox"]')) return;
           e.preventDefault();
           if (toggle) session?.cancel();
           else commit();
         }}
       >
         {editor}
+        {uploadGate?.uploading && (
+          <div className="px-2 py-1" data-in-place-upload-notice="">
+            <UploadInFlightNotice gate={uploadGate} />
+          </div>
+        )}
         {reason && (
-          <p role="alert" data-inline-field-hint={name} className={cn(
+          <p id={refusalId} role="alert" data-inline-field-hint={name} className={cn(
               'px-2 py-1 text-xs',
               reason === notExecutedNotice ? 'bg-warning-subtle text-warning-subtle-foreground' : 'text-destructive',
             )}>

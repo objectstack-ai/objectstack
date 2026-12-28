@@ -56,6 +56,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { appAuthoredSystemContext, shippedByPackage } from '@objectstack/core';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,6 +77,9 @@ import {
     type ExpectedReadRefusalCapture,
 } from './expected-read-refusal-noise.js';
 import { withScheduledWorkOn } from './scheduled-work.test-support.js';
+
+/** What every run form of a declared job runs as, before an organization: system, marked as the app's job. */
+const JOB_CONTEXT = appAuthoredSystemContext('job', undefined, shippedByPackage('com.test.job-reach'));
 
 /** The record a scheduled sweep is supposed to be able to write. */
 const NOTE = {
@@ -289,7 +293,7 @@ describe('#14094 — a declarative job handler has data reach (TS-config path)',
         expect(seen[0].ql).toBe(h.engine);
         expect(seen[0].logger).toBe(h.ctx.logger);
         // A job that declares no organization runs as plain system.
-        expect(seen[0].executionContext).toEqual({ isSystem: true });
+        expect(seen[0].executionContext).toEqual(JOB_CONTEXT);
         // The job service's own member: this run was `trigger()`.
         expect(seen[0].trigger).toBe('manual');
     });

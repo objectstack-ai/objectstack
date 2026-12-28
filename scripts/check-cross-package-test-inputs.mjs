@@ -591,18 +591,10 @@ const PATH_ARG_READS = ['readFileSync', 'readdirSync', 'statSync', 'lstatSync', 
 
 /**
  * The path spellings this gate can SEE, in the words an author would write them.
- * Printed in the failure text and mirrored in AGENTS.md, because the detector is
+ * Printed in the failure text and named in AGENTS.md, because the detector is
  * a source scan: a spelling that is not on this list yields no flag, so a read
  * written that way goes undeclared silently. Anything added here needs a
  * `--self-test` case in the same edit, or the next refactor drops it unnoticed.
- *
- * The AGENTS.md copy is held BYTE-IDENTICAL to this array by
- * `scripts/check-published-list-mirrors.mjs` (#10855), comments included: twice the
- * stale line over there was the stated REASON FOR A PROHIBITION (#10163, #10854), so
- * a containment check would have missed exactly the drift that cost the most. Editing
- * this array therefore means editing that block in the SAME PR -- and AGENTS.md is
- * governed, human-merge-only, so that gate can only ever go RED. It prints the block
- * to paste.
  */
 export const RECOGNISED_PATH_SPELLINGS = [
   "const HERE = dirname(fileURLToPath(import.meta.url));   // seed (ESM)",
@@ -1232,7 +1224,7 @@ function findUpSeeds(src, hereDepth, fileSegs, ownPackageName) {
  * dependencies cannot itself fail to resolve in CI, which is what keeps this
  * gate un-mutable. The price is that it only sees the spellings it knows, so the
  * list it knows is published (RECOGNISED_PATH_SPELLINGS, printed in the failure
- * text and mirrored in AGENTS.md) instead of being an implementation detail an
+ * text and named in AGENTS.md) instead of being an implementation detail an
  * author has to reverse-engineer from a silent pass.
  *
  * Two positions are scanned, because a path is as often nested straight into the

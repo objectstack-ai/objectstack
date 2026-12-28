@@ -278,7 +278,8 @@ export const SysComment = ObjectSchema.create({
       searchable: true,
       maxLength: 255,
       description:
-        'Thread identifier — conventionally `{object}:{record_id}` (e.g. `account:9001`)',
+        'The conversation this comment belongs to, usually an object and a record ID joined by a colon, ' +
+        'such as `account:9001`.',
       group: 'Thread',
     }),
 
@@ -291,7 +292,7 @@ export const SysComment = ObjectSchema.create({
       required: false,
       readonly: true,
       maxLength: 255,
-      description: 'The object of the record `thread_id` names — stamped by the platform, never written by authors',
+      description: 'The object of the record that “Thread” points to. The platform fills it in; authors cannot.',
       group: 'Thread',
     }),
 
@@ -300,7 +301,7 @@ export const SysComment = ObjectSchema.create({
       required: false,
       readonly: true,
       maxLength: 255,
-      description: 'The id of the record `thread_id` names — stamped by the platform, never written by authors',
+      description: 'ID of the record that “Thread” points to. The platform fills it in; authors cannot.',
       group: 'Thread',
     }),
 

@@ -11,7 +11,7 @@
  * the text-slot judge reads.
  *
  * #22572 closes the family: EVERY position a flow binds a variable by name —
- * `loop` / `map` `iteratorVariable` and `indexVariable`, a `screen`'s
+ * `loop` / `map` / `create_record` `iteratorVariable` and `indexVariable`, a `screen`'s
  * `idVariable` and field `name`, a declared variable's `name`, an `assignment`
  * node's targets — and the enumeration pin below holds it closed.
  */
@@ -299,6 +299,14 @@ const BINDING_SITES: readonly BindingSite[] = [
       declaredBy: 'MapConfigSchema',
       contract: { schema: MapConfigSchema, config: (name) => ({ collection: { dialect: 'cel', source: 'rows' }, flowName: 'per_row', [key]: name }), path: () => key },
       flow: (name) => flowWith('map', { collection: { dialect: 'cel', source: 'rows' }, flowName: 'per_row', [key]: name }),
+      flowPath: () => `nodes.1.config.${key}`,
+    },
+    {
+      key,
+      label: `create_record ${key}`,
+      declaredBy: 'CreateRecordConfigSchema',
+      contract: { schema: CreateRecordConfigSchema, config: (name) => ({ objectName: 'task', collection: { dialect: 'cel', source: 'rows' }, [key]: name }), path: () => key },
+      flow: (name) => flowWith('create_record', { objectName: 'task', collection: { dialect: 'cel', source: 'rows' }, [key]: name }),
       flowPath: () => `nodes.1.config.${key}`,
     },
   ]),

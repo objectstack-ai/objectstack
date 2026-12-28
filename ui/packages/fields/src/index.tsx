@@ -8,7 +8,7 @@
 
 import React from 'react';
 import type { DateFieldMetadata, DateTimeFieldMetadata, FieldMetadata, SelectOptionMetadata } from '@object-ui/types';
-import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type PercentScale, getRecordDisplayName, humanizeLabel, isEmptyValue, optionDisplayLabel, isMissingForRequired, formatDate, formatDateTime, formatDateTimeCompactParts, formatRelativeDate, toDisplayDate, extractRecords, withoutDeniedFields, type RegistryComponentMeta, type DateDisplayOptions } from '@object-ui/core';
+import { ComponentRegistry, declaresQuantityUnit, percentDisplayValue, type PercentScale, getRecordDisplayName, humanizeLabel, isEmptyValue, nullLabelOf, optionDisplayLabel, isMissingForRequired, formatDate, formatDateTime, formatDateTimeCompactParts, formatRelativeDate, toDisplayDate, extractRecords, withoutDeniedFields, type RegistryComponentMeta, type DateDisplayOptions } from '@object-ui/core';
 // The platform's own value-shape contract, asked rather than restated
 // (objectui#6744). See `locationStoredValueSchemaFor` below for why the
 // location rule asks `valueSchemaFor` and not a hand-written coordinate range;
@@ -33,14 +33,16 @@ import { recoverableLazy } from './recoverableLazy.js';
 // so this does not pull the widget out of its lazy chunk (objectui#4037).
 import { formatAddress, type AddressValue } from './widgets/address-format.js';
 import { referenceRecordCache, referenceRecordKey, heldReferenceRecord } from './widgets/referenceRecordCache.js';
+import { ReferenceReadsContext, type ReferenceReadStateOf } from './widgets/referenceReadsContext.js';
+import { batchReferenceReads, type ReferenceReadBatches } from './widgets/referenceBatches.js';
 import { getPersonInitials } from './widgets/personDisplay.js';
 import { deriveHexBadgePalette } from './hexBadgePalette.js';
 import { BADGE_COLOR_MAP, OptionBadge, resolveColorName, type HexColorAppearance } from './OptionBadge.js';
 // The same arrangement for numbers: one formatting call shared with
 // `NumberField`'s read-only branch (objectui#11431), and likewise for currency
 // (`CurrencyField`) and percent (`PercentField`) (objectui#11444).
-import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale } from './widgets/number-format.js';
-import { QuantityText, UnitCodeText } from './widgets/QuantityText.js';
+import { formatNumberFieldValue, formatCurrency, formatPercentPoints, percentCellScale, storedFraction } from './widgets/number-format.js';
+import { QuantityFace, QuantityText, UnitCodeText } from './widgets/QuantityText.js';
 import { useFieldTranslation } from './widgets/useFieldTranslation.js';
 import { useBooleanValueLabel } from './widgets/booleanValueLabel.js';
 import { resolveBooleanControl } from './widgets/booleanControl.js';
@@ -230,7 +232,7 @@ function resolveLookupRecordName(
 }
 
 /** The two members of the permission context the lookup cell's read gate asks. */
-type FieldReadPolicy = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>;
+export type FieldReadPolicy = Pick<ReturnType<typeof usePermissions>, 'isLoaded' | 'checkField'>;
 
 /**
  * Heuristic: detect strings that look like opaque foreign-key IDs (e.g. nanoid
@@ -278,8 +280,34 @@ export function isLikelyOpaqueId(v: unknown): boolean {
  *   for any other reason (network, 5xx, 401: it may pass on a retry, so it
  *   says nothing about the record), or a record came back that no display
  *   field could name.
+ * - `pending` — the list the cell stands in reads the names of its references
+ *   in one request, and has not settled this one yet: it is on its way, or the
+ *   cell has still to name it to the list (`ask`). The cell sends no read of
+ *   its own (objectstack#46374, objectstack#46431).
+ *
+ * `absent` is also the list's own answer: its one read came back complete and
+ * without this record.
  */
-type LookupNameAnswer = { state: 'named'; name: string } | { state: 'absent' } | undefined;
+type LookupNameAnswer = { state: 'named'; name: string } | { state: 'absent' } | { state: 'pending' } | undefined;
+
+/**
+ * What the page holds of one record. A related list keeps the records it read
+ * under no display field, so a cell in a list looks there too, both to draw and
+ * before it asks (objectstack#46434).
+ */
+function heldLookupEntry(listRead: ReferenceReadStateOf | null, referenceTo: string, id: string | number, displayField: string | undefined) {
+  const own = lookupNameCache.get(referenceRecordKey(referenceTo, id, displayField));
+  if (own || !displayField || !listRead) return own;
+  const shared = lookupNameCache.get(referenceRecordKey(referenceTo, id));
+  return shared?.state === 'ok' || shared?.state === 'refused' ? shared : undefined;
+}
+
+/** Name to the list a record it has not settled, unless the page holds it. */
+function askListFor(listRead: ReferenceReadStateOf | null, referenceTo: string, id: string | number, displayField: string | undefined): void {
+  if (!listRead?.ask || listRead(referenceTo, id) !== 'pending') return;
+  const held = heldLookupEntry(listRead, referenceTo, id, displayField);
+  if (held?.state !== 'ok' && held?.state !== 'refused') listRead.ask(referenceTo, id, displayField);
+}
 
 /**
  * Fetch-on-demand resolver for foreign-key IDs that weren't expanded by the
@@ -293,17 +321,26 @@ type LookupNameAnswer = { state: 'named'; name: string } | { state: 'absent' } |
  * second read — a name resolved inside the effect would be fixed by the policy
  * of the render that STARTED the fetch, and re-running the effect could not
  * move it, because a settled entry returns early below.
+ *
+ * `value` is the one id a cell reads for itself. `others` are the further ids
+ * of a field that holds several (objectstack#46434): only the list the cell
+ * stands in reads those, together with the ids of its other cells. The answer
+ * is asked for by id.
  */
 function useLookupName(
   referenceTo: string | undefined,
   value: unknown,
   displayField: string | undefined,
   policy: FieldReadPolicy,
-): LookupNameAnswer {
+  others: readonly (string | number)[] = [],
+): (id: unknown) => LookupNameAnswer {
   const ctx = React.useContext(_SchemaRendererContext);
   const dataSource = ctx?.dataSource;
   const store = React.useContext(MetadataStoreCtx);
   const [, force] = React.useState(0);
+  const listRead = React.useContext(ReferenceReadsContext);
+  const listStateOf = (id: unknown) => (referenceTo && isReferenceId(id) ? listRead?.(referenceTo, id) : undefined);
+  const asked = listStateOf(value);
 
   const isResolvable =
     !!referenceTo &&
@@ -321,7 +358,9 @@ function useLookupName(
 
   React.useEffect(() => {
     if (!isResolvable) return;
-    const existing = lookupNameCache.get(cacheKey);
+    askListFor(listRead, referenceTo!, value as string | number, displayField);
+    if (asked !== undefined) return;
+    const existing = heldLookupEntry(listRead, referenceTo!, value as string | number, displayField);
     if (existing && existing.state !== 'pending' && (existing as any).promise == null) return;
     if (existing?.state === 'pending') return;
 
@@ -369,15 +408,94 @@ function useLookupName(
     })();
 
     lookupNameCache.set(cacheKey, { state: 'pending', promise });
-  }, [cacheKey, isResolvable, referenceTo, value, dataSource, store]);
+  }, [cacheKey, isResolvable, asked, listRead, displayField, referenceTo, value, dataSource, store]);
 
-  if (!isResolvable) return undefined;
-  const entry = lookupNameCache.get(cacheKey);
-  if (entry?.state === 'refused') return { state: 'absent' };
-  if (entry?.state !== 'ok') return undefined;
-  if (entry.record == null) return { state: 'absent' };
-  const name = resolveLookupRecordName(entry.record, entry.schema, displayField, policy, referenceTo);
-  return name ? { state: 'named', name } : undefined;
+  React.useEffect(() => {
+    if (!referenceTo) return;
+    for (const id of others) askListFor(listRead, referenceTo, id, displayField);
+  }, [others, listRead, referenceTo, displayField]);
+
+  return (id) => {
+    if (!isReferenceId(id)) return undefined;
+    const state = listStateOf(id);
+    if (state === 'absent') return { state: 'absent' };
+    const unanswered: LookupNameAnswer = state === 'pending' ? { state: 'pending' } : undefined;
+    if (!isResolvable) return unanswered;
+    const entry = heldLookupEntry(listRead, referenceTo!, id, displayField);
+    if (entry?.state === 'refused') return { state: 'absent' };
+    if (entry?.state !== 'ok') return unanswered;
+    if (entry.record == null) return { state: 'absent' };
+    const name = resolveLookupRecordName(entry.record, entry.schema, displayField, policy, referenceTo);
+    return name ? { state: 'named', name } : undefined;
+  };
+}
+
+/** A bare id, as opposed to an expanded record, a served name or an empty entry. */
+function isReferenceId(value: unknown): value is string | number {
+  return typeof value === 'number' || (typeof value === 'string' && value !== '');
+}
+
+/**
+ * Reads the records the lookup cells under it name, many in one request
+ * (objectstack#46431). A list puts it round its rows. Without it each cell
+ * whose record came as a bare id, because the reader may not open it, sends a
+ * read of its own.
+ *
+ * The cells drawn in one pass ask together, so rows that are drawn later, as a
+ * long list is scrolled, cost one request per pass. What the read settles goes
+ * where a cell keeps the answer of its own read. An id it does not settle is
+ * left to its cell. Under a list that already answers for its cells (a related
+ * list) this adds nothing.
+ */
+export function ReferenceReads({ children }: { children?: React.ReactNode }): React.ReactElement {
+  const above = React.useContext(ReferenceReadsContext);
+  const dataSource = React.useContext(_SchemaRendererContext)?.dataSource;
+  const store = React.useContext(MetadataStoreCtx);
+  const batches = React.useMemo(
+    () => (typeof dataSource?.find === 'function'
+      ? batchReferenceReads(dataSource, (objectName) => fetchRefObjectSchema(dataSource, objectName, store))
+      : NO_REFERENCE_READS),
+    [dataSource, store],
+  );
+  const reads = React.useSyncExternalStore(batches.subscribe, batches.current, batches.current);
+  return <ReferenceReadsContext.Provider value={above ?? reads}>{children}</ReferenceReadsContext.Provider>;
+}
+
+const NO_REFERENCE_READS: ReferenceReadBatches = { subscribe: () => () => {}, current: () => null };
+
+/**
+ * The name a reference cell shows for one value, as text: what copying the cell
+ * writes (objectstack#45404). It resolves the name as the cells do, from the
+ * record served or read for the cell and the referenced object's schema, with
+ * the fields `policy` denies removed. A value no record is at hand for is its id.
+ */
+export function referenceCellText(
+  value: unknown,
+  field: { type?: unknown; reference?: unknown; displayField?: unknown; reference_field?: unknown },
+  policy: FieldReadPolicy,
+): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (isReferenceNameOnly(value)) return value.name;
+  const text = (x: unknown): string | undefined => (typeof x === 'string' && x !== '' ? x : undefined);
+  const person = field.type === 'user' || field.type === 'owner';
+  const referenceTo = person ? 'sys_user' : text(field.reference);
+  const displayField = person ? undefined : text(field.displayField) ?? text(field.reference_field);
+  let record: Record<string, unknown> | undefined;
+  if (typeof value === 'object') {
+    record = value as Record<string, unknown>;
+  } else if (referenceTo && (typeof value === 'string' || typeof value === 'number')) {
+    const read = lookupNameCache.get(referenceRecordKey(referenceTo, value, displayField));
+    record = (read?.state === 'ok' ? (read.record as Record<string, unknown> | undefined) : undefined)
+      ?? heldReferenceRecord(referenceTo, value);
+  }
+  const id = typeof value === 'object' ? referencedRecordId(value) : value;
+  if (person) {
+    const shown = record && withoutDeniedFields(record, policy, referenceTo);
+    return text(shown?.name) ?? text(shown?.username) ?? String(id ?? '');
+  }
+  const schema = referenceTo ? refObjectSchemaCache.get(referenceTo) : undefined;
+  return resolveLookupRecordName(record, schema?.state === 'ok' ? schema.schema : undefined, displayField, policy, referenceTo)
+    ?? String(id ?? '');
 }
 
 /**
@@ -619,6 +737,15 @@ function isPlainObjectValue(value: unknown): value is Record<string, unknown> {
 
 import { resolveFieldCurrency, summaryDeclaresCurrency } from './currency.js';
 export { withFollowedParentObject, FOLLOWED_PARENT_OBJECT_KEY } from './currency.js';
+// ADR-0144 D6, ADR-0158 U7 R1 — which totals are honest over a measure whose
+// unit each record names, for every face that totals one.
+export {
+  isMeasureAggregate,
+  recordMeasureUnit,
+  recordMeasureUnitField,
+  requiredAggregateGrouping,
+  type MeasureFieldLike,
+} from './recordMeasureUnit.js';
 import { resolveFormulaValueType } from './formulaValueType.js';
 // The face a `formula` / `summary` cell draws its result as, for a surface
 // that decides something before the cell draws (objectstack#37008).
@@ -654,7 +781,7 @@ export { formatNumberFieldValue };
  * the one formatter. Exported so a host face that draws a quantity outside a
  * cell makes the same calls.
  */
-export { QuantityText, UnitCodeText };
+export { QuantityFace, QuantityText, UnitCodeText };
 export { formatQuantity, quantityDisplayPlaces, type QuantityDisplay } from './widgets/quantity-format.js';
 export { useQuantityUnit, useStandardUnitLabel, useUnitCatalog, readUnitCatalog } from './widgets/useQuantityUnit.js';
 export { UnitCodeField } from './widgets/UnitCodeField.js';
@@ -721,6 +848,8 @@ export function formatNumber(value: number, decimals: number = 2, locale?: strin
  * the same field reads the same answer by reference (objectui#11475).
  */
 export { percentCellScale };
+/** The stored fraction a displayed percentage stands for, the conversion `PercentField` writes by. */
+export { storedFraction };
 
 /**
  * Format a stored percentage at the storage the caller STATES.
@@ -904,7 +1033,7 @@ export function NumberCellRenderer({ value, field, dependentValues }: CellRender
   // Tested on the coerced text, not on `value == null` (objectui#8490): `[]`
   // and `''` both coerce to `''`, and `Number('')` is `0` — a digit the record
   // never held, indistinguishable from a real stored zero.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   const num = Number(safe);
   // A quantity (ADR-0158): its unit's label and display width, through the
@@ -978,7 +1107,7 @@ export function CurrencyCellRenderer({ value, field, dependentValues }: CellRend
   const safe = coerceToSafeValue(value);
   // Same fabrication as `NumberCellRenderer` (objectui#8490), one step worse:
   // a currency column sums and aligns a fabricated `0` like money.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   // Resolve the display currency via the shared precedence: field `currency` →
   // `currencyConfig.defaultCurrency` → the tenant default (ADR-0053). When none
@@ -1027,7 +1156,7 @@ export function PercentCellRenderer({ value, field }: CellRendererProps): React.
   const safe = coerceToSafeValue(value);
   // Same fabrication as `NumberCellRenderer` (objectui#8490): `[]` drew a 0%
   // progress bar with a `progressbar` role and `aria-valuenow` of 0.
-  if (isBlankCellText(safe)) return <EmptyValue />;
+  if (isBlankCellText(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   const percentField = field as any;
   // Decimal places come from `scale`, NOT `precision` — the same correction
@@ -1384,12 +1513,7 @@ export function DateCellRenderer({ value, field, deadlineSettled, alwaysShowYear
   //
   // Two renderers for the same data family disagreeing about the same input
   // is the shape this repo keeps paying for, so the closer neighbour is
-  // authoritative. The cost is declared: the raw string was reachable on
-  // hover through the `title` below, and the invalid branch no longer draws
-  // that span. Measured before the change (objectui#8581): nothing in this
-  // repo reads that `title` — no test, no selector, no export path; the only
-  // occurrences of `isoString` are its assignment and its one use. A
-  // PARSEABLE value keeps its `title` unchanged.
+  // authoritative.
   //
   // `toDisplayDate(safe)` IS `formatDate`'s own parse step (it receives
   // `safe`, and `coerceToSafeValue` never returns a `Date`), so this branch
@@ -1401,14 +1525,10 @@ export function DateCellRenderer({ value, field, deadlineSettled, alwaysShowYear
   // let it through to `formatDate`'s bare dash — objectui#8581's defect back,
   // on the refusal's own input.
   //
-  // ⚠️ The `title` keeps the engine's `new Date(safe)`: for a date-only value
-  // the parse step answers LOCAL midnight, whose `toISOString()` names the
-  // previous day east of UTC (its own doc says so). So `displayDate` answers
-  // validity and the overdue day — the day the text went through
-  // (objectui#10183) — and `date` answers the `title` only.
+  // `displayDate` answers validity and the overdue day: the day the text went
+  // through (objectui#10183).
   const displayDate = safe != null ? toDisplayDate(safe as string | number) : null;
   if (displayDate === null || isNaN(displayDate.getTime())) return <EmptyValue />;
-  const date = new Date(safe as string | number);
 
   const dateField = field as any;
   const declaredStyle: string | undefined = dateField.format || undefined;
@@ -1432,11 +1552,12 @@ export function DateCellRenderer({ value, field, deadlineSettled, alwaysShowYear
 
   // The relative phrase the grid default no longer paints ("Yesterday",
   // "Overdue 3d") is the tooltip instead. Outside the ±7-day window the phrase
-  // IS the absolute face, which says nothing new, so the ISO `title` stays.
+  // IS the absolute face, which says nothing new, so there is none: the stored
+  // instant is not a text the reader has seen (objectstack#44685).
   const relative = absoluteByDefault && declaredStyle === undefined
     ? formatDate(safe as string | Date, 'relative', options)
     : undefined;
-  const title = relative !== undefined && relative !== formatted ? relative : date.toISOString();
+  const title = relative !== undefined && relative !== formatted ? relative : undefined;
 
   return (
     <span
@@ -2416,6 +2537,8 @@ const MAX_LOOKUP_CELL_CHIPS = 3;
  *    is known, resolve via dataSource and show the related record's display name.
  * 4. The reader's own read answered "no record" (a 404 for a record they may
  *    not read) → "Restricted record", with no id and no link (objectui#13335).
+ *    A list that asked for all its references at once answers in place of
+ *    that read, and the cell waits for it ({@link ReferenceReadsContext}).
  * 5. Nothing named it → the unresolved-reference affordance (objectui#8695):
  *    the raw value, kept visible, beside a stated epistemic marker. This arm
  *    used to be two — a muted `—` for opaque-LOOKING strings and confident
@@ -2461,34 +2584,18 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
   // re-renders this cell through the context, and the names follow it.
   const perms = usePermissions();
 
-  // Pick the FIRST primitive id we see (for arrays, only the first one is auto-resolved
-  // to keep the cell cheap; multi-value lookups should generally be expanded server-side).
-  const primaryPrimitiveId = (() => {
-    if (Array.isArray(value)) {
-      const firstPrimitive = value.find(
-        (v) => v != null && (typeof v === 'string' || typeof v === 'number') && v !== '',
-      );
-      return firstPrimitive;
-    }
-    if (
-      value != null &&
-      value !== '' &&
-      (typeof value === 'string' || typeof value === 'number') &&
-      typeof value !== 'object'
-    ) {
-      return value;
-    }
-    return undefined;
-  })();
+  // Every primitive id the value holds. The FIRST is the one the cell reads for
+  // itself, to keep it cheap; the others are read only by the list the cell
+  // stands in, in its one request (objectstack#46434).
+  const otherIdsKey = Array.isArray(value) ? JSON.stringify(value.filter(isReferenceId).slice(1)) : '[]';
+  const otherIds = React.useMemo<(string | number)[]>(() => JSON.parse(otherIdsKey), [otherIdsKey]);
+  const primaryPrimitiveId = Array.isArray(value) ? value.find(isReferenceId) : isReferenceId(value) ? value : undefined;
 
   // Always call the hook (rules of hooks). It safely no-ops when inputs are missing.
-  const lookupAnswer = useLookupName(referenceTo, primaryPrimitiveId, displayField, perms);
-  const resolvedName = lookupAnswer?.state === 'named' ? lookupAnswer.name : undefined;
-  // The reader's own read of the first primitive answered "no record"
-  // (objectui#13335) or was refused (objectstack#29641). Only that id gets the restricted face: in flight, a
-  // failed read, an unnamed record and the entries never asked keep the
-  // unresolved one below.
-  const restrictedId = lookupAnswer?.state === 'absent' ? primaryPrimitiveId : undefined;
+  // Of the answers it gives, "no record" (objectui#13335) and a refusal
+  // (objectstack#29641) are the restricted face. In flight, a failed read, an
+  // unnamed record and the entries never asked keep the unresolved one below.
+  const lookupAnswerOf = useLookupName(referenceTo, primaryPrimitiveId, displayField, perms, otherIds);
   const restrictedLabel = useRestrictedLookupLabel();
 
   // THE FLOOR by name and nothing more (objectui#8496). Same childless-container
@@ -2576,24 +2683,22 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
   // screen did not resolve it, never "not found"), raw value kept visible.
   // See `UnresolvedLookupReference` for why this renderer is entitled to say
   // nothing stronger.
-  const resolveLabel = (val: unknown): { text: string; unresolved: boolean; restricted: boolean } => {
+  const resolveLabel = (val: unknown): { text: string; unresolved: boolean; restricted: boolean; pending?: boolean } => {
     if (options.length > 0) {
       const found = options.find((opt) => String(opt.value) === String(val));
       if (found) return { text: found.label, unresolved: false, restricted: false };
     }
-    if (val === primaryPrimitiveId && resolvedName) {
-      return { text: resolvedName, unresolved: false, restricted: false };
-    }
-    if (restrictedId !== undefined && val === restrictedId) {
-      return { text: String(val), unresolved: false, restricted: true };
-    }
+    const answer = lookupAnswerOf(val);
+    if (answer?.state === 'named') return { text: answer.name, unresolved: false, restricted: false };
+    if (answer?.state === 'absent') return { text: String(val), unresolved: false, restricted: true };
+    if (answer?.state === 'pending') return { text: '', unresolved: false, restricted: false, pending: true };
     return { text: String(val), unresolved: true, restricted: false };
   };
 
   if (Array.isArray(value)) {
     const itemDisplay = (
       item: unknown,
-    ): { label: string; unresolved: boolean; restricted: boolean; nameOnly: boolean } => {
+    ): { label: string; unresolved: boolean; restricted: boolean; nameOnly: boolean; pending?: boolean } => {
       // The served name of an element whose target the reader is refused,
       // as served — per element, as the server serves it.
       if (isReferenceNameOnly(item)) {
@@ -2617,6 +2722,7 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
         unresolved: r.unresolved,
         restricted: r.restricted,
         nameOnly: false,
+        pending: r.pending,
       };
     };
 
@@ -2631,7 +2737,8 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
     return (
       <div className="flex flex-wrap gap-1">
         {visible.map((item, idx) => {
-          const { label, unresolved, restricted, nameOnly } = itemDisplay(item);
+          const { label, unresolved, restricted, nameOnly, pending } = itemDisplay(item);
+          if (pending) return <PendingLookupReference key={idx} />;
           if (nameOnly) {
             // One text chip per refused element: its served name, no link.
             return (
@@ -2712,7 +2819,9 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
   // display name could be resolved — a reference that is present but unnamed
   // is still worth being able to open, which is why the affordance stays
   // INSIDE the link rather than replacing it.
-  const { text, unresolved, restricted } = resolveLabel(value);
+  const { text, unresolved, restricted, pending } = resolveLabel(value);
+  // The list's read of the names will say in a moment what this one is.
+  if (pending) return <PendingLookupReference />;
   // ...except a reference the reader's own read answered "not found" for
   // (objectui#13335): the label, no id, and no link to a page that would 404.
   if (restricted) return <RestrictedLookupReference label={restrictedLabel} />;
@@ -2753,7 +2862,7 @@ export function FormulaCellRenderer({ value, field, dependentValues }: CellRende
   const safe = coerceToSafeValue(value);
   // THE FLOOR by name and nothing more (objectui#8496), on the coerced text —
   // same relation as `TextCellRenderer`, which this renderer's text face mirrors.
-  if (isEmptyValue(safe)) return <EmptyValue />;
+  if (isEmptyValue(safe)) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
 
   // A NUMERIC result is drawn by the number cell (objectui#11683). This
   // renderer printed every result as raw monospace text, so the showcase's
@@ -2940,8 +3049,9 @@ function UnresolvedUserReference({
  *      here (measured: the settled paint replaces it);
  *   3. the resolver threw (`state: 'err'`);
  *   4. it answered with a record no display field could name;
- *   5. not attempted BY POLICY — only the FIRST primitive of an array is
- *      auto-resolved (`primaryPrimitiveId`), so entries 2..n never ask.
+ *   5. not attempted BY POLICY — outside a list only the FIRST primitive of an
+ *      array is auto-resolved (`primaryPrimitiveId`), so entries 2..n never
+ *      ask. In a list its one request asks for them all (objectstack#46434).
  *
  * A sixth cause used to land here too: the resolver answered with NO record.
  * `useLookupName` now surfaces that one (objectui#13335) and it draws
@@ -3016,6 +3126,22 @@ function RestrictedLookupReference({ label }: { label: string }): React.ReactEle
     >
       <Lock className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * A reference whose name its list is reading (objectstack#46374): a quiet bar
+ * in a box as tall as {@link RestrictedLookupReference}, whose icon stands
+ * taller than small text, so a row does not grow when that label comes. ⛔ No
+ * id: the reader would see it for one moment, on every row.
+ */
+function PendingLookupReference(): React.ReactElement {
+  return (
+    <span data-slot="pending-reference" aria-hidden="true" className="inline-flex min-w-0 max-w-full items-center">
+      <span className="h-3.5 w-0 shrink-0" />
+      {'\u200b'}
+      <span className="h-3 w-24 max-w-full animate-pulse rounded bg-muted" />
     </span>
   );
 }
@@ -3484,6 +3610,7 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'queue-ref',
   'sharing-rule-ref',
   'setting-ref',
+  'job-ref',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4062,18 +4189,29 @@ export function isMaskedFieldType(fieldType: string | undefined): boolean {
  * called filled. A clause for a value the contract cannot produce would also be
  * the renderer-side tolerance AGENTS.md #0.1 refuses.
  *
- * The populated face is byte-for-byte what it was. Whether a stored vector or
+ * The populated face is the pack's word, and English when no language provider is
+ * mounted (objectstack#44828). Whether a stored vector or
  * grid deserves a face richer than a literal is a separate question.
  */
 function VectorCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Vector]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.vector', { defaultValue: '[Vector]' })}
+    </span>
+  );
 }
 
 /** See {@link VectorCellRenderer}: the same rule, with `grid`'s literal. */
 function GridCellRenderer({ value }: CellRendererProps): React.ReactElement {
+  const { t } = useFieldTranslation();
   if (isEmptyValue(value)) return <EmptyValue />;
-  return <span className="text-gray-500 italic">[Grid]</span>;
+  return (
+    <span className="text-gray-500 italic">
+      {t('fields.storedValue.grid', { defaultValue: '[Grid]' })}
+    </span>
+  );
 }
 
 /**
@@ -4251,6 +4389,9 @@ registerFieldRenderer('sharing-rule-ref', TextCellRenderer);
 // A setting's key within the row's `namespace`: the host's face names it by the
 // settings manifest's label, in the reader's language (objectstack#41947).
 registerFieldRenderer('setting-ref', TextCellRenderer);
+// The name a job is scheduled under: the host's face names a platform job in the
+// reader's language (objectstack#45905).
+registerFieldRenderer('job-ref', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.
@@ -4847,6 +4988,8 @@ export {
   resolveActionParam,
   resolveActionParams,
   resolveParamWidgetType,
+  borrowedFieldSettings,
+  missingParamOwners,
   withKnownObjects,
   RESOLVED_ONLY_PARAM_KEYS,
 } from './resolveActionParams.js';
@@ -5385,6 +5528,9 @@ export * from './widgets/PasswordField.js';
 export * from './widgets/TextAreaField.js';
 export * from './widgets/RichTextField.js';
 export * from './widgets/LookupField.js';
+export * from './widgets/referenceReadsContext.js';
+export { readReferencedRecords, type ReferenceBatchAnswer } from './widgets/referenceBatchRead.js';
+export { rememberReadRecords } from './widgets/referenceRecordCache.js';
 export * from './widgets/CapabilityMultiSelectField.js';
 export * from './widgets/AdministratorCapabilityNotice.js';
 export * from './widgets/ObjectRefField.js';
@@ -5428,7 +5574,9 @@ export type { ImageCropperDialogProps } from './widgets/ImageCropperDialog.js';
 // (objectstack#36442), and the delimited-text reader its CSV view shares with
 // the grid's import wizard.
 export { FilePreviewDialog } from './widgets/FilePreviewDialog.js';
-export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem } from './widgets/FilePreviewDialog.js';
+export { FilePreviewHostContext, isViewOnlyRefusal } from './widgets/filePreviewHost.js';
+export type { FilePreviewHost } from './widgets/filePreviewHost.js';
+export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem, FilePreviewPanel } from './widgets/FilePreviewDialog.js';
 export { decodeSpreadsheetText, parseDelimited } from './widgets/delimitedText.js';
 export * from './widgets/LocationField.js';
 export * from './widgets/FormulaField.js';
@@ -5440,10 +5588,13 @@ export * from './widgets/VectorField.js';
 // `GridField` / `LineItemsField` are the grid's lazy face: the body loads on
 // first use, or earlier through `preloadGridField` (objectstack#36102). The
 // pure helpers beside them are eager. See `widgets/GridField.ts`.
-export { evalArith, lookupAutofillPatch, computeRow, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, columnHelpByField } from './widgets/GridField.js';
-export type { ColumnCurrencies, ColumnHelp } from './widgets/GridField.js';
+export { evalArith, isRowArithmetic, lookupAutofillPatch, computeRow, totalAwaitsSave, GridField, LineItemsField, preloadGridField, UNTOUCHED_NEW_ROW, isUntouchedNewRow, HOST_FILLED_CELLS, hostFilledCells, COMPUTED_CELLS, holdsNoInput, columnHelpByField } from './widgets/GridField.js';
+export { decimalSum } from './widgets/decimalSum.js';
+export type { ColumnCurrencies, ColumnHelp, LineFieldAccess } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
 export * from './widgets/lookupAutofill.js';
+// A pick in a line's full form fills what a pick in the line grid fills.
+export { openLinePicks, type LinePickHost, type OpenLinePicks } from './widgets/linePicks.js';
 // objectstack#32770 (ADR-0150 D8 R1) — the grant's set-name column and the
 // package column beside it, which `permission-ref` writes on a create grant
 // form. `@object-ui/plugin-form`'s create payload reads it to keep that one
@@ -5455,8 +5606,9 @@ export { PERMISSION_SET_GRANT_COLUMNS } from './widgets/permissionSetHolders.js'
 export { FORM_OBJECT_KEY, withFormObject } from './widgets/permissionSetHolders.js';
 // A record form stamps any lookup whose `lookupFilters` read `{ $record }`: one record is being edited here,
 // with the object each hop points at. Only a field carrying a stamp `withRecordBeingEdited` issued resolves a
-// `{ $record }`; the key written as data is no stamp.
-export { RECORD_BEING_EDITED_KEY, withRecordBeingEdited } from './widgets/lookupRecordReference.js';
+// `{ $record }`; the key written as data is no stamp. A host that edits lines under a header adds that header, as
+// the user has it, to the stamp of each line lookup (`withLineHeader`).
+export { RECORD_BEING_EDITED_KEY, withRecordBeingEdited, withLineHeader, headerFieldsRead, type LineHeader } from './widgets/lookupRecordReference.js';
 // New widgets according to @objectstack/spec
 export * from './widgets/ColorField.js';
 export * from './widgets/SliderField.js';
@@ -5528,6 +5680,10 @@ export { useUploadingScope, UploadingScopeProvider } from './widgets/uploadingSc
 // "tell my host I am uploading" would reach only half the sinks.
 export { useUploadingSignal } from './widgets/useUploadingSignal.js';
 export type { UploadingScope } from './widgets/uploadingScope.js';
+// What a host that saves a record does with that answer: the gate, the Save
+// label and the visible reason, one copy for the record forms and the record page.
+export { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './widgets/uploadGate.js';
+export type { UploadGate } from './widgets/uploadGate.js';
 
 // The headings a markdown value's `document` face draws, read from the face's
 // own parse (`./widgets/markdownHeadings.ts`, objectstack#37562): a reader that

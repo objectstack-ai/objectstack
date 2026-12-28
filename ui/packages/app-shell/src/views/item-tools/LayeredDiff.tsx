@@ -185,14 +185,14 @@ export function LayeredDiff({ layered, loading, locale }: LayeredDiffProps) {
         </TabsTrigger>
         <TabsTrigger value="code">
           {t('engine.layers.code', locale)}
-          <Badge variant="outline" className="ml-1.5 text-[10px]">
+          <Badge variant="outline" className="ms-1.5 text-[10px]">
             {translateConsoleValue('layer', 'artifact', locale)}
           </Badge>
         </TabsTrigger>
         <TabsTrigger value="overlay">
           {t('engine.layers.overlay', locale)}
           {hasOverlay ? (
-            <Badge className="ml-1.5 text-[10px] bg-emerald-600 text-emerald-50">
+            <Badge className="ms-1.5 text-[10px] bg-emerald-600 text-emerald-50">
               {/*
                 objectui#4982 — the scope goes through `translateConsoleValue`
                 like the other three layer labels in this list. It used to be
@@ -207,14 +207,14 @@ export function LayeredDiff({ layered, loading, locale }: LayeredDiffProps) {
               )}
             </Badge>
           ) : (
-            <Badge variant="outline" className="ml-1.5 text-[10px] text-muted-foreground">
+            <Badge variant="outline" className="ms-1.5 text-[10px] text-muted-foreground">
               {translateConsoleValue('layer', 'none', locale)}
             </Badge>
           )}
         </TabsTrigger>
         <TabsTrigger value="effective">
           {t('engine.layers.effective', locale)}
-          <Badge variant="outline" className="ml-1.5 text-[10px]">
+          <Badge variant="outline" className="ms-1.5 text-[10px]">
             {translateConsoleValue('layer', 'merged', locale)}
           </Badge>
         </TabsTrigger>
@@ -245,7 +245,7 @@ export function LayeredDiff({ layered, loading, locale }: LayeredDiffProps) {
       <TabsContent value="effective" className="mt-3">
         <LayerPanel
           payload={layered.effective}
-          emptyHint="No effective value resolved."
+          emptyHint={t('engine.layers.noEffective', locale)}
         />
       </TabsContent>
     </Tabs>
@@ -312,7 +312,7 @@ function DiffTable({
             aria-label={t('engine.layers.diff.showUnchanged', locale)}
           />
           {t('engine.layers.diff.showUnchanged', locale)}
-          <Badge variant="outline" className="ml-1 text-[10px]">
+          <Badge variant="outline" className="ms-1 text-[10px]">
             {counts.unchanged}
           </Badge>
         </label>
@@ -409,7 +409,7 @@ function LayerPanel({
     pretty = String(payload);
   }
   return (
-    <pre className="rounded border bg-muted/30 p-3 text-xs font-mono overflow-auto max-h-[420px]">
+    <pre dir="ltr" className="rounded border bg-muted/30 p-3 text-xs font-mono overflow-auto max-h-[420px]">
       {pretty}
     </pre>
   );

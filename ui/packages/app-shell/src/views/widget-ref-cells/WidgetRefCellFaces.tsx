@@ -10,7 +10,8 @@
  * The console's faces for the widget-hinted reference keys of
  * `@object-ui/fields` (objectui#12613). A textual field declaring
  * `widget: 'object-ref'`, `widget: 'recipient-picker'`, `widget: 'queue-ref'`,
- * `widget: 'sharing-rule-ref'` or `widget: 'setting-ref'` resolves to that key
+ * `widget: 'sharing-rule-ref'`, `widget: 'setting-ref'` or `widget: 'job-ref'`
+ * resolves to that key
  * (`resolveCellRendererType`), and these name what the
  * stored value references instead of printing the api name — the Sharing Rules
  * list read `crm_account` and `sales_manager` where the edit form reads
@@ -26,7 +27,6 @@ import {
   TextCellRenderer,
   UnresolvedReferenceMark,
   coerceToSafeValue,
-  objectRefOptionLabel,
   type CellRendererProps,
 } from '@object-ui/fields';
 import { EmptyValue, LazyIcon } from '@object-ui/components';
@@ -34,7 +34,7 @@ import { isEmptyValue } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ShieldAlert } from 'lucide-react';
 import { servedObjectLabel } from '../../hooks/servedObjectLabel.js';
-import { useObjectRefLabel, useRecipientLabel, useSettingRefLabel, useSharingRuleLabel } from './refLabelDirectory.js';
+import { useJobRefLabel, useObjectRefLabel, useRecipientLabel, useSettingRefLabel, useSharingRuleLabel } from './refLabelDirectory.js';
 import { useRecipientObjectDenied } from './recipientObjectAccess.js';
 
 /**
@@ -50,8 +50,8 @@ function Unresolved({ text }: { text: string }) {
 /**
  * `object-ref`: the object's icon and label, the label as the metadata store
  * serves it (already translated), the app bundle only when none is served,
- * with the picker's own `Label (name)` spelling as its tooltip so the api name
- * stays one hover away.
+ * with the same label as its tooltip, for a cut one: the api name is not on
+ * screen beside a label (objectstack#45396).
  * The icon is drawn the way the console's navigation draws an object's —
  * `LazyIcon`, which falls back to the database glyph for an object that names
  * no icon (or one Lucide does not have).
@@ -65,7 +65,7 @@ export function ObjectRefCellFace({ value, field }: CellRendererProps) {
   if (ref.state === 'resolved' && typeof value === 'string') {
     const label = servedObjectLabel({ name: value, label: ref.label }, language, objectLabel, value);
     return (
-      <span className="inline-flex max-w-full items-center gap-1.5" title={objectRefOptionLabel(value, label)}>
+      <span className="inline-flex max-w-full items-center gap-1.5" title={label}>
         <LazyIcon name={ref.icon} className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" data-slot="object-ref-icon" />
         <span className="truncate">{label}</span>
       </span>
@@ -122,8 +122,8 @@ const QUEUE_REF_SIBLINGS: Readonly<Record<string, unknown>> = Object.freeze({ re
 /**
  * `queue-ref`: the label of the queue the stored machine name names — a
  * package's declared queue or the organization's own `sys_queue` row, the two
- * lists the edit picker offers — with `Label (name)` as its tooltip, so the
- * stored name stays one hover away. A name neither list holds draws the raw
+ * lists the edit picker offers — with the same label as its tooltip. A name
+ * neither list holds draws the raw
  * name, muted; while the lists load, or where they cannot be read, the stored
  * text is drawn as the text cell draws it.
  */
@@ -132,9 +132,8 @@ export function QueueRefCellFace({ value, field }: CellRendererProps) {
   const safe = coerceToSafeValue(value);
   if (isEmptyValue(safe)) return <EmptyValue />;
   if (ref.state === 'resolved') {
-    const name = String(safe);
     return (
-      <span className="block max-w-full truncate" title={ref.label !== name ? `${ref.label} (${name})` : name}>
+      <span className="block max-w-full truncate" title={ref.label}>
         {ref.label}
       </span>
     );
@@ -146,8 +145,8 @@ export function QueueRefCellFace({ value, field }: CellRendererProps) {
 /**
  * `sharing-rule-ref`: the label of the sharing rule a grant's `source_id`
  * names (objectstack#39706): a package's declared rule (stored by name) or the
- * organization's own `sys_sharing_rule` row (stored by id). Its tooltip keeps
- * the stored value one hover away, as the queue face's does.
+ * organization's own `sys_sharing_rule` row (stored by id). Its tooltip is
+ * the same label, as the queue face's is.
  *
  * A rule neither list holds was deleted: the face says so in words, muted,
  * with the stored value as its tooltip, never the bare id. A row that is not a
@@ -162,7 +161,7 @@ export function SharingRuleRefCellFace({ value, field, dependentValues }: CellRe
   const stored = String(safe);
   if (ref.state === 'resolved') {
     return (
-      <span className="block max-w-full truncate" title={ref.label !== stored ? `${ref.label} (${stored})` : stored}>
+      <span className="block max-w-full truncate" title={ref.label}>
         {ref.label}
       </span>
     );
@@ -184,8 +183,7 @@ export function SharingRuleRefCellFace({ value, field, dependentValues }: CellRe
 /**
  * `setting-ref`: the label of the setting a stored key names within the row's
  * `namespace` (objectstack#41947), as its settings page names it and in the
- * reader's language, with `namespace.key` as its tooltip so the stored key
- * stays one hover away. A key no readable manifest declares draws the key,
+ * reader's language, with the same label as its tooltip. A key no readable manifest declares draws the key,
  * muted; a row without its namespace, or a list that could not be read, draws
  * the stored key as the text cell does.
  */
@@ -195,15 +193,31 @@ export function SettingRefCellFace({ value, field, dependentValues }: CellRender
   if (isEmptyValue(safe)) return <EmptyValue />;
   const stored = String(safe);
   if (ref.state === 'resolved') {
-    const address = `${String(dependentValues?.namespace ?? '')}.${stored}`;
     return (
-      <span className="block max-w-full truncate" title={`${ref.label} (${address})`}>
+      <span className="block max-w-full truncate" title={ref.label}>
         {ref.label}
       </span>
     );
   }
   if (ref.state === 'unresolved') return <Unresolved text={stored} />;
   return <TextCellRenderer value={value} field={field} />;
+}
+
+/**
+ * `job-ref`: the name of the job a stored job name names, in the reader's
+ * language, with the same name as its tooltip: a platform job's own
+ * (objectstack#45905), the label of the flow a flow's job belongs to, or the
+ * label an app gives its job (objectstack#46018). A job nothing names, such as
+ * one whose flow is gone, draws the stored text as the text cell does.
+ */
+export function JobRefCellFace({ value, field }: CellRendererProps) {
+  const label = useJobRefLabel(value);
+  if (label === undefined) return <TextCellRenderer value={value} field={field} />;
+  return (
+    <span className="block max-w-full truncate" title={label}>
+      {label}
+    </span>
+  );
 }
 
 /**

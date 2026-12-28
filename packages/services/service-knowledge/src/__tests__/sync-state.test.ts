@@ -326,7 +326,6 @@ async function seedArticles(n: Node): Promise<Row[]> {
 }
 
 describe('one record per source, the same on every node', () => {
-  // Four kernel boots over one file, three seeded syncs, two rebuilds: 1.28 s worst measured under doubled suite load, x20 headroom.
   it('a rebuild through node A reads identically on node B while it runs and after it ends — an index already current included — and after both restart', async () => {
     const file = freshFile();
     const store = makeStore();
@@ -385,9 +384,8 @@ describe('one record per source, the same on every node', () => {
     expect((await a2.status()).build).toEqual(current);
     expect((await b2.status()).build).toEqual(current);
     expect(await a2.stateRows()).toHaveLength(1);
-  }, 26_000);
+  });
 
-  // Two kernel boots over one file, three seeded syncs, a rebuild and a restart: 0.77 s worst measured under doubled suite load, x20 headroom.
   it('a build whose node stopped mid-walk reads running until the next boot, then interrupted', async () => {
     const file = freshFile();
     const store = makeStore();
@@ -403,9 +401,8 @@ describe('one record per source, the same on every node', () => {
     expect(after.build).toMatchObject({ status: 'interrupted', trigger: 'operator' });
     expect(after.build?.finishedAt).toBeDefined();
     expect(after.build?.message).toContain('stopped before it ended');
-  }, 16_000);
+  });
 
-  // Three kernel boots over one file, three seeded syncs, a rebuild: 0.81 s worst measured under doubled suite load, x20 headroom.
   it("over a cluster lock: a boot leaves a build whose lease another node holds; once its lease runs out the next boot or the next lease holder closes it interrupted", async () => {
     const file = freshFile();
     const store = makeStore();
@@ -426,9 +423,8 @@ describe('one record per source, the same on every node', () => {
     expect((await c.status()).build).toMatchObject({ status: 'interrupted', startedAt });
     expect((await b.status()).build).toMatchObject({ status: 'interrupted', startedAt });
     expect(cluster.held.size).toBe(0);
-  }, 17_000);
+  });
 
-  // Two kernel boots over one file, three seeded syncs, three rebuild calls: 0.46 s worst measured under doubled suite load, x20 headroom.
   it('the next lease holder closes the build a stopped node left running before it starts its own', async () => {
     const file = freshFile();
     const store = makeStore();
@@ -460,7 +456,7 @@ describe('one record per source, the same on every node', () => {
     expect((await a.status()).build).toMatchObject({ status: 'running', startedAt: takenAt });
     release();
     await vi.waitFor(async () => expect((await a.status()).build?.status).toBe('done'), { timeout: 5000, interval: 20 });
-  }, 10_000);
+  });
 });
 
 describe('sync failures: one per dead letter, cleared by the reconcile that repairs them', () => {
@@ -601,6 +597,113 @@ describe('the rows: one per source, removed with it, the service the only writer
     await vi.waitFor(async () => expect((await n.stateRows()).map((r) => r.source).sort()).toEqual(['kb', 'notes']), { timeout: 3000, interval: 10 });
     await n.service.dropMetadataSource(notes.key);
     expect((await n.stateRows()).map((r) => r.source)).toEqual(['kb']);
+  });
+
+  it('a row is named by the label of its source, and a label its author changed is written over the old one', async () => {
+    const n = await bootNode({ file: freshFile(), store: makeStore() });
+    expect(SysKnowledgeSyncState.nameField).toBe('source_label');
+    const labelOf = async (name: string) => (await n.stateRows()).find((r) => r.source === name)?.source_label;
+    expect(await labelOf('kb')).toBe(source({}).label);
+
+    const state = new ObjectStoreKnowledgeSyncState(n.ql);
+    const kb = { key: 'kb', source: 'kb', adapter: 'memory', object: 'kb_article' };
+    // A row an earlier release wrote holds no label: the next boot fills it.
+    await state.startBuild(kb, 'kbuild_old', 'operator', new Date().toISOString());
+    expect(await labelOf('kb')).toBeNull();
+    await state.ensure({ ...kb, label: 'Help articles' });
+    expect(await labelOf('kb')).toBe('Help articles');
+    await state.ensure({ ...kb, label: 'Help centre' });
+    expect(await labelOf('kb')).toBe('Help centre');
+    expect(await state.read('kb')).toMatchObject({ label: 'Help centre', buildId: 'kbuild_old' });
+
+    const update = vi.spyOn(n.ql, 'update');
+    await state.ensure({ ...kb, label: 'Help centre' });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a source registered again under another label renames its row while the server runs, without a rebuild', async () => {
+    const n = await bootNode({ file: freshFile(), store: makeStore() });
+    const labelOf = async () => (await n.stateRows()).find((r) => r.source === 'kb')?.source_label;
+    expect(await labelOf()).toBe(source({}).label);
+
+    n.service.registerSource(source({ label: 'Help centre' }));
+    await vi.waitFor(async () => expect(await labelOf()).toBe('Help centre'), { timeout: 5000, interval: 10 });
+    expect((await n.stateRows()).map((r) => r.source)).toEqual(['kb']);
+
+    // The same label again asks the store nothing.
+    const ensure = vi.spyOn(ObjectStoreKnowledgeSyncState.prototype, 'ensure');
+    try {
+      n.service.registerSource(source({ label: 'Help centre' }));
+      await n.service.recordSources();
+      expect(ensure).not.toHaveBeenCalled();
+    } finally {
+      ensure.mockRestore();
+    }
+  });
+
+  it('two sources relabelled in one reload keep their new labels when the first write is answered late', async () => {
+    const n = await bootNode({
+      file: freshFile(), store: makeStore(), knowledge: { sources: [source(), source({ name: 'kb2', label: 'Second' })] },
+    });
+    const passes = vi.spyOn(n.service, 'recordSources');
+    const write = ObjectStoreKnowledgeSyncState.prototype.ensure;
+    const late = gate();
+    const ensure = vi.spyOn(ObjectStoreKnowledgeSyncState.prototype, 'ensure').mockImplementationOnce(async function (
+      this: ObjectStoreKnowledgeSyncState, identity,
+    ) {
+      await late.wait();
+      return write.call(this, identity);
+    });
+    try {
+      n.service.registerSource(source({ label: 'Help centre' }));
+      n.service.registerSource(source({ name: 'kb2', label: 'Second centre' }));
+      expect(passes).toHaveBeenCalledTimes(2);
+      // Time for the second pass to run past the held write, were it not made to wait.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      late.release();
+      await Promise.all(passes.mock.results.map((r) => r.value));
+    } finally {
+      ensure.mockRestore();
+      passes.mockRestore();
+    }
+    expect(Object.fromEntries((await n.stateRows()).map((r) => [r.source, r.source_label])))
+      .toEqual({ kb: 'Help centre', kb2: 'Second centre' });
+  });
+
+  it('a label changed while a build waits for its lease is kept by the build', async () => {
+    const lease = gate();
+    let booted = false;
+    const cluster: KnowledgeBuildLock = {
+      async acquire() {
+        if (booted) await lease.wait();
+        return { async release() {}, async renew() {}, isHeld: () => true };
+      },
+    };
+    const n = await bootNode({ file: freshFile(), store: makeStore(), cluster });
+    const row = async () => (await n.stateRows()).find((r) => r.source === 'kb');
+    booted = true;
+    const asked = n.rebuild();
+    n.service.registerSource(source({ label: 'Help centre' }));
+    await vi.waitFor(async () => expect((await row())?.source_label).toBe('Help centre'), { timeout: 5000, interval: 10 });
+    expect((await row())?.build_status ?? null).toBeNull();
+    lease.release();
+    expect((await asked).ok).toBe(true);
+    await vi.waitFor(async () => expect((await row())?.build_status).toBe('done'), { timeout: 3000, interval: 10 });
+    expect((await row())?.source_label).toBe('Help centre');
+  });
+
+  it('a row another node removed between the read and the write of its label is no failure', async () => {
+    const n = await bootNode({ file: freshFile(), store: makeStore() });
+    const state = new ObjectStoreKnowledgeSyncState(n.ql);
+    const find = n.ql.find.bind(n.ql);
+    const spy = vi.spyOn(n.ql, 'find').mockImplementationOnce(async (...args: Parameters<typeof find>) => {
+      const rows = await find(...args);
+      await state.remove('kb');
+      return rows;
+    });
+    await expect(state.ensure({ key: 'kb', source: 'kb', label: 'Help centre' })).resolves.toBeUndefined();
+    spy.mockRestore();
+    expect(await state.read('kb')).toBeUndefined();
   });
 
   it('the object is the platform administrator\'s and engine-owned: no data door writes a row, and Setup lists it behind the same capability', () => {

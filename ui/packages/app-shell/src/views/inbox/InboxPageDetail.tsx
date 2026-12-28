@@ -70,7 +70,7 @@ export function InboxDetailHeader({ meta, title, body, onOpenFull, openFullLabel
         {children}
         {onOpenFull && (
           <Button size="sm" variant="outline" onClick={onOpenFull} data-testid="inbox-detail-open-full">
-            <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+            <ExternalLink className="me-1.5 h-3.5 w-3.5" aria-hidden />
             {openFullLabel ?? t('inboxPage.openFullRecord', { defaultValue: 'Open full record' })}
           </Button>
         )}

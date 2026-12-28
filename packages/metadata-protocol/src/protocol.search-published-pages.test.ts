@@ -32,6 +32,8 @@
 //     partial scan must not wear a whole one's answer.
 
 import { describe, it, expect, vi } from 'vitest';
+// Pay the lint graph's first load at collection: the protocol imports it inside a function body.
+import '@objectstack/lint';
 import { SearchAllPageHitSchema, SearchAllResponseSchema } from '@objectstack/spec/api';
 import { PageSchema } from '@objectstack/spec/ui';
 import { ObjectStackProtocolImplementation } from './protocol.js';
@@ -278,6 +280,24 @@ describe('[#13216] searchAll sweeps published pages into `pages`', () => {
         // Same excerpt geometry as a record hit: ellipsized at both truncated ends.
         expect(rev?.snippet?.startsWith('…')).toBe(true);
         expect(rev?.snippet?.endsWith('…')).toBe(true);
+    });
+
+    it('[#44973] the excerpt is the locale description that holds the most of the typed words', async () => {
+        const { p } = makeProtocol({
+            storedRows: [storedPage({
+                body: {
+                    name: 'regional_report',
+                    label: 'Regional report',
+                    type: 'home',
+                    regions: [],
+                    description: { de: 'Umsatz EMEA nach Quartal', en: 'Revenue EMEA by quarter' },
+                },
+            })],
+        });
+        const excerpt = async (q: string) => (await p.searchAll({ q })).pages.map((h) => h.snippet);
+        expect(await excerpt('EMEA revenue')).toEqual(['Revenue EMEA by quarter']);
+        // One word both hold: the first description, as before.
+        expect(await excerpt('EMEA')).toEqual(['Umsatz EMEA nach Quartal']);
     });
 
     it('page hits cap at `perObject` — one more container, not a competitor for `limit`', async () => {

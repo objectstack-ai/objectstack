@@ -293,23 +293,27 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     { id: 'u_view_all', direct: ['sm_view_all'] },
   ];
 
-  async function judge(from: string, to: string, people = baseline) {
+  async function judge(from: string, to: string, people: Array<{ id: string; direct: string[]; role?: string }> = baseline, units: object = {}, nowMs?: number, object: object = {}) {
     const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
     const ql = bindStaticSecurityCatalog(makeRecordingQl({
       sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
-      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: 'member' })),
+      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: p.role ?? 'member' })),
       sys_user_position: [],
       sys_position: [],
       sys_position_permission_set: [],
       sys_user_permission_set: people.flatMap((p) => p.direct.map((set) => ({ id: `ups_${p.id}_${set}`, user_id: p.id, permission_set: set, organization_id: ORG }))),
       sys_permission_set: [],
       sys_metadata_activation: [],
-    }), definitions);
+      ...units,
+    }), definitions) as any;
+    const schema = { name: 'sm_project', fields: {}, ...object };
+    const registry = { ...(ql.registry ?? {}), getObject: (name: string) => (name === schema.name ? schema : undefined) };
     const resolveSets = async (ctx: Record<string, any>) =>
       (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
     return computeAccessImpact({
-      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      ql: Object.assign(ql, { registry }), tenantId: ORG, resolveSets, limit: 50, offset: 0,
       plan: { kind: 'sharing_model', object: 'sm_project', from, to },
+      ...(nowMs === undefined ? {} : { nowMs }),
     });
   }
 
@@ -427,6 +431,105 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     const answer = await judge('public_read', 'public_read');
     for (const person of answer.people) expect(person.remaining).toEqual([]);
     expect(answer.counts).toEqual({ holders: 2, unchanged: 2, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+
+  // ── own company ───────────────────────────────────────────────────────────
+  // East and West are companies of one group. Two of these people hold the very same sets, so only
+  // their units tell them apart.
+  const unit = (id: string, kind: string, parent: string | null) => ({ id, name: id, kind, parent_business_unit_id: parent, active: true, organization_id: ORG });
+  const joins = (user: string, at: string) => ({ id: `bm_${user}`, user_id: user, business_unit_id: at, organization_id: ORG });
+  const EAST_ONLY = [unit('grp', 'division', null), unit('east', 'company', 'grp'), unit('west', 'division', 'grp')];
+  const TWO = [unit('grp', 'division', null), unit('east', 'company', 'grp'), unit('west', 'company', 'grp')];
+  const people = [
+    { id: 'u_east', direct: ['sm_reader'] },
+    { id: 'u_no_unit', direct: ['sm_reader'] },
+    { id: 'u_read_only', direct: ['sm_read_only'] },
+    { id: 'u_view_all', direct: ['sm_view_all'] },
+    { id: 'u_modify_all', direct: ['sm_modify_all'] },
+  ];
+  const members = ['u_east', 'u_read_only', 'u_view_all', 'u_modify_all'].map((user) => joins(user, 'east'));
+  /** Per person: `from>to`, marked `-` where it stands under lost and `+` under gained. */
+  async function moves(from: string, to: string, units: object[] = TWO, object: object = {}) {
+    const answer = await judge(from, to, people, { sys_business_unit: units, sys_business_unit_member: members }, undefined, object);
+    return {
+      answer,
+      moved: Object.fromEntries(answer.people.filter((p) => p.changed).map((p) => {
+        const [line] = [...p.lost.records, ...p.gained.records];
+        return [p.userId, `${p.lost.records.length ? '-' : ''}${p.gained.records.length ? '+' : ''} ${line!.from}>${line!.to}`];
+      })),
+    };
+  }
+
+  it('own company gives a person what their units reach, and one in no unit nothing', async () => {
+    expect((await moves('private', 'company_read')).moved).toEqual({ u_east: '+ private>company_read', u_read_only: '+ private>company_read' });
+    expect((await moves('private', 'company_read_write')).moved).toEqual({
+      u_east: '+ private>company_read_write', u_read_only: '+ private>company_read', u_view_all: '+ read>read_company_write',
+    });
+    expect((await moves('public_read', 'public_read_company_write')).moved).toEqual({
+      u_east: '+ read>read_company_write', u_view_all: '+ read>read_company_write',
+    });
+    expect((await moves('public_read_write', 'public_read_company_write')).moved).toEqual({
+      u_east: '- public>read_company_write', u_no_unit: '- public>read', u_view_all: '- public>read_company_write',
+    });
+  });
+
+  it('a change that takes on one side and gives on the other stands under both', async () => {
+    const { moved } = await moves('public_read', 'company_read_write');
+    expect(moved).toEqual({
+      u_east: '-+ read>company_read_write', u_no_unit: '- read>private', u_read_only: '- read>company_read', u_view_all: '+ read>read_company_write',
+    });
+  });
+
+  it('a narrowing from own company lists what keeps it, and takes nothing from a person it gave nothing', async () => {
+    const { answer, moved } = await moves('company_read', 'private');
+    expect(moved).toEqual({ u_east: '- company_read>private', u_read_only: '- company_read>private' });
+    const remaining = (id: string) => answer.people.find((p) => p.userId === id)!.remaining.flatMap((r) => r.objects.flatMap((o) => o.cells));
+    expect(remaining('u_view_all')).toEqual(['viewAllRecords']);
+    expect(remaining('u_modify_all')).toContain('modifyAllRecords');
+    expect(remaining('u_no_unit')).toEqual([]);
+  });
+
+  it('with fewer than two companies own company is everyone, also for a person in no unit', async () => {
+    expect((await moves('company_read', 'public_read', EAST_ONLY)).moved).toEqual({});
+    expect((await moves('company_read_write', 'public_read_write', [])).moved).toEqual({});
+    expect((await moves('private', 'company_read_write', EAST_ONLY)).moved).toMatchObject({ u_east: '+ private>public', u_no_unit: '+ private>public' });
+  });
+
+  it('where the records name no company, an own-company value in force counts as what is left of it, with two companies and with one', async () => {
+    const none = { ownership: 'none', fields: { owner_id: { type: 'lookup', reference: 'sys_user' } } };
+    for (const units of [TWO, EAST_ONLY]) {
+      for (const value of ['company_read', 'company_read_write']) {
+        // Clearing it takes nothing from anybody, and opening it gives what `private` to `public_read` gives.
+        expect((await moves(value, 'private', units, none)).moved, value).toEqual({});
+        expect((await moves(value, 'public_read', units, none)).moved, value).toEqual((await moves('private', 'public_read', units, none)).moved);
+      }
+      expect((await moves('public_read_company_write', 'public_read', units, none)).moved).toEqual({});
+      expect((await moves('public_read_company_write', 'private', units, none)).moved).toEqual((await moves('public_read', 'private', units, none)).moved);
+    }
+    expect((await moves('private', 'public_read', TWO, none)).moved).toMatchObject({ u_east: '+ private>read' });
+  });
+
+  it('a membership counts within its dates, by the clock the change is judged at', async () => {
+    const changedAt = async (at: string) => (await judge('private', 'company_read', [{ id: 'u_east', direct: ['sm_reader'] }], {
+      sys_business_unit: TWO,
+      sys_business_unit_member: [{ ...joins('u_east', 'east'), effective_from: '2020-03-01T00:00:00.000Z', effective_to: '2020-09-01T00:00:00.000Z' }],
+    }, Date.parse(at))).people[0]!.changed;
+    expect(await changedAt('2020-02-01T00:00:00.000Z')).toBe(false);
+    expect(await changedAt('2020-06-01T00:00:00.000Z')).toBe(true);
+    expect(await changedAt('2020-10-01T00:00:00.000Z')).toBe(false);
+  });
+
+  it('an external member meets the owner only, whatever the value', async () => {
+    const answer = await judge('private', 'company_read_write', [{ id: 'u_east', direct: ['sm_reader'], role: 'external' }], {
+      sys_business_unit: TWO, sys_business_unit_member: members,
+    });
+    expect(answer.people).toMatchObject([{ userId: 'u_east', changed: false }]);
+  });
+
+  it('⛔ units that cannot be read are no answer, and a change between other values reads none', async () => {
+    const broken = { sys_business_unit: { filter: () => { throw new Error('down'); } } };
+    await expect(judge('private', 'company_read', people, broken)).rejects.toThrow();
+    expect((await judge('private', 'public_read', people, broken)).total).toBeGreaterThan(0);
   });
 });
 
@@ -710,5 +813,146 @@ describe('computeAccessImpact: a change to the row-level rules on an object', ()
     expect(await scoped({ add: ['rr_scoped_check'] })).toEqual({ notices: [], lost: undefined, gained: by('rr_scoped_check') });
     expect(await scoped({ sets: ['rr_scoped_check'], remove: ['rr_scoped_check'] }))
       .toEqual({ notices: [['record_rules_changed', ['rr_scoped_check']]], lost: by('rr_scoped_check'), gained: undefined });
+  });
+});
+
+/**
+ * The object's own `requiredPermissions` (ADR-0066 D3) are asked of each
+ * person: a verb they refuse is not reported as given by the edited grant.
+ */
+describe('computeAccessImpact: a capability the object requires', () => {
+  const ORG = 'org_required_caps';
+  const CAP = 'manage_platform_settings';
+  const SCHEMAS: Record<string, any> = {
+    sys_sso_provider: { name: 'sys_sso_provider', requiredPermissions: [CAP] },
+    qa_purgeable: { name: 'qa_purgeable', requiredPermissions: { delete: [CAP] } },
+    qa_open: { name: 'qa_open' },
+    qa_order: { name: 'qa_order' },
+    qa_line: { name: 'qa_line', sharingModel: 'controlled_by_parent', fields: { order: { type: 'master_detail', required: true, reference: 'qa_order' } } },
+    // A name like any other: no word stands for "no master".
+    none: { name: 'none' },
+    qa_none_line: { name: 'qa_none_line', sharingModel: 'controlled_by_parent', fields: { master: { type: 'master_detail', required: true, reference: 'none' } } },
+    qa_note: { name: 'qa_note' },
+    qa_reply: { name: 'qa_reply', access: { default: 'private' }, sharingModel: 'controlled_by_parent', fields: { note: { type: 'master_detail', required: true, reference: 'qa_note' } } },
+    qa_part: { name: 'qa_part', sharingModel: 'controlled_by_parent', fields: { line: { type: 'master_detail', required: true, reference: 'qa_line' } } },
+  };
+  const SUPER = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: true };
+  const MEMBER = { name: 'caps_member', objects: { qa_open: { allowRead: true } } };
+  const ADMIN = { name: 'caps_admin', objects: { '*': SUPER }, systemPermissions: [CAP] };
+  // Modify All stated on the object itself, and nothing beside it.
+  const OWNER = { name: 'caps_owner', objects: { qa_purgeable: { modifyAllRecords: true } }, systemPermissions: [CAP] };
+  const DELETES = { name: 'caps_deletes', objects: { qa_order: { allowRead: true, allowDelete: true } } };
+  const DELETES_BOTH = { name: 'caps_deletes_both', objects: { qa_order: { allowRead: true, allowDelete: true, allowDeleteOwn: true } } };
+  const OWN_ONLY = { name: 'caps_own_only', objects: { qa_order: { allowRead: true, allowDeleteOwn: true } } };
+  const definitions = { permissions: [MEMBER, ADMIN, OWNER, DELETES, DELETES_BOTH, OWN_ONLY], positions: [] };
+
+  async function impact(set: Record<string, any>, after: Record<string, any>) {
+    // The set as the edit finds it, which may differ from the declared one of its name.
+    const permissions: Record<string, any>[] = definitions.permissions.map((d) => (d.name === set.name ? set : d));
+    const byName = new Map(permissions.map((d) => [d.name, d] as const));
+    const recording = makeRecordingQl({
+      sys_user: [{ id: 'u_caps', name: 'u_caps', email: 'u_caps@example.com' }],
+      sys_member: [{ id: 'm_caps', user_id: 'u_caps', organization_id: ORG, role: 'member' }],
+      sys_user_position: [],
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: [{ id: 'ups_caps', user_id: 'u_caps', permission_set: set.name, organization_id: ORG }],
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    });
+    const ql: any = bindStaticSecurityCatalog(recording, { ...definitions, permissions });
+    ql.registry = { ...ql.registry, getAllObjects: () => Object.values(SCHEMAS), getObject: (name: string) => SCHEMAS[name] };
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, limit: 50, offset: 0,
+      resolveSets: async (ctx: Record<string, any>) => (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined),
+      plan: { kind: 'permission_set', name: set.name, packageId: null, before: set, after },
+    });
+    return answer.people.find((p) => p.userId === 'u_caps')!;
+  }
+
+  it('a read grant on an object whose capability the person lacks gives them nothing', async () => {
+    const grant = { ...MEMBER, objects: { ...MEMBER.objects, sys_sso_provider: { allowRead: true } } };
+    expect(await impact(MEMBER, grant)).toMatchObject({ changed: false, gained: { objects: [] }, lost: { objects: [] } });
+    // CONTROL: the same edit with the capability gives the read.
+    expect(await impact(MEMBER, { ...grant, systemPermissions: [CAP] })).toMatchObject({
+      changed: true, gained: { objects: [{ object: 'sys_sso_provider', cells: ['allowRead'] }], systemPermissions: [CAP] },
+    });
+  });
+
+  it('taking the capability from a Modify All holder names the objects it gated, and no other', async () => {
+    const person = await impact(ADMIN, { ...ADMIN, systemPermissions: [] });
+    expect(person.lost.systemPermissions).toEqual([CAP]);
+    const lost = Object.fromEntries(person.lost.objects.map((o) => [o.object, o.cells]));
+    expect(Object.keys(lost).sort()).toEqual(['qa_purgeable', 'sys_sso_provider']);
+    expect(lost.sys_sso_provider).toEqual(expect.arrayContaining(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete']));
+    // [ADR-0148 D2] Deleting every record holds deleting one's own.
+    expect(lost.qa_purgeable).toEqual(['allowDelete', 'allowDeleteOwn']);
+    expect(person.gained.objects).toEqual([]);
+  });
+
+  it('Modify All lowered to the cells it still gives is no gain, and raised back is no loss', async () => {
+    const without = { ...OWNER, systemPermissions: [] };
+    const taken = await impact(OWNER, without);
+    expect(taken.lost.objects).toEqual([{ object: 'qa_purgeable', cells: ['modifyAllRecords'] }]);
+    expect(taken.gained.objects).toEqual([]);
+    definitions.permissions[2] = without as typeof OWNER;
+    try {
+      const given = await impact(without, OWNER);
+      expect(given.gained.objects).toEqual([{ object: 'qa_purgeable', cells: ['modifyAllRecords'] }]);
+      expect(given.lost.objects).toEqual([]);
+    } finally {
+      definitions.permissions[2] = OWNER;
+    }
+  });
+
+  // [ADR-0148 D2] Beside `allowDelete` the key still gives the person their own record's lines.
+  const EVERY = [{ object: 'qa_order', cells: ['allowDelete'] }];
+  const OWN = [{ object: 'qa_order', cells: ['allowDeleteOwn'] }];
+  const change = async (before: Record<string, any>, after: Record<string, any>) => {
+    const { changed, gained, lost } = await impact(before, { ...before, objects: after });
+    return { changed, gained: gained.objects, lost: lost.objects };
+  };
+
+  it('the own-record delete added to a person who deletes every record is a gain, and taken from them a loss', async () => {
+    expect(await change(DELETES, DELETES_BOTH.objects)).toEqual({ changed: true, gained: OWN, lost: [] });
+    expect(await change(DELETES_BOTH, DELETES.objects)).toEqual({ changed: true, gained: [], lost: OWN });
+  });
+
+  it('it is listed too where the delete of every record comes or goes with it', async () => {
+    expect(await change(OWN_ONLY, DELETES.objects)).toEqual({ changed: true, gained: EVERY, lost: OWN });
+    expect(await change(DELETES, OWN_ONLY.objects)).toEqual({ changed: true, gained: OWN, lost: EVERY });
+    // CONTROL: kept beside the delete of every record, it is no change.
+    expect(await change(OWN_ONLY, DELETES_BOTH.objects)).toEqual({ changed: true, gained: EVERY, lost: [] });
+  });
+
+  it('it changes nothing for a person whose own grants delete every line, at every level', async () => {
+    const lines = { qa_line: { allowRead: true, allowDelete: true }, qa_part: { allowRead: true, allowDelete: true } };
+    const beside = (...objects: Record<string, any>[]) => ({ ...DELETES, objects: Object.assign({}, DELETES.objects, ...objects) });
+    const nothing = { changed: false, gained: [], lost: [] };
+    expect(await change(beside(lines), { ...lines, ...DELETES_BOTH.objects })).toEqual(nothing);
+    const { qa_part: _part, ...level } = lines;
+    expect(await change(beside(level), { ...level, ...DELETES_BOTH.objects }), 'a line of a line is one').toEqual({ changed: true, gained: OWN, lost: [] });
+    const none = (own: object) => ({ none: { allowRead: true, allowDelete: true, ...own } });
+    expect((await change(beside(none({})), { ...DELETES.objects, ...none({ allowDeleteOwn: true }) })).gained).toEqual([{ object: 'none', cells: ['allowDeleteOwn'] }]);
+    // An object without details has no line to give.
+    const open = (own: object) => ({ qa_open: { allowRead: true, allowDelete: true, ...own } });
+    expect(await change(beside(open({})), { ...DELETES.objects, ...open({ allowDeleteOwn: true }) })).toEqual(nothing);
+  });
+
+  it('a private line is deleted by no plain wildcard, and by a super-user one', async () => {
+    const plain = { allowRead: true, allowDelete: true };
+    const own = (wild: object, note: object = wild) => ({ '*': wild, qa_note: { ...note, allowDeleteOwn: true } });
+    const OWN_NOTE = [{ object: 'qa_note', cells: ['allowDeleteOwn'] }];
+    expect(await change({ ...DELETES, objects: { '*': plain, qa_note: plain } }, own(plain))).toEqual({ changed: true, gained: OWN_NOTE, lost: [] });
+    expect(await change({ ...DELETES, objects: own(plain) }, { '*': plain, qa_note: plain })).toEqual({ changed: true, gained: [], lost: OWN_NOTE });
+    expect(await change({ ...DELETES, objects: { '*': SUPER, qa_note: SUPER } }, own(SUPER))).toEqual({ changed: false, gained: [], lost: [] });
+  });
+
+  it('nor for Modify All on every object, unless the set\'s own entry for a line withholds it', async () => {
+    const admin = (own: object, more: object = {}) => ({ '*': SUPER, qa_order: { ...SUPER, ...own }, ...more });
+    const line = { qa_line: { allowRead: true } };
+    expect(await change({ ...ADMIN, objects: admin({}) }, admin({ allowDeleteOwn: true }))).toEqual({ changed: false, gained: [], lost: [] });
+    expect((await change({ ...ADMIN, objects: admin({}, line) }, admin({ allowDeleteOwn: true }, line))).gained).toEqual(OWN);
+    expect((await change({ ...ADMIN, objects: admin({ allowDeleteOwn: true }, line) }, admin({}, line))).lost).toEqual(OWN);
   });
 });

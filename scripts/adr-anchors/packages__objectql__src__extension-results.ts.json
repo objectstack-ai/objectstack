@@ -1,0 +1,8 @@
+{
+  "file": "packages/objectql/src/extension-results.ts",
+  "adrs": [
+    "ADR-0144",
+    "ADR-0158"
+  ],
+  "invariant": "ADR-0144 D5 and ADR-0158 U7 R2 — the ONE place the registry judges what an object extension names as a result of `currencyConfig.homeAmount` or `unitConfig.baseQuantity`. A result is a field the extension adds itself: one column has one writer. The parse of the extension refuses a result it does not add; only the fold sees that the object has a field of that name already, that an input names a result of the object, or that the extension declares the object's own amount or quantity again in another way, which would leave the object's result with no writer and its totals wrong in silence. The object's own declaration, repeated with the same pointers, is no fault. Do NOT refuse the extension or the object here: the object is served, the log names the field once, and the projection refuses every write that carries a value for it. Do NOT make the note enumerable or put it on a field: no served metadata carries it. A third declaration with stored results is one more entry of the list, never a second function."
+}

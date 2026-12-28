@@ -40,7 +40,9 @@
  * ADR-0144 D2 — the `currencyField` pointer, only while `record` also carries
  * that code field, so a redacted code field's name is never disclosed); and a
  * lookup's `reference` (target object) and authored
- * `displayField`; and `hidden: true` for a field the object declares hidden
+ * `displayField`; a quantity's or a unit code's `unit` (the code its value is
+ * in and that unit's name, `share-link-units.ts`, never read off a unit field
+ * the record does not show); and `hidden: true` for a field the object declares hidden
  * (`FieldSchema.hidden`, which the injected scope and queue columns carry at
  * their source), so the page leaves off what the record page leaves off. The
  * field labels are the authored ones the object schema holds. A lookup's value
@@ -85,7 +87,7 @@
  * object label is read in the request's locale, `Accept-Language`.
  */
 
-import type { ResolveShareLinkResult, ShareLink } from '@objectstack/spec/contracts';
+import type { ResolveShareLinkResult, SecurityContext, ShareLink } from '@objectstack/spec/contracts';
 import {
   itemOwnerPackageId,
   itemTranslateOptions,
@@ -95,6 +97,14 @@ import {
 } from '@objectstack/spec/system';
 import { SHARE_PASSWORD_VARY } from './share-password-header.js';
 import { declaredShareLinkFieldShape, shapeSharedRecord, type ShareLinkFieldShape } from './share-link-field-shape.js';
+import {
+  readShareLinkUnitLabels,
+  sharedRecordUnitCodes,
+  sharedRecordUnits,
+  type ShareLinkFieldUnit,
+  type ShareLinkUnitEngine,
+  type ShareLinkUnitLabels,
+} from './share-link-units.js';
 
 /**
  * The `Vary` value both public share-link routes (`/resolve` and `/messages`)
@@ -132,6 +142,12 @@ export interface ShareLinkFieldDisplay {
   currencyConfig?: ShareLinkFieldCurrencyConfig;
   reference?: string;
   displayField?: string;
+  /**
+   * The unit this record's value of the field is in (ADR-0158): on a quantity,
+   * and on the field that holds a unit code. Absent on every other field, and
+   * on a quantity whose unit field the answer does not serve.
+   */
+  unit?: ShareLinkFieldUnit;
   /** The object declares the field hidden from the default UI (`FieldSchema.hidden`). */
   hidden?: true;
 }
@@ -147,6 +163,8 @@ export type ShareLinkResolvedLink = Pick<
 
 /** The slice of `II18nService` the object label is translated through — what the metadata route reads. */
 export interface ShareLinkLabelI18n {
+  /** The message lookup a standard unit's name is translated through. */
+  t?: (key: string, locale: string) => string;
   getLocales?: () => string[];
   getTranslations?: (locale: string) => Record<string, unknown>;
   getFallbackLocale?: () => string | undefined;
@@ -289,6 +307,13 @@ function packagedObjectBaseOf(protocol: ShareLinkLabelProtocol | undefined, name
   }
 }
 
+/** The request's locale: its `Accept-Language` top tag, else the i18n service's default. */
+function requestLocaleOf(request: ShareLinkAnswerLocale | undefined): string | undefined {
+  const i18n = request?.i18n;
+  return preferredLocaleFromHeader(request?.acceptLanguage)
+    ?? (typeof i18n?.getDefaultLocale === 'function' ? textOf(i18n.getDefaultLocale()) : undefined);
+}
+
 /**
  * The shared object's label in the request's locale — see "The object label"
  * in the module header. `undefined` when the schema declares no label.
@@ -300,8 +325,7 @@ export function sharedObjectLabel(schema: unknown, request?: ShareLinkAnswerLoca
   const i18n = request?.i18n;
   if (!authored || !name || !i18n) return authored;
   try {
-    const locale = preferredLocaleFromHeader(request?.acceptLanguage)
-      ?? (typeof i18n.getDefaultLocale === 'function' ? textOf(i18n.getDefaultLocale()) : undefined);
+    const locale = requestLocaleOf(request);
     if (!locale) return authored;
     const bundle = bundleOf(i18n);
     if (!bundle) return authored;
@@ -317,25 +341,58 @@ export function sharedObjectLabel(schema: unknown, request?: ShareLinkAnswerLoca
   }
 }
 
+/** The record as the answer serves it: in `shape`, then with the link's redacted fields stripped. */
+function servedRecordOf(record: unknown, redactFields: readonly string[], shape: ShareLinkFieldShape): unknown {
+  return redactSharedRecord(shapeSharedRecord(record, shape), redactFields);
+}
+
+/**
+ * The names of the organization's own units the answer shows, for
+ * {@link buildShareLinkResolveAnswer}'s `unitLabels`: read for the unit codes
+ * the served record shows and no others, as the link's owner. `record`,
+ * `schema` and `shape` are the ones the builder is handed.
+ */
+export async function readSharedRecordUnitLabels(input: {
+  record: unknown;
+  resolved: ResolveShareLinkResult;
+  schema: unknown;
+  shape: ShareLinkFieldShape;
+  engine: ShareLinkUnitEngine | null | undefined;
+  /** The link owner's context, `null` when the owner cannot be found. */
+  owner: () => Promise<SecurityContext | null>;
+}): Promise<ShareLinkUnitLabels> {
+  const { record, resolved, schema, shape, engine, owner } = input;
+  const served = servedRecordOf(record, resolved.redactFields, shape);
+  const codes = sharedRecordUnitCodes(schema, served, shape.masked).values();
+  return readShareLinkUnitLabels({ codes, record, engine, owner });
+}
+
 /**
  * The resolve answer both mounts serve, from the record they read with a system
  * context, the token's resolution, the shared object's schema
  * (`engine.getSchema(link.object_name)`), the request facts the object's
  * label is read in, and the link's field shape (`readShareLinkFieldShape`).
  * Handed no shape, the shape the object's declarations alone give is applied
- * (`declaredShareLinkFieldShape`), never none.
+ * (`declaredShareLinkFieldShape`), never none. `unitLabels` names the
+ * organization's own units ({@link readSharedRecordUnitLabels}); without it
+ * their codes stay bare.
  */
 export function buildShareLinkResolveAnswer(
   record: unknown,
   resolved: ResolveShareLinkResult,
   schema: unknown,
   request?: ShareLinkAnswerLocale,
-  shape?: ShareLinkFieldShape,
+  shape: ShareLinkFieldShape = declaredShareLinkFieldShape(schema),
+  unitLabels?: ShareLinkUnitLabels,
 ): ShareLinkResolveAnswer {
-  const shaped = shapeSharedRecord(record, shape ?? declaredShareLinkFieldShape(schema));
-  const served = redactSharedRecord(shaped, resolved.redactFields);
+  const served = servedRecordOf(record, resolved.redactFields, shape);
   const link = resolved.link;
   const objectLabel = sharedObjectLabel(schema, request);
+  const fields = projectSharedRecordFields(schema, served, resolved.redactFields);
+  const units = sharedRecordUnits(sharedRecordUnitCodes(schema, served, shape.masked), {
+    organization: unitLabels, i18n: request?.i18n, locale: requestLocaleOf(request),
+  });
+  for (const [name, unit] of units) if (fields[name]) fields[name].unit = unit;
   return {
     record: served,
     link: {
@@ -351,6 +408,6 @@ export function buildShareLinkResolveAnswer(
       ...(objectLabel ? { object_label: objectLabel } : {}),
     },
     redactFields: resolved.redactFields,
-    fields: projectSharedRecordFields(schema, served, resolved.redactFields),
+    fields,
   };
 }

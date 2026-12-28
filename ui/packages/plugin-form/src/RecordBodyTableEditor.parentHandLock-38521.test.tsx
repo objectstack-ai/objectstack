@@ -41,8 +41,13 @@ const PARENT_SCHEMA = {
   fields: { ref: { type: 'text', label: 'Ref' }, status: { type: 'text', label: 'Status' } },
 };
 
+/** The child's `userActions`, set by the cases on its create condition. */
+let childUserActions: Record<string, unknown> | undefined;
+afterEach(() => { childUserActions = undefined; });
+
 const childSchema = (note: Record<string, unknown>) => ({
   name: CHILD,
+  ...(childUserActions ? { userActions: childUserActions } : {}),
   fields: {
     order: { type: 'master_detail', reference: PARENT, label: 'Order' },
     qty: { type: 'number', label: 'Qty' },
@@ -129,5 +134,24 @@ describe("RecordBodyTableEditor: the parent object's uiReadonlyWhen hand-locks t
     await lineLoaded();
     expect(qtyCell().disabled).toBe(false);
     expect(offered()).toEqual({ add: true, duplicate: true, remove: true, reorder: true });
+  });
+});
+
+/**
+ * objectstack#45599 — a new line is a child created under the parent, so the
+ * child's `userActions.create.visibleWhen` is read against it, as New reads it.
+ */
+describe("RecordBodyTableEditor: a new line reads the child's create.visibleWhen (objectstack#45599)", () => {
+  const PLAIN = { name: PARENT, fields: PARENT_SCHEMA.fields };
+
+  it.each([
+    ['false for the parent: no Add and no Duplicate; the lines stay editable and removable', 'confirmed', false],
+    ['true for the parent: as before', 'draft', true],
+  ] as const)('%s', async (_label, status, shown) => {
+    childUserActions = { create: { visibleWhen: "record.status != 'confirmed'" } };
+    mount(status, {}, PLAIN);
+    await lineLoaded();
+    expect(offered()).toEqual({ add: shown, duplicate: shown, remove: true, reorder: true });
+    expect(qtyCell().disabled).toBe(false);
   });
 });

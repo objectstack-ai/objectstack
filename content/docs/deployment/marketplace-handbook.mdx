@@ -12,9 +12,8 @@ touches live on the pages it links.
 
 A Marketplace listing is an **App** listing: the customer downloads, opens and
 uninstalls exactly one App, and only a `type: 'app'` package is
-consumer-installable
-([ADR-0019](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0019-app-as-consumer-unit.md)
-D1/D2). Modules, plugins and other contributions ship **inside** that App — see
+consumer-installable.
+Modules, plugins and other contributions ship **inside** that App — see
 [Extras](#extras-dependencies-and-modules) below.
 
 The listing is a package row in the catalog plus its versions: the row carries
@@ -355,6 +354,11 @@ its data is kept.
 - **Navigation.** The module's `navigationContributions` leave the app's menu.
 - **Flows.** Record-change flows on the module's objects do not run while it is
   disabled, whoever writes the record.
+- **Hooks.** The module's hooks do not run while it is disabled, on its own
+  objects and on your app's, whoever reads or writes the record. A check that
+  such a hook makes on your app's object is not made either, and records or
+  values that its `beforeFind` or `afterFind` hook hides or masks are served
+  as stored. Another package's hook of the same name goes on.
 - **Restart.** The choice is kept per environment and survives a restart.
 - **Authoring.** A disabled module is still read-only: edit, publish, revert
   and delete keep answering `422 WRITABLE_PACKAGE_REQUIRED`.
@@ -385,17 +389,18 @@ its data is kept.
 **What your app's own code meets.** A hook of your app that reads or writes a
 module's object through `ctx.api.object('<object>')` runs inside the server,
 not through the data plane, and it is **not** refused: a `find` returns the
-module's kept records, and a write lands (no record-change flow runs on it).
+module's kept records, and a write lands (no record-change flow and none of
+the module's hooks run on it).
 There is no `OBJECT_PACKAGE_DISABLED` error to catch there. A browser or API
 client reading the module's objects does meet the `404 OBJECT_PACKAGE_DISABLED`
 refusal while the module is off.
 
 A script action of an enabled package answers the same way. Its body's
 `ctx.api` runs in system context inside the server, so an `insert` into a
-disabled module's object succeeds and the action answers `200`. In the
-current release the module's own `beforeInsert` hooks also run on that row;
-do not rely on that. The row is kept and appears when the module is enabled
-again. `OBJECT_PACKAGE_DISABLED` is an answer of the outward doors only (the
+disabled module's object succeeds and the action answers `200`. The module's
+own hooks do not run on that row, so a value its `beforeInsert` hook would set
+is missing, and enabling the module does not add it. The row is kept and
+appears when the module is enabled again. `OBJECT_PACKAGE_DISABLED` is an answer of the outward doors only (the
 REST data plane, the by-name reads, the `/actions` door and the MCP
 `run_action` tool for the module's own actions, and the MCP data tools); code
 running in-process never meets it.

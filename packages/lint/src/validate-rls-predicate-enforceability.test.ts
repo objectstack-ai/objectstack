@@ -1303,6 +1303,22 @@ describe('[#22161] one-line verdicts — the five ids', () => {
     for (const fact of MOVED[rule]) expect(text, `${rule} explanation names ${fact}`).toContain(fact);
   });
 
+  // [#46235] Both texts named a WARN line as the only signal. The runtime logs
+  // no drop while another applicable policy compiles, and none on a read whose
+  // predicate starts with `field ==` or `field in` on the missing column.
+  it('the unknown-field explanation names the lint error as the signal and promises no log line', () => {
+    const text = explanationOf(RLS_PREDICATE_UNKNOWN_FIELD);
+    expect(text).toContain('The signal is this rule\'s error, at `os validate` and `os build`');
+    expect(text).toContain('a running server may log nothing');
+    expect(text).not.toMatch(/only signal|WARN line/);
+  });
+
+  it('the unknown-user-variable explanation says when the drop is not logged', () => {
+    const text = explanationOf(RLS_PREDICATE_UNKNOWN_USER_VARIABLE);
+    expect(text).toContain('when another policy compiles, the drop is not logged');
+    expect(text).not.toMatch(/only signal/);
+  });
+
   it('the explanations name exactly the kernel-resolved `current_user` keys, each with its runtime type', () => {
     // The explanation module imports nothing, so the keys are written out
     // there; this holds them to the contract and to this file's type table.

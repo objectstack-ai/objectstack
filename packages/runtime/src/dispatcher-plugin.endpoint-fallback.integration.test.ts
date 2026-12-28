@@ -409,8 +409,14 @@ function executionServicesPlugin(): Plugin {
                 },
             });
             ctx.registerService('objectql', {
+                // A registry, so the identity resolution reads THIS engine.
+                registry: { getObject: () => null, getRegisteredTypes: () => [] },
                 async find(object: string, options: any) {
                     engineFinds.push({ object, options });
+                    // A signed-in caller is a member of an organization, as who starts a flow by name is.
+                    if (object === 'sys_member' && options?.where?.user_id) {
+                        return [{ id: 'm_1', user_id: options.where.user_id, organization_id: 'org_1', role: 'member' }];
+                    }
                     if (object === 'sys_user_permission_set') {
                         return options?.where?.user_id === 'admin1'
                             ? [{ user_id: 'admin1', permission_set_id: 'ps-admin', permission_set: 'admin_full_access', organization_id: null }]

@@ -110,6 +110,7 @@
  */
 
 import { collectionEntries } from './collection-entries.js';
+import { subjectCollection } from './subject-reads.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -229,7 +230,7 @@ export function viewContainerSites(view: AnyRec, basePath: string): ViewSite[] {
  */
 export function formItemSites(stack: AnyRec): ViewSite[] {
   if (!isRec(stack)) return [];
-  return collectionEntries(stack.forms, 'forms').map(({ rec, path }) => ({
+  return collectionEntries(subjectCollection(stack, 'forms'), 'forms').map(({ rec, path }) => ({
     view: rec,
     path,
     surface: '',

@@ -282,10 +282,10 @@ describe('ObjectQL Engine', () => {
                 searchableFields: ['name'],
             } as any);
 
-            await engine.find('account', { search: 'acme', filter: { status: 'active' } });
+            await engine.find('account', { search: 'acme', filter: { code: 'active' } });
 
             const ast = (mockDriver.find as any).mock.calls.at(-1)[1];
-            expect(ast.where.$and).toContainEqual({ status: 'active' });
+            expect(ast.where.$and).toContainEqual({ code: 'active' });
             expect(ast.where.$and).toContainEqual({ $or: [{ name: { $icontains: 'acme' } }] });
         });
     });
@@ -1390,7 +1390,10 @@ describe('ObjectQL Engine', () => {
             // bulk path must evaluate them against the payload with NO fetch.
             vi.mocked(SchemaRegistry.getObject).mockReturnValue({
                 name: 'acct',
-                fields: { email: { type: 'text' } },
+                // `status` is the multi-write predicate below; declared so the
+                // undeclared-field guard (which now judges a write's `where`)
+                // passes and the validation rule under test is what runs.
+                fields: { email: { type: 'text' }, status: { type: 'text' } },
                 validations: [{ type: 'format', name: 'email_format', message: 'email must be a valid email', field: 'email', format: 'email' }],
             } as any);
 
@@ -1404,7 +1407,10 @@ describe('ObjectQL Engine', () => {
         it('lets a valid payload through the same format rule', async () => {
             vi.mocked(SchemaRegistry.getObject).mockReturnValue({
                 name: 'acct',
-                fields: { email: { type: 'text' } },
+                // `status` is the multi-write predicate below; declared so the
+                // undeclared-field guard (which now judges a write's `where`)
+                // passes and the validation rule under test is what runs.
+                fields: { email: { type: 'text' }, status: { type: 'text' } },
                 validations: [{ type: 'format', name: 'email_format', message: 'email must be a valid email', field: 'email', format: 'email' }],
             } as any);
 
@@ -1480,6 +1486,9 @@ describe('ObjectQL Engine', () => {
             vi.mocked(SchemaRegistry.getObject).mockReturnValue({
                 name: 'case',
                 fields: {
+                    // `status` is the multi-write predicate; declared so the
+                    // write's undeclared-field guard passes to the rule under test.
+                    status: { type: 'text' },
                     tier: { type: 'select' },
                     priority: {
                         type: 'select',
@@ -1510,6 +1519,9 @@ describe('ObjectQL Engine', () => {
                     // write's prior read now carries the declared fields only.
                     locked: { type: 'boolean' },
                     limit: { type: 'number' },
+                    // The multi-write predicate below filters on `status`; declared
+                    // so the write's undeclared-field guard passes to the rule.
+                    status: { type: 'text' },
                 },
                 validations: [{ type: 'cross_field', name: 'amount_cap', message: 'amount exceeds limit', condition: 'record.amount > record.limit', fields: ['amount'] }],
             } as any);
@@ -1572,7 +1584,7 @@ describe('ObjectQL Engine', () => {
                 name: 'invoice',
                 // [#21613] `locked` is declared: the prior read the rule
                 // reads carries the declared fields only.
-                fields: { amount: { type: 'number', readonlyWhen: 'record.locked == true' }, locked: { type: 'boolean' }, memo: { type: 'text' } },
+                fields: { amount: { type: 'number', readonlyWhen: 'record.locked == true' }, locked: { type: 'boolean' }, memo: { type: 'text' }, status: { type: 'text' } },
             } as any);
             vi.mocked(mockDriver.findOne).mockResolvedValue({ id: '1', locked: true, amount: 100 } as any);
 
@@ -1595,7 +1607,7 @@ describe('ObjectQL Engine', () => {
                 name: 'invoice',
                 // [#21613] `locked` is declared: the prior read the rule
                 // reads carries the declared fields only.
-                fields: { amount: { type: 'number', readonlyWhen: 'record.locked == true' }, locked: { type: 'boolean' }, memo: { type: 'text' } },
+                fields: { amount: { type: 'number', readonlyWhen: 'record.locked == true' }, locked: { type: 'boolean' }, memo: { type: 'text' }, status: { type: 'text' } },
             } as any);
             vi.mocked(mockDriver.find).mockResolvedValue([
                 { id: 'a', locked: false, amount: 10 },

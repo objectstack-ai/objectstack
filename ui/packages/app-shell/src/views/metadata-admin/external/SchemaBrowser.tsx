@@ -26,6 +26,8 @@ import {
   type RemoteTableImport,
 } from './api.js';
 import { ImportObjectDialog } from './ImportObjectDialog.js';
+import { OrganizationScopeChoice, useOrganizationScope } from './OrganizationScopeChoice.js';
+import { reviewCount, ReviewNoteList } from './ReviewNotes.js';
 import { t as tr, tFormat, useMetadataLocale } from '../i18n.js';
 import { withNodes } from '../previews/row-nodes.js';
 
@@ -61,6 +63,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(new Set());
   const [batchWritable, setBatchWritable] = React.useState(false);
+  const batchScope = useOrganizationScope();
   const [batch, setBatch] = React.useState<BatchState>({ phase: 'idle' });
 
   const load = React.useCallback(async () => {
@@ -123,9 +126,12 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
     setBatch({ phase: 'running', done: 0, count: chosen.length });
     const results = await importRemoteTables(datasource, chosen, {
       writable: allowWrites === true && batchWritable,
+      organizationScope: batchScope.organizationScope,
       onProgress: (done) => setBatch({ phase: 'running', done, count: chosen.length }),
     });
     setSelected(new Set());
+    // The answer was about those tables; the next selection is asked again.
+    batchScope.setValue(undefined);
     setBatch({ phase: 'done', results });
   };
   const running = batch.phase === 'running';
@@ -152,12 +158,21 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
           ) : (
             <RefreshCw className="h-3.5 w-3.5" />
           )}
-          <span className="ml-1.5">{tr('engine.externalDatasource.browser.refresh', locale)}</span>
+          <span className="ms-1.5">{tr('engine.externalDatasource.browser.refresh', locale)}</span>
         </Button>
       </div>
 
       {(selected.size > 0 || running) && (
         <div className="flex flex-wrap items-center gap-3">
+          {batchScope.asked && (
+            <div className="w-full">
+              <OrganizationScopeChoice
+                state={batchScope}
+                tables={tables.filter((t) => selected.has(tableKey(t)))}
+                disabled={running}
+              />
+            </div>
+          )}
           {allowWrites && (
             <label className="flex items-center gap-2 text-xs">
               <Checkbox
@@ -168,9 +183,9 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
               {tr('engine.externalDatasource.import.writable', locale)}
             </label>
           )}
-          <Button size="sm" className="ml-auto" onClick={() => void importSelected()} disabled={running}>
+          <Button size="sm" className="ms-auto" onClick={() => void importSelected()} disabled={running || !batchScope.ready}>
             {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-            <span className="ml-1.5">
+            <span className="ms-1.5">
               {batch.phase === 'running'
                 ? tFormat('engine.externalDatasource.browser.importingSelected', locale, {
                     done: batch.done,
@@ -263,7 +278,7 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
                     <td className="px-2.5 py-1.5">
                       <Button variant="ghost" size="sm" onClick={() => openImport(t)}>
                         <Download className="h-3.5 w-3.5" />
-                        <span className="ml-1.5">{tr('engine.externalDatasource.browser.import', locale)}</span>
+                        <span className="ms-1.5">{tr('engine.externalDatasource.browser.import', locale)}</span>
                       </Button>
                     </td>
                   </tr>
@@ -287,9 +302,8 @@ export function SchemaBrowser({ datasource, allowWrites }: SchemaBrowserProps) {
 
 /**
  * What "Import selected" did, table by table, in the order the tables were
- * saved: the object the server saved each as and how many review notes it
- * carries (the notes themselves are in the single-table dialog), or the
- * refusal, as the server worded it.
+ * saved: the object the server saved each as and its review notes, folded
+ * under their count, or the refusal, as the server worded it.
  */
 function BatchResults({ results, locale }: { results: RemoteTableImport[]; locale: string }) {
   const imported = results.filter((r) => r.name && !r.error).length;
@@ -312,20 +326,13 @@ function BatchResults({ results, locale }: { results: RemoteTableImport[]; local
               <span className="text-destructive">— {r.error}</span>
             ) : (
               <>
-                <span className="text-muted-foreground">→</span>
+                <span className="text-muted-foreground rtl:-scale-x-100">→</span>
                 <span className="font-mono font-medium break-all">{r.name}</span>
                 {r.review.length > 0 && (
-                  <span className="text-amber-700 dark:text-amber-400">
-                    (
-                    {tFormat(
-                      r.review.length === 1
-                        ? 'engine.externalDatasource.import.reviewOne'
-                        : 'engine.externalDatasource.import.reviewOther',
-                      locale,
-                      { count: r.review.length },
-                    )}
-                    )
-                  </span>
+                  <details className="basis-full">
+                    <summary className="cursor-pointer text-warning-subtle-foreground">{reviewCount(r.review.length, locale)}</summary>
+                    <ReviewNoteList notes={r.review} />
+                  </details>
                 )}
               </>
             )}

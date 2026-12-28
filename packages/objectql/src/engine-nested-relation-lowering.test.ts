@@ -23,6 +23,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { isComposedReadableIds, ReadableIds } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineQueryOptions, FilterCondition } from '@objectstack/spec/data';
+import { CONTEXT_TIMEZONE_SLOT } from './context-timezone.js';
 import { ObjectQL } from './engine.js';
 import { RELATION_FILTER_ID_CAP } from './relation-filter-lowering.js';
 
@@ -354,6 +355,11 @@ describe('[#20802] the nested-relation form is lowered at the engine\'s where se
     const write = await refusalOf(engine.update(OBJECT, { title: 'x' }, { where: { owner: { region: 'NA' } }, multi: true }));
     expect(envelopeOf(write)).toEqual(INVALID_FILTER);
     expect(write!.message).toContain('{ "owner": { "$in": [ID, …] } }');
+    // [#43834] The fact a client reads: the reason, the key the filter wrote and
+    // the cap — never the related object, which the caller may not be served.
+    expect(multi).toMatchObject({ refusal: { reason: 'relation_filter_limit', field: 'owners', limit: RELATION_FILTER_ID_CAP } });
+    expect((multi as { refusal?: object }).refusal).not.toHaveProperty('target');
+    expect(write).toMatchObject({ refusal: { reason: 'relation_filter_limit', field: 'owner' } });
   });
 
   // ── what the first cut keeps refusing ────────────────────────────────────
@@ -505,6 +511,7 @@ describe('[#33626] the semi-join falls back to the id read wherever it is not pr
           const err = await refusalOf(run());
           expect(envelopeOf(err), `${label} ${verb}`).toEqual(INVALID_FILTER);
           expect(err?.message, `${label} ${verb}`).toContain(`'${name}'`);
+          expect((err as { refusal?: unknown }).refusal, `${label} ${verb}`).toEqual({ reason: 'relation_filter_unsupported', field: 'owner' });
           expect(rec.reads, `${label} ${verb}: nothing read`).toEqual([]);
         }
         // Inside $or / $not alike — every site is judged before anything is read.
@@ -718,6 +725,30 @@ describe('[#33626] the semi-join falls back to the id read wherever it is not pr
     expectIdRead(r, ['u1'], 'boundary fallback');
     expect(seen).toEqual([{ object: OWNER, tenantId: 'org_b' }, { object: OBJECT, tenantId: undefined }]);
     expect(dispatched).toEqual({ middleware: 2, beforeFind: 2 });
+  });
+
+  it('[#45478] driver options that differ only in the zone, whichever read was given one: the leaf is composed, and no id is read', async () => {
+    const TODAY = { today: { name: 'today', type: 'formula', returnType: 'text', expression: { dialect: 'cel', source: 'isoDate(today())' } } };
+    const naming = <T extends { fields: object }>(object: T) => ({ ...object, fields: { ...object.fields, ...TODAY } });
+    const cases = [
+      ['the related object names a day', LEDGER, naming(OWNER_OBJECT), { region: 'NA' }, undefined],
+      ['the condition names a day', LEDGER, { ...OWNER_OBJECT, fields: { ...OWNER_OBJECT.fields, since: { name: 'since', type: 'date' } } }, { since: { $gte: '2026-07-28' } }, undefined],
+      ['the read\'s object names a day', naming(LEDGER), OWNER_OBJECT, { region: 'NA' }, 'America/New_York'],
+    ] as const;
+    for (const [name, ledger, owner, condition, outerZone] of cases) {
+      const { engine, rec } = await makeEngine();
+      engine.registry.registerObject(ledger as any, 'test');
+      engine.registry.registerObject(owner as any, 'test');
+      // The engine's step, as `ObjectQLPlugin` wires it.
+      (engine as any)[CONTEXT_TIMEZONE_SLOT] = async (context: object) => ({ ...context, timezone: 'America/New_York' });
+      const zones: unknown[] = [];
+      const find = rec.driver.find;
+      rec.driver.find = async (o: string, ast: any, options: any) => { zones.push([o, options?.timezone]); return find.call(rec.driver, o, ast); };
+      rec.reads.length = 0;
+      await engine.find(OBJECT, { where: { owner: condition }, context: { isSystem: true, positions: [], permissions: [] } } as EngineQueryOptions);
+      expect(zones, name).toEqual([[OBJECT, outerZone]]);
+      expect(normalized(rec.reads[0].ast.where), name).toEqual({ owner: { $in: { SEMI_JOIN: OWNER, scope: condition } } });
+    }
   });
 
   it('a related read a middleware answers itself falls back after planning, which dispatches the related read twice', async () => {

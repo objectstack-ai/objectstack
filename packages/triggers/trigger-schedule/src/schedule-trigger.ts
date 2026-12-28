@@ -49,14 +49,26 @@ export interface FlowTriggerBinding {
 }
 
 /**
+ * Structural mirror of the engine's `FlowTriggerRunFailure`: what the callback
+ * answers when the run it fired failed. An engine that predates it answers
+ * nothing, and the run then reads as one that did not fail, as before.
+ */
+export interface FlowTriggerRunFailure {
+    readonly outcome: 'failed';
+    readonly error: string;
+}
+
+/**
  * Structural mirror of the engine's `FlowTrigger` extension point. The engine
  * calls {@link start} with a parsed binding + a callback that runs the flow,
  * and {@link stop} when the flow is unregistered/disabled.
  */
 export interface FlowTrigger {
     readonly type: string;
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void>): void;
+    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void;
     stop(flowName: string): void;
+    /** Whether the flow is armed; asked before the engine leaves an unchanged flow as it is. */
+    isArmed?(flowName: string): boolean;
 }
 
 /**
@@ -65,7 +77,11 @@ export interface FlowTrigger {
  * own type — see the note on {@link JobServiceSurface}.
  */
 export type ReplayGuardDecision =
-    | { readonly allow: true }
+    | {
+          readonly allow: true;
+          /** Take back what the guard armed; called when the run did not start after all. */
+          abandon?(): void;
+      }
     | {
           readonly allow: false;
           /** Human-readable identity of the window that was already delivered. */
@@ -80,7 +96,8 @@ export type ReplayGuardDecision =
  * It is asked, and it also PREPARES: a guard that answers `{ allow: true }`
  * has already armed whatever its owner needs to let the replayed run through
  * its own idempotency gate. So a job service must call it exactly once per
- * replay, and must not call it for a replay it then abandons.
+ * replay, and when that replay does not start after all, it calls the answer's
+ * `abandon()`.
  */
 export type ReplayGuard = (options: { readonly force: boolean }) => Promise<ReplayGuardDecision>;
 
@@ -677,10 +694,16 @@ export function normalizeSchedule(raw: unknown): JobSchedule | null {
  *    ADR-0112 `RESOURCE_CONFLICT` / 409 envelope, via the
  *    {@link ReplayGuard} this trigger registers on the job service.
  *
- * What did NOT change is the error isolation: a throwing flow is still caught
- * and swallowed so the ticker survives. It stopped being SILENT — the throw
- * settles the window's claim `failed`, and a plain `replay()` re-runs a failed
- * window — but the ticker's protection is unchanged and must stay that way.
+ * ## A failed run is a failed job run
+ *
+ * A run that failed — the engine's callback answers a
+ * {@link FlowTriggerRunFailure}, or rejects — first settles the window's claim
+ * `failed`, so a plain `replay()` re-runs the window, and then REJECTS the job
+ * handler with the run's error. Rejecting is the one way the `JobHandler`
+ * contract has to say `failed` (`degraded` is not a failure and does not
+ * count), and recording that rejection without stopping the schedule is the
+ * job service's half of the same contract: every shipped adapter does. No
+ * retry follows, because this trigger schedules its job with no retry policy.
  */
 export class ScheduleTrigger implements FlowTrigger {
     readonly type = 'schedule';
@@ -689,6 +712,14 @@ export class ScheduleTrigger implements FlowTrigger {
     private readonly logger: TriggerLogger;
     /** flowName → job name registered for it, so stop() can cancel it. */
     private readonly bound = new Map<string, string>();
+    /**
+     * flowName → the job service {@link release} already disarmed its job on,
+     * so a refusal repeated on every metadata reload asks it once. Dropped when
+     * the flow is armed, and when the cancel failed. Kept per service because
+     * `JobServicePlugin` replaces its in-memory adapter with the persisted one
+     * during the boot: a cancel the first one took reached no `sys_job` row.
+     */
+    private readonly released = new Map<string, JobServiceSurface>();
     /** Dispatch-claim ledger (#14501), resolved lazily per fire. */
     private readonly getLedger: () => ScheduleDispatchLedger | null;
     /** Injectable clock so window math is deterministic under test. */
@@ -701,12 +732,17 @@ export class ScheduleTrigger implements FlowTrigger {
      * and the handler consumes it. In-process by construction and correctly
      * so: the pass is written and read inside a single `replay()` call chain.
      *
+     * A job service whose replay did not start gives the pass back with the
+     * answer's `abandon()`, which takes that one pass and no later one: a pass
+     * is told by its object, not by its key.
+     *
      * Keyed by FLOW rather than accumulated in a set, so a pass a job service
-     * asked for and then abandoned is overwritten by the next one instead of
+     * asked for and never gave back is overwritten by the next one instead of
      * outliving its window — at most one outstanding pass per bound flow, and
      * `stop()` takes it with the binding.
      *
-     * ⚠️ Residue is therefore bounded but not zero: an abandoned pass survives
+     * ⚠️ Under a job service that does not call `abandon()`, residue is therefore
+     * bounded but not zero: an abandoned pass survives
      * until this flow's next guard call replaces it, or `stop()` drops it. A
      * later fire does NOT clear it — the handler deletes the entry only when
      * the pass MATCHES the window it just computed — so an abandoned pass
@@ -716,7 +752,7 @@ export class ScheduleTrigger implements FlowTrigger {
      * window the pass names, and only if that window is still current — a fire
      * that would have been a no-op runs instead.
      */
-    private readonly replayPasses = new Map<string, string>();
+    private readonly replayPasses = new Map<string, { readonly key: string }>();
     /** Whether the in-process-only dedup degradation has been said (once). */
     private claimDegradationWarned = false;
     /** Whether the "no replay guard could be installed" degradation has been said (once). */
@@ -745,7 +781,7 @@ export class ScheduleTrigger implements FlowTrigger {
         this.scheduledWorkPolicy = options.scheduledWorkPolicy;
     }
 
-    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void>): void {
+    start(binding: FlowTriggerBinding, callback: (ctx: AutomationContext) => Promise<void | FlowTriggerRunFailure>): void {
         // [#17396] The DEPLOYMENT gate comes first — before the descriptor, the
         // declaration and the job service. All three of those describe the
         // flow; this one describes the deployment, and on a deployment that
@@ -842,7 +878,7 @@ export class ScheduleTrigger implements FlowTrigger {
                 // window whose claim was absent or failed (or a forced replay
                 // of a delivered one): claim anyway so the ledger records the
                 // dispatch, but do not let a claim miss stop it.
-                const replayPass = this.replayPasses.get(binding.flowName) === key;
+                const replayPass = this.replayPasses.get(binding.flowName)?.key === key;
                 if (replayPass) this.replayPasses.delete(binding.flowName);
                 const claimed = await this.claimDispatch(binding.flowName, key, legacyKey);
                 if (!claimed && !replayPass) {
@@ -852,6 +888,7 @@ export class ScheduleTrigger implements FlowTrigger {
                     return;
                 }
             }
+            let failure: Error | undefined;
             try {
                 const ctx: AutomationContext = {
                     event: 'schedule',
@@ -902,22 +939,19 @@ export class ScheduleTrigger implements FlowTrigger {
                     // "not stated", and the inference answers that.
                     callerParamKeys: [],
                 };
-                await callback(ctx);
-                if (key) await this.settleDispatch(binding.flowName, key, 'succeeded', legacyKey);
+                const ran = await callback(ctx);
+                // The engine has logged this failure already.
+                if (ran && ran.outcome === 'failed') failure = new Error(ran.error);
             } catch (err) {
-                // Error isolation: a scheduled flow failure must not crash the
-                // job runner / ticker. Log and swallow.
-                //
-                // #14501 kept the swallow — it is what protects the ticker,
-                // and the ruling says so explicitly — and took away only its
-                // silence: the window's claim is settled `failed`, so the run
-                // is no longer indistinguishable from a delivered one and a
-                // plain `replay()` re-runs it.
+                failure = err instanceof Error ? err : new Error(String(err));
                 this.logger.warn(
-                    `[schedule] flow '${binding.flowName}' execution failed: ${(err as Error)?.message ?? String(err)}`,
+                    `[schedule] flow '${binding.flowName}' execution failed: ${failure.message}`,
                 );
-                if (key) await this.settleDispatch(binding.flowName, key, 'failed', legacyKey);
             }
+            // The claim is settled before the handler rejects, so by the time
+            // the job run reads `failed` a plain `replay()` is let through.
+            if (key) await this.settleDispatch(binding.flowName, key, failure ? 'failed' : 'succeeded', legacyKey);
+            if (failure) throw failure;
         };
 
         this.installReplayGuard(jobService, jobName, binding.flowName, schedule);
@@ -932,6 +966,7 @@ export class ScheduleTrigger implements FlowTrigger {
         }
 
         this.bound.set(binding.flowName, jobName);
+        this.released.delete(binding.flowName);
         // FlowTrigger.start is sync; the job service's schedule() is async.
         // Fire-and-forget with error logging.
         void Promise.resolve(jobService.schedule(jobName, schedule, handler))
@@ -1158,8 +1193,14 @@ export class ScheduleTrigger implements FlowTrigger {
             }
             // Absent, failed, unsettled, or forced — this replay re-runs the
             // window, so let the handler past its own claim gate exactly once.
-            this.replayPasses.set(flowName, key);
-            return { allow: true };
+            const pass = { key };
+            this.replayPasses.set(flowName, pass);
+            return {
+                allow: true,
+                abandon: () => {
+                    if (this.replayPasses.get(flowName) === pass) this.replayPasses.delete(flowName);
+                },
+            };
         });
     }
 
@@ -1302,10 +1343,12 @@ export class ScheduleTrigger implements FlowTrigger {
             );
             return;
         }
+        if (this.released.get(flowName) === jobService) return;
         const jobName = `${JOB_PREFIX}:${flowName}`;
         if (typeof jobService.setReplayGuard === 'function') {
             try { jobService.setReplayGuard(jobName, null); } catch { /* the cancel below is what matters */ }
         }
+        this.released.set(flowName, jobService);
         let cancelled: Promise<void>;
         try {
             cancelled = Promise.resolve(jobService.cancel(jobName));
@@ -1313,12 +1356,22 @@ export class ScheduleTrigger implements FlowTrigger {
             cancelled = Promise.reject(err);
         }
         void cancelled.catch((err) => {
+            this.released.delete(flowName);
             this.logger.warn(
                 `[schedule] flow '${flowName}' is refused, but disarming the job an earlier start left armed for ` +
                     `it failed, so a later start may record its due times as missed: ` +
                     `${(err as Error)?.message ?? String(err)}`,
             );
         });
+    }
+
+    /**
+     * Whether the flow's job is scheduled, or its `schedule()` call is still on
+     * the way. `false` once the job service refused it ({@link reportBindFailure}
+     * says a re-publish retries it, and the engine retries what is not armed).
+     */
+    isArmed(flowName: string): boolean {
+        return this.bound.has(flowName);
     }
 
     stop(flowName: string): void {

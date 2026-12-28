@@ -128,7 +128,7 @@ const blocks = REACT_BLOCKS.map((b) => {
   const props = mergeProps(b.schema ? dataProps(b.schema, b.dataProps) : [], b.interactions).sort(
     (a, z2) => (KIND_ORDER[a.kind] - KIND_ORDER[z2.kind]) || (Number(z2.required) - Number(a.required)),
   );
-  return { tag: b.tag, schemaType: b.schemaType, summary: b.summary, specSchema: b.schema ? true : false, props };
+  return { tag: b.tag, schemaType: b.schemaType, summary: b.summary, specSchema: b.schema ? true : false, requiresOneOf: b.requiresOneOf ?? [], props };
 });
 
 // The contract, as the ONE rendering below prints it. `version` and `source`
@@ -160,6 +160,13 @@ for (const b of blocks) {
   L.push('');
   L.push(b.summary);
   L.push('');
+  // A block that binds more than one way marks no single prop `required`, so
+  // the table's column is empty for it. The rule is printed here from the same
+  // list the publish gate reads, never restated in a prop's description.
+  if (b.requiresOneOf.length > 0) {
+    L.push(`**Needs one of:** ${b.requiresOneOf.map((name) => `\`${name}\``).join(', ')}.`);
+    L.push('');
+  }
   L.push('| prop | type | kind | required | description |');
   L.push('|------|------|------|:--------:|-------------|');
   for (const p of b.props) {
@@ -169,7 +176,7 @@ for (const b of blocks) {
 }
 L.push('## Injected scope (closure variables, reference directly — not props)');
 L.push('');
-L.push('`React` · `useAdapter` · `useDataInvalidation` · `data` · `variables` · `page`. Kanban/calendar/gantt/timeline/map of an object = `<ListView navigation={…} />` with the matching visualization, or `<Block type="object-kanban" …/>`.');
+L.push('`React` · `useAdapter` · `useDataInvalidation` · `recordContext` · `data` · `variables` · `page`. Kanban/calendar/gantt/timeline/map of an object = `<ListView navigation={…} />` with the matching visualization, or `<Block type="object-kanban" …/>`.');
 L.push('');
 emit(OUT_MD, L.join('\n'));
 

@@ -242,18 +242,6 @@ describe('BookPreview reads the designer locale (objectui#10862)', () => {
       mount(async () => ({ name: 'crm_guide', groups: [{ key: 'intro', label: 'Intro', entries: [] }] }));
       await waitFor(() => expectSites(lang, [{ key: 'engine.bookPreview.noDocuments' }]));
       cleanup();
-      window.history.replaceState(null, '', '/?package=com.acme.ops');
-      const FAQ = { key: 'faq', label: 'FAQ', include: 'crm_*', package: 'com.acme.crm' };
-      BOOK.groups.push(FAQ);
-      mount(async () => ({ name: 'crm_guide', groups: BOOK.groups.map((g) => ({ ...g, entries: [] })) }));
-      await waitFor(() =>
-        expectSites(lang, [
-          { key: 'engine.bookPreview.noPackageDocuments' },
-          { key: 'engine.bookPreview.otherPackage', vars: { package: 'com.acme.crm' } },
-        ]),
-      );
-      window.history.replaceState(null, '', '/');
-      cleanup();
       mount(async () => {
         throw new Error('offline');
       });
@@ -555,7 +543,7 @@ describe('TranslationPreview reads the designer locale (objectui#10862)', () => 
         { key: 'engine.translationPreview.keyCountOne', vars: { count: 1 } },
       ]);
       // The bundle's own locale is author data, not the designer's language.
-      expectAsWritten(['French', 'fr-FR', 'account', '"Un"', '2/19 (11%)']);
+      expectAsWritten(['French', 'fr-FR', 'account', '"Un"', '2/20 (10%)', translateMetadataType('queue', LOCALE[lang])]);
     });
   }
 });

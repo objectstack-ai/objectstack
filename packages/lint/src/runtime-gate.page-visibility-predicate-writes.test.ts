@@ -144,6 +144,8 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
       'validateReferenceIntegrity',
       'validateComponentProps',
       'validateComponentTypes',
+      // #45095: the node keys of a nested component (warnings only).
+      'validateNestedComponentNodes',
       'validatePrintPageBlocks',
       // #28663 — the page's `variables` declarations.
       'validatePageVariables',
@@ -156,6 +158,8 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
       ...FAMILY,
       // #24953 / #25002 — the props-bag CEL slots' bounds refusal, after the family.
       'validatePagePredicateBounds',
+      // A line table's total over an amount some line editors may not read (a warning).
+      'validateFormTotalVisibility',
       // #40293 — a `object-grid` / `object-kanban` / `list-view` block's
       // `conditionalFormatting` option-label comparand,
       // read against the bound object's options carried beside the write.

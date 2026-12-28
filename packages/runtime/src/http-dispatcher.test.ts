@@ -1,5 +1,6 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { RESUME_OPERATOR_ADMISSION, RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 import { HttpDispatcher } from './http-dispatcher.js';
 import { ObjectKernel } from '@objectstack/core';
 import { ApiErrorSchema } from '@objectstack/spec/api';
@@ -13,6 +14,11 @@ import type { IAuthService, IAutomationService } from '@objectstack/spec/contrac
 // where the same shape cost 30 ejected merge-queue builds in one night.
 import '@objectstack/metadata';
 import '@objectstack/metadata-protocol';
+
+/** What the door hands every resume: whether this caller is an operator, asked only by a timed wait. */
+const OPERATOR_CHECK = { [RESUME_OPERATOR_ADMISSION]: expect.any(Function) };
+/** The record check the door puts on a signal that supplies a variable or an output (`resume-record-admission.test.ts` pins what it answers). */
+const RECORD_CHECK = { ...OPERATOR_CHECK, [RESUME_SUPPLIED_ADMISSION]: expect.any(Function) };
 
 /**
  * [#4127] Mock-shape guard: every key must be a method the contract DECLARES.
@@ -513,6 +519,7 @@ describe('HttpDispatcher', () => {
             expect(result.handled).toBe(true);
             expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {
                 variables: { new_assignee: 'ada' },
+                ...RECORD_CHECK,
             });
             expect(result.response?.body?.data?.success).toBe(true);
         });
@@ -523,6 +530,7 @@ describe('HttpDispatcher', () => {
             );
             expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {
                 variables: { note: 'hi' },
+                ...RECORD_CHECK,
             });
         });
 
@@ -534,12 +542,13 @@ describe('HttpDispatcher', () => {
             expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {
                 output: { comment: 'ok' },
                 branchLabel: 'approve',
+                ...RECORD_CHECK,
             });
         });
 
         it('should resume with an empty signal when the body carries no input', async () => {
             await dispatcher.handleAutomation('flow_a/runs/run_1/resume', 'POST', undefined, AUTHED_CALLER());
-            expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {});
+            expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', OPERATOR_CHECK);
         });
 
         it('should surface the next screen when a resumed run pauses again', async () => {
@@ -715,6 +724,7 @@ describe('HttpDispatcher', () => {
             expect(mockAutomationService.resume).toHaveBeenCalledWith('run_1', {
                 variables: { new_assignee: 'ada', 'collect.note': 'hi', price$: 3 },
                 output: { decision: 'ok' },
+                ...RECORD_CHECK,
             });
         });
 
@@ -1142,7 +1152,7 @@ describe('HttpDispatcher', () => {
                 const result = await d.handleNotification('/read', 'POST', { ids: ['n1', 'n2'] }, {}, ctx('u1'));
                 expect(result.handled).toBe(true);
                 expect(result.response?.body?.data?.readCount).toBe(2);
-                expect(service.markRead).toHaveBeenCalledWith('u1', ['n1', 'n2']);
+                expect(service.markRead).toHaveBeenCalledWith('u1', ['n1', 'n2'], {});
             });
 
             it('POST /read/all marks all read for the user', async () => {
@@ -1154,7 +1164,7 @@ describe('HttpDispatcher', () => {
                 const result = await d.handleNotification('/read/all', 'POST', undefined, {}, ctx('u1'));
                 expect(result.handled).toBe(true);
                 expect(result.response?.body?.data?.readCount).toBe(5);
-                expect(service.markAllRead).toHaveBeenCalledWith('u1');
+                expect(service.markAllRead).toHaveBeenCalledWith('u1', {});
             });
 
             it('returns 401 for an anonymous request and never touches the service', async () => {

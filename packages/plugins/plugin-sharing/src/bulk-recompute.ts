@@ -348,6 +348,18 @@ export function readAffectedRows(hookCtx: any): AffectedRows {
 }
 
 /**
+ * Every id a `before` hook stashed for this write, however many: for a consumer that
+ * settles records as sets, so {@link RULE_RECOMPUTE_ROW_CAP} is not its bound. `null` when
+ * they are not known.
+ */
+export function allAffectedIds(hookCtx: any): readonly string[] | null {
+  const seen = stashHost(hookCtx)?.[AFFECTED_ROW_IDS_KEY] as Set<string> | undefined;
+  if (seen) return seen.size > 0 ? [...seen] : null;
+  const affected = readAffectedRows(hookCtx);
+  return affected.kind === 'rows' ? affected.ids : null;
+}
+
+/**
  * The asynchronous half of the ruling: re-grant after the synchronous revoke.
  *
  * Deliberately in-process and dependency-free rather than routed through
@@ -359,11 +371,12 @@ export function readAffectedRows(hookCtx: any): AffectedRows {
  * exists to forbid. An in-process queue is present in every composition that
  * has the hooks at all.
  *
- * Durability comes from the layer that already provides it: the plugin's
- * `kernel:bootstrapped` pass (`backfillRuleGrants`) reconciles EVERY rule on
- * every boot and `evaluateRule` is idempotent, so a re-grant lost to a crash
- * is repaired by the next start. That is the compensating executor this
- * design leans on; nothing here needs to survive the process.
+ * Durability comes from the row each rule has in `sys_sharing_rule_pass`
+ * (`rule-pass-progress.ts`): whoever queues a re-grant records the rule as owed
+ * a pass with the write that calls for it, and the next boot runs every rule
+ * still owed one. The boot alone would not: it reconciles every STORED rule in
+ * full, but a declared rule whose version is recorded only has its recipients
+ * checked. Nothing here needs to survive the process.
  *
  * Tasks are serialized (never concurrent) so a bulk write cannot fan out into
  * hundreds of parallel criteria queries.
@@ -380,8 +393,10 @@ export class RuleRegrantQueue {
   /**
    * Queue a re-grant. Returns immediately — the caller is a write hook and
    * must not wait. Failures are logged, never rethrown: an unhandled rejection
-   * from a detached task would take down the host, and the failure mode here
-   * is under-sharing, which the next boot repairs.
+   * from a detached task would take down the host. What a failure leaves is the
+   * caller's to say in `onError`: under-sharing where the revoke before it
+   * succeeded, and grants that still stand where it did not. The next boot
+   * repairs both.
    */
   enqueue(task: () => Promise<void>, onError?: (err: unknown) => void): void {
     this.depth += 1;

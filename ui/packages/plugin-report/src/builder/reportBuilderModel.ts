@@ -24,7 +24,10 @@
  * - the filter under the data source is `runtimeFilter` (objectstack#36645),
  *   keyed by fields of the dataset's object. The host draws and writes it (see
  *   `ReportBuilderProps.filter`); this module only clears it when the data
- *   source changes, since the old dataset's fields mean nothing on the new one.
+ *   source changes, since the old dataset's fields mean nothing on the new one;
+ * - the reader filters are `userFilters.dimensions` (objectstack#46552), names
+ *   of the bound dataset's dimensions. Which dimensions qualify is the host's
+ *   rule (`ReportBuilderProps.readerFilterDimensions`).
  *
  * No function here reads the network: the host hands in the dataset catalog
  * and the bound dataset's members, so the builder is drawable in a test and in
@@ -243,11 +246,26 @@ export function pickDataset(
   delete out.order;
   delete out.runtimeFilter;
   delete out.dateRange;
+  delete out.userFilters;
   delete out.chart;
   const measure = defaultMeasure(members);
   if (measure) out.values = [measure];
   else delete out.values;
   return reconcile(out, members, 'metric');
+}
+
+/** The dimensions the report's reader may filter by (`userFilters.dimensions`), in the order they are drawn. */
+export function readerFilterNames(report: ReportDraft): string[] {
+  const names = (report.userFilters as { dimensions?: unknown } | null | undefined)?.dimensions;
+  return Array.isArray(names) ? [...new Set(names.filter((n): n is string => typeof n === 'string' && n !== ''))] : [];
+}
+
+/** Set them. None left is no key, as a report that never had one stores. */
+export function setReaderFilters(report: ReportDraft, names: string[]): ReportDraft {
+  const out: ReportDraft = { ...report };
+  if (names.length > 0) out.userFilters = { ...(report.userFilters as object | null | undefined), dimensions: names };
+  else delete out.userFilters;
+  return out;
 }
 
 /**
@@ -343,6 +361,25 @@ export function setShowEmptyGroups(report: ReportDraft, on: boolean): ReportDraf
   return { ...report, chart: next };
 }
 
+/** Whether the report leaves out the rows whose every number is 0 (`hideZeroRows`). */
+export function hidesZeroRows(report: ReportDraft): boolean {
+  return report.hideZeroRows === true;
+}
+
+/**
+ * Turn "Hide rows where every number is 0" on or off. Off removes the key. On
+ * takes `chart.showEmptyGroups` off: the schema refuses the two together, and
+ * `offersShowEmptyGroups` withdraws that switch while this one is on.
+ */
+export function setHideZeroRows(report: ReportDraft, on: boolean): ReportDraft {
+  if (!on) {
+    const next = { ...report };
+    delete next.hideZeroRows;
+    return next;
+  }
+  return { ...setShowEmptyGroups(report, false), hideZeroRows: true };
+}
+
 /** The target line's value, when the chart draws one. */
 export function targetLine(report: ReportDraft): number | undefined {
   const annotations = chartOf(report)?.annotations;
@@ -387,13 +424,14 @@ export function chartShowsEmptyGroups(chartType: string): boolean {
 
 /**
  * Whether the builder shows the switch for this report: a category-axis chart
- * type (`chartShowsEmptyGroups`) over an axis that is not a date. A date axis
+ * type (`chartShowsEmptyGroups`) over an axis that is not a date, on a report
+ * that does not leave its zero rows out. A date axis
  * declares no options, and the executor already answers every bucket of the
  * report's period, so the switch would change nothing there. The builder does
  * not read a dimension's options, so a text or lookup axis still shows it.
  */
 export function offersShowEmptyGroups(report: ReportDraft, members: ReportBuilderMembers | undefined): boolean {
-  if (!chartShowsEmptyGroups(selectedChartType(report))) return false;
+  if (hidesZeroRows(report) || !chartShowsEmptyGroups(selectedChartType(report))) return false;
   const axis = chartOf(report)?.xAxis;
   const xAxis = typeof axis === 'string' && axis ? axis : selectedGrouping(report).first;
   return !isDateDimension(members, xAxis);

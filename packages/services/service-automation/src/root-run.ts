@@ -33,11 +33,17 @@
  * could not place it (its tree could not be read whole): such a run is not
  * derived again on every resume, and a child it starts inherits the `null`.
  *
+ * The stamp also keeps the record that set the whole tree off
+ * (`$triggeringRecord`, {@link triggeringRecordOfRun}).
+ *
  * The keys are plain strings, not symbols: a suspended run's context crosses
  * JSON on its way to the durable store and back, and a symbol does not.
  */
 
+import type { TriggeringRecord } from '@objectstack/core';
+import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
 import type { AutomationContext } from '@objectstack/spec/contracts';
+import { SystemFieldName } from '@objectstack/spec/system';
 
 /**
  * The run a tree of runs was started on. Every member is the root run's own,
@@ -75,8 +81,14 @@ export interface RecordRun {
 
 /** The context key the root run rides on. Engine-owned, like `$parentRunId`. */
 export const ROOT_RUN_CONTEXT_KEY = '$rootRun';
+/** The context key the steps ride on that judge whether a run goes on (./resume-judges.ts). Engine-owned as well. */
+export const PASSED_STEPS_CONTEXT_KEY = '$passedSteps';
 /** The context key the record run rides on. Engine-owned, like `$parentRunId`. */
 export const RECORD_RUN_CONTEXT_KEY = '$recordRun';
+/** The context key the record that set the tree off rides on, `null` for none. Engine-owned as well. */
+export const TRIGGERING_RECORD_CONTEXT_KEY = '$triggeringRecord';
+/** The context key that says a run goes on after a pause ({@link markResumed}). Engine-owned as well. */
+const RESUMED_CONTEXT_KEY = '$resumed';
 
 const MAX_DERIVATION_HOPS = 32;
 
@@ -119,7 +131,7 @@ export function hasParentRun(context: unknown): boolean {
 }
 
 /** The record a run's context names: its object and its record's id, each `null` when absent. */
-function recordOf(context: unknown): { object: string | null; recordId: string | null } {
+export function recordOf(context: unknown): { object: string | null; recordId: string | null } {
     const ctx = context as { object?: unknown; record?: { id?: unknown } } | undefined;
     const id = ctx?.record?.id;
     return {
@@ -128,8 +140,66 @@ function recordOf(context: unknown): { object: string | null; recordId: string |
     };
 }
 
-function sameRecord(a: { object: string | null; recordId: string | null }, b: { object: string | null; recordId: string | null }): boolean {
+export function sameRecord(a: { object: string | null; recordId: string | null }, b: { object: string | null; recordId: string | null }): boolean {
     return a.object === b.object && a.recordId === b.recordId;
+}
+
+/**
+ * The hook events (`afterUpdate`) that the trigger word on `context` stands
+ * for; none for a run no record change started. A record-change run's `event`
+ * is its flow's own word (`record-after-update`), never the name of the hook,
+ * and a run this one starts inherits it.
+ */
+export function triggerHookEventsOf(context: { event?: unknown } | undefined): string[] {
+    const event = context?.event;
+    return typeof event === 'string' ? recordChangeTriggerHookEvents(event) : [];
+}
+
+/**
+ * `context`, of a run that goes on after a pause, with the mark that says so.
+ * The runs it starts from here inherit the mark. The record change that
+ * started the tree was answered when the run paused, so no save waits for it.
+ */
+export function markResumed<C extends AutomationContext | undefined>(context: C): C {
+    return { ...context, [RESUMED_CONTEXT_KEY]: true } as unknown as C;
+}
+
+/** Whether the run of `context`, or a run that started it, went on after a pause ({@link markResumed}). */
+export function isResumed(context: object | undefined): boolean {
+    return (context as Record<string, unknown> | undefined)?.[RESUMED_CONTEXT_KEY] === true;
+}
+
+/**
+ * The stored record a run with no parent was started on. `undefined` where its
+ * context names no object or no record id: a schedule, a webhook, whose body is
+ * a request's own words, a start by name; for a record its caller could not
+ * read ({@link AutomationContext.recordLoadDenied}); and before the record is
+ * created.
+ */
+function startedOn(context: AutomationContext): TriggeringRecord | undefined {
+    const { object, recordId } = recordOf(context);
+    if (object === null || recordId === null || context.recordLoadDenied) return undefined;
+    const events = triggerHookEventsOf(context);
+    // `record-before-write` is a create or an update; only an update has a row before it.
+    if (events.includes('beforeInsert') && !context.previous) return undefined;
+    const company = events.some((name) => name.endsWith('Delete')) ? context.record?.[SystemFieldName.OWNING_COMPANY_ID] : undefined;
+    return { object, id: recordId, ...(isNonEmptyString(company) ? { deletedCompany: company } : {}) };
+}
+
+/**
+ * [ADR-0117] The record that set off the tree of runs `context` belongs to,
+ * which a record that a `runAs: 'system'` run creates takes its company from
+ * (`triggering-record.ts`, `@objectstack/core`). Never an item of a `map` step,
+ * though the item's run carries the item as its `record`.
+ *
+ * The engine keeps it on the context when a run starts ({@link stampRootRun}).
+ * Without the key (a run parked before it existed) the run's own record
+ * answers, except below a `map` step, where that may be the item: none then.
+ */
+export function triggeringRecordOfRun(context: AutomationContext): TriggeringRecord | undefined {
+    const carried = context as AutomationContext & { $triggeringRecord?: TriggeringRecord | null; $parentMapNode?: unknown };
+    if (carried[TRIGGERING_RECORD_CONTEXT_KEY] !== undefined) return carried[TRIGGERING_RECORD_CONTEXT_KEY] ?? undefined;
+    return carried.$parentMapNode ? undefined : startedOn(context);
 }
 
 function recordRunOf(runId: string, context: unknown): RecordRun {
@@ -146,6 +216,9 @@ function recordRunOf(runId: string, context: unknown): RecordRun {
  * record run where it carries the same record, else is its own record run. A
  * child whose parent could not be placed (no root, or a `null` one) is stamped
  * `null` on both: a child is never mistaken for a root.
+ *
+ * A run with no parent also keeps the record it was started on, and a child
+ * the one its parent's context hands it ({@link triggeringRecordOfRun}).
  */
 export function stampRootRun(
     runContext: object,
@@ -166,6 +239,9 @@ export function stampRootRun(
             : recordRunOf(self.runId, runContext);
         return;
     }
+    delete stamped[PASSED_STEPS_CONTEXT_KEY];
+    delete stamped[RESUMED_CONTEXT_KEY];
+    stamped[TRIGGERING_RECORD_CONTEXT_KEY] = startedOn(runContext as AutomationContext) ?? null;
     stamped[ROOT_RUN_CONTEXT_KEY] = {
         runId: self.runId,
         flowName: self.flowName,

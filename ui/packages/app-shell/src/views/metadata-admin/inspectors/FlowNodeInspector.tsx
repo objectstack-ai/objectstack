@@ -77,7 +77,7 @@ import { defaultNodeLabel, flowNodeDisplayName, paletteTypeOptions } from '../pr
 import { FlowNodeConfigField } from './FlowNodeConfigField.js';
 import { specRequiredColumns, specRequiresField } from './flow-required-keys.js';
 import { useFlowScope } from './useFlowScope.js';
-import { hasCommittedConnectorAction, nodeOutputRefs, type ScopeRef } from './flow-scope.js';
+import { createRecordItemRefs, hasCommittedConnectorAction, nodeOutputRefs, type ScopeRef } from './flow-scope.js';
 import { NESTED_NODE_KIND, parseNestedNodeId, locateFlowNode, type InspectorFlowNode } from './flow-nested-selection.js';
 import { displayRegionLabel } from '../previews/flow-region-label.js';
 import type { FlowDesignerEdge } from '../previews/flow-canvas-layout.js';
@@ -361,9 +361,12 @@ export function FlowNodeInspector({
   const paletteItems = useFlowNodePalette();
   // A nested node anchors its scope on the container (ADR-0031 outer scope). The
   // container's own outputs — a loop's iteratorVariable — are excluded from the
-  // graph walk at its id, so inject the loop group explicitly for a body node.
+  // graph walk at its id, so inject the loop group explicitly for a body node,
+  // and with it the item names a body node binds for its own values.
   const nestedLoopRefs = React.useMemo<ScopeRef[]>(
-    () => (loc?.nested && loc.container ? nodeOutputRefs(loc.container).filter((r) => r.group === 'loop') : []),
+    () => (loc?.nested && loc.container
+      ? [...(loc.node ? createRecordItemRefs(loc.node) : []), ...nodeOutputRefs(loc.container).filter((r) => r.group === 'loop')]
+      : []),
     [loc],
   );
   // #4305 — a COMMITTED connector action (connector + action both chosen) types

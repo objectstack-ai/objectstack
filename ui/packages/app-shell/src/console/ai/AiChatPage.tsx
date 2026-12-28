@@ -529,7 +529,7 @@ export function AiChatPage({ apiBase: apiBaseProp, defaultAgent: defaultAgentPro
           onOpenChange={setShareOpen}
           objectName="ai_conversations"
           recordId={conversationId}
-          recordLabel="this conversation"
+          recordLabel={t('shareDialog.thisConversation', { defaultValue: 'this conversation' })}
           apiBase={restApiBase}
           publicBaseUrl={publicShareBase}
         />

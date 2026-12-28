@@ -132,6 +132,18 @@ describe('ObjectSettingsPanel — relatedLists is the record page tab list (obje
     expect(screen.getByTestId('related-lists-preview-side')).toHaveTextContent('Task · Attachments · Approvals · Activity');
   });
 
+  it('an edit keeps where an entry\'s rows lead, which no control here edits (objectstack#46178)', () => {
+    const writes: Row[] = [];
+    const recordLink = { recordId: 'product' };
+    render(<Host initial={{ ...quote, relatedLists: [{ list: 'quote_line', recordLink }, 'task'] }} writes={writes} />);
+    fireEvent.click(screen.getByTestId('related-lists-edit-quote_line'));
+    const title = () => screen.getByTestId('related-lists-title-quote_line');
+    fireEvent.change(title(), { target: { value: 'Line items' } });
+    expect(lastLists(writes)).toEqual([{ list: 'quote_line', label: 'Line items', recordLink }, 'task']);
+    fireEvent.change(title(), { target: { value: '' } });
+    expect(lastLists(writes)).toEqual([{ list: 'quote_line', recordLink }, 'task']);
+  });
+
   it('a listed attachments tab on an object without files says it does not show', () => {
     render(<Host initial={{ ...quote, relatedLists: ['sys_attachment', 'task'] }} writes={[]} />);
     expect(screen.getByTestId('related-lists-attachments-off')).toHaveTextContent(

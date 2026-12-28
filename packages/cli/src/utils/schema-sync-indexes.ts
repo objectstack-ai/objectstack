@@ -24,8 +24,9 @@
  * through `os migrate duplicates`: today `sys_metadata`'s two overlay indexes.
  * The others are built at schema sync, whatever a boot's `runPlatformMigrations`
  * says, which is why `apply` builds them, and why they are listed here: the
- * grant and connection guards, and since #42938 the keys of `sys_setting`,
- * `sys_notification_preference` and `sys_metadata_activation`.
+ * grant and connection guards, since #42938 the keys of `sys_setting`,
+ * `sys_notification_preference` and `sys_metadata_activation`, and since #44073
+ * the guard of `sys_user_position`.
  * {@link SCHEMA_SYNC_INDEX_OWNERS} names each by the migration that builds it;
  * an index a later migration builds on `objectql:schema-synced` joins it there.
  *
@@ -34,7 +35,7 @@
  * - Only beside DDL apply performs. Apply announces the pass from its flush, and
  *   it flushes only when the boot deferred DDL (a skip-sync boot leaves its
  *   primary to its serving boot) and the plan lists a change to perform.
- * - [#42938] Three of them ARE such a change ({@link SchemaSyncIndexOwner.isWork}):
+ * - [#42938] Four of them ARE such a change ({@link SchemaSyncIndexOwner.isWork}):
  *   a database `apply` migrated before it built them has nothing else to apply,
  *   and a server under a role without DDL rights cannot build them for it. The
  *   grant and connection guards are not: missing alone, they wait for other work
@@ -143,7 +144,7 @@ function standsByStatement(
   };
 }
 
-/** [#42938] One of the three `createRuntimeIndexesAtSchemaSync` builds, asked through its own read. */
+/** [#42938] One of those `createRuntimeIndexesAtSchemaSync` builds, asked through its own read. */
 function runtimeIndexOn(table: string): Pick<SchemaSyncIndexOwner, 'seam' | 'standing' | 'obstacle' | 'form' | 'isWork'> {
   return {
     seam: (mp, engine) => mp.resolveIndexSeamForTable(engine, table),
@@ -171,6 +172,7 @@ const SCHEMA_SYNC_INDEX_OWNERS: Readonly<Record<string, SchemaSyncIndexOwner>> =
   ensureSysSettingIdentityIndex: { ...runtimeIndexOn('sys_setting'), replacesDeclared: true },
   ensureNotificationPreferenceIdentityIndex: { ...runtimeIndexOn('sys_notification_preference'), replacesDeclared: true },
   ensureActivationLedgerPackagelessIndex: runtimeIndexOn('sys_metadata_activation'),
+  ensureUserPositionUnitlessIndex: runtimeIndexOn('sys_user_position'),
 };
 
 /** The migrations {@link collectSchemaSyncIndexes} reads, for the pin that holds the list to its rule. */
@@ -200,9 +202,9 @@ export interface CollectSchemaSyncIndexesInput {
  * (module doc, "When apply builds it").
  *
  * [#42938] With no other change to perform, what decides is whether one of the
- * three that are work of their own is missing. If so apply runs, and builds
+ * four that are work of their own is missing. If so apply runs, and builds
  * every index listed; if not, apply does nothing, and only what keeps one of the
- * three from being called in place is listed: rows to settle, or a failed read.
+ * four from being called in place is listed: rows to settle, or a failed read.
  */
 export async function collectSchemaSyncIndexes(input: CollectSchemaSyncIndexesInput): Promise<SchemaSyncIndexStep[]> {
   if (input.schemaSync !== 'deferred') return [];

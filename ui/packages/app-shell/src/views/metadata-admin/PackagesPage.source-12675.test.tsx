@@ -44,6 +44,9 @@ import '@objectstack/formula';
 import '@objectstack/lint';
 import { t, tFormat } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 // Each fixture is a row as objectstack serves it since objectstack#24010: the
 // door that registered the package states `source`, beside `writable`.
@@ -101,7 +104,7 @@ async function serve(installLocal: boolean, served: Served) {
       const path = new URL(String(input), 'http://console.test').pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
       calls.push({ path, method });
-      if (path === '/api/v1/packages') return reply(200, { success: true, data: { packages: served.packages } });
+      if (path === '/api/v1/packages/summary') return reply(200, { success: true, data: { packages: served.packages } });
       // Not cloud-bound: the marketplace slice reads the local ledger.
       if (path === '/api/v1/cloud-connection/installed') return reply(404, {});
       if (path === '/api/v1/marketplace/install-local' && method === 'GET') {
@@ -311,7 +314,7 @@ describe('Packages — an origin or filter the Source boundary cannot place is r
     expect(await screen.findByTestId('packages-source-filter-error')).toHaveTextContent(
       tFormat(key, 'en', { value }),
     );
-    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/packages')).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/packages/summary')).toBe(true));
     expect(screen.queryAllByTestId('pkg-source')).toHaveLength(0);
   });
 });

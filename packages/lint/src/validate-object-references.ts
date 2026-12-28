@@ -56,6 +56,10 @@
  *     `config.objectName`, `actions[].objectName`. A miss is work that never
  *     happens: the seed loads nothing, the step fails every run, the action is
  *     carried by no page. An object the stack extends resolves at these three.
+ *   - [#46181] the object a shown answer value opens a record of —
+ *     `recordLink.object` on a `resultDialog` / `preflight` field and on a
+ *     column of a `format: 'table'` one. A miss draws the plain text for
+ *     every reader, and nothing says why. Resolved as the three above.
  *
  * ── Severity ladder (the point of the rule) ──────────────────────────────
  *
@@ -93,6 +97,7 @@ import { referenceCarrierOf, referenceTargetOf } from '@objectstack/spec/data';
 
 import { closureDependencyRemedy, packagesOf, recordsOf, suggestName } from './object-graph.js';
 import { walkFlowNodes } from './flow-walk.js';
+import { withoutTopLevelContext } from './top-level-context.js';
 import type { UserTextParams } from './finding-user-text.js';
 
 /**
@@ -108,6 +113,17 @@ const OBJECT_BOUND_FLOW_NODE_TYPES: ReadonlySet<string> = new Set([
   'delete_record',
   'screen',
 ]);
+
+/**
+ * [#37838 N5] The key the runtime files an object-less action under
+ * (`GLOBAL_ACTION_OBJECT_KEY`, `@objectstack/objectql`). Written out as an
+ * action's `objectName` it is refused like any other name no object carries;
+ * what the author means by it is said by leaving the key out, so the finding
+ * says that instead of asking for an object.
+ */
+const OBJECT_LESS_ACTION_KEY = 'global';
+const OBJECT_LESS_ACTION_REMEDY =
+  'Remove `objectName`: an action that belongs to no object leaves it out, and "global" is not an object name';
 
 /** Materialized once for the repeated edit-distance scans in `suggestName`. */
 const PLATFORM_NAMES: readonly string[] = [...PLATFORM_PROVIDED_OBJECT_NAMES];
@@ -664,12 +680,17 @@ export function validateObjectReferences(
   // host that hands none over supplied no universe, and an app that declares
   // none binds objects its dependencies own. Under a stated closure an empty
   // set is still a verdict (#24563): every binding is then outside it.
-  const noUniverse = resolvable.size === 0 && !closure;
-  const checkBound = (target: string | undefined, where: string, path: string, subject: string, advisory = false) => {
+  // [#45158] An object only the top level declares resolves a name; it does not
+  // make a package that declares none one that owns every object it binds.
+  const noUniverse = !closure && ownObjects.size === 0
+    && artifactProvidedObjectNames(withoutTopLevelContext(stack)).length === 0;
+  const checkBound = (
+    target: string | undefined, where: string, path: string, subject: string, advisory = false, remedy = '',
+  ) => {
     if (noUniverse) return;
     const name = strName(target);
     if (name && extended.has(name)) return;
-    check(name, where, path, subject, '', undefined, advisory);
+    check(name, where, path, subject, remedy, undefined, advisory);
   };
   // [#35143] A flow node's miss is refused only where this stack is enough to
   // know: under a stated closure, or against the whole served collection. On
@@ -712,8 +733,49 @@ export function validateObjectReferences(
       `action "${strName(action.name) ?? `#${ai}`}"`,
       `actions[${ai}].objectName`,
       'action object',
+      false,
+      action.objectName === OBJECT_LESS_ACTION_KEY ? OBJECT_LESS_ACTION_REMEDY : '',
     );
   }
+
+  // ── Action answers → `recordLink.object` (#46181) ──
+  // `resultDialog.fields` and `preflight.fields` are one row contract, a field
+  // or a table column naming the record its text opens. The console draws a
+  // link only for an object it serves the reader, so a name nothing defines
+  // reads as "this person may not open it" and the text stays plain. Bound the
+  // way the sites above are: a link into an object this stack extends is a
+  // design, and no object universe is no verdict.
+  const checkRecordLinks = (action: AnyRec, actionPath: string, actionLabel: string) => {
+    for (const block of ['resultDialog', 'preflight'] as const) {
+      const rows = recordsOf((action[block] as AnyRec | null | undefined)?.fields);
+      const checkRow = (row: AnyRec, path: string, label: string) => checkBound(
+        strName((row.recordLink as AnyRec | null | undefined)?.object),
+        `${actionLabel} · ${block} ${label}`,
+        `${path}.recordLink.object`,
+        'record link object',
+      );
+      rows.forEach((row, ri) => {
+        const rowPath = `${actionPath}.${block}.fields[${ri}]`;
+        const label = `field "${strName(row.path) ?? `#${ri}`}"`;
+        checkRow(row, rowPath, label);
+        recordsOf(row.columns).forEach((column, ci) => {
+          checkRow(column, `${rowPath}.columns[${ci}]`, `${label} · column "${strName(column.path) ?? `#${ci}`}"`);
+        });
+      });
+    }
+  };
+  globalActions.forEach((action, ai) => {
+    checkRecordLinks(action, `actions[${ai}]`, `action "${strName(action.name) ?? `#${ai}`}"`);
+  });
+  objects.forEach((obj, oi) => {
+    recordsOf(obj.actions).forEach((action, ai) => {
+      checkRecordLinks(
+        action,
+        `objects[${oi}].actions[${ai}]`,
+        `object "${strName(obj.name) ?? `#${oi}`}" · action "${strName(action.name) ?? `#${ai}`}"`,
+      );
+    });
+  });
 
   // ── App navigation → requiresObject gates (and gated objectName) ──
   const apps = recordsOf(stack.apps);

@@ -104,7 +104,9 @@ export const PositionSchema = lazySchema(() => strictObject(
    * with the deployment's baseline sets; a package does not name it here, it
    * marks its baseline with `isDefault` on the permission set.
    */
-  permissionSets: z.array(SnakeCaseIdentifierSchema).optional().describe(
+  // `xReference: 'permission'`: the property's name does not spell the type, so
+  // the reference index (`reference-sites.ts`) reads the binding declared here.
+  permissionSets: z.array(SnakeCaseIdentifierSchema).meta({ xReference: 'permission' }).optional().describe(
     'ADR-0131 D3/D4: the permission sets this position distributes, by name (resolved in the environment catalog).',
   ),
 

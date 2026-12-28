@@ -14,6 +14,11 @@
 //   - `true` / `'organization'` — one holder per organization: a second
 //     record holding the value in the SAME organization is refused, and a
 //     record in ANOTHER organization may hold it too;
+//   - `'company'` — one holder per company, by the company the record itself
+//     names, the records without one being one group. The fixtures name no
+//     company, so both holders are of that group: refused in the same
+//     organization, admitted in another. That two COMPANIES may each hold the
+//     value is not probed here;
 //   - `'global'` — one holder across the whole installation: refused in both;
 //   - on an object with no organization column (`isTenancyDisabled`, ADR-0066)
 //     both per-organization spellings degrade to the column alone, so the
@@ -76,6 +81,7 @@ import {
   FieldSchema,
   REFERENCE_VALUE_TYPES,
   RUNTIME_OWNED_FIELD_TYPES,
+  isCompanyUnique,
   isGlobalUnique,
   isMultiValueField,
   isTenancyDisabled,
@@ -89,7 +95,7 @@ import {
 import type { VerifyStack } from './harness.js';
 
 /** A scope a declaration can state (`UniqueScopeSchema`, minus `false`). */
-export type DeclaredUniqueScope = true | 'organization' | 'global';
+export type DeclaredUniqueScope = true | 'organization' | 'company' | 'global';
 
 /** The door a probe writes through. */
 export type UniqueScopeDoor = 'rest' | 'system';
@@ -136,8 +142,8 @@ export interface UniqueScopeCase {
   type: string;
   /** The scope the declaration states, as the spec's parse of the field carries it. */
   declared?: DeclaredUniqueScope;
-  /** `'organization'` for `true` and `'organization'` (synonyms), `'global'` for `'global'`. */
-  scope?: 'organization' | 'global';
+  /** The declared word; `'organization'` for its synonym `true`. */
+  scope?: Exclude<DeclaredUniqueScope, true>;
   /** Whether the object carries an organization column (`false` = `tenancy.enabled: false`). */
   organizationColumn: boolean;
   /** What a second holder in ANOTHER organization meets. */
@@ -220,7 +226,7 @@ export function deriveUniqueScopeCases(config: any): UniqueScopeCase[] {
       }
       const declared = parsed.data.unique;
       if (!isUniqueDeclared(declared)) continue;
-      const scope = isGlobalUnique(declared) ? 'global' : 'organization';
+      const scope = isGlobalUnique(declared) ? 'global' : isCompanyUnique(declared) ? 'company' : 'organization';
       const c: UniqueScopeCase = {
         object: obj.name,
         field,
@@ -308,7 +314,7 @@ export interface UniqueScopeFieldResult {
   field: string;
   type: string;
   declared?: DeclaredUniqueScope;
-  scope?: 'organization' | 'global';
+  scope?: UniqueScopeCase['scope'];
   organizationColumn: boolean;
   across?: 'admitted' | 'refused';
   doors: UniqueScopeDoor[];
@@ -333,7 +339,7 @@ export interface UniqueScopeReport {
   summary: {
     fields: number;
     /** Fields probed (neither excluded nor not-derivable), per declared scope. */
-    probed: { organization: number; global: number };
+    probed: { organization: number; company: number; global: number };
     proven: number;
     contradicted: number;
     failed: number;
@@ -832,7 +838,7 @@ export async function runUniqueScopeProofs(
 
   const all = results.flatMap((r) => r.probes);
   const count = (s: UniqueScopeFieldStatus) => results.filter((r) => r.status === s).length;
-  const probed = (scope: 'organization' | 'global') =>
+  const probed = (scope: Exclude<DeclaredUniqueScope, true>) =>
     results.filter((r) => r.scope === scope && r.status !== 'excluded' && r.status !== 'not-derivable').length;
   return {
     app: config?.manifest?.id ?? config?.manifest?.namespace ?? 'app',
@@ -845,7 +851,7 @@ export async function runUniqueScopeProofs(
     results,
     summary: {
       fields: results.length,
-      probed: { organization: probed('organization'), global: probed('global') },
+      probed: { organization: probed('organization'), company: probed('company'), global: probed('global') },
       proven: count('proven'),
       contradicted: count('contradicted'),
       failed: count('failed'),
@@ -891,7 +897,7 @@ export function formatUniqueScopeReport(report: UniqueScopeReport): string {
   lines.push(
     `  ── ${s.proven} proven, ${s.contradicted} CONTRADICTED, ${s.failed} FAILED, ${s.inconclusive} inconclusive, ` +
       `${s.excluded} excluded, ${s.notDerivable} not derivable ` +
-      `(probed: ${s.probed.organization} per organization, ${s.probed.global} global; ` +
+      `(probed: ${s.probed.organization} per organization, ${s.probed.company > 0 ? `${s.probed.company} per company, ` : ''}${s.probed.global} global; ` +
       `${s.probes} writes: ${s.held} held, ${s.contradictions} contradicted, ${s.unattributed} unattributed, ${s.faults} faulted, ${s.notRun} not run)`,
   );
   return lines.join('\n');

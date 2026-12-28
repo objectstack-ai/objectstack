@@ -155,6 +155,39 @@ describe('[#12027] SchemaRegistry collision warning is order-symmetric', () => {
     expect(lateOrder[0]).toContain('already');
   });
 
+  it('[#42847] a row of ANOTHER package is not said to replace the packaged definition', () => {
+    const HR = 'com.acme.hr';
+    registry.registerItem('flow', { name: 'nightly_sync', label: 'packaged' }, 'name', PKG);
+
+    const lines = collisionsDuring(() => {
+      registry.registerItem('flow', { name: 'nightly_sync', label: 'HR', _packageId: HR }, 'name', undefined, { storedRowPackage: HR });
+    });
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`package '${PKG}'`);
+    expect(lines[0]).toContain(`package '${HR}'`);
+    expect(lines[0]).not.toContain('every read');
+    expect(lines[0]).not.toContain('shadows');
+    // What the line says of each read, on the registry itself.
+    expect(registry.getItem<any>('flow', 'nightly_sync', PKG)?.label).toBe('packaged');
+    expect(registry.getItem<any>('flow', 'nightly_sync', HR)?.label).toBe('HR');
+    expect(registry.getItem<any>('flow', 'nightly_sync')?.label).toBe('HR');
+  });
+
+  it('[#42847] no log line carries a NUL, for a stored row bound to a package', () => {
+    registry.logLevel = 'info';
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    collisionsDuring(() => {
+      for (const label of ['a', 'b']) registry.registerItem('permission', { name: 'sales_user', label }, 'name', undefined, { storedRowPackage: PKG });
+      registry.unregisterItem('permission', 'sales_user');
+    });
+    const lines = spy.mock.calls.map((args) => String(args[0]));
+    expect(lines).toContain(`[Registry] Registered permission: ${PKG}:sales_user (stored row)`);
+    expect(lines).toContain(`[Registry] Overwriting permission: ${PKG}:sales_user (stored row)`);
+    expect(lines).toContain(`[Registry] Unregistered permission: ${PKG}:sales_user (stored row)`);
+    expect(lines.filter((line) => line.includes('\u0000'))).toEqual([]);
+  });
+
   it('a discriminated bundle member is judged against its OWN member key', () => {
     // [#7730] `email_template` is keyed by (name, locale). The overlay slot the
     // warning asks about is the member with the SAME discriminator, so the

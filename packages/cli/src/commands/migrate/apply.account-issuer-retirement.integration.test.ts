@@ -20,6 +20,14 @@ import '@objectstack/objectql';
 import '@objectstack/plugin-auth';
 import '@objectstack/plugin-security';
 import '@objectstack/plugin-audit';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
+import '@objectstack/rest';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 /**
  * [#22506] The `sys_account.issuer` retirement, end to end on the shape that
@@ -50,6 +58,11 @@ import '@objectstack/plugin-audit';
  * `sys_activity` `create_table` that no apply can clear (the rotation-declared
  * object the composed audit plugin registers, previewed from the rotator's
  * facts since this card).
+ *
+ * [#46411] They read one UTC day: `Date` is held at the moment the file starts,
+ * as in `sqlite-wasm.integration.test.ts`. `sys_activity` keeps one table per
+ * UTC day, so a midnight between the apply and the re-plan would leave the new
+ * day's table rightly pending. Timers stay real.
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -131,6 +144,8 @@ function accountShape(): { columns: string[]; indexes: string[] } {
 }
 
 beforeAll(async () => {
+  // `Date` alone: with no fake timers installed, `setSystemTime` leaves every timer real.
+  vi.setSystemTime(new Date());
   for (const key of [...OVERRIDING_ENV, 'NODE_ENV'] as const) savedEnv[key] = process.env[key];
   for (const key of OVERRIDING_ENV) delete process.env[key];
   dir = mkdtempSync(join(tmpdir(), 'os-22506-issuer-'));
@@ -176,6 +191,7 @@ beforeAll(async () => {
 }, CASE_TIMEOUT_MS);
 
 afterAll(() => {
+  vi.useRealTimers();
   process.chdir(savedCwd);
   for (const [key, value] of Object.entries(savedEnv)) {
     if (value === undefined) delete process.env[key];

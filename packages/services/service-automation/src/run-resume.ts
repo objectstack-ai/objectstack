@@ -25,11 +25,15 @@
  * are still called by the engine.
  */
 
-import { decisionEndsAgentChain } from '@objectstack/core';
+import { carryAdmittedSession, decisionEndsAgentChain, withoutAdmittedSession } from '@objectstack/core';
 import { branchesNotNaming } from './dag-traversal.js';
+import { admitSuppliedValues, refuseLongOutputKeys, refuseUnaskedSupply } from './engine-resume-admission.js';
+import { refuseEarlyWaitEnd } from './timed-wait-admission.js';
 import { withFlowRunSlot } from './flow-slots.js';
+import { stampFlowBodyOwner } from './flow-body-owner.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
-import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
+import { endedWithCalledRun, wasEndedByJudge, type askResumeJudges } from './resume-judges.js';
+import { deriveRunLinks, isRunLinkStamped, markResumed, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
 import { adoptRunRecordChangeChain } from './record-change-chain.js';
 import type { FlowNodeParsed, FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
@@ -39,14 +43,15 @@ import { runIsUnscopedUserMode, flowTouchesData, runAccessibleOrgIds, runDecided
 import { refuseNode } from './guard-refusal.js';
 import { boundAsDecisionDelegation, decisionDelegationOf } from './run-decision-delegation.js';
 import { withoutStoredPosts } from './resumed-run-posts.js';
-import { carryResumedChildEnding, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
+import { carryResumedChildEnding, childEndingContextOf, decidingSignalOf, journalledRunOf, withChildEndingContext } from './run-parent-delegation.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { carriedRefusalOfResult, readCarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
 import { dropEventsOf, foldDropEvents } from './run-dropped-fields.js';
-import { noteTenantCurrencyReadFault } from './builtin/template.js';
+import { carryTenantCurrencyReadFault, noteTenantCurrencyReadFault } from './builtin/template.js';
 import { HeldValueCycleError, RESERVED_VARIABLE_KEY_REFUSAL, copyHeldValue, scopeContainer } from './scope-key-segments.js';
 import { mapItemCancelledVariable, type MapItemCancelledMarker } from './builtin/map-node.js';
+import { failedAtOrAfter, takesConsumedSuspension } from './suspension-park-if-absent.js';
 // The values below (`buildRunTrigger`, `FlowRefusalSignal`, `isRefusalSignal`,
 // `isSuspendSignal`, `isRetryableResumeRefusal`, `carriesSubflowChildOutput`,
 // `applyResumeSignal`, `reservedResumeSignalKeys`, `engineBuilt`, `activeMsAtPause` and `waitOfPausedRun`) are read only inside the function bodies, at call
@@ -75,6 +80,10 @@ import {
     type SuspensionReleaseReason,
 } from './engine.js';
 import { isEngineBuilt, tellsEndOf } from './engine-resume.js';
+import { childRunFailedSignal, childRunFailureOf, takesChildRunFailure, totalsOfFailedRun, wentPastRun, type ChildRunFailure } from './child-run-failure.js';
+import { handedOverBy, keptResultSignal } from './handed-over-result.js';
+import { namedForCaller, refuseOtherScreen } from './resume-named-screen.js';
+import { noted, setAside, withUnusedAnswer } from './unused-answer.js';
 import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
@@ -82,7 +91,7 @@ import type { SuspensionModule } from './engine-suspension.js';
 import type { SuspendedRunsModule } from './engine-suspended-runs.js';
 import type { ResumeAdmissionModule } from './engine-resume-admission.js';
 import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
-import type { SubflowBubbleModule } from './engine-subflow-bubble.js';
+import type { FailedRunEnding, SubflowBubbleModule } from './engine-subflow-bubble.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 
@@ -123,6 +132,8 @@ export interface RunResumeHost {
     readonly tenantCurrencyResolver: EngineCollaborators['tenantCurrencyResolver'];
     readonly recordExpander: EngineCollaborators['recordExpander'];
     readonly refuseGatedResume: ResumeAdmissionModule['refuseGatedResume'];
+    readonly resolveSuspensionChainForCancel: ResumeAdmissionModule['resolveSuspensionChainForCancel'];
+    readonly askResumeJudges: OmitThisParameter<typeof askResumeJudges>;
     readonly resumeInternal: SuspensionModule['resumeInternal'];
     readonly resolveSuspensionChain: ResumeAdmissionModule['resolveSuspensionChain'];
     readonly resolveSuspendedNodeType: ResumeAdmissionModule['resolveSuspendedNodeType'];
@@ -139,14 +150,19 @@ export interface RunResumeHost {
     readonly forgetSuspendedRun: SuspendedRunsModule['forgetSuspendedRun'];
     readonly recordLog: RunModule['recordLog'];
     readonly nodeTypeVocabularySealed: ExtensionsModule['nodeTypeVocabularySealed'];
-    readonly claimAdvance: ResumeAdmissionModule['claimAdvance'];
     readonly claimMarkedAdvance: ResumeAdmissionModule['claimMarkedAdvance'];
     readonly releaseAdvance: ResumeAdmissionModule['releaseAdvance'];
     readonly releaseHandedAdvance: ResumeAdmissionModule['releaseHandedAdvance'];
+    readonly claimFailedAncestor: ResumeAdmissionModule['claimFailedAncestor'];
+    readonly releaseFailedAncestor: ResumeAdmissionModule['releaseFailedAncestor'];
     readonly keepUndelivered: SubflowBubbleModule['keepUndelivered'];
     readonly calledRunStanding: ResumeAdmissionModule['calledRunStanding'];
     readonly loadSuspendedRun: SuspendedRunsModule['loadSuspendedRun'];
     readonly failSuspendedRun: SubflowBubbleModule['failSuspendedRun'];
+    /** The ancestor that waits for the failed run `childRunId`, once it has parked: `SubflowBubbleModule#loadParkedAncestor`. */
+    readonly loadParkedAncestor: (parentRunId: string, childRunId: string | undefined) => Promise<SuspendedRun | null>;
+    /** `SubflowBubbleModule#handFailureUp`, under the walk's deadline. */
+    readonly handFailureUp: (parent: SuspendedRun, failure: ChildRunFailure, left: FailedRunEnding | undefined) => Promise<boolean>;
     readonly consumedSuspensions: ConsumedSuspensionModule['consumedSuspensions'];
     readonly releaseSuspension: ExtensionsModule['releaseSuspension'];
     readonly subflowParentStrands: SubflowBubbleModule['subflowParentStrands'];
@@ -181,7 +197,9 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
     // every data node's ObjectQL context by `resolveRunDataContext`, and
     // persisted with a suspended run so it survives pause/resume — including a
     // cold resume after a restart (#3456). Provenance, not authorization.
-    const runContext: AutomationContext = {
+    // Whose flow it is shares it too, and is this flow's whatever `context`
+    // brought (`./flow-body-owner.ts`).
+    const runContext: AutomationContext = stampFlowBodyOwner<AutomationContext>({
         ...(context ?? {}),
         runAs: flow.runAs ?? 'user',
         // `flowName` shares the same lifetime and construction point: it feeds
@@ -189,7 +207,7 @@ export async function resolveRunContext(this: Pick<RunResumeHost, 'seedRunGrants
         // runs that resolve no user (#4366).
         flowName: flow.name,
         ...(runId ? { flowRunId: runId } : {}),
-    };
+    }, flow);
     // The run's own copy of a plain record it was handed (`copyHeldValue`).
     // When the start node declares lookups (`expandDeclaredLookups`, at the
     // end), they are grafted into a new top-level record that replaces this
@@ -455,7 +473,9 @@ export async function resolveDecisionSegmentContext(
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationContext> {
-    return withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
+    const segment = await withTenantCurrency.call(this, withoutStoredPosts(await deciderSegmentContext.call(this, run, signal), run.context));
+    // The session that admitted the request behind this resume, never the one the run started with.
+    return carryAdmittedSession(signal, withoutAdmittedSession(segment));
 }
 
 /**
@@ -666,9 +686,18 @@ export async function expandDeclaredLookups(this: Pick<RunResumeHost, 'recordExp
     }
 }
 
-/** The body of {@link AutomationEngine.resume}, moved unedited; that method's docblock is its contract. */
-export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 'resumeInternal'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
-    const gated = await this.refuseGatedResume(runId, signal);
+/** The signals the public door let in with its gate still to ask, by the frame that loads the run they resume. */
+const gateToAsk = new WeakSet<ResumeSignal>();
+
+/** The body of {@link AutomationEngine.resume}; that method's docblock is its contract. */
+export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 'resumeInternal' | 'logger'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
+    const long = signal && refuseLongOutputKeys(this.logger, runId, signal);
+    if (long) return long;
+    // [#44840] The service that owns the pause is let through by the gate, and
+    // the frame that loads the pause asks it everything the gate asks of a pause
+    // that waits for no other run. So its resume reads the run once: the gate is
+    // asked there, and only of a run that waits for another one.
+    const gated = signal?.[RESUME_AUTHORITY_SERVICE] ? null : await this.refuseGatedResume(runId, signal);
     // A continuation past a cancelled `map` item is that map's own pause's to
     // build: the frame that loads the pause asks again (`refuseTakenPause`).
     if (gated && !('continueWith' in gated)) return gated;
@@ -682,11 +711,12 @@ export async function resume(this: Pick<RunResumeHost, 'refuseGatedResume' | 're
     // The HTTP door has always assembled `{}` for an empty body; this makes
     // the two doors agree, and the only exemption left is the engine's own
     // continuation, which proves itself by BUILDING an engine-built signal.
-    // A pause with no screen contract — `wait`, `approval`, a message-only
-    // or object-form screen — is untouched: an empty submission against no
-    // declared fields is conformant, so the wait node's timer wake
-    // (`engine.resume(runId)`) continues exactly as before.
-    return this.resumeInternal(runId, signal ?? {}, false);
+    // A pause with no field contract — `wait`, `approval`, a message-only
+    // or object-form screen — asks for nothing an empty submission lacks, so
+    // a `wait` that waits for a signal continues on it.
+    const sent = noted(signal ?? {});
+    if (signal?.[RESUME_AUTHORITY_SERVICE]) gateToAsk.add(sent);
+    return withUnusedAnswer(await this.resumeInternal(runId, sent, false), sent);
 }
 
 /**
@@ -715,9 +745,33 @@ export interface GatedResumeContinuation {
 
 /** The body of `ResumeAdmissionModule#refuseGatedResume`; that method's docblock is its contract. */
 export async function refuseGatedResume(this: Pick<RunResumeHost, 'resolveSuspensionChain' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult | GatedResumeContinuation | null> {
-    const chain = await this.resolveSuspensionChain(runId);
+    return judgeSuspensionChain.call(this, runId, await this.resolveSuspensionChain(runId), signal);
+}
+
+/** The correlation of a pause that waits for another run: how it waits, and for which. */
+const LINKED_PAUSE = /^(subflow|map):(.+)$/;
+
+/** Whether `run` is parked at a `map` item. */
+const waitsForItem = (run: SuspendedRun): boolean => typeof run.correlation === 'string' && run.correlation.startsWith('map:');
+
+/** What a resume of `runId` is answered for the pauses `chain` holds, its own first; `null` when it may go on. */
+async function judgeSuspensionChain(
+    this: Pick<RunResumeHost, 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>,
+    runId: string,
+    chain: readonly SuspendedRun[],
+    signal?: ResumeSignal,
+): Promise<AutomationResult | GatedResumeContinuation | null> {
     const run = chain[chain.length - 1];
     if (!run) return null;
+
+    // The answer to another screen is told that the run moved on, whatever this
+    // pause would refuse it for. Not asked here where an item or a called run
+    // stands between: an item is resumed by its own id, and a called run with no
+    // pause to read is `resumeInternal`'s to judge.
+    if (!chain.slice(0, -1).some(waitsForItem) && !run.correlation?.startsWith('subflow:')) {
+        const other = refuseOtherScreen(runId, run, signal);
+        if (other) return other;
+    }
 
     const nodeType = this.resolveSuspendedNodeType(run);
     // Authority first: an item only its owning service may continue keeps
@@ -794,29 +848,43 @@ function refusePauseAuthority(
  * - A signal that names the pause it answers (`ResumeSignal.correlation`)
  *   takes only that one, whoever built it; the empty one names a pause that has
  *   none.
+ * - A caller's signal that names the screen it answers
+ *   (`ResumeSignal.screenNodeId`) takes only a pause that shows that screen.
  * - A signal the engine built tells the end of one run, and takes only the
  *   pause that waits for that run.
  * - A caller's signal at a run waiting for a run it called (`subflow:`) is not
  *   judged here: it goes down to the called run, whose own frame asks this of
  *   its own pause.
- * - A caller's signal at a run waiting for a `map` item is put to the gate
- *   again, and goes on only past the item this pause waits for.
+ * - A caller's signal at a run waiting for a `map` item is put to the gate's
+ *   question again, on pauses that were read: a store that cannot be read
+ *   refuses it. It goes on only past the item this pause waits for.
  * - Every other pause is judged by its node, whoever built the signal.
  */
 async function refuseTakenPause(
-    this: Pick<RunResumeHost, 'refuseGatedResume' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'logger'>,
+    this: Pick<RunResumeHost, 'resolveSuspensionChainForCancel' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>,
     run: SuspendedRun,
     signal: ResumeSignal,
 ): Promise<AutomationResult | GatedResumeContinuation | null> {
     if (signal.correlation !== undefined && signal.correlation !== (run.correlation ?? '')) return refuseMovedPause(run);
-    const [, link, awaited] = /^(subflow|map):(.+)$/.exec(run.correlation ?? '') ?? [];
+    const [, link, awaited] = LINKED_PAUSE.exec(run.correlation ?? '') ?? [];
     if (!awaited) {
-        const refused = refusePauseAuthority.call(this, run.runId, run, signal);
+        const refused = refuseOtherScreen(run.runId, run, signal) ?? refusePauseAuthority.call(this, run.runId, run, signal);
         return refused ?? (isEngineBuilt(signal) ? refuseMovedPause(run) : null);
     }
     if (isEngineBuilt(signal)) return tellsEndOf(signal, awaited) ? null : refuseMovedPause(run);
     if (link === 'subflow') return null;
-    const gated = await this.refuseGatedResume(run.runId, signal);
+    const { chain, unreadable } = await this.resolveSuspensionChainForCancel(run.runId);
+    if (unreadable) {
+        return {
+            success: false,
+            code: 'STORE_UNAVAILABLE',
+            error:
+                `Run '${run.runId}' is waiting on item run '${awaited}', and the durable suspended-run store could not be ` +
+                `read — nothing was changed; retry once the store is available: ${(unreadable.cause as Error)?.message ?? String(unreadable.cause)}`,
+        };
+    }
+    if (chain[0]?.correlation !== run.correlation) return refuseMovedPause(run);
+    const gated = await judgeSuspensionChain.call(this, run.runId, chain, signal);
     return gated && 'continueWith' in gated && !tellsEndOf(gated.continueWith, awaited) ? refuseMovedPause(run) : gated;
 }
 
@@ -834,8 +902,8 @@ function refuseMovedPause(run: SuspendedRun): AutomationResult {
 /**
  * A calling flow waits for the flow it called: the answer of a resume of `run`
  * while run `childRunId`, which it called, has no pause to read and is not
- * known to have ended. Nothing was taken from either. `null` when the called
- * run has ended and `run` may go on.
+ * known to have ended without a result. Nothing was taken from either. `null`
+ * when the called run has ended with none and `run` may go on.
  */
 async function refuseUnendedCalledRun(
     this: Pick<RunResumeHost, 'calledRunStanding' | 'logger'>,
@@ -855,11 +923,26 @@ async function refuseUnendedCalledRun(
         };
     }
     if (standing === 'ended') return null;
+    if (standing === 'completed') {
+        this.logger.warn(
+            `[automation] refused resume of run '${run.runId}': parked on subflow node '${run.nodeId}', and run ` +
+                `'${childRunId}', which it called, completed with a result that is not kept. End the waiting run with ` +
+                `cancelRun('${run.runId}') and start it again.`,
+        );
+        return {
+            success: false,
+            code: MAP_ITEM_PENDING_REFUSAL_CODE,
+            error:
+                `Run '${run.runId}' is waiting on run '${childRunId}', which completed with a result that is not kept for ` +
+                `it — nothing was changed. To end it, cancel run '${run.runId}' and start it again`,
+        };
+    }
     const why = standing === 'advancing'
         ? `which is being resumed and has neither parked again nor ended`
         : `which is no longer suspended and has no end on record`;
     const remedy = standing === 'advancing'
-        ? `Retry once run '${childRunId}' has parked again or ended. If this answer stays, because the process resuming it ` +
+        ? `Once run '${childRunId}' has parked again or ended, read the run again before resuming it: it can be at another ` +
+          `step by then. If this answer stays, because the process resuming run '${childRunId}' ` +
           `stopped or its result could not be handed over, retrying does not help: cancel run '${run.runId}' to end it`
         : `Retrying does not help unless its run history was unreachable: cancel run '${run.runId}' to end it`;
     this.logger.warn(
@@ -893,7 +976,7 @@ const foundNoSuspension = new WeakSet<AutomationResult>();
 function refuseMapItemSkip(this: Pick<RunResumeHost, 'logger'>, runId: string, chain: readonly SuspendedRun[]): AutomationResult | null {
     for (let i = chain.length - 2; i >= 0; i--) {
         const link = chain[i]!;
-        if (typeof link.correlation !== 'string' || !link.correlation.startsWith('map:')) continue;
+        if (!waitsForItem(link)) continue;
         const item = chain[i + 1]!;
         const at = link.runId === runId ? `'${link.nodeId}'` : `'${link.nodeId}' (linked run '${link.runId}')`;
         this.logger.warn(
@@ -911,6 +994,11 @@ function refuseMapItemSkip(this: Pick<RunResumeHost, 'logger'>, runId: string, c
         };
     }
     return null;
+}
+
+/** Whether `signal` names no key a caller may not set: one that does is refused, never set aside. */
+function setsNothingReserved(signal: ResumeSignal | undefined, nodeId: string): boolean {
+    return !signal || (applyResumeSignal(new Map(), signal, nodeId).length === 0 && reservedResumeSignalKeys(signal).length === 0);
 }
 
 /** What `signal` says about who resumes and which pause it answers, without the values and the branch it carries. */
@@ -942,6 +1030,8 @@ function clearCallResult(variables: Map<string, unknown>, flow: FlowParsed, node
  *  - `cancelled` (an operator's `cancelRun`, which never touches the parent):
  *    the map may go on, and the continuation tells it to record the item's
  *    {@link MapItemCancelledMarker} in its slot;
+ *  - completed, with its output kept with the pause ({@link SuspendedRun.handedOver}):
+ *    the map records that output;
  *  - anything else — no history row, an unreadable store (`getRun` degrades to
  *    `null`), a run that completed without bubbling, a consumed strand: the map
  *    cannot record what happened to the item, so the resume is refused with
@@ -966,6 +1056,10 @@ async function continuePastCancelledMapItem(
     if (typeof link.correlation !== 'string' || !link.correlation.startsWith('map:')) return null;
     const itemRunId = link.correlation.slice('map:'.length);
     if (!itemRunId) return null;
+
+    // The item completed and its output is kept with this pause.
+    const kept = keptResultSignal(link, whoResumes(signal));
+    if (kept) return setsNothingReserved(signal, link.nodeId) ? { continueWith: kept } : null;
 
     const item = await this.getRun(itemRunId);
     if (item?.status !== 'cancelled') {
@@ -1149,10 +1243,19 @@ export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' |
     // lost durability at `error`).
     if (this.cacheOnlySuspensions.has(runId)) {
         // Unless its history says it has ended: then the save did land, and
-        // another process ended the run. `failed` does not say so, since a
-        // run put back by an operator keeps that record while it waits again.
-        const ended = await this.store.loadTerminal?.(runId).catch(() => null);
-        if (!ended || ended.status === 'failed') return heldSuspensionCopy(this.suspendedRuns.get(runId), this.logger);
+        // another process ended the run. `failed` alone does not say so, since
+        // a run put back by an operator keeps that record while it waits again.
+        // It does where the pause it consumed is the held one or a later one
+        // (`failedAtOrAfter`), over a store that takes that pause off the
+        // record when it puts the run back.
+        // A history that cannot be read says neither, so its error is thrown
+        // as the read above throws its own, and the held pause and its mark
+        // stay for the next read.
+        const ended = await this.store.loadTerminal?.(runId);
+        const held = this.suspendedRuns.get(runId);
+        const hasEnded = ended != null
+            && (ended.status !== 'failed' || (takesConsumedSuspension(this.store) && failedAtOrAfter(held, ended)));
+        if (!hasEnded) return heldSuspensionCopy(held, this.logger);
         this.cacheOnlySuspensions.delete(runId);
     }
     // [#15832] The store ANSWERED, and the answer is "no row". Any entry
@@ -1211,17 +1314,29 @@ export function creditChildRun(
     }
 }
 
+/**
+ * The totals of a run that fails where it waited: its own steps, with what the
+ * failed run it waited for adds ({@link totalsOfFailedRun}). `run` keeps its own
+ * log as it is: a restore runs the nested run again, which then counts afresh.
+ */
+function totalsWhereItWaited(run: Pick<SuspendedRun, 'steps' | 'nodeId'>, nested: FlowRunSummary | undefined): FlowRunSummary {
+    const steps = [...run.steps];
+    creditChildRun(steps, run.nodeId, totalsOfFailedRun(nested));
+    return summarizeRun(steps);
+}
+
 /** The body of `SubflowBubbleModule#failSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function failSuspendedRun(
     this: Pick<RunResumeHost, 'journalConsumedSuspension' | 'forgetSuspendedRun' | 'recordLog'>,
     run: SuspendedRun,
     error: string,
     repairableDescendant?: string,
+    durableRecordAlreadyConsumed = false,
 ): Promise<void> {
     const consumed = repairableDescendant !== undefined
         ? this.journalConsumedSuspension(run, run.steps.length, error, run.variables)
         : undefined;
-    await this.forgetSuspendedRun(run, 'failed');
+    await this.forgetSuspendedRun(run, 'failed', durableRecordAlreadyConsumed);
     // [#32284] It failed WHERE it waited: everything since its pause is wait.
     const durationMs = Date.now() - run.startTime;
     this.recordLog({
@@ -1300,10 +1415,13 @@ export async function resolveResumeTarget(
 }
 
 /** The body of {@link ExtensionsModule.settleUnresumableSuspension}, moved unedited; that method's docblock is its contract. */
-export async function settleUnresumableSuspension(this: Pick<RunResumeHost, 'nodeTypeVocabularySealed' | 'claimAdvance' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'recordLog' | 'logger'>, run: SuspendedRun, cause: string): Promise<AutomationResult> {
+export async function settleUnresumableSuspension(this: Pick<RunResumeHost, 'nodeTypeVocabularySealed' | 'claimMarkedAdvance' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'recordLog' | 'logger'>, run: SuspendedRun, cause: string): Promise<AutomationResult> {
     const refusal: AutomationResult = { success: false, code: 'RUN_NOT_FOUND', error: cause };
     if (!this.nodeTypeVocabularySealed) return refusal;
-    const claim = await this.claimAdvance(run);
+    // Marked, as a resume that goes on is: the run that waits for this one is
+    // not taken past it before it is failed too. The resume that settles this
+    // run releases the mark when it returns.
+    const claim = await this.claimMarkedAdvance(run);
     if (claim.kind === 'lost') {
         // [#15832] The store answered and holds no row where this replica
         // read one, so whatever snapshot this process still holds is stale.
@@ -1356,7 +1474,38 @@ export async function settleUnresumableSuspension(this: Pick<RunResumeHost, 'nod
             describeThrownForLog(bookkeeping),
         );
     }
+    settledAsFailed.add(refusal);
     return refusal;
+}
+
+/** The answers of {@link settleUnresumableSuspension} that failed the run, told from those that left it to a later resume or to another consumer. */
+const settledAsFailed = new WeakSet<AutomationResult>();
+
+/**
+ * The totals of a run that {@link resumeInternal} failed where it waited, for
+ * the frame above that goes on past it. Beside the answer, not in it: no
+ * caller of a resume is told them.
+ */
+const totalsWhereFailed = new WeakMap<AutomationResult, FlowRunSummary>();
+
+/**
+ * Fail the runs above `run`, which has just failed without running a node of
+ * its own: the run it called failed, or its flow is gone. Never throws: `run`
+ * is failed, and its caller is answered why, whatever a write for a run above did.
+ */
+async function failRunsAbove(this: Pick<RunResumeHost, 'failAncestors' | 'logger'>, run: SuspendedRun, error: string, ending: FailedRunEnding): Promise<void> {
+    try {
+        await this.failAncestors(run.context, error, run.runId, ending);
+    } catch (err) {
+        // #4632 verdict: DURABILITY, `error`: a run above may still read paused.
+        this.logger.error(
+            `[automation] run '${run.runId}' failed, but failing a run that waits for it threw, so that run may still read ` +
+                `paused or have no history row that says why, and nothing retries it. Cancel it with cancelRun(runId). The ` +
+                `failure is in this record's meta.`,
+            undefined,
+            describeThrownForLog(err),
+        );
+    }
 }
 
 /** The body of {@link AutomationEngine.cancelRun}, moved unedited; that method's docblock is its contract. */
@@ -1443,41 +1592,77 @@ export function cloneVariablesAtPause(this: Pick<RunResumeHost, 'logger'>, run: 
     }
 }
 
-/** The body of `SubflowBubbleModule#failAncestors`, moved unedited; that method's docblock is its contract. */
+/** The body of `SubflowBubbleModule#failAncestors`; that method's docblock is its contract. */
 export async function failAncestors(
-    this: Pick<RunResumeHost, 'loadSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions'>,
+    this: Pick<RunResumeHost, 'loadParkedAncestor' | 'claimFailedAncestor' | 'releaseFailedAncestor' | 'keepUndelivered' | 'evictConsumedSuspension' | 'failSuspendedRun' | 'handFailureUp' | 'consumedSuspensions'>,
     context: AutomationContext | undefined,
     error: string,
     strandedRunId?: string,
+    ending?: FailedRunEnding,
 ): Promise<void> {
     let parentId = (context as Record<string, unknown> | undefined)?.$parentRunId;
     let below = strandedRunId;
+    let belowContext = context;
+    /** What the run `below` leaves: its own totals, those of every run under it counted in. */
+    let left = ending;
     let hops = 0;
-    while (typeof parentId === 'string' && parentId && hops++ < 32) {
-        // [#14332] The DEGRADING loader, by deliberate choice: this walk runs
-        // inside the catch arm that is already handling a run's failure, so it
-        // must not throw, and its recorded posture is exactly
-        // `loadSuspendedRun`'s — a store failure reads as "no ancestor here"
-        // and stops the walk. What changes is only WHICH suspension is read:
-        // the shared store's, not this replica's memory of where the parent
-        // was last parked. The old `??` chain had #13617's own harm shape —
-        // a stale parent failed at a node it had already left, so
-        // `forgetSuspendedRun` released the wrong node's pause. The one thing
-        // gained beyond that: the bare `.catch(() => null)` swallowed a store
-        // failure in total silence, and the loader records it (at `warn`,
-        // its declared best-effort level — no new `error` seam here).
-        const parent = await this.loadSuspendedRun(parentId);
-        if (!parent) return;
-        await this.failSuspendedRun(
-            parent,
-            `subflow descendant failed: ${error}`,
-            // [#15222] Earned, not assumed: only a descendant this process
-            // actually holds a snapshot for makes the ancestor's own
-            // snapshot a promise the restore verb can keep.
-            below !== undefined && this.consumedSuspensions.has(below) ? below : undefined,
-        );
-        below = parent.runId;
-        parentId = (parent.context as Record<string, unknown> | undefined)?.$parentRunId;
+    /** The ancestors this walk failed, marked until it is over. */
+    const held: string[] = [];
+    try {
+        while (typeof parentId === 'string' && parentId && hops++ < 32) {
+            // Read with `loadSuspendedRun`, once the ancestor has parked.
+            // [#14332] The DEGRADING loader, by deliberate choice: this walk runs
+            // inside the catch arm that is already handling a run's failure, so it
+            // must not throw, and its recorded posture is exactly
+            // `loadSuspendedRun`'s — a store failure reads as "no ancestor here"
+            // and stops the walk. What changes is only WHICH suspension is read:
+            // the shared store's, not this replica's memory of where the parent
+            // was last parked. The old `??` chain had #13617's own harm shape —
+            // a stale parent failed at a node it had already left, so
+            // `forgetSuspendedRun` released the wrong node's pause. The one thing
+            // gained beyond that: the bare `.catch(() => null)` swallowed a store
+            // failure in total silence, and the loader records it (at `warn`,
+            // its declared best-effort level — no new `error` seam here).
+            const parent = await this.loadParkedAncestor(parentId, below);
+            if (!parent) return;
+            if (below !== undefined) {
+                // An earlier failure of the run below was taken here, and that
+                // run was restored and failed again.
+                if (wentPastRun(parent, below, belowContext)) return;
+                const failure = { runId: below, error: held.length === 0 ? error : `subflow descendant failed: ${error}`, ...left?.refusal };
+                if (await this.handFailureUp(parent, failure, left)) return;
+            }
+            const claim = await this.claimFailedAncestor(parent);
+            if (claim.kind === 'lost') {
+                // A cancel, or another process, ended this ancestor and
+                // recorded it: the runs above it are that ending's.
+                this.evictConsumedSuspension(parent.runId);
+                return;
+            }
+            held.push(parent.runId);
+            const failed = below;
+            below = parent.runId;
+            belowContext = parent.context;
+            left = { ...left, summary: totalsWhereItWaited(parent, left?.summary) };
+            parentId = (parent.context as Record<string, unknown> | undefined)?.$parentRunId;
+            await this.failSuspendedRun(
+                parent,
+                `subflow descendant failed: ${error}`,
+                // [#15222] Earned, not assumed: only a descendant this process
+                // actually holds a snapshot for makes the ancestor's own
+                // snapshot a promise the restore verb can keep.
+                failed !== undefined && this.consumedSuspensions.has(failed) ? failed : undefined,
+                claim.kind === 'claimed',
+            );
+            // Failed although the store did not answer the claim: its pause may still be stored.
+            if (claim.kind === 'unavailable' && failed !== undefined) await this.keepUndelivered(failed, parent.runId);
+        }
+    } finally {
+        // The walk failed a run and not the one above it. If that one still
+        // waits, or cannot be read, the mark of the run it waits for stays.
+        const last: string | undefined = held[held.length - 1];
+        if (last !== undefined && typeof parentId === 'string' && parentId) await this.keepUndelivered(last, parentId);
+        for (const runId of held) await this.releaseFailedAncestor(runId);
     }
 }
 
@@ -1489,9 +1674,13 @@ export async function failAncestors(
  * [#38988] The held entry keeps the log as it stood at the pause
  * (`heldStepLog`): the store copies the run it is handed, the map does not,
  * and other branches of a fan-out go on logging into `run.steps`.
+ *
+ * Nor does it keep the session that admitted the request the run came from
+ * (`admitted-session.ts`, `@objectstack/core`): a stored row cannot, and the
+ * request that resumes the run brings its own ({@link resolveDecisionSegmentContext}).
  */
 export function seatSuspendedRun(this: Pick<RunResumeHost, 'suspendedRuns'>, run: SuspendedRun): SuspendedRun {
-    const held = { ...run, steps: heldStepLog(run.steps) };
+    const held = { ...run, steps: heldStepLog(run.steps), context: withoutAdmittedSession(run.context) };
     this.suspendedRuns.set(held.runId, held);
     return held;
 }
@@ -1689,7 +1878,7 @@ export function takeSubflowParentStrand(this: Pick<RunResumeHost, 'subflowParent
 
 /** The body of {@link AutomationEngine.resumeInternal}, moved unedited; that method's docblock is its contract. */
 export async function resumeInternal(
-    this: Pick<RunResumeHost, 'resuming' | 'advancingRuns' | 'readRunOrganization' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'refuseGatedResume' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches'>,
+    this: Pick<RunResumeHost, 'resuming' | 'refuseGatedResume' | 'advancingRuns' | 'readRunOrganization' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'resolveSuspensionChainForCancel' | 'getRun' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'calledRunStanding' | 'claimMarkedAdvance' | 'releaseAdvance' | 'releaseHandedAdvance' | 'keepUndelivered' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches' | 'askResumeJudges'>,
     runId: string,
     // Never `undefined` past the public door: `resume` normalises an
     // absent caller signal to `{}` (commit 7307191db), and the engine's own
@@ -1774,9 +1963,15 @@ export async function resumeInternal(
             foundNoSuspension.add(missing);
             return missing;
         }
+        if (gateToAsk.delete(signal) && LINKED_PAUSE.test(run.correlation ?? '')) {
+            const gated = await this.refuseGatedResume(runId, signal);
+            if (gated && !('continueWith' in gated)) return gated;
+        }
         const refused = await refuseTakenPause.call(this, run, signal);
-        if (refused && 'continueWith' in refused) signal = refused.continueWith;
-        else if (refused) return refused;
+        if (refused && 'continueWith' in refused) {
+            setAside(signal);
+            signal = refused.continueWith;
+        } else if (refused) return refused;
         // The rest of the run, and every write it makes, goes on in the
         // record-change chain the run was started in.
         adoptRunRecordChangeChain(run.context);
@@ -1841,7 +2036,19 @@ export async function resumeInternal(
                     `once the store is available: ${(err as Error)?.message ?? String(err)}`,
             };
         }
-        if ('cause' in target) return this.settleUnresumableSuspension(run, target.cause);
+        if ('cause' in target) {
+            const refusal = await this.settleUnresumableSuspension(run, target.cause);
+            // Failed for good, and resumed by its own id: no frame above fails
+            // the runs that wait for this one.
+            if (!settledAsFailed.has(refusal)) return refusal;
+            // No step read the answer. A caller that goes on past this run is told so.
+            setAside(signal);
+            // Nothing ran, so the run above goes on, where it does, as the
+            // segment this resume would have run: closed when that is not known.
+            const context = await this.resolveDecisionSegmentContext(run, signal).catch(() => undefined);
+            if (!skipBubble) await failRunsAbove.call(this, run, target.cause, { context, stored: run.context, summary: summarizeRun(run.steps) });
+            return context ? withChildEndingContext(refusal, context) : refusal;
+        }
         const { flow, node } = target;
         if (target.unrecovered !== undefined) {
             // [#28405, ADR-0146 D9 item 4 as decided on the card] The pinned
@@ -1927,10 +2134,11 @@ export async function resumeInternal(
                 // `RUN_NOT_FOUND`.
                 //
                 // The child's envelope is answered VERBATIM but for the
-                // parent's `durationMs`. Propagating the `code` is half the
-                // fix: a code-less envelope is exactly what forced the
-                // transport onto `400 FLOW_FAILED`, and leaving both pauses
-                // alive while still answering one repairs the state and
+                // parent's `durationMs`, and for the run id in the refusal of
+                // an answer to another screen: the caller reads its own.
+                // Propagating the `code` is half the fix: a code-less
+                // envelope is exactly what forced the transport onto
+                // `400 FLOW_FAILED`, and leaving both pauses alive while still answering one repairs the state and
                 // leaves the caller equally misled. The child's `error` is
                 // the actionable half — `Screen field "kind" is required` —
                 // where the failure text below names neither the problem
@@ -1940,11 +2148,17 @@ export async function resumeInternal(
                 // advance.
                 if (!childRes.success && isRetryableResumeRefusal(childRes.code)) {
                     delegatedRunId = undefined;
-                    return { ...childRes, durationMs: Date.now() - run.startTime };
+                    return Object.assign(namedForCaller(runId, childRes), { durationMs: Date.now() - run.startTime });
+                }
+                // Ended before it went on, with the runs that wait on it, by a
+                // node type that judges it: this run has not failed.
+                if (wasEndedByJudge(childRes)) {
+                    delegatedRunId = undefined;
+                    return endedWithCalledRun(childRes, Date.now() - run.startTime);
                 }
                 // Gone between the read above and the called run's own: another
                 // resume took it, and it is going on or has just ended. Not
-                // this run's end, and a retry reads which.
+                // this run's end, and a read of the run tells which.
                 if (foundNoSuspension.has(childRes)) {
                     delegatedRunId = undefined;
                     return {
@@ -1952,12 +2166,23 @@ export async function resumeInternal(
                         code: 'RESUME_IN_PROGRESS',
                         error:
                             `Run '${runId}' is waiting on run '${childRunId}', which another resume has just taken — ` +
-                            `nothing was changed. Retry once run '${childRunId}' has parked again or ended`,
+                            `nothing was changed. That resume carries run '${childRunId}' on. Read the run again before resuming it`,
                         durationMs: Date.now() - run.startTime,
                     };
                 }
-                if (!childRes.success) {
+                // A called run that failed where it waited answers no totals.
+                // With its flow gone nothing ran now, so they are those of the
+                // steps before its pause.
+                const childTotals = childRes.summary ?? totalsWhereFailed.get(childRes) ?? summarizeRun(childRun.steps);
+                // The called run failed. A step that takes a failure
+                // (./child-run-failure.ts) fails in this run, which goes on
+                // from it below. A run this resume could not judge has not failed.
+                const failureTaken = !childRes.success
+                    && takesChildRunFailure(flow, node)
+                    && (childRes.code !== 'RUN_NOT_FOUND' || settledAsFailed.has(childRes));
+                if (!childRes.success && !failureTaken) {
                     const error = `subflow run '${childRunId}' (${childRun.flowName}) failed: ${childRes.error ?? 'unknown error'}`;
+                    const summary = totalsWhereItWaited(run, childTotals);
                     // [#15222] This frame consumes its OWN pause here, and
                     // before this card journalled nothing for it — so a
                     // child that stranded left a repairable leaf under an
@@ -1977,24 +2202,55 @@ export async function resumeInternal(
                     // this run by resuming it. What reaches this run is
                     // {@link restoreConsumedSuspension}, through the
                     // journal one line up.
-                    await this.failSuspendedRun(
-                        run,
-                        error,
-                        this.consumedSuspensions.has(childRunId) ? childRunId : undefined,
-                    );
+                    //
+                    // Claimed under this run's mark first, as a resume that goes
+                    // on claims it: until this frame is done, the run that waits
+                    // for this one reads it as going on, never as ended without
+                    // a result. `lost`: a cancel, or another process, ended this
+                    // run and recorded it, so nothing is recorded over that, and
+                    // the runs above are that ending's. A claim the store did not
+                    // answer still fails the run, which has no child to resume.
+                    const claim = await this.claimMarkedAdvance(run);
+                    if (claim.kind === 'lost') this.evictConsumedSuspension(runId);
+                    else {
+                        try {
+                            await this.failSuspendedRun(
+                                run,
+                                error,
+                                this.consumedSuspensions.has(childRunId) ? childRunId : undefined,
+                                claim.kind === 'claimed',
+                            );
+                        } finally {
+                            // Resumed by its own id: no frame above fails the
+                            // runs that wait for this one.
+                            if (!skipBubble) {
+                                await failRunsAbove.call(this, run, error, {
+                                    context: childEndingContextOf(childRes),
+                                    stored: run.context,
+                                    summary,
+                                    refusal: carriedRefusalOfResult(childRes),
+                                });
+                            }
+                        }
+                    }
                     // #27743 — the child's refusal, carried beside the
                     // re-worded `error` exactly as the synchronous `subflow`
                     // arm carries it (`inner-refusal.ts`): this is the leg a
                     // caller holding the PARENT's run id takes, and without it
                     // a refusal met after the child's pause reached that
                     // caller as text only. `{}` for a child that met none.
-                    return {
+                    const failed: AutomationResult = {
                         success: false,
                         error,
                         durationMs: Date.now() - run.startTime,
                         flowLabel: flow.label,
                         ...carriedRefusalOfResult(childRes),
                     };
+                    totalsWhereFailed.set(failed, summary);
+                    // Handed on only when known: a frame above bounds by it, and
+                    // closes when there is none.
+                    const endedOn = childEndingContextOf(childRes);
+                    return endedOn ? withChildEndingContext(failed, endedOn) : failed;
                 }
                 // [#18714] DELEGATED-LEG REFUSAL. The child ran to a
                 // refusing terminal — an `end` declaring
@@ -2041,11 +2297,20 @@ export async function resumeInternal(
                 // child already consumed).
                 // [ADR-0090 D10] Carrying the delegation the child's ending segment ran as, as its frame handed it back.
                 undelivered = true;
-                signal = carryResumedChildEnding(this.buildSubflowResumeSignal(childRun.context, childRes.output), childRes, childRun.context);
+                signal = carryResumedChildEnding(
+                    failureTaken
+                        ? childRunFailedSignal(run.nodeId, { runId: childRunId, error: childRes.error ?? 'unknown error', ...carriedRefusalOfResult(childRes) })
+                        : this.buildSubflowResumeSignal(childRun.context, childRes.output),
+                    childRes,
+                    childRun.context,
+                );
                 // #4354 — down-delegation is the other way a child's work
                 // lands under a parent step written at suspend time.
                 // #33019 — and its drop events, onto the same step.
-                this.creditChildRun(run.steps, run.nodeId, childRes.summary, childRes.droppedFields);
+                this.creditChildRun(run.steps, run.nodeId, failureTaken ? totalsOfFailedRun(childTotals) : childRes.summary, childRes.droppedFields);
+            } else if (isEngineBuilt(signal) && childRunFailureOf(signal, run.nodeId)) {
+                // The called run failed after its pause, and its failure is handed
+                // to this step below (./child-run-failure.ts).
             } else if (carriesSubflowChildOutput(signal)) {
                 // The engine-built UP-BUBBLE — the HEALTHY path, and the
                 // one this `else` used to describe as a degradation. The
@@ -2074,17 +2339,31 @@ export async function resumeInternal(
                 // Nothing suspended under the child id AND no carried output.
                 // A called run that is still going on, or whose end is not
                 // known, keeps this run waiting.
-                const waiting = await refuseUnendedCalledRun.call(this, run, childRunId);
-                if (waiting) return { ...waiting, durationMs: Date.now() - run.startTime };
-                // The genuinely degraded case, and the only one the
-                // sentence below was ever true of: the child has ended and
-                // left no output to carry, so this run really does continue
-                // without it. #4632 verdict: FUNCTIONAL — stays `warn`.
-                calledRunGaveNothing = true;
-                this.logger.warn(
-                    `[automation] run '${runId}' is paused at subflow node '${run.nodeId}' but child run '${childRunId}' ` +
-                        `is gone — continuing without child output`,
-                );
+                // The result it handed over before is taken again. A
+                // caller's signal that names what no caller may set is left
+                // as it is, and refused below.
+                const kept = keptResultSignal(run, whoResumes(signal));
+                if (kept) {
+                    if (setsNothingReserved(signal, run.nodeId)) {
+                        setAside(signal);
+                        signal = kept;
+                    }
+                } else {
+                    const waiting = await refuseUnendedCalledRun.call(this, run, childRunId);
+                    if (waiting) return { ...waiting, durationMs: Date.now() - run.startTime };
+                    // The run still shows the screen the call first paused at.
+                    const other = refuseOtherScreen(runId, run, signal);
+                    if (other) return Object.assign(other, { durationMs: Date.now() - run.startTime });
+                    // The genuinely degraded case, and the only one the
+                    // sentence below was ever true of: the child has ended and
+                    // left no output to carry, so this run really does continue
+                    // without it. #4632 verdict: FUNCTIONAL — stays `warn`.
+                    calledRunGaveNothing = true;
+                    this.logger.warn(
+                        `[automation] run '${runId}' is paused at subflow node '${run.nodeId}' but child run '${childRunId}' ` +
+                            `is gone — continuing without child output`,
+                    );
+                }
             }
         }
 
@@ -2174,9 +2453,19 @@ export async function resumeInternal(
         // value or a branch in its place, and an earlier call's result does not
         // stand for it. After the checks above, so what they refuse is refused.
         if (calledRunGaveNothing) {
+            setAside(signal);
             signal = whoResumes(signal);
             variables = new Map(Object.entries(run.variables));
             clearCallResult(variables, flow, node);
+        } else {
+            // The caller supplies only what this step asks for, in data and in
+            // route, and only values its door lets it name. Before the pause
+            // is consumed, so a refused resume leaves the run parked.
+            const unasked = refuseUnaskedSupply(this.logger, run, flow, node, signal)
+                // A timed wait ends when its time comes.
+                ?? await refuseEarlyWaitEnd(this.logger, run, node, signal);
+            if (unasked) return unasked;
+            await admitSuppliedValues(run, flow, signal);
         }
 
         // [#13909] How long the step log was AT THE PAUSE, read before
@@ -2240,6 +2529,7 @@ export async function resumeInternal(
         // throw the operator's repair away. Here it is on the happy path,
         // where a throw is just a value we decline to copy.
         const variablesAtPause = this.cloneVariablesAtPause(run, runId);
+        const handedOver = handedOverBy(run, signal);
 
         // Ruling A on `FlowSchema.runAs`: who runs the nodes after this
         // pause — the decider, when the owning service's signal names one
@@ -2250,7 +2540,8 @@ export async function resumeInternal(
         // suspension is consumed and leave it consumed with no continuation;
         // the persisted `run.context` is left as it was, and the repair
         // journal therefore still snapshots the pause exactly as it parked.
-        let segmentContext = await this.resolveDecisionSegmentContext(run, signal);
+        const resolvedContext = await this.resolveDecisionSegmentContext({ ...run, context: markResumed(run.context) }, signal);
+        let segmentContext = resolvedContext;
 
         // [ADR-0162 Execution item 7] A run parked before the engine stamped
         // root runs carries no stamp: it gets its root run and its record run
@@ -2303,6 +2594,14 @@ export async function resumeInternal(
                 );
             }
         }
+
+        // Whether the run goes on at all: the one place every door asks, whatever
+        // resumes it and whatever it is parked at. Before the claim, for the
+        // reason above: a refusal consumes nothing.
+        const judged = await this.askResumeJudges(run, node.type, segmentContext, signal);
+        if ('refused' in judged) return judged.refused;
+        run = judged.run;
+        segmentContext = judged.context;
 
         // Consume the suspension *before* running downstream work — a run
         // resumes exactly once per pause, and a duplicate resume after a
@@ -2409,12 +2708,14 @@ export async function resumeInternal(
         // The body this segment runs, by content (`./run-flow-checksum.ts`):
         // the run's own stamp, the pin of a run parked before the stamp, or
         // none once the pinned body was lost and the run moved bodies.
-        const context = resumeRunFlowChecksum(
-            withFlowRunSlot(segmentContext, run.flowName),
+        const context = carryTenantCurrencyReadFault(resolvedContext, resumeRunFlowChecksum(
+            // A persisted context keeps no owner stamp either: the body this
+            // segment runs is asked again whose it is.
+            withFlowRunSlot(stampFlowBodyOwner(segmentContext, target.flow), run.flowName),
             runId,
             run.flowChecksum,
             target.unrecovered !== undefined,
-        );
+        ));
 
         try {
             // [#18714] The child this run is parked on REFUSED — on either
@@ -2448,7 +2749,9 @@ export async function resumeInternal(
             // does NOT continue past the node on resume — it RE-RUNS the
             // node so the executor can record the just-completed unit and
             // start the next item. The default path continues past the node.
-            if (typeof run.correlation === 'string' && run.correlation.startsWith('map:')) {
+            // A `subflow` node is run again too when the run it called FAILED: it
+            // answers that failure as it answers one met inside the call.
+            if (run.correlation?.startsWith('map:') || childRunFailureOf(signal, run.nodeId)) {
                 await this.executeNode(node, flow, variables, context, steps);
             } else {
                 await this.traverseNext(node, flow, variables, context, steps, signal.branchLabel);
@@ -2652,6 +2955,8 @@ export async function resumeInternal(
                 const variablesSnapshot = Object.fromEntries(variables);
                 await this.persistSuspendedRun({
                     ...run,
+                    // Taken by this resume: the next pause does not find it.
+                    handedOver: undefined,
                     // [#28405] The body this segment ran on: the pinned one,
                     // or — for a run with none recorded, or one whose pinned
                     // body was lost — the armed definition it continued on.
@@ -2710,7 +3015,8 @@ export async function resumeInternal(
             // needs, written at the only moment it still exists.
             const consumed = this.journalConsumedSuspension(
                 // [ADR-0090 D10] A parent woken bounded is journalled bounded.
-                journalledRunOf(run, signal, context),
+                // And with the result it took, which nothing else holds.
+                { ...journalledRunOf(run, signal, context), handedOver },
                 stepCountAtPause,
                 errorMessage,
                 variablesAtPause,
@@ -2785,7 +3091,12 @@ export async function resumeInternal(
                     // statements above, so the walk journals every ancestor
                     // whose pause this cascade consumes and the chain is
                     // re-armable to its full depth, leaf-first.
-                    await this.failAncestors(run.context, errorMessage, runId);
+                    await this.failAncestors(run.context, errorMessage, runId, {
+                        context,
+                        stored: run.context,
+                        summary: logged.summary,
+                        refusal: readCarriedRefusal(err),
+                    });
                 }
             } catch (bookkeeping) {
                 // #4632 verdict: DURABILITY, so `error` — the caller is
@@ -2817,7 +3128,7 @@ export async function resumeInternal(
             }
             // Surface the flow's friendly error message (the raw error stays
             // in `error` for logs/diagnostics).
-            return {
+            return withChildEndingContext({
                 success: false,
                 error: errorMessage,
                 durationMs,
@@ -2864,7 +3175,7 @@ export async function resumeInternal(
                 // the node after the consumed pause met, off the throw's brand. The
                 // screen-flow leg (a write behind a screen) reaches its caller HERE.
                 ...readCarriedRefusal(err),
-            };
+            }, context);
         }
     } finally {
         this.resuming.delete(runId);

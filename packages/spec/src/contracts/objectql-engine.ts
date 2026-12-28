@@ -128,10 +128,10 @@ export interface EngineSchemaRegistryView {
     enablePackage(id: string): unknown;
     /** Flip a package to disabled; `undefined` when no package had that id. */
     disablePackage(id: string): unknown;
-    /** Merge the human-editable manifest fields (name / description / version) — a metadata edit, not a reinstall. */
+    /** Merge the human-editable manifest fields (name / description / version / dependencies) and the `syncable` mark — a metadata edit, not a reinstall. */
     updatePackageManifest(
         id: string,
-        patch: { name?: string; description?: string; version?: string },
+        patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean },
     ): unknown;
 }
 
@@ -316,7 +316,9 @@ export type EngineFixedReadLeafClass =
  * (#28001, that shape again), {@link deferSummaryRecompute} (#33795,
  * ruling 6922040858) and {@link fixedReadLeafClassOf} (#35946, ruling
  * 7051956587). Their callers must work with an engine that lacks them, so the
- * optional mark states that requirement in the type.
+ * optional mark states that requirement in the type. Two more,
+ * {@link canRequireTransaction} (#44854) and {@link rowsSavedTogether}
+ * (#32500), are optional for the same reason.
  */
 export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     // ── Schema access ────────────────────────────────────────────────────
@@ -495,8 +497,134 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
             excludeObjects?: string | string[];
             priority?: number;
             packageId?: string;
+            /**
+             * What this hook's effect on who may read or write a record
+             * depends on (#44353): every filter and field name of the written
+             * row it decides by, a filter as it is written. Answer `undefined`
+             * when it cannot be told, or when it also depends on something
+             * else, such as another record or the date; answer `[]` when the
+             * hook changes no one's access. A hook on named objects that
+             * grants or withdraws access (a sharing rule's) gives it so that
+             * a batch does not have to run the hook after every line.
+             *
+             * Asked inside {@link deferSummaryRecompute} with `readsCurrent`,
+             * at most once per scope and again after a sharing rule is
+             * written or a raw command is run, outside the scope and in its
+             * transaction. Absent, when it throws, or when the answer is not a
+             * list: the hook counts as deciding by everything. So does every
+             * hook in a scope opened outside a transaction, whatever it would
+             * answer; none is asked there. A hook on every object is neither
+             * asked nor counted.
+             * Give it on every registration whose handler sets a field such a
+             * filter reads, `beforeUpdate` included.
+             *
+             * NOT mirrored onto the authorable `HookSchema`, for the reason
+             * `excludeObjects` is not.
+             */
+            accessReads?: () => readonly unknown[] | undefined | Promise<readonly unknown[] | undefined>;
+            /**
+             * Run the write and this hook in one transaction (#44854, ADR-0170
+             * D5). The row and what the hook writes through `ctx.api` are
+             * committed together, another connection sees neither before that
+             * (on a SQL database; the in-memory driver isolates nothing), and
+             * a hook that throws leaves the row unwritten. Valid on
+             * `beforeInsert` / `afterInsert` / `beforeUpdate` / `afterUpdate` /
+             * `beforeDelete` / `afterDelete`; refused on any other event.
+             *
+             * It covers every insert, update and delete of an object the hook
+             * is registered for: one record, a list of records, and a write by
+             * condition. A write inside a transaction that is already open
+             * joins it, and rolls back with it (`'savepoint'`, below, asks for
+             * more). A write to an object the hook
+             * is not registered for opens none. A hook without `object` is
+             * registered for every object, and so refuses every write no
+             * transaction can cover.
+             *
+             * A transaction covers the default datasource alone. Where none can
+             * cover the write, the write is REFUSED with
+             * `ERR_TRANSACTION_UNSUPPORTED` before anything is written, so ask
+             * {@link canRequireTransaction} first.
+             *
+             * In a transaction opened for this option every hook of the write
+             * runs in a savepoint, those that did not ask included. A hook that
+             * catches a statement PostgreSQL refused therefore does not lose
+             * the write; what that hook itself wrote before is undone.
+             *
+             * An `async` hook runs after the commit, as it does everywhere.
+             *
+             * **`'savepoint'`** (ADR-0172 D2) asks for the same transaction,
+             * and says what happens inside one that is already open: the write
+             * and all its hooks run in ONE savepoint of it. If the write fails,
+             * by a hook that throws or in any other way, it is undone alone,
+             * also when the caller catches the error and commits. What it left
+             * for the commit is dropped with it: an `async` hook, a flow, a
+             * signal to a dispatcher. A list of updates in one call
+             * (`updateEach`) runs in one savepoint as a whole.
+             * The savepoint is around the write and its hooks, not around the
+             * middlewares: one that throws after `next()` fails the call, and
+             * the write stays in the open transaction.
+             *
+             * A transaction whose handle takes no savepoint (the in-memory
+             * driver's, MongoDB's) refuses such a write with
+             * `ERR_TRANSACTION_UNSUPPORTED`, before anything is written.
+             * {@link canRequireTransaction} does not tell: it answers for a
+             * write that opens its own transaction.
+             *
+             * One hook that asks with `'savepoint'` decides for every write of
+             * its verb to the object. Every other hook of that write is then
+             * undone with it as well.
+             *
+             * NOT mirrored onto the authorable `HookSchema`: the consumer is
+             * plugin code, and a metadata hook that can stop the write already
+             * runs in its transaction.
+             */
+            requireTransaction?: boolean | 'savepoint';
+            /**
+             * For which updates {@link requireTransaction} asks (ADR-0172 D2):
+             * those whose data carries one of these fields, whatever its
+             * value, one entry of an `updateEach` list included. Any other
+             * update opens nothing for this hook, and the hook runs on it all
+             * the same. Inside a transaction that only the update's context
+             * names, and that is not the one the engine has open, every update
+             * asks: a hook has nowhere to leave work for after its commit.
+             * Without this member every update asks. Valid on `beforeUpdate`
+             * and `afterUpdate`, beside `requireTransaction: 'savepoint'`;
+             * refused elsewhere, beside `true` too.
+             *
+             * The engine decides before any hook runs. For a field that is
+             * added after that:
+             *
+             * - Where the object has a `beforeUpdate` hook from metadata, the
+             *   update is covered: such a hook has it in a transaction
+             *   already, and inside an open one the update asks as if it
+             *   carried the field.
+             * - Otherwise an update without a transaction of its own whose
+             *   data carries the field when the driver is about to get it is
+             *   refused with `ERR_TRANSACTION_UNSUPPORTED`, and the record is
+             *   unchanged. A `beforeUpdate` hook registered in code, or a
+             *   middleware, added it: a hook on the object that asks with
+             *   `requireTransaction: 'savepoint'` for every update prevents it.
+             *   (Where a middleware opened a transaction around an update that
+             *   the engine would have given its own, the engine decides again
+             *   as the write starts: a field added before that is covered.)
+             * - A field with a stored `expression` is computed after the hooks,
+             *   so it is refused in the same way. Do not name such a field:
+             *   leave this member out.
+             */
+            transactionFields?: readonly string[];
         },
     ): void;
+    /**
+     * Can a write to `objectName` run in a transaction the engine opens, so that
+     * a hook on it may ask for `requireTransaction`? `false` for an object off
+     * the default datasource, for a driver without transactions, and for an
+     * object no driver serves. The answer is the engine's as it stands: ask when
+     * the datasources are connected.
+     *
+     * Optional (#44854): an engine without it ignores `requireTransaction`
+     * without a word, so an absent member means no.
+     */
+    canRequireTransaction?(objectName: string): boolean;
     unregisterHooksByPackage(packageId: string): number;
     /**
      * The third parameter is the owning `packageId`, or a record that also
@@ -510,7 +638,20 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     ): void;
     registerMiddleware(
         fn: (opCtx: any, next: () => Promise<void>) => Promise<void>,
-        options?: { object?: string },
+        options?: {
+            /** The object the middleware runs for; absent or `'*'` = every object. */
+            object?: string;
+            /**
+             * [ADR-0148 D2] The middleware is a gate of `delete`: it refuses a
+             * delete, or narrows its rows, before it calls `next()`, and until
+             * then it only reads. The engine may run it with a `next()` that
+             * does nothing, to ask whether the rows of a cascade may go before
+             * the first of them does. Never set it on a middleware that writes,
+             * counts or publishes for a delete, before `next()` or after it. An
+             * engine without the seam ignores it.
+             */
+            judgesDelete?: true;
+        },
     ): void;
     /**
      * Whether a middleware is registered FOR `objectName` — a
@@ -533,7 +674,7 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
     hasObjectMiddleware?(objectName: string): boolean;
     /**
      * [ADR-0155 D4, plan step 5] Which of D4's two classes the fixed-read leaf
-     * `leaf` (`SharedRecordIds`) falls in on this engine, or `null` when
+     * `leaf` (`isFixedReadLeaf`) falls in on this engine, or `null` when
      * neither applies: the engine seam's own recognition
      * (`fixedReadLeafClassOfEngine`), the one the executor boundary runs.
      *
@@ -745,18 +886,43 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * field, which decides whether it is required) reading it on `parent`, a rule of the
      * summary's own object reading it on its own row, a declared bound
      * (`min`, `max`, `precision`, `unique`, …) or unique index on the summary,
-     * or any stored computed field of that object calculated from it (the
-     * recompute's write judges its value whatever it declares), each counts,
+     * or a stored computed field of that object calculated from it, whose value
+     * the recompute's write judges (three kinds excepted, below), each counts,
      * whether it reads the
      * summary directly, through a formula or stored computed field calculated
      * from it, or up a chain of summaries; so does a stored computed field of
      * any object that reads it one hop, since it stores what it read. Any of
      * them makes the recompute of every roll-up of the child object written
      * run after each row, so a rule's answer, and a stored value, during the
-     * batch is what one-by-one writes give. A hook or flow step that reads a
+     * batch is what one-by-one writes give.
+     *
+     * [#44307] A stored computed field of the summary's own object does not
+     * count when no value it takes on the way can be refused. It declares no
+     * constraint (a column that is NOT NULL, `storage.notNull`, is one), no
+     * unique index names it, its expression reads only its own row and calls
+     * nothing that depends on when or for whom it runs, and:
+     *
+     * - it is a `boolean` whose every result is a comparison, a logical
+     *   operation, a literal or null; or
+     * - it is a `number` or `currency` whose every result is null, a literal,
+     *   or `double(round(…))` (`floor`, `ceil`), which literals of 1 or more
+     *   may divide; or
+     * - it is such an amount in the currency its record names, with or without
+     *   a `homeAmount`. The conversion can be refused (a missing rate), so it
+     *   counts until a write of that row in this scope has converted it, and
+     *   again after the scope writes the row, an exchange rate or a setting,
+     *   or runs a raw `execute`.
+     *
+     * Accepted limit: an amount too large for its database column (about 1e35
+     * on PostgreSQL and MySQL), or a home amount above about 1.8e308, is
+     * refused only when it is the value the batch ends on.
+     *
+     * A hook or flow step that reads a
      * parent's summary during the batch reads the value from before the
      * batch, as it does during a multi-row insert, unless the scope was opened
-     * with `readsCurrent` (below).
+     * with `readsCurrent` (below). A row permission or a sharing rule that
+     * reads it does too. Where the parent holds an amount that is converted
+     * (above), each reads it as of the last recompute of the batch.
      * The scope is ambient: it covers every write made while the callback
      * runs under the transaction the scope was opened in (or under none, when
      * it was opened outside one), including writes a hook issues on another
@@ -788,9 +954,14 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      *   does not count), and a raw `execute`;
      * - a read of the record shares, or one a sharing scope narrows (the
      *   caller's own, or that of a `controlled_by_parent` detail's master),
-     *   when a hook registered in code for the roll-up's object may grant
-     *   them from it. An object with a sharing rule has such a hook, so its
-     *   children written by a caller the scope applies to recompute per row;
+     *   when the recompute could move them: when an `afterUpdate` hook
+     *   registered in code for the roll-up's object does not say what it
+     *   decides access by (`accessReads` of {@link registerHook}), or names
+     *   something the recompute writes: a roll-up, a computed field, a home
+     *   amount or its rate, `updated_at`, `updated_by` or the search companion
+     *   column. A `beforeUpdate` hook that does not say counts too, beside one
+     *   that decides by some field. So the children of an object whose sharing
+     *   rules read none of these still recompute once;
      * - a write whose declared `after*` hook could read one, or whose row has
      *   a formula reading one through a reference.
      *
@@ -814,4 +985,26 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * keeps the per-row recompute — the same values, more statements.
      */
     deferSummaryRecompute?<T>(callback: () => Promise<T>, options?: { readsCurrent?: boolean }): Promise<T>;
+    /**
+     * May the rows of `object` that one save creates one after the other be
+     * stored with one multi-row `insert` instead, with nothing but the number of
+     * statements to tell the two apart?
+     *
+     * `undefined`: no, store them one by one. Otherwise the fields whose value
+     * must be the same in all the rows of one such insert (the parents they
+     * belong to, often one field); rows that differ in one go in another insert.
+     *
+     * The answer is about a save that is stored whole or not at all. One of the
+     * rows can be refused for a reason that names no row, so a caller rolls a
+     * refused save back and runs it again one by one: that says which row, and
+     * the hooks run a second time. `beside` names what else the save writes, so
+     * that a hook whose second run would be seen (it sends mail, or runs in
+     * process) keeps the rows one by one.
+     *
+     * Ask before the save opens its transaction. Inside an open one the answer
+     * is `undefined`: the caller could not take a refused save back by itself.
+     *
+     * OPTIONAL: an engine without it stores them one by one.
+     */
+    rowsSavedTogether?(object: string, beside?: readonly { object: string; action: 'create' | 'update' | 'delete' }[]): readonly string[] | undefined;
 }

@@ -24,6 +24,7 @@
  * A `connectorSource` that declares no `paging` reads one answer, which may be
  * a first page: by D3's rule its read is not known to be complete, so it starts
  * from the stored list ({@link RefusedRows.merge}) and removes only what it wrote.
+ * So does a full pull whose first answer held nothing at `paging.nextPath`.
  *
  * ⛔ An entry holds a code and a field name, never the import runner's
  * sentence: a cell error quotes the source value, and a refused write may carry

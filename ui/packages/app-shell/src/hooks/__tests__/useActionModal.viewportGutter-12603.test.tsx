@@ -26,7 +26,10 @@ import * as React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
+// First loads paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
 import { DIALOG_VIEWPORT_GUTTER } from '@object-ui/components';
+import { I18nProvider } from '@object-ui/i18n';
 import { useActionModal } from '../useActionModal';
 
 afterEach(cleanup);
@@ -39,9 +42,13 @@ function Harness({ onReady }: { onReady: (h: Handler) => void }) {
   return <>{modalElement}</>;
 }
 
-async function open(descriptor: Record<string, unknown>): Promise<string[]> {
+async function open(descriptor: Record<string, unknown>, language = 'en'): Promise<string[]> {
   let handler: Handler | null = null;
-  render(<Harness onReady={(h) => { handler = h; }} />);
+  render(
+    <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+      <Harness onReady={(h) => { handler = h; }} />
+    </I18nProvider>,
+  );
   await act(async () => {
     void handler!({ title: 'Quick view', content: { type: 'box' }, ...descriptor });
   });
@@ -76,5 +83,20 @@ describe('useActionModal: the wide sizes keep the shared viewport gutter (object
     const classes = await open({ size: 'xl', placement: 'side' });
     expect(classes).toContain('sm:max-w-3xl');
     expect(classes).not.toContain(DIALOG_VIEWPORT_GUTTER);
+  });
+});
+
+describe('the side a sheet opens from (objectstack#45420)', () => {
+  // `SheetContent`'s `right` is the end of the page (`end-0`), `left` its start (`start-0`).
+  it.each([
+    ['en', undefined, 'end-0'],
+    ['en', 'right', 'end-0'],
+    ['en', 'left', 'start-0'],
+    ['ar', undefined, 'end-0'],
+    // A side the action names stays that side: in Arabic the right is the start.
+    ['ar', 'right', 'start-0'],
+    ['ar', 'left', 'end-0'],
+  ])('%s, side %s: %s', async (language, side, expected) => {
+    expect(await open({ placement: 'side', side }, language)).toContain(expected);
   });
 });

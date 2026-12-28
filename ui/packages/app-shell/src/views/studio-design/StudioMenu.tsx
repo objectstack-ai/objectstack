@@ -24,7 +24,8 @@
  * by default and while a search lists matches, and it carries no count. An
  * entry is the app menu's row: a line icon with no tile, its name, and its
  * muted item count; the open page's entry is the app menu's inset pill with a
- * bar on its left edge. Studio's own accent, graphite ({@link STUDIO_ACCENT}),
+ * bar on its left edge. In the phone drawer every row is the app menu's 44 px
+ * tap target (objectstack#44350). Studio's own accent, graphite ({@link STUDIO_ACCENT}),
  * tints the pill and the bar, never the app's theme colour.
  *
  * ## Two tiers on a package (ADR-0084, amended 2026-11-25; objectstack#37201)
@@ -155,6 +156,9 @@ import {
 /** What the collapsed rail does not draw: the search and the fold's toggle. */
 const RAIL_HIDDEN = 'group-data-[state=collapsed]:group-data-[collapsible=icon]:hidden';
 
+/** One row of the phone drawer: the app menu's 44 px tap target. Docked, a row keeps the sidebar's own height. */
+const PHONE_ROW = 'min-h-[44px]';
+
 /** The fold's cookie lives as long as the menu's own collapse cookie (the sidebar primitive's 7 days). */
 const ADVANCED_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 
@@ -237,6 +241,7 @@ function StudioMenuGroupSection({
   searching,
   isMobile,
   testId,
+  holdsCurrent,
   children,
 }: {
   label: string;
@@ -244,6 +249,7 @@ function StudioMenuGroupSection({
   searching: boolean;
   isMobile: boolean;
   testId: string;
+  holdsCurrent: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   const [open, setOpen] = React.useState(true);
@@ -254,6 +260,7 @@ function StudioMenuGroupSection({
       open={open || searching}
       onOpenChange={searching ? ignoreOpenChange : setOpen}
       isMobile={isMobile}
+      holdsCurrent={holdsCurrent}
       data-testid={testId}
     >
       {children}
@@ -321,9 +328,10 @@ export interface StudioMenuProps {
    * An entry re-enters the page already open on another query (the default
    * sharing overview, on the Access pillar). The host asks about unsaved work
    * and remounts that page once the router shows `search` (the entry's query,
-   * `?` included); `false` keeps the author where they are.
+   * `?` included); `false` keeps the author where they are. `href` is the link
+   * as written, so a click the shell's link guard has asked about is not asked twice.
    */
-  onReenterPillar?: (search: string) => boolean;
+  onReenterPillar?: (search: string, href: string) => boolean;
   /**
    * objectstack#37456 — what the column draws above its search: the top
    * left's two rows (`StudioTopLeft`), or the rail's head while collapsed.
@@ -414,7 +422,7 @@ function StudioMenuBody({
     return (
       <SidebarMenuItem key={entry.key}>
         {/* objectstack#37456 — on the collapsed rail an entry is its icon, named by its tooltip. */}
-        <SidebarMenuButton asChild isActive={isCurrent} tooltip={label}>
+        <SidebarMenuButton asChild isActive={isCurrent} tooltip={label} className={isMobile ? PHONE_ROW : undefined}>
           <Link
             to={entry.to}
             aria-current={isCurrent ? 'page' : undefined}
@@ -426,7 +434,7 @@ function StudioMenuBody({
               if (e.defaultPrevented) return;
               const [to, query = ''] = entry.to.split('?');
               const reenters = to === pathname && `?${query}` !== search;
-              if (reenters && onReenterPillar && !onReenterPillar(query ? `?${query}` : '')) {
+              if (reenters && onReenterPillar && !onReenterPillar(query ? `?${query}` : '', e.currentTarget.getAttribute('href') ?? '')) {
                 e.preventDefault();
                 return;
               }
@@ -469,6 +477,7 @@ function StudioMenuBody({
         labelId={`${searchId}-${tier}-${group}`}
         searching={searching}
         isMobile={isMobile}
+        holdsCurrent={entries.some((entry) => entry.key === current)}
         testId={tier === 'advanced' ? `studio-menu-advanced-group-${group}` : `studio-menu-group-${group}`}
       >
         {entries.map((entry) => renderEntry(entry, group))}
@@ -489,7 +498,7 @@ function StudioMenuBody({
       <div className="px-2 pb-1 pt-2" data-testid="studio-menu-overview">
         <SidebarMenu aria-label={overviewLabel}>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild isActive={isCurrent}>
+            <SidebarMenuButton asChild isActive={isCurrent} className={isMobile ? PHONE_ROW : undefined}>
               <Link
                 to={overview.to}
                 aria-current={isCurrent ? 'page' : undefined}
@@ -499,7 +508,7 @@ function StudioMenuBody({
                 }}
               >
                 <Package aria-hidden="true" data-testid="studio-menu-icon-overview" />
-                <span className={cn('min-w-0 flex-1 truncate', overview.pending !== undefined && 'pr-7')}>{overviewLabel}</span>
+                <span className={cn('min-w-0 flex-1 truncate', overview.pending !== undefined && 'pe-7')}>{overviewLabel}</span>
               </Link>
             </SidebarMenuButton>
             {overview.pending !== undefined && (
@@ -511,7 +520,7 @@ function StudioMenuBody({
                 onClick={(e) => {
                   if (!e.defaultPrevented) closeDrawer();
                 }}
-                className="absolute right-2 top-1/2 inline-flex h-[18px] min-w-[18px] -translate-y-1/2 items-center justify-center rounded-full bg-amber-400/20 px-1.5 text-[11px] font-semibold tabular-nums text-amber-700 outline-none ring-sidebar-ring hover:bg-amber-400/30 focus-visible:ring-2 dark:text-amber-300"
+                className="absolute end-2 top-1/2 inline-flex h-[18px] min-w-[18px] -translate-y-1/2 items-center justify-center rounded-full bg-amber-400/20 px-1.5 text-[11px] font-semibold tabular-nums text-amber-700 outline-none ring-sidebar-ring hover:bg-amber-400/30 focus-visible:ring-2 dark:text-amber-300"
               >
                 {overview.pending}
               </Link>
@@ -577,7 +586,10 @@ function StudioMenuBody({
                     aria-expanded={advancedOpen}
                     aria-controls={advancedId}
                     onClick={toggleAdvanced}
-                    className="flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs font-medium text-sidebar-foreground/80 outline-none ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2"
+                    className={cn(
+                      'flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-start text-xs font-medium text-sidebar-foreground/80 outline-none ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2',
+                      isMobile && PHONE_ROW,
+                    )}
                   >
                     <ChevronRight
                       className={cn('h-3.5 w-3.5 shrink-0 transition-transform', advancedOpen && 'rotate-90')}
@@ -586,7 +598,7 @@ function StudioMenuBody({
                     <span className="flex-1 truncate">{t('engine.studio.menu.advanced', locale)}</span>
                   </button>
                 </div>
-                <div id={advancedId} data-testid="studio-menu-advanced" hidden={!advancedOpen} className="pl-2">
+                <div id={advancedId} data-testid="studio-menu-advanced" hidden={!advancedOpen} className="ps-2">
                   {renderGroups(tiers.advanced, 'advanced')}
                   {allTypes && renderAllTypes(allTypes)}
                 </div>

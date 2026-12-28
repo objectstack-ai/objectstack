@@ -16,9 +16,155 @@ import {
 import {
     resolveNamedMapping, applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike,
 } from './import-mapping.js';
+import { unmatchableKeyRefusal } from './import-match-key.js';
+import { documentImportRefusal, prepareImportDocuments, type ImportObject, type PreparedImportDocuments } from './import-documents.js';
+import { templateFieldDefs, templateInsertDefault, type TemplateFieldDef } from './import-template.js';
 import { asXlsxLoadInput, loadExcelJs } from './xlsx-module.js';
-import { IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal } from '@objectstack/core';
+import {
+    assembleFieldKeyedParts, defineOwnColumn, fieldsWithoutSourceColumn, IMPORT_TEXT_TRANSFORMS, isBlank, multiValueMatchKeyRefusal, resolveTenantFieldName,
+} from '@objectstack/core';
 import { isMatchKeySets } from '@objectstack/spec/api';
+import { AUDIT_PROVENANCE_FIELDS, indexImportMappingTargets, isCompanyUnique, isUniqueDeclared, judgeImportMappingTarget } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
+
+/**
+ * [#44370] The refusal of a match key that names a declared part of a compound
+ * field (`mailing_address.street`), or `undefined`. The parts a row fills are
+ * assembled into the field's one value, so no row carries the part's own key,
+ * and the field itself is no match key either: an upsert matched by a part
+ * would find nothing and create every row again. Judged with a saved mapping
+ * and without one, whichever of `matchFields` and `upsertKey` named it.
+ */
+function partMatchKeyRefusal(
+    matchFields: string[] | string[][],
+    objectSchema: unknown,
+    keyedBy: string,
+): ImportRefusal | undefined {
+    const index = indexImportMappingTargets(objectSchema);
+    if (!index) return undefined;
+    for (const name of (matchFields as Array<string | string[]>).flat()) {
+        const verdict = judgeImportMappingTarget(index, name);
+        if (verdict.kind !== 'part') continue;
+        return {
+            ok: false, status: 400, code: 'INVALID_REQUEST',
+            error: `${keyedBy} names "${name}", a part of the field "${verdict.field}", which holds a structured value, `
+                + 'so it cannot identify a record. Match on single-value fields (a code, a name, an email) instead.',
+        };
+    }
+    return undefined;
+}
+
+/**
+ * [ADR-0120, note of 2026-12-27 under D1] The refusal of a match key that is
+ * unique inside a company only, or `undefined`. Each company may hold the value
+ * once, so a row matched by it alone could update another company's record. A
+ * key set that names more than such a field or index (the company column among
+ * them), or that a wider unique covers too, is taken as before.
+ */
+function companyMatchKeyRefusal(
+    matchFields: string[] | string[][],
+    objectSchema: any,
+    keyedBy: string,
+): ImportRefusal | undefined {
+    const indexes: any[] = Array.isArray(objectSchema?.indexes) ? objectSchema.indexes : [];
+    for (const keySet of (isMatchKeySets(matchFields) ? matchFields : [matchFields]) as string[][]) {
+        const set = new Set(keySet);
+        if (set.has(SystemFieldName.OWNING_COMPANY_ID)) continue;
+        const scopes: unknown[] = indexes
+            .filter((i) => Array.isArray(i?.fields) && new Set(i.fields).size === set.size && i.fields.every((f: string) => set.has(f)))
+            .map((i) => i.unique);
+        if (set.size === 1) scopes.push(objectSchema?.fields?.[keySet[0]!]?.unique);
+        if (!scopes.some(isCompanyUnique) || scopes.some((s) => isUniqueDeclared(s) && !isCompanyUnique(s))) continue;
+        const names = [...set].map((f) => `"${f}"`).join(' + ');
+        return {
+            ok: false, status: 400, code: 'INVALID_REQUEST',
+            error: `${keyedBy} matches by ${names}, which is unique inside each company only (\`unique: 'company'\`), so it does `
+                + 'not say which company\'s record is meant. Match on a field that is unique in the organization, or add '
+                + `"${SystemFieldName.OWNING_COMPANY_ID}" to the key and to each row.`,
+        };
+    }
+    return undefined;
+}
+
+/**
+ * The columns the platform writes itself on a create, whatever their
+ * definitions declare: the record id (the driver), the audit columns and
+ * `tenant_id` (the engine plugin's `sys_stamp_audit_insert`) and an empty
+ * `owner_id` (the security plugin's `stampEmptyOwner`). Some stamps are not made
+ * for every create: `created_by` and `updated_by` need a caller with a user id,
+ * `tenant_id` one with an organization, and the owner the security plugin and a
+ * record that is not parked in a queue. This door counts each as made, because a
+ * wrong guess the other way repeats the record on each import.
+ */
+const STAMPED_ON_CREATE: ReadonlySet<string> = new Set<string>([
+    SystemFieldName.ID, ...AUDIT_PROVENANCE_FIELDS, SystemFieldName.OWNER_ID, 'tenant_id',
+]);
+
+/**
+ * How a create fills this field when the row leaves it blank, or `undefined`
+ * when the record it makes is blank there: a platform stamp
+ * ({@link STAMPED_ON_CREATE}), a declared default
+ * ({@link templateInsertDefault}, held to the engine by its own test), an
+ * `autonumber`, or the 0 a `count` or `sum` roll-up starts at (the engine's
+ * `summaryEmptySetValue`; `min`, `max` and `avg` start blank). A default of `''`
+ * leaves the field blank.
+ */
+function createFillsBlank(name: string, def: TemplateFieldDef | undefined): string | undefined {
+    if (STAMPED_ON_CREATE.has(name)) return 'set by the platform';
+    if (!def) return undefined;
+    if (def.type === 'autonumber') return 'an autonumber';
+    const fn = (def as { summaryOperations?: { function?: unknown } }).summaryOperations?.function;
+    if (def.type === 'summary' && (fn === 'count' || fn === 'sum')) return `a ${fn} roll-up, which starts at 0`;
+    const value = templateInsertDefault(def);
+    return value === undefined || value === '' ? undefined : 'by its default';
+}
+
+/**
+ * [#44912] The refusal of an import whose mapping lets a key field be blank
+ * where a blank cannot be the key, or `undefined` when it can.
+ *
+ * - An upsert, and the object fills the field itself when a record is created
+ *   without it ({@link createFillsBlank}). A record the import creates is then
+ *   never blank there, and each upsert would create the row once more. An
+ *   update creates nothing, and a record that is blank there may exist. The
+ *   tenant column is not judged: left blank, the lookup asks for the caller's
+ *   organization where there is one, which is what a create stamps.
+ * - No row has the column. Every row would read as the general one, so a
+ *   misspelt heading would write one customer's price over the price for
+ *   everybody. A JSON row states a blank with `null`.
+ */
+function blankKeyFieldsRefusal(
+    blankKeyFields: readonly string[],
+    writeMode: 'insert' | 'update' | 'upsert',
+    artifact: MappingArtifactLike,
+    rows: ReadonlyArray<Record<string, unknown>>,
+    objectSchema: unknown,
+): ImportRefusal | undefined {
+    if (blankKeyFields.length === 0) return undefined;
+    const refuse = (why: string): ImportRefusal => ({
+        ok: false, status: 400, code: 'INVALID_REQUEST',
+        error: `Mapping "${artifact.name}" lets a row leave a key field blank (blankKeyFields), but ${why}`,
+    });
+    const defs = templateFieldDefs(objectSchema);
+    const tenantField = resolveTenantFieldName(objectSchema);
+    const filled = (writeMode === 'upsert' ? blankKeyFields : []).flatMap((f) => {
+        const how = f === tenantField ? undefined : createFillsBlank(f, defs.get(f));
+        return how ? [`"${f}" (${how})`] : [];
+    });
+    if (filled.length > 0) {
+        return refuse(`the object fills ${filled.join(', ')} when a record is created without it, so a record the import creates `
+            + 'is never blank there, and each upsert would create the row again. Remove the field from blankKeyFields.');
+    }
+    const absent = rows.length > 0 ? fieldsWithoutSourceColumn(rows, artifact, blankKeyFields) : [];
+    if (absent.length > 0) {
+        const named = absent.map(({ field, sources }) => `"${field}" (${sources.length > 0
+            ? `read from ${sources.map((source) => `"${source}"`).join(', ')}`
+            : 'the mapping writes no column to it'})`);
+        return refuse(`no row has a column for ${named.join(', ')}, so every row would match the records that are blank there. `
+            + 'The field needs an entry in the mapping and a column in the file, with empty cells where it is blank (null in a JSON row).');
+    }
+    return undefined;
+}
 
 /**
  * Minimal RFC-4180-style CSV parser used by the bulk-import endpoint
@@ -80,7 +226,7 @@ export function parseCsvToRows(csv: string, mapping: Record<string, string> = {}
     if (cells.length < 2) return [];
 
     const header = cells[0].map(h => unmarkCsvTextCell(h).trim());
-    const fields = header.map(h => mapping[h] ?? h);
+    const fields = header.map(h => Object.prototype.hasOwnProperty.call(mapping, h) ? mapping[h] : h);
     const out: Array<Record<string, any>> = [];
     for (let r = 1; r < cells.length; r++) {
         const row = cells[r];
@@ -89,7 +235,7 @@ export function parseCsvToRows(csv: string, mapping: Record<string, string> = {}
             const key = fields[c];
             if (!key) continue;
             const raw = row[c] ?? '';
-            obj[key] = unmarkCsvTextCell(raw);
+            defineOwnColumn(obj, key, unmarkCsvTextCell(raw));
         }
         out.push(obj);
     }
@@ -181,7 +327,7 @@ export async function parseXlsxToRows(
     if (cells.length < 2) return [];
 
     const header = cells[0].map(h => h.trim());
-    const fields = header.map(h => mapping[h] ?? h);
+    const fields = header.map(h => Object.prototype.hasOwnProperty.call(mapping, h) ? mapping[h] : h);
     const out: Array<Record<string, any>> = [];
     for (let r = 1; r < cells.length; r++) {
         const line = cells[r];
@@ -189,7 +335,7 @@ export async function parseXlsxToRows(
         for (let c = 0; c < fields.length; c++) {
             const key = fields[c];
             if (!key) continue;
-            obj[key] = line[c] ?? '';
+            defineOwnColumn(obj, key, line[c] ?? '');
         }
         out.push(obj);
     }
@@ -278,14 +424,15 @@ function applyInlineEntryRules(
     const misses = new Map<InlineEntryRule, number[]>();
     rows.forEach((row, i) => {
         for (const rule of rules) {
-            let value = row[rule.targetField];
+            let value = Object.prototype.hasOwnProperty.call(row, rule.targetField) ? row[rule.targetField] : undefined;
             // Blankness is judged on the raw cell: a case transform would rewrite a
             // `nullValues` sentinel (matched exactly) out of being one, so a blank
             // cell is never transformed and stays blank for the rules below and
             // for cell coercion.
             if (typeof value === 'string' && !isBlank(value, nullValues)) value = INLINE_TRANSFORMS[rule.transform](value);
-            if (rule.hasDefault && isBlank(value, nullValues)) value = rule.defaultValue;
-            if (value !== undefined) row[rule.targetField] = value;
+            // Each row gets its own copy of the entry's default, which is JSON off the request.
+            if (rule.hasDefault && isBlank(value, nullValues)) value = structuredClone(rule.defaultValue);
+            if (value !== undefined) defineOwnColumn(row, rule.targetField, value);
             if (rule.required && isBlank(value, nullValues)) {
                 const at = misses.get(rule) ?? [];
                 at.push(i + 1);
@@ -337,6 +484,8 @@ export interface PreparedImport {
     writeMode: 'insert' | 'update' | 'upsert';
     /** One key set, or ordered key sets (first all-non-blank set per row). */
     matchFields: string[] | string[][];
+    /** The fields of that one key set a row may leave blank (a saved mapping's `blankKeyFields`). */
+    blankKeyFields: string[];
     /** Targets of the inline entries declaring `applyOn: 'create'`. */
     createOnlyFields: string[];
     dryRun: boolean;
@@ -348,6 +497,8 @@ export interface PreparedImport {
     nullValues?: string[];
     createMissingOptions: boolean;
     skipBlankMatchKey: boolean;
+    /** Set for a mapping with `children`: each document is written with its lines (#44963). */
+    documents?: PreparedImportDocuments;
 }
 
 export type PrepareImportResult =
@@ -514,6 +665,50 @@ export function applyLocalizedFieldLabels(
     }
 }
 
+/**
+ * Read an object's field metadata, so that cells coerce to storage values and
+ * lookup names resolve to record ids. Best-effort: a failed read leaves `metaMap`
+ * empty and every value as sent. A named mapping's targets are judged against `schema` (#20150).
+ */
+async function readImportObject(
+    p: any, name: string, environmentId: string | undefined, localizeSchema: ((schema: any) => Promise<any> | any) | undefined,
+): Promise<ImportObject> {
+    const object: ImportObject = { schema: undefined, metaMap: new Map<string, ExportFieldMeta>(), label: name };
+    try {
+        if (typeof p.getMetaItem === 'function') {
+            // `getMetaItem` answers the `{ type, name, item, lock, … }`
+            // envelope — one shape, on every read path, since #5563. The
+            // translatable schema document is at `.item`; read it directly
+            // rather than sniffing which of two shapes arrived.
+            const r: any = await p.getMetaItem({ type: 'object', name });
+            object.schema = r?.item;
+        }
+        if (!object.schema && typeof p.getObjectSchema === 'function') {
+            object.schema = await p.getObjectSchema(name, environmentId);
+        }
+        const { schema } = object;
+        object.metaMap = buildFieldMetaMap(schema);
+        if (typeof schema?.label === 'string' && schema.label.trim()) object.label = schema.label;
+        // Round-trip i18n: also accept the locale-translated option labels the
+        // localized export / import template display (merged as synonyms; the
+        // authored label and option code keep working).
+        if (schema && typeof localizeSchema === 'function') {
+            try {
+                const localized = await localizeSchema(schema);
+                if (localized && localized !== schema) {
+                    const localizedMeta = buildFieldMetaMap(localized);
+                    mergeLocalizedOptionSynonyms(object.metaMap, localizedMeta);
+                    // The row report names columns by label — it must be the
+                    // reader's label, not the authored one (#3957).
+                    applyLocalizedFieldLabels(object.metaMap, localizedMeta);
+                    if (typeof localized.label === 'string' && localized.label.trim()) object.label = localized.label;
+                }
+            } catch { /* authored-only option matching */ }
+        }
+    } catch { /* pass-through coercion */ }
+    return object;
+}
+
 export async function prepareImportRequest(
     body: any,
     opts: {
@@ -584,6 +779,8 @@ export async function prepareImportRequest(
         const resolved = await resolveNamedMapping(p, { mappingName, objectName, detectedFormat });
         if (!resolved.ok) return resolved;
         mappingArtifact = resolved.artifact;
+        const refused = documentImportRefusal(mappingArtifact, body);
+        if (refused) return refused;
         // Artifact-declared write semantics apply as DEFAULTS: an explicit
         // request writeMode/matchFields wins; absent ones fall back to the
         // artifact's mode/upsertKey.
@@ -615,11 +812,11 @@ export async function prepareImportRequest(
     const entryRules: InlineEntryRule[] = [];
     // [#25577] Targets of the entries declaring `applyOn: 'create'`: written
     // when the runner creates the row, left out of the patch when it updates one.
-    const createOnlyFields: string[] = [];
+    let createOnlyFields: string[] = [];
     if (Array.isArray(body?.mapping)) {
         for (const e of body.mapping) {
             if (e && typeof e.sourceField === 'string' && typeof e.targetField === 'string') {
-                mapping[e.sourceField] = e.targetField;
+                defineOwnColumn(mapping, e.sourceField, e.targetField);
                 const read = readInlineEntryRule(e);
                 if (!read.ok) return read;
                 if (read.rule) entryRules.push(read.rule);
@@ -635,13 +832,13 @@ export async function prepareImportRequest(
         }
     } else if (body?.mapping && typeof body.mapping === 'object') {
         for (const [k, v] of Object.entries(body.mapping)) {
-            if (typeof v === 'string') mapping[k] = v;
+            if (typeof v === 'string') defineOwnColumn(mapping, k, v);
         }
     }
     const applyMapping = (row: Record<string, any>): Record<string, any> => {
         if (Object.keys(mapping).length === 0) return row;
         const out: Record<string, any> = {};
-        for (const [k, val] of Object.entries(row)) out[mapping[k] ?? k] = val;
+        for (const [k, val] of Object.entries(row)) defineOwnColumn(out, Object.prototype.hasOwnProperty.call(mapping, k) ? (mapping[k] as string) : k, val);
         return out;
     };
 
@@ -676,43 +873,8 @@ export async function prepareImportRequest(
         if (refused) return refused;
     }
 
-    // Resolve the object's field metadata so cells coerce to storage values
-    // (booleans, numbers, dates→ISO, select label→code) and lookup names resolve
-    // to record ids. Best-effort: a failed lookup leaves `metaMap` empty and
-    // every value passes through untouched.
-    let metaMap = new Map<string, ExportFieldMeta>();
-    // Hoisted out of the block below so the named mapping's targets can be
-    // judged against the same definition (#20150).
-    let schema: any = undefined;
-    try {
-        if (typeof p.getMetaItem === 'function') {
-            // `getMetaItem` answers the `{ type, name, item, lock, … }`
-            // envelope — one shape, on every read path, since #5563. The
-            // translatable schema document is at `.item`; read it directly
-            // rather than sniffing which of two shapes arrived.
-            const r: any = await p.getMetaItem({ type: 'object', name: objectName });
-            schema = r?.item;
-        }
-        if (!schema && typeof p.getObjectSchema === 'function') {
-            schema = await p.getObjectSchema(objectName, environmentId);
-        }
-        metaMap = buildFieldMetaMap(schema);
-        // Round-trip i18n: also accept the locale-translated option labels the
-        // localized export / import template display (merged as synonyms; the
-        // authored label and option code keep working).
-        if (schema && typeof localizeSchema === 'function') {
-            try {
-                const localized = await localizeSchema(schema);
-                if (localized && localized !== schema) {
-                    const localizedMeta = buildFieldMetaMap(localized);
-                    mergeLocalizedOptionSynonyms(metaMap, localizedMeta);
-                    // The row report names columns by label — it must be the
-                    // reader's label, not the authored one (#3957).
-                    applyLocalizedFieldLabels(metaMap, localizedMeta);
-                }
-            } catch { /* authored-only option matching */ }
-        }
-    } catch { /* pass-through coercion */ }
+    const readObject = (name: string) => readImportObject(p, name, environmentId, localizeSchema);
+    const { metaMap, schema, label } = await readObject(objectName);
 
     // [#27465] A key naming a field that holds a list or a structured value
     // (a `multiple: true` lookup, a multiselect, a json field) can match no
@@ -722,8 +884,24 @@ export async function prepareImportRequest(
     if (writeMode !== 'insert') {
         const refusedKey = multiValueMatchKeyRefusal(matchFields, metaMap, matchFieldsFrom);
         if (refusedKey) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: refusedKey.message };
+        const refusedPart = partMatchKeyRefusal(matchFields, schema, matchFieldsFrom);
+        if (refusedPart) return refusedPart;
+        const refusedCompany = companyMatchKeyRefusal(matchFields, schema, matchFieldsFrom);
+        if (refusedCompany) return refusedCompany;
     }
 
+    // [#45166] What the sheet can fill, read before a saved mapping renames it.
+    const columns = Array.isArray(body) || (body?.format === 'json' && Array.isArray(body.rows)) ? undefined : new Set<string>();
+    if (columns) for (const row of rows) for (const key of Object.keys(row)) columns.add(key);
+
+    // [#44912] The mapping's `blankKeyFields` belong to the key this import
+    // matches by, whether the mapping's own or the request's one key set. With
+    // ordered key sets a blank field means the next set, so they are not read.
+    const blankKeyFields = writeMode === 'insert' || isMatchKeySets(matchFields) || !Array.isArray(mappingArtifact?.blankKeyFields)
+        ? []
+        : mappingArtifact.blankKeyFields.filter((f) => (matchFields as string[]).includes(f));
+
+    let documents: PreparedImportDocuments | undefined;
     if (mappingArtifact) {
         // [#20150] A target that names no field of the object is refused HERE,
         // before any row — on the dry run and the commit alike, because both
@@ -731,6 +909,14 @@ export async function prepareImportRequest(
         // above; an unresolved or field-less one is judged by nobody.
         const refused = refuseUnknownMappingTargets(mappingArtifact, objectName, schema);
         if (refused) return refused;
+        const refusedBlank = blankKeyFieldsRefusal(blankKeyFields, writeMode, mappingArtifact, rows, schema);
+        if (refusedBlank) return refusedBlank;
+
+        if (mappingArtifact.children) {
+            const read = await prepareImportDocuments(mappingArtifact, { schema, metaMap, label }, rows, { trimWhitespace, nullValues }, readObject);
+            if (!read.ok) return read;
+            documents = read.documents;
+        }
 
         // Apply the named mapping's fieldMapping pipeline (rename + transforms;
         // strict projection — only mapped targets reach the write path). Inline
@@ -740,14 +926,45 @@ export async function prepareImportRequest(
         const applied = applyMappingToRows(rows, mappingArtifact, { objectSchema: schema, trimWhitespace, nullValues });
         if (!applied.ok) return applied;
         rows = applied.rows;
+    } else {
+        // [#44370] With no saved mapping the rows are keyed by field, and a key
+        // may name a declared part of a compound field, as a mapping's target
+        // may. An entry's own rules above read the part's cell; what follows
+        // reads the assembled field.
+        const assembled = assembleFieldKeyedParts(rows, { objectSchema: schema, trimWhitespace, nullValues });
+        if (!assembled.ok) return assembled;
+        rows = assembled.rows;
+        const { partFields } = assembled;
+        const createOnly = new Set(createOnlyFields);
+        for (const [part, field] of partFields) {
+            // An entry for the whole field counts too: left blank it gives way
+            // to the parts, and its `create` would hold them back on an update.
+            const other = createOnly.has(field) && !createOnly.has(part) ? field
+                : [...partFields].find(([p, f]) => f === field && createOnly.has(p) !== createOnly.has(part))?.[0];
+            if (other === undefined) continue;
+            return {
+                ok: false, status: 400, code: 'INVALID_REQUEST',
+                error: `The mapping writes "${part}" and "${other}" with a different applyOn, and both write the field "${field}". `
+                    + 'A field and its parts are written as one value, so give every one of them the same applyOn.',
+            };
+        }
+        createOnlyFields = [...new Set(createOnlyFields.map((name) => partFields.get(name) ?? name))];
     }
+
+    // [#45166] Asked of the rows as they will be written: a key none of them can
+    // be matched by would create every one again on each run.
+    const unmatchable = writeMode === 'insert' ? undefined : unmatchableKeyRefusal({
+        objectName, objectSchema: schema, matchFields, blankKeyFields, keyedBy: matchFieldsFrom, rows, columns, mapping: mappingArtifact, skipBlankMatchKey,
+    });
+    if (unmatchable) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: unmatchable };
 
     return {
         ok: true,
         prepared: {
-            rows, metaMap, writeMode, matchFields, createOnlyFields, dryRun, runAutomations,
+            rows, metaMap, writeMode, matchFields, blankKeyFields, createOnlyFields, dryRun, runAutomations,
             treatAsHistorical,
             trimWhitespace, nullValues, createMissingOptions, skipBlankMatchKey,
+            ...(documents ? { documents } : {}),
         },
     };
 }

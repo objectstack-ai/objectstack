@@ -15,7 +15,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { isEmptyForRequired, isMissing } from '../index.js';
+import { isEmptyForRequired, isMissing, missingRequiredParts } from '../index.js';
 
 const TEXT = { type: 'text' };
 const TAGS = { type: 'tags' };
@@ -23,6 +23,7 @@ const MULTISELECT = { type: 'multiselect' };
 const MULTI_LOOKUP = { type: 'lookup', multiple: true };
 const SINGLE_LOOKUP = { type: 'lookup' };
 const JSON_FIELD = { type: 'json' };
+const ADDRESS = { type: 'address' };
 
 describe('[#24131] isMissing — the def-free half', () => {
   it.each([
@@ -57,6 +58,11 @@ describe('[#24131] isEmptyForRequired — isMissing, plus [] where the declared 
     ['[] on multiselect', MULTISELECT, []],
     ['[] on a lookup flagged multiple: true', MULTI_LOOKUP, []],
     ['null on tags', TAGS, null],
+    ['null on an address', ADDRESS, null],
+    ['{} on an address', ADDRESS, {}],
+    ['an address with one blank part', ADDRESS, { street: '' }],
+    ['an address whose parts are all blank', ADDRESS, { street: '', city: ' ', state: '\t', postalCode: '', country: '' }],
+    ['an address whose parts are null', ADDRESS, { street: null, city: undefined }],
   ])('%s is empty', (_label, def, value) => {
     expect(isEmptyForRequired(def, value)).toBe(true);
   });
@@ -73,7 +79,41 @@ describe('[#24131] isEmptyForRequired — isMissing, plus [] where the declared 
     // A single-valued lookup's declared value is NOT a set, so its `[]` is
     // not judged empty here; the value-shape arm downstream refuses it.
     ['[] on a single-valued lookup', SINGLE_LOOKUP, []],
+    ['an address with one filled part', ADDRESS, { street: '', city: 'Oslo' }],
+    ['an address holding only a country code', ADDRESS, { countryCode: 'NO' }],
+    // Wrong shapes are the value-shape check's to refuse, not empty addresses.
+    ['an address value holding only an undeclared key', ADDRESS, { postal_code: '0150' }],
+    ['[] on an address', ADDRESS, []],
+    // Only an address is read part by part: `{}` is a document in a json field.
+    ['{} on a json field', JSON_FIELD, {}],
+    ['a json document of blank values', JSON_FIELD, { street: '' }],
   ])('%s is not empty', (_label, def, value) => {
     expect(isEmptyForRequired(def, value)).toBe(false);
+  });
+});
+
+describe('missingRequiredParts: the listed parts an address leaves out', () => {
+  const PARTS = { type: 'address', requiredParts: ['street', 'city'] };
+
+  it.each<[string, unknown, string[]]>([
+    ['a listed part absent', { street: '1 Main St' }, ['city']],
+    ['a listed part blank', { street: '1 Main St', city: '  ' }, ['city']],
+    ['only an unlisted part filled', { country: 'NO' }, ['street', 'city']],
+    ['every listed part filled', { street: '1 Main St', city: 'Oslo' }, []],
+  ])('%s', (_label, value, missing) => {
+    expect(missingRequiredParts(PARTS, value)).toEqual(missing);
+  });
+
+  it.each([['null', null], ['{}', {}], ['blank parts', { street: '', city: ' ' }]])(
+    'an address with no filled part is left to isEmptyForRequired: %s', (_label, value) => {
+      expect(missingRequiredParts(PARTS, value)).toEqual([]);
+      expect(isEmptyForRequired(PARTS, value)).toBe(true);
+    });
+
+  it('answers nothing for a value that is no address, a field that lists no part, and another type', () => {
+    expect(missingRequiredParts(PARTS, 'Oslo')).toEqual([]);
+    expect(missingRequiredParts(PARTS, [{ street: '1 Main St' }])).toEqual([]);
+    expect(missingRequiredParts({ type: 'address' }, { country: 'NO' })).toEqual([]);
+    expect(missingRequiredParts({ type: 'json', requiredParts: ['city'] }, { country: 'NO' })).toEqual([]);
   });
 });

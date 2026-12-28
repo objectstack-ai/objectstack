@@ -65,6 +65,7 @@ import {
 } from './secret-fields.js';
 import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { rejectInternalFieldEvaluation } from './internal-field-evaluation-guard.js';
+import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import {
   ENGINE_COUNT_OPTION_KEYS,
   ENGINE_WHERE_SLOTS,
@@ -114,6 +115,8 @@ export async function count(
    query = foldEngineOptionAliases(object, 'count', query, ENGINE_WHERE_SLOTS);
    rejectUnknownEngineOptions(object, 'count', query, ENGINE_COUNT_OPTION_KEYS);
    query = atFixedReadLeafDoor(this, () => lowerWhereFilterArray(object, 'count', query, this._registry.getObject(object), this.relatedSchemaOf));
+   // [engine-undeclared-field-refusal] Same undeclared-name refusal as `find`, before the field-level guards.
+   rejectUndeclaredFieldEvaluation(object, 'count', query, this._registry.getObject(object), 'find');
    // [ADR-0100] Same internal-field and credential-column refusals as `find`, same position.
    rejectInternalFieldEvaluation(object, query, mergeReadContext(query?.context, options?.context), this.relatedSchemaOf);
    rejectCredentialEvaluation(object, 'count', query, mergeReadContext(query?.context, options?.context), this.relatedSchemaOf);

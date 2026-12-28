@@ -40,8 +40,25 @@
  * 2. **Muted treatment + an inbox glyph**, never destructive colour + a
  *    warning triangle.
  * 3. **A title AND an explanation**, where the placeholder used to be a single
- *    terse fragment. The copy says the widget LOADED SUCCESSFULLY — the one
- *    fact the reader of a blank tile cannot otherwise get.
+ *    terse fragment.
+ *
+ * ## The default words claim nothing about the reader's data
+ *
+ * They used to say "No data yet" and that the widget's query returned no
+ * records yet. On a list of exceptions (overdue tasks, goods to be counted
+ * again) an empty result is the good answer, and that text read as a fault.
+ * So the default names no widget, no query and no records, does not say "yet",
+ * and, because lists, charts and pivots all draw it, does not say "list".
+ *
+ * ## `authored`: the words of the widget itself
+ *
+ * A widget may declare `emptyState` (the spec's `EmptyStateSchema`, the shape a
+ * list view has): only the app knows that nothing here means that all is well.
+ * The default above stays good enough without it, which is what the ruling
+ * asks. A member that is left out: no title keeps the default title; no
+ * message draws no second line under an authored title, and the default line
+ * otherwise. The source line belongs to the default and goes when the author
+ * wrote a title or a message.
  *
  * ## `source` names what is empty, by its display label
  *
@@ -70,11 +87,15 @@
  * not a rider on either.
  */
 
-import { cn, DataEmptyState } from '@object-ui/components';
-import { useSafeTranslate } from '@object-ui/i18n';
+import { cn, DataEmptyState, EmptyStateLink, resolveIcon } from '@object-ui/components';
+import { useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
+import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
+import type { EmptyState } from '@objectstack/spec/ui';
 import { Inbox } from 'lucide-react';
 
 export interface WidgetEmptyStateProps {
+  /** The widget's own `emptyState`; the default words where it declares none. */
+  authored?: EmptyState;
   /**
    * The display label of the dataset or object this widget is empty FOR, never
    * its name. Omitted when the render site has none (it is still being read, the
@@ -93,8 +114,12 @@ export interface WidgetEmptyStateProps {
   testId?: string;
 }
 
-export function WidgetEmptyState({ source, className, testId }: WidgetEmptyStateProps) {
+export function WidgetEmptyState({ authored, source, className, testId }: WidgetEmptyStateProps) {
   const tt = useSafeTranslate();
+  const displayLocale = useDisplayLocale();
+  const title = resolveInlineI18nLabel(authored?.title, displayLocale);
+  const message = resolveInlineI18nLabel(authored?.message, displayLocale);
+  const Icon = resolveIcon(authored?.icon) ?? Inbox;
   return (
     <DataEmptyState
       role="status"
@@ -103,15 +128,18 @@ export function WidgetEmptyState({ source, className, testId }: WidgetEmptyState
         'h-full w-full gap-2 p-4 [&>h3]:text-sm [&>h3]:font-medium [&>p]:text-xs',
         className,
       )}
-      icon={<Inbox className="h-5 w-5 text-muted-foreground/70" />}
+      // `resolveIcon` returns a stable, cached component per icon name; it
+      // creates none during render. The rule cannot see that through a call.
+      // eslint-disable-next-line react-hooks/static-components
+      icon={<Icon className="h-5 w-5 text-muted-foreground/70" />}
       iconWrapperClassName="flex size-9 items-center justify-center rounded-lg bg-muted"
-      title={tt('dashboard.empty.title', 'No data yet')}
-      description={tt(
-        'dashboard.empty.message',
-        'This widget loaded successfully and its query returned no records yet.',
-      )}
+      title={title || tt('dashboard.empty.title', 'Nothing to show')}
+      description={
+        message || (title ? undefined : tt('dashboard.empty.message', 'There is nothing here at the moment.'))
+      }
+      action={authored?.link ? <EmptyStateLink link={authored.link} displayLocale={displayLocale} /> : undefined}
     >
-      {source ? (
+      {source && !title && !message ? (
         <p className="text-xs text-muted-foreground/80" data-testid="widget-empty-source">
           {/* The label carries its own punctuation so no separator is
               concatenated in code — `Source:` / `数据源：` / `:المصدر` each

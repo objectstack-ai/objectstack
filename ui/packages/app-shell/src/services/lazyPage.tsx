@@ -23,15 +23,22 @@
  */
 
 import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
+import { useObjectTranslation } from '@object-ui/i18n';
 
-/** The default while a page's module loads: one muted line naming the page. */
-export function LazyPageFallback({ label }: { label: string }) {
-  return <div className="p-6 text-sm text-muted-foreground">Loading {label}…</div>;
+/** The default while a page's module loads: one muted line. */
+export function LazyPageFallback() {
+  const { t } = useObjectTranslation();
+  return (
+    <div className="p-6 text-sm text-muted-foreground">
+      {t('common.loading', { defaultValue: 'Loading…' })}
+    </div>
+  );
 }
 
 /**
  * Wrap `load` as a component that loads its module on first render.
  *
+ * `label` names the page in React's component tree, for developers only.
  * `fallback` replaces the page-sized loading line where the component is not a
  * page, e.g. a list cell, which draws nothing until its module lands.
  */
@@ -41,7 +48,7 @@ export function lazyPage<P extends object>(
   fallback?: ReactNode,
 ): ComponentType<P> {
   const Page = lazy(() => load().then((component) => ({ default: component })));
-  const shown = fallback === undefined ? <LazyPageFallback label={label} /> : fallback;
+  const shown = fallback === undefined ? <LazyPageFallback /> : fallback;
   function LazyPage(props: P) {
     return (
       <Suspense fallback={shown}>
@@ -49,5 +56,6 @@ export function lazyPage<P extends object>(
       </Suspense>
     );
   }
+  LazyPage.displayName = `LazyPage(${label})`;
   return LazyPage;
 }

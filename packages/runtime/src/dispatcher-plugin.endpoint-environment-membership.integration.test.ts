@@ -81,6 +81,10 @@ function servicesPlugin(): Plugin {
                             ? [{ id: 'm1', environment_id: ENV, user_id: MEMBER }]
                             : [];
                     }
+                    // Both are members of an organization, which starting a flow by name asks first.
+                    if (object === 'sys_member' && typeof where.user_id === 'string') {
+                        return [{ id: `m_${where.user_id}`, user_id: where.user_id, organization_id: 'org_1', role: 'member' }];
+                    }
                     if (object === 'sys_user' && typeof where.id === 'string') return [{ id: where.id }];
                     return [];
                 },

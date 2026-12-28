@@ -29,9 +29,9 @@ const REPO_ROOT = path.resolve(PKG_ROOT, '..', '..');
 const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx');
 const INDEX_TS = path.join(PKG_ROOT, 'src', 'index.ts');
 
-const TEMPLATE_DESCRIPTION_CONFIG = 'An empty app, with tasks and notes from the platform in the menu.';
+const TEMPLATE_DESCRIPTION_CONFIG = 'An empty project: no app, no objects, ready for your own.';
 const TEMPLATE_DESCRIPTION_MANIFEST =
-  'An empty ObjectStack environment, with tasks and notes from the platform in the menu.';
+  'An empty ObjectStack environment: no app, no objects, ready for your own.';
 // The Starter's objects and seeds have one source, the example package; the
 // Starter is the Blank's shell with it laid over (starter-compose.ts).
 const STARTER_APP = path.join(REPO_ROOT, 'examples', 'app-starter');

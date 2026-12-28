@@ -266,10 +266,13 @@ describe('#33207 an organization-scoped load resolves a person through membershi
     const north = await replayer!(ORG_NORTH);
 
     // The target is platform-managed and carries no organization column: the
-    // organization filter is refused by the driver, and the reference says so.
+    // organization filter names a field the object does not declare, so the
+    // engine refuses the probe (INVALID_FIELD) before the driver is reached —
+    // the same refusal the read path gives any undeclared filter name — and the
+    // reference says so rather than swallowing it as "no match".
     expect(north.errors).toHaveLength(1);
-    expect(north.errors[0].message).toContain('INVALID_FILTER');
-    const refusals = logger.warn.mock.calls.filter((c) => (c[1] as { code?: string } | undefined)?.code === 'INVALID_FILTER');
+    expect(north.errors[0].message).toContain('INVALID_FIELD');
+    const refusals = logger.warn.mock.calls.filter((c) => (c[1] as { code?: string } | undefined)?.code === 'INVALID_FIELD');
     expect(refusals.map((c) => (c[1] as { object: string }).object)).toContain('crm_ledger_kind');
     // Said once per target, field and code — not once per value and pass.
     const keys = refusals.map((c) => JSON.stringify(c[1]));

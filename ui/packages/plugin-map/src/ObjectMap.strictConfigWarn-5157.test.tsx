@@ -65,7 +65,7 @@ const invalidConfigWarnings = () =>
 const renderMap = async (map: Record<string, unknown>) => {
   const schema = { type: 'object-map', staticData: ROWS, map } as unknown as ObjectMapSchema;
   const utils = render(<ObjectMap schema={schema} />);
-  await waitFor(() => expect(screen.queryByText('Loading map...')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('Loading map…')).toBeNull());
   return utils;
 };
 

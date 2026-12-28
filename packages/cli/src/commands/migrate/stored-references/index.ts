@@ -7,6 +7,11 @@ import { printHeader, printSuccess, printWarning, printError, printInfo, emitJso
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { bootSchemaStack, type PendingSchemaWork } from '../../../utils/schema-migrate.js';
 import { describeUnloadableHostConfig } from '../../../utils/schema-migration-plugins.js';
+import {
+  incompleteAnswer,
+  installedPackagesOf,
+  printInstalledPackages,
+} from '../../../utils/installed-packages-reading.js';
 import { absentTableReads } from '../../../utils/absent-table-reads.js';
 import {
   collectStoredPackageReferences,
@@ -137,6 +142,8 @@ export default class MigrateStoredReferences extends Command {
         composeHostStack: true,
         composeServedPlatform: true,
         composeAuthGatedSecurity: true,
+        // [#44990] A reference may name what an INSTALLED package ships.
+        composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
         deferSchemaDdl: true,
         readOnlyProbe: true,
@@ -182,10 +189,10 @@ export default class MigrateStoredReferences extends Command {
     if (json) {
       reads.notice(true);
       columns.notice(true);
-      await emitJson({ database: stack.dbLabel, ...report });
+      await emitJson({ database: stack.dbLabel, installedPackages: installedPackagesOf(stack.composition), ...report });
       return 0;
     }
-    printReport(report, stack.dbLabel);
+    printReport(report, stack.dbLabel, stack.composition);
     reads.notice(false);
     columns.notice(false);
     return 0;
@@ -193,8 +200,13 @@ export default class MigrateStoredReferences extends Command {
 }
 
 /** The human face of the report. */
-function printReport(report: StoredPackageReferenceReport, database: string): void {
+function printReport(
+  report: StoredPackageReferenceReport,
+  database: string,
+  composition: Awaited<ReturnType<typeof bootSchemaStack>>['composition'],
+): void {
   printInfo(`Database: ${chalk.white(database)}`);
+  printInstalledPackages(composition, 'A reference to something it ships is not judged here, and it is named as no candidate.');
   if (report.tablesNotCarried.length > 0) {
     printWarning(`Not read — this composition does not carry them (compose their plugins as the server does): ${report.tablesNotCarried.join(', ')}.`);
   }
@@ -202,6 +214,11 @@ function printReport(report: StoredPackageReferenceReport, database: string): vo
   const total = report.stored.length + report.picklists.length + report.sealedClashes.length
     + report.literalNamespaces.length + report.pairMembers.length + report.packageLessRows.length;
   if (total === 0) {
+    const incomplete = incompleteAnswer(composition, 'No finding to review');
+    if (incomplete !== null) {
+      printWarning(incomplete);
+      return;
+    }
     printSuccess('No stored reference, picklist reference or sealed name is refused by the resolution rule, and no '
       + 'package namespace spells an address literal — nothing to review.');
     return;

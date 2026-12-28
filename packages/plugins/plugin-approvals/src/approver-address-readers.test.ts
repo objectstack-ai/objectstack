@@ -102,12 +102,15 @@ const READERS: ReadonlyArray<{ reader: string; method: string; reads: string; fi
   { reader: 'participant gate — current approver and already acted', method: 'participantProbes', reads: 'actingAddresses' },
   { reader: 'can_act', method: 'attachViewers', reads: 'heldSlot' },
   { reader: 'decision slot test', method: 'takenSlot', reads: 'heldSlot', file: ACTORS },
-  { reader: 'decision slot test — approve / reject', method: 'decideNode', reads: 'takenSlot' },
-  { reader: 'decision slot test — send back', method: 'sendBack', reads: 'takenSlot' },
+  { reader: 'decision slot test — approve / reject', method: 'decideNode', reads: 'slotTakenOn' },
+  { reader: 'decision slot test — send back', method: 'sendBack', reads: 'slotTakenOn' },
+  { reader: 'the slot the four doors above and below take, of those open to the caller', method: 'slotTakenOn', reads: 'takenSlot' },
+  { reader: 'the slots open to the caller by the company of the record', method: 'slatesOpenTo', reads: 'heldPositionAt' },
+  { reader: 'the requests reached by such a slot', method: 'requestsAt', reads: 'heldPositionAt' },
   { reader: 'decision slot test — reassign', method: 'reassign', reads: 'takenSlot' },
   { reader: 'own-slot test — reassign moves only a slot the named actor holds', method: 'reassign', reads: 'actorAddresses' },
-  { reader: 'decision slot test — request info', method: 'requestInfo', reads: 'takenSlot' },
-  { reader: 'decision slot test — comment', method: 'comment', reads: 'takenSlot' },
+  { reader: 'decision slot test — request info', method: 'requestInfo', reads: 'slotTakenOn' },
+  { reader: 'decision slot test — comment', method: 'comment', reads: 'slotTakenOn' },
 ];
 
 type SiteRole = 'reader' | 'slot-vs-slot' | 'declarative';
@@ -137,6 +140,10 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: '`from` names the slot being moved (the taken slot by default); outside the override it must also be one of actorAddresses(the named actor), the own-slot reader in READERS',
   },
+  'approval-service.ts · reassign · pending.filter((a) => !next.includes(a))': {
+    role: 'slot-vs-slot',
+    why: 'the slots the hand-off takes off the slate, old slate against new, whose snapshot entries move to the new approver — no caller identity involved',
+  },
   "approval-service.ts · remind · pending.filter(a => a && !a.includes(':'))": {
     role: 'slot-vs-slot',
     why: 'partitions the slate by shape for the reminder fan-out',
@@ -162,6 +169,34 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
   'approval-service.ts · linkStanding · (request.pending_approvers ?? []).includes(token.approver_id)': {
     role: 'slot-vs-slot',
     why: 'is the token\'s bound slot still on the slate (ADR-0043 invalidation)',
+  },
+  "approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !slot.includes(':') && !byHand.has(slot))": {
+    role: 'slot-vs-slot',
+    why: '[ADR-0117 D6] partitions the slate by shape and by who was handed a slot; no caller identity is involved',
+  },
+  'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => byHand.has(slot) && addressedPosition(slot) !== undefined)': {
+    role: 'slot-vs-slot',
+    why: '[ADR-0117 D6] the positions somebody handed a slot to by hand; no caller identity is involved',
+  },
+  'approval-service/approver-reresolution.ts · lookUpAgain · pending.includes(refOf(entry))': {
+    role: 'slot-vs-slot',
+    why: 'is an entry\'s own address on the slate, which stands for its holders already; no caller identity is involved',
+  },
+  'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !open.slots.has(slot) || slot in fresh)': {
+    role: 'slot-vs-slot',
+    why: 'the slots the second look-up keeps, old slate against new',
+  },
+  'approval-service/approver-reresolution.ts · lookUpAgain · pending.includes(slot)': {
+    role: 'slot-vs-slot',
+    why: 'the slots it adds, new slate against old',
+  },
+  'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => left.includes(slot) || byHand.has(slot))': {
+    role: 'slot-vs-slot',
+    why: '[ADR-0105 D9] the slots an entry naming another organization left, and those handed on by hand; no caller identity is involved',
+  },
+  'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => !stay.includes(slot))': {
+    role: 'slot-vs-slot',
+    why: 'the slate less those',
   },
   'approval-service/platform-slot-reach.ts · platformSlotReach · approver: PLATFORM_ADMIN_ADDRESS': {
     role: 'slot-vs-slot',
@@ -214,6 +249,16 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     count: 1,
     role: 'caller-user-id',
     why: 'already-acted probe, person half: did the CALLER act on it (`uid` is the resolved caller\'s user id)',
+  },
+  'approval-service.ts · visibleRequestIds · r.actor_id': {
+    count: 1,
+    role: 'caller-user-id',
+    why: 'the already-acted probe\'s row, person half: the CALLER acted, so the slot half is not asked about',
+  },
+  'approval-service.ts · servesAnyRequest · row.actor_id': {
+    count: 1,
+    role: 'caller-user-id',
+    why: 'the same, of the one row that probe answers',
   },
   'approval-service/rows.ts · rowFromAction · row.actor_id': {
     count: 1,
@@ -308,6 +353,10 @@ const TYPE_VALUE_TEMPLATES: Readonly<Record<string, { role: TemplateRole; why: s
   'approval-service/approver-resolver.ts · expandApprovers · `${groupKey}:${entry.subGroup}`': {
     role: 'not-a-slot',
     why: 'a per_group group key (#3266), never written to a slate',
+  },
+  'approval-service/cross-organization-slots.ts · approversOf · `${group}:${value}`': {
+    role: 'not-a-slot',
+    why: 'the per_group group key `expandApprovers` gives an expression\'s value, never written to a slate',
   },
   'approver-origins.ts · approverOriginRef · `${type}:${String(value)}`': {
     role: 'not-a-slot',
@@ -523,7 +572,11 @@ describe('approver-address — the readers of the equivalence, and no comparison
     expect(drifted, 'a classified actor_id site changed, moved or disappeared: re-classify it').toEqual([]);
     // The one comparison is with the caller's user id, and with nothing else.
     const comparisons = Object.entries(PERSON_SITES).filter(([, v]) => v.role === 'caller-user-id').map(([k]) => k);
-    expect(comparisons).toEqual(['approval-service.ts · participantProbes · actor_id: uid']);
+    expect(comparisons).toEqual([
+      'approval-service.ts · participantProbes · actor_id: uid',
+      'approval-service.ts · visibleRequestIds · r.actor_id',
+      'approval-service.ts · servesAnyRequest · row.actor_id',
+    ]);
     const service = parse(join(HERE, SERVICE));
     expect(method(service, 'participantProbes').getText(service)).toMatch(/const uid = who\.userId;/);
   });

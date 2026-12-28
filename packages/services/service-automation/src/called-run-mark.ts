@@ -26,8 +26,11 @@
  * that is going on as one that is parked; one id per attempt, because a resume
  * that lost the claim removes its own mark and never the winner's.
  *
- * Only a run called by a `subflow` node is marked ({@link isCalledRun}): an
- * item of a `map` node answers by its own rule, and no run waits for any other.
+ * A resume marks only a run called by a `subflow` node ({@link isCalledRun}):
+ * an item of a `map` node answers by its own rule, and no run waits for any
+ * other. The one other writer is ./parent-run-mark.ts, which marks a run on its
+ * way to its pause once a run it started parks before it, called or not. That
+ * mark says the same, and is removed when the run has parked or ended.
  *
  * A store has marks when it registers them here ({@link bindCalledRunMarks}),
  * so the {@link SuspendedRunStore} contract is unchanged; `index.ts` re-exports

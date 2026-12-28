@@ -18,9 +18,9 @@
  * not move.
  */
 
-import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
+import { ITEM_KEY_DISCRIMINATORS, isCodeArtifactBody, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
-import { isOwnPackageItemRow } from './protocol-own-package-item.js';
+import { isListedOwnItemRow, shippedItemsFirst } from './protocol-own-package-item.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { isAggregatedViewContainer, isServedViewItem } from '@objectstack/spec/ui';
@@ -29,16 +29,27 @@ import {
     type ItemLock,
     resolveItemLock,
     resolveOverlayLockLayer,
+    storedRowDocument,
 } from './item-lock.js';
 import { decorateMetadataItem } from './metadata-diagnostics.js';
-import { isUnreadablePairRowItem, serveUnreadablePairRowClosed, unreadablePairRowNames, unreadablePairRowReason, type UnreadablePairRowRegistry } from './protocol-unreadable-pair-row.js';
+import { redactMetadataItem } from './metadata-redaction.js';
+import {
+    isPairAdjustmentType,
+    isUnreadablePairRowItem,
+    readStoredPairRowBody,
+    serveUnreadablePairRowClosed,
+    unreadablePairRowItem,
+    unreadablePairRowNames,
+    unreadablePairRowReason,
+    type UnreadablePairRowRegistry,
+} from './protocol-unreadable-pair-row.js';
 import {
     isActionWithheldByDisabledPackage,
     isItemOfDisabledPackage,
 } from './protocol-authoring-refusals.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { formRequestScope, inFormRequestScope, readEffectiveFormList, servedViewItemAnswer, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
+import { declinedFormWithdrawals, formRequestScope, inFormRequestScope, readEffectiveFormList, servedViewItemAnswer, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
 import { getMetaItem, refuseAmbiguousBareDocRead } from './protocol-meta-item-reads.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { mergePackageAwareOverlay, servedViewExpansion, withoutServedRowName } from './protocol-overlay-merge.js';
@@ -52,12 +63,13 @@ import {
     servesEnvironmentOwnItem,
     withRowBinding,
 } from './protocol-package-bindings.js';
+import { withoutDisabledRowsInSlots, withoutHiddenPairEntries, withoutHiddenPairRows } from './protocol-slot-beside-disabled-rows.js';
 import { storedEntryRow } from './protocol-stored-overlay-types.js';
 import { storedContainerFormsUnderShippedNames } from './protocol-view-expansion-names.js';
 import { viewIdentityPatch } from './protocol-view-normalization.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { listedPackageBoundItems } from './listed-package-bindings.js';
+import { listedPackageBoundItems, withoutUnshippedStandInBases } from './listed-package-bindings.js';
 import { listedChangedAt, storedEntryChangedAt, storedRowChangedAt, takeListedRowChangedAt, withListedRowChangedAt } from './listed-row-changed-at.js';
 import { packagelessRowWithheld, withServedObjectDecorations } from './protocol-meta-item-face.js';
 import {
@@ -86,8 +98,35 @@ async function effectiveFormList(
     return { ...(await scoped.readFlattenedMetaItems(request, audience)), items: resolved.items };
 }
 
+/**
+ * [#45509] How an in-process reader asks for the served list. `diagnostics:
+ * false`: the same items, merged, hidden, governed and redacted the same way,
+ * without the `_diagnostics` verdict on each, for a reader that judges only
+ * what the items declare. ⛔ Never set by a door that answers a caller with
+ * the list. A `form` or `view` list ignores it.
+ */
+export interface ServedListOptions {
+    readonly diagnostics?: boolean;
+    /**
+     * [#46003] For a reader that can say which items it needs only once it sees
+     * them: it is handed the merged items and answers the names to keep. It is
+     * asked where `names` is applied, once every source is merged and before
+     * any item is hidden, locked, governed or redacted, so those steps run for
+     * the kept names alone and every kept item is the whole list's item. Every
+     * item of a kept name is kept, whoever holds it.
+     *
+     * The items are to be read, never changed or served: nothing is hidden or
+     * redacted yet. A throw fails the read. ⛔ Never set from a request: it is
+     * code of this process. A `form` or `view` list, and the `skill` list at the
+     * platform's own address, ignore it and answer every item, as a protocol
+     * that does not know it does; a `doc` list adds the environment's own docs
+     * to the kept ones, as it does with `names`.
+     */
+    readonly namesOf?: (merged: readonly unknown[]) => ReadonlySet<string>;
+}
+
 /** The body of `ObjectStackProtocolImplementation#getMetaItems`; the method's docblock there is its contract. */
-export async function getMetaItems(host: FormReadHost, request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }) {
+export async function getMetaItems(host: FormReadHost, request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }, options?: ServedListOptions) {
     // #4432 — CANONICAL TYPE KEY. See {@link canonicalMetaType}. This one
     // is load-bearing twice over: the SchemaRegistry indexes code-authored
     // items under the SINGULAR type, and the overlay-hydration branch below
@@ -103,7 +142,12 @@ export async function getMetaItems(host: FormReadHost, request: { type: string; 
     // generic read where the list names no package (`readEffectiveFormList`).
     if (canonical.type === 'form') return effectiveFormList(host, canonical, 'served');
     // Inside a form request's reading (`readInFormRequest`), through its scope.
-    const answer = await inFormRequestScope(host).readFlattenedMetaItems(canonical, 'served');
+    // [#45509] …except a list read without its verdicts, or [#46003] narrowed
+    // by its reader, which the scope (it keeps each list once per request)
+    // must not hand to a reader of the whole.
+    const answer = (options?.diagnostics === false || options?.namesOf !== undefined) && canonical.type !== 'view'
+        ? await host.readFlattenedMetaItems(canonical, 'served', 'effective', undefined, options)
+        : await inFormRequestScope(host).readFlattenedMetaItems(canonical, 'served');
     // [ADR-0159 D7] A `view` read serves lists only.
     return canonical.type === 'view' ? servedViewList(answer) : answer;
 }
@@ -172,7 +216,7 @@ export async function getMetaItemsForExecution(host: FormReadHost, request: { ty
 }
 
 /** The body of `ObjectStackProtocolImplementation#getMetaItemsPerPackage`; the method's docblock there is its contract. */
-export async function getMetaItemsPerPackage(host: Pick<ProtocolHost, 'readActiveOverlayRows' | 'readFlattenedMetaItems'>, request: { type: string; packageId?: string; previewDrafts?: boolean }) {
+export async function getMetaItemsPerPackage(host: FormReadHost & Pick<ProtocolHost, 'declinesStoredRow' | 'getServicesRegistry' | 'shippedArtifactsOf'>, request: { type: string; packageId?: string; previewDrafts?: boolean }) {
     // The same #4432 fold {@link getMetaItems} applies, for the same reason.
     // Inside a form request's reading (`readInFormRequest`), through its scope.
     const scoped = inFormRequestScope(host);
@@ -184,7 +228,17 @@ export async function getMetaItemsPerPackage(host: Pick<ProtocolHost, 'readActiv
     // here as the projection of its per-package `view` item
     // ({@link withProjectedPerPackageForms}).
     const views = await scoped.readFlattenedMetaItems({ ...canonical, type: 'view' }, 'served', 'per-package');
-    return { ...answer, items: withProjectedPerPackageForms(answer.items, views.items) };
+    const items = withProjectedPerPackageForms(answer.items, views.items);
+    // [#43916, ADR-0159 D6 rules 4, 6 and 11] The layer naming no package is the
+    // public form doors' withdrawal layer: it also holds each stored row the
+    // reads decline that closes the form of its name ({@link declinedFormWithdrawals}).
+    // A layer scoped to a package (the export's) lists that package's items alone.
+    return { ...answer, items: canonical.packageId === undefined ? [...items, ...(await declinedFormWithdrawals(scoped))] : items };
+}
+
+/** {@link decorateMetadataItem} without the verdict: the type's redaction, on a copy. */
+function redactedCopy<T>(type: string, item: T): T {
+    return item && typeof item === 'object' ? { ...redactMetadataItem(type, item) } : item;
 }
 
 /**
@@ -193,11 +247,14 @@ export async function getMetaItemsPerPackage(host: Pick<ProtocolHost, 'readActiv
  * row stores it, without that `name` its schema does not declare, which is the
  * verdict the by-name read gives the same row; it is served with the name.
  * Every other item is decorated as before ({@link decorateMetadataItem}).
+ * [#45509] With `diagnosed` false the verdict is not computed; the redaction
+ * always runs.
  */
-function decorateListedItem(type: string, item: unknown): unknown {
+function decorateListedItem(type: string, item: unknown, diagnosed: boolean): unknown {
+    const decorate = diagnosed ? decorateMetadataItem : redactedCopy;
     const stored = withoutServedRowName(item);
-    if (stored === undefined) return decorateMetadataItem(type, item);
-    const { _diagnostics, ...served } = decorateMetadataItem(type, stored);
+    if (stored === undefined) return decorate(type, item);
+    const { _diagnostics, ...served } = decorate(type, stored);
     return { ...served, name: (item as { name: string }).name, ...(_diagnostics !== undefined ? { _diagnostics } : {}) };
 }
 
@@ -263,14 +320,40 @@ function disabledHolderListing(
     };
 }
 
+/**
+ * [#46003] The types whose list may leave the stored rows of other names out
+ * before it parses and merges them: each item comes from one name's code item
+ * and rows. ⛔ Never `view`, whose containers expand into items of other names.
+ */
+const NARROWED_AT_THE_ROWS: ReadonlySet<string> = new Set(['object', 'action']);
+
+/**
+ * [#46003] The stored rows that can hold an item of `names`: the merge lists a
+ * row under the `name` its body states, else under the row's own, and keeps
+ * its lock by the row's own. A body that cannot be parsed throws, whatever its
+ * name, as the whole list does: which item it holds is unknown. A row of
+ * another name whose body parses is left out before it is converted, so a
+ * conversion that fails on it fails the whole list and not this one.
+ */
+function rowsNaming(rows: readonly any[], names: ReadonlySet<string>): any[] {
+    return rows.filter((row) => {
+        const body = storedRowDocument(row) as { name?: unknown } | null | undefined;
+        return names.has(row?.name) || names.has(body?.name as string);
+    });
+}
+
 /** The body of `ObjectStackProtocolImplementation#readFlattenedMetaItems`; the method's docblock there is its contract. */
 export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactLockLayerAt' | 'baseServesBundleMember' | 'convertStoredItem' | 'declinesStoredRow' | 'disabledActionsOf' | 'engine' | 'environmentId' | 'expandStoredViewContainers' | 'findEnvironmentRows' | 'flowRegistrationsOf' | 'foldObjectExtendersFromRegistry' | 'getServicesRegistry' | 'governServedObject' | 'hydrateOverlayIntoRegistry' | 'isStoredEntryOfDeclinedName' | 'isUnservedSealedOverlay' | 'isWritablePackage' | 'lookupArtifactItem' | 'namesWithOwnStoredRow' | 'readActiveOverlayRows' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf' | 'shippingPackagesOf' | 'shipsBundleName' | 'storedOverlayEntries'>, request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
         audience: 'served' | 'execution',
         layer: 'effective' | 'per-package' = 'effective',
         /** [ADR-0159 D5] One request's stored-row reader (`formRequestScope`); omitted, the host's. */
-        rows?: (request: { type: string; packageId?: string }) => Promise<any[]>,) {
+        rows?: (request: { type: string; packageId?: string }) => Promise<any[]>,
+        options?: ServedListOptions,) {
     const { packageId } = request;
     const readRows = rows ?? ((r: { type: string; packageId?: string }) => host.readActiveOverlayRows(r));
+    // The type's rows of every package, read once for the steps below that take them.
+    let typeRows: Promise<any[]> | undefined;
+    const readTypeRows = (): Promise<any[]> => (typeRows ??= readRows({ type: request.type }));
     const servedOverride = layer === 'effective';
     // The registry's installed manifests: a package's declared override is
     // its App's pair's (`pairOf`, `isServedOverrideRowOf`).
@@ -334,6 +417,13 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             if (alt) items = [...listRegistry(alt)];
         }
     }
+    // [ADR-0150 D3] …and beside an enabled package that ships the name, the
+    // stored row of a disabled package in the bare slot is not listed: the list
+    // answers as without it. ⛔ Not the per-package layer, which keeps the
+    // items of a disabled package.
+    // The rows it judges are the ones the merge below lays over the items, read
+    // once for both ({@link readTypeRows}).
+    if (!keepDisabledPackages) items = await withoutDisabledRowsInSlots(host, request, items, readTypeRows);
 
     // [#20913] A shipped flow name serves the loader's entries only — see
     // {@link isShippedFlowName}. This is the registry half: a stored row
@@ -369,7 +459,9 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             && it !== null && typeof it === 'object' && storedItemPackageId(it) === undefined;
     };
     const environmentOwnDocs = environmentOwnDocNames.size > 0 ? items.filter(servesEnvironmentOwnDoc) : [];
-    items = items.filter((it) => !host.isStoredEntryOfDeclinedName(request.type, it));
+    // [#46003] A code artifact is never such an entry, and that is asked of the
+    // item alone, so it is asked first: the name's half looks each name up.
+    items = items.filter((it) => isCodeArtifactBody(it) || !host.isStoredEntryOfDeclinedName(request.type, it));
 
     // Always consult the DB so metadata persisted by the seeder /
     // bulkRegister shows up even when the registry already has unrelated
@@ -408,8 +500,24 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // the view containers it expands through the same two calls, so
         // the two doors cannot disagree about which containers are in
         // scope for one caller.
-        const records = await readRows(request);
-        lockRows = packageId ? await readRows({ type: request.type }) : records;
+        const read = await (packageId ? readRows(request) : readTypeRows());
+        // [#46003] A list of named objects or actions parses and merges the
+        // rows of those names alone ({@link rowsNaming}) where the rows go no
+        // further. On a kernel with no `environmentId` every row read here is
+        // also registered below, so there the list keeps them all. Whether
+        // the merge runs is asked of the rows read, not of the rows kept: it
+        // also folds the package-less code items of one name into one.
+        const stored = request.names !== undefined && !packageId && host.environmentId !== undefined
+            && NARROWED_AT_THE_ROWS.has(request.type)
+            ? rowsNaming(read, new Set(request.names))
+            : read;
+        lockRows = packageId ? await readTypeRows() : stored;
+        // [ADR-0150 D3] What is laid over the items leaves out a row hidden with
+        // a disabled package in that package's customization pair
+        // ({@link withoutHiddenPairRows}). The lock and the registry below take
+        // every row: an enable of the package serves it again.
+        const records = packageId || keepDisabledPackages ? stored : withoutHiddenPairRows(host, request.type, stored);
+        items = withoutHiddenPairEntries(request.type, items, stored, records);
         const standInRows = packageId ? lockRows.filter((row) => (row?.package_id ?? null) === null) : [];
         // [#28409, ADR-0146 D8 item 2] …and a list scoped to a package
         // serves, in each slot the package seats, the package's declared
@@ -425,9 +533,12 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         const overrideRows = pairsOfScope.length > 0
             ? lockRows.filter((row) => pairsOfScope.includes(row?.package_id))
             : [];
-        if ((records && records.length > 0) || standInRows.length > 0 || overrideRows.length > 0) {
+        if ((read && read.length > 0) || standInRows.length > 0 || overrideRows.length > 0) {
             const isView = pluralToSingular(request.type) === 'view';
-            const overlays = host.storedOverlayEntries(request, records);
+            const entries = host.storedOverlayEntries(request, stored);
+            // Parsed one-to-one and in order: the entries of `records`.
+            const laid = new Set<unknown>(records);
+            const overlays = records === stored ? entries : entries.filter((_, i) => laid.has(stored[i]));
             // [#36894] Each parsed row's change time, carried into the merge
             // with its body ({@link storedEntryChangedAt}): the item a slot
             // serves answers the time of the row whose content it is.
@@ -715,7 +826,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             // (#20913: the bare copy is the tenant row, which the reads
             // decline through {@link isStoredEntryOfDeclinedName}).
             if (host.environmentId === undefined) {
-                for (const { name, data, packageId: recPkg, organizationId: recOrg } of overlays) {
+                for (const { name, data, packageId: recPkg, organizationId: recOrg } of entries) {
                     if (request.type === 'object' && host.isUnservedSealedOverlay(request.type, name)) continue;
                     // [ADR-0168 D4.7] An unreadable pair row is registered as
                     // the boot registers it: closed, never the app's value.
@@ -801,10 +912,17 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
                 const placeDraft = (record: any) => {
                     const recPkg = (record as { package_id?: string | null }).package_id ?? undefined;
                     // [#28673] The draft's package is its column's ({@link withRowBinding}).
-                    const data = withRowBinding(host.convertStoredItem(
-                        String(record.type ?? request.type),
-                        typeof record.metadata === 'string' ? JSON.parse(record.metadata) : record.metadata,
-                    ), recPkg) as any;
+                    // [ADR-0168 D4.7] A pair adjustment draft whose body cannot
+                    // be read previews as unreadable, as the active arm lists
+                    // its row, never a failed list.
+                    const recType = String(record.type ?? request.type);
+                    const pairDraft = isPairAdjustmentType(recType) ? readStoredPairRowBody(recType, record.metadata) : undefined;
+                    const data = withRowBinding(pairDraft?.readable === false
+                        ? unreadablePairRowItem(recType, String(record.name), recPkg, pairDraft.reason)
+                        : host.convertStoredItem(
+                            recType,
+                            typeof record.metadata === 'string' ? JSON.parse(record.metadata) : record.metadata,
+                        ), recPkg) as any;
                     // [#21804] The draft's place, as for the active rows:
                     // a package's previewed slot is the draft the
                     // by-name read's preview arm serves, in any row order.
@@ -871,6 +989,11 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             // package scope requested by the caller (e.g., Studio sidebar).
             if (packageId && runtimeItems && runtimeItems.length > 0) {
                 runtimeItems = runtimeItems.filter((item: any) => item?._packageId === packageId);
+            }
+            // [#44485] …and no item a package-less stored item would stand in
+            // for under a package that no longer ships the name.
+            if (Array.isArray(runtimeItems) && runtimeItems.length > 0) {
+                runtimeItems = withoutUnshippedStandInBases(request.type, runtimeItems, items as unknown[], () => host.shippingPackagesOf(request.type));
             }
             if (runtimeItems && runtimeItems.length > 0) {
                 // Merge, avoiding duplicates. ADR-0048 (#1828) — resolution
@@ -989,6 +1112,12 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         const wanted = new Set(request.names);
         items = (items as any[]).filter((it) => it && typeof it === 'object' && wanted.has((it as any).name));
     }
+    // [#46003] …and the names an in-process reader picks from the merged items
+    // ({@link ServedListOptions.namesOf}), here for the reason above.
+    if (options?.namesOf !== undefined) {
+        const wanted = options.namesOf(items as readonly unknown[]);
+        items = (items as any[]).filter((it) => it && typeof it === 'object' && wanted.has((it as any).name));
+    }
 
     // [#28409, ADR-0146 D8 items 1–2, #28238's list half] THE ENV-WIDE
     // LIST JOINS THE ONE EFFECTIVE READ. Naming no package, a name exactly
@@ -1057,10 +1186,12 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             const shippers = shippersOf.get(itemName)!;
             if (shippers.has(bound)) return true;
             // [#34402 ruling A, ADR-0150 D2] …and a package's OWN item of the
-            // name ({@link isOwnPackageItemRow}) is a holder of its own beside
+            // name ({@link isNameHolderRow}) is a holder of its own beside
             // the shippers, listed as a second shipper's item is (ADR-0048
             // §3.3), never dropped as a dependent's copy of the shipper's.
-            if (isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: bound, metadata: it })) return true;
+            // [#44111] …and so is a package's own published `view`
+            // ({@link isListedOwnItemRow}), judged by its literal name's rule.
+            if (isListedOwnItemRow(host.engine, request.type, itemName, { package_id: bound, metadata: it })) return true;
             if (shippers.size > 1) {
                 return ![...shippers].some((shipper) =>
                     isServedOverrideRowOf({ type: request.type, package_id: bound, metadata: it }, shipper, installed)
@@ -1211,6 +1342,9 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         items = [...(items as unknown[]).filter((it) => !servesEnvironmentOwnDoc(it)), ...environmentOwnDocs];
     }
 
+    // [#44110] A package's own item is listed after the shipped one of its name.
+    items = shippedItemsFirst(host.engine, request.type, items as unknown[]);
+
     // [#21761] Each listed item's lock is selected from ITS address, by the
     // selection the by-name reads and the `_lock` gate make
     // ({@link overlayLockLayerAt}), over the rows read above: the strictest
@@ -1266,14 +1400,16 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             a = perPackageLayerEnvelope(request.type, it, itemPackageId, a, lockRowsByName.get(String(itemName)) ?? [], installed);
         }
         // [#34402 ruling A, ADR-0150 D2] …and a package's OWN item of a name
-        // another package ships ({@link isOwnPackageItemRow}) wears no other
+        // another package ships ({@link isNameHolderRow}) wears no other
         // package's envelope on any layer: the lookup's fallback is the
         // shipper's artifact, which would serve the item under the shipper's
         // package and lock, where the by-name read at its address serves it
-        // under its own.
+        // under its own. [#44111] …and a package's own published `view`
+        // ({@link isListedOwnItemRow}): a list naming that package served it
+        // under the shipper's stamp.
         if (a !== undefined && typeof itemName === 'string' && typeof itemPackageId === 'string'
             && (a as { _packageId?: unknown })._packageId !== itemPackageId
-            && isOwnPackageItemRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
+            && isListedOwnItemRow(host.engine, request.type, itemName, { package_id: itemPackageId, metadata: it })) {
             a = undefined;
         }
         // [#43741] …and in a list read by package, a DRAFT of that package
@@ -1323,7 +1459,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // (a package's export) or the execution face.
         items: audience === 'served'
             ? governed.map((it) => {
-                const listed = decorateListedItem(request.type, it);
+                const listed = decorateListedItem(request.type, it, options?.diagnostics !== false);
                 return request.type === 'object' && layer === 'effective'
                     ? withServedObjectDecorations(host.engine?.registry, listed)
                     : listed;

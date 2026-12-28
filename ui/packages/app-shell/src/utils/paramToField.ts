@@ -17,7 +17,7 @@ import { EXPANDABLE_FIELD_TYPES, type ActionParamDef } from '@object-ui/core';
 // beside the resolver that reads it first (objectui#12105). This adapter asks
 // the same question one step later, so it reads the same function — never a
 // local copy of the table.
-import { resolveFormWidgetType, resolveParamWidgetType } from '@object-ui/fields';
+import { borrowedFieldSettings, resolveFormWidgetType, resolveParamWidgetType } from '@object-ui/fields';
 
 /**
  * What `resolveFormWidgetType` answers for a spelling nothing registers — its
@@ -99,8 +99,9 @@ export function paramDegradesWithoutTarget(param: ActionParamDef): boolean {
 /**
  * Map an `ActionParamDef` to the field-metadata shape `FieldWidgetComponentProps.field`
  * expects. Lossless for the widget-relevant config: options, `multiple`,
- * upload `accept`/`maxSize`, and the full lookup picker config that
- * `resolveActionParams()` copies from the underlying object field.
+ * upload `accept`/`maxSize`, the borrowed field's own settings (`max`, `scale`,
+ * `currencyConfig`, … — `borrowedFieldSettings`), and the full lookup picker
+ * config that `resolveActionParams()` copies from the underlying object field.
  *
  * Param-only fallback: a `lookup`/`reference` param with no known
  * `referenceTo` target renders as a plain text input (the picker cannot query
@@ -138,6 +139,7 @@ export function paramToField(param: ActionParamDef): Record<string, any> {
     multiple: param.multiple,
     accept: param.accept,
     maxSize: param.maxSize,
+    ...borrowedFieldSettings(param),
   };
 
   // The dialog's boolean params render as an inline checkbox row (label beside

@@ -280,6 +280,7 @@ describe('[#15747] the current-user faces assemble through the shared assembler'
             hasAnyQueue: false,
             // [#34602] No queue, so no object uses one.
             objectsUsingQueues: [],
+            hasSeveralCompanies: false,
         });
     });
 

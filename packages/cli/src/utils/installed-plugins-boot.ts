@@ -86,7 +86,11 @@ function withDeclaredServices(declaredServices: string[] | undefined, refusal: I
  * without registering, with `leaveUninstallsPending`, so it removes nothing.
  */
 export async function loadHostInstalledPlugins(
-  opts: { leaveUninstallsPending?: boolean } = {},
+  opts: {
+    leaveUninstallsPending?: boolean;
+    /** How a plain bundle becomes a plugin; the default wraps it into `AppPlugin` as `os serve` does. */
+    wrapBundle?: (bundle: any) => Promise<unknown>;
+  } = {},
 ): Promise<InstalledPluginsLoad | null> {
   const environmentId = pluginEnvironmentId();
   if (!existsSync(pluginInstallationsFile(environmentId))) return null;
@@ -103,10 +107,10 @@ export async function loadHostInstalledPlugins(
         if (!read.ok) throw new Error(read.message);
         return read.keys;
       },
-      wrapBundle: async (bundle) => {
+      wrapBundle: opts.wrapBundle ?? (async (bundle) => {
         const { AppPlugin } = await import('@objectstack/runtime');
         return new AppPlugin(bundle);
-      },
+      }),
       resolveHostPackagesFrom: import.meta.url,
     });
   } catch (error) {

@@ -36,7 +36,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, unboundViewContainer } from '@objectstack/objectql';
 import { childEnv } from './helpers/serve-process.js';
 import { defineStackSource, linkSpec } from './helpers/define-stack-fixture.js';
 
@@ -104,6 +104,30 @@ function stack(viewName: string | undefined): Record<string, unknown> {
     views: [container(OBJECT, viewName)],
   };
 }
+
+const reads = (object: string) => ({ type: 'grid', columns: ['name'], data: { provider: 'object', object } });
+
+/** The second container binds to no object: its two views read two objects, and it names neither. */
+const unbound = { listViews: { orders: reads(`${NS}_order`), notes: reads(`${NS}_note`) } };
+const unboundStack = (): Record<string, unknown> => ({
+  ...stack(undefined),
+  objects: [orderLineObject(OBJECT), orderLineObject(`${NS}_order`), orderLineObject(`${NS}_note`)],
+  views: [container(OBJECT, undefined), unbound],
+});
+
+/** Bound only through its `listViews`, to an object of the stack or the platform's; the last name is nobody's. */
+const namesStack = (): Record<string, unknown> => ({
+  ...stack(undefined),
+  views: [OBJECT, 'sys_approval_request', 'order_line'].map((object) => ({ listViews: { mine: reads(object) } })),
+});
+
+/** Top-level `views` beside a package body whose container reads a misspelt name, which only that package's own rule run sees. */
+const packageBodyStack = (): Record<string, unknown> => ({
+  views: [container(OBJECT, undefined)],
+  packages: [
+    { manifest: { ...(stack(undefined).manifest as object), objects: [orderLineObject(OBJECT)], views: [{ listViews: { mine: reads('order_line') } }] } },
+  ],
+});
 
 /**
  * A `packages[]` stack (ADR-0130 D4): the load path registers each body under
@@ -173,6 +197,9 @@ beforeAll(() => {
   make('divergent-packages', packagesStack());
   make('matching', stack(OBJECT));
   make('anonymous', stack(undefined));
+  make('unbound', unboundStack());
+  make('names', namesStack());
+  make('package-body', packageBodyStack());
 });
 
 afterAll(() => {
@@ -251,5 +278,28 @@ describe('#20393 — os build refuses what the boot registrar refuses, in its wo
     expect(payload.success, JSON.stringify(payload.errors ?? payload.error)).toBe(true);
     expect(run.code).toBe(0);
     expect(existsSync(join(dir, ARTIFACT))).toBe(true);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('a container that binds to no object still builds, and the text face says so in the boot log\'s words', async () => {
+    const run = await runCli(['build'], dirs.unbound);
+    expect(run.code, run.stdout + run.stderr).toBe(0);
+    expect(run.stdout).toContain(unboundViewContainer(unbound)!.message);
+    expect(run.stdout).toContain(unboundViewContainer(unbound)!.hint);
+    expect(existsSync(join(dirs.unbound, ARTIFACT))).toBe(true);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('a container whose `listViews` read a name no object carries fails the build, and emits no artifact', async () => {
+    const run = await runCli(['build', '--json'], dirs.names);
+    expect(run.code).toBe(1);
+    const { issues } = JSON.parse(run.stdout) as { issues: Array<{ rule: string; path: string }> };
+    expect(issues.map(({ rule, path }) => [rule, path])).toEqual([['object-reference-unknown', 'views[2].object']]);
+    expect(existsSync(join(dirs.names, ARTIFACT))).toBe(false);
+  }, SPAWN_TIMEOUT_MS);
+
+  it('the same name in a package body fails the build beside top-level `views`, and emits no artifact', async () => {
+    const run = await runCli(['build', '--json'], dirs['package-body']);
+    expect(run.code).toBe(1);
+    expect(run.stdout).toContain('"object-reference-unknown"');
+    expect(existsSync(join(dirs['package-body'], ARTIFACT))).toBe(false);
   }, SPAWN_TIMEOUT_MS);
 });

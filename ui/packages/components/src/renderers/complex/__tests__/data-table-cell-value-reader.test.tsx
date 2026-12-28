@@ -51,10 +51,12 @@ afterEach(() => {
 const cells = () => [...document.querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td')[1]);
 
 describe('a column with `cellValue`', () => {
-  it('draws the value it reads, and carries it as the tooltip', () => {
+  it('draws the value it reads, and hints the drawn text', () => {
     render(<DataTable />);
     expect(cells().map((td) => td.textContent)).toEqual(['Retail', 'Energy', '']);
-    expect(cells()[0].querySelector('[title]')).toHaveAttribute('title', 'Retail');
+    const shown = cells()[0].querySelector('[data-slot="cell-display"]')!;
+    fireEvent.mouseEnter(shown);
+    expect(shown).toHaveAttribute('title', 'Retail');
   });
 
   it('is found by the client search', () => {

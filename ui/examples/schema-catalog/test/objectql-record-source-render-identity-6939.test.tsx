@@ -126,7 +126,7 @@ async function measure(schema: unknown) {
   );
   // The chart loads its inline rows through a ValueDataSource, so its first
   // paint is the loading placeholder; measure only once that is gone.
-  await waitFor(() => expect(container.textContent ?? '').not.toContain('Loading Gantt chart...'));
+  await waitFor(() => expect(container.textContent ?? '').not.toContain('Loading Gantt chart…'));
   const nodes = Array.from(container.querySelectorAll('*'));
   const text = container.textContent ?? '';
   const styleText = Array.from(container.querySelectorAll('style')).map((el) => el.textContent ?? '');

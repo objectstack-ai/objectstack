@@ -133,6 +133,7 @@ Which optional better-auth route families are mounted under routes.auth
 | **export** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether the backend supports async export |
 | **chunkedUpload** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether the backend supports chunked (multipart) uploads |
 | **transactionalBatch** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether the backend exposes the atomic cross-object batch endpoint (POST `{basePath}`/batch, /ADR-0034): all ops commit or roll back together in one transaction. Lets clients skip non-atomic client-side simulation instead of runtime-probing 404/405/501. True ⟺ the /batch route is mounted AND the runtime can honour a transaction. |
+| **idempotentBatch** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether an atomic batch sent twice under one Idempotency-Key header is stored once, and the repeat answered with the ids of the first. A client may repeat a save by itself only when this is true: elsewhere the header is not read. |
 | **websockets** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether the backend mounts a realtime push surface (WebSocket/SSE) clients can subscribe to. Derived from isSubscribableChannel(services.realtime): handlerReady true AND a connectable route. |
 | **files** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether a file-storage surface (upload/download/attachments) is served |
 | **analytics** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether the backend serves the analytics / BI query surface |
@@ -311,6 +312,7 @@ Well-known capability flags for frontend intelligent adaptation
 | **export** | `boolean` | ✅ | Whether the backend supports async export |
 | **chunkedUpload** | `boolean` | ✅ | Whether the backend supports chunked (multipart) uploads |
 | **transactionalBatch** | `boolean` | ✅ | Whether the backend exposes the atomic cross-object batch endpoint (POST `{basePath}`/batch, /ADR-0034): all ops commit or roll back together in one transaction. Lets clients skip non-atomic client-side simulation instead of runtime-probing 404/405/501. True ⟺ the /batch route is mounted AND the runtime can honour a transaction. |
+| **idempotentBatch** | `boolean` | ✅ | Whether an atomic batch sent twice under one Idempotency-Key header is stored once, and the repeat answered with the ids of the first. A client may repeat a save by itself only when this is true: elsewhere the header is not read. |
 | **websockets** | `boolean` | ✅ | Whether the backend mounts a realtime push surface (WebSocket/SSE) clients can subscribe to. Derived from isSubscribableChannel(services.realtime): handlerReady true AND a connectable route. |
 | **files** | `boolean` | ✅ | Whether a file-storage surface (upload/download/attachments) is served |
 | **analytics** | `boolean` | ✅ | Whether the backend serves the analytics / BI query surface |

@@ -225,7 +225,7 @@ reads honor `fetchTimeoutMs` (and `OS_ARTIFACT_FETCH_TIMEOUT_MS`, default
 yet", not a fault.
 
 A second `artifact-api` mode (a Bearer-authenticated control-plane pull) was
-removed while resolving #4246: it had no consumers — the cloud runtime uses
+removed: it had no consumers — the cloud runtime uses
 its own `ArtifactApiClient`, and package distribution into a running OSS
 instance goes through `@objectstack/cloud-connection` (`os package install`).
 A still-configured `artifact-api` source fails loudly at `start()` rather
@@ -247,7 +247,7 @@ new MetadataManager({
 });
 ```
 
-(`persistence.overlayWritable` was removed in #13135 with the paper
+(`persistence.overlayWritable` was removed with the paper
 metadata-customization protocol — the `saveOverlay()` it gated was never
 reachable from any served surface. Authoring it is now a compile-time and
 parse-time error carrying the prescription.)
@@ -267,7 +267,7 @@ new MetadataManager({
 
 `cache.databaseLoader` is the only live member of the `cache` block. The outer
 `cache.enabled`, `cache.ttlSeconds` (formerly `cache.ttl`) and `cache.maxSize`
-were removed in #15624 (ADR-0049 enforce-or-remove): they were declared and
+were removed: they were declared and
 documented but read by nothing — `MetadataManager` hands `cache.databaseLoader`
 and nothing else to the loader — so `cache: { enabled: false }` never switched
 anything off. Authoring any of them is now a compile-time and parse-time error

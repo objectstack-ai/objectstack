@@ -18,7 +18,7 @@ import type { ListViewPreference } from './listDraftStore.js';
 const ObjectChart = lazy(() =>
   import('@object-ui/plugin-charts').then((m) => ({ default: m.ObjectChart })),
 );
-import { ListView, type ListEffectiveFilter, type ListToolbarTrailingState } from '@object-ui/plugin-list';
+import { ListView, type ListEffectiveFilter, type ListFieldCreation, type ListFieldEditing, type ListToolbarTrailingState } from '@object-ui/plugin-list';
 import type { ListColumn, ListViewSchema, TreeViewConfig } from '@object-ui/types';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import type { useAuth } from '@object-ui/auth';
@@ -27,12 +27,14 @@ import { useLocalization, type useObjectLabel, type useObjectTranslation } from 
 import { resolveManagedByEmptyState } from '../utils/managedByEmptyState.js';
 import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { withUnpublishedObjectReads } from '../preview/unpublishedObjectReads.js';
+import { stagedFieldsDataSource, type StagedFields } from './objectViewNewField.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import type { DataSource } from '@object-ui/types';
 import { actionRendersAt } from '@object-ui/types';
 import { isSavedViewId } from '../utils/viewIdentity.js';
 import { warnSuppressedListNav } from '../utils/warnSuppressedListNav.js';
 import type { useObjectActions } from '../hooks/useObjectActions.js';
+import { DesignModeRecords, designModeRecordSource } from './designModeRecords.js';
 import { substituteFilterTokens } from './objectViewHelpers.js';
 import type { buildViewTabs } from './objectViewTabs.js';
 import {
@@ -46,6 +48,7 @@ import {
 import { useViewTabsFit } from './objectViewChrome.js';
 import { ListRecordCountContext } from './objectViewTitleSwitcher.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
+import { useExportGrantLink } from './setup/exportGrantLink.js';
 import { RowCommentDots, type RowCommentDotHandoff } from './objectViewRowCommentDot.js';
 import type { useObjectViewIdentity } from './objectViewIdentity.js';
 import type { useObjectViewRecordNavigation } from './objectViewRecordNavigation.js';
@@ -135,7 +138,13 @@ export function useObjectViewListRenderer({
     listViewActions,
     onBulkChangeOwner,
     bulkChangeOwnerOffered,
+    onBulkMoveCompany,
+    bulkMoveCompanyOffered,
     onEffectiveFilterChange,
+    fieldCreation,
+    fieldEditing,
+    stagedFields,
+    designModeRefusal,
 }: {
     objectName: string | undefined;
     t: ReturnType<typeof useObjectTranslation>['t'];
@@ -236,6 +245,9 @@ export function useObjectViewListRenderer({
      * a selection is open.
      */
     bulkChangeOwnerOffered?: boolean;
+    /** objectstack#44086 — the bulk Move to Another Company, wired and held back as {@link onBulkChangeOwner} is. */
+    onBulkMoveCompany?: (records: any[]) => void;
+    bulkMoveCompanyOffered?: boolean;
     /**
      * objectstack#39085 — the list's effective filter (`ListView`'s
      * `onEffectiveFilterChange`), for the page's comments column, which reads
@@ -243,6 +255,14 @@ export function useObjectViewListRenderer({
      * is open: a closed column has the list build nothing for it.
      */
     onEffectiveFilterChange?: (report: ListEffectiveFilter) => void;
+    /** objectstack#45521 — creating a field from 「Add column」, for a reader who may (`./objectViewNewField.tsx`). */
+    fieldCreation?: ListFieldCreation;
+    /** objectstack#45521 — editing a column's field from its header menu, for the same reader. */
+    fieldEditing?: ListFieldEditing;
+    /** objectstack#45521 — the fields created or edited and not saved yet: a created one is an empty column, never asked of the server. */
+    stagedFields?: StagedFields;
+    /** objectstack#46419 — why no record is written from the list, while the app is in Design mode; else `null`. */
+    designModeRefusal: string | null;
 }) {
     // objectstack#35551 — the host hands fresh closures every render; the list
     // reads the latest through a ref, and re-renders only when one appears or goes.
@@ -253,6 +273,9 @@ export function useObjectViewListRenderer({
     const bulkChangeOwnerRef = useRef(onBulkChangeOwner);
     bulkChangeOwnerRef.current = onBulkChangeOwner;
     const offersBulkChangeOwner = !!onBulkChangeOwner;
+    const bulkMoveCompanyRef = useRef(onBulkMoveCompany);
+    bulkMoveCompanyRef.current = onBulkMoveCompany;
+    const offersBulkMoveCompany = !!onBulkMoveCompany;
     // objectstack#39085 — read through a ref too: the list re-renders only
     // when the column opens or closes.
     const effectiveFilterRef = useRef(onEffectiveFilterChange);
@@ -284,6 +307,7 @@ export function useObjectViewListRenderer({
         rowEndStore.set(conditionRowEnd);
     });
     const hasViewBarTrailing = viewBarTrailing != null;
+    const exportGrantLink = useExportGrantLink();
     // objectui#10694 — does the active view, as AUTHORED, declare a non-empty
     // `columns`? Booleans, so the relay keys on values and not on the memo's
     // Set (AGENTS.md #10).
@@ -365,8 +389,22 @@ export function useObjectViewListRenderer({
         return wrapped;
     }, [objectDef]);
 
+    // objectstack#45521 — a field created here and not saved yet is a field
+    // only a draft has, so the list reads it the way the preview's drafts are
+    // read; an edited one is read as it will be saved. One wrapper per source and staged set, as above.
+    const stagedReadsRef = useRef<{ ds: DataSource; fields: unknown; wrapped: DataSource } | null>(null);
+    const stagedReads = useCallback((ds: DataSource): DataSource => {
+        if (!stagedFields) return ds;
+        const held = stagedReadsRef.current;
+        if (held && held.ds === ds && held.fields === stagedFields) return held.wrapped;
+        const wrapped = stagedFieldsDataSource(ds, objectDef.name, stagedFields);
+        stagedReadsRef.current = { ds, fields: stagedFields, wrapped };
+        return wrapped;
+    }, [stagedFields, objectDef.name]);
+
     const renderListView = useCallback(({ schema: listSchema, dataSource: rawDs, onEdit: editHandler, className, refreshKey: pluginRefreshKey }: any) => {
-        const ds = previewDrafts && rawDs ? previewDataSource(rawDs) : rawDs;
+        const ownDs = previewDrafts && rawDs ? previewDataSource(rawDs) : rawDs;
+        const ds = designModeRecordSource(ownDs ? stagedReads(ownDs) : ownDs, designModeRefusal);
         // Combine local refreshKey with the plugin ObjectView's refreshKey for full propagation
         const combinedRefreshKey = refreshKey + (pluginRefreshKey || 0);
         // objectui#10035 — AGENTS.md #8's corollary: refresh data, don't
@@ -474,7 +512,7 @@ export function useObjectViewListRenderer({
             const chartPage = (chartFace: ReactNode) => (
                 <div className="h-full flex flex-col min-w-0">
                     {hasPhoneTitle && (
-                        <div className="border-b px-2 py-1.5 sm:h-10 sm:pl-2.5 sm:pr-2 sm:py-0 flex items-center justify-between gap-2 min-w-0 bg-background">
+                        <div className="border-b px-2 py-1.5 sm:h-10 sm:ps-2.5 sm:pe-2 sm:py-0 flex items-center justify-between gap-2 min-w-0 bg-background">
                             <ViewBarLead store={leadStore} />
                             {/* objectstack#35878 — the page's acts end this bar too. */}
                             {hasViewBarTrailing && <ViewBarTrailing store={trailStore} tools={null} state={NO_LIST_TOOLS} />}
@@ -612,12 +650,12 @@ export function useObjectViewListRenderer({
          * and is written nowhere; Discard drops it, Save keeps it. The menu is
          * offered on the columns a saved body carries (the columns the list
          * draws, the reader's added ones included), the only columns the draft
-         * can carry a calculation on. A pick of the view's own calculation
-         * drops the column from the draft.
+         * can carry a calculation on, once their field is saved. A pick of the
+         * view's own calculation drops the column from the draft.
          */
         const summaryColumns = columnsWithSummaries(listColumns.columns as ListColumn[] | string[] | undefined, listDraft.draft.summaries) as ListViewSchema['columns'];
         const summaryPickFields = offersSummaryPick
-            ? declaredColumnFields(listColumns.columns as ListColumn[] | string[] | undefined)
+            ? declaredColumnFields(listColumns.columns as ListColumn[] | string[] | undefined)?.filter((field) => !stagedFields?.added?.[field])
             : undefined;
         const pickDraftSummary = (field: string, summary: ColumnSummary | null): boolean => {
             const own = columnSummaryOf(listColumns.columns as ListColumn[] | string[] | undefined, field);
@@ -1153,10 +1191,17 @@ export function useObjectViewListRenderer({
 
         };
 
+        // objectstack#46419 — in Design mode no cell opens, and it says why
+        // where the view itself allows editing.
+        const editingHeld = designModeRefusal !== null && fullSchema.userActions?.editInline !== false && 'designMode';
+        const shownSchema: ListViewSchema = editingHeld
+            ? { ...fullSchema, userActions: { ...fullSchema.userActions, editInline: false } }
+            : fullSchema;
+
         const drawList = (dots: RowCommentDotHandoff) => (
             <ListView
                 key={identityKey}
-                schema={fullSchema}
+                schema={shownSchema}
                 // objectui#12949 — the view's own values under the user's
                 // preference, for the Display control's reset and count, and
                 // (objectstack#28948) the sort popover's reset.
@@ -1222,6 +1267,10 @@ export function useObjectViewListRenderer({
                     ? (records: any[]) => bulkChangeOwnerRef.current?.(records)
                     : undefined}
                 bulkChangeOwnerOffered={offersBulkChangeOwner ? bulkChangeOwnerOffered === true : undefined}
+                onBulkMoveCompany={offersBulkMoveCompany
+                    ? (records: any[]) => bulkMoveCompanyRef.current?.(records)
+                    : undefined}
+                bulkMoveCompanyOffered={offersBulkMoveCompany ? bulkMoveCompanyOffered === true : undefined}
                 onRowClick={(record: any, event?: any) => {
                     handleRowClick(record, event);
                 }}
@@ -1293,6 +1342,7 @@ export function useObjectViewListRenderer({
                 // objectstack#36015 — a lookup chip in the grid opens the record it
                 // names in the same side drawer.
                 openReferencedRecord={openReferencedRecord}
+                editingHeld={editingHeld}
                 // objectstack#33317 — a row that opens nothing (the view
                 // authored `navigation.mode: 'none'`, or a list-only object)
                 // draws no record link and no Open in its context menu.
@@ -1310,6 +1360,9 @@ export function useObjectViewListRenderer({
                 // the page's acts; and the condition row's right end.
                 toolbarTrailing={hasViewBarTrailing ? (tools, state) => <ViewBarTrailing store={trailStore} tools={tools} state={state} /> : undefined}
                 conditionRowEnd={hasPhoneTitle ? <ViewBarLead store={rowEndStore} /> : undefined}
+                exportGrantLink={exportGrantLink}
+                fieldCreation={fieldCreation}
+                fieldEditing={fieldEditing}
                 dataSource={ds}
             />
         );
@@ -1329,10 +1382,10 @@ export function useObjectViewListRenderer({
                 onRowsChange={handleListRowsChange}
                 label={(count: number) => t('kanban.cardFooter.comments', { count })}
             >
-                {drawList}
+                {(dots) => <DesignModeRecords refusal={designModeRefusal}>{drawList(dots)}</DesignModeRecords>}
             </RowCommentDots>
         );
-    }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [fieldCreation, fieldEditing, stagedReads, designModeRefusal, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

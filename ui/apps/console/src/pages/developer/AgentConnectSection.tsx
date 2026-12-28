@@ -345,7 +345,7 @@ export function AgentConnectSection() {
         {/* Connect steps */}
         <div className="rounded-lg border bg-muted/30 p-3 text-xs leading-relaxed">
           <div className="mb-1 font-medium">{t('console.developer.agentConnect.stepsTitle', { defaultValue: 'Connect in 3 steps' })}</div>
-          <ol className="list-decimal space-y-0.5 pl-4 text-muted-foreground">
+          <ol className="list-decimal space-y-0.5 ps-4 text-muted-foreground">
             <li>{t('console.developer.agentConnect.step1', { defaultValue: 'Add a remote MCP server pointing at the endpoint above.' })}</li>
             <li>
               {withSlots(

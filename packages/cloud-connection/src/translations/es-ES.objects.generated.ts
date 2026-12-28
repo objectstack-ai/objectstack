@@ -89,7 +89,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       instance_created_at: {
         label: "Fila de la base creada el",
-        help: "El valor created_at de la fila de la base en el almacén de paquetes cuando terminó la copia; una base posterior con el mismo ID tiene otro."
+        help: "Cuándo se creó el paquete base, según el almacén de paquetes en el momento de la copia. Una base creada después con el mismo ID tiene otra fecha."
       }
     }
   }

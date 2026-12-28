@@ -99,6 +99,9 @@ import { z } from 'zod';
 import { EvaluatedExpressionSchema } from '../shared/expression.zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
+import { dependentRequired } from '../shared/refinement-projection';
+import { FieldSchema } from '../data/field.zod';
+import { SortNodeSchema } from '../data/query.zod';
 import { transportProjectionArray } from '../data/projection-names-a-field';
 import { refuseCatchallProtoKey, refuseRecordProtoKey } from '../shared/record-proto-key-guard';
 import { flowFilterOperands, isExpressionEnvelopeShaped, isFlowTextEnvelopeShaped } from './flow-node-expression-paths';
@@ -696,6 +699,27 @@ const FILTER_OPERAND_DESCRIPTION =
   + 'flow `{…}` template token is refused';
 
 /**
+ * The query's own name for the order, and the spelling next to it, on the one
+ * node that reads rows. The node pairs `filter` with `sort`, as a page data
+ * source does; `orderBy` is what the executor hands the data engine.
+ */
+const GET_RECORD_SORT_GUIDANCE =
+  'A `get_record` node orders its records with `sort`: `sort: [{ field: \'line_no\', order: \'asc\' }]`. '
+  + 'Rename the key; the list of `{ field, order }` entries is the same.';
+
+/**
+ * One entry of the node's `sort`: the query's own sort node
+ * ({@link SortNodeSchema}) whose `field` is one field name, judged by the
+ * spec's own rule for one (`FieldSchema`'s `name`), so every name a field can
+ * have sorts, a platform column's leading underscore included. A sort names one
+ * field of the object read, so any other string is refused here, at every door
+ * that parses a flow and by the executor before it reads anything.
+ */
+const getRecordSortEntrySchema = () => SortNodeSchema.extend({
+  field: FieldSchema.shape.name.unwrap().describe('One field of the object read, by its field name (lowercase snake_case)'),
+});
+
+/**
  * `get_record` node config — what the executor reads.
  *
  * `objectName` is execute-time required (the step is refused without it).
@@ -709,7 +733,12 @@ const FILTER_OPERAND_DESCRIPTION =
 export const GetRecordConfigSchema = lazySchema(() => strictObject({
   surface: 'this get_record node config',
   history: BUILTIN_NODE_CONFIG_HISTORY,
-  guidance: { ...CRUD_ALIAS_GUIDANCE, recordId: CRUD_RECORD_ID_GUIDANCE },
+  guidance: {
+    ...CRUD_ALIAS_GUIDANCE,
+    recordId: CRUD_RECORD_ID_GUIDANCE,
+    orderBy: GET_RECORD_SORT_GUIDANCE,
+    sortBy: GET_RECORD_SORT_GUIDANCE,
+  },
 }, {
   /** Object to query (execute-time required). */
   objectName: z.string().describe('Object to query'),
@@ -723,6 +752,24 @@ export const GetRecordConfigSchema = lazySchema(() => strictObject({
    */
   fields: transportProjectionArray(z.string()).optional()
     .describe('Field projection — only these fields are read; omit it to read all. An empty list or a blank name is refused'),
+  /**
+   * The order the records are read in: the query's own sort entries
+   * ({@link SortNodeSchema}), each naming one field of the object
+   * ({@link getRecordSortEntrySchema}), the first entry first and each later one deciding
+   * the ties before it. The executor hands it to `data.find` / `findOne` as
+   * `orderBy`, so it is applied BEFORE `limit` cuts and before a single-record
+   * read takes its row. Without it the order is the data engine's. At least one
+   * entry: an empty list orders nothing. That each name is a field of the
+   * object is judged where the object is known (`@objectstack/lint`,
+   * `flow-read-sort-field-unknown`), at every door that saves a flow.
+   */
+  sort: z.array(getRecordSortEntrySchema()).min(1).optional()
+    .describe(
+      'The order the records are read in: `{ field, order }` entries on the object\'s own stored fields, `order` `asc` (the '
+      + 'default) or `desc`, each later entry deciding the ties before it. Applied before `limit`, and it decides which '
+      + 'record a single-record read returns. Omit it for no particular order. An empty list, or an entry that does not '
+      + 'name one field, is refused',
+    ),
   /**
    * Max records — a positive integer; >1 returns a `records` list, otherwise a
    * single `record`. The executor hands it to `data.find` as the query's LIMIT
@@ -741,7 +788,25 @@ export const GetRecordConfigSchema = lazySchema(() => strictObject({
 export type GetRecordConfig = z.input<typeof GetRecordConfigSchema>;
 export type GetRecordConfigParsed = z.infer<typeof GetRecordConfigSchema>;
 
-/** `create_record` node config — what the executor reads. `objectName` is execute-time required. */
+/** The refusal of an item or index name on a `create_record` that declares no list. */
+function createRecordNameWithoutListMessage(key: string, names: string): string {
+  return `\`${key}\` names ${names} of \`collection\`, and this \`create_record\` declares no \`collection\`, `
+    + 'so nothing would be bound. Declare the list, or remove the name.';
+}
+
+/**
+ * `create_record` node config — what the executor reads. `objectName` is execute-time required.
+ *
+ * One record, or a list of them: with `collection` the node creates one record
+ * per item, its `fields` computed once for each with the item (and index)
+ * variable in scope. Whether it does is read off the PRESENCE of `collection`,
+ * never its value, so every reader of a saved flow knows which of the two
+ * results the node answers.
+ *
+ * `iteratorVariable` carries no schema default, unlike `loop`'s and `map`'s:
+ * one would add the key to every parsed single-record config, which the rule
+ * below would then refuse. The executor applies `item`.
+ */
 export const CreateRecordConfigSchema = lazySchema(() => strictObject({
   surface: 'this create_record node config',
   history: BUILTIN_NODE_CONFIG_HISTORY,
@@ -760,14 +825,46 @@ export const CreateRecordConfigSchema = lazySchema(() => strictObject({
    * there since #19939.
    */
   fields: z.record(z.string(), FlowRecordFieldValueSchema).optional()
-    .describe('Field values to write on the new record: each key is a field name, each value a CEL value envelope, a text envelope (a sentence written in the organization\'s language) or a literal'),
+    .describe('Field values to write on the new record: each key is a field name, each value a CEL value envelope, a text envelope (a sentence written in the organization\'s language) or a literal. With `collection`, computed once per item'),
+  /**
+   * The list to create records from, one record per item — the slot a `loop`
+   * and a `map` declare ({@link FlowCollectionSlotSchema}). At most 10,000
+   * items.
+   */
+  collection: FlowCollectionSlotSchema.optional()
+    .describe(
+      'Create one record per item of this list, at most 10,000: a CEL value envelope `{ dialect: \'cel\', source }` '
+      + 'evaluated in the run\'s scope to a list, or an inline array of the items. Omit it to create one record',
+    ),
+  /**
+   * Variable the current item is bound to while `fields` is computed (`item`
+   * when absent) — never a `$` name: those are the engine's. The name exists
+   * for `fields` alone: a variable of that name keeps its value.
+   */
+  iteratorVariable: flowBoundVariableNameSchema('iteratorVariable').optional()
+    .describe('With `collection`: variable holding the current item while `fields` is computed (default `item`) — a name without a leading `$` (the `$` names are the flow engine\'s own)'),
+  /** Variable the zero-based index is bound to, for the same time — never a `$` name. */
+  indexVariable: flowBoundVariableNameSchema('indexVariable').optional()
+    .describe('With `collection`: optional variable holding the current zero-based index while `fields` is computed — a name without a leading `$` (the `$` names are the flow engine\'s own)'),
   /**
    * Flow variable bound to the created record (`{var.id}` works even when the
-   * driver returns a bare id) — never a `$` name: those are the engine's (#22502).
+   * driver returns a bare id), or with `collection` to the list's result —
+   * never a `$` name: those are the engine's (#22502).
    */
   outputVariable: flowBoundVariableNameSchema('outputVariable').optional()
-    .describe('Flow variable bound to the created record — a name without a leading `$` (the `$` names are the flow engine\'s own), read as `{{ name }}`'),
-}));
+    .describe('Flow variable bound to the created record, or with `collection` to `{ total, created, refused, ids, refusals }` (`refusals` holds the first 200 as `{ index, message, code? }`, with `refusalsTruncated: true` when there were more) — a name without a leading `$` (the `$` names are the flow engine\'s own), read as `{{ name }}`'),
+})
+  // One rule per name, each with its issue at the name: the doors that judge a
+  // flow before it runs drop an issue that has no path, and leave one at
+  // `collection` to the judge of that value slot.
+  .refine(dependentRequired({ iteratorVariable: ['collection'] }), {
+    path: ['iteratorVariable'],
+    message: createRecordNameWithoutListMessage('iteratorVariable', 'the current item'),
+  })
+  .refine(dependentRequired({ indexVariable: ['collection'] }), {
+    path: ['indexVariable'],
+    message: createRecordNameWithoutListMessage('indexVariable', 'the position of the current item'),
+  }));
 
 export type CreateRecordConfig = z.input<typeof CreateRecordConfigSchema>;
 export type CreateRecordConfigParsed = z.infer<typeof CreateRecordConfigSchema>;
@@ -1677,7 +1774,7 @@ export const MapConfigSchema = lazySchema(() => strictObject({
     ),
   /** Variable the ordered list of per-item outputs is bound to — never a `$` name: those are the engine's (#22502). */
   outputVariable: flowBoundVariableNameSchema('outputVariable').optional()
-    .describe("Each item's subflow output, collected in order — bound to a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}`. An item whose run was cancelled keeps its slot as the closed marker `{ $status: 'cancelled', $itemRunId }`: never an output, and not counted as a run"),
+    .describe("Each item's subflow output, collected in order — bound to a name without a leading `$` (the `$` names are the flow engine's own), read as `{{ name }}`. An item whose run was cancelled keeps its slot as the closed marker `{ $status: 'cancelled', $itemRunId }`: never an output, and not counted as a run. In a flow that goes on after a failed step (`errorHandling.strategy: 'continue_on_error'`) an item whose run failed keeps its slot the same way, as `{ $status: 'failed', $itemRunId }`"),
 }));
 
 export type MapConfig = z.input<typeof MapConfigSchema>;

@@ -3,7 +3,8 @@
 /**
  * [#25251, ruling 6354966423, letter B] A flow's system elevation does not
  * reach identity assignment. [#25653, the same principle for the whole
- * family] Nor does a hook's `runAs: 'system'`, nor an action body's elevation.
+ * family] Nor does a hook's `runAs: 'system'`, nor an action body's elevation,
+ * nor a scheduled job's: what an app's job writes is judged as app automation.
  *
  * A `runAs: 'system'` run hands its data nodes the context
  * `{ isSystem: true, actor: 'svc:flow:NAME', flowRunId, … }`
@@ -47,13 +48,15 @@
  * here: it reaches the D12 gate as the user it acts for, which admits it and
  * stamps `granted_by`, or refuses it — the path the prescription names.
  *
- * ## The family: a hook that runs as system, and an action body
+ * ## The family: a hook that runs as system, an action body, and a job
  *
- * Two other app-authored elevations carry `isSystem` and no run: a hook's
- * `runAs: 'system'` api (`ScopedContext.withRunAs`, objectql) and an action
- * body's `ctx.api` / `ctx.engine` (`buildActionExecutionContext`, runtime).
- * Each is derived with the app-automation elevation mark
- * (`appAutomationElevationOf`, `@objectstack/core`), and this predicate reads
+ * Three other app-authored elevations carry `isSystem` and no run: a hook's
+ * `runAs: 'system'` api (`ScopedContext.withRunAs`, objectql), an action
+ * body's `ctx.api` / `ctx.engine` (`buildActionExecutionContext`, runtime), and
+ * the context a declared job runs as (`jobExecutionContext`, runtime: a `body`'s
+ * `ctx.api`, a `handler`'s `executionContext` and a `pull`'s writes alike).
+ * Each is derived with the app-automation elevation mark, by the one
+ * constructor `appAuthoredSystemContext` (`@objectstack/core`), and this predicate reads
  * it beside `flowRunId`: `isSystem` AND (`flowRunId` OR the mark).
  *
  * The same mark covers an app-authored hook's other elevations: a system
@@ -80,7 +83,8 @@
  * was added. Each source has its own prescription for the two assignment
  * tables: a flow and a hook set `runAs: 'user'`; an action body has no `runAs`,
  * so its grant moves to a `runAs: 'user'` flow, which an action of type `flow`
- * runs as the invoking user.
+ * runs as the invoking user; a job has no `runAs` and acts for no user, so a
+ * person makes the grant, for example through that same flow.
  *
  * The answer is the standard catalog's `PERMISSION_DENIED` (403), the code the
  * D12 gate and the identity write guard answer the same writes with; no code is
@@ -92,6 +96,7 @@ import { appAutomationElevationOf, type AppAutomationElevation } from '@objectst
 
 import { GOVERNED_OPERATIONS } from './delegated-admin-gate.js';
 import { PermissionDeniedError } from './errors.js';
+import { isOwnLedgerInsert, type ObjectOwnerRegistry } from './own-ledger-insert.js';
 
 /** The identity-assignment objects app-authored automation's system elevation may not write. */
 export const FLOW_SYSTEM_IDENTITY_WRITE_OBJECTS: ReadonlySet<string> = new Set([
@@ -116,6 +121,7 @@ export const SUBJECT: Readonly<Record<ElevationSource, string>> = {
   flow: "a flow that runs as system (runAs: 'system')",
   hook: "a hook that runs as system (runAs: 'system', a system context it inherits, or ctx.api.sudo())",
   action: 'an action body (an action body runs as system)',
+  job: 'a job (a job runs as system)',
 };
 
 /** Whose elevation the refusal says does not lift the door. */
@@ -123,6 +129,7 @@ export const ELEVATION: Readonly<Record<ElevationSource, string>> = {
   flow: "a flow's system elevation",
   hook: "a hook's system elevation",
   action: "an action body's system elevation",
+  job: "a job's system elevation",
 };
 
 const ASSIGNMENT_PRESCRIPTION: Readonly<Record<ElevationSource, string>> = {
@@ -135,6 +142,10 @@ const ASSIGNMENT_PRESCRIPTION: Readonly<Record<ElevationSource, string>> = {
   action:
     "Make the grant from a flow whose runAs is 'user', which an action of type 'flow' runs as the invoking user: "
     + 'the delegated-administration gate then judges that user, and records them as the grant\'s granted_by.',
+  job:
+    "A job acts for no user, so have a person make the grant, for example from a flow whose runAs is 'user', "
+    + "which an action of type 'flow' runs as the invoking user: the delegated-administration gate then judges that user, "
+    + 'and records them as the grant\'s granted_by.',
 };
 
 const MEMBERSHIP_PRESCRIPTION =
@@ -144,7 +155,7 @@ const MEMBERSHIP_PRESCRIPTION =
 
 /**
  * The elevation a system context's write comes from — a flow run, a hook's
- * `runAs: 'system'`, an action body — or `undefined` for every other context
+ * `runAs: 'system'`, an action body, a job — or `undefined` for every other context
  * (a platform writer's, a user's). The one predicate every refusal of
  * app-authored automation's elevation reads, the organization wall's
  * (`app-automation-organization-wall.ts`) included.
@@ -158,7 +169,7 @@ export function elevationSource(context: { isSystem?: unknown; flowRunId?: unkno
 /**
  * Refuse a governed write to {@link FLOW_SYSTEM_IDENTITY_WRITE_OBJECTS} from a
  * system context a flow run opened, an app-authored hook elevated, or an action
- * body runs under; return for every other operation.
+ * body or a job runs under; return for every other operation.
  *
  * Called by the data middleware immediately before its `isSystem` bypass, so
  * the refused write never reaches the engine's write path.
@@ -188,10 +199,11 @@ export function assertFlowSystemIdentityWriteAllowed(opCtx: {
  * not change or delete the rows of an append-only object.
  *
  * An object declared `managedBy: 'append-only'` is a ledger: its rows record
- * what happened, and the platform service that owns the object writes them
- * (the audit and activity writers, the mail log, the job runner, the approval
- * engine). A flow that runs as system, a hook that runs as system and an
- * action body are app-authored, and their elevation is the one the identity
+ * what happened, and the object's owner writes them: a platform service for the
+ * platform's (the audit and activity writers, the mail log, the job runner, the
+ * approval engine), the app for one an app declares. Nobody's automation
+ * changes or deletes them, the owner's own included. A flow that runs as system, a hook that runs as system, an action
+ * body and a job are app-authored, and their elevation is the one the identity
  * refusal above judges, read by the same predicate ({@link elevationSource}):
  * `isSystem` AND (`flowRunId` OR the app-automation mark). The set is the live
  * registry's `managedBy`, never a list of names, so an append-only object a
@@ -201,7 +213,7 @@ export function assertFlowSystemIdentityWriteAllowed(opCtx: {
  *
  * This check covers the update, transfer, delete, purge and restore of an
  * append-only object's rows ({@link APPEND_ONLY_REFUSED_OPERATIONS}); an
- * insert is not judged by it, and reads are not judged. As with the identity
+ * insert is not judged by it ({@link warnAppAutomationAppendOnlyInsert}), and reads are not judged. As with the identity
  * refusal, the operation is judged as the engine hands it to the middleware,
  * at any depth: a write the automation's own write sets off under the same
  * context is its write too.
@@ -210,7 +222,8 @@ export function assertFlowSystemIdentityWriteAllowed(opCtx: {
  *
  * Deleting a record that a ledger row references makes the engine clear that
  * reference on the ledger row (the `set_null` leg), under the deleting
- * context and marked `__referentialFieldClear`. That leg is a change to an
+ * context and marked on the operation (`OperationContext.referentialClear`).
+ * That leg is a change to an
  * append-only object made under the automation's elevation, so it is refused,
  * and the delete it serves is refused whole: nothing is written. The refusal
  * then names the delete, not the ledger write the author never wrote, and its
@@ -219,7 +232,7 @@ export function assertFlowSystemIdentityWriteAllowed(opCtx: {
  * ## What is not
  *
  * The platform's own writers — the retention sweeper, the migrations and
- * backfills, the audit seal, every service writing under a system context of
+ * backfills, the audit seal, the job runner's history, every service writing under a system context of
  * its own — carry neither a run nor the mark, and pass as before. So does the
  * audit writer's ledger and activity row for an automation's write: it is
  * written through the platform's own system api (`platformSystemApi`,
@@ -245,7 +258,7 @@ const APPEND_ONLY_BUCKET = 'append-only';
 /**
  * Refuse a change or a delete of an append-only object's rows from a system
  * context a flow run opened, an app-authored hook elevated, or an action body
- * runs under; return for every other operation.
+ * or a job runs under; return for every other operation.
  *
  * `schemaOf` is asked only once the context is such an elevation and the verb
  * is judged, so the platform's own writes and every user's write cost no
@@ -258,6 +271,7 @@ export function assertAppAutomationAppendOnlyWriteAllowed(
     object?: unknown;
     operation?: unknown;
     context?: { isSystem?: unknown; flowRunId?: unknown } | null;
+    referentialClear?: { kind?: unknown; field?: unknown };
   },
   schemaOf: (object: string) => { managedBy?: unknown } | null | undefined,
 ): void {
@@ -285,8 +299,8 @@ export function assertAppAutomationAppendOnlyWriteAllowed(
   }
   throw new PermissionDeniedError(
     `[Security] Access denied: '${operation}' on '${object}' from ${SUBJECT[source]} is refused — ` +
-      `'${object}' is append-only (managedBy: 'append-only'): its rows are a record of what happened, written ` +
-      `by the platform service that owns it, and ${ELEVATION[source]} does not lift that. ` +
+      `'${object}' is append-only (managedBy: 'append-only'): its rows are a record of what happened, added ` +
+      `by the object's owner and never changed or deleted afterwards, and ${ELEVATION[source]} does not lift that. ` +
       `${APPEND_ONLY_SCOPE} Keep a value the automation must change on an object of its own.`,
     { operation, object, managedBy: APPEND_ONLY_BUCKET },
   );
@@ -301,6 +315,9 @@ const appendOnlyInsertWarned = new Set<string>();
  * {@link elevationSource} names). Said once per elevation kind and object per
  * process, at `warn`, naming the doors that replace the insert. Answers the
  * line it logged, or `undefined`.
+ *
+ * [Ruling record 8013726162] Not said to the app that owns the object: its own
+ * code posts to its own ledger ({@link isOwnLedgerInsert}, the one rule).
  */
 export function warnAppAutomationAppendOnlyInsert(
   opCtx: {
@@ -310,18 +327,22 @@ export function warnAppAutomationAppendOnlyInsert(
   },
   schemaOf: (object: string) => { managedBy?: unknown } | null | undefined,
   warn: (message: string) => void,
+  registry?: Partial<ObjectOwnerRegistry>,
 ): string | undefined {
   const source = elevationSource(opCtx?.context);
   if (!source) return undefined;
   if (opCtx.operation !== 'insert') return undefined;
   const object = typeof opCtx.object === 'string' ? opCtx.object : '';
-  if (!object || schemaOf(object)?.managedBy !== APPEND_ONLY_BUCKET) return undefined;
+  if (!object) return undefined;
+  const schema = schemaOf(object);
+  if (schema?.managedBy !== APPEND_ONLY_BUCKET) return undefined;
+  if (isOwnLedgerInsert(opCtx.context, object, schema, registry)) return undefined;
   const key = `${source}:${object}`;
   if (appendOnlyInsertWarned.has(key)) return undefined;
   appendOnlyInsertWarned.add(key);
   const line =
     `[Security] Deprecated: inserting into '${object}' from ${SUBJECT[source]}. A coming release refuses it — ` +
-    `'${object}' is append-only, written by the platform service that owns it. ` +
+    `'${object}' is append-only, and only its owner adds to it: a platform service, or the app that declares the object. ` +
     'Send mail with ctx.email.send (capability email.send) and add timeline entries with ctx.activity.append ' +
     '(capability activity.append) instead.';
   warn(line);
@@ -338,22 +359,26 @@ const APPEND_ONLY_SCOPE =
   'This check covers the update, transfer, delete, purge and restore of an append-only object; an insert is not judged by it.';
 
 /**
- * When the judged write is the engine's reference clean-up for a delete (an
- * `update` marked `__referentialFieldClear`, the marker the data middleware
- * already reads for that leg), the object whose delete it serves and the
- * referencing field; `undefined` for every other write. The cause's ids never
- * reach the answer.
+ * When the judged write is the engine's reference clean-up for a delete, the
+ * object whose delete it serves and the referencing field; `undefined` for
+ * every other write. The cause's ids never reach the answer.
+ *
+ * Read off the OPERATION (`OperationContext.referentialClear`, kind `clear`),
+ * the mark the data middleware reads for that leg. ⛔ Not off the
+ * `__referentialFieldClear` context key: a write that a hook makes during the
+ * clean-up inherits the key, and it is that hook's write, to be named as one.
+ * The context says only whose delete it is, once the operation is the leg's.
  */
 function referenceCleanupOf(opCtx: {
   operation?: unknown;
   context?: unknown;
+  referentialClear?: { kind?: unknown; field?: unknown };
 }): { deleted?: string; field?: string } | undefined {
-  if (opCtx.operation !== 'update') return undefined;
-  const context = opCtx.context as { __referentialFieldClear?: unknown; __referentialFieldClearCause?: unknown } | null | undefined;
-  if (context?.__referentialFieldClear !== true) return undefined;
-  const cause = (context.__referentialFieldClearCause ?? {}) as { object?: unknown; field?: unknown };
+  const clear = opCtx.referentialClear;
+  if (opCtx.operation !== 'update' || clear?.kind !== 'clear') return undefined;
+  const cause = ((opCtx.context as { __referentialFieldClearCause?: unknown } | null | undefined)?.__referentialFieldClearCause ?? {}) as { object?: unknown };
   return {
     ...(typeof cause.object === 'string' && cause.object ? { deleted: cause.object } : {}),
-    ...(typeof cause.field === 'string' && cause.field ? { field: cause.field } : {}),
+    ...(typeof clear.field === 'string' && clear.field ? { field: clear.field } : {}),
   };
 }

@@ -1,0 +1,317 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import { Command, Flags } from '@oclif/core';
+import chalk from 'chalk';
+import { createInterface } from 'node:readline';
+import { STACK_TIER_PRESETS } from '@objectstack/core';
+import {
+  printHeader,
+  printSuccess,
+  printWarning,
+  printError,
+  printInfo,
+  printStep,
+  createTimer,
+  emitJson,
+  isExitSignal,
+  errorCodeFields,
+} from '../../utils/format.js';
+import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
+import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  flushBeforeWriting,
+  installedPackagesOf,
+  printInstalledPackages,
+  rewritingBoot,
+  verifiedRunIncomplete,
+  verifiedRunRefusal,
+  withoutCleanAnswer,
+} from '../../utils/installed-packages-reading.js';
+import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
+import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
+import { absentTableReads } from '../../utils/absent-table-reads.js';
+import { describeDriverSqliteFile } from '../../utils/connection-display.js';
+import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
+// Type-only: the engine package itself is loaded lazily below.
+import type { OwningCompanyBackfillEngine } from '@objectstack/objectql';
+
+async function confirm(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY) return false; // non-interactive → require --yes
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer: string = await new Promise((resolve) => rl.question(question, resolve));
+    return /^y(es)?$/i.test(answer.trim());
+  } finally {
+    rl.close();
+  }
+}
+
+/** The objects a company is read from. Without them every record would read as undecidable. */
+const COMPANY_SOURCES = ['sys_organization', 'sys_user', 'sys_business_unit'];
+const NO_BUSINESS_UNITS =
+  'This composition carries no business units, so the company of a record cannot be read. `os serve` composes them when an '
+  + 'auth secret is set and the `auth` tier is on, or the host config does: run this with the environment, `--preset` and '
+  + '`--dev` the deployment boots with.';
+
+/**
+ * `os migrate owning-companies`: write the company into the records that were
+ * there before the platform wrote one (ADR-0117).
+ *
+ * Only a create marks a record with its company, so after an upgrade every older
+ * record is empty. The run decides each as a create would today, from its source
+ * document, its master or its present owner. What it does, in which order and
+ * what the write leaves alone is described at the engine half,
+ * `@objectstack/objectql`'s `owning-company-backfill.ts`.
+ *
+ * Dry run by default (writes no row at all), `--apply` to write. Run again, it
+ * reads only the records that still have no company, so a run that was stopped
+ * goes on where it ended.
+ *
+ * ## No `--object` and no `--max-records`
+ *
+ * A record takes the company of the record it was made from. A run told to leave
+ * that object out, or to stop halfway through it, would find no company there and
+ * give the later record its owner's, for good. So a run covers every object.
+ *
+ * For the same reason `--apply` is refused while an installed app could not be
+ * read: what is made from that app's records would get its owner's company. The
+ * dry run goes on over what loads, names the app, and never answers "nothing to
+ * fill". A host config that cannot be loaded, and a composition without business
+ * units, refuse both. No deployment flag is recorded: nothing depends on the run.
+ */
+export default class MigrateOwningCompanies extends Command {
+  static override description =
+    'Write the company into records created before the platform recorded one (owning_company_id): from the source ' +
+    'document, the master record or the present owner. Dry-run by default; --apply writes.';
+
+  static override examples = [
+    '$ os migrate owning-companies',
+    '$ os migrate owning-companies --apply',
+    '$ os migrate owning-companies --apply --yes --json',
+  ];
+
+  static override flags = {
+    'database-url': Flags.string({
+      description: 'Database URL to migrate (defaults to $OS_DATABASE_URL / the project DB)',
+      env: 'OS_DATABASE_URL',
+    }),
+    apply: Flags.boolean({
+      description: 'Write the companies (default is a read-only dry run)',
+      default: false,
+    }),
+    yes: Flags.boolean({ char: 'y', description: 'Skip the --apply confirmation prompt', default: false }),
+    force: Flags.boolean({
+      description: 'Apply even when another process is using the database (SQLite occupancy check)',
+      default: false,
+    }),
+    dev: Flags.boolean({
+      description: 'Compose as `os serve --dev` does: the config\'s devPlugins, the development .env files, and a '
+        + 'development boot for the auth secret\'s fallback. Pass it when the deployment boots with --dev (`os dev`).',
+    }),
+    preset: Flags.string({
+      description: 'Compose as `os serve --preset` does: the tier preset the stack falls back to when it declares '
+        + 'no tiers. Pass what the deployment boots with.',
+      options: Object.keys(STACK_TIER_PRESETS),
+    }),
+    json: Flags.boolean({ description: 'Output as JSON (implies non-interactive; requires --yes to apply)' }),
+  };
+
+  async run(): Promise<void> {
+    const { flags } = await this.parse(MigrateOwningCompanies);
+    const timer = createTimer();
+    const apply = flags.apply;
+
+    if (!flags.json) printHeader('Migrate · owning-companies');
+
+    // Before the boot (afterwards our own pool is what the probe finds) and before the prompt.
+    const occupancy = await probeMigrationTarget(flags['database-url'], { dev: flags.dev === true });
+    if (occupancy.status === 'busy' && apply && !flags.force) {
+      if (flags.json) {
+        await emitJson({
+          error: 'database_busy',
+          database: occupancy.filename,
+          signal: occupancy.signal,
+          detail: occupancy.detail,
+          hint: OCCUPANCY_HINT,
+        }, 0, { compact: true });
+        this.exit(1);
+        return;
+      }
+      printError(describeOccupancy(occupancy));
+      printWarning(OCCUPANCY_HINT);
+      this.exit(1);
+      return;
+    }
+    if (occupancy.status === 'busy' && !flags.json) {
+      printWarning(apply
+        ? `--force: ${describeOccupancy(occupancy)} Filling anyway: a record that process gives a company meanwhile keeps it.`
+        : `${describeOccupancy(occupancy)} The dry run below writes no row or table, but its counts may shift while that process is running. ${JOURNAL_MODE_SWITCH_NOTE}`);
+    }
+    if (occupancy.status === 'unknown' && !flags.json) {
+      printWarning(`Could not check whether the database is in use — ${occupancy.detail}`);
+    }
+
+    if (apply && !flags.yes) {
+      if (flags.json || !process.stdin.isTTY) {
+        if (flags.json) {
+          await emitJson({ error: 'confirmation_required', hint: 'pass --yes' }, 0, { compact: true });
+          this.exit(1);
+          return;
+        }
+        printWarning('Apply mode rewrites record data. Re-run with --yes to confirm, or run without --apply to preview.');
+        this.exit(1);
+        return;
+      }
+      const ok = await confirm(chalk.bold(
+        '\nWrite the company into every record that has none and can be decided, from today\'s owners and source documents, on this database? [y/N] ',
+      ));
+      if (!ok) {
+        printInfo('Aborted — no changes made.');
+        return;
+      }
+    }
+
+    if (!flags.json) {
+      printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
+    }
+
+    let stack;
+    try {
+      // The dry run boots read-only; `--apply` holds the schema DDL back and runs
+      // it before it writes, so that the column is there (`rewritingBoot`).
+      const booted = await bootSchemaStack({
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        composeHostStack: true,
+        // Organizations and people (auth) and business units (sharing): the served platform brings them.
+        composeServedPlatform: true,
+        serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
+        extraPlugins: await buildDataMigrationPlugins(),
+        ...rewritingBoot(apply),
+      });
+      // Without the host config not even the business units are known, so a dry run has no answer either.
+      const unloadable = describeUnloadableHostConfig(booted.composition, { noDdlExecuted: true });
+      const refused = apply || unloadable !== null
+        ? verifiedRunRefusal(booted.composition, 'a record made from one of theirs would get its owner\'s company instead, for good.',
+            unloadable, 'Nothing was written.')
+        : null;
+      if (refused !== null) {
+        await booted.shutdown();
+        if (flags.json) {
+          await emitJson({ ...refused, installedPackages: installedPackagesOf(booted.composition) }, 0, { compact: true });
+        } else {
+          printInstalledPackages(booted.composition, 'Its tables are not walked.');
+          printError(refused.message);
+        }
+        this.exit(1);
+        return;
+      }
+      stack = await flushBeforeWriting(booted, apply);
+    } catch (error: any) {
+      if (isExitSignal(error)) throw error;
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      printError(error.message || String(error));
+      this.exit(1);
+      return;
+    }
+
+    try {
+      const engine: OwningCompanyBackfillEngine = stack.kernel.getService('objectql');
+      if (typeof engine?.getConfigs !== 'function') throw new Error('No ObjectQL engine on this stack.');
+      if (COMPANY_SOURCES.some((object) => !engine.getObject(object))) {
+        if (flags.json) await emitJson({ error: 'business_units_not_composed', message: NO_BUSINESS_UNITS }, 0, { compact: true });
+        else printError(NO_BUSINESS_UNITS);
+        this.exit(1);
+        return;
+      }
+      // A walk over no app object reads like a clean database, so it is refused.
+      if (!Object.keys(engine.getConfigs()).some((name) => !name.startsWith('sys_'))) {
+        throw new Error(
+          'No app objects are loaded, so the walk would examine nothing. ' +
+            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
+        );
+      }
+
+      const { backfillOwningCompanies, formatOwningCompanyBackfillReport } = await import('@objectstack/objectql');
+
+      // In JSON mode keep stdout parseable — route warnings to stderr.
+      const logger = flags.json
+        ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
+        : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
+
+      // The read-only boot creates no table: one that is not there holds no record.
+      // Nor does it add a column: the tables that still lack this one hold empty records only.
+      const lacking = new Set(apply ? [] : stack.pendingSchemaWork
+        .filter(({ kind, columns }) => kind === 'add_columns' && columns.includes(SystemFieldName.OWNING_COMPANY_ID))
+        .map(({ table }) => table));
+      const reads = absentTableReads(stack, (object) => engine.getObject(object));
+      const report = await backfillOwningCompanies({
+        getObject: (name) => engine.getObject(name),
+        getConfigs: () => engine.getConfigs(),
+        find: (object, options) => reads.rows(object, () => engine.find(object, options)),
+        updateEach: (object, entries, options) => engine.updateEach(object, entries, options),
+      }, logger, { apply, columnAbsent: (object) => lacking.has(StorageNameMapping.resolveTableName(engine.getObject(object) as never)) });
+      reads.notice(flags.json === true);
+
+      // What the walk could not read: an installed app. (A host config that does not load was refused above.)
+      const incomplete = verifiedRunIncomplete(stack.composition, 'No record without a company found', null);
+
+      if (flags.json) {
+        await emitJson({
+          database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // Why the walk does not cover the whole deployment, or `null`.
+          incomplete: incomplete?.error ?? null,
+          apply,
+          report,
+          duration: timer.elapsed(),
+        });
+        if (report.failures.length > 0) this.exit(1);
+        return;
+      }
+
+      printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its tables were not walked.');
+      console.log('');
+      // The report ends "no record or table was written"; on a SQLite file the
+      // connect may still have switched the journal mode, which is its header.
+      const journalNote = !report.applied && report.empty > 0
+        && describeDriverSqliteFile(stack.driver?.config) !== undefined
+        ? ` ${JOURNAL_MODE_SWITCH_NOTE}`
+        : '';
+      // While the run is incomplete, its closing answer takes the place of the body's clean line.
+      console.log(`${withoutCleanAnswer(formatOwningCompanyBackfillReport(report), incomplete).join('\n')}${journalNote}`);
+      console.log('');
+
+      if (report.failures.length > 0) {
+        printError(`${report.failures.length} record(s) could not be written. Re-run to finish them.`);
+      } else if (apply && report.written > 0) {
+        printSuccess(`Wrote the company of ${report.written} record(s).`);
+      } else if (incomplete !== null) {
+        printWarning(report.empty > 0 ? incomplete.refused : `${incomplete.answer} ${incomplete.refused}`);
+      } else if (!apply && report.decided > 0) {
+        printInfo(`Dry run only: ${report.decided} record(s) would get a company. Re-run with --apply.`);
+      } else if (report.duplicates.length > 0) {
+        printWarning(`Nothing to write: ${report.duplicates.length} record(s) hold a number their company already uses`
+          + `${report.undecided > 0 ? `, and ${report.undecided} have no company that can be decided` : ''}.`);
+      } else if (report.undecided > 0) {
+        printWarning(`Nothing to write: ${report.undecided} record(s) have no company and none can be decided.`);
+      } else {
+        printSuccess('Nothing to fill.');
+      }
+      console.log(chalk.dim(`  ${timer.display()}`));
+      console.log('');
+      if (report.failures.length > 0) this.exit(1);
+    } catch (error: any) {
+      if (isExitSignal(error)) throw error;
+      if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
+      printError(error.message || String(error));
+      this.exit(1);
+    } finally {
+      await stack.shutdown();
+    }
+  }
+}

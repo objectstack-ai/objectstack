@@ -308,6 +308,23 @@ export const DataEventSchema = lazySchema(() => z.object({
     + 'organization; never fabricated, and the empty string is refused.',
   ),
 
+  /**
+   * [ADR-0117] The company the record belongs to: its `owning_company_id`, a
+   * unit of kind company. Read off the same row as `organizationId`, so a
+   * delete names it too, from the row before the delete.
+   *
+   * Absent when the record belongs to no company: the column is empty, the
+   * object has no such column, or the organization has no companies. Present, it
+   * is that company and nothing else; `null` and the empty string are refused.
+   *
+   * A fact for routing, never a permission: it says which company a record is
+   * booked to, not who may receive the event.
+   */
+  owningCompanyId: z.string().min(1).optional().describe(
+    'Company the record belongs to (its owning_company_id, a business unit of kind company), on create, '
+    + 'update and delete. Absent when the record belongs to no company. A fact for routing, not a permission.',
+  ),
+
   /** Changed fields (update events only) */
   changes: z.record(z.string(), z.unknown()).optional().describe('Changed fields'),
 

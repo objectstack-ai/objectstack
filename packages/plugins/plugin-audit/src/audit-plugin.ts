@@ -3,6 +3,7 @@
 import { isServiceNotRegisteredError, type Plugin, type PluginContext } from '@objectstack/core';
 import {
   effectiveTenancyPosture,
+  memoisedDefaultOrganizationId,
   resolveLocalizationContext,
   type TenancyPostureSource,
   type TenancyServiceResolver,
@@ -252,6 +253,63 @@ function createHostLocaleReader(
       );
     }
     return undefined;
+  };
+}
+
+/** The engine members {@link createDefaultOrganizationReader} uses: the memo's key, and its two hook doors. */
+type DefaultOrganizationEngine = object & {
+  registerHook?(event: string, handler: () => void, options: { object: string; packageId: string }): void;
+  unregisterHooksByPackage?(packageId: string): number;
+};
+
+/**
+ * The organization an activity row takes when neither its record nor its
+ * session names one: `tenancy.defaultOrgId()`'s answer, without that door's
+ * read of `sys_organization` per row, which on a remote store is one network
+ * round for every audited write of an org-less record (three in a metadata
+ * draft save, four in a publish).
+ *
+ * `tenancy.defaultOrgId()` decides; this reader only repeats its last answer,
+ * and only while the memo the grants resolver keeps
+ * (`memoisedDefaultOrganizationId`, retired by every `sys_organization` write
+ * through this engine) names that same organization as the default one. That is
+ * the fact the door's read asks: does the organization it answered still
+ * exist. Whatever the memo cannot vouch for goes to the door as before: the
+ * first row, no organization, a wall (both `null`, which is never kept), an
+ * organization that is not the default one by the present rows (a second
+ * organization joined it, or one slugged `default`), and an outage.
+ *
+ * A deleted organization is dropped by a hook, not by the memo: the delete's
+ * own audit row is written inside the delete, before the memo is retired. The
+ * hook is registered before the writers' hooks, so it runs first.
+ *
+ * What stays is the memo's bound for a write this engine cannot see: for at
+ * most 30 seconds a row can name an organization another process deleted.
+ */
+function createDefaultOrganizationReader(
+  ctx: PluginContext,
+  engine: DefaultOrganizationEngine,
+  packageId: string,
+): () => Promise<string | null | undefined> {
+  let answered: string | null | undefined;
+  const drop = (): void => { answered = undefined; };
+  engine.unregisterHooksByPackage?.(packageId);
+  engine.registerHook?.('afterDelete', drop, { object: 'sys_organization', packageId });
+  return async () => {
+    let tenancy: { defaultOrgId?: () => Promise<string | null> } | undefined;
+    try {
+      tenancy = ctx.getService<{ defaultOrgId?: () => Promise<string | null> }>('tenancy');
+    } catch {
+      return undefined;
+    }
+    if (typeof tenancy?.defaultOrgId !== 'function') return undefined;
+    const held = answered;
+    if (held) {
+      const current = await memoisedDefaultOrganizationId(engine).catch(() => undefined);
+      if (current === held && answered === held) return held;
+    }
+    answered = await tenancy.defaultOrgId();
+    return answered;
   };
 }
 
@@ -659,16 +717,12 @@ export class AuditPlugin implements Plugin {
       // [ADR-0131 D9] The organization an activity row about an org-less record
       // derives: the `tenancy` service's Default Organization under `single`,
       // none under a wall. Resolved at write time — AuthPlugin registers the
-      // service, and the answer is memoized there.
-      const getDefaultOrganizationId = async (): Promise<string | null | undefined> => {
-        let tenancy: { defaultOrgId?: () => Promise<string | null> } | undefined;
-        try {
-          tenancy = ctx.getService<{ defaultOrgId?: () => Promise<string | null> }>('tenancy');
-        } catch {
-          return undefined;
-        }
-        return typeof tenancy?.defaultOrgId === 'function' ? tenancy.defaultOrgId() : undefined;
-      };
+      // service.
+      const getDefaultOrganizationId = createDefaultOrganizationReader(
+        ctx,
+        engine as unknown as DefaultOrganizationEngine,
+        `${this.name}/default-organization`,
+      );
       // A mention notification previews its comment and links its record, so
       // it reaches only a mentioned user who can READ both — judged in that
       // user's own envelope, their organization claim vetted under the

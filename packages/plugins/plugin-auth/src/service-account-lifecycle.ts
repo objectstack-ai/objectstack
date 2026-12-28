@@ -93,7 +93,7 @@
  * attribution seam), so the CRUD audit records who acted.
  */
 
-import { isUserBanInForce, pickSentenceLocale } from '@objectstack/core';
+import { isUserBanInForce, pickSentenceLocale, type AdmittingSessionAsk } from '@objectstack/core';
 import type { EndpointResult } from './admin-user-endpoints.js';
 import { ADMINISTRATOR_SUSPENDED_REVOKE_REASON } from './api-key-restore-guard.js';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
@@ -139,6 +139,8 @@ export interface ServiceAccountLifecycleDeps {
   /** Run `work` as one unit of work (the engine's `transaction()`). */
   runAtomically<T>(work: () => Promise<T>): Promise<T>;
   now?(): number;
+  /** Does the caller's session still hold in the store? Asked right before a stopped key or account is put back in force. */
+  sessionHolds?: AdmittingSessionAsk;
 }
 
 /** The ban cause a suspension records (`sys_user.ban_cause`); the caller's words, if any, are its `ban_reason`. */
@@ -488,6 +490,7 @@ export async function runResumeServiceAccount(
 
   // The one lift of an AI service account's stop the row guard admits
   // (`service-account-stop-guard.ts`): every other writer is refused.
+  await deps.sessionHolds?.();
   await runAsServiceAccountResume(read.id, () =>
     writeUser(found.engine, read.id, { banned: false, ban_reason: null, ban_cause: null, ban_expires: null }));
   return ok({ userId: read.id, suspended: false });
@@ -743,6 +746,7 @@ export async function runRestoreServiceAccountKey(
   if (found.key.revoked !== true && !storedReason) return ok({ id: found.key.id, revoked: false });
 
   const engine: ServiceAccountLifecycleEngine = found.engine;
+  await deps.sessionHolds?.();
   await engine.update(
     API_KEY_OBJECT,
     { id: found.key.id, revoked: false, revoked_reason: null },

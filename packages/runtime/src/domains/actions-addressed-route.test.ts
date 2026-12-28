@@ -308,7 +308,7 @@ describe('carry-in: an addressed call on an object falls back to the holder\'s o
         // [#31923] C3: the REST door's undeclared 404 (was the bridge's own
         // uncoded "not found on object" sentence).
         expect(err.status).toBe(404);
-        expect(String(err.message)).toContain("Action 'log_call' on 'lead' has no declaration");
+        expect(String(err.message)).toContain("There is no action 'log_call' on 'lead' that you can run");
         expect(ran).toEqual([]);
     });
 
@@ -660,6 +660,48 @@ describe('[ADR-0106 D1] an addressed call of an action the caller is not shown i
     });
 });
 
+describe('[ADR-0106 D1] a bare call of an action the caller is not shown is answered as a name nothing declares, in words true of both', () => {
+    const THING = {
+        name: 'min_thing',
+        label: 'Thing',
+        fields: { title: { name: 'title', type: 'text' }, price: { name: 'price', type: 'currency' } },
+    };
+    /** The caller reads the thing's `title` and not its `price`. */
+    const security = { getMetadataReadableFields: async (object: string) => (object === THING.name ? ['title'] : undefined) };
+    const thing = () => dispatcherWith(
+        [THING],
+        [act('shown_by_price', undefined, { objectName: THING.name, visible: 'record.price > 0' })],
+        undefined,
+        { security },
+    );
+    const asUnknown = (text: string) => text.split('no_such_action').join('shown_by_price');
+    /** The answer may not say that the declaration is missing: the withheld action has one. */
+    const NOT_CLAIMED = /has no declaration|cannot be permission-gated|action-governance/;
+
+    it('REST /actions/:object/:action: byte-identical to an unknown name, 404, never "has no declaration", and nothing runs', async () => {
+        const { post, ran } = thing();
+        const unknown = await post(`/${THING.name}/no_such_action`);
+        const withheld = await post(`/${THING.name}/shown_by_price`);
+        expect({ status: unknown.status, code: codeOf(unknown) }).toEqual({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+        expect(JSON.stringify(withheld)).toBe(asUnknown(JSON.stringify(unknown)));
+        expect(JSON.stringify(withheld)).toContain("There is no action 'shown_by_price' on 'min_thing' that you can run.");
+        expect(JSON.stringify(withheld)).not.toMatch(NOT_CLAIMED);
+        expect(ran).toEqual([]);
+    });
+
+    it('MCP run_action naming the object: the same answer, and nothing runs', async () => {
+        const { bridge, ran } = thing();
+        const fields = (e: any) => JSON.stringify({ message: String(e?.message), code: e?.code, status: e?.status });
+        const unknown = fields(await refusalOf(bridge.runAction('no_such_action', { objectName: THING.name })));
+        const withheld = fields(await refusalOf(bridge.runAction('shown_by_price', { objectName: THING.name })));
+        expect(unknown).toContain('"status":404');
+        expect(withheld).toBe(asUnknown(unknown));
+        expect(withheld).toContain("There is no action 'shown_by_price' on 'min_thing' that you can run.");
+        expect(withheld).not.toMatch(NOT_CLAIMED);
+        expect(ran).toEqual([]);
+    });
+});
+
 describe('[ADR-0106 D6] a run whose action definition read fails is refused 503 FIELD_VISIBILITY_UNRESOLVED, never judged as an action with no object', () => {
     const DEAL = {
         name: 'crm_deal',
@@ -796,4 +838,78 @@ describe('[#32521] the bare door over the metadata service\'s own plural read, w
             expect(ran.length).toBe(2);
         });
     }
+});
+
+/**
+ * [#46075, ADR-0106 amendment "an action's handler"] A handler runs as the
+ * system, so its code is not a position the caller is served: a script action
+ * whose handler names a field the caller cannot read is run for that caller on
+ * every door. The positions the caller would be served still withhold it.
+ */
+describe('[#46075] a script action whose handler names a field the caller cannot read runs for that caller', () => {
+    const DEAL = {
+        name: 'crm_deal',
+        label: 'Deal',
+        fields: { title: { name: 'title', type: 'text' }, margin: { name: 'margin', type: 'currency' } },
+    };
+    /** The caller reads the deal's `title` and not its `margin`. */
+    const security = { getMetadataReadableFields: async (object: string) => (object === DEAL.name ? ['title'] : undefined) };
+    const reads = { language: 'js', source: 'return { thin: ctx.record.margin < 10 };' };
+    const deal = () => {
+        const door = dispatcherWith(
+            [DEAL],
+            [
+                act('check_margin', undefined, { objectName: DEAL.name, body: reads }),
+                // The handler names it AND a served position does: still withheld.
+                act('shown_by_margin', undefined, { objectName: DEAL.name, body: reads, visible: 'record.margin > 0' }),
+                act('reset_margin', undefined, { objectName: DEAL.name, operation: 'update', patch: { margin: 0 } }),
+            ],
+            undefined,
+            { security },
+        );
+        // What a read in the caller's own scope delivers: the row without `margin`.
+        door.ql.findOne = vi.fn(async () => ({ id: 'r1', title: 'Acme renewal' }));
+        door.ql.find = vi.fn(async (object: string) => (object === 'sys_metadata' ? [] : [{ id: 'r1', title: 'Acme renewal' }]));
+        return door;
+    };
+
+    it('REST /actions/:object/:action/:id runs it', async () => {
+        const { post, ran } = deal();
+        const answer = await post(`/${DEAL.name}/check_margin/r1`);
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        expect(ran).toEqual([{ obj: DEAL.name, key: 'check_margin' }]);
+    });
+
+    it('a catch-all host runs it through `dispatch()`', async () => {
+        const { dispatch, ran } = deal();
+        const answer = await dispatch(`/actions/${DEAL.name}/check_margin/r1`);
+        expect([answer.handled, answer.status], JSON.stringify(answer.body)).toEqual([true, 200]);
+        expect(ran).toEqual([{ obj: DEAL.name, key: 'check_margin' }]);
+    });
+
+    it('MCP run_action runs it', async () => {
+        const { bridge, ran } = deal();
+        expect((await bridge.runAction('check_margin', { objectName: DEAL.name, recordId: 'r1' })).ok).toBe(true);
+        expect(ran).toEqual([{ obj: DEAL.name, key: 'check_margin' }]);
+    });
+
+    it('the record the handler is handed is the one the caller\'s own read delivered: it still lacks the field', async () => {
+        const { post, bridge, subjects } = deal();
+        await post(`/${DEAL.name}/check_margin/r1`);
+        await bridge.runAction('check_margin', { objectName: DEAL.name, recordId: 'r1' });
+        expect(subjects).toHaveLength(2);
+        for (const subject of subjects) {
+            expect(subject.record).toMatchObject({ id: 'r1', title: 'Acme renewal' });
+            expect(subject.record).not.toHaveProperty('margin');
+        }
+    });
+
+    it('a served position that names the field still withholds the action, handler or not: nothing runs', async () => {
+        const { post, bridge, ran } = deal();
+        for (const name of ['shown_by_margin', 'reset_margin']) {
+            expect((await post(`/${DEAL.name}/${name}/r1`)).status, name).toBe(404);
+            expect((await refusalOf(bridge.runAction(name, { objectName: DEAL.name, recordId: 'r1' }))).status, name).toBe(404);
+        }
+        expect(ran).toEqual([]);
+    });
 });

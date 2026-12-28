@@ -13,7 +13,10 @@
  * the metadata history. The history-not-confirm model: you don't approve each
  * publish — you review this timeline and revert if a change was wrong. These
  * helpers read the timeline (`GET /packages/:id/commits`) and revert one
- * commit (`POST /packages/:id/commits/:cid/revert`). Authenticated like every
+ * commit (`POST /packages/:id/commits/:cid/revert`). A revert whose commit
+ * holds items changed since it was made is refused until the person chooses
+ * ({@link CommitRevertConfirmation}); a revert that ran answers what it did
+ * ({@link RevertOutcome}), a partial one included. Authenticated like every
  * console call (the stored bearer token beside the session cookie); tolerant of the `{ data: ... }` / bare envelope shapes.
  *
  * ## Failures carry their KIND, not just a number (objectui#3529)
@@ -72,12 +75,7 @@
  * alone is sufficient to produce the retryable reading.
  */
 
-import { createAuthenticatedFetch } from '@object-ui/auth';
-
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
-function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
-}
+import { consoleApiFetch } from '../views/metadata-admin/metadataClientFactory.js';
 
 /**
  * A commit-store call that failed, carrying enough for a caller to tell the
@@ -200,11 +198,17 @@ function memberItemsOf(raw: unknown): CommitMemberItem[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
-export async function fetchCommits(packageId: string): Promise<CommitEntry[]> {
-  const res = await authFetch(`/api/v1/packages/${encodeURIComponent(packageId)}/commits`, {
+/** Read the commits, newest first; a starting system is waited for (objectstack#44574). */
+export async function fetchCommits(
+  packageId: string,
+  /** Aborted when the caller no longer wants the answer; that also ends the wait. */
+  signal?: AbortSignal,
+): Promise<CommitEntry[]> {
+  const res = await consoleApiFetch()(`/api/v1/packages/${encodeURIComponent(packageId)}/commits`, {
     credentials: 'include',
     headers: { Accept: 'application/json' },
     cache: 'no-store',
+    signal,
   });
   if (!res.ok) {
     // Read the body defensively: a 503 shed by a proxy is HTML, and the
@@ -235,19 +239,114 @@ export async function fetchCommits(packageId: string): Promise<CommitEntry[]> {
   });
 }
 
-export async function revertCommit(packageId: string, commitId: string): Promise<void> {
-  const res = await authFetch(
+/** How an item of a commit was changed since the commit (`CommitRevertConfirmationDetailsSchema`). */
+export type CommitItemChange = 'edited' | 'deleted' | 'recreated' | 'unknown';
+
+const ITEM_CHANGES: readonly string[] = ['edited', 'deleted', 'recreated', 'unknown'];
+
+/** An item of a commit that was changed since the commit: what, who and when. */
+export interface CommitChangedItem {
+  type: string;
+  name: string;
+  member?: string;
+  change: CommitItemChange;
+  /** User id of whoever made the newest change; absent when the server recorded none. */
+  by?: string;
+  /** When that change was made (ISO-8601); absent when the server recorded none. */
+  at?: string;
+}
+
+/**
+ * The server's refusal of a revert whose commit holds items changed since it
+ * was made (`409 COMMIT_REVERT_CONFIRMATION_REQUIRED`, ADR-0067 D3). Nothing
+ * was written. The caller shows `findings` to the person and answers with
+ * {@link RevertChoice}.
+ */
+export class CommitRevertConfirmation extends Error {
+  readonly findings: CommitChangedItem[];
+  readonly findingSet: string;
+
+  constructor(message: string, findings: CommitChangedItem[], findingSet: string) {
+    super(message);
+    this.name = 'CommitRevertConfirmation';
+    this.findings = findings;
+    this.findingSet = findingSet;
+  }
+}
+
+/** Duck-typed like {@link isCommitStoreUnreachable}, for a value that crossed a bundle boundary. */
+export function isCommitRevertConfirmation(err: unknown): err is CommitRevertConfirmation {
+  const e = err as { findings?: unknown; findingSet?: unknown } | null;
+  return typeof e === 'object' && e !== null && Array.isArray(e.findings) && typeof e.findingSet === 'string';
+}
+
+function revertConfirmationOf(payload: unknown): CommitRevertConfirmation | null {
+  const error = (payload as { error?: { code?: unknown; message?: unknown; details?: unknown } } | null)?.error;
+  if (!error || error.code !== 'COMMIT_REVERT_CONFIRMATION_REQUIRED') return null;
+  const details = error.details as { findings?: unknown; findingSet?: unknown } | undefined;
+  if (!details || !Array.isArray(details.findings) || typeof details.findingSet !== 'string') return null;
+  const findings: CommitChangedItem[] = [];
+  for (const raw of details.findings) {
+    const f = raw as Record<string, unknown> | null;
+    if (!f || typeof f.type !== 'string' || typeof f.name !== 'string' || !ITEM_CHANGES.includes(String(f.change))) continue;
+    findings.push({
+      type: f.type,
+      name: f.name,
+      ...(typeof f.member === 'string' ? { member: f.member } : {}),
+      change: f.change as CommitItemChange,
+      ...(typeof f.by === 'string' ? { by: f.by } : {}),
+      ...(typeof f.at === 'string' ? { at: f.at } : {}),
+    });
+  }
+  if (findings.length === 0) return null;
+  return new CommitRevertConfirmation(typeof error.message === 'string' ? error.message : '', findings, details.findingSet);
+}
+
+/** The person's answer to a {@link CommitRevertConfirmation}, for the whole revert. */
+export interface RevertChoice {
+  /** `keep` leaves the items changed since as they are and reverts the rest; `replace` reverts them too. */
+  laterEdits: 'keep' | 'replace';
+  /** The refusal's `findingSet`: the server asks again when an item changed once more. */
+  findingSet?: string;
+}
+
+/** What a revert the server ran reports. A revert that could not be run rejects instead. */
+export interface RevertOutcome {
+  /** False when one or more items could not be reverted; the rest were. */
+  success: boolean;
+  revertedCount: number;
+  /** How many items changed since were left as they are (`laterEdits: 'keep'`). */
+  keptCount: number;
+  failed: Array<{ type: string; name: string; error: string }>;
+}
+
+export async function revertCommit(packageId: string, commitId: string, choice?: RevertChoice): Promise<RevertOutcome> {
+  const res = await consoleApiFetch()(
     `/api/v1/packages/${encodeURIComponent(packageId)}/commits/${encodeURIComponent(commitId)}/revert`,
     {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: '{}',
+      body: JSON.stringify(choice ?? {}),
     },
   );
   const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  const inner = (payload?.data as Record<string, unknown> | undefined) ?? payload ?? undefined;
-  if (!res.ok || (inner as { success?: boolean })?.success === false) {
-    throw commitStoreFailure(res.status, payload, `HTTP ${res.status}`);
+  // An error envelope is a revert that was not run, whatever status carried it.
+  if (!res.ok || (payload?.error !== undefined && payload.error !== null)) {
+    const confirmation = res.status === 409 ? revertConfirmationOf(payload) : null;
+    throw confirmation ?? commitStoreFailure(res.status, payload, `HTTP ${res.status}`);
   }
+  const inner = ((payload?.data as Record<string, unknown> | undefined) ?? payload ?? {}) as Record<string, unknown>;
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  // A revert that answers 200 ran: `success: false` says some items were not
+  // reverted, and names them. It used to be thrown as `HTTP 200`.
+  return {
+    success: inner.success !== false,
+    revertedCount: typeof inner.revertedCount === 'number' ? inner.revertedCount : list(inner.reverted).length,
+    keptCount: list(inner.kept).length,
+    failed: list(inner.failed).map((raw) => {
+      const f = (raw ?? {}) as Record<string, unknown>;
+      return { type: String(f.type ?? ''), name: String(f.name ?? ''), error: typeof f.error === 'string' ? f.error : '' };
+    }),
+  };
 }

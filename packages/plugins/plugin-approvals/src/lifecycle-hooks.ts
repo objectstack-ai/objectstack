@@ -148,10 +148,12 @@
  * unbound on plugin stop.
  */
 
-import { collectInternalWriteResponseFields, withoutOperationPrivateKeys } from '@objectstack/core';
-import { isCredentialFieldType, resolveDisplayField, type EngineQueryOptions } from '@objectstack/spec/data';
+import { collectInternalWriteResponseFields, isGrantActive, openTransactionOf, storedHookRow, withoutOperationPrivateKeys } from '@objectstack/core';
+import { isCredentialFieldType, resolveDisplayField, utcInstantMs, type EngineQueryOptions } from '@objectstack/spec/data';
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { automationWriteOf, outcomeIsOnRecord, runsBehind, wasDecided, type AutomationWrite, type WriterRuns } from './app-automation-hold.js';
+import { heldForAutomationText } from './held-for-automation-text.js';
 import { resolveReadableSnapshotFields, servedUnder, type FieldVisibilitySource } from './payload-redaction.js';
 import { negotiatedReaderLocale, readerLabelsFor, type ReaderLabelI18n } from './reader-locale-labels.js';
 
@@ -183,6 +185,8 @@ interface MinimalEngine {
    * the yield is withheld ({@link inOpenUnit}).
    */
   isClosedUnitHandle?(handle: unknown): boolean;
+  /** Read by {@link RecordsMadeInUnit}. Without it every master is asked about. */
+  registerMiddleware?(fn: (op: any, next: () => Promise<void>) => Promise<void>): void;
 }
 
 /**
@@ -686,8 +690,11 @@ export async function recordsHeldByLockingApproval(
 // and the record's direct `master_detail` lines as a pending request under a
 // locking node does, with the passes D5 gives the hold:
 //
-//  - a system context, and a write that carries only the mirror field (the
-//    record lock's own caller-level passes, unchanged);
+//  - the platform's own system context, and a caller's write that carries only
+//    the mirror field (the record lock's own caller-level passes). A system
+//    context an app's automation writes in is none of the platform's. It has a
+//    rule of its own, beside D5's: held here from the decision until the outcome
+//    is on the record, whatever field it writes (`app-automation-hold.ts`);
 //  - a write that carries a run of the approval: its root run is the one the
 //    request records (`flowRootRunId`, ADR-0162 Execution item 7), or it is
 //    one of the runs the request names;
@@ -707,15 +714,18 @@ export async function recordsHeldByLockingApproval(
 
 /** The key the approval's judgement leaves on a request's snapshot when it abandons the approval. */
 export const ABANDONED_SNAPSHOT_KEY = '__abandoned';
+/** The key it leaves on the latest request of an approval whose outcome is on the record and whose flow a newer approval stopped. */
+export const FLOW_STOPPED_SNAPSHOT_KEY = '__flowStopped';
 
 /** Whether `row` carries the mark: it was decided, and what follows is not judged yet. */
 function carriesMark(row: any): boolean {
   return row?.unjudged_since != null && row.unjudged_since !== '';
 }
 
-/** Whether `row`'s snapshot says its approval was abandoned. */
+/** Whether `row`'s snapshot says its approval was abandoned, or is over and only its flow was stopped: a mark of it holds nothing. */
 function snapshotAbandoned(row: any): boolean {
-  return parseJson<Record<string, unknown>>(row?.node_config_json, {})[ABANDONED_SNAPSHOT_KEY] !== undefined;
+  const snapshot = parseJson<Record<string, unknown>>(row?.node_config_json, {});
+  return snapshot[ABANDONED_SNAPSHOT_KEY] !== undefined || snapshot[FLOW_STOPPED_SNAPSHOT_KEY] !== undefined;
 }
 
 /**
@@ -760,14 +770,6 @@ export async function passageRequestsFor(
   } catch {
     return [];
   }
-}
-
-/** The runs a write carries, as the engine stamped them on its provenance. */
-interface WriterRuns {
-  /** The run that makes the write (`flowRunId`). */
-  run?: string;
-  /** The root run of that run's tree (`flowRootRunId`). */
-  root?: string;
 }
 
 function writerRunsOf(ctx: any): WriterRuns {
@@ -858,16 +860,21 @@ async function writesAsNewerApproval(engine: Pick<MinimalEngine, 'find'>, marked
  * the write is refused. `changedFields` is the update's changed fields for the
  * record itself, where a write that carries only the mirror field passes, and
  * so does a run of a newer approval; a line write passes no field, and is held
- * against that run too.
+ * against that run too. `automation` is set where an app's automation writes as
+ * the system: it is held from a decision until the outcome is on the record,
+ * the mirror field included (`app-automation-hold.ts`).
  */
 async function passageHoldsAgainst(
-  engine: Pick<MinimalEngine, 'find'>,
+  engine: Pick<MinimalEngine, 'find' | 'getSchema'>,
   marked: any,
-  writer: WriterRuns,
+  writes: WriterRuns,
   changedFields?: readonly string[],
+  automation?: AutomationWrite,
 ): Promise<boolean> {
-  if (writesAsApprovalRun(marked, writer)) return false;
-  if (changedFields) {
+  const writer = automation ? runsBehind(marked, automation, writes, !!changedFields) : writes;
+  if (writer === 'passes' || writesAsApprovalRun(marked, writer)) return false;
+  if (automation && (!wasDecided(marked) || await outcomeIsOnRecord(engine, marked, SYSTEM_CTX))) return false;
+  if (changedFields && !automation) {
     const mirror = parseJson<any>(marked?.node_config_json, {})?.approvalStatusField;
     if (typeof mirror === 'string' && mirror && changedFields.every((f) => f === mirror)) return false;
   }
@@ -943,15 +950,19 @@ function byIdAsStored(ctx: any): Array<string | number> | null {
  *     the predicate.
  *   - no predicate at all (`updateMany` over the whole table) → every locked
  *     record of the object.
+ *
+ * With `passageOnly` the pending requests are not asked: only the marked ones
+ * of a passage gate the write.
  */
 async function gatingRequests(
   engine: MinimalEngine,
   ctx: any,
   objectName: string,
+  passageOnly: boolean,
 ): Promise<any[]> {
   const byId = byIdAsStored(ctx);
   if (byId) {
-    const pending = await pendingRequestsForRecords(engine, objectName, byId);
+    const pending = passageOnly ? [] : await pendingRequestsForRecords(engine, objectName, byId);
     return withPassage(pending, await passageRequestsFor(engine, objectName, byId));
   }
 
@@ -964,7 +975,7 @@ async function gatingRequests(
     : null;
 
   const namedIds = whereObj ? asIdList(whereObj.id) : null;
-  const pending = namedIds
+  const pending = passageOnly ? [] : namedIds
     ? await pendingRequestsForRecords(engine, objectName, namedIds)
     : await pendingRequestsForObject(engine, objectName);
   // [ADR-0162 D5, "the hold"] The marked requests of a passage, on an object
@@ -1028,8 +1039,11 @@ export function bindApprovalLockHook(
     // predicate write (#4778: an exemption that only survives on one path turns
     // a fail-open into a false-positive).
 
-    // Allow engine self-writes (status mirror from the approvals service, etc).
-    if ((ctx?.session as any)?.isSystem) return;
+    // Allow the platform's own writes (the status mirror from the approvals
+    // service, etc). A system write of an app's automation is held through a
+    // passage, and by nothing else (`app-automation-hold.ts`).
+    const automation = automationWriteOf(engine, ctx);
+    if ((ctx?.session as any)?.isSystem && !automation) return;
 
     // NOTE (#4839): there is deliberately NO admin exemption here. A privileged
     // admin releases a locked record through the audited #3424 rescue path
@@ -1037,7 +1051,7 @@ export function bindApprovalLockHook(
     // the record while its approval is live. See the module docstring.
 
     // ── Which rows does this write touch, and which of them are locked?
-    const gating = await gatingRequests(engine, ctx, object);
+    const gating = await gatingRequests(engine, ctx, object, !!automation);
     if (gating.length === 0) return;
 
     // The run that OPENED this approval may still write its own target record
@@ -1069,7 +1083,7 @@ export function bindApprovalLockHook(
       if (pending?.status !== 'pending') {
         // [ADR-0162 D5, "the hold"] A marked request of a passage: held
         // whatever its node's `lockRecord`, with the hold's own passes.
-        if (!(await passageHoldsAgainst(engine, pending, writer, changedFields))) continue;
+        if (!(await passageHoldsAgainst(engine, pending, writer, changedFields, automation))) continue;
       } else {
         if (writerRun && pending?.flow_run_id && String(writerRun) === String(pending.flow_run_id)) continue;
 
@@ -1125,7 +1139,9 @@ export function bindApprovalLockHook(
           ? `is held by pending approval request '${String(pending?.id ?? '')}'`
           : `is held between two steps of its approval, after the decision of request '${String(pending?.id ?? '')}'`),
       );
-      const sentence = recordLockRefusal(objectLabel, recordTitleOf(schema, asServed, recordId), locale, translate);
+      const sentence = automation
+        ? heldForAutomationText(objectLabel, locale)
+        : recordLockRefusal(objectLabel, recordTitleOf(schema, asServed, recordId), locale, translate);
       lockedError(sentence, sentence);
     }
   }, { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
@@ -1243,16 +1259,81 @@ function unscalarFk(value: unknown): boolean {
   return scalarFk(value) === null;
 }
 
+/** The table an approval request is stored in. */
+const REQUEST_TABLE = 'sys_approval_request';
+
+/**
+ * [#46215] The records each open short transaction has created, so the
+ * detail-row lock need not ask whether an approval holds one of them.
+ *
+ * Until the commit nobody else can see such a record, so only work of the same
+ * transaction could have opened a request on it. Whether it wrote any is asked
+ * of the transaction itself, which sees every statement it sends, by whatever
+ * path (`mayHaveWritten`); a transaction that cannot say is taken to have. A
+ * record whose id the caller named is not noted: a request may be left from a
+ * record that had it before.
+ */
+class RecordsMadeInUnit {
+  /** Kept per engine: a middleware cannot be taken back, and the hooks are bound again when the flows change. */
+  private static readonly ofEngine = new WeakMap<object, RecordsMadeInUnit>();
+  private readonly made = new WeakMap<object, Set<string>>();
+
+  static of(engine: MinimalEngine): RecordsMadeInUnit {
+    let found = this.ofEngine.get(engine);
+    if (!found) {
+      found = new RecordsMadeInUnit();
+      this.ofEngine.set(engine, found);
+      found.watch(engine);
+    }
+    return found;
+  }
+
+  private watch(engine: MinimalEngine): void {
+    engine.registerMiddleware?.(async (op, next) => {
+      const unit = op?.operation === 'insert' ? op.context?.transaction ?? openTransactionOf(engine) : undefined;
+      if (!canTellWrites(unit)) return next();
+      const rows: any[] = Array.isArray(op.data) ? op.data : [op.data];
+      const named = rows.some((row) => row?.id !== undefined && row?.id !== null);
+      await next();
+      if (named) return;
+      const made = this.made.get(unit) ?? new Set<string>();
+      this.made.set(unit, made);
+      for (const row of Array.isArray(op.result) ? op.result : [op.result]) {
+        const id = scalarFk(row?.id);
+        if (id) made.add(JSON.stringify([op.object, id]));
+      }
+    });
+  }
+
+  /** Was this record created in `unit`, and can no approval request be on it yet? */
+  free(unit: unknown, object: string, id: string): boolean {
+    return canTellWrites(unit) && this.made.get(unit)?.has(JSON.stringify([object, id])) === true && !unit.mayHaveWritten(REQUEST_TABLE);
+  }
+}
+
+/** A short transaction of `@objectstack/driver-turso`, read structurally. */
+const canTellWrites = (unit: unknown): unit is { mayHaveWritten(table: string): boolean } =>
+  isHolder(unit) && typeof (unit as { mayHaveWritten?: unknown }).mayHaveWritten === 'function';
+
+const isHolder = (value: unknown): value is object => typeof value === 'function' || (typeof value === 'object' && value !== null);
+
+/** How long the detail-row lock goes by an answer "nothing holds this master", counted from its question. */
+const FREE_MASTER_KEPT_MS = 250;
+
 /**
  * Bind the DETAIL-ROW lock (ruling A on the record-page edit card,
  * 「一起锁」): while a master record is held by a LOCKING pending approval, its
- * master-detail rows refuse insert, update and delete with `RECORD_LOCKED`.
+ * master-detail rows refuse insert, update and delete with `RECORD_LOCKED`, and
+ * a restore from the recycle bin as they refuse an insert.
  * The approver decides "this record with its lines"; lines that move during the
  * decision change what is being decided.
  *
  * ## Which masters a write touches
  *
  *   - insert → the master each `master_detail` FK of the new row names;
+ *   - restore → the same, of the row that comes back. The rows of one entry are
+ *     judged before any of them is written, so one refused row keeps the entry
+ *     in the bin whole;
  *   - update → the master the row stands under now (`previous`) AND, when the
  *     write sets the FK, the master it moves to — a reparent is checked at both
  *     ends, so a line can be neither pulled out of nor pushed into a locked
@@ -1268,9 +1349,25 @@ function unscalarFk(value: unknown): boolean {
  * of a master object is held by a locking approval: "we could not tell which
  * rows" is never read as "no locked row is touched".
  *
+ * ## One question for the lines of one master (#45704)
+ *
+ * The lines of one save nearly always stand under one master, so the answer
+ * "nothing holds this master against this writer" serves the lines after it as
+ * well. It is kept on the open transaction the write runs in, else on the one
+ * engine call (`dispatch.scope`), and never for another. It serves for
+ * {@link FREE_MASTER_KEPT_MS}, so an approval another person opens while the
+ * save runs is met that much later at most. A write of any approval request
+ * through this engine drops every kept answer, so one opened or decided inside
+ * the same transaction is met by the next line. A master that IS held is asked
+ * about by every line: a refusal never outlives its approval. A master created
+ * in the same transaction is not asked about ({@link RecordsMadeInUnit}).
+ *
  * ## Exemptions — the record lock's own, carried over
  *
- *   - a SYSTEM session (engine self-writes, seeds, the approvals service);
+ *   - the platform's own SYSTEM session (engine self-writes, seeds, the
+ *     approvals service). A system session an app's automation writes in passes
+ *     while a request is pending, and is held through a passage
+ *     (`app-automation-hold.ts`);
  *   - the run that OPENED the request (`provenance.flowRunId`, #3456 / #3712):
  *     it may keep writing under the record it holds the request against, so a
  *     flow that adjusts the lines between opening the approval and the
@@ -1324,12 +1421,18 @@ export function bindDetailRowLockHook(
   logger?: MinimalLogger,
   i18nService?: () => ReaderLabelI18n | undefined,
 ): void {
-  const guard = (event: 'insert' | 'update' | 'delete') => async (ctx: any) => {
+  /** Per open transaction or engine call: until when each master is taken to be free. */
+  let freeMasters = new WeakMap<object, Map<string, number>>();
+  const madeInUnit = RecordsMadeInUnit.of(engine);
+  const forgetFreeMasters = () => { freeMasters = new WeakMap(); };
+
+  const guard = (event: 'insert' | 'update' | 'delete' | 'restore') => async (ctx: any) => {
     const object = (ctx?.object ?? ctx?.objectName) as string | undefined;
     if (!object || isApprovalBookkeepingObject(object)) return;
     const edges = masterEdgesOf(engine, object);
     if (edges.length === 0) return;
-    if ((ctx?.session as any)?.isSystem) return;
+    const automation = automationWriteOf(engine, ctx);
+    if ((ctx?.session as any)?.isSystem && !automation) return;
 
     const data = (ctx?.input?.data ?? {}) as Record<string, unknown>;
     // An update that changes nothing writes nothing (the record lock's own rule).
@@ -1338,7 +1441,7 @@ export function bindDetailRowLockHook(
     // The masters this write touches, per edge.
     const touched: Array<{ master: string; id: string }> = [];
     let unresolved = false;
-    if (event === 'insert') {
+    if (event === 'insert' || event === 'restore') {
       for (const e of edges) {
         const id = scalarFk(data[e.fk]);
         if (id) touched.push({ master: e.master, id });
@@ -1390,7 +1493,7 @@ export function bindDetailRowLockHook(
     const writer = writerRunsOf(ctx);
     const holdingInPassage = async (marked: readonly any[]): Promise<any[]> => {
       const out: any[] = [];
-      for (const m of marked) if (await passageHoldsAgainst(engine, m, writer)) out.push(m);
+      for (const m of marked) if (await passageHoldsAgainst(engine, m, writer, undefined, automation)) out.push(m);
       return out;
     };
 
@@ -1403,14 +1506,14 @@ export function bindDetailRowLockHook(
         : undefined;
       const { locale, service, translate } = refusalLocalization(ctx, i18nService);
       const masterLabel = readerLabelsFor(service, locale, engine)?.objectLabel(master) ?? declaredLabel;
-      return recordLockRefusal(masterLabel, undefined, locale, translate);
+      return automation ? heldForAutomationText(masterLabel, locale) : recordLockRefusal(masterLabel, undefined, locale, translate);
     };
 
     // Fail closed on a write whose rows could not be named: refused when any
     // record of any master is held by a locking approval.
     if (unresolved) {
       for (const e of edges) {
-        const held = (await pendingRequestsForObject(engine, e.master)) ?? [];
+        const held = automation ? [] : (await pendingRequestsForObject(engine, e.master)) ?? [];
         const locking = [
           ...held.filter((p) => nodeConfigLocksRecord(parseJson<unknown>(p?.node_config_json, {})) && !exempt(p)),
           ...await holdingInPassage(await passageRequestsFor(engine, e.master, null)),
@@ -1425,12 +1528,28 @@ export function bindDetailRowLockHook(
       }
     }
 
+    if (touched.length === 0) return;
+    // An answer for what an approval's own write sets off is that write's alone, and is not kept.
+    const holder: unknown = automation?.setOffBy ? undefined : inOpenUnit(engine, ctx?.transaction) ? ctx.transaction : ctx?.dispatch?.scope;
+    // Taken before the question: an answer a request write overtook lands in the map that write dropped.
+    let free: Map<string, number> | undefined;
+    if (isHolder(holder)) {
+      free = freeMasters.get(holder) ?? new Map();
+      freeMasters.set(holder, free);
+    }
     for (const { master, id } of touched) {
+      if (madeInUnit.free(holder, master, id)) continue;
+      const key = JSON.stringify([master, id, writer.run, writer.root, !!automation]);
+      const asked = performance.now();
+      if (asked < (free?.get(key) ?? 0)) continue;
       const locking = [
-        ...(await lockingRequestsForRecords(engine, master, [id])).filter((p) => !exempt(p)),
+        ...(automation ? [] : (await lockingRequestsForRecords(engine, master, [id])).filter((p) => !exempt(p))),
         ...await holdingInPassage(await passageRequestsFor(engine, master, [id])),
       ];
-      if (locking.length === 0) continue;
+      if (locking.length === 0) {
+        free?.set(key, asked + FREE_MASTER_KEPT_MS);
+        continue;
+      }
       logger?.info?.(
         `[approvals] ${event} on detail object '${object}' refused RECORD_LOCKED: its master '${master}' ` +
         (locking[0]?.status === 'pending'
@@ -1444,6 +1563,10 @@ export function bindDetailRowLockHook(
   engine.registerHook('beforeInsert', guard('insert'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   engine.registerHook('beforeUpdate', guard('update'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
   engine.registerHook('beforeDelete', guard('delete'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
+  engine.registerHook('beforeRestore', guard('restore'), { packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
+  for (const event of ['beforeInsert', 'beforeUpdate']) {
+    engine.registerHook(event, forgetFreeMasters, { object: 'sys_approval_request', packageId: APPROVALS_HOOK_PACKAGE, priority: 50 });
+  }
   logger?.info?.('[approvals] detail-row lock hook bound');
 }
 
@@ -1471,6 +1594,68 @@ const APPROVALS_OWN_OBJECTS = [
   'sys_approval_token',
   'sys_approval_delegation',
 ] as const;
+
+/** The most deleted records one question of {@link recordsWithOpenApproval} names. */
+const DELETED_RECORDS_PER_QUESTION = 500;
+
+/**
+ * A delete by a filter, as {@link bindRecordDeleteCancelHook} follows it: every
+ * id its `beforeDelete` dispatches named, and the block of them being worked on.
+ */
+interface FilterDelete {
+  ids: string[];
+  block?: {
+    ids: ReadonlySet<string>;
+    /** The id whose dispatch is the block's last. */
+    last: string;
+    /** The records found with an open approval when the block began. */
+    open: ReadonlySet<string>;
+    /** The deleted records of the block that had none then. */
+    passed: string[];
+  };
+}
+
+/** The deletes by a filter that are running, each under its own `dispatch.scope`. */
+const filterDeletes = new WeakMap<object, FilterDelete>();
+
+/** The scope the dispatches of one delete by a filter share, or `undefined` for any other delete. */
+function filterDeleteScope(ctx: any): object | undefined {
+  const scope = ctx?.dispatch?.mode === 'per-row' ? ctx.dispatch.scope : undefined;
+  return scope && typeof scope === 'object' ? scope : undefined;
+}
+
+/**
+ * Those of `recordIds` that have a request a delete ends: a pending one, or one
+ * that carries the mark of a passage. One read for all of them. Whenever its
+ * answer cannot be told apart by record (the read failed, the page is full, or
+ * the store matched an id more loosely than this comparison does), it answers
+ * all of them, and each is then asked about alone.
+ */
+async function recordsWithOpenApproval(
+  engine: Pick<MinimalEngine, 'find'>,
+  objectName: string,
+  recordIds: readonly string[],
+): Promise<Set<string>> {
+  const asked = new Set(recordIds);
+  if (asked.size === 0) return asked;
+  try {
+    const rows = await engine.find('sys_approval_request', {
+      where: {
+        object_name: objectName,
+        record_id: { $in: [...asked] },
+        $or: [{ status: 'pending' }, { unjudged_since: { $null: false } }],
+      },
+      fields: ['record_id'],
+      limit: PENDING_LOCK_LIMIT,
+      // SYSTEM_CTX's arrays are `as const` (readonly); the declared type wants mutable ones.
+      context: { ...SYSTEM_CTX, positions: [], permissions: [] },
+    } satisfies EngineQueryOptions);
+    const open = new Set(rows.map((r: any) => String(r?.record_id)));
+    return rows.length < PENDING_LOCK_LIMIT && [...open].every((id) => asked.has(id)) ? open : asked;
+  } catch {
+    return asked;
+  }
+}
 
 /**
  * Bind the global record-delete → approval-cancel linkage (#13568, maintainer
@@ -1507,6 +1692,24 @@ const APPROVALS_OWN_OBJECTS = [
  * register global delete-side hooks, so the read was already demanded of every
  * object (ObjectQL's `engine-delete-prior-read-scope.test.ts` enumerates them).
  *
+ * The reads are two for each deleted record that has an approval, and two for
+ * each {@link DELETED_RECORDS_PER_QUESTION} records of a delete by a filter
+ * (#45666). The `beforeDelete` dispatches name every record before the first
+ * one is removed. The `afterDelete` dispatches then work in blocks, and a
+ * block is asked about twice ({@link recordsWithOpenApproval}): at its first
+ * record, so that an approval opened until then ends at its record's own turn,
+ * and at its last one, for the records passed over, so that an approval opened
+ * while the block ran ends as well. A delete of one record asks about it alone.
+ *
+ * A delete of a flow run's own row (`sys_automation_run`) asks nothing: every
+ * resume of a run deletes one, and only the automation engine writes there.
+ * What this gives up: an approval opened about a run row itself stays open
+ * when that row is deleted. Nothing in the platform opens one.
+ *
+ * Known limit: no dispatch says that it is the last. Where another writer took
+ * the last record of the filter away first, the second question of the last
+ * block is not asked, and an approval opened while that block ran stays.
+ *
  * ## Failure posture
  *
  * Nothing here throws. The delete already happened; failing this hook would
@@ -1520,16 +1723,55 @@ export function bindRecordDeleteCancelHook(
   service: RecordDeleteCancelSurface,
   logger?: MinimalLogger,
 ): void {
+  const registration = {
+    // This hook's own exclusion, beside the tables every approvals hook leaves out.
+    excludeObjects: [...APPROVALS_OWN_OBJECTS, 'sys_automation_run'],
+    packageId: APPROVALS_HOOK_PACKAGE,
+    priority: 50,
+  };
+
+  /** End what stands open on one deleted record. Never throws: the delete stands. */
+  const cancelFor = async (object: string, recordId: string, ctx: any): Promise<void> => {
+    try {
+      // [ADR-0090 D10] The deleter's own envelope, so a batch a voided item
+      // wakes is bounded as the delegation that made the delete.
+      await service.cancelForDeletedRecord(object, recordId, writerEnvelope(ctx) as ExecutionContext | undefined);
+    } catch (err: any) {
+      // Belt: the service already swallows its own per-request failures, so
+      // reaching here means something outside them threw.
+      logger?.warn?.(
+        '[approvals] the approval-cancel linkage failed for a deleted record — its pending approvals '
+        + 'stay in the inbox pointing at a record that no longer exists',
+        { object, record: recordId, error: err?.message ?? String(err) },
+      );
+    }
+  };
+
+  /** A block's second question: an approval opened on a record after it was passed over. */
+  const endOpenedSince = async (object: string, passed: string[], ctx: any): Promise<void> => {
+    for (const id of await recordsWithOpenApproval(engine, object, passed.splice(0))) await cancelFor(object, id, ctx);
+  };
+
+  engine.registerHook('beforeDelete', (ctx: any) => {
+    const scope = filterDeleteScope(ctx);
+    const id = ctx?.input?.id;
+    if (!scope || id == null) return;
+    const running = filterDeletes.get(scope);
+    if (running) running.ids.push(String(id));
+    else filterDeletes.set(scope, { ids: [String(id)] });
+  }, registration);
+
   engine.registerHook('afterDelete', async (ctx: any) => {
     const object = (ctx?.object ?? ctx?.objectName) as string | undefined;
     if (!object) return;
 
-    // The deleted row's own id. `previous` first: on the per-row dispatch it IS
-    // the deleted row, and on the by-id path it is the pre-image the engine
-    // proved present before deleting. `input.id` is the fallback for a
+    // The deleted row's own id. The pre-image first: on the per-row dispatch it
+    // IS the deleted row, and on the by-id path it is the one the engine proved
+    // present before deleting. Read as the engine kept it (`storedHookRow`),
+    // whatever an app's hook did to `ctx.previous`. `input.id` is the fallback for a
     // hand-built context (a direct handler call, a test) that carries no
     // pre-image.
-    const raw = (ctx?.previous as any)?.id ?? ctx?.input?.id;
+    const raw = (storedHookRow(ctx).previous as any)?.id ?? ctx?.input?.id;
     const recordId = raw == null ? '' : String(raw);
     if (!recordId) {
       // "We do not know which row this was" — never read as "no row changed".
@@ -1543,24 +1785,24 @@ export function bindRecordDeleteCancelHook(
       return;
     }
 
-    try {
-      // [ADR-0090 D10] The deleter's own envelope, so a batch a voided item
-      // wakes is bounded as the delegation that made the delete.
-      await service.cancelForDeletedRecord(String(object), recordId, writerEnvelope(ctx) as ExecutionContext | undefined);
-    } catch (err: any) {
-      // Belt: the service already swallows its own per-request failures, so
-      // reaching here means something outside them threw. The delete stands.
-      logger?.warn?.(
-        '[approvals] the approval-cancel linkage failed for a deleted record — its pending approvals '
-        + 'stay in the inbox pointing at a record that no longer exists',
-        { object, record: recordId, error: err?.message ?? String(err) },
-      );
+    const scope = filterDeleteScope(ctx);
+    const running = scope && filterDeletes.get(scope);
+    if (!running || running.ids.length === 1) return cancelFor(object, recordId, ctx);
+
+    let block = running.block;
+    if (!block?.ids.has(recordId)) {
+      // The last record of the block before was not deleted here after all.
+      if (block) await endOpenedSince(object, block.passed, ctx);
+      const from = running.ids.indexOf(recordId);
+      if (from < 0) return cancelFor(object, recordId, ctx);
+      const ids = running.ids.slice(from, from + DELETED_RECORDS_PER_QUESTION);
+      block = { ids: new Set(ids), last: ids[ids.length - 1]!, open: await recordsWithOpenApproval(engine, object, ids), passed: [] };
+      running.block = block;
     }
-  }, {
-    excludeObjects: [...APPROVALS_OWN_OBJECTS],
-    packageId: APPROVALS_HOOK_PACKAGE,
-    priority: 50,
-  });
+    if (block.open.has(recordId)) await cancelFor(object, recordId, ctx);
+    else block.passed.push(recordId);
+    if (recordId === block.last) await endOpenedSince(object, block.passed, ctx);
+  }, registration);
 
   logger?.info?.('[approvals] record-delete cancel hook bound');
 }
@@ -1569,19 +1811,63 @@ export function bindRecordDeleteCancelHook(
 export const DELEGATION_OBJECT = 'sys_approval_delegation';
 
 /**
+ * The engine's own update stamp, written on the payload by an earlier hook: not
+ * the caller's change (a stamp the caller supplies is `readonly` and never
+ * arrives here).
+ */
+const DELEGATION_STAMP_KEYS: ReadonlySet<string> = new Set(['updated_at', 'updated_by']);
+const DELEGATION_WINDOW_KEYS: ReadonlySet<string> = new Set(['valid_from', 'valid_until']);
+
+/** Whether a patch value is the stored one, a window bound compared as an instant. */
+function isStoredDelegationValue(key: string, next: unknown, stored: unknown): boolean {
+  if (next === stored) return true;
+  if (!DELEGATION_WINDOW_KEYS.has(key)) return false;
+  const instant = utcInstantMs(next);
+  return instant !== null && instant === utcInstantMs(stored);
+}
+
+/**
+ * Whether an update patch does nothing to the stored delegation except end it
+ * earlier: every key that differs from the stored row is `valid_until`, and it
+ * names an instant at which the stored row had not ended yet. That is the
+ * resolver's own `isGrantActive`, so an empty stored end takes any instant and
+ * a stored end nobody can read takes none. The new end is read as the store
+ * will read it (`utcInstantMs`: no zone means UTC).
+ */
+function onlyEndsDelegationEarlier(patch: Record<string, unknown>, stored: Record<string, unknown>): boolean {
+  return Object.keys(patch).every((key) => {
+    if (DELEGATION_STAMP_KEYS.has(key) || isStoredDelegationValue(key, patch[key], stored[key])) return true;
+    if (key !== 'valid_until') return false;
+    const end = utcInstantMs(patch.valid_until);
+    return end !== null && isGrantActive({ valid_until: stored.valid_until }, end);
+  });
+}
+
+/**
  * Self-service write guard for `sys_approval_delegation` (#1322 follow-up).
  *
  * The object is `apiEnabled` CRUD so a user can declare their own out-of-office
- * delegation. But it is a system object: it gets no auto `owner_id` anchor and
- * (with no `sharingModel`) defaults to a `public` sharing model, so an
- * unguarded member could **forge a delegation for someone else**
- * (`delegator_id = victim`) and reroute the victim's individually-routed
- * approvals to themselves. This guard forces a normal user's writes to name
- * themselves as the delegator:
+ * delegation, and a delegation reroutes its delegator's individually-routed
+ * approvals. So it is written by its delegator:
  *
- *   - **system** context (service / seed / import) → bypass;
- *   - otherwise `delegator_id` must equal the acting user — an absent delegator
- *     on insert is stamped to the caller, a foreign delegator is rejected.
+ *   - **system** context (service / seed) → bypass. A user-run data import is
+ *     not one: it writes each row as that user, and each row is judged here;
+ *   - **insert**: `delegator_id` must equal the acting user — an absent
+ *     delegator is stamped to the caller, a foreign delegator is rejected;
+ *   - **update of the caller's own delegation**: any change, except to another
+ *     delegator;
+ *   - **update of someone else's delegation**: it may only END it, moving
+ *     `valid_until` earlier and changing nothing else
+ *     ({@link onlyEndsDelegationEarlier}). Anything else is refused whole;
+ *   - **delete** is not judged here: who may delete a delegation is the
+ *     permission set's grant and the row policy.
+ *
+ * Whose delegation it is, is read off the STORED row, never off the patch. The
+ * engine binds that row as `previous` on a by-id update and, per matched row
+ * and before any row is written, on a predicate update, so one refused row
+ * refuses the whole write. An update dispatched without it is refused. A row
+ * that does not exist, or that the caller may not see, never reaches this hook:
+ * the engine answers not-found first.
  *
  * ## Delegation is SELF-MANAGED — there is no admin exemption (#4839)
  *
@@ -1608,17 +1894,25 @@ export const DELEGATION_OBJECT = 'sys_approval_delegation';
  * one privilege vocabulary this codebase has (ADR-0090 D3 / ADR-0095 D3) — never
  * by comparing a session field against the string `'admin'`.
  *
- * Row-level ownership on update/delete (you can only touch a delegation you
- * created) is already enforced by `member_default`'s wildcard
- * `created_by == current_user.id` RLS; this guard adds the delegator-identity
- * check that RLS alone can't express. Mirrors the ADR-0092 identity write-guard
- * shape and the security plugin's `owner_id` anchor guard, scoped to this one
- * object.
+ * WHICH rows a caller reaches is `member_default`'s row policies on this
+ * object: their own (`sys_approval_delegation_self`), or every row for an
+ * organization owner or administrator (`sys_approval_delegation_org_admin`).
+ * This guard adds what a caller may do to a row they reach, which a row policy
+ * cannot express. Mirrors the ADR-0092 identity write-guard shape and the
+ * security plugin's `owner_id` anchor guard, scoped to this one object.
+ *
+ * `i18nService` words the refusal's `userMessage` in the writer's locale, as the
+ * record lock's is ({@link refusalLocalization}); `message` stays the
+ * developer sentence.
  */
-export function bindDelegationWriteGuard(engine: MinimalEngine, logger?: MinimalLogger): void {
+export function bindDelegationWriteGuard(
+  engine: MinimalEngine,
+  logger?: MinimalLogger,
+  i18nService?: () => ReaderLabelI18n | undefined,
+): void {
   const makeGuard = (isInsert: boolean) => async (ctx: any) => {
     const session = (ctx?.session ?? {}) as any;
-    if (session.isSystem) return;                                    // service / seed / import
+    if (session.isSystem) return;                                    // service / seed
     // NOTE (#4839): no admin exemption — a delegation names its own author as
     // delegator. Acting on another user's in-flight approvals is the approval
     // service's audited override (reassign / recall / reject), not a forged
@@ -1635,6 +1929,20 @@ export function bindDelegationWriteGuard(engine: MinimalEngine, logger?: Minimal
       err.statusCode = 403;
       throw err;
     };
+    const previous = ctx?.previous as Record<string, unknown> | undefined;
+    const isOwnRow = userId !== '' && String(previous?.delegator_id ?? '') === userId;
+    if (!isInsert && !isOwnRow) {
+      if (previous && rows.every((patch) => onlyEndsDelegationEarlier(patch, previous))) return;
+      const { locale, translate } = refusalLocalization(ctx, i18nService);
+      const err: any = new Error(
+        'FORBIDDEN: an out-of-office delegation is managed by its delegator — anyone else may only end it '
+        + "(move 'valid_until' earlier, changing nothing else) or delete it",
+      );
+      err.code = 'FORBIDDEN';
+      err.statusCode = 403;
+      err.userMessage = renderOperationMessage({ messageKey: 'approval_delegation_not_delegator' }, { locale, translate });
+      throw err;
+    }
     for (const row of rows) {
       if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
       const has = Object.prototype.hasOwnProperty.call(row, 'delegator_id');

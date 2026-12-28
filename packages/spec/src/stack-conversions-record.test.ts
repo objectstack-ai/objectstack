@@ -515,7 +515,6 @@ describe('every refusal site in defineStack carries the record — census, both 
   };
   /** The converting page every row carries: `visibility` on a `page:header`. */
   const pages = source('probe', 'visibility').pages;
-  const grant = { name: 'managers', label: 'Managers', objects: { [task.name]: { allowRead: true, readScope: 'unit_and_below' } } };
 
   const rows: Array<{ site: string; code: string; config: Record<string, unknown>; strict?: false }> = [
     { site: 'schema parse', code: 'STACK_SCHEMA_INVALID', config: { manifest: {}, pages } },
@@ -527,7 +526,6 @@ describe('every refusal site in defineStack carries the record — census, both 
     },
     { site: 'namespace prefix', code: 'STACK_NAMESPACE_PREFIX_INVALID', config: { manifest, objects: [{ ...task, name: 'task' }], pages } },
     { site: 'single app', code: 'STACK_SINGLE_APP_VIOLATION', config: { manifest, objects: [task], pages, apps: [app('app_one'), app('app_two')] } },
-    { site: 'hierarchy-scope capability', code: 'STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED', config: { manifest, objects: [task], pages, permissions: [grant] } },
     {
       site: 'trigger capability',
       code: 'STACK_TRIGGER_CAPABILITY_REQUIRED',
@@ -564,8 +562,8 @@ describe('every refusal site in defineStack carries the record — census, both 
     });
   }
 
-  it('the census reaches every code defineStack refuses with: nine distinct codes', () => {
-    expect(new Set(rows.map((r) => r.code)).size).toBe(9);
+  it('the census reaches every code defineStack refuses with: eight distinct codes', () => {
+    expect(new Set(rows.map((r) => r.code)).size).toBe(8);
   });
 });
 

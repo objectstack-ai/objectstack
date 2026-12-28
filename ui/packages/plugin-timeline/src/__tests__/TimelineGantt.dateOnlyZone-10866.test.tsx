@@ -106,13 +106,13 @@ function draw(schema: Record<string, unknown>): Drawn {
   );
   const bars = Array.from(container.querySelectorAll<HTMLElement>('.absolute.h-8.rounded-md'));
   const drawn: Drawn = {
-    axis: Array.from(container.querySelectorAll('.border-r.text-xs.font-medium.text-center')).map(
+    axis: Array.from(container.querySelectorAll('.border-e.text-xs.font-medium.text-center')).map(
       (n) => n.textContent ?? '',
     ),
     columns: Array.from(
-      container.querySelectorAll<HTMLElement>('.border-r.text-xs.font-medium.text-center'),
+      container.querySelectorAll<HTMLElement>('.border-e.text-xs.font-medium.text-center'),
     ).map((n) => n.style.width),
-    bars: bars.map((b) => ({ left: b.style.left, width: b.style.width })),
+    bars: bars.map((b) => ({ left: b.style.insetInlineStart, width: b.style.width })),
     titles: bars.map((b) => b.getAttribute('title') ?? ''),
     refusal: container.querySelector('[data-testid="timeline-unusable-date-range"]')?.textContent ?? null,
   };

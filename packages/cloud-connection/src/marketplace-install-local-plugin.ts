@@ -251,6 +251,7 @@
 import type { Plugin, PluginContext } from '@objectstack/core';
 import {
     resolveAuthzContext,
+    assembleExecutionContext,
     isAuthzStoreUnavailableError,
     // ADR-0069 — the authentication-policy gate's ONE decision, asked of the
     // posture `resolveInstallPrincipal`'s shared resolver decided (see
@@ -371,10 +372,12 @@ import {
     type LegacyLedgerAdoption,
     type SkippedManifestEntry,
 } from './local-manifest-source.js';
+import { readInstalledPackages, type InstalledPackagesReading } from './installed-packages-reading.js';
 import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
+import { closedSetAdvisories, logClosedSets, withClosedSets, type InstallClosedSetAdvisory } from './marketplace-install-local-closed-sets.js';
 import { listOpenAddresses, openAddressesAtInstall, recordOpenAddresses } from './marketplace-install-local-open-addresses.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
@@ -402,6 +405,8 @@ import {
     isVersionGapItem,
     pairReplacedAdjustments,
     pairReplacedAdjustmentsSentence,
+    heldExtensionFieldsOf, replacedExtensionFields, replacedExtensionFieldsAnswer, replacedExtensionFieldsSentence,
+    type HeldExtensionFieldsRegistry,
     pairVersionGapNoticeOf,
     planCustomizationPairInstall,
     type PairInstallItem,
@@ -417,8 +422,8 @@ import {
     type InstallRenameRefusal,
     type InstallRenameTable,
 } from './marketplace-install-declared-renames.js';
-// [#42788] The insert path's verdict on supplied values, for the sign-up judge.
-import { validateInsertValues } from '@objectstack/objectql';
+// [#42788, #44447] The insert path's verdict on supplied values and on the rules, for the sign-up judge.
+import { evaluateValidationRules, validateInsertValues } from '@objectstack/objectql';
 // [#35390] The engine's capture of one object's stored computed fields, and
 // the report of its fill — the walk `os migrate stored-expressions` runs.
 // Types only: the door asks the data engine it is handed, by member.
@@ -434,7 +439,7 @@ import {
 } from './marketplace-install-rename-planner.js';
 import type {
     AudienceBindingSuggestion, AuthSessionApi, ConnectorCredentialRef, IAuthService, IAutomationService, IHttpServer,
-    IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService,
+    IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService, SecurityContext,
 } from '@objectstack/spec/contracts';
 import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
 import { preferredLocaleFromHeader } from '@objectstack/spec/system';
@@ -468,15 +473,17 @@ import {
 // register, judged by the customer-agent bounds the package build and the
 // publish gate run.
 import { agentBoundsInstallRefusals, agentSpecInstallRefusal, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
+// [ADR-0015 §10, #44522] An external object's organization scope under a walled posture (step 1c-external-scope).
+import { externalScopeInstallRefusals, type ExternalScopeInstallRegistry } from './marketplace-install-local-external-scope.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
 // [#42515] The organization customization package, checked whole before its first write.
 import {
     addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody,
-    removeCreatedPair, undoneDetails, undoSentences, wasLiveSentence,
+    removeCreatedPair, replacesLiveFields, undoneDetails, undoSentences, wasLiveSentence,
 } from './marketplace-install-local-pair-check.js';
-import { checkOrganizationCustomizationItems, nothingWrittenSentence, organizationCheckRefusalBody } from './marketplace-install-local-organization-check.js';
+import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody, requestObjectExtensionsOf } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
 import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type OverrideWriteItem, type OverrideWriteRule } from '@objectstack/metadata-protocol';
@@ -2063,6 +2070,8 @@ interface InstallPrincipal {
      * `account`-scope posture. `refuseHeldSession` refuses on it.
      */
     authGate?: AuthGate;
+    /** The caller's own execution context, for a read this door makes as them (`closedSetAdvisories`). */
+    context?: SecurityContext;
 }
 
 /**
@@ -2189,6 +2198,8 @@ interface InstallAdmission {
     callerPosture: unknown;
     /** The EFFECTIVE tenancy posture; `undefined` when no `tenancy` service is registered. */
     tenancyPosture: TenancyPosture | undefined;
+    /** The caller's own execution context ({@link InstallPrincipal.context}). */
+    context: SecurityContext | undefined;
 }
 
 /** The sample-data doors that seed or purge under the caller's active organization. */
@@ -2246,6 +2257,11 @@ export interface MarketplaceInstallLocalPluginConfig {
 // (cloud ADR-0007 step ⑤: the ledger is the named local desired-state owner;
 // this plugin is its HTTP mutation surface).
 type InstalledEntry = InstalledManifestEntry;
+
+/** The `manifest` service, as the ledger's entries are handed to it. */
+interface ManifestRegistrar {
+    register(m: any, options?: { source?: 'code' | 'marketplace' }): void | Promise<void>;
+}
 
 /**
  * [#30324] The person a seeding door names as the owner of the rows its load
@@ -2533,7 +2549,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
         if (entries.length === 0) return;
 
-        let manifestService: { register(m: any, options?: { source?: 'code' | 'marketplace' }): void | Promise<void> } | null = null;
+        let manifestService: ManifestRegistrar | null = null;
         try {
             manifestService = ctx.getService('manifest') as any;
         } catch {
@@ -2560,7 +2576,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // ({@link flattenPackageBody}), so an entry ledgered in the
                 // CLI's lifted shape before #28535 is judged by the range it
                 // nests, exactly as a flat entry with that range is.
-                const compat = checkProtocolCompat(flattenPackageBody(entry.manifest));
+                const compat = this.ledgerEntryCompat(entry);
                 if (compat.status === 'incompatible') {
                     // [#21822] Recorded where the GET listing reads it, so the
                     // entry is listed as not loaded rather than as installed.
@@ -2589,7 +2605,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // ([#28534], {@link asMarketplaceRegistration}), a ledger entry
                 // written before that rule included.
                 try {
-                    await manifestService!.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+                    await this.registerLedgerBody(manifestService!, converted);
                     this.noteRegisteredBy(entry.manifestId, converted);
                 } catch (err: unknown) {
                     // [#31566] A register the engine REFUSED (a declared 4xx,
@@ -2645,6 +2661,38 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // [#43415] Once every package is registered, so a route two of them
         // declare is read with its final owner.
         await recordOpenAddresses(ctx, this.ledger, loaded);
+    };
+
+    /** The ADR-0087 D1 handshake on a ledger entry, read as the install door reads a body (#28604). */
+    private ledgerEntryCompat = (entry: InstalledEntry): ReturnType<typeof checkProtocolCompat> =>
+        checkProtocolCompat(flattenPackageBody(entry.manifest));
+
+    /** Hand a ledger entry's converted body to the engine, as the marketplace install it is (#23972, #28534). */
+    private registerLedgerBody = async (manifestService: ManifestRegistrar, converted: unknown): Promise<void> => {
+        await manifestService.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+    };
+
+    /**
+     * [#44895] Register the installed packages on a boot that reads this
+     * deployment and serves nothing ({@link readInstalledPackages}): the same
+     * ledger, order, handshake, conversion and registration as {@link rehydrate},
+     * and none of its other effects. Writes nothing, and answers which packages
+     * it could not register instead of logging them. Call it where the served
+     * boot rehydrates, on `kernel:ready`. Throws when the ledger directory
+     * cannot be listed or this kernel takes no manifest.
+     */
+    registerInstalledPackagesForReading = async (ctx: PluginContext): Promise<InstalledPackagesReading> => {
+        const manifestService = ctx.getService<ManifestRegistrar>('manifest');
+        return readInstalledPackages({
+            listing: this.ledger.listWithoutAdopting(),
+            order: (entries) => this.inDependencyOrder(ctx, entries),
+            load: async (entry) => {
+                const compat = this.ledgerEntryCompat(entry);
+                if (compat.status === 'incompatible') return { incompatible: compat.diagnostic.message };
+                await this.registerLedgerBody(manifestService, this.convertPackageBodyForward(ctx, entry.manifest));
+                return {};
+            },
+        });
     };
 
     /**
@@ -3829,6 +3877,38 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }
         }
 
+        // 1c-external-scope. [ADR-0015 §10, #44522] ⭐ UNDER A WALLED POSTURE
+        //     AN EXTERNAL OBJECT STATES ITS ORGANIZATION SCOPE, judged where the
+        //     steps above are and for the same reason: before the manifest
+        //     service sees the artifact, so a refused install registers, writes
+        //     and ledgers nothing. Before this, such a package installed with a
+        //     200, its object answered no rows, and the next boot was refused by
+        //     name. The verdict is the save door's own finding, read on the
+        //     converted body, for every object the registration registers: see
+        //     `marketplace-install-local-external-scope.ts`. The answer is this
+        //     door's own body refusal, `VALIDATION_ERROR` / 422, one row per
+        //     object in `details.refusals`. No code is minted.
+        {
+            let registry: ExternalScopeInstallRegistry | undefined;
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry as ExternalScopeInstallRegistry | undefined; } catch { /* no data engine — only delivered extensions are known */ }
+            const refusals = externalScopeInstallRefusals(converted, { get: (name) => ctx.getService(name) }, registry);
+            if (refusals.length > 0) {
+                const n = refusals.length;
+                const first = refusals[0]!;
+                return c.json({
+                    success: false,
+                    error: {
+                        code: UNRUNNABLE_REFUSAL_CODE,
+                        message: `Package '${manifestId}' cannot be installed: ${first.message}`
+                            + (first.hint !== undefined ? ` ${first.hint}` : '')
+                            + (n > 1 ? ` (${n - 1} more in \`details.refusals\`.)` : '')
+                            + ' Nothing was installed or written.',
+                        details: { refusals },
+                    },
+                }, UNRUNNABLE_REFUSAL_STATUS);
+            }
+        }
+
         // 1e. [ADR-0131 D6] ⭐ THE INSTALL MODE — after the payload, id, D3
         //     walled-catalog and handshake checks and before every other
         //     judgement of the package and any write, because nothing an
@@ -4297,15 +4377,17 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     above); under `single`, a `manage_metadata` holder.
         let accessUpgradeConfirmation: InstalledEntry['accessUpgradeConfirmation'];
         let accessAdjustments: AccessFinding[] | null | undefined;
+        let closedSets: InstallClosedSetAdvisory[] = [];
         if (upgrade) {
             // [#42711] The findings are read by the person confirming, so they
             // are said in the language their console asks in; a caller that
             // names none (the CLI) reads English.
             const readerLocale = preferredLocaleFromHeader(c.req?.raw?.headers?.get?.('accept-language'));
-            const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId, readerLocale);
-            if (access.refusal) return c.json(access.refusal.body, access.refusal.status);
+            const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId, readerLocale, admission.context);
+            if (access.refusal) return c.json(withClosedSets(access.refusal.body, access.closedSets), access.refusal.status);
             accessUpgradeConfirmation = access.confirmation;
             accessAdjustments = access.adjustments;
+            closedSets = access.closedSets ?? [];
         }
 
         // 2c″. [epic cloud#3652 D3 「写进清单 renamedFrom」, #30885] ⭐ A DECLARED
@@ -4345,7 +4427,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         let schemaUpgradeConfirmation: InstalledEntry['schemaUpgradeConfirmation'];
         if (upgrade) {
             const schema = await this.evaluateSchemaUpgradeGate(ctx, manifestId, converted, previousLookup, body, userId);
-            if (schema.refusal) return c.json(schema.refusal.body, schema.refusal.status);
+            if (schema.refusal) return c.json(withClosedSets(schema.refusal.body, closedSets), schema.refusal.status);
             schemaUpgradeConfirmation = schema.confirmation;
         }
 
@@ -4716,7 +4798,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'managed', withheldMaps));
 
         // 7b. [ADR-0078 · ADR-0164 D4] The delivered agents nothing here runs.
+        logClosedSets(ctx, manifestId, closedSets);
         const advisories = [
+            ...closedSets,
             ...storedExpressionAdvisories,
             ...await this.warnAgentsWithoutAiService(ctx, manifestId, converted),
         ];
@@ -4777,7 +4861,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // [#35390] Each stored computed field whose existing rows step
                 // 4d filled, or did not finish filling — the metadata doors'
                 // `advisories`, same rule ids and element shape — and one more
-                // when the package's agents will not run here (step 7b).
+                // when the package's agents will not run here (step 7b). First,
+                // each permission set this upgrade leaves granting nothing
+                // (step 2c, `closedSetAdvisories`).
                 // Omitted when there is none, so that answer's key set is
                 // unchanged.
                 ...(advisories.length > 0 ? { advisories } : {}),
@@ -5722,6 +5808,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * are unchanged and so need no acknowledgement. Every other adjustment is
      * listed only.
      *
+     * [ADR-0168 D4.7] A permission set this upgrade leaves granting nothing
+     * refuses nothing either, and is said: `closedSets`, which the install's
+     * answer carries in `advisories`, and an upgrade stopped here or at the
+     * schema gate in the refusal ({@link withClosedSets}).
+     *
      * [#42711] `readerLocale`, the request's `Accept-Language`, is the language
      * the check says each finding and adjustment in; the token does not depend
      * on it.
@@ -5734,11 +5825,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         body: any,
         userId: string,
         readerLocale: string | undefined,
+        caller: SecurityContext | undefined,
     ): Promise<{
         refusal?: { body: Record<string, unknown>; status: 409 | 503 };
         confirmation?: InstalledEntry['accessUpgradeConfirmation'];
         /** The access adjustments the check listed; absent when no check ran or it lists none. */
         adjustments?: AccessFinding[] | null;
+        /** The permission sets this upgrade leaves granting nothing, each a warning; absent when no check ran. */
+        closedSets?: InstallClosedSetAdvisory[];
     }> => {
         let checker: AccessUpgradeCheckService | undefined;
         try { checker = ctx.getService<AccessUpgradeCheckService>(ACCESS_UPGRADE_CHECK_SERVICE); } catch { /* not composed */ }
@@ -5765,7 +5859,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const listed = answer.outcome !== 'stopped' && answer.adjustments !== undefined
             && (answer.adjustments === null || answer.adjustments.length > 0)
             ? { adjustments: answer.adjustments } : {};
-        if (answer.outcome === 'clean') return listed;
+        // [ADR-0168 D4.7] The sets this upgrade leaves granting nothing: warned
+        // about, never refused on (ruling 7882563871).
+        const closedSets = answer.outcome === 'stopped'
+            ? [] : await closedSetAdvisories(ctx, manifestId, converted, answer.adjustments, caller);
+        const installs = { ...listed, closedSets };
+        if (answer.outcome === 'clean') return installs;
         if (answer.outcome === 'stopped') {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] upgrade of ${manifestId} refused: the access upgrade check could not read `
@@ -5797,7 +5896,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 `[MarketplaceInstallLocal] upgrade of ${manifestId} confirmed by ${userId} over its access findings `
                 + `(${findingSet}); the boot report raises whatever still stands`,
             );
-            return { confirmation: { findingSet, confirmedBy: userId, confirmedAt }, ...listed };
+            return { confirmation: { findingSet, confirmedBy: userId, confirmedAt }, ...installs };
         }
         const findings = describeAccessFindings(answer.findings);
         const adjustments = 'adjustments' in listed ? listed.adjustments : undefined;
@@ -5826,6 +5925,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             + `(${findingSet})`,
         );
         return {
+            closedSets,
             refusal: {
                 status: ACCESS_UPGRADE_CONFIRMATION_STATUS,
                 body: {
@@ -6354,7 +6454,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         converted: Record<string, any>,
         manifestId: string,
     ): ExtensionSignUpFinding[] => this.objectExtensionSubjectsOf(ctx, converted, manifestId).flatMap((subject) => {
-        const { refusals, warnings } = judgeExtensionSignUp({ ...subject, checkValues: validateInsertValues });
+        const { refusals, warnings } = judgeExtensionSignUp({ ...subject, checkValues: validateInsertValues, checkRules: evaluateValidationRules });
         for (const warning of warnings) {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: ${warning.path}: ${warning.message}`);
         }
@@ -6652,6 +6752,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *    reason — is the verb's own
      *    list, relayed as the verb states it, so the installer reads why the
      *    vendor locked an item before editing it;
+     *  - `notes` — each change the verb made to an item it did copy (a form
+     *    written without a public link another form holds, #43630) — is the
+     *    verb's own list too, relayed as it states it; absent when it states none;
      *  - `withheldMaps` — every connector map the package export withheld
      *    whole, read by {@link handleInstall} before the verb runs — is on the
      *    answer and on a `warn` line: the copy carries each map absent.
@@ -6831,6 +6934,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 copiedCount: result.copiedCount,
                 copied: result.copied,
                 strippedLocks: result.strippedLocks,
+                // [#43630] Each change the copy made to an item it copied
+                // (today a form written without a public link another form
+                // holds), relayed as the import states it. Omitted when the
+                // import states none, so that answer's key set is unchanged.
+                ...(result.notes !== undefined && result.notes.length > 0 ? { notes: result.notes } : {}),
                 // [#28640 ruling ③A] Each connector map the package export
                 // withheld whole, so its copy carries it absent. Omitted when
                 // there are none, so that answer's key set is unchanged.
@@ -7081,7 +7189,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * writes the package's items, it deletes none. An item it carries is saved
      * whole over the pair's row of that name, so each access adjustment it
      * replaces with another value is logged once every item is written, and
-     * listed in the answer (`replacedAdjustments`). Seed `data` is not loaded
+     * listed in the answer (`replacedAdjustments`), and so is each field it
+     * removes or retypes (`replacedFields`). Seed `data` is not loaded
      * (it is data, not an item), and the answer says so.
      */
     private installCustomizationPair = async (
@@ -7201,6 +7310,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const replacedAdjustments = pairReplacedAdjustments(plan.items, (target) => (Array.isArray(heldExtensions)
             ? heldExtensions.find((row: unknown) => isPlainObject(row) && row.extend === target) as Record<string, unknown> | undefined
             : undefined));
+        //     …and the fields those rows remove or retype ({@link replacedExtensionFields}).
+        const replacedFields = replacedExtensionFields(
+            plan.items, heldExtensionFieldsOf(ql?.registry as HeldExtensionFieldsRegistry | undefined, manifestId));
 
         let created: boolean;
         try {
@@ -7270,6 +7382,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
+                    ...replacesLiveFields(entry.type),
                     ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });
@@ -7297,6 +7410,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
                 + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
         }
+        if (replacedFields.length > 0) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
+                + replacedExtensionFieldsSentence(manifestId, replacedFields));
+        }
 
         ctx.logger?.info?.(
             `[MarketplaceInstallLocal] installed ${manifestId} into the writable pair of '${baseId}'`
@@ -7323,6 +7440,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 ...(replacedAdjustments.length > 0
                     ? { replacedAdjustments, replacedAdjustmentsNote: pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments) }
                     : {}),
+                // The fields it removed or retyped (step 3c), omitted the same way.
+                ...replacedExtensionFieldsAnswer(manifestId, replacedFields),
                 // [#28640 ruling ③A] Omitted when the export withheld none.
                 ...(withheldMaps.length > 0 ? { withheldMaps: [...withheldMaps] } : {}),
                 // [#30326] Omitted when the handshake checked the package's range.
@@ -7349,9 +7468,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *  1. the body is converted forward and walked into its items
      *     ({@link planCustomizationPairInstall}); a key with no item form, a
      *     nameless item or two items claiming one name refuse it whole;
-     *  2. THE TYPE GATE, whole body: an item of any type but a position or a
-     *     permission set refuses the body, every such item named — nothing
-     *     is written (merge question 18);
+     *  2. THE TYPE GATE, whole body: an item of a type the package does not
+     *     take refuses the body, every such item named — nothing is written
+     *     (merge question 18);
      *  3. the manifest is the export's, judged on the keys that describe the
      *     package (`organizationCustomizationManifestRefusal`, `export`
      *     shape): an export writes no `type` or `scope`;
@@ -7365,9 +7484,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     permission set, every object it grants on that is missing here
      *     (`details.refused`); no item is written;
      *  6. every item through `saveMetaItem` with `mode: 'publish'` and the
-     *     package as its package — permission sets before positions — stating
+     *     package as its package — permission sets, then positions, then
+     *     views — stating
      *     the objects the platform's own sets grant on here
-     *     (`inheritedGrantObjects`), as the check did.
+     *     (`inheritedGrantObjects`) and the file's object extensions
+     *     (`requestObjectExtensions`), as the check did.
      *
      * The install writes the package's items; it deletes none — an item the
      * package already holds that the body does not carry stays (merge
@@ -7420,7 +7541,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 .filter((entry) => organizationCustomizationTypeRefusalMessage(entry.type, entry.name, 'install') !== undefined)
                 .map((entry) => `${entry.type} '${entry.name}' (\`${entry.path}\`)`);
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
-                `${opening}: it takes positions and permission sets only (ADR-0146 D3), and the body carries `
+                `${opening}: it takes positions, permission sets, views and object extensions only (ADR-0146 D3), and the body carries `
                 + `${named.slice(0, 5).join(', ')}${named.length > 5 ? ` (+${named.length - 5} more)` : ''}. Remove them from `
                 + 'the body, or install them in another package. Nothing was installed or written.',
                 { problems: wrongTypes });
@@ -7466,11 +7587,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         // 5. The whole package, asked of the save door before its first write.
-        //    Permission sets before the positions that may name them (both
-        //    load at the same order), here and in the writes below.
-        const items = [...plan.items].sort((a, b) => Number(a.type !== 'permission') - Number(b.type !== 'permission'));
+        //    One order here and in the writes below ({@link inOrganizationWriteOrder}).
+        const items = inOrganizationWriteOrder(plan.items);
         let engine: unknown;
         try { engine = ctx.getService('objectql'); } catch { /* no data engine: no catalog, so nothing extra is accepted */ }
+        // The fields the body's object extensions remove or retype here, read
+        // before the first write ({@link replacedExtensionFields}).
+        const replacedFields = replacedExtensionFields(
+            items, heldExtensionFieldsOf((engine as { registry?: HeldExtensionFieldsRegistry } | undefined)?.registry, manifestId));
         const check = await checkOrganizationCustomizationItems({
             // The slot holds the class: only it carries the two doors asked for above.
             protocol: protocol as ObjectStackProtocolImplementation,
@@ -7501,18 +7625,21 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     item: entry.item,
                     mode: 'publish',
                     packageId: manifestId,
-                    inheritedGrantObjects: check.inheritedGrantObjects,
-                    ...(userId ? { actor: userId } : {}),
+                    inheritedGrantObjects: check.inheritedGrantObjects, requestObjectExtensions: requestObjectExtensionsOf(items),
+                    ...replacesLiveFields(entry.type), ...(userId ? { actor: userId } : {}),
                 });
                 written.push({ type: entry.type, name: entry.name });
             } catch (err: any) {
                 const notWritten = items.slice(at + 1).map((i) => ({ type: i.type, name: i.name }));
+                // What was written stays published, so the fields it took are gone too.
+                const replacedSoFar = replacedFields.filter((r) => written.some((w) => w.type === r.type && w.name === r.name));
                 const resolved = resolveThrownHttpError(err, 500);
                 ctx.logger.error(
                     `[MarketplaceInstallLocal] the install of ${manifestId} failed: ${entry.type} '${entry.name}' `
                     + `(${entry.path}) was refused by the save door (${resolved.status} ${resolved.code}): ${err?.message ?? err}. `
                     + `The package is kept${created ? ' (created by this install; it is never uninstalled)' : ''}: `
                     + `${written.length} item(s) written before it stay published, ${notWritten.length} were not written. `
+                    + `${replacedSoFar.length > 0 ? `${replacedExtensionFieldsSentence(manifestId, replacedSoFar)} ` : ''}`
                     + 'Correct the item and install the package again.',
                 );
                 const reason = pairDoorRefusalText(err, resolved, 'the reason is in the server log');
@@ -7530,11 +7657,16 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             failed: { type: entry.type, name: entry.name, path: entry.path },
                             written: [...written],
                             notWritten,
+                            ...replacedExtensionFieldsAnswer(manifestId, replacedSoFar),
                             ...(cause ? { cause } : {}),
                         },
                     },
                 }, resolved.status as any);
             }
+        }
+        if (replacedFields.length > 0) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
+                + replacedExtensionFieldsSentence(manifestId, replacedFields));
         }
 
         ctx.logger?.info?.(
@@ -7557,6 +7689,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 },
                 writtenCount: written.length,
                 written,
+                ...replacedExtensionFieldsAnswer(manifestId, replacedFields),
                 ...(withheldMaps.length > 0 ? { withheldMaps: [...withheldMaps] } : {}),
                 ...(protocolCheckSkipped !== undefined ? { protocolCheckSkipped } : {}),
                 ...(plan.carriesSeedData
@@ -10047,6 +10180,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 posture: authz.posture,
                 tenancyPosture,
                 ...(authGate ? { authGate } : {}),
+                context: assembleExecutionContext({
+                    authz, oauth: undefined, localization: undefined, requestLocale: undefined, accessToken: undefined, authGate: undefined,
+                }),
             };
         } catch (err) {
             // [commit 6a180e42d] `null` here means "nobody is authenticated", which is
@@ -10126,6 +10262,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             userId: principal.userId,
             callerPosture: principal.posture,
             tenancyPosture: principal.tenancyPosture,
+            context: principal.context,
         };
     };
 

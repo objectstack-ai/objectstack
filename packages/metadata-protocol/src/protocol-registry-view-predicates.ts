@@ -18,7 +18,9 @@
  *
  * A MOVE, not a redesign. Each function below is the body of the
  * `ObjectStackProtocolImplementation` method of the same name as it stood,
- * re-indented one level and otherwise unedited.
+ * re-indented one level and otherwise unedited, save
+ * `runtimeViewContainerObject`, which calls the spec's
+ * `deriveViewContainerObject` where it held a copy of that chain.
  *
  * ## How the moved bodies reach the class
  *
@@ -37,7 +39,7 @@
  * not move.
  */
 
-import { expandViewContainer } from '@objectstack/spec/ui';
+import { deriveViewContainerObject, expandViewContainer } from '@objectstack/spec/ui';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 
 /**
@@ -75,10 +77,7 @@ export function expandStoredViewContainers<E extends { data: unknown; packageId:
 
 /** The body of `ObjectStackProtocolImplementation#runtimeViewContainerObject`; the method's docblock there is its contract. */
 export function runtimeViewContainerObject(container: Record<string, any>): string | undefined {
-    return (typeof container.object === 'string' && container.object ? container.object : undefined)
-        ?? container?.list?.data?.object
-        ?? container?.form?.data?.object
-        ?? (typeof container.name === 'string' ? container.name : undefined);
+    return deriveViewContainerObject(container);
 }
 
 /** The body of `ObjectStackProtocolImplementation#copiesOwnShippedViewContainer`; the method's docblock there is its contract. */

@@ -113,7 +113,7 @@ export function ObjectExtensionDisclosure({
             data-testid="object-extension"
             data-object={ext.object}
             data-platform={ext.platform ? 'true' : 'false'}
-            className={`space-y-1 rounded-sm border-l-2 pl-2 text-xs ${ext.platform ? 'border-amber-500' : 'border-muted'}`}
+            className={`space-y-1 rounded-sm border-s-2 ps-2 text-xs ${ext.platform ? 'border-amber-500' : 'border-muted'}`}
           >
             <div className="flex flex-wrap items-center gap-1.5">
               <code className="font-mono text-sm font-medium">{ext.object}</code>

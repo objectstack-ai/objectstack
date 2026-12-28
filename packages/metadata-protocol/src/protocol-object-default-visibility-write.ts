@@ -31,6 +31,7 @@
  * a changed `sharingModel` is refused there.
  */
 
+import type { CustomSharingModel } from '@objectstack/spec/data';
 import type { ProtocolHost } from './protocol-host.js';
 import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
@@ -45,7 +46,7 @@ export interface ObjectDefaultVisibilityWriteRequest {
     /** The paired `.custom` package whose extension row holds the value. */
     packageId: string;
     /** The value to store; `null` takes the key off (the app's value applies). */
-    sharingModel: 'private' | 'public_read' | 'public_read_write' | null;
+    sharingModel: CustomSharingModel | null;
     /**
      * The app's version at this write (its package manifest's `version`),
      * stamped as the row's `basedOn` beside a stored value; absent when the
@@ -78,7 +79,7 @@ type AnyRecord = Record<string, unknown>;
  * the body of `deleteMetaItem`), so it records its refusal audit as that door does.
  */
 export type ObjectDefaultVisibilityWriteHost = Pick<ProtocolHost,
-    'findEnvironmentRows' | 'getMetaItem' | 'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
+    'findEnvironmentRows' | 'getMetaItem' | 'readMetaItem' | 'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
 
 /** A stored row of one lifecycle: its body as stored and the version token the save pins. */
 interface StoredRow {
@@ -142,7 +143,12 @@ export async function writeObjectDefaultVisibility(
         const raw = storedPairRowDocument(OBJECT_EXTENSION_TYPE, row) as AnyRecord;
         const unreadable = unreadableStoredBodyReason(raw) !== undefined;
         // The version the save pins, as the item read serves it for this lifecycle.
-        const read = await this.getMetaItem({ ...address, ...(state === 'draft' ? { state: 'draft' as const } : {}) });
+        // [#44842] The published row's is asked of the store (the authoring read),
+        // as `rows` were: the served read names the row it holds, which can be
+        // older than the body changed here, and the save would be refused.
+        const read = state === 'draft'
+            ? await this.getMetaItem({ ...address, state: 'draft' as const })
+            : await this.readMetaItem(address);
         const version = (read as { version?: unknown } | undefined)?.version;
         stored[state] = {
             body: unreadable ? { extend: object } : raw,
@@ -161,8 +167,11 @@ export async function writeObjectDefaultVisibility(
     if (stored.draft) {
         outcome.draft = 'unchanged';
         if (stored.draft.unreadable || !holds(stored.draft.body, value, basedOn)) {
+            // `force`: the draft is carried over as its author left it. A live
+            // field it lacks is its author's change, made when it was stored;
+            // this write changes the one key and drops no field.
             const draftWrite = asObjectDefaultVisibilityWrite({
-                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value, basedOn), ...pinned(stored.draft), ...noted,
+                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value, basedOn), force: true, ...pinned(stored.draft), ...noted,
             });
             await this.saveMetaItem(draftWrite);
             outcome.draft = 'written';
