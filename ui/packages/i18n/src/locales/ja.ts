@@ -1734,6 +1734,14 @@ const ja = {
     cancelAttachmentUpload: "{{name}} のアップロードをキャンセル",
     removeFailedUpload: "削除",
     attachmentTooLarge: "このファイルはサイズの上限を超えています。",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "バージョン {{version}}",
+    attachmentVersionOpen: "{{name}} のバージョン {{version}}：バージョン履歴を表示",
+    uploadAttachmentVersion: "新しいバージョンをアップロード",
+    attachmentVersionHistory: "バージョン履歴",
+    attachmentVersionNow: "{{name}} はバージョン {{version}} になりました",
+    attachmentNewVersionOf: "{{name}} の新しいバージョン",
+    attachmentVersionChanged: "この添付ファイルはたった今更新されました",
     discussion: "ディスカッション",
     showDiscussion: "ディスカッションを表示 ({{count}})",
     hideDiscussion: "ディスカッションを非表示",
@@ -1971,6 +1979,9 @@ const ja = {
     leaveConfirm: '保存せずに移動しますか？保存していない変更は失われます。',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: "単位が異なるため合計していません",
+    notAddedCurrency: "通貨が異なるため合計していません",
     // objectui#7063 — the DEFAULT empty state every dashboard widget renders
     // when its query SUCCEEDED and returned nothing. It replaced the terse
     // per-widget `noRows` / `noDataAvailable` fragments at the render site;

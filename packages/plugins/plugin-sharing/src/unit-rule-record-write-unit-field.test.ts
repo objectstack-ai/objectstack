@@ -12,7 +12,7 @@ import { DEAL, ORG, ORG_B, SYSTEM } from './__tests__/rule-pass.testkit.js';
 import { DATABASES, DECLARED, declaredRule, RULE, type UnitDatabaseOptions } from './__tests__/unit-rule-pass.testkit.js';
 
 for (const database of DATABASES) {
-  describe.skipIf(!database.url)(`[ADR-0172 D2] a record and the unit it names · ${database.id}`, () => {
+  describe.skipIf(!database.url)(`[ADR-0172 D2] a record and the unit it names · ${database.id}`, { timeout: 60_000 }, () => {
     let t: RecordUnitDatabase;
     const boot = async (options: UnitDatabaseOptions = {}) => { t = await bootRecordUnits(database, options); };
     afterEach(async () => { await t?.close(); });

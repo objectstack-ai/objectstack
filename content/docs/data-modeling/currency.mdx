@@ -232,8 +232,10 @@ The rule holds at two doors:
 - **The ObjectQL aggregate**, so it covers every caller that reaches the engine: the REST
   query API, flows, hooks and the analytics strategy.
 - **The analytics cube door**, ahead of strategy selection: dataset queries (the main
-  grid, every `totals` grouping including the grand total, and the `compareTo` pass),
-  cube queries over a declared or inferred cube, and the dataset draft preview.
+  grid and the `compareTo` pass), cube queries over a declared or inferred cube, and the
+  dataset draft preview. In a dataset's `totals`, the grand total included, the rule leaves
+  the amount's cell empty and the other measures keep their total, see
+  [Totals over different units or currencies](/docs/data-modeling/analytics#totals-over-different-units-or-currencies).
 
 A `count` reads no amount and is always served, grouped or not, and so is
 `count_distinct`. A `where` that happens to select one currency does not count as

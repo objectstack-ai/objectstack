@@ -3868,6 +3868,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "残高",
         helpText: "選択した期間内のレコードだけでなく、期間の開始前、または最終日までのすべてを集計します。月初や月末の在庫など、合計と件数に使います。"
       },
+      "measures.reverseSign": {
+        label: "符号を反転",
+        helpText: "合計を反対の符号で表示します。負の値で保存されている販売数量などに使います。合計のみ。"
+      },
       "measures.synonyms": {
         label: "同義語",
         helpText: "質問でこのメジャーを指すときに使われる言葉（例: 売上、売上高、revenue）。カンマ区切りで、複数の言語を混ぜてもかまいません。データセット AI ツールが照合し、画面には表示されません。最大 20 個、各 60 文字まで。1 つの語はこのデータセット内の 1 つのメンバーにしか対応できません"

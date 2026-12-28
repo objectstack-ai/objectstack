@@ -72,7 +72,7 @@ stable across restarts of the same database.
 - **All field types** — `src/data/objects/field-zoo.object.ts` carries one
   field of every `FieldType`, with the remainder appearing naturally on the
   backbone objects.
-- **Every relationship kind** — `lookup` (project → account, category → self),
+- **Every relationship kind** — `lookup` (project → account, business unit → self),
   `master_detail` (task → project), self-referencing **hierarchy/tree**
   (`Category.parent`), and **many-to-many** via the
   `showcase_project_membership` junction.

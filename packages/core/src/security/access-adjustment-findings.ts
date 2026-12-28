@@ -101,6 +101,8 @@ import {
   CUSTOM_SHARING_MODELS,
   extensionAccessKeys,
   isCustomSharingModel,
+  defaultVisibilityReach,
+  splitSharingModel,
   objectDefaultVisibilityUnavailability,
   resolveInjectedSystemColumns,
 } from '@objectstack/spec/data';
@@ -315,7 +317,8 @@ export function readAccessAdjustmentRows(registry: AccessAdjustmentRegistry, bas
 
 // ── the cell orders ─────────────────────────────────────────────────────────
 
-const SHARING_RANK: Readonly<Record<string, number>> = Object.fromEntries(CUSTOM_SHARING_MODELS.map((m, i) => [m, i]));
+/** How far each default visibility reaches, for reading and for changing apart: the values have no one order. */
+const SHARING_RANK = new Map<unknown, ReturnType<typeof defaultVisibilityReach>>(CUSTOM_SHARING_MODELS.map((model) => [model, defaultVisibilityReach(model)]));
 /** Held sets merge a tab by rank, highest wins (`PermissionSetSchema.tabPermissions`). */
 const TAB_RANK: Readonly<Record<string, number>> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
 const SCOPE_CELLS = new Set(['readScope', 'writeScope']);
@@ -325,6 +328,14 @@ function compareGrant(value: unknown, appValue: unknown, rank?: Readonly<Record<
   if (value === appValue) return 0;
   if (rank) return Math.sign((rank[String(value)] ?? -1) - (rank[String(appValue)] ?? -1));
   return value === true ? 1 : appValue === true ? -1 : 0;
+}
+
+/** {@link compareGrant} for a default visibility: one that opens reading or changing further than the app's grants more. */
+function compareVisibility(value: unknown, appValue: unknown): number {
+  const own = SHARING_RANK.get(value) ?? SHARING_RANK.get('private')!;
+  const app = SHARING_RANK.get(appValue) ?? SHARING_RANK.get('private')!;
+  if (own.read > app.read || own.write > app.write) return 1;
+  return own.read < app.read || own.write < app.write ? -1 : 0;
 }
 
 /** {@link compareGrant} for a record scope. */
@@ -446,7 +457,7 @@ function classifyObjectRow(row: AccessAdjustmentRow, side: AppAccessSide, previo
   const unavailable = objectDefaultVisibilityUnavailability(object);
   if (unavailable !== undefined) {
     out.push(finding({
-      ...base, class: value === 'public_read_write' ? 'orphan_harmless' : 'orphan_tightening_lost', value,
+      ...base, class: splitSharingModel(value).bucket === 'public' ? 'orphan_harmless' : 'orphan_tightening_lost', value,
       ...(typeof object.sharingModel === 'string' ? { appValue: object.sharingModel } : {}), reason: unavailable,
     }));
     return;
@@ -455,7 +466,7 @@ function classifyObjectRow(row: AccessAdjustmentRow, side: AppAccessSide, previo
   const before = previous?.objects.get(row.name);
   const appValueBefore = before ? (typeof before.sharingModel === 'string' ? before.sharingModel : 'private') : undefined;
   out.push(finding({
-    ...base, class: scalarClass(compareGrant(value, appValue, SHARING_RANK)), value, appValue,
+    ...base, class: scalarClass(compareVisibility(value, appValue)), value, appValue,
     ...(appValueBefore !== undefined && appValueBefore !== appValue ? { appValueBefore } : {}),
   }));
 }

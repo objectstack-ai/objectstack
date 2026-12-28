@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 178 rows.
+ * CENSUS (generated): this list holds 180 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -500,7 +500,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'visibility is then its own declaration). Same authority, query set and caller as the row above' },
   { route: 'PUT /security/object-default-visibility/:object', domain: '/security', disposition: 'server-only',
     note: 'ADR-0168 D3.1 — set an installed app\'s object\'s default visibility. Body `{ sharingModel, confirmWidening? }`, '
-      + '`sharingModel` one of `private` / `public_read` / `public_read_write`, or `null` to restore the app\'s value. Writes ONE key, '
+      + '`sharingModel` one of `CUSTOM_SHARING_MODELS`, or `null` to restore the app\'s value. Writes ONE key, '
       + '`sharingModel`, of the object extension row of the app\'s paired `.custom` package through the metadata protocol\'s '
       + '`saveMetaItem` (the pending draft too, when one exists; ⛔ never publishes it); a value equal to the app\'s takes the key '
       + 'off. A value wider than the app\'s without `confirmWidening: true` is 400 `VALIDATION_FAILED` on `confirmWidening`, nothing '
@@ -549,7 +549,8 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + '`sharingModel: { object, sharingModel }`, and the page `limit` (default 50, at most 200) / `offset`. Answer '
       + '`AccessImpactAnswerSchema`: `total` people changed, `counts`, the page of `people` (lost, gained, remaining sources), '
       + '`truncated`, `holdersComplete`, `notices`, `rowLevelRules`. READ-ONLY: POST only because the proposal is a body; it writes '
-      + 'no metadata row, history row or cache entry. 400 `VALIDATION_ERROR` with `reason` for a proposal no saving door would take; '
+      + 'no metadata row, history row or cache entry. 400 `VALIDATION_ERROR` with `reason` for a proposal no saving door would take, '
+      + 'and for a default visibility that says "own company"; '
       + '404 for an unknown position, set or object. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
       + 'refusal, both 403; the anonymous floor answers 401 first. The query set is closed and empty. NOT JS-SDK surface: its caller '
       + 'is Setup\'s save dialogs. Pinned over HTTP in `access-impact-door.http.pin.test.ts`' },
@@ -875,6 +876,10 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
     note: 'the uploader\'s removal door: a member removes an attachment they uploaded, and only theirs, with no object delete grant. Forwarded with its body UNREAD to the REQUEST kernel\'s file-attachments service (IAttachmentDoorsService.handleAttachmentDoor; service-storage builds it in init), read per request and never from the host kernel\'s scoped fallback, and the member\'s Response returned as it is: the member runs the very mount the self-hosted kernel runs, so the caller, every refusal and every answer are the mount\'s. Same credential, preamble-gate, absence and body notes as the personal-view row. This is the door for a kernel with no http.server; a self-hosted kernel serves the same path from service-storage\'s own mount on its http.server, and a hosted host\'s storage bridge covers /api/v1/storage only. NOT JS-SDK surface here: the mount\'s own ledger rows (service-storage attachment-removal-route-ledger.ts) carry the disposition. Pinned in `domains/own-door-bridge.test.ts`' },
   { route: 'PATCH /attachments/:id', domain: '/attachments', disposition: 'server-only',
     note: 'the rename door: rename an attachment from the Attachments panel, body exactly { file_name }. Same forwarding, credential, absence and door notes as the removal row' },
+  { route: 'GET /attachments/:id/versions', domain: '/attachments', disposition: 'server-only',
+    note: 'the version list door: the versions of one attachment the caller can read, newest first. The same slot, member, credential, preamble gates, absence, NOT-JS-SDK disposition and pins as the DELETE row; the list is service-storage\'s attachment-version-history.ts' },
+  { route: 'POST /attachments/:id/versions/:number/restore', domain: '/attachments', disposition: 'server-only',
+    note: 'the version restore door: makes an old version of one attachment the current one again, by the caller rule of a new version\'s upload; the body (optional note and expectedFileId) is forwarded UNREAD for the door to read. The same slot, member, credential, preamble gates, absence, NOT-JS-SDK disposition and pins as the DELETE row' },
   // [#40893] The task and note delete doors (plugin-auth's task-note-routes.ts).
   { route: 'DELETE /work/tasks/:id', domain: '/work', disposition: 'server-only',
     note: 'the task delete door: a member removes a task they own (owner_id), and only theirs, with no object delete grant; the assignee is refused 403. Forwarded with its body UNREAD to the REQUEST kernel\'s task-notes slot (ITaskNoteDoorsService.handleTaskNoteDoor; plugin-auth registers it in init). Same credential, preamble-gate, absence and body notes as the personal-view row. NOT JS-SDK surface here: the mount\'s own ledger rows (plugin-auth task-note-route-ledger.ts) carry the disposition. Pinned in `domains/own-door-bridge.test.ts`' },

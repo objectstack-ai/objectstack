@@ -209,6 +209,13 @@ const categories = defineSeed(Category, {
     { name: 'Frontend', parent: 'Engineering', sort_order: 1, color: '#06B6D4' },
     { name: 'Backend', parent: 'Engineering', sort_order: 2, color: '#8B5CF6' },
     { name: 'Operations', sort_order: 2, color: '#10B981' },
+    // The product branch, three levels deep: a report filtered by `Goods` counts
+    // the widgets and the gadgets below it.
+    { name: 'Goods', sort_order: 3, color: '#F59E0B' },
+    { name: 'Widgets', parent: 'Goods', sort_order: 1, color: '#FBBF24' },
+    { name: 'Deluxe Widgets', parent: 'Widgets', sort_order: 1, color: '#FCD34D' },
+    { name: 'Gadgets', parent: 'Goods', sort_order: 2, color: '#F97316' },
+    { name: 'Services', sort_order: 4, color: '#6366F1' },
   ],
 });
 
@@ -288,10 +295,10 @@ const teams = defineSeed(Team, {
 const products = defineSeed(Product, {
   externalId: 'sku',
   records: [
-    { sku: 'WIDGET-A', name: 'Widget A', description: 'Standard widget', unit_price: 29.99, active: true },
-    { sku: 'WIDGET-B', name: 'Widget B', description: 'Deluxe widget', unit_price: 49.99, active: true },
-    { sku: 'GADGET-X', name: 'Gadget X', description: 'Premium gadget', unit_price: 99.0, active: true },
-    { sku: 'SERVICE-HR', name: 'Consulting Hour', description: 'Professional services, per hour', unit_price: 150.0, active: true },
+    { sku: 'WIDGET-A', name: 'Widget A', description: 'Standard widget', category: 'Widgets', unit_price: 29.99, active: true },
+    { sku: 'WIDGET-B', name: 'Widget B', description: 'Deluxe widget', category: 'Deluxe Widgets', unit_price: 49.99, active: true },
+    { sku: 'GADGET-X', name: 'Gadget X', description: 'Premium gadget', category: 'Gadgets', unit_price: 99.0, active: true },
+    { sku: 'SERVICE-HR', name: 'Consulting Hour', description: 'Professional services, per hour', category: 'Services', unit_price: 150.0, active: true },
   ],
 });
 

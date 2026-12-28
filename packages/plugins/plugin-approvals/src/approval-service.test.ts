@@ -6320,7 +6320,8 @@ describe('ApprovalService — every slot reader takes the acting addresses (#213
   /** `can_act` as `attachViewers` serves it to `ctx` — for a caller the participant gate hides it from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx), [copy], new Set());
+    const caller = await (svc as any).actors.actingCaller(ctx);
+    (svc as any).attachViewers([copy], ctx, caller, [copy], new Set(), await (svc as any).slatesOpenTo([copy], caller));
     return copy.viewer.can_act as boolean;
   };
 
@@ -6572,7 +6573,8 @@ describe('ApprovalService — the `role:` arm retired; the override decides what
   /** `can_act` as `attachViewers` serves it — for a caller the participant gate hides the request from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx), [copy], new Set());
+    const caller = await (svc as any).actors.actingCaller(ctx);
+    (svc as any).attachViewers([copy], ctx, caller, [copy], new Set(), await (svc as any).slatesOpenTo([copy], caller));
     return copy.viewer.can_act as boolean;
   };
 
