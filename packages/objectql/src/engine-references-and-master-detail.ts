@@ -48,7 +48,7 @@ import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { postureUsesUnionScope } from '@objectstack/spec/security';
 import { EXCHANGE_RATE_OBJECT, RATE_FIELDS, homeAmountsTouched, memoizeHomeAmountServing, namedAmountOf, planHomeAmounts, projectHomeAmounts, refuseHomeCurrencyRate } from './home-amount-projection.js';
-import type { HomeAmountPlanEntry, HomeAmountReads, HomeAmountServing, HomeCurrencyUnsetWording, HomeLocalization, HomeLocalizationResolver } from './home-amount-projection.js';
+import type { HomeAmountPlanEntry, HomeAmountReads, HomeAmountServing, HomeLocalization, HomeLocalizationResolver } from './home-amount-projection.js';
 import { PARENT_CODE_UNREAD } from './validation/record-currency-code.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
 import { materializeDeclaredFields } from './declared-fields.js';
@@ -73,7 +73,6 @@ export interface ReferencesAndMasterDetailHost {
   find: ObjectQLClass['find'];
   findOne: ObjectQLClass['findOne'];
   homeAmountServing: ObjectQLClass['homeAmountServing'];
-  homeCurrencyUnsetWording: ObjectQLClass['homeCurrencyUnsetWording'];
   homeLocalizationResolver: ObjectQLClass['homeLocalizationResolver'];
   i18nService: ObjectQLClass['i18nService'];
   readonly logger: ObjectQLClass['logger'];
@@ -108,11 +107,6 @@ export class ReferencesAndMasterDetailFacet {
     this.logger.info('I18nService configured for validation messages');
   }
 
-  /** The body of `ObjectQL#setHomeCurrencyUnsetWording`; the method's docblock there is its contract. */
-  static setHomeCurrencyUnsetWording(this: Pick<ReferencesAndMasterDetailHost, 'homeCurrencyUnsetWording'>, wording: HomeCurrencyUnsetWording | undefined): void {
-    this.homeCurrencyUnsetWording = wording;
-  }
-
   /** The body of `ObjectQL#setHomeLocalizationResolver`; the method's docblock there is its contract. */
   static setHomeLocalizationResolver(this: Pick<ReferencesAndMasterDetailHost, 'homeLocalizationResolver'>, resolver: HomeLocalizationResolver | undefined): void {
     this.homeLocalizationResolver = resolver;
@@ -133,7 +127,7 @@ export class ReferencesAndMasterDetailFacet {
    * amount. An install without the rate object registered has no rate for any
    * currency.
    */
-  static homeAmountServing(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'find' | 'homeCurrencyUnsetWording' | 'homeLocalizationResolver' | 'masterDetailHeadersCallerReads'>, context: ExecutionContext | undefined): HomeAmountServing {
+  static homeAmountServing(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'find' | 'homeLocalizationResolver' | 'masterDetailHeadersCallerReads'>, context: ExecutionContext | undefined): HomeAmountServing {
     // One settings read per organization per write answers both the home
     // currency and the timezone.
     const localizations = new Map<string, Promise<HomeLocalization | undefined>>();
@@ -149,9 +143,9 @@ export class ReferencesAndMasterDetailFacet {
     const languages = context as { locale?: unknown; workspaceLocale?: unknown } | undefined;
     const language = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
     return memoizeHomeAmountServing({
-      // [objectstack#46460] Read at the refusal, not when the serving is built:
-      // a wording registered after this write began still words it.
-      unsetCurrencyMessage: async (refused) => this.homeCurrencyUnsetWording?.({
+      // [objectstack#46460] The host that answers the currency also words its
+      // absence. Read at the refusal, not when the serving is built.
+      unsetCurrencyMessage: async (refused) => this.homeLocalizationResolver?.unsetCurrencyWording?.({
         ...refused,
         locale: language(languages?.locale),
         workspaceLocale: language(languages?.workspaceLocale),

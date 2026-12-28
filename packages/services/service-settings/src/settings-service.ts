@@ -80,6 +80,8 @@ import {
 import { SETTINGS_SECRET_MASK } from './settings-secret-redaction.js';
 import { USER_OBJECT, assertUserReferenceResolves, registeredLabel } from './actor-reference.js';
 import { settingsActionCopy } from './settings-action-copy.js';
+import { homeCurrencyUnsetSentence } from './localization-currency-lock.js';
+import type { HomeCurrencyUnsetWordingInput } from '@objectstack/objectql';
 import { organizationNameOf, takesOrganizationNameDefault } from './organization-name-default.js';
 import {
   firstRejectedDomainMember,
@@ -992,6 +994,30 @@ export function bindSettingsReads(service: SettingsService, ...bind: BindArgumen
  * the supporting types and `README.md` for the high-level contract.
  */
 export class SettingsService {
+  /**
+   * [#46460] The sentence of the engine's `ERR_HOME_CURRENCY_UNSET` refusal for
+   * a person. No currency is stored by a guess any more, so that refusal is
+   * what someone who saved an amount before anyone chose reads first. This
+   * service owns the setting, its page and their translations, so it words
+   * the sentence: in the writer's language, else the language the write
+   * carries for the organization, else the organization's stored one (one
+   * settings read, at a refusal only), else English. The engine's host asks
+   * through the `unsetCurrencyWording` member of its localization resolver;
+   * the refusal's `code`, status and fields stay the engine's.
+   */
+  async homeCurrencyUnsetWording(input: HomeCurrencyUnsetWordingInput): Promise<string> {
+    let language = input.locale ?? input.workspaceLocale;
+    if (language === undefined) {
+      try {
+        const stored = await this.get('localization', 'locale', input.organizationId !== undefined ? { tenantId: input.organizationId } : {});
+        language = typeof stored?.value === 'string' && stored.value.trim() !== '' ? stored.value : undefined;
+      } catch {
+        language = undefined;
+      }
+    }
+    return homeCurrencyUnsetSentence(language, input.held);
+  }
+
   private engine?: SettingsEngine;
   private readonly crypto: CryptoAdapter;
   private cryptoProvider?: import('@objectstack/spec/contracts').ICryptoProvider;

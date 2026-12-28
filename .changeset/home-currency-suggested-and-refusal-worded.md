@@ -47,12 +47,17 @@ The refusal `ERR_HOME_CURRENCY_UNSET`:
   chosen, by the Setup menu's and the page's own labels in that language. The
   language is the caller's, else the one the write carries for the
   organization, else the organization's stored language, else English.
-- `@objectstack/objectql` gains one public method,
-  `ObjectQL#setHomeCurrencyUnsetWording(wording)`, and the types
+- `@objectstack/objectql` gains no engine method. The reading a host
+  registers with `ObjectQL#setHomeLocalizationResolver` may carry one optional
+  member, `unsetCurrencyWording`, and the package exports its types
   `HomeCurrencyUnsetWording`, `HomeCurrencyUnsetWordingInput` and
-  `HomeCurrencyUnsetRefused`. It is optional: with none registered, or when
-  the wording answers nothing or throws, the refusal carries the English
-  sentence it carried before.
+  `HomeCurrencyUnsetRefused`. With none given, or when the wording answers
+  nothing or throws, the refusal carries the English sentence it carried
+  before.
+- `@objectstack/service-settings` gains one public method,
+  `SettingsService#homeCurrencyUnsetWording(input)`, which answers that
+  sentence. The engine's own plugin asks the `settings` service for it at a
+  refusal.
 - The refusal's `code`, status (400) and fields (`object`, `field`, `setting`)
   are unchanged. Only its `message` changes where the settings service is
   composed; a caller that matched on the English text must match on `code`.

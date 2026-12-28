@@ -336,8 +336,9 @@ export interface HomeCurrencyUnsetWordingInput extends HomeCurrencyUnsetRefused 
 /**
  * Words an `ERR_HOME_CURRENCY_UNSET` refusal for a person (objectstack#46460):
  * the host that owns the setting knows its page, its labels and the languages
- * they are translated into, and the engine knows none of them. Registered with
- * `ObjectQL#setHomeCurrencyUnsetWording`.
+ * they are translated into, and the engine knows none of them. Handed over
+ * with the reading of the setting itself, as the optional
+ * `unsetCurrencyWording` member of a {@link HomeLocalizationResolver}.
  *
  * It words the sentence and nothing else. The refusal's `code`, status and
  * fields are the engine's and never change with it; an answer that is not a
@@ -372,8 +373,16 @@ export interface HomeLocalization {
   readonly timezone?: string;
 }
 
-/** Reads an organization's {@link HomeLocalization}; the engine's host bridge to the settings service. */
-export type HomeLocalizationResolver = (organizationId: string | undefined) => Promise<HomeLocalization | undefined>;
+/**
+ * Reads an organization's {@link HomeLocalization}; the engine's host bridge to
+ * the settings service. The same host may word the refusal of an amount while
+ * no currency is chosen (objectstack#46460): one registration carries both, so
+ * neither can be given without the other's owner.
+ */
+export type HomeLocalizationResolver = ((organizationId: string | undefined) => Promise<HomeLocalization | undefined>) & {
+  /** Optional. See {@link HomeCurrencyUnsetWording}. */
+  unsetCurrencyWording?: HomeCurrencyUnsetWording;
+};
 
 /**
  * What the write-time projection reads, handed to a caller that projects a
