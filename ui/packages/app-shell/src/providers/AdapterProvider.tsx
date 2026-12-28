@@ -67,11 +67,18 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
   useEffect(() => {
     // The label lookups read the served definitions (objectstack#46634).
     // Subscribed before anyone holds the adapter, so no read goes unheard.
-    const keepServedObjects = (a: ObjectStackAdapter) =>
-      a.onObjectsServed?.(
+    // The i18n store outlives this provider, so what was kept goes with the subscription.
+    const keepServedObjects = (a: ObjectStackAdapter) => {
+      const clear = () => clearServedObjects(i18nRef.current);
+      const unsubscribe = a.onObjectsServed?.(
         ({ language, objects }) => recordServedObjects(i18nRef.current, language, objects),
-        () => clearServedObjects(i18nRef.current),
+        clear,
       );
+      return () => {
+        unsubscribe?.();
+        clear();
+      };
+    };
 
     if (externalAdapter) {
       const unsubscribe = keepServedObjects(externalAdapter);

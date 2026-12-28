@@ -17,7 +17,7 @@ import '@objectstack/spec/kernel';
 import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { createI18n, I18nProvider, useObjectLabel, withSourceLanguage } from '@object-ui/i18n';
 import { subscribeMetadataRefresh } from '../assistant/assistantBus';
@@ -56,7 +56,7 @@ async function page(language: string, label: () => string, source = 'en', childr
     </I18nProvider>,
   );
   const read = () => act(async () => { await adapter.getObjectSchema('contact'); });
-  return { adapter, read, view };
+  return { adapter, instance, read, view };
 }
 
 const shown = () => screen.getByTestId('label').textContent;
@@ -115,17 +115,27 @@ describe('AdapterProvider hands served definitions to the label lookups (objects
     await vi.waitFor(() => expect(studio.current!.sink.language).not.toBeNull());
     act(() => studio.current!.sink.stage('contact', 'email', { label: typed }));
     await act(async () => { expect(await studio.current!.save()).toEqual({ kind: 'saved' }); });
-    unsubscribe();
     expect(client.publish).toHaveBeenCalledWith('translation', expect.any(String), expect.anything());
-    expect(shown()).toBe(typed);
+    // The read behind the save lands on its own.
+    await waitFor(() => expect(shown()).toBe(typed));
+    unsubscribe();
+  });
+
+  it('forgets the kept texts when it unmounts: the i18n store lives on', async () => {
+    const { instance, read, view } = await page('en', () => 'Work email');
+    await read();
+    expect(shown()).toBe('Work email');
+    view.unmount();
+    render(<I18nProvider instance={instance}><EmailLabel /></I18nProvider>);
+    expect(shown()).toBe('Email');
   });
 
   it('forgets the kept texts with the adapter’s cache', async () => {
-    let organization = 'one';
-    const { adapter, read } = await page('en', () => (organization === 'one' ? 'Work email' : 'Email'));
+    let label = 'Work email';
+    const { adapter, read } = await page('en', () => label);
     await read();
     expect(shown()).toBe('Work email');
-    organization = 'two';
+    label = 'Email';
     await act(async () => adapter.clearCache());
     expect(shown()).toBe('Email');
     await read();

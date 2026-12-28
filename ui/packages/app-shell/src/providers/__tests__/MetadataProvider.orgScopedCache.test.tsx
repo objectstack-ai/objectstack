@@ -263,8 +263,8 @@ describe('MetadataProvider org-scoped metadata cache (objectui#4486)', () => {
     // org_a's list is gone and org_b's has been requested — not left to the
     // 5-minute TTL.
     expect(calls.filter((c) => c === 'app')).toHaveLength(2);
-    // objectstack#46634 — the adapter is cleared whole; a refresh in the same
-    // organization leaves the served labels on screen.
+    // objectstack#46634 — the adapter is cleared whole; a refresh leaves the
+    // served labels on screen.
     const clearCache = (adapter as unknown as { clearCache: ReturnType<typeof vi.fn> }).clearCache;
     expect(clearCache.mock.calls).toEqual([[]]);
     emitMetadataRefresh();

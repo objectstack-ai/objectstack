@@ -9028,8 +9028,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * {@link onObjectsServed} subscribers to forget what they were told.
    *
    * `keepServed` leaves them what they hold until each object is read again:
-   * for a refresh of the same signed-in world, where the texts on screen stay
-   * right but for what was just changed.
+   * for a refresh, where the texts on screen stay right but for what was just
+   * changed.
    */
   clearCache(options?: { keepServed?: boolean }): void {
     this.metadataCache.clear();

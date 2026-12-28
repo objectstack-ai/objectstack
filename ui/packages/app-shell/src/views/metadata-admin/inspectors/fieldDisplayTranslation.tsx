@@ -269,8 +269,11 @@ export function useFieldDisplayTranslationBuffer(options: {
       if (dropped) await reloadAppTranslations(session);
       emitMetadataRefresh();
       // A reader of the source language sees the served text (objectstack#46634),
-      // which is still the one read before this save.
-      await Promise.all(Object.keys(held).map((objectName) => adapter?.getObjectSchema(objectName).catch(() => undefined)));
+      // which is still the one read before this save. The save is done: it does
+      // not wait for this read, nor fail with it.
+      for (const objectName of Object.keys(held)) {
+        void (async () => adapter?.getObjectSchema(objectName))().catch(() => undefined);
+      }
       return { kind: 'saved' };
     } catch (err) {
       return { kind: 'refused', reason: err instanceof Error ? err.message : String(err) };
