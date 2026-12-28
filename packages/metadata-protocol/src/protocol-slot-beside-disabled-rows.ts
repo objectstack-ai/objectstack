@@ -34,10 +34,11 @@ import type { StoredOverlayRow } from './item-lock.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { anyPackageDisabled, enabledShippersOf, hiddenRowsOf, isPairOfDisabledPackage } from './protocol-hidden-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { declinesLeftoverDocRow } from './protocol-leftover-doc-heal.js';
 import { rowMatchesOverlayWhere } from './protocol-overlay-merge.js';
 import { bundleMemberOf } from './protocol-package-bindings.js';
 
-type SlotHost = Pick<ProtocolHost, 'engine' | 'lookupArtifactItem' | 'rethrowUnlessMetadataStoreUnprovisioned'>;
+type SlotHost = Pick<ProtocolHost, 'declinesStoredRow' | 'engine' | 'lookupArtifactItem' | 'rethrowUnlessMetadataStoreUnprovisioned'>;
 
 /** The stored rows registered under one bare key, by the package each is bound to (`null`: none), the one registered last at the end. */
 type SlotRows = Map<string | null, unknown>;
@@ -139,7 +140,10 @@ function inPlaceOf(host: SlotHost, type: string, { name, member, binding, record
     if (!hides(binding)) return undefined;
     // A row deleted since it was registered is not served from this record.
     const isStored = (id: string | null): boolean => stored.some((row) => (row.package_id || null) === id);
-    const row = [...recorded].reverse().find(([id]) => (id === null || !hides(id)) && isStored(id))?.[1];
+    // Nor is a `doc` row of no package beside the one enabled holder: without
+    // the disabled package's row over it, the disable took it out of the slot.
+    const isHealedAway = (id: string | null, entry: unknown): boolean => id === null && singular === 'doc' && declinesLeftoverDocRow(host, registry, name, entry);
+    const row = [...recorded].reverse().find(([id, entry]) => (id === null || !hides(id)) && isStored(id) && !isHealedAway(id, entry))?.[1];
     return { row, shippers };
 }
 
@@ -162,11 +166,18 @@ export function servedInPlaceOfDisabledRow(
     const instead = slot === undefined ? undefined : inPlaceOf(host, request.type, slot, rows);
     if (instead === undefined) return item;
     if (instead.row !== undefined && (request.packageId === undefined || isStampedWith(instead.row, request.packageId))) return instead.row;
-    if (request.packageId !== undefined && !instead.shippers.includes(request.packageId)) return item === entry ? instead.row : item;
-    const stamp = (entry as { _packageId?: unknown })._packageId;
-    const shipper = request.packageId
-        ?? (typeof stamp === 'string' && instead.shippers.includes(stamp) ? stamp : instead.shippers[0]);
-    return host.lookupArtifactItem(request.type, request.name, shipper, member);
+    if (request.packageId !== undefined && !instead.shippers.includes(request.packageId)) {
+        if (item !== entry) return item;
+        if (instead.row !== undefined) return instead.row;
+    }
+    // What the registry answers with nothing in the slot: the item of the
+    // package named, else the one registered first. That one is served as it
+    // is without the row, refused or withheld included: of a package named
+    // that does not hold it, or of the disabled package where it ships the
+    // item too. ⛔ Never another shipper picked here: `/layers` and
+    // `/published` answer `404` where this read has none, and show the item
+    // registered first where it has one.
+    return host.lookupArtifactItem(request.type, request.name, request.packageId, member);
 }
 
 /** What a list asks of {@link withoutDisabledRowsInSlots}. */
