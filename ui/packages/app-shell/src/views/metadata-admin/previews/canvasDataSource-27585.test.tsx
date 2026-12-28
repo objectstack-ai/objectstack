@@ -25,11 +25,13 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 // (ui/AGENTS.md, flaky-test discipline). Specifiers identical to the previews'.
 import '@object-ui/plugin-report';
 import '@object-ui/plugin-dashboard';
-// The object picker under the dataset form loads the linter and the formula
-// engine lazily: pay both loads while the file is collected, never inside a
-// case's timeout (`check:test-source-alias`).
+// The object picker under the dataset form loads the linter, the formula engine
+// and the metadata core lazily: pay these loads while the file is collected,
+// never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { clearSharedDiscoveryCache } from '../../../../../data-objectstack/src/sharedDiscovery';
