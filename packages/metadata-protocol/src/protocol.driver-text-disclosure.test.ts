@@ -374,7 +374,7 @@ describe('[#8136] the overlay-delete re-wraps name the operation without quoting
         const text = DIALECTS[2]!.text;
         // Control-plane kernel (no environmentId) + a code-only type is the one
         // topology that reaches the legacy path (#5264).
-        const { protocol } = makeKernel({ dbError: text, failOn: ['findOne'] });
+        const { protocol } = makeKernel({ dbError: text, failOn: ['find'] });
 
         const err = await captureThrow(() =>
             protocol.deleteMetaItem({ type: LEGACY_PATH_TYPE, name: 'nightly_job' }));
