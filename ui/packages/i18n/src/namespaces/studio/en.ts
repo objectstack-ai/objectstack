@@ -1635,7 +1635,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.report.columnsAcrossEmpty': 'No column grouping yet — the matrix crosses its groups with these.',
   'engine.inspector.report.userFilters': 'Reader filters',
   'engine.inspector.report.userFiltersEmpty': 'Readers get no filter. Add one below.',
-  'engine.inspector.report.userFiltersHint': 'What people can filter this report by when they read it. Only groupings that point to records are listed. If the records form a tree, a choice includes everything below it. Nothing they choose is saved.',
+  'engine.inspector.report.userFiltersHint': 'What people can filter this report by when they read it. Only groupings that point to records are listed. If the records have a Tree field, a choice includes everything below it. Nothing they choose is saved.',
   'engine.inspector.report.chart': 'Chart',
   'engine.inspector.report.chartType': 'Chart type',
   'engine.inspector.report.chartNone': 'No chart (table only)',

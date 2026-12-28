@@ -1450,7 +1450,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.report.columnsAcrossEmpty': '还没有列分组——矩阵按 分组 × 列分组 交叉统计。',
   'engine.inspector.report.userFilters': '使用者筛选',
   'engine.inspector.report.userFiltersEmpty': '使用者还没有筛选项，从下方添加一个。',
-  'engine.inspector.report.userFiltersHint': '使用者看报表时可以按什么筛选。这里只列出指向记录的分组。记录有上下级时，选中一条会包含它下面的全部。所选内容不会保存。',
+  'engine.inspector.report.userFiltersHint': '使用者看报表时可以按什么筛选。这里只列出指向记录的分组。记录有「树形关系」字段时，选中一条会包含它下面的全部。所选内容不会保存。',
   'engine.inspector.report.chart': '图表',
   'engine.inspector.report.chartType': '图表类型',
   'engine.inspector.report.chartNone': '不显示图表（只看表格）',
