@@ -36,7 +36,7 @@ import { AdapterCtx, SchemaRendererContext, subscribeDataChanges } from '@object
 import { seedRecordVerdict } from '@object-ui/plugin-detail';
 import { MoveCompanyDialog } from './MoveCompanyDialog';
 import { __clearObjectTransferVerdicts } from './changeOwner';
-import { moveCompanyPlan, moveInFull, recordsHaveCompany, useListMoveCompanyOffered, useRecordMoveCompanyOffer } from './moveCompany';
+import { moveCompanyPlan, moveInFull, previewInFull, recordsHaveCompany, useListMoveCompanyOffered, useRecordMoveCompanyOffer } from './moveCompany';
 
 const COMPANY = { type: 'lookup', reference: 'sys_business_unit', hidden: false, readonly: true, system: true };
 const PROJECT = { name: 'project', label: 'Project', nameField: 'name', fields: { name: { type: 'text' }, owner_id: { type: 'lookup' }, owning_company_id: COMPANY } };
@@ -302,5 +302,87 @@ describe('the dialog', () => {
     fireEvent.click(submit());
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Not a company'));
     expect(submit().disabled).toBe(false);
+  });
+});
+
+describe('[objectstack#44085] a number the company already has', () => {
+  type Ask = { companyId?: string } | undefined;
+  /** The preview without a company, then the one for each company as `named` answers it. */
+  const previewing = (named: (companyId: string) => unknown) => vi.fn(async (_object: string, _ids: string[], options: Ask) => (
+    { ...PREVIEW, ...(options?.companyId ? await named(options.companyId) as object : {}) }
+  ));
+  const RECORDS = ['p1', 'p2'].map((id) => ({ id, name: `Name ${id}` }));
+
+  it('names the records that stay once the company is chosen, and still moves', async () => {
+    const preview = previewing(() => ({ duplicates: ['p2'], details: [{ ...TASKS, duplicates: [{ object: 'task', id: 't1' }, { object: 'step', id: 's1' }], notCompared: 3 }] }));
+    const move = vi.fn(async () => report({ updated: 1 }));
+    mount(RECORDS, { previewMoveToCompany: preview, moveToCompany: move });
+    await screen.findByTestId('move-company-target');
+    expect(preview.mock.calls.map((call) => call[2]?.companyId)).toEqual([undefined]);
+    await choose('South');
+    const line = await screen.findByTestId('move-company-duplicates');
+    expect(line.textContent).toContain('console.moveCompany.duplicates {"count":1,"company":"South"}');
+    expect(line.textContent).toContain('Name p2');
+    expect(line.textContent).not.toContain('Name p1');
+    expect(screen.getByTestId('move-company-detail-duplicates-task').textContent).toBe('console.moveCompany.detailDuplicates {"count":2,"company":"South"}');
+    expect(document.body.textContent).toContain('console.moveCompany.detailUnchecked {"count":3}');
+    expect(submit().disabled).toBe(false);
+    fireEvent.click(submit());
+    await waitFor(() => expect(move).toHaveBeenCalledWith('project', ['p1', 'p2'], { companyId: 'c_south' }));
+  });
+
+  it('says nothing where the company can take all', async () => {
+    const preview = previewing(() => ({ duplicates: [], details: [{ ...TASKS, duplicates: [], notCompared: 0 }] }));
+    mount(RECORDS, { previewMoveToCompany: preview });
+    await choose('South');
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(document.body.textContent).not.toMatch(/uplicates|detailUnchecked/);
+  });
+
+  it('does not read an answer without a list as "none": the records, or one kind of detail, were not compared', async () => {
+    mount(RECORDS, { previewMoveToCompany: previewing(() => ({})) });
+    await choose('South');
+    await screen.findByTestId('move-company-duplicates-unread');
+    expect(document.body.textContent).not.toContain('detailUnchecked');
+    expect(submit().disabled).toBe(false);
+    cleanup();
+
+    // The server names none of an object whose records the caller may not move.
+    mount(RECORDS, { previewMoveToCompany: previewing(() => ({ duplicates: [], details: [TASKS] })) });
+    await choose('South');
+    await waitFor(() => expect(document.body.textContent).toContain('console.moveCompany.detailUnchecked'));
+    expect(screen.queryByTestId('move-company-duplicates-unread')).toBeNull();
+  });
+
+  it('shows the answer for the company chosen last, whichever comes first', async () => {
+    const waiting: Record<string, (answer: unknown) => void> = {};
+    mount(RECORDS, { previewMoveToCompany: previewing((companyId) => new Promise((resolve) => { waiting[companyId] = resolve; })) });
+    await choose('South');
+    await choose('Hong Kong');
+    await waitFor(() => expect(Object.keys(waiting)).toEqual(['c_south', 'c_hk']));
+    await act(async () => { waiting.c_hk!({ duplicates: ['p1'] }); });
+    await act(async () => { waiting.c_south!({ duplicates: ['p1', 'p2'] }); });
+    expect(screen.getByTestId('move-company-duplicates').textContent).toContain('{"count":1,"company":"Hong Kong"}');
+  });
+
+  it('says that it could not check, and leaves the move on offer', async () => {
+    mount(RECORDS, { previewMoveToCompany: previewing(async () => { throw new Error('Gateway Timeout'); }) });
+    await choose('South');
+    await waitFor(() => expect(screen.getByTestId('move-company-duplicates-unread').textContent)
+      .toBe('console.moveCompany.duplicatesUnread {"company":"South"}'));
+    expect(submit().disabled).toBe(false);
+  });
+
+  it('adds up what the parts of a large selection answer', async () => {
+    const ids = Array.from({ length: 501 }, (_, i) => `p${i}`);
+    const part = (id: string) => ({ ...PREVIEW, duplicates: [id], details: [{ ...TASKS, duplicates: [{ object: 'task', id: `t_${id}` }], notCompared: 2 }] });
+    const preview = vi.fn(async (_object: string, some: string[], _options: Ask) => part(some[0]!));
+    const whole = await previewInFull(preview as never, 'project', ids, 'c_south');
+    expect(preview.mock.calls.map((call) => [call[1].length, call[2]])).toEqual([[500, { companyId: 'c_south' }], [1, { companyId: 'c_south' }]]);
+    expect(whole.duplicates).toEqual(['p0', 'p500']);
+    expect(whole.details[0]).toMatchObject({ duplicates: [{ object: 'task', id: 't_p0' }, { object: 'task', id: 't_p500' }], notCompared: 4 });
+    const plain = await previewInFull((async () => PREVIEW) as never, 'project', ids);
+    expect('duplicates' in plain || 'duplicates' in plain.details[0]!).toBe(false);
   });
 });

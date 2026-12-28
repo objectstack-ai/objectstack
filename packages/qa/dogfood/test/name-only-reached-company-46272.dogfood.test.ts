@@ -317,6 +317,9 @@ describe('[#46272] a person names only a company they reach', () => {
     // The same words for an id that names nothing.
     expect((await move('zhang', [id], 'nrc_nowhere')).answer.error.message.replace('nrc_nowhere', SOUTH)).toBe(answer.error.message);
     expect(await marked(id)).toBe(EAST);
+    // Nor does the preview say which numbers a company out of reach has.
+    const preview = await post('zhang', `/data/${DEAL}/move-company/preview`, { ids: [id], companyId: SOUTH });
+    expect({ status: preview.status, message: preview.answer.error.message }).toEqual({ status, message: answer.error.message });
   });
 
   it('a move: a record of South that is shared to somebody of East does not come to East', async () => {
