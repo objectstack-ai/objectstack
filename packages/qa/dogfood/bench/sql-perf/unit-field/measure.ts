@@ -75,9 +75,14 @@ export class UnitFieldBench {
   reports = 0;
 
   kind: Kind = 'moved';
-  data(values: Any, object = CASE) {
+  /** The unit each record was last moved to, where records are written one by one. */
+  unitOf = new Map<string, number>();
+  data(values: Any, object: string, id?: string) {
     if (this.kind === 'left alone' || object === PLAIN) return values;
-    return { ...values, unit: UNITS[this.kind === 'moved' ? this.n % 2 : 0] };
+    if (this.kind === 'sent again') return { ...values, unit: UNITS[0] };
+    const unit = id === undefined ? this.n % 2 : 1 - (this.unitOf.get(id) ?? 0);
+    if (id !== undefined) this.unitOf.set(id, unit);
+    return { ...values, unit: UNITS[unit] };
   }
   /** `measure` for each kind of update on each object. */
   async each(measure: (kind: string, object: string) => Promise<void>) {
@@ -87,7 +92,6 @@ export class UnitFieldBench {
         this.kind = kind;
         await measure(`${kind}, ${object === RULED ? 'with a rule' : 'no rule'}`, object);
       }
-      await this.driver.updateMany(object, { object, where: { unit: UNITS[1] } }, { unit: UNITS[0] });
     }
     this.kind = 'moved';
   }
@@ -98,7 +102,7 @@ export class UnitFieldBench {
 
   update(object: string, id: string, context = this.member) {
     this.n++;
-    return this.engine.update(object, this.data({ amount: this.n, note: `note ${this.n}` }, object), { where: { id }, context });
+    return this.engine.update(object, this.data({ amount: this.n, note: `note ${this.n}` }, object, id), { where: { id }, context });
   }
 
   /** `body` inside a caller's transaction. */
@@ -201,16 +205,16 @@ export class UnitFieldBench {
   async part_one() {
     const pick = (o: string, i: number) => this.rows[o]![2000 + (i % 2000)]!;
     await this.each(async (kind, object) => {
-      await this.compare(`one update, ${kind}`, object, 20, 20, (i) => this.update(object, pick(object, i)));
-      await this.compare(`one update, ${kind}, HTTP`, object, 20, 15, (i) => { this.n++; return this.http('PATCH', `/data/${object}/${pick(object, i)}`, this.data({ amount: i, note: `h ${i}` })); });
+      await this.compare(`one update, ${kind}`, object, 16, 20, (i) => this.update(object, pick(object, i)));
+      await this.compare(`one update, ${kind}, HTTP`, object, 16, 15, (i) => this.http('PATCH', `/data/${object}/${pick(object, i)}`, this.data({ amount: i, note: `h ${i}` }, object, pick(object, i))));
     });
-    await this.compare('one update, A/A', PLAIN, 30, 20, (i) => this.update(PLAIN, pick(PLAIN, i)));
+    await this.compare('one update, A/A', PLAIN, 16, 20, (i) => this.update(PLAIN, pick(PLAIN, i)));
   }
 
   async part_bulk() {
     const r = Number(process.env.OS_TEST_BENCH_ROUNDS ?? 3);
     await this.each((kind, object) => this.compare(`bulk update of 2000, ${kind}`, object, r, 1,
-      () => { this.n++; return this.engine.update(object, this.data({ amount: this.n }), { where: { note: 'bulk' }, multi: true, context: this.member }); }));
+      () => { this.n++; return this.engine.update(object, this.data({ amount: this.n }, object), { where: { note: 'bulk' }, multi: true, context: this.member }); }));
   }
 
   /** `count` sessions at once, each on rows of its own, for `ms`; with a rule write every `every` ms, where asked. */
@@ -253,8 +257,7 @@ export class UnitFieldBench {
   /** The default largest batch, saved as one transaction. */
   async part_batch() {
     await this.each((kind, object) => this.compare(`atomic batch of 501 updates, ${kind}, HTTP`, object, 2, 1, (i) => {
-      const records = this.ids(object, 2000, 501).map((id) => ({ id, data: this.data({ amount: i, note: `batch ${i}` }) }));
-      this.n++;
+      const records = this.ids(object, 2000, 501).map((id) => ({ id, data: this.data({ amount: i, note: `batch ${i}` }, object, id) }));
       return this.http('POST', `/data/${object}/batch`, { operation: 'update', records, options: { atomic: true } });
     }));
   }
@@ -312,7 +315,7 @@ export class UnitFieldBench {
     const r = Number(process.env.OS_TEST_BENCH_ROUNDS ?? 4);
     await this.each(async (kind, object) => {
       const list = this.ids(object, 2000, 200);
-      const entries = () => { this.n++; return list.map((id) => ({ where: { id }, data: this.data({ amount: this.n, note: `e ${this.n}` }) })); };
+      const entries = () => { this.n++; return list.map((id) => ({ where: { id }, data: this.data({ amount: this.n, note: `e ${this.n}` }, object, id) })); };
       await this.compare(`200 updates in the caller's transaction, ${kind}`, object, r, 1, () => this.inCallers(async (c) => { for (const id of list) await this.update(object, id, c); }));
       await this.compare(`updateEach of 200, ${kind}`, object, r, 1, () => this.engine.updateEach(object, entries(), { context: this.member }));
     });

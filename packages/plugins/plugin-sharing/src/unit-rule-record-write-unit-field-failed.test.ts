@@ -12,6 +12,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { METADATA_ACTIVATION_TABLE, runAsOneBatch } from '@objectstack/core';
+import { runInSavepoint } from '@objectstack/objectql';
 import {
   bootRecordUnits, CASE, EAST, openWith, pause, REACHES_THE_LOCK_MS, SOUTH, WAITS, watched, type RecordUnitDatabase,
 } from './__tests__/record-unit.testkit.js';
@@ -20,6 +21,8 @@ import { DATABASES, DECLARED, declaredRule, RULE, type UnitDatabaseOptions } fro
 
 /** The bound of the write that is to fail at it; far below the time a case may take. */
 const SHORT_MS = 300;
+/** The bound of twelve writes that are to share one: far enough from twelve of them for a slow machine. */
+const ONCE_MS = 1_000;
 const SETTLE_FAILED = `a save of '${DEAL}' is stored`;
 
 for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
@@ -66,7 +69,7 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
 
     describe('an update that carries the field', () => {
       it.runIf(onRows)('behind a rule write that stays open fails at its bound, can be sent again, and has written nothing', async () => {
-        await boot({ recordUnits: { ...WAITS, updateMs: SHORT_MS } });
+        await boot({ recordUnits: { ...WAITS, updateMs: SHORT_MS, followMs: SHORT_MS } });
         await t.unitFieldRule();
         await t.by.insert({ id: 'd1', unit_id: EAST });
         const before = await stored();
@@ -314,7 +317,7 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
       describe.runIf(onRows).each(['commit', 'rollback'] as const)('beside a rule write that ends in a %s after the save', (end) => {
         const begin = async () => {
           // The rows of a rule-wide rule follow a save as ever.
-          await boot({ recordHooks: true, recordUnits: { ...WAITS, followMs: SHORT_MS } });
+          await boot({ recordHooks: true, recordUnits: { ...WAITS, followMs: ONCE_MS } });
           await t.unitFieldRule();
           await t.rule({ id: 'srule_wide', name: 'wide', recipient_id: SOUTH });
         };
@@ -331,8 +334,7 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
           const began = Date.now();
           await t.one.ql.insert(DEAL, Array.from({ length: 12 }, (_, i) => (
             { id: `d${10 + i}`, stage: 'open', owner_id: 'u_owner', organization_id: ORG, unit_id: EAST })) as never, { context: IN_ORG } as never);
-          // Twelve times the bound would be 3.6 seconds.
-          expect(Date.now() - began).toBeLessThan(6 * SHORT_MS);
+          expect(Date.now() - began).toBeLessThan(6 * ONCE_MS);
           expect(await t.shared()).toEqual([]);
           expect(await t.shared('srule_wide')).toHaveLength(12);
           await owedAfter(open);
@@ -351,7 +353,7 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
             await t.by.update('d1', { stage: 'closed' });
             for (let i = 0; i < 5; i += 1) await t.by.update('d2', { owner_id: `u_${i}` });
           }));
-          expect(Date.now() - began).toBeLessThan(6 * SHORT_MS);
+          expect(Date.now() - began).toBeLessThan(6 * ONCE_MS);
           // Nothing is added without the lock. What the rule as read no longer gives is held here, by the write of the rule.
           expect((await t.shared()).filter((row) => row.startsWith('d_new'))).toEqual([]);
           await open[end]();
@@ -425,15 +427,26 @@ for (const database of DATABASES.filter(({ id }) => id !== 'mysql')) {
         expect(await t.shared()).toEqual([`d1 ${EAST}`]);
       });
 
-      it.runIf(onRows)('a rule stored while a caller’s transaction holds the insert is found after the commit', async () => {
+      it.runIf(onRows)('a rule stored while a caller’s transaction is open is found after the commit, by one look for all its saves', async () => {
         await boot();
+        await t.by.insert({ id: 'd0', unit_id: EAST });
+        let looks = 0;
         await committed(async () => {
+          // A save of its own that is undone must not take the look of the others with it.
+          await runInSavepoint(t.one.ql, async () => { await insertIn('d_undone'); throw new Error('undone by the test'); }).catch(() => {});
           await insertIn('d1');
           await t.unitFieldRule();
           await t.evaluate(t.other);
-          expect(await t.shared()).toEqual([]);
+          await insertIn('d2');
+          await t.by.update('d0', { stage: 'closed' });
+          expect(await t.shared()).toEqual([`d0 ${EAST}`]);
+          t.one.reads.length = 0;
+          for (let i = 3; i < 9; i += 1) await insertIn(`d${i}`);
+          looks = t.one.reads.filter((read) => read === 'find sys_sharing_rule').length;
         });
-        expect(await t.shared()).toEqual([`d1 ${EAST}`]);
+        expect(looks).toBe(0);
+        expect(await t.shared()).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((i) => `d${i} ${EAST}`));
+        expect(reported()).toEqual([]);
       });
     });
   });

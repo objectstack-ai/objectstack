@@ -28,7 +28,8 @@
  * The second way reads the rules first and is done where there is none. Outside a
  * transaction that is after the commit: a rule stored later starts its pass after this
  * commit and finds the record. Inside one they are read once more after the commit, once
- * for all the records of the write.
+ * for all the records written in it. So where the first save in it found none, the others
+ * leave the question to that one read.
  */
 
 import { currentBatch } from '@objectstack/core';
@@ -87,6 +88,8 @@ interface Attempt {
 
 export class RecordUnitWrite {
   private readonly writes = new WeakMap<object, OneWrite>();
+  /** By transaction, as the handle its statements are sent on: the objects that a save in it found no rule on. */
+  private readonly ruleless = new WeakMap<object, Set<string>>();
   private readonly patience = new WeakMap<object, Patience>();
 
   constructor(private readonly host: RecordUnitWriteHost, private readonly owing: RecordUnitOwing) {}
@@ -130,20 +133,26 @@ export class RecordUnitWrite {
       await this.leaveToAPass(object, records, write, one);
       return;
     }
-    if (!one.none) {
-      try {
+    let handle: object;
+    try {
+      handle = await engine.transaction(async (context) => (context as { transaction?: unknown }).transaction, SYSTEM_CTX, { require: true }) as object;
+      const none = stateOf(this.ruleless, handle, () => new Set<string>());
+      if (!none.has(object)) {
         const rules = await this.host.recordRulesOn(object);
         if (rules.length > 0) {
           await this.followInside(object, records, rules, write, one, patience, added);
           return;
         }
-        one.none = true;
-      } catch (error) {
-        await this.notSettled(object, records, null, write, one, error);
-        return;
+        none.add(object);
       }
+    } catch (error) {
+      await this.notSettled(object, records, null, write, one, error);
+      return;
     }
-    await repeatAfterCommit(engine, write, `record-unit-write:${object}`, records, (ids) => this.followCommitted(object, [...ids], {}, patience, added));
+    // ⛔ Shared by the writes on one handle alone: a savepoint that is undone takes the look it asked for with it.
+    await repeatAfterCommit(engine, { dispatch: { scope: handle } }, `record-unit-write:${object}:${added ? 'added' : 'updated'}`, records, (ids) => (
+      this.followCommitted(object, [...ids], {}, patience, added)
+    ));
   }
 
   /**
