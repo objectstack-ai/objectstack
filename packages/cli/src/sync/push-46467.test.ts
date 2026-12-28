@@ -160,26 +160,27 @@ describe('a refusal', () => {
 
   it.each([
     ['the publish door refuses the request', () => { doors.publishing = () => ({ status: 403, body: { code: 'FORBIDDEN', error: 'Not you.' } }); }, 'Not you.'],
-    ['the drafts are gone by then', () => { doors.publishing = () => ({ status: 200, body: { data: { success: false, outcome: 'nothing_to_publish', failed: [], published: [] } } }); }, 'found no draft'],
     ['the last look before it fails', () => { doors.before = (method, path) => { if (path.endsWith('/_drafts') && doors.drafts.size > 0 && method === 'GET') throw new TypeError('fetch failed'); }; }, 'No answer from'],
   ])('when %s: takes every draft back', async (_, arrange, said) => {
     arrange();
-    const { refused, unanswered } = await push(renamed);
+    const { refused, unknown } = await push(renamed);
     expect(refused!.reasons).toMatchObject([{ what: 'the publish', message: expect.stringContaining(said) }]);
-    expect([unanswered, refused!.undiscarded, doors.drafts.size]).toEqual([undefined, [], 0]);
+    expect([unknown, refused!.undiscarded, doors.drafts.size]).toEqual([undefined, [], 0]);
   });
 
   it.each([
-    ['published', true],
-    ['did not', false],
-  ])('is not claimed when the publish got no answer; the next push is right where the server %s', async (_, landed) => {
+    ['published', true, 502],
+    ['published', true, 500],
+    ['did not', false, 500],
+    ['did not', false, 200],
+  ])('is not claimed when the server %s (%s) and answered %i without saying so; the next push is right', async (_, landed, status) => {
     doors.publishing = () => {
       if (landed) { for (const [key, { body }] of doors.drafts) doors.save(key, body); doors.drafts.clear(); }
-      return { status: 502, body: {} };
+      return { status, body: undefined };
     };
-    const { refused, unanswered } = await push(renamed);
+    const { refused, unknown } = await push(renamed);
     expect(refused).toBeUndefined();
-    expect(unanswered!.drafts).toEqual(["app 'leave_app'"]);
+    expect(unknown!.changes).toEqual(["app 'leave_app'"]);
     doors.publishing = undefined;
     expect((await push(renamed)).lines).toEqual(landed ? [] : ["change app 'leave_app'"]);
     expect([doors.items.get('app/leave_app')!.body.label, doors.drafts.size]).toEqual(['Time off', 0]);
@@ -201,6 +202,13 @@ describe('a refusal', () => {
       state = { ...state!, items: new Map([...await server.items(ID)]) };
     }
   });
+});
+
+it('is not claimed either when somebody published or discarded the drafts before the publish', async () => {
+  await push(folderWith());
+  doors.publishing = () => { doors.drafts.clear(); return { status: 200, body: { data: { success: false, outcome: 'nothing_to_publish', failed: [], published: [] } } }; };
+  const { refused, unknown } = await push(folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'") }));
+  expect([refused, unknown!.message]).toEqual([undefined, expect.stringContaining('found no draft')]);
 });
 
 it('names only the objects that the server published and did not take into use', async () => {

@@ -138,8 +138,8 @@ export interface Refusal {
 }
 
 export interface PushOutcome {
-  /** Set when the publish got no answer, so that nobody can say whether it happened. */
-  unanswered?: { message: string; drafts: string[] };
+  /** Set when the publish may have happened and the server did not say: why, and the changes in question. */
+  unknown?: { message: string; changes: string[] };
   /** Set when the batch was refused: what was wrong, and nothing of the package's items changed. */
   refused?: { reasons: Refusal[]; undiscarded: string[] };
   /** Deletes that did not go through: the publish stands. */
@@ -248,19 +248,19 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
     }
     if (moved.length > 0) return refuse(moved.map((what) => ({ what, message: 'It changed on the server while this ran. Pull first, then push again.', details: [] })));
 
+    // The next push compares afresh, and takes over the drafts of this one that are still there.
+    const unknown = (message: string): PushOutcome => ({ ...outcome, unknown: { message, changes: plan.save.map((i) => `${i.type} '${i.name}'`) } });
     let answer: Record<string, unknown>;
     try {
       answer = await server.request('POST', `/packages/${encodeURIComponent(id)}/publish-drafts`, { message: 'os push' });
     } catch (error) {
       const reasons = failed(error);
-      // No answer, or a gateway's: the server may have published. The next push compares afresh and takes these drafts over.
-      if ([0, 502, 503, 504].includes((error as SyncRequestError).status)) {
-        return { ...outcome, unanswered: { message: reasons[0]!.message, drafts: plan.save.map((i) => `${i.type} '${i.name}'`) } };
-      }
-      return refuse(reasons);
+      // Only a 4xx says that the server did not do it.
+      const { status } = error as SyncRequestError;
+      return status >= 400 && status < 500 ? refuse(reasons) : unknown(reasons[0]!.message);
     }
     if (answer.outcome === 'nothing_to_publish') {
-      return refuse([{ what: 'the publish', message: 'The server found no draft of this push: somebody published or discarded them while it ran. Push again.', details: [] }]);
+      return unknown('The server found no draft of this push. Somebody published or discarded them while it ran.');
     }
     if (answer.outcome === 'refused' || (answer.success === false && answer.outcome !== 'published_unregistered')) {
       const items = (Array.isArray(answer.failed) ? answer.failed : []) as Array<Record<string, unknown>>;
@@ -270,6 +270,7 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
         return { what: `${String(f.type)} '${String(f.name)}'`, ...(item ? { file: item.file } : {}), message: details.length > 0 ? details[0]! : String(f.error), details: details.slice(1) };
       }));
     }
+    if (answer.success !== true && answer.outcome !== 'published_unregistered') return unknown(`${server.url} answered the publish without saying what it did.`);
     const versions = new Map((Array.isArray(answer.published) ? answer.published as StoredItem[] : []).map((p) => [`${p.type}/${p.name}`, p.version]));
     if (typeof answer.commitId === 'string') outcome.commitId = answer.commitId;
     outcome.unregistered = (Array.isArray(answer.unregistered) ? answer.unregistered as Array<Record<string, unknown>> : []).map((i) => `${String(i.type)} '${String(i.name)}'`);

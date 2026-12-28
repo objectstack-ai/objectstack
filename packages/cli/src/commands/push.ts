@@ -91,9 +91,9 @@ export default class Push extends Command {
       id, server, reader, source, folder, state, served, adopted, allowDataLoss: flags.allow,
       record: (next) => writeSyncState(session.stateFile, next),
     });
-    if (outcome.unanswered) {
-      printError(`The publish got no answer, so it is not known whether these changes are live: ${outcome.unanswered.message}`);
-      for (const what of outcome.unanswered.drafts) console.log(`    ${what}`);
+    if (outcome.unknown) {
+      printError(`It is not known whether these changes are live. ${outcome.unknown.message}`);
+      for (const what of outcome.unknown.changes) console.log(`    ${what}`);
       printInfo('Push again: it finds what is live, and takes over the drafts of this push that are still there.');
       return false;
     }

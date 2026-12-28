@@ -122,15 +122,14 @@ describe('the yes it waits for', () => {
   it('`--replace` asks on this machine too, and `--yes` does not answer it', async () => {
     put(folderWith());
     await push();
-    doors.save('object/leave_extra', { name: 'leave_extra', label: 'Extra', fields: {} });
+    doors.save('app/leave_app', { ...doors.items.get('app/leave_app')!.body, label: 'Absence' });
     doors.writes.length = 0;
-    const flags = ['--replace', '--allow-data-loss', 'object/leave_extra'];
     expect((await push()).exit).toBe(1);
-    expect(await push(...flags, '--yes')).toMatchObject({ exit: 1, said: expect.stringContaining('needs a yes on a terminal') });
+    expect(await push('--replace', '--yes')).toMatchObject({ exit: 1, said: expect.stringContaining('needs a yes on a terminal') });
     expect(doors.writes).toEqual([]);
     Object.assign(terminal, { present: true, answer: true });
-    expect((await push(...flags)).exit).toBe(0);
-    expect(doors.items.has('object/leave_extra')).toBe(false);
+    expect((await push('--replace')).exit).toBe(0);
+    expect(doors.items.get('app/leave_app')!.body.label).toBe('Leave');
   });
 });
 
@@ -146,12 +145,12 @@ describe('exits 1', () => {
     expect(said).toContain(`app 'leave_app' (packages/${ID}/apps/leave_app.app.ts): Wrong column. Drop it.`);
   });
 
-  it('on a publish without an answer, and claims nothing', async () => {
+  it('on a publish that does not say whether it happened, and claims nothing', async () => {
     doors.publishing = () => ({ status: 504, body: {} });
     put(folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'") }));
     const { exit, said } = await push();
     expect(exit).toBe(1);
-    expect(said).toContain('it is not known whether these changes are live');
+    expect(said).toContain('It is not known whether these changes are live');
     expect(said).not.toContain('was not published');
   });
 
