@@ -248,6 +248,8 @@ export * from './field.zod';
 // [ADR-0146 D10] The customer extension rules on a base object's fields: the
 // `__c` reservation and the base-field display-property whitelist.
 export * from './field-customization';
+// [ADR-0168 D3.1] What a stored default visibility says: who reads, who changes.
+export * from './default-visibility';
 // [ADR-0144 Open item 3] The CLDR fraction digits per currency — the checked-in
 // CLDR snapshot whose key set is the `iso_4217_currency` value domain. Its
 // digit counts are CLDR's, which differ from ISO 4217's minor units for some

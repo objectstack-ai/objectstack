@@ -64,7 +64,7 @@ import type {
   ExplainAdjustment,
 } from '@objectstack/spec/security';
 import type { PermissionSetCellSummary } from '@objectstack/spec/contracts';
-import { controlledByParentMasterOf, isCustomSharingModel } from '@objectstack/spec/data';
+import { controlledByParentMasterOf, isCustomSharingModel, splitSharingModel, type CustomSharingModel } from '@objectstack/spec/data';
 import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
 import {
   positionGrantedSets,
@@ -148,6 +148,8 @@ export async function proposedPositionGrantedSets(
  *  - `permission_set` — one set's definition now (the catalog's) and as
  *    edited (the adjustment door's derivation);
  *  - `sharing_model` — one object's default visibility now and as proposed.
+ *    Neither may be an "own company" value (`isCompanySharingModel`): only the
+ *    bucket is compared, and the door refuses those before it asks.
  */
 export type AccessImpactPlan =
   | {
@@ -591,10 +593,6 @@ interface PersonOutcome {
   recordRules?: RecordRuleComparison;
 }
 
-/** The record baseline a default visibility gives: private, read or public. */
-const RECORD_EFFECT: Record<string, 'private' | 'read' | 'public'> = {
-  private: 'private', public_read: 'read', public_read_write: 'public', controlled_by_parent: 'public',
-};
 const EFFECT_RANK = { private: 0, read: 1, public: 2 } as const;
 
 interface Shared {
@@ -678,8 +676,8 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     const folded = fold(held, shared.source);
     if (folded.objects[plan.object]?.allowRead !== true) return nobody;
     const bypass = held.filter((s) => holdsSuperuserBypass(s, plan.object, 'view'));
-    const from = RECORD_EFFECT[plan.from] ?? 'private';
-    const to = RECORD_EFFECT[plan.to] ?? 'private';
+    const from = splitSharingModel(plan.from).bucket;
+    const to = splitSharingModel(plan.to).bucket;
     // Only a narrower baseline takes something; a widening or no change leaves the bypass nothing to keep.
     const narrows = EFFECT_RANK[to] < EFFECT_RANK[from];
     // Public to read takes only write on rows the person does not own: View All never gives write,
@@ -1119,7 +1117,7 @@ export function fieldsClosedByUnreadableAdjustment(
 }
 
 /** The default visibilities an object declares. */
-type DeclaredSharingModel = 'private' | 'public_read' | 'public_read_write' | 'controlled_by_parent';
+type DeclaredSharingModel = CustomSharingModel | 'controlled_by_parent';
 const isDeclaredSharingModel = (v: unknown): v is DeclaredSharingModel =>
   v === 'controlled_by_parent' || isCustomSharingModel(v);
 

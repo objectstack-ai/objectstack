@@ -15,12 +15,13 @@
  */
 
 import { useMemo, useState } from 'react';
-import { CommentsPage, CommentsPanel } from '@object-ui/plugin-detail';
+import { CommentMarkContext, CommentsPage, CommentsPanel } from '@object-ui/plugin-detail';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useMetadata } from '@object-ui/react';
 import type { ConfirmationHandler } from '@object-ui/core';
 import type { TranslateFn } from '@object-ui/i18n';
-import type { DataSource } from '@object-ui/types';
+import type { DataSource, FeedItem } from '@object-ui/types';
+import type { AttachmentVersion } from './AttachmentVersionDialogs.js';
 import { readObjectsByName } from '../hooks/useObjectPresence.js';
 import { useMentionRoster, ViewRecordDiscussion, type ViewCommentsUser } from './objectViewCommentsShared.js';
 
@@ -42,7 +43,24 @@ export interface AttachmentCommentsProps {
   /** The thread (and the comment in it) a link opened the file at. */
   focusThreadId?: string | null;
   focusCommentId?: string | null;
+  /** The file's versions, when it has more than one: an earlier comment names the one it was written on. */
+  versions?: AttachmentVersion[];
   onClose: () => void;
+}
+
+/**
+ * The version that was current when `writtenAt` was: the latest one not added
+ * after it. `undefined` for the version that is current now, and for a comment
+ * older than every version still kept.
+ */
+export function versionAtTime(versions: AttachmentVersion[], writtenAt: string | undefined): number | undefined {
+  const written = Date.parse(writtenAt ?? '');
+  const added = (version: AttachmentVersion) => Date.parse(version.uploadedAt ?? '');
+  let at: AttachmentVersion | undefined;
+  for (const version of versions) {
+    if (added(version) <= written && (!at || version.versionNumber > at.versionNumber)) at = version;
+  }
+  return at?.current ? undefined : at?.versionNumber;
 }
 
 export default function AttachmentComments({
@@ -57,6 +75,7 @@ export default function AttachmentComments({
   overFile,
   focusThreadId = null,
   focusCommentId = null,
+  versions,
   onClose,
 }: AttachmentCommentsProps) {
   // The write gates read these two objects' policies, and no other object's.
@@ -64,7 +83,15 @@ export default function AttachmentComments({
   const authFetch = useMemo(() => createAuthenticatedFetch(), []);
   const roster = useMentionRoster(dataSource, currentUser);
   const [threadId, setThreadId] = useState<string | null>(focusThreadId);
+  const markOf = useMemo(
+    () => (item: FeedItem) => {
+      const version = versions && versionAtTime(versions, item.createdAt);
+      return version ? t('detail.attachmentVersion', { defaultValue: 'Version {{version}}', version }) : undefined;
+    },
+    [versions, t],
+  );
   return (
+    <CommentMarkContext.Provider value={markOf}>
     <ViewRecordDiscussion
       dataSource={dataSource}
       objectName="sys_attachment"
@@ -96,5 +123,6 @@ export default function AttachmentComments({
         )
       }
     </ViewRecordDiscussion>
+    </CommentMarkContext.Provider>
   );
 }
