@@ -63,8 +63,13 @@
  * and saving a business unit neither approves a record nor ends a flow run: an
  * administrator decides it. An `expression` in `fallbackApprovers` that was not
  * answered as the step opened is answered now, from the record and the submitted
- * copy. The flow's variables are not stored, so one that reads them names nobody,
- * and so does one that cannot be evaluated.
+ * copy. The flow's variables are not stored, so one that reads them names nobody.
+ *
+ * The entries of `fallbackApprovers` are answered one by one. One that cannot be
+ * answered as it is written (an `expression` that cannot be evaluated, say) names
+ * nobody and is said at `warn`, and the others are asked. A step that opens is
+ * refused by the same entry. A read that failed is no answer to any of them: see
+ * below.
  *
  * ## What a failure does
  *
@@ -90,7 +95,7 @@ import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApproverComp
 import { ADMIN_RESCUE_GROUP } from './approver-directory.js';
 import { openGroupsOf, replaceSlots, type ApproverGroups, type SlotSnapshot } from './approver-groups.js';
 import type { ApproverHolders } from './approver-holders.js';
-import type { ApproverResolver } from './approver-resolver.js';
+import { UnanswerableApproverError, type ApproverResolver } from './approver-resolver.js';
 import { stepApproversOf, type StepApprover } from './cross-organization-slots.js';
 import { uid } from './ids.js';
 import { parseJson } from './parse-json.js';
@@ -237,6 +242,27 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     });
     for (const slot of submitter) delete groups[slot];
     return { slate: [...new Set(slate)].filter((slot) => !submitter.includes(slot)), groups };
+  };
+
+  /** {@link slateOf} of `approvers` one by one: one that cannot be answered as it is written names nobody. A failed read throws. */
+  const slateOfAnswerable = async (approvers: readonly Record<string, any>[]) => {
+    const all = { slate: [] as string[], groups: {} as Record<string, string[]> };
+    for (const approver of approvers) {
+      try {
+        const { slate, groups } = await slateOf([approver]);
+        all.slate = [...new Set([...all.slate, ...slate])];
+        for (const [slot, of] of Object.entries(groups)) all.groups[slot] = [...new Set([...(all.groups[slot] ?? []), ...of])];
+      } catch (err) {
+        if (!(err instanceof UnanswerableApproverError)) throw err;
+        deps.transitions.logger?.warn?.(
+          '[approvals] an entry of the fallbackApprovers of a pending step cannot be answered as it is written, so it names '
+          + 'nobody. The other entries are asked, and the organization\'s administrators where those lead to nobody. Correct it '
+          + 'in the flow for the steps that open from now on; an administrator can reassign this request.',
+          { request: String(raw.id), organizationId: org, approver: { type: approver.type, value: approver.value }, error: err.message },
+        );
+      }
+    }
+    return all;
   };
 
   const refOf = ({ spec }: StepApprover): string => approverOriginRef(String(spec.type), spec.value);
@@ -401,13 +427,9 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       const unanswered = (cfg.fallbackApprovers ?? []).flatMap((spec: any, at: number) => {
         if (spec?.type !== 'expression' || elsewhere.has(spec.organization) || cfg.__resolvedFrom?.[`fallback:expression#${at}`]) return [];
         const read = collectCelRootIdentifiers(String(spec.value ?? ''));
-        return read.ok && !read.roots.includes('vars') ? [{ ...spec, group: spec.group || `#${at}` }] : [];
+        return read.ok && read.roots.includes('vars') ? [] : [{ ...spec, group: spec.group || `#${at}` }];
       });
-      const answered = slateOf([...declared.fallback.filter((entry) => !crossing.has(entry)).map(({ spec }) => spec), ...unanswered]);
-      found = await answered.catch((err) => {
-        if (/^(EXPRESSION|VALIDATION)_FAILED/.test(String(err?.message))) return { slate: [], groups: {} };
-        throw err;
-      });
+      found = await slateOfAnswerable([...declared.fallback.filter((entry) => !crossing.has(entry)).map(({ spec }) => spec), ...unanswered]);
     }
     if (!slateNamesAPerson(found.slate)) {
       const administrators = await deps.holders.organizationAdministrators(org);

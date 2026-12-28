@@ -55,6 +55,20 @@ import type { SlateMembership } from './current-members.js';
 import { organizationNamed } from './ids.js';
 import { csvSplit } from './rows.js';
 
+/**
+ * An approver entry that cannot be answered as it is written: its `expression`
+ * does not parse, reads what is not bound, cannot be evaluated or yields
+ * something that is no id, or the resolver refuses what the entry declares
+ * (`resolveAs`, `organization`).
+ *
+ * The class says where the failure comes from, so nobody has to read the
+ * message: a failed read of an approver's people is never one of these. A step
+ * that opens fails on both alike. The second look-up of an open step
+ * (`approver-reresolution.ts`) asks the other entries after this one, and nobody
+ * after a failed read.
+ */
+export class UnanswerableApproverError extends Error {}
+
 /** What `ApprovalService` hands its one {@link ApproverResolver}. */
 export interface ApproverResolverDeps {
   readonly engine: ApprovalEngine;
@@ -118,13 +132,19 @@ export class ApproverResolver {
    */
   async directoryOrgFor(a: any, requestOrgId: string | null | undefined): Promise<string | null | undefined> {
     const rawType = String(a?.type ?? '');
-    return resolveApproverDirectoryOrg(
-      this.orgScopeDeps,
-      a?.organization,
-      requestOrgId,
-      rawType,
-      approverTypeIsOrgScoped(rawType),
-    );
+    try {
+      return await resolveApproverDirectoryOrg(
+        this.orgScopeDeps,
+        a?.organization,
+        requestOrgId,
+        rawType,
+        approverTypeIsOrgScoped(rawType),
+      );
+    } catch (err) {
+      // It throws only to refuse the declaration. A read of the organizations that fails there is
+      // answered as an organization that does not exist, and is refused in the same words.
+      throw new UnanswerableApproverError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   /** One warning for an approver entry whose resolution reached the platform administrators' slot. */
@@ -171,7 +191,8 @@ export class ApproverResolver {
    * ({@link ApproverExpressionContext.timezone}).
    *
    * Every failure here THROWS (config/parse errors as `VALIDATION_FAILED`,
-   * evaluation faults as `EXPRESSION_FAILED`) so the approval node fails
+   * evaluation faults as `EXPRESSION_FAILED`, both as
+   * {@link UnanswerableApproverError}) so the approval node fails
    * loudly instead of opening a request routed to nobody — an approver
    * expression that cannot run is a routing bug, never "condition not met".
    * Error messages carry the correct spelling because their primary reader is
@@ -193,7 +214,7 @@ export class ApproverResolver {
   ): Promise<{ slots: Array<{ id: string; subGroup?: string }>; raw: string[] }> {
     const source = String(a.value ?? '').trim();
     if (!source) {
-      throw new Error('VALIDATION_FAILED: expression approver has an empty expression');
+      throw new UnanswerableApproverError('VALIDATION_FAILED: expression approver has an empty expression');
     }
 
     // Closed-root pre-check. The runtime env resolves ANY unknown root as dyn →
@@ -201,7 +222,7 @@ export class ApproverResolver {
     // reject it here with the correct spelling instead.
     const parsed = collectCelRootIdentifiers(source);
     if (!parsed.ok) {
-      throw new Error(`VALIDATION_FAILED: expression approver does not parse: ${parsed.error} — source: \`${source}\``);
+      throw new UnanswerableApproverError(`VALIDATION_FAILED: expression approver does not parse: ${parsed.error} — source: \`${source}\``);
     }
     const illegal = parsed.roots.filter(r => !APPROVER_EXPRESSION_ROOTS.has(r));
     if (illegal.length) {
@@ -209,7 +230,7 @@ export class ApproverResolver {
         ? `\`record\`/\`previous\` are not bound here — write \`current.<field>\` for the record's live state `
           + `at node entry, or \`trigger.<field>\` for the submit-time snapshot (\`vars.previous\` carries the pre-update row)`
         : `did you mean \`current.<field>\` (live record), \`trigger.<field>\` (submit snapshot), or \`vars.<name>\` (flow variable)?`;
-      throw new Error(
+      throw new UnanswerableApproverError(
         `VALIDATION_FAILED: expression approver references \`${illegal.join('`, `')}\` — `
         + `only \`current.*\`, \`trigger.*\` and \`vars.*\` are available; ${hint}. Source: \`${source}\``,
       );
@@ -223,7 +244,7 @@ export class ApproverResolver {
       },
     );
     if (!result.ok) {
-      throw new Error(
+      throw new UnanswerableApproverError(
         `EXPRESSION_FAILED: expression approver failed to evaluate (${result.error.kind}): `
         + `${result.error.message} — source: \`${source}\``,
       );
@@ -241,14 +262,14 @@ export class ApproverResolver {
     } else if (Array.isArray(value)) {
       const bad = value.find(v => v != null && typeof v !== 'string' && typeof v !== 'number');
       if (bad !== undefined) {
-        throw new Error(
+        throw new UnanswerableApproverError(
           `EXPRESSION_FAILED: expression approver must yield ids (string / CSV / string array), `
           + `got an array containing ${typeof bad} — source: \`${source}\``,
         );
       }
       raw = value.map(v => String(v ?? '').trim()).filter(Boolean);
     } else {
-      throw new Error(
+      throw new UnanswerableApproverError(
         `EXPRESSION_FAILED: expression approver must yield ids (string / CSV / string array), `
         + `got ${typeof value} — source: \`${source}\``,
       );
@@ -313,7 +334,7 @@ export class ApproverResolver {
         // already does for the other `resolveAs` kinds.
         else if (resolveAs === 'team') users = await this.holders.expandTeamUsers(key, directoryOrg, memberOf);
         else {
-          throw new Error(
+          throw new UnanswerableApproverError(
             `VALIDATION_FAILED: expression approver has unknown resolveAs '${resolveAs}' — `
             + `use 'user', 'department', 'position', or 'team'`,
           );

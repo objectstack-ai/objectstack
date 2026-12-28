@@ -436,6 +436,7 @@ describe('the steps pending when the second company starts to count', () => {
       ['expression', answered("trigger.id == 'expression' ? ['backup'] : ['mgr']"), ['k_b']],
       ['variables', answered("has(vars.who) ? ['mgr'] : ['backup']"), ['u_boss']],
       ['broken', answered('current.nothing.here'), ['u_boss']],
+      ['refused', answered('record.owner'), ['u_boss']],
       ['auto', { onEmptyApprovers: 'auto_approve' }, ['u_boss']],
       ['fail', { onEmptyApprovers: 'fail' }, ['u_boss']],
     ];
@@ -447,6 +448,100 @@ describe('the steps pending when the second company starts to count', () => {
       expect([now.status, now.slate], key).toEqual(['pending', slate]);
       expect((await rig.svc.decide(now.id, { decision: 'approve' } as any, as(slate[0]!))).request.status, key).toBe('approved');
     }
+  });
+
+  it('⭐ a fallback entry that cannot be answered names nobody: the others are asked in both orders, and the log says so', async () => {
+    const rig = await withHook(ONE, { mgr: [['m_a', 'deptA']], backup: [['k_a', 'deptA'], ['k_b', 'coB']] });
+    const HAND = { type: 'user', value: 'u_hand' };
+    const expression = (value: string, extra: Record<string, unknown> = {}) => ({ type: 'expression', value, ...extra });
+    const BROKEN = expression('current.nothing.here');
+    const both = (entry: any, broken: any) => [[entry, broken], [broken, entry]];
+    const cases: Array<[fallbackApprovers: any[], slate: string[], said: string | null]> = [
+      ...both(HAND, BROKEN).map((list): [any[], string[], string] => [list, ['u_hand'], BROKEN.value]),
+      ...both(POSITION('backup')[0], BROKEN).map((list): [any[], string[], string] => [list, ['k_b'], BROKEN.value]),
+      // One that does not parse, one that answers no id, and one that says what the resolver refuses.
+      [[HAND, expression('current.')], ['u_hand'], 'current.'],
+      [[expression('[true]'), HAND], ['u_hand'], '[true]'],
+      [[{ ...HAND, value: 'u_named', organization: 'plant' }, HAND], ['u_hand'], 'u_named'],
+      // One that reads the flow's variables, which no request stores, is no mistake.
+      [[HAND, expression('vars.who')], ['u_hand'], null],
+      // Two broken ones are two lines, and the administrators.
+      [[BROKEN, expression('trigger.nothing.here')], ['u_boss'], 'trigger.nothing.here'],
+    ];
+    const ids: string[] = [];
+    for (const [at, [fallbackApprovers]] of cases.entries()) {
+      ids.push((await rig.open(`d${at}`, 'coB', POSITION('mgr'), { behavior: 'unanimous', onEmptyApprovers: 'fallback', fallbackApprovers })).id);
+    }
+    rig.warns.length = 0;
+    await makeSecond(rig);
+    expect(rig.errors).toEqual([]);
+    for (const [at, [, slate, said]] of cases.entries()) {
+      const now = await rig.stored(ids[at]!);
+      expect([now.slate, now.cfg.__approversByCompany], `d${at}`).toEqual([slate, true]);
+      const lines = rig.warns.filter(([, meta]) => meta?.request === ids[at]).map(([, meta]) => meta.approver.value);
+      expect(lines.at(-1) ?? null, `d${at}`).toBe(said);
+      expect(lines, `d${at}`).toHaveLength(said === null ? 0 : slate[0] === 'u_boss' ? 2 : 1);
+      expect((await rig.svc.decide(now.id, { decision: 'approve' } as any, as(slate[0]!))).request.status, `d${at}`).toBe('approved');
+    }
+    // A step that opens is still refused by such an entry, in both orders, and nothing is written.
+    for (const [at, fallbackApprovers] of both(HAND, BROKEN).entries()) {
+      await expect(rig.open(`o${at}`, 'coB', POSITION('mgr'), { onEmptyApprovers: 'fallback', fallbackApprovers })).rejects.toThrow(/^EXPRESSION_FAILED/);
+      expect(await rig.engine.find('sys_approval_request', { where: { record_id: `o${at}` }, ...SYS })).toEqual([]);
+    }
+  });
+
+  it('⭐ a fallback entry whose people cannot be read is no broken one: the request keeps its slate, unmarked, whatever the read says', async () => {
+    const BROKEN = { type: 'expression', value: 'current.nothing.here' };
+    const AS_POSITION = { type: 'expression', value: "['backup']", resolveAs: 'position' };
+    for (const entry of [...POSITION('backup'), AS_POSITION]) {
+      const rig = await withHook(ONE, { mgr: [['m_a', 'deptA']], backup: [['k_b', 'coB']] });
+      const ids: string[] = [];
+      for (const [at, fallbackApprovers] of [[entry, BROKEN], [BROKEN, entry], [entry]].entries()) {
+        ids.push((await rig.open(`d${at}`, 'coB', POSITION('mgr'), { onEmptyApprovers: 'fallback', fallbackApprovers })).id);
+      }
+      // The read fails in the words of a refused entry: only where it comes from tells the two apart.
+      const { holders } = rig.svc as any;
+      const real = holders.expandPositionUsers.bind(holders);
+      const failing = vi.spyOn(holders, 'expandPositionUsers').mockImplementation(((position: string, ...rest: unknown[]) => (
+        position === 'backup' ? Promise.reject(new Error('VALIDATION_FAILED: disk I/O error')) : real(position, ...rest))) as never);
+      await makeSecond(rig);
+      for (const id of ids) {
+        const now = await rig.stored(id);
+        expect([now.status, now.slate, now.cfg.__approversByCompany]).toEqual(['pending', ['m_a'], undefined]);
+      }
+      expect(rig.errors.map(([, , meta]) => meta.request).sort()).toEqual([...ids].sort());
+      failing.mockRestore();
+      expect(await rig.lookUp()).toEqual({ resolved: 3, changed: 3, failed: 0 });
+      for (const id of ids) expect((await rig.stored(id)).slate).toEqual(['k_b']);
+    }
+  });
+
+  it('⭐ a fallback expression for another organization is not answered, and one the step answered keeps its answer', async () => {
+    const rig = await withHook(ONE, { mgr: [['m_a', 'deptA'], ['m_b', 'coB']], fin: [['f_a', 'deptA']] });
+    // The group's own holder of a position, who is a member here as well.
+    await rig.insert('sys_user_position', { user_id: 'u_named', position: 'dir', organization_id: 'org_g' });
+    const fallback = (value: string, extra: Record<string, unknown> = {}) => ({
+      onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'expression', value, resolveAs: 'position', ...extra }],
+    });
+    const other = await rig.open('d1', 'coB', POSITION('fin'), fallback("['dir']", { organization: '$root' }));
+    // It opened on the fallback, which answered `fin`; asked again now it would answer `mgr`.
+    const answered = await rig.open('d2', 'coB', POSITION('nobody'), fallback("current.owner == 'u_named' ? ['mgr'] : ['fin']"));
+    for (const { id } of [other, answered]) expect((await rig.stored(id)).slate).toEqual(['f_a']);
+    await rig.engine.update('crm_deal', { id: 'd2', owner: 'u_named' }, SYS);
+    rig.warns.length = 0;
+    await makeSecond(rig);
+    for (const { id } of [other, answered]) expect(await rig.stored(id)).toMatchObject({ slate: ['u_boss'], cfg: { __approversByCompany: true } });
+    expect(rig.warns.filter(([, meta]) => meta?.request)).toEqual([]);
+  });
+
+  it('⭐ a slot handed by hand to a position somebody holds for the record is open: the step waits on them, not on the administrators', async () => {
+    // Nobody else is left to ask: both holders of the step's own position are company A's.
+    const rig = await withHook(ONE, { sole: [['s_a', 'deptA'], ['s_a2', 'deptA']], cfo: [['m_b', 'coB']] });
+    const request = await rig.open('d1', 'coB', POSITION('sole'));
+    await rig.svc.reassign(request.id, { to: 'position:cfo' } as any, as('s_a'));
+    await makeSecond(rig);
+    expect((await rig.stored(request.id)).slate).toEqual(['position:cfo', 'position:sole']);
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('m_b', ['cfo']))).request.status).toBe('approved');
   });
 
   it('an expression that answered positions, a declared fallback and an escalated step are looked up again', async () => {

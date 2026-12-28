@@ -623,6 +623,10 @@ record, and the node's `onEmptyApprovers` decides, as in
   or has not begun, does not stop the search. Beside a current holder of the same
   company they are asked too, and where nobody in any of the three is current,
   the first one with such a holder takes the step.
+- Companies with no unit above them have no third place to look. In an organization
+  with two top companies and no group over them, a record with no company, or of a
+  company without a holder, has nobody by position, and the node's `onEmptyApprovers`
+  decides.
 - With `excludeSubmitter: true` the submitter is taken off after the holders are
   found: where they are the only holder in the company, the step goes to the
   node's `onEmptyApprovers`, not to the next company above.
@@ -671,11 +675,20 @@ The request's timeline says that its approvers were looked up again.
   request is never approved or ended by a change to the companies. An `expression` in
   `fallbackApprovers` is answered then, from the record and the submitted copy. One that
   reads `vars` finds nobody, because a request does not store the flow's variables.
+- The `fallbackApprovers` are answered one by one. An entry that cannot be answered as it
+  is written, such as an `expression` that cannot be evaluated, names nobody: the others
+  are asked, and the server logs a warning with the request's id. The same entry fails a
+  step that opens on its `fallbackApprovers`. Where the holders of a position cannot be
+  read, nobody is asked in their place: the request keeps the approvers it has, and is
+  looked up again as in the next point.
 - A person keeps their slot when the request does not say which entry asked them and no
   entry names them today. The server logs a warning with the request's id and looks the
   request up again at the next start and at the next change of the companies: a company
   is added, a unit becomes a company or stops being one, or a unit moves. An
   administrator can reassign the slot before that.
+- A request opened while the second company is being saved can miss this look-up. It then
+  waits on every holder in the organization, until the next start or the next change of
+  the companies.
 
 Once a request has been looked up in full, or was opened with several companies, a
 company added, closed or moved later and a record that moves to another company change
