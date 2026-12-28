@@ -4,8 +4,8 @@
  * `objectstack pull [ID]` — bring what people changed in the interface into a
  * syncable package's files (ADR-0171 D6).
  *
- * It writes files only, with one exception: a package made in Studio that has
- * no folder yet is marked `syncable: true` on the server.
+ * It writes files only, with one exception: a package that does not
+ * say `syncable: true` on the server yet is marked so there.
  */
 
 import { Command, Flags } from '@oclif/core';

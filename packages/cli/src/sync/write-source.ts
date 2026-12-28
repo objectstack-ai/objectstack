@@ -249,7 +249,9 @@ function withDocument(reader: SourceReader, files: FolderFiles, doc: Document): 
   const { folder, ending } = SYNCED_FOLDERS.find((f) => f.type === doc.type)!;
   const file = `${folder}/${doc.name}${ending}`;
   if (files.has(file)) return { taken: file };
-  const name = exportNameOf(doc);
+  const barrel = (files.get(`${folder}/${PACKAGE_INDEX_FILE}`) ?? '').split('\n').filter((line) => !line.includes(`./${doc.name}${ending.replace(/\.ts$/, '')}.js`)).join('\n');
+  let name = exportNameOf(doc);
+  for (let n = 2; new RegExp(`\\b${name}\\b`).test(barrel); n++) name = `${exportNameOf(doc)}${n}`;
   return { files: withBarrelLine(reader, new Map(files).set(file, documentText(doc, name)), folder, name, `${doc.name}${ending}`) };
 }
 

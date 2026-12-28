@@ -18,14 +18,14 @@ const root = mkdtempSync(join(tmpdir(), 'os-stated-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let made = 0;
 
-async function write(text: string, config: Record<string, unknown>, stated: StatedChange[]) {
+async function write(text: string, config: Record<string, unknown>, stated: StatedChange[] | undefined, migrated = config) {
   const dir = join(root, String(made++));
   mkdirSync(dir, { recursive: true });
   const configPath = join(dir, 'objectstack.config.ts');
   writeFileSync(configPath, text);
   const plan = await planAuthoredSourceWrite({
-    configPath, config, namedExports: [], normalized: config, migrated: config, stated,
-    applied: stated.map((_, i) => ({ toMajor: 0, conversionId: `stated-${i}`, surface: '', from: '', to: '', path: 'fields' })),
+    configPath, config, namedExports: [], normalized: config, migrated, ...(stated ? { stated } : {}),
+    applied: (stated ?? [null]).map((_, i) => ({ toMajor: 0, conversionId: `stated-${i}`, surface: '', from: '', to: '', path: stated ? 'fields' : 'fields.status.label' })),
   });
   return { after: plan.rewrites[0]?.after ?? text, refused: plan.manual.map((m) => `${m.application.conversionId} ${m.refusal.kind}`), plan };
 }
@@ -89,6 +89,11 @@ describe('a field built by a helper', () => {
     ]);
     expect(refused).toEqual([]);
     expect(after).toBe(inConfig('State', options.replace("'Done'", "'Closed'").replace('\n      ]', "\n        { label: 'Lost', value: 'lost' },\n      ]")));
+  });
+
+  it('`Field.select` is left to the author when no change is stated, as `os migrate meta --write` does', async () => {
+    const plan = await write(inConfig('Status', options), config, undefined, { fields: { status: { ...status, label: 'State' } } });
+    expect([plan.refused, plan.plan.rewrites]).toEqual([['stated-0 helper'], []]);
   });
 
   it('`Field.select` with its options first: the config is edited, an option the helper rebuilt is refused', async () => {

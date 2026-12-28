@@ -243,12 +243,15 @@ describe('what is not brought over', () => {
     expect([...result.state.items.keys()]).not.toContain('view/account.leave');
   });
 
-  it('refuses a set as a whole: a second app names both changed documents or the one to blame', async () => {
+  it('refuses a set as a whole: a second app is not pulled, and of two new ones neither is', async () => {
     const state = synced();
     const items = new Map(state.items).set('app/leave_two', stored({ type: 'app', name: 'leave_two', body: { name: 'leave_two', label: 'Two', navigation: [] } }));
     const result = await pull({ state, items });
     expect(result.unpulled).toMatchObject([{ what: "app 'leave_two'", reason: expect.stringContaining('at most one app') }]);
     expect(result.files).toEqual(folderWith());
+    const made = await pull({ folder: null, items });
+    expect(made.unpulled.map((u) => u.what)).toEqual(["app 'leave_app'", "app 'leave_two'"]);
+    expect([...made.files.keys()].filter((file) => file.startsWith('apps/'))).toEqual([]);
   });
 });
 

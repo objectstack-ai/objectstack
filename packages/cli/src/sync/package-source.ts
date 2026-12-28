@@ -200,8 +200,11 @@ export async function checkDocuments(manifest: Record<string, unknown>, docs: re
     const issues = (error as { issues?: unknown }).issues;
     for (const issue of Array.isArray(issues) && issues.length > 0 ? issues as unknown[] : [(error as Error).message]) {
       if (typeof issue === 'string') {
-        const about = ordered.find(({ doc }) => issue.includes(`'${doc.name}'`) || issue.includes(`"${doc.name}"`));
-        out.push({ ...(about ? { doc: about.doc } : {}), path: [], message: issue });
+        const named = ordered.map((o) => o.doc).filter((doc) => issue.includes(`'${doc.name}'`) || issue.includes(`"${doc.name}"`));
+        // Several of one type are a set, such as two apps: the refusal is about each of them.
+        const set = named.filter((doc) => named.some((other) => other !== doc && other.type === doc.type));
+        const about = set.length > 0 ? set.filter((doc) => doc.type === set[0]!.type) : named.slice(0, 1);
+        out.push(...(about.length > 0 ? about : [undefined]).map((doc) => ({ ...(doc ? { doc } : {}), path: [], message: issue })));
         continue;
       }
       const { path, message } = issue as { path: Array<string | number>; message: string };

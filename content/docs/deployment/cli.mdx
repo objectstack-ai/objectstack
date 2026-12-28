@@ -5418,8 +5418,10 @@ os pull com.acme.leave
 os pull com.acme.leave --url https://acme.example.com --token osk_…
 ```
 
-It writes files only, with one exception: a package made in Studio that has no
-folder yet is marked `syncable: true` on the server.
+It writes files only, with one exception: a package that is not marked
+`syncable: true` on the server yet, such as one made in Studio, is marked there.
+When the folder is gone and the package was synced from here before, it stops:
+bring the folder back from git, or pass `--replace` to write it again.
 
 | Flag | Env equivalent | Purpose |
 |---|---|---|
@@ -5431,7 +5433,8 @@ folder yet is marked `syncable: true` on the server.
 
 Exits `0` when the files hold everything the server has published, and `1` when
 something is not in the files yet: a conflict to resolve, an item that could not
-be written, or a stop. Each is named.
+be written, or a stop. Each is named. Answering no to a question changes nothing
+and exits `0`.
 
 ### What the config file may export
 

@@ -148,18 +148,21 @@ async function refusedByTheCheck(manifest: Record<string, unknown>, source: Pack
   };
   const touched = [...changed.keys(), ...gone];
   for (let findings = await check(); findings.length > 0 && refused.size < touched.length; findings = await check()) {
-    const named = findings.find(([key]) => key !== undefined && touched.includes(key) && !refused.has(key));
-    let blamed = named?.[0];
-    if (!blamed) {
+    const isTouched = (key: string | undefined): key is string => key !== undefined && touched.includes(key) && !refused.has(key);
+    const named = findings.find(([key]) => isTouched(key));
+    if (named) {
+      // One refusal that names several of them is about each, so none is pulled.
+      for (const [key, message] of findings) if (message === named[1] && isTouched(key)) refused.set(key, message);
+    } else {
+      let blamed: string | undefined;
       for (const key of touched) {
         if (!refused.has(key) && (await check(key)).length === 0) {
           blamed = key;
           break;
         }
       }
+      for (const key of blamed ? [blamed] : touched) if (!refused.has(key)) refused.set(key, findings[0]![1]);
     }
-    if (blamed) refused.set(blamed, (named ?? findings[0]!)[1]);
-    else for (const key of touched) if (!refused.has(key)) refused.set(key, findings[0]![1]);
   }
   return refused;
 }

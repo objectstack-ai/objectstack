@@ -723,6 +723,8 @@ class SourceGraph {
   constructor(
     private readonly ts: Ts,
     readonly projectRoot: string,
+    /** The changes are the caller's own ({@link AuthoredSourceWriteInput.stated}): `Field.select` is followed for these alone. */
+    private readonly stated: boolean,
   ) {}
 
   rel(file: SourceFileRec | string): string {
@@ -973,7 +975,7 @@ class SourceGraph {
     const transparent = target !== undefined
       && ((target.k === 'spec' && DEFINE_HELPER_RE.test(target.name))
         || (target.k === 'specMember' && target.member === 'create'));
-    if (target?.k === 'specMember' && target.owner === 'Field') {
+    if (target?.k === 'specMember' && target.owner === 'Field' && (this.stated || target.member !== 'select')) {
       const config = args[fieldConfigArgument(target.member, args[0] !== undefined && ts.isArrayLiteralExpression(this.unwrap(args[0]))) ?? args.length];
       if (config && !args.some((a) => ts.isSpreadElement(a))) {
         const built = this.resolveExpr(file, config, trail);
@@ -2297,7 +2299,7 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
   const { default: ts } = await import('typescript');
   const configPath = realpathSafe(input.configPath);
   const projectRoot = dirname(configPath);
-  const graph = new SourceGraph(ts, projectRoot);
+  const graph = new SourceGraph(ts, projectRoot, input.stated !== undefined);
   graph.crawl(configPath);
   const locator = new Locator(ts, graph, input.config, input.namedExports, configPath);
   const planner = new Planner(ts, graph, locator, input.stated !== undefined);

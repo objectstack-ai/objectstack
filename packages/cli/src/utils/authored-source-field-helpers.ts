@@ -11,7 +11,8 @@
  * follow it, held to the loaded value like any literal. The helpers that write
  * a key over the config (`autonumber`, `user`) are not here and stay a `helper`.
  *
- * `select` rebuilds its options, and the walk follows it all the same: an
+ * `select` rebuilds its options, so the walk follows it for a caller's stated
+ * changes alone, never for `os migrate meta`: an
  * option written as `{ label, value }` comes out as it was written, and one the
  * helper rebuilds (a bare string, a `value` in capitals) does not match the
  * loaded value, so an edit there is refused. Its config is its first argument,
