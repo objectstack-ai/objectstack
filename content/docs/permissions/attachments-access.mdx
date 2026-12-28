@@ -368,10 +368,15 @@ these holds:
   approval decision, the record under approval (for an attachment on several
   records, one of those they read): the same check that lets them attach a file.
   A record locked while its approval is pending does not take this away;
+- for a file on a task or a note, they may edit the task or note, or the record it
+  names, if they read that record. A task or note about no record is its editors'
+  alone;
+- for a file on an inbound mail, they may edit one of the records the mail is
+  linked to, own the mailbox it arrived in, or hold `manage_mailboxes`;
 - they uploaded the file;
 - they are the platform administrator;
 - no business record holds the file: an upload no record has claimed yet, or a
-  file of a platform object, such as a profile picture.
+  file of any other platform object, such as a profile picture.
   Files marked `acl: 'public_read'` are not affected either.
 
 Everyone else is refused by both download endpoints with

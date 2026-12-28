@@ -23,6 +23,10 @@
  *  - a part over the deployment's upload size limit is refused by the verb
  *    (`PAYLOAD_TOO_LARGE`) and leaves nothing behind, while the message and its
  *    other parts are stored, and the refusal is said at `error`, by name;
+ *  - [#46397] where an organization restricts downloads, a message's files are
+ *    downloaded by whoever may edit a record it is linked to, by its mailbox's
+ *    owner and by a `manage_mailboxes` holder; another reader gets the content
+ *    and no link, and somebody who does not read the message gets neither;
  *  - without the storage capability the message is stored without its parts,
  *    and that is said once.
  */
@@ -36,8 +40,13 @@ import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { StorageServicePlugin } from '@objectstack/service-storage';
 import type { DataEngineInsertOptions, EngineQueryOptions } from '@objectstack/spec/data';
-import type { IStorageService } from '@objectstack/spec/contracts';
-import { MAILBOX_SERVICE, type MailIngestService, MailboxServicePlugin } from './index.js';
+import {
+  FILE_ATTACHMENT_SERVICE,
+  FILE_DOWNLOAD_CONTROL_SERVICE,
+  type IFileAccessDelegate,
+  type IStorageService,
+} from '@objectstack/spec/contracts';
+import { MAILBOX_ADMIN_CAPABILITY, MAILBOX_SERVICE, type MailIngestService, MailboxServicePlugin } from './index.js';
 import { binaryBytes, messageWithParts, plainMessage, rfc822 } from './ingest/messages.fixture.js';
 
 const SYSTEM = { isSystem: true } as const;
@@ -73,7 +82,25 @@ class LoggerProbePlugin implements Plugin {
   }
 }
 
-async function bootKernel(options: { storage: boolean }) {
+/** Who may edit what, as `object/id`, and the switch an Enterprise distribution registers. */
+class DownloadRulesPlugin implements Plugin {
+  name = 'test.download-rules';
+  version = '1.0.0';
+  constructor(private readonly editable: Set<string>) {}
+  async init(ctx: PluginContext): Promise<void> {
+    // No door judges a file on a kernel with no sign-in at all.
+    ctx.registerService('auth', { api: { getSession: async () => undefined } });
+    ctx.registerService('security', {
+      explain: async (q: { object: string; recordId?: string }) => ({
+        allowed: true,
+        record: { visible: this.editable.has(`${q.object}/${q.recordId}`) },
+      }),
+    });
+    ctx.registerService(FILE_DOWNLOAD_CONTROL_SERVICE, { isRestricted: async () => true });
+  }
+}
+
+async function bootKernel(options: { storage: boolean; editable?: Set<string> }) {
   const probe = new LoggerProbePlugin();
   const kernel = new ObjectKernel({ logger: { level: 'fatal' } });
   await kernel.use(probe);
@@ -84,6 +111,7 @@ async function bootKernel(options: { storage: boolean }) {
     await kernel.use(new UploadLimitSettingsPlugin());
     await kernel.use(new StorageServicePlugin({ adapter: 'local', local: { rootDir }, registerRoutes: false }));
   }
+  if (options.editable) await kernel.use(new DownloadRulesPlugin(options.editable));
   await kernel.use(new MailboxServicePlugin());
   await kernel.bootstrap();
   // What the seam says from here on: it speaks only when it ingests.
@@ -93,6 +121,12 @@ async function bootKernel(options: { storage: boolean }) {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   await driver.connect();
   ql.registerDriver(driver, true);
+  if (options.editable) {
+    ql.registerApp({
+      id: 'com.objectstack.test.mail-files', name: 'Mail files', version: '1.0.0', type: 'plugin', scope: 'system',
+      objects: [{ name: 'deal', label: 'Deal', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }],
+    } as never);
+  }
   await ql.syncSchemas();
   const said = (spy: typeof error) => spy.mock.calls.map((args) => String(args[0]));
   return { kernel, ql, rootDir, errors: () => said(error), warnings: () => said(warn) };
@@ -247,6 +281,92 @@ describe('a message’s attachments, through the real file-attachments verb on a
     expect(said).toHaveLength(1);
     expect(said[0]).toContain('PAYLOAD_TOO_LARGE (413)');
     expect(said[0]).toContain('is NOT stored');
+  });
+});
+
+describe('[#46397] who downloads a message’s files where an organization restricts downloads', () => {
+  const editable = new Set<string>();
+  let booted: Awaited<ReturnType<typeof bootKernel>>;
+  let mailbox: string;
+
+  const insert = async (object: string, data: Row): Promise<string> =>
+    String(((await booted.ql.insert(object, data, { context: SYSTEM } satisfies DataEngineInsertOptions)) as Row).id);
+  /** One stored message with a PDF, linked to these deals. */
+  const messageOn = async (messageId: string, deals: string[]): Promise<string> => {
+    const stored = await booted.kernel
+      .getService<MailIngestService>(MAILBOX_SERVICE)
+      .ingest({ mailboxId: mailbox, raw: forwardWithFile(messageId) }, SYSTEM);
+    const id = (stored as { messageId: string }).messageId;
+    for (const deal of deals) {
+      await insert('sys_mail_association', {
+        organization_id: ORG_A, mail_message_id: id, object_name: 'deal', record_id: deal, matched_by: 'ingest',
+      });
+    }
+    return id;
+  };
+  /** `downloads`, `views` (the content and no link) or `nothing`. */
+  const reach = async (messageId: string, userId: string, systemPermissions: string[] = []): Promise<string> => {
+    const [attachment] = (await booted.ql.find('sys_attachment', {
+      where: { parent_object: 'sys_mail_message', parent_id: messageId, file_name: 'quote.pdf' },
+      context: SYSTEM,
+    } satisfies EngineQueryOptions)) as Row[];
+    const files = booted.kernel.getService<any>(FILE_ATTACHMENT_SERVICE);
+    try {
+      const read = await files.readRecordFileAs(
+        'sys_mail_message', messageId, { attachmentId: String(attachment!.id) },
+        { userId, tenantId: ORG_A, systemPermissions, isSystem: false }, { maxBytes: 1 << 20 },
+      );
+      expect(read.bytes).toBeTruthy();
+      return read.download === null ? 'views' : 'downloads';
+    } catch (err) {
+      expect((err as { status?: number }).status).toBe(404);
+      return 'nothing';
+    }
+  };
+
+  beforeAll(async () => {
+    booted = await bootKernel({ storage: true, editable });
+    mailbox = await insert('sys_mailbox', {
+      organization_id: ORG_A, name: 'Inbox', address: 'inbox@corp.test', owner_user_id: 'u_owner',
+    });
+    for (const id of ['d1', 'd2']) await insert('deal', { id, title: id, organization_id: ORG_A });
+  }, 60_000);
+
+  afterAll(async () => {
+    try {
+      await booted?.kernel.shutdown();
+    } catch {
+      /* best-effort teardown */
+    }
+    if (booted?.rootDir) await fs.rm(booted.rootDir, { recursive: true, force: true });
+  });
+
+  it('a mail on two records: an editor of either one, its mailbox’s owner and a mailbox administrator download; a reader views', async () => {
+    const message = await messageOn('<kernel-files-linked@corp.test>', ['d1', 'd2']);
+    editable.clear();
+    expect(await reach(message, 'u_reader')).toBe('views');
+    expect(await reach(message, 'u_owner')).toBe('downloads');
+    expect(await reach(message, 'u_admin', [MAILBOX_ADMIN_CAPABILITY])).toBe('downloads');
+    editable.add('deal/d2');
+    expect(await reach(message, 'u_reader')).toBe('downloads');
+  });
+
+  it('a mail no record matched: its mailbox’s owner and a mailbox administrator only', async () => {
+    const message = await messageOn('<kernel-files-pool@corp.test>', []);
+    expect(await reach(message, 'u_reader')).toBe('nothing');
+    expect(await reach(message, 'u_owner')).toBe('downloads');
+    expect(await reach(message, 'u_admin', [MAILBOX_ADMIN_CAPABILITY])).toBe('downloads');
+  });
+
+  it('the message names the mailbox service, which reads as the message does and answers no link of another mail', async () => {
+    expect(booted.ql.registry.getObject('sys_mail_message')?.fileAccessDelegate).toBe(MAILBOX_SERVICE);
+    const service: Required<IFileAccessDelegate> = booted.kernel.getService<MailIngestService>(MAILBOX_SERVICE);
+    const pooled = await messageOn('<kernel-files-delegate@corp.test>', []);
+    expect(await service.authorizeFileRead(pooled, { userId: 'u_reader' })).toBe(false);
+    expect(await service.authorizeFileRead(pooled, { userId: 'u_owner' })).toBe(true);
+    expect(await service.authorizeFileRead(pooled, undefined)).toBe(false);
+    expect(await service.downloadBasis(pooled, { userId: 'u_reader' })).toEqual({ own: false, records: [] });
+    expect(await service.downloadBasis('no_such_mail', { userId: 'u_owner' })).toEqual({ own: false, records: [] });
   });
 });
 
