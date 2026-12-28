@@ -288,10 +288,18 @@ export class RulePassProgress {
 
   /** A row for each of `rules` that has none, owing nothing. Never throws. */
   async ensure(rules: readonly string[], known: ReadonlyMap<string, RulePassRow>): Promise<void> {
-    for (const rule of rules) {
-      if (known.has(rule)) continue;
+    const rowOf = (rule: string) => ({ rule, owed: false, pass: randomUUID(), records_changed: 0 });
+    const missing = [...new Set(rules)].filter((rule) => !known.has(rule));
+    if (missing.length > 1) {
+      // An app just installed or switched on brings many at once. Refused as a
+      // whole (another process added one of them): each is then added alone.
+      const added = await this.engine.insert(SHARING_RULE_PASS_OBJECT, missing.map(rowOf), { context: SYSTEM_CTX })
+        .then(() => true, () => false);
+      if (added) return;
+    }
+    for (const rule of missing) {
       try {
-        await this.add({ rule, owed: false, pass: randomUUID(), records_changed: 0 });
+        await this.add(rowOf(rule));
       } catch (err) {
         this.warn(messageOf(err), rule);
       }

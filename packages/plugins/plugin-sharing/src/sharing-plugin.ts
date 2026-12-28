@@ -29,6 +29,8 @@ import {
   runAfterBoot,
   storedHookRow,
   isServiceNotRegisteredError,
+  admittingSessionAsk,
+  type ResolvedAuthzContext,
 } from '@objectstack/core';
 import type { EngineMiddleware, OperationContext } from '@objectstack/objectql';
 import { resolveEngineDeleteDispatch, resolveEngineUpdateDispatch } from '@objectstack/objectql';
@@ -214,6 +216,16 @@ export async function resolveDeclaredRuleScopes(
     if (read.length < DECLARED_RULE_ORGANIZATION_PAGE) return ids;
     after = page[page.length - 1];
   }
+}
+
+/** The request's headers as the Web `Headers` the session read takes. */
+function webHeadersOf(req: IHttpRequest): Headers {
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers ?? {})) {
+    if (value == null) continue;
+    headers.set(name, Array.isArray(value) ? value.join(',') : String(value));
+  }
+  return headers;
 }
 
 /**
@@ -1591,11 +1603,7 @@ export class SharingServicePlugin implements Plugin {
             const ql = engine;
             const verifiedContextFromRequest = async (req: IHttpRequest): Promise<ExecutionContext> => {
               try {
-                const headers = new Headers();
-                for (const [k, v] of Object.entries(req.headers ?? {})) {
-                  if (v == null) continue;
-                  headers.set(String(k), Array.isArray(v) ? v.join(',') : String(v));
-                }
+                const headers = webHeadersOf(req);
                 const getSession = async (h: any) => {
                   try {
                     // Both members are OPTIONAL on the contract, and that is
@@ -1669,6 +1677,17 @@ export class SharingServicePlugin implements Plugin {
             registerShareLinkRoutes(http, this.linkService, engine as SharingEngine, {
               basePath: this.options.shareLinkBasePath,
               contextFromRequest: verifiedContextFromRequest,
+              sessionHolds: (req, context) => {
+                // The envelope above carries which credential admitted the caller.
+                if ((context as ResolvedAuthzContext).credential !== 'session' || !context.userId) return undefined;
+                let authService: IAuthService | undefined;
+                try {
+                  authService = ctx.getService<IAuthService>('auth');
+                } catch {
+                  authService = undefined;
+                }
+                return admittingSessionAsk({ authService, headers: webHeadersOf(req), userId: context.userId });
+              },
               // The resolve answer's object label, in the request's locale. Read
               // per request: the i18n plugin may register after this one.
               i18n: () => {

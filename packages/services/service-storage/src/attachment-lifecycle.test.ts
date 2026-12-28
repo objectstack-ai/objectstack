@@ -62,7 +62,16 @@ function fakeEngine(seed: {
       assertEngineFindOnePredicate(object, options);
       return (tables[object] ?? []).find((r) => matches(r, options?.where ?? {})) ?? null;
     },
-    async update(object, data: any, _options) {
+    async update(object, data: any, options: any) {
+      if (options?.multi) {
+        // A predicate update: every matching row, answered as a count.
+        const matched = tables[object].filter((r) => matches(r, options.where));
+        for (const row of matched) {
+          updates.push({ object, data: { id: row.id, ...data } });
+          Object.assign(row, data);
+        }
+        return matched.length;
+      }
       updates.push({ object, data });
       const row = tables[object].find((r) => r.id === data.id);
       if (row) Object.assign(row, data);

@@ -233,12 +233,24 @@ function wasReleased(row: Record<string, unknown>): boolean {
  * exactly these two columns: `ttl { field: 'deleted_at' }` nominates the row
  * and the reap guard below confirms it on `status === 'deleted'`. A second
  * spelling of it would be a second thing for the sweep to miss.
+ *
+ * Only while the file is still `committed`, as its reader found it: an upload
+ * put back to `pending` in between stays `pending`.
  */
 async function writeTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>, fileId: string): Promise<void> {
   await engine.update(
     'sys_file',
-    { id: fileId, status: 'deleted', deleted_at: new Date().toISOString() },
-    { context: { ...SYSTEM_CTX } },
+    { status: 'deleted', deleted_at: new Date().toISOString() },
+    { where: { id: fileId, status: 'committed' }, multi: true, context: { ...SYSTEM_CTX } },
+  );
+}
+
+/** The other way: a file that something names again is an ordinary committed file. Any other file is left as it is. */
+export async function clearTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>, fileId: string): Promise<void> {
+  await engine.update(
+    'sys_file',
+    { status: 'committed', deleted_at: null },
+    { where: { id: fileId, status: 'deleted' }, multi: true, context: { ...SYSTEM_CTX } },
   );
 }
 
@@ -248,12 +260,17 @@ async function writeTombstone(engine: Pick<AttachmentLifecycleEngine, 'update'>,
  * rule, in ONE place because two write verbs now ask it (`afterDelete`, and
  * `afterUpdate` for a `file_id` re-point). Two copies of "is this file an
  * orphan, and may I tombstone it" is exactly the drift #10171 was filed
- * against; the verbs differ only in how they name the departed file id.
+ * against; the verbs differ only in how they name the departed file id. The
+ * removal of an attachment's oldest versions asks it too.
+ *
+ * It asks again after the write: a row that came to name the file in between
+ * takes the tombstone back. Whoever writes such a row clears a tombstone that
+ * was there before it, so between the two none is left on a named file.
  *
  * Best-effort throughout: a failure here must never fail the user's write.
  */
-async function tombstoneOrphanedFiles(
-  engine: AttachmentLifecycleEngine,
+export async function tombstoneOrphanedFiles(
+  engine: Pick<AttachmentLifecycleEngine, 'find' | 'findOne' | 'getObject' | 'update'>,
   logger: AttachmentLifecycleLogger,
   fileIds: readonly string[],
 ): Promise<void> {
@@ -263,6 +280,10 @@ async function tombstoneOrphanedFiles(
       const file = await engine.findOne('sys_file', { where: { id: fileId }, context: { ...SYSTEM_CTX } });
       if (!isLiveAttachmentsFile(file)) continue;
       await writeTombstone(engine, fileId);
+      if ((await findAttachmentSurfaceHolder(engine, fileId)) !== null) {
+        await clearTombstone(engine, fileId);
+        continue;
+      }
       logger.debug?.(`[storage] attachment lifecycle: tombstoned orphan sys_file ${fileId}`);
     } catch (err) {
       logger.warn(

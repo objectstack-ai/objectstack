@@ -76,7 +76,9 @@ import {
   isGrantActive,
   isUserBanInForce,
   readRequestedApiKeyExpiry,
+  keepWhileSessionHolds,
   signApiKeyExpiry,
+  type AdmittingSessionAsk,
   AuthzStoreUnavailableError,
 } from '@objectstack/core';
 import type { ApiKeyLifecyclePolicy } from '@objectstack/spec/contracts';
@@ -117,6 +119,7 @@ export interface ServiceAccountCaller {
 export interface ServiceAccountDataEngine {
   find(object: string, query?: unknown, options?: unknown): Promise<unknown>;
   insert(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
+  update(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
 }
 
 export interface ServiceAccountDoorDeps {
@@ -128,6 +131,8 @@ export interface ServiceAccountDoorDeps {
   /** The API-key lifecycle policy (`AuthManager.resolveApiKeyLifecyclePolicy`); absent ⇒ none configured. */
   resolveApiKeyLifecyclePolicy?(): ApiKeyLifecyclePolicy | Promise<ApiKeyLifecyclePolicy>;
   now?(): number;
+  /** Does the session that admitted the caller still hold in the store? Asked for what outlives the request. */
+  sessionHolds?: AdmittingSessionAsk;
   /**
    * The mount's logger. A membership failure that carries no vendor code is
    * answered with the generic message, and the error is handed here, once, at
@@ -402,6 +407,7 @@ export async function runRegisterServiceAccount(
     };
   }
 
+  await deps.sessionHolds?.();
   let userId: string;
   try {
     userId = await deps.runAtomically(async () => {
@@ -537,6 +543,9 @@ export async function runCreateServiceAccountKey(
     return fail(500, 'INTERNAL_ERROR', 'The API key could not be created.');
   }
   const id = str((Array.isArray(inserted) ? inserted[0] : inserted as Record<string, unknown> | undefined)?.id);
+
+  await keepWhileSessionHolds(deps.sessionHolds, async () =>
+    engine.update(API_KEY_OBJECT, { id, revoked: true }, { context: await authSystemWriteContext() }));
 
   // The raw key, once. Never logged.
   return {

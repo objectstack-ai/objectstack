@@ -19,11 +19,16 @@
  *    error page.
  *  - Any other error, and a storage that keeps nothing, draws the fallback.
  *
+ * An error belongs to the page that failed. Opening another path clears it, so
+ * one broken page never stands in for the working ones (objectstack#46520). A
+ * change of the query alone (a filter, a tab) is the same page and keeps it.
+ *
  * A part of a page with a boundary of its own (`SchemaErrorBoundary`) never
  * reaches this one: the page around it stands, so its Refresh waits for a click.
  */
 
 import { Component, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { isChunkFetchError } from '@object-ui/react';
 import { ErrorBoundary } from './ErrorBoundary.js';
 
@@ -80,6 +85,13 @@ async function serverAnswers(): Promise<boolean> {
   }
 }
 
+interface ChunkReloadProps {
+  children: ReactNode;
+  loading: ReactNode;
+  /** The path of the page drawn. */
+  path: string;
+}
+
 interface ChunkReloadState {
   error: Error | null;
   reloading: boolean;
@@ -90,7 +102,7 @@ interface ChunkReloadState {
  * thrown again from `render`, so the `ErrorBoundary` above draws its fallback;
  * that unmounts this one, and Try Again mounts a fresh one.
  */
-class ChunkReloadBoundary extends Component<{ children: ReactNode; loading: ReactNode }, ChunkReloadState> {
+class ChunkReloadBoundary extends Component<ChunkReloadProps, ChunkReloadState> {
   state: ChunkReloadState = { error: null, reloading: false };
 
   static getDerivedStateFromError(error: Error): ChunkReloadState {
@@ -101,9 +113,18 @@ class ChunkReloadBoundary extends Component<{ children: ReactNode; loading: Reac
     if (this.state.reloading) void this.reload(error);
   }
 
+  componentDidUpdate(prevProps: ChunkReloadProps, prevState: ChunkReloadState) {
+    // The person moved on while the server was being asked: draw their page.
+    if (this.state.error && prevState.error && prevProps.path !== this.props.path) {
+      this.setState({ error: null, reloading: false });
+    }
+  }
+
   private async reload(error: Error) {
     const id = failureId(error);
-    if ((await serverAnswers()) && recordReload(id)) window.location.reload();
+    const answers = await serverAnswers();
+    if (this.state.error !== error) return;
+    if (answers && recordReload(id)) window.location.reload();
     else this.setState({ reloading: false });
   }
 
@@ -117,9 +138,10 @@ class ChunkReloadBoundary extends Component<{ children: ReactNode; loading: Reac
 
 /** Wraps a whole page; `loading` is what it draws until the reload takes over. */
 export function PageErrorBoundary({ children, loading }: { children: ReactNode; loading: ReactNode }) {
+  const { pathname } = useLocation();
   return (
-    <ErrorBoundary>
-      <ChunkReloadBoundary loading={loading}>{children}</ChunkReloadBoundary>
+    <ErrorBoundary resetKey={pathname}>
+      <ChunkReloadBoundary loading={loading} path={pathname}>{children}</ChunkReloadBoundary>
     </ErrorBoundary>
   );
 }
