@@ -315,8 +315,8 @@ export class ReferencesAndMasterDetailFacet {
 
   /**
    * [#22519, #29029] The write's reference check for a `master_detail`,
-   * `lookup` or `user` field: does `id` name a row THIS CALLER can read? The
-   * two reads {@link resolveMasterDetailParent} reads a header with: the
+   * `lookup`, `user` or `tree` field: does `id` name a row THIS CALLER can read?
+   * The two reads {@link resolveMasterDetailParent} reads a header with: the
    * caller's read door ({@link masterDetailHeadersCallerReads}), then the
    * elevated, tenant-kept {@link referenceExists} for a row it returned. A row
    * the read door does not return is `false` — `reference_not_found`, exactly
@@ -329,8 +329,6 @@ export class ReferencesAndMasterDetailFacet {
    * a write that write sets off (#28881): its read door returns every row
    * ({@link masterDetailHeadersCallerReads}), so the row's existence in the
    * caller's tenant is what is asked.
-   *
-   * ⛔ Not `tree` — its value keeps the elevated existence probe alone.
    */
   static async callerReadableReferenceExists(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'masterDetailHeadersCallerReads' | 'referenceExists' | 'resolveObjectName'>, target: string, id: unknown, context: ExecutionContext | undefined): Promise<boolean | null> {
     // [#29029] An unresolvable target fails open here exactly as it does in

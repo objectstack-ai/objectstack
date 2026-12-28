@@ -157,6 +157,8 @@
  */
 
 import { operationUserMessage, type UserMessageCaller } from '@objectstack/core';
+import { handlerSourceWithheldFrom } from '@objectstack/metadata-core';
+import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import { sideCopyColumnsOf } from './side-copy-columns.js';
 import { FieldReferenceSchema, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
 import { CLOUD_PROVIDED_OBJECT_NAMES } from '@objectstack/spec/system';
@@ -197,6 +199,12 @@ export interface ParentFieldQueryGuard {
    * row's parent references (see "A referenced record's title").
    */
   readonly titleColumns: readonly string[];
+  /**
+   * Those of {@link columns} that hold a copy of the body of a stored-metadata
+   * row the row was written for, or text composed from it, when the object
+   * keeps one (see {@link storedBodyCopyColumnsRefused}).
+   */
+  readonly storedBodyCopyColumns?: readonly string[];
 }
 
 const remedy = (what: string, titles = '') =>
@@ -225,6 +233,8 @@ export const ACTIVITY_QUERY_GUARD: ParentFieldQueryGuard = Object.freeze({
   // texts, and the change code inside `metadata`. The stamped columns hold
   // field names, never a title.
   titleColumns: Object.freeze(['summary', 'record_label', 'metadata']),
+  // The copy of the written row, and the sentence composed from its changes.
+  storedBodyCopyColumns: Object.freeze(['summary', 'metadata']),
 });
 
 /** The compliance ledger: the before/after snapshots the CRUD mirror writes. */
@@ -365,6 +375,81 @@ export function pinnedParentObject(where: unknown, guarded: string): string | nu
   const parent = parseActivityParentObject({ object_name: [...pins][0] });
   return parent === guarded ? null : parent;
 }
+
+// ── Handler source is served to authors ───────────────────────────────────────
+
+/** An object name a pin can be judged by: a machine name, as stored. */
+const JUDGED_OBJECT_NAME = /^[a-z][a-z0-9_]*$/;
+
+/**
+ * Can a query whose condition is `where` match a row written for a
+ * stored-metadata row (`sys_metadata`, `sys_metadata_history`)?
+ *
+ * It cannot only when the condition pins `object_name` to other objects: an
+ * equality (a plain value or `{ $eq }`) or an `{ $in }` list, at the root or
+ * inside a root `$and` at any depth, every name a machine name outside the
+ * family. One such conjunct is enough, since every matched row satisfies it.
+ * Everything else can: no pin, a pin on one of the family, and a constraint
+ * that cannot be judged here (`$ne`, `$nin`, a name in another letter case,
+ * anything inside an `$or` or a `$not`).
+ */
+export function reachesStoredMetadataRow(where: unknown): boolean {
+  const pinsOthers = (value: unknown): boolean => {
+    let names: unknown[] | null = null;
+    if (typeof value === 'string') names = [value];
+    else if (isRecord(value) && Object.keys(value).length === 1) {
+      if (typeof value.$eq === 'string') names = [value.$eq];
+      else if (Array.isArray(value.$in) && value.$in.length > 0) names = value.$in;
+    }
+    return (
+      names !== null &&
+      names.every((name) => typeof name === 'string' && JUDGED_OBJECT_NAME.test(name) && !isStoredMetadataBodyObject(name))
+    );
+  };
+  const excluded = (condition: unknown): boolean => {
+    if (!isRecord(condition)) return false;
+    return Object.entries(condition).some(([key, value]) =>
+      key === '$and' && Array.isArray(value) ? value.some(excluded) : key === 'object_name' && pinsOthers(value),
+    );
+  };
+  return !excluded(where);
+}
+
+/**
+ * Handler source is served to authors (`handlerSourceWithheldFrom`,
+ * `@objectstack/metadata-core`), and a row of `guard.object` written for a
+ * stored-metadata row holds a copy of that row's body. The read serves the
+ * copy without the source; a query that filters, sorts, searches, groups or
+ * aggregates by the column that holds it would answer from the stored text.
+ * So for a caller who is no author, such a query is refused whenever it can
+ * match one of those rows ({@link reachesStoredMetadataRow}); pinned to other
+ * objects it is judged as before, for everyone.
+ *
+ * The columns of `named` the rule refuses, by role, or `null` when it refuses
+ * none. It asks no security service, so it holds where none is registered.
+ */
+export function storedBodyCopyColumnsRefused(
+  guard: ParentFieldQueryGuard,
+  where: unknown,
+  named: NamedValueBearingColumns,
+  context: unknown,
+): NamedValueBearingColumns | null {
+  const held = guard.storedBodyCopyColumns;
+  if (!held || held.length === 0) return null;
+  const refused: NamedValueBearingColumns = {
+    aggregate: named.aggregate.filter((c) => held.includes(c)),
+    predicate: named.predicate.filter((c) => held.includes(c)),
+  };
+  if (refused.aggregate.length === 0 && refused.predicate.length === 0) return null;
+  if (!handlerSourceWithheldFrom(context)) return null;
+  return reachesStoredMetadataRow(where) ? refused : null;
+}
+
+const STORED_BODY_COPY_REMEDY =
+  ' A row written for a stored metadata item holds a copy of its document, and the source of a handler in it is ' +
+  'served to a caller who may author metadata (manage_metadata or studio.access). Name the other objects the ' +
+  'query is about by equality on object_name, or leave these columns out of the filter, sort, search, grouping ' +
+  'and aggregation.';
 
 /**
  * Does the security answer for `context` withhold any field of `object`?
@@ -569,14 +654,15 @@ export function parentFieldQueryRefusal(
   operation: string,
   named: NamedValueBearingColumns,
   caller?: UserMessageCaller | null,
+  remedy: string = guard.remedy,
 ): ParentFieldQueryRefusal {
   const aggregateRole = operation === 'aggregate' && named.aggregate.length > 0;
   const fields = aggregateRole ? named.aggregate : [...new Set([...named.predicate, ...named.aggregate])];
   const message = aggregateRole
-    ? `[Security] Field read denied: not permitted to aggregate [${fields.join(', ')}] on '${guard.object}'.${guard.remedy}`
+    ? `[Security] Field read denied: not permitted to aggregate [${fields.join(', ')}] on '${guard.object}'.${remedy}`
     : `[Security] Access denied: query on '${guard.object}' references field(s) not readable by the caller: ` +
       `${fields.join(', ')}. Filtering, sorting, grouping, or aggregating by a hidden field ` +
-      `would leak its values (filter oracle) — remove these predicates or grant field read access.${guard.remedy}`;
+      `would leak its values (filter oracle) — remove these predicates or grant field read access.${remedy}`;
   const err = new Error(message) as ParentFieldQueryRefusal;
   err.name = 'PermissionDeniedError';
   err.code = 'PERMISSION_DENIED';
@@ -664,12 +750,31 @@ export async function withheldSearchColumns(
   logger: FieldRedactionLogger,
 ): Promise<string[] | undefined> {
   const context = request.context as { isSystem?: boolean } | undefined;
-  if (!context || context.isSystem || !security) return undefined;
-  const inSet = guard.columns.filter((c) => request.searchFields.includes(c));
-  if (inSet.length === 0) return undefined;
+  if (!context || context.isSystem) return undefined;
+  const resolved = guard.columns.filter((c) => request.searchFields.includes(c));
+  if (resolved.length === 0) return undefined;
+  // The copy columns first, by their own rule; the rest by the field answer.
+  const copies =
+    storedBodyCopyColumnsRefused(guard, request.where, { aggregate: [], predicate: resolved }, request.context)?.predicate ?? [];
+  const inSet = resolved.filter((c) => !copies.includes(c));
+  const byFields =
+    security && inSet.length > 0 ? await fieldWithheldSearchColumns(engine, guard, security, request, inSet, logger) : [];
+  const withheld = resolved.filter((c) => copies.includes(c) || byFields.includes(c));
+  return withheld.length > 0 ? withheld : undefined;
+}
+
+/** The part of {@link withheldSearchColumns} the security answer decides, over `inSet`. */
+async function fieldWithheldSearchColumns(
+  engine: ParentObjectRegistryEngine,
+  guard: ParentFieldQueryGuard,
+  security: FieldVisibilitySource,
+  request: { where: unknown; context: unknown },
+  inSet: string[],
+  logger: FieldRedactionLogger,
+): Promise<string[]> {
   const asPredicate = (columns: string[]): NamedValueBearingColumns => ({ aggregate: [], predicate: columns });
   if (!(await guardRefuses(engine, guard, security, request.where, asPredicate(inSet), request.context, logger))) {
-    return undefined;
+    return [];
   }
   const parent = pinnedParentObject(request.where, guard.object);
   if (parent !== null && reachesSideCopy(guard.object, parent, asPredicate(inSet))) {
@@ -699,6 +804,8 @@ function installParentFieldQueryGuard(
       }
       const named = namedValueBearingColumns(ctx.ast, guard.columns);
       if (named.aggregate.length === 0 && named.predicate.length === 0) return next();
+      const copies = storedBodyCopyColumnsRefused(guard, ctx.ast.where, named, ctx.context);
+      if (copies) throw parentFieldQueryRefusal(guard, ctx.operation, copies, ctx.context, STORED_BODY_COPY_REMEDY);
       // No security service: the redaction serves every value whole, so a
       // predicate over it discloses nothing the rows do not.
       const security = getSecurity();
