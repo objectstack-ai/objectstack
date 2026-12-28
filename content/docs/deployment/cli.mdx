@@ -3907,8 +3907,7 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    declared `requires` token and reports each finding as an **advisory**, in
    the sentence `os validate` prints: a cloud-only token, an `enterprise` token
    whose package is not installed, and an `enterprise` token whose package
-   resolves but which no plugin in `plugins[]` provides (for
-   `hierarchy-security`, the hierarchy scopes then behave as owner-only). These
+   resolves but which no plugin in `plugins[]` provides. These
    never change `os verify`'s exit status, including the cloud-only tokens
    `os validate` refuses.
 2. **Runtime.** Boot the app in-process and exercise it through the real HTTP
@@ -5397,6 +5396,44 @@ export default defineStack({
   actions: Object.values(actions),
 });
 ```
+
+### Syncable packages
+
+A syncable package is a small package of plain data that declares
+`syncable: true` in its manifest: objects with their fields, list views, an app
+and translations, one definition per file in `packages/<package id>/`. It is
+stored on the server, where people edit it in Studio, and its files are kept in
+step with it. It is never built as code.
+
+#### `os pull`
+
+Brings the changes made in the interface of a running server into the files of a
+syncable package. A change made on both sides is left in the file with git
+conflict marks.
+
+```bash
+os pull                          # the project's one syncable package
+os pull com.acme.leave
+os pull com.acme.leave --url https://acme.example.com --token osk_…
+```
+
+It writes files only, with one exception: a package that is not marked
+`syncable: true` on the server yet, such as one made in Studio, is marked there.
+When the folder is gone and the package was synced from here before, it stops:
+bring the folder back from git, or pass `--replace` to write it again.
+
+| Flag | Env equivalent | Purpose |
+|---|---|---|
+| `id` (positional) | — | The package's id, which is the name of its folder in `packages/`. Not needed when the project has one syncable package |
+| `-u, --url <url>` | `OS_RUNTIME_URL` | Base URL of the server. Default: the runtime [`os environments use-runtime`](#deploy-to-a-self-hosted-runtime) remembered, else `http://localhost:3000` |
+| `-t, --token <key>` | `OS_RUNTIME_TOKEN` | An API key that server issued. Default: the remembered runtime's key, when the URL is that runtime |
+| `-y, --yes` | — | Do not ask before writing to a server that is not on this machine |
+| `--replace` | — | Make the files equal to the server, discarding what only the files hold. It lists the changes and asks on a terminal; `--yes` does not answer that question |
+
+Exits `0` when the files hold everything the server has published, and `1` when
+something is not in the files yet: a conflict to resolve, an item that could not
+be written, or a stop. Each is named. Answering no to a question changes nothing
+and exits `0`.
 
 ### What the config file may export
 

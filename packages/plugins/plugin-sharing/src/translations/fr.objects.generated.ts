@@ -159,6 +159,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Uniquement au sein de l’entreprise de l’enregistrement",
         help: "Uniquement pour le type de destinataire « Poste ». Partage chaque enregistrement seulement avec les titulaires du poste dont l’affectation couvre l’entreprise de l’enregistrement : une affectation dans cette entreprise ou au-dessus. Les enregistrements sans entreprise vont aux titulaires au sommet du groupe. Ne change rien tant qu’il y a moins de deux entreprises."
       },
+      recipient_expand_as: {
+        label: "Portée de l’unité commerciale",
+        help: "Pour une règle qui partage chaque enregistrement avec l’unité commerciale indiquée dans l’un de ses champs : si les unités subordonnées sont incluses. Pas encore disponible."
+      },
       access_level: {
         label: "Niveau d’accès",
         help: "Ce que les destinataires peuvent faire des enregistrements correspondants — les lire, ou les lire et les modifier.",

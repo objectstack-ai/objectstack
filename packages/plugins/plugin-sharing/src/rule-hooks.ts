@@ -17,6 +17,7 @@ import {
   type AffectedRows,
 } from './bulk-recompute.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
+import { followsRecordUnits } from './record-unit-hooks.js';
 import { checkRecordGrantsAfterCommit } from './record-pass-after-commit.js';
 import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 
@@ -181,21 +182,28 @@ function restoredRowsOf(result: unknown): Array<{ object: string; id: string }> 
  * (`ERR_SUMMARY_RECOMPUTE`, its rows written) re-evaluates them and rethrows.
  * A failed evaluation logs and never fails the restore, as a hook's does.
  *
+ * [ADR-0172 D2] A row on an object that a rule may take its business unit from is
+ * settled for those rules too, with a rule on the object or without, as an insert is.
+ * Not by a hook pair on the restore: that would build a context for every row of
+ * every restore, and a restore over two datasources has no transaction to run it in.
+ *
  * Registered once per engine: the engine has no per-middleware unregister, so
  * the object set it acts on is read live from the last {@link bindRuleHooks}.
  */
 export function bindRuleRestoreRecompute(
   engine: MinimalEngine,
-  service: Pick<SharingRuleService, 'evaluateAllForRecord'>,
+  service: Pick<SharingRuleService, 'evaluateAllForRecord'> & Partial<Pick<SharingRuleService, 'recordUnitWrites'>>,
   logger?: MinimalLogger,
 ): boolean {
   if (typeof engine.registerMiddleware !== 'function') return false;
   if (restoreWatchedEngines.has(engine)) return true;
   const regrant = async (result: unknown): Promise<void> => {
     const bound = boundRuleObjects.get(engine);
-    if (!bound || bound.size === 0) return;
+    // [ADR-0172 D2] One restore is one call, whose records together have one bound on the wait for a lock.
+    const call = { dispatch: { scope: {} } };
     for (const row of restoredRowsOf(result)) {
-      if (!bound.has(row.object)) continue;
+      if (followsRecordUnits(engine, row.object)) await service.recordUnitWrites?.follow(row.object, [row.id], call);
+      if (!bound?.has(row.object)) continue;
       try {
         await service.evaluateAllForRecord(row.object, row.id, SYSTEM_CTX as any);
       } catch (err: any) {
@@ -638,8 +646,13 @@ export function bindRuleObjectEnforcementGuard(
       const refusal = sharing.sharingRuleObjectRefusal(object);
       if (refusal) throw new SharingRuleObjectNotEnforcedError(object, refusal);
     }
-    const left = { object_name: String(object ?? previous?.object_name ?? ''), recipient_type: data.recipient_type ?? previous?.recipient_type };
-    if (left.object_name === '' || (previous?.object_name === left.object_name && previous.recipient_type === left.recipient_type)) return;
+    const left = {
+      object_name: String(object ?? previous?.object_name ?? ''),
+      recipient_type: data.recipient_type ?? previous?.recipient_type,
+      recipient_expand_as: data.recipient_expand_as === undefined ? previous?.recipient_expand_as as string | undefined : data.recipient_expand_as,
+    };
+    if (left.object_name === '' || (previous?.object_name === left.object_name && previous.recipient_type === left.recipient_type
+      && (previous.recipient_expand_as || null) === (left.recipient_expand_as || null))) return;
     const refusal = rules?.unitRuleRefusal(left);
     if (refusal) throw new SharingRuleObjectNotEnforcedError(left.object_name, refusal);
   };

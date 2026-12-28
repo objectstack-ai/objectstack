@@ -589,8 +589,8 @@ export interface ExplainEngineDeps {
   fixedReadLeafRefusalLog?: ReadableIdsRefusalLog;
   /**
    * [#26188 · ADR-0057] Is a hierarchy resolver mounted (the
-   * `hierarchy-scope-resolver` service the enterprise `hierarchy-security`
-   * capability registers)? Without one the sharing service evaluates a
+   * `hierarchy-scope-resolver` service, which record sharing brings)?
+   * Without one the sharing service evaluates a
    * hierarchy read depth as 'own', and the depth layer's record cell says so
    * instead of blaming the depth. Absent → not known, and the cell reads as
    * before.
@@ -2798,7 +2798,7 @@ async function applyRecordAttribution(
                       // above as admitted, never as this.
                       : depthScope !== 'org' && deps.hierarchyResolverMounted?.() === false
                         ? depthRecord(sharingMatches === false ? 'excluded' : 'not_evaluated',
-                            "Hierarchy resolver absent — requires enterprise; depth evaluated as 'own'. The caller's " +
+                            "Hierarchy resolver absent; depth evaluated as 'own'. The caller's " +
                             `'${depthScope}' read depth reaches no owner beyond the caller on this deployment` +
                             (sharingMatches === false
                               ? `, and the record's owner (${ownerLabel}) is not the caller; a share may still widen ` +

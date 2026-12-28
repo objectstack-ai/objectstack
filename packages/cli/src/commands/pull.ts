@@ -1,0 +1,123 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `objectstack pull [ID]` — bring what people changed in the interface into a
+ * syncable package's files (ADR-0171 D6).
+ *
+ * It writes files only, with one exception: a package that does not
+ * say `syncable: true` on the server yet is marked so there.
+ */
+
+import { Command, Flags } from '@oclif/core';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { isExitSignal, printError, printHeader, printInfo, printSuccess, printStep, printWarning } from '../utils/format.js';
+import { NoCommonSync, computePull, type PullResult } from '../sync/pull.js';
+import { SyncStop, confirmed, findingLines, openSyncSession, readServed, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
+import { writeSyncState } from '../sync/state.js';
+
+export default class Pull extends Command {
+  static override description =
+    'Bring the changes made in the interface of a running server into the files of a syncable package (`packages/ID/`). '
+    + 'A change made on both sides is left in the file with git conflict marks';
+
+  static override examples = [
+    '$ os pull',
+    '$ os pull com.acme.leave',
+    '$ os pull com.acme.leave --url https://acme.example.com --token osk_...',
+  ];
+
+  static override args = syncArgs;
+
+  static override flags = {
+    ...syncFlags,
+    replace: Flags.boolean({
+      description: 'Make the files equal to the server, discarding what only the files hold. Asks first',
+      default: false,
+    }),
+  };
+
+  async run(): Promise<void> {
+    const { args, flags } = await this.parse(Pull);
+    printHeader('Pull');
+    try {
+      const complete = await this.pull(await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token }), flags);
+      if (!complete) this.exit(1);
+    } catch (error) {
+      if (isExitSignal(error)) throw error;
+      printError((error as Error).message);
+      if (error instanceof SyncStop) for (const line of error.details) console.log(`    ${line}`);
+      this.exit(1);
+    }
+  }
+
+  /** Resolves false when something of the server is not in the files yet. */
+  private async pull(session: SyncSession, flags: { yes: boolean; replace: boolean }): Promise<boolean> {
+    const { id, server, folder } = session;
+    printStep(`Reading '${id}' from ${server.url}`);
+    const held = await server.package(id);
+    if (!held) throw new SyncStop(`${server.url} holds no package '${id}', so there is nothing to pull. No file was changed.`);
+    if (!folder && session.state && !flags.replace) {
+      throw new SyncStop(`packages/${id} was synced before and is gone.`, ['Bring the folder back from git, or pass --replace to write it again from the server.']);
+    }
+    const served = await readServed(session, held);
+
+    const result = await computePull({ ...session, served, replace: flags.replace }).catch((error: unknown) => {
+      if (!(error instanceof NoCommonSync)) throw error;
+      throw new SyncStop(error.message, [...error.differences, 'To take the server\'s side, pass --replace: the files are made equal to it.']);
+    });
+    for (const { type, name } of served.drafts) printInfo(`Not pulled: ${type} '${name}' has a draft that nobody published yet.`);
+
+    if (flags.replace && folder && result.changes.length > 0) {
+      this.report(result);
+      if (!await confirmed(`Make packages/${id} equal to ${server.url}?`, server, { yes: flags.yes, always: true })) return this.declined();
+    }
+    if (held.manifest.syncable !== true) {
+      printInfo(`'${id}' is not marked as synced yet: this sets \`syncable: true\` on it at ${server.url}.`);
+      if (!await confirmed('Go on?', server, { yes: flags.yes })) return this.declined();
+      await server.request('PATCH', `/packages/${encodeURIComponent(id)}`, { syncable: true });
+    }
+    writeFolder(session, result);
+    writeSyncState(session.stateFile, result.state);
+    if (!flags.replace || !folder) this.report(result);
+    return this.close(session, result);
+  }
+
+  /** Somebody answered no on purpose: not a failure. */
+  private declined(): true {
+    printInfo('Stopped. Nothing was changed.');
+    return true;
+  }
+
+  private report({ changes }: PullResult): void {
+    for (const change of changes) console.log(`    ${change[0]!.toUpperCase()}${change.slice(1)}`);
+  }
+
+  private close({ id, packageDir, projectRoot, server }: SyncSession, { changes, unpulled, notes, conflicts }: PullResult): boolean {
+    for (const note of notes) printWarning(`${note[0]!.toUpperCase()}${note.slice(1)}`);
+    if (unpulled.length > 0) {
+      printWarning('Not pulled, and still only on the server:');
+      for (const { what, reason, file, line } of unpulled) {
+        const [text] = findingLines([{ file: file ?? '', ...(line === undefined ? {} : { line }), message: reason }], packageDir, projectRoot);
+        console.log(`    ${what}: ${file ? text : reason}`);
+      }
+    }
+    if (conflicts.length > 0) {
+      printWarning('Changed on both sides. Open each file, keep one side, and delete the marker lines:');
+      for (const file of conflicts) console.log(`    packages/${id}/${file}`);
+      return false;
+    }
+    if (unpulled.length > 0) return false;
+    printSuccess(changes.length === 0 ? `packages/${id} already holds everything on ${server.url}` : `packages/${id} now holds the changes made on ${server.url}`);
+    return true;
+  }
+}
+
+function writeFolder({ packageDir, folder }: SyncSession, { files }: PullResult): void {
+  for (const [rel, text] of files) {
+    if (folder?.get(rel) === text) continue;
+    mkdirSync(dirname(join(packageDir, rel)), { recursive: true });
+    writeFileSync(join(packageDir, rel), text);
+  }
+  for (const rel of folder?.keys() ?? []) if (!files.has(rel)) rmSync(join(packageDir, rel));
+}

@@ -2561,21 +2561,22 @@ describe('#26146 — ledger rows below the child level are graded and counted', 
 // (`object.externalSharingModel`, `dead`) in the SAME call: one ledger load,
 // one warning, so the silence is a reading and not a lint that stopped loading
 // ledgers (which also answers []).
-describe('report period and export (#26548 — both live, read by the report renderer)', () => {
+describe('report period, export and reader filters (#26548, #46446 — live, read by the report renderer)', () => {
   const LIT = { objects: [{ name: 'widget', externalSharingModel: 'read' }] };
   const report = (extra: Record<string, unknown> = {}) => ({
     reports: [{ name: 'pipeline', label: 'Pipeline', type: 'summary', dataset: 'sales', rows: ['stage'], values: ['revenue'], ...extra }],
   });
 
-  it('is silent on an authored `dateRange` and `exportOptions` — both rows are `live`, cite the renderer, and carry no author warning', () => {
-    const findings = lintLivenessProperties({ ...LIT, ...report({ dateRange: { dimension: 'close_date' }, exportOptions: { formats: ['csv'] } }) });
+  it('is silent on an authored `dateRange`, `exportOptions` and `userFilters` — each row is `live`, cites the renderer, and carries no author warning', () => {
+    const findings = lintLivenessProperties({ ...LIT, ...report({ dateRange: { dimension: 'close_date' }, exportOptions: { formats: ['csv'] }, userFilters: { dimensions: ['account'] } }) });
     expect(ruleOf(findings, 'externalSharingModel')).toBe(LIVENESS_DEAD_PROPERTY);
-    expect(findings.filter((f) => /`(dateRange|exportOptions)`/.test(f.message))).toEqual([]);
+    expect(findings.filter((f) => /`(dateRange|exportOptions|userFilters)`/.test(f.message))).toEqual([]);
     const props = JSON.parse(readFileSync(join(shippedLedgerDir(), 'report.json'), 'utf8')).props;
     // Anti-vacuity: each row is the shape this silence pin exists for.
     for (const [key, evidence] of [
       ['dateRange', 'ui/packages/plugin-report/src/ReportDateRange.tsx#reportTimeWindow'],
       ['exportOptions', 'ui/packages/plugin-report/src/ReportExport.tsx#ReportExportControl'],
+      ['userFilters', 'ui/packages/plugin-report/src/ReportUserFilters.tsx#useReportUserFilters'],
     ] as const) {
       expect(props[key].status).toBe('live');
       expect(props[key]).not.toHaveProperty('authorWarn');
@@ -2584,7 +2585,7 @@ describe('report period and export (#26548 — both live, read by the report ren
     }
   });
 
-  it('CONTROL — a report declaring neither key draws no warning', () => {
+  it('CONTROL — a report declaring none of the keys draws no warning', () => {
     expect(lintLivenessProperties(report())).toEqual([]);
   });
 });

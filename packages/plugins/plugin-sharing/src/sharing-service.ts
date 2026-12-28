@@ -539,8 +539,8 @@ export const PHANTOM_ANCHOR_WRITE_DENY_NOTICE =
 
 /**
  * [ADR-0057] The provider of the `hierarchy-security` capability, read from the
- * capability registry so this line names the SAME package `os validate`,
- * `os verify` and `os serve` name for the token.
+ * capability registry so the notices name the package the platform names for
+ * the token.
  */
 const HIERARCHY_SECURITY_PROVIDER =
   PLATFORM_CAPABILITY_PROVIDERS['hierarchy-security'].package;
@@ -551,14 +551,15 @@ const HIERARCHY_SECURITY_PROVIDER =
  * while no `hierarchy-scope-resolver` service is registered — the moment
  * {@link SharingService.resolveOwnerScopeIds} falls back to owner-only. A
  * functional degradation (the scope is narrower, nothing is lost), hence WARN.
- * The CLI says the same at `os serve` start; this is the line a runtime booted
- * without the CLI prints.
+ * `SharingServicePlugin` hands the service its own resolver, or the one a
+ * distribution registers. So this is the line of a host that builds the service
+ * itself without one, and of a distribution's resolver that could not be built:
+ * the error `hierarchy-wiring.ts` logs before it names that cause.
  */
 export const HIERARCHY_RESOLVER_ABSENT_NOTICE =
-  '[sharing] hierarchy scope NOT widened: capability "hierarchy-security" has no provider — ' +
-  `no hierarchy-scope-resolver service is registered (${HIERARCHY_SECURITY_PROVIDER} provides it), ` +
+  '[sharing] hierarchy scope NOT widened: this service was given no hierarchy resolver, ' +
   'so the hierarchy scopes (`own_and_reports`, `unit`, `unit_and_below`) behave as owner-only. ' +
-  `Install ${HIERARCHY_SECURITY_PROVIDER} and add its plugin to \`plugins[]\` to widen them. ` +
+  `Mount SharingServicePlugin of ${HIERARCHY_SECURITY_PROVIDER}, which brings one, to widen them. ` +
   'Logged once per boot.';
 
 /**
@@ -1963,7 +1964,7 @@ export class SharingService implements ISharingService {
    * yes. [ADR-0111 D1 DEPTH] A HIERARCHY MANAGER whose write DEPTH
    * (`unit` / `unit_and_below` / `own_and_reports`) covers the record's owner →
    * yes. Everything else — a missing record, a principal-less context, a probe
-   * failure, a deployment without plugin-security or the enterprise resolver —
+   * failure, a deployment without plugin-security or a hierarchy resolver —
    * fails CLOSED to `false`.
    */
   async canManageShares(

@@ -8,6 +8,7 @@ import { analyticsCarrierFilter } from './analytics-carrier-filter';
 import { ChartConfigSchema } from './chart.zod';
 import { DATE_RANGE_DEFAULT_RANGES, SINGLE_SERIES_CHART_TYPES } from './dashboard.zod';
 import { ReportExportOptionsSchema } from './list-view-export-options';
+import { ReportUserFiltersSchema, checkReportUserFilters } from './report-user-filters';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 import { I18nLabelSchema } from './i18n.zod';
 
@@ -344,6 +345,13 @@ const JOINED_CONTAINER_EXPORT_OPTIONS_REFUSED =
   + 'table it draws. Delete `exportOptions`; to export one of these slices, give it a non-joined '
   + 'report of its own.';
 
+/** The same refusal for `userFilters` (#46446): a choice is applied to one dataset's query. */
+const JOINED_CONTAINER_USER_FILTERS_REFUSED =
+  'a `joined` report takes no `userFilters`: its blocks may bind different datasets, so one choice cannot '
+  + 'name a dimension in every block, and a block has no `userFilters` of its own. Delete `userFilters`; to '
+  + 'let the reader narrow one of these slices, give it a non-joined report of its own with that '
+  + '`userFilters`.';
+
 /**
  * The answer to `subscription` / `schedule` on a report (#26548). A scheduled
  * delivery of a report was weighed beside its date range and export and not
@@ -356,8 +364,8 @@ const REPORT_SUBSCRIPTION_NOT_OFFERED =
   + 'schedule, so there is no key for it. Delete the key. The period a report covers is its '
   + '`dateRange`, and the download of its table is `exportOptions`.';
 
-/** A block's answer to `dateRange` / `exportOptions`: the container's keys, refused there too. */
-const BLOCK_NON_JOINED_REPORT_KEY = (key: 'dateRange' | 'exportOptions'): string =>
+/** A block's answer to `dateRange` / `exportOptions` / `userFilters`: the container's keys, refused there too. */
+const BLOCK_NON_JOINED_REPORT_KEY = (key: 'dateRange' | 'exportOptions' | 'userFilters'): string =>
   `\`${key}\` is a key of a non-joined report, not of a block, and a \`joined\` container refuses it `
   + 'as well. Give the slice a non-joined report of its own and declare it there.';
 
@@ -466,12 +474,14 @@ export const JoinedReportBlockSchema = lazySchema(() => strictObject({
     // closed shape, so the prescription is what an author who keeps writing it
     // is answered with (build-schemas check (c) proof 4 reads it from here).
     chart: JOINED_BLOCK_CHART_RETIRED,
-    // #26548 — two keys of a NON-joined report: one dataset's date window and
-    // the export of the one table it draws. A joined container refuses both
-    // (see `JOINED_CONTAINER_DATE_RANGE_REFUSED`), so there is no layer above
-    // to point at either.
+    // #26548, #46446 — three keys of a NON-joined report: one dataset's date
+    // window, the export of the one table it draws, and the filters its reader
+    // is given. A joined container refuses all three (see
+    // `JOINED_CONTAINER_DATE_RANGE_REFUSED`), so there is no layer above to
+    // point at either.
     dateRange: BLOCK_NON_JOINED_REPORT_KEY('dateRange'),
     exportOptions: BLOCK_NON_JOINED_REPORT_KEY('exportOptions'),
+    userFilters: BLOCK_NON_JOINED_REPORT_KEY('userFilters'),
   },
 }, {
   /** Stable id for the block (used as react key, telemetry, deeplinks). */
@@ -800,6 +810,45 @@ export const ReportSchema = lazySchema(() => strictObject({
   ),
 
   /**
+   * The filters the reader is given (#46446): one record picker per named
+   * dimension of the dataset, above the report, in this order.
+   *
+   * A list view's and a page's `userFilters` under a report's own word:
+   * `{ dimensions: [...] }` where they write `{ fields: [...] }`. A named
+   * dimension need not be in `rows` or `columns`, so a report by item can be
+   * narrowed to an item group it does not show. Its field must point to
+   * records (`lookup`, `master_detail`, `tree` or `user`); a name the dataset
+   * does not declare, or one that points to no records, is refused by the
+   * `@objectstack/lint` rule `validate-report-user-filters.ts` (`os validate`,
+   * `os build`, and the report publish door), because this schema parses
+   * without the dataset.
+   *
+   * Lowering (the renderer's contract): a choice becomes one filter on the
+   * object field the dimension reads — any of the chosen records within one
+   * control, every control together — ANDed with `runtimeFilter`, `dateRange`
+   * and the dataset's own filter. So the numbers, the totals, the chart, the
+   * comparison, the export and the records behind a number all follow it.
+   *
+   * When the records it points to form a tree (their object has a `tree`
+   * field), a choice covers the chosen record and every record below it. For a
+   * reader who may not read that `tree` field it covers the chosen record only.
+   * Every control says which of the two it counts. An object with more than one
+   * `tree` field is followed by the first of them the reader may read, so two
+   * readers may get different records below one choice.
+   *
+   * The choice is the reader's: it is never saved into the report, it only
+   * narrows, and it grants nothing. A picker offers the records the reader may
+   * open, and a dimension whose field or object the reader may not read has no
+   * control.
+   *
+   * Refused on a `joined` report — see {@link JOINED_CONTAINER_USER_FILTERS_REFUSED}.
+   */
+  userFilters: ReportUserFiltersSchema.optional().describe(
+    'Filters the reader is given: `{ dimensions: [...] }`, dataset dimensions that point to records, one record '
+    + 'picker each; a choice in a tree covers the records below it (refused on a joined report)',
+  ),
+
+  /**
    * What the report's export control offers (ruling 6408567749 on #25873,
    * letter B; #26548). The members are the list export block's
    * (`view.exportOptions`), narrowed to what a report table needs — see
@@ -930,10 +979,14 @@ export const ReportSchema = lazySchema(() => strictObject({
     if (r.exportOptions !== undefined) {
       ctx.addIssue({ code: 'custom', message: JOINED_CONTAINER_EXPORT_OPTIONS_REFUSED, path: ['exportOptions'] });
     }
+    if (r.userFilters !== undefined) {
+      ctx.addIssue({ code: 'custom', message: JOINED_CONTAINER_USER_FILTERS_REFUSED, path: ['userFilters'] });
+    }
   } else {
     checkReportOrder(r, ctx);
     checkReportChartSeriesSplit(r, ctx);
     checkReportHideZeroRows(r, ctx);
+    checkReportUserFilters(r, ctx);
   }
 }));
 

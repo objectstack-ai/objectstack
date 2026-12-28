@@ -459,7 +459,7 @@ export type { OpenUnit } from './unit-detach.js';
 // A write the database may refuse, inside a transaction that goes on, and
 // whether that is possible now: read by plugin-sharing's grant writer and by a
 // flow's `create_record` over a list.
-export { canRunInSavepoint, runInSavepoint } from './open-transaction.js';
+export { canRunInSavepoint, inSeparateTransaction, openCommitGroup, runInSavepoint } from './open-transaction.js';
 export type { OpenTransactionKind } from './open-transaction.js';
 export type { HookRunAs, HookRunAsRef, RunAsDerivableApi } from './hook-run-as.js';
 // Boot guard: thrown by `ObjectQL.init()` when a registered driver's connect()

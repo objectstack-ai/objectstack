@@ -1281,7 +1281,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "Business Unit",
     pluralLabel: "Business Units",
-    description: "Your company structure — divisions, departments, regions and offices. Sharing rules can share records with a unit, or a unit and the units under it: members get that access, and lose it when they leave. Letting a permission set read every record of a unit (read scope 'unit') needs the enterprise edition.",
+    description: "Your company structure — divisions, departments, regions and offices. Sharing rules can share records with a unit, or a unit and the units under it: members get that access, and lose it when they leave. A permission set can also let people read every record of their own unit (read scope 'unit').",
     fields: {
       name: {
         label: "Name"
@@ -4353,6 +4353,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Name"
+      },
+      package_id: {
+        label: "Package ID"
       },
       operation: {
         label: "Operation",

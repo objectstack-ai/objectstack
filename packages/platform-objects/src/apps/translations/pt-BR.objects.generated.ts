@@ -1281,7 +1281,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "Unidade de negócios",
     pluralLabel: "Unidades de negócios",
-    description: "A estrutura da sua empresa — divisões, departamentos, regiões e escritórios. Regras de compartilhamento podem compartilhar registros com uma unidade, ou com uma unidade e as unidades abaixo dela: os membros recebem esse acesso e o perdem quando saem. Permitir que um conjunto de permissões leia todos os registros de uma unidade (escopo de leitura 'unit') exige a edição enterprise.",
+    description: "A estrutura da sua empresa — divisões, departamentos, regiões e escritórios. Regras de compartilhamento podem compartilhar registros com uma unidade, ou com uma unidade e as unidades abaixo dela: os membros recebem esse acesso e o perdem quando saem. Um conjunto de permissões também pode permitir que as pessoas leiam todos os registros da própria unidade (escopo de leitura 'unit').",
     fields: {
       name: {
         label: "Nome"
@@ -4353,6 +4353,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Nome"
+      },
+      package_id: {
+        label: "ID do pacote"
       },
       operation: {
         label: "Operação",

@@ -15,6 +15,16 @@ export type FieldFormat = NonNullable<ResultDialogFieldSpec['format']>;
  */
 export type AnswerTableColumn = NonNullable<ResultDialogFieldSpec['columns']>[number];
 
+/**
+ * The rows of a stored `fields` or `columns` that can be read. A stored action
+ * is not parsed again, so either may be anything. What is not a row is passed
+ * over here, for a reader that only asks about the answer; the dialog that
+ * draws it is what refuses it.
+ */
+export function readableRows<Row extends object>(rows: readonly Row[] | undefined): Row[] {
+  return Array.isArray(rows) ? rows.filter(isPlainObject) as Row[] : [];
+}
+
 export function readPath(root: unknown, path: string): unknown {
   if (root == null) return undefined;
   return path.split('.').reduce<unknown>((acc, key) => {
@@ -71,6 +81,34 @@ function isIsoInstant(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const match = ISO_INSTANT_RE.exec(value);
   return match !== null && isRealCalendarDate(match[1]);
+}
+
+/**
+ * The fields an answer draws, each with its value. A field whose path does not
+ * resolve is left out: the value is response-shape dependent (e.g.
+ * `temporaryPassword` only exists when the server generated one), and a
+ * labelled `undefined` row helps nobody.
+ */
+export function answeredFields(
+  fields: readonly ResultDialogFieldSpec[],
+  data: unknown,
+): Array<{ field: ResultDialogFieldSpec; value: unknown }> {
+  return fields
+    .map((field) => ({ field, value: field.path === '' ? data : readPath(data, field.path) }))
+    .filter(({ field, value }) => field.path === '' || value !== undefined);
+}
+
+/** The formats of a value the user must keep now, because the server does not show it again. */
+const ONE_TIME_FORMATS: ReadonlySet<FieldFormat> = new Set(['secret', 'qrcode', 'code-list']);
+
+/** Whether an answer draws a value that is shown once, in a field or in a table's column. */
+export function holdsOneTimeValue(
+  fields: ReadonlyArray<{ field: ResultDialogFieldSpec }>,
+  defaultFormat: FieldFormat | undefined,
+): boolean {
+  return fields.some(({ field }) =>
+    [field.format ?? defaultFormat, ...readableRows(field.columns).map((column) => column.format)]
+      .some((format) => format !== undefined && ONE_TIME_FORMATS.has(format)));
 }
 
 /** A plain object: the only element a column `path` is read in. */

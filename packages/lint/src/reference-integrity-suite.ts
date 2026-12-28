@@ -117,6 +117,7 @@ import { validatePageObjectBindings } from './validate-page-object-bindings.js';
 import { validatePageVisualizationBindings } from './validate-page-visualization-bindings.js';
 import { validateChartBindings } from './validate-chart-bindings.js';
 import { validateReportDateRange } from './validate-report-date-range.js';
+import { validateReportUserFilters } from './validate-report-user-filters.js';
 import { validateReportRuntimeFilters } from './validate-report-runtime-filter.js';
 import { validateDatasetReferences } from './validate-dataset-references.js';
 import { validateMappingTargetFields } from './validate-mapping-target-fields.js';
@@ -703,6 +704,18 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // report declares `dateRange`, so 0 findings by construction, and the door
   // test's lit probes are refused (`runtime-gate.inert-type-writes.test.ts`).
   { name: 'validateReportDateRange', runtimeTypes: ['flow', 'report'], run: validateReportDateRange },
+  // [#46446] The same report, the filters it gives its reader: each
+  // `userFilters.dimensions` name resolved to a dimension of the bound dataset
+  // and on to the type of the field it reads, which must point to records.
+  //
+  // `report` joins the `['flow']` default for its siblings' reason: the two
+  // collections it resolves into, `stack.datasets` and `stack.objects`, are both
+  // carried by the per-write report snapshot, and a field this snapshot cannot
+  // type is skipped, so a partial snapshot manufactures no refusal. A refusal on
+  // a NEW key only: no shipped report declares `userFilters`, so 0 findings by
+  // construction, and the door test's lit probes are refused
+  // (`runtime-gate.inert-type-writes.test.ts`).
+  { name: 'validateReportUserFilters', runtimeTypes: ['flow', 'report'], run: validateReportUserFilters },
   // [#29900] The same report, its `runtimeFilter` KEYS: each resolved on the
   // bound dataset's object graph by `judgeDatasetFilterKeys`, the judgement the
   // dashboard twin `widget-filter-field-unknown` runs on a widget's own

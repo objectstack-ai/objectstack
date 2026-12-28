@@ -16,7 +16,11 @@
  *     record or having uploaded the file admits, and so does being the platform
  *     administrator. The preview doors still show it, to a session only.
  *   - A file filed with a decision (a platform object's row whose service names
- *     the record it is about) is judged on that record.
+ *     the record it is about) is judged on that record, unless the service says
+ *     the row is the caller's own.
+ *   - [#46397] A file on a task or a note is downloaded by whoever may edit that
+ *     row, or edit the record it names and read it. Real security and sharing
+ *     over the same rule: `task-note-file-download.dogfood.test.ts`.
  *   - A file no business record holds, any other platform object's file and a
  *     `public_read` file keep their own rules.
  *   - The restriction read failing opens nothing.
@@ -63,6 +67,9 @@ const F_PLATFORM = 'f_platform_ff';
 const F_PUBLIC = 'f_public_gg';
 const F_ZIP = 'f_zip_hh';
 const F_DECISION = 'f_decision_ii';
+const F_TASK = 'f_task_jj';
+const F_TASK_FIELD = 'f_taskfield_kk';
+const F_LOOSE_NOTE = 'f_loosenote_ll';
 
 const ROWS = [
   fileRow(F_FIELD, owned('contract', 'c1')),
@@ -74,11 +81,16 @@ const ROWS = [
   fileRow(F_PUBLIC, { ...owned('contract', 'c2'), acl: 'public_read' }),
   fileRow(F_ZIP, { ...owned('contract', 'c3'), name: 'z.zip', mime_type: 'application/zip' }),
   fileRow(F_DECISION, owned('sys_test_decision', 'd1', 'files')),
+  fileRow(F_TASK, { scope: 'attachments' }),
+  fileRow(F_TASK_FIELD, owned('sys_task', 't1', 'scan')),
+  fileRow(F_LOOSE_NOTE, { scope: 'attachments' }),
 ];
 const ATTACHED: Array<[string, string, string]> = [
   [F_ATTACHED, 'contract', 'c1'],
   [F_TWO_PARENTS, 'contract', 'c1'],
   [F_TWO_PARENTS, 'quote', 'q1'],
+  [F_TASK, 'sys_task', 't1'],
+  [F_LOOSE_NOTE, 'sys_note', 'n1'],
 ];
 
 describe('#46121 — view a file without the right to download it', () => {
@@ -93,7 +105,11 @@ describe('#46121 — view a file without the right to download it', () => {
     return { allowed: true, record: { visible } };
   });
   /** What the decision's service says the decision is about. */
-  const recordOfFileOwner = vi.fn(async (_id: string): Promise<{ object: string; recordId: string } | null> => null);
+  const downloadBasis = vi.fn(
+    async (_id: string, _context: unknown): Promise<{ own?: boolean; records: Array<{ object: string; recordId: string }> }> => ({ records: [] }),
+  );
+  /** Objects whose rows nobody but the system reads, for one test. */
+  let closed = new Set<string>();
   const restrict = (isRestricted: (query: { organizationId?: string }) => Promise<boolean>) =>
     services.set(FILE_DOWNLOAD_CONTROL_SERVICE, { isRestricted });
 
@@ -156,11 +172,17 @@ describe('#46121 — view a file without the right to download it', () => {
         { name: 'contract', label: 'Contract', fields: { doc: file('doc'), photo: file('photo') } },
         { name: 'quote', label: 'Quote', enable: { files: true }, fields: { doc: file('doc') } },
         { name: 'sys_test_profile', label: 'Profile', fields: { picture: file('picture') } },
+        { name: 'sys_task', label: 'Task', enable: { files: true }, fields: { object_name: { name: 'object_name', label: 'O', type: 'text' }, record_id: { name: 'record_id', label: 'R', type: 'text' }, scan: file('scan') } },
+        { name: 'sys_note', label: 'Note', enable: { files: true }, fields: { object_name: { name: 'object_name', label: 'O', type: 'text' }, record_id: { name: 'record_id', label: 'R', type: 'text' } } },
         { name: 'sys_test_decision', label: 'Decision', fileAccessDelegate: 'test-decisions', fields: { files: file('files') } },
       ],
     } as never);
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
+    engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+      if (closed.has(op.object) && !op.context?.isSystem && op.ast) op.ast.where = { id: 'nobody' };
+      await next();
+    });
     for (const f of ROWS) await engine.insert('sys_file', f as any, { context: SYS });
     for (const [file_id, parent_object, parent_id] of ATTACHED) {
       await engine.insert('sys_attachment', {
@@ -172,8 +194,10 @@ describe('#46121 — view a file without the right to download it', () => {
     await engine.insert('contract', { id: 'c3', doc: F_ZIP } as any, { context: SYS });
     await engine.insert('quote', { id: 'q1' } as any, { context: SYS });
     await engine.insert('sys_test_profile', { id: 'p1', picture: F_PLATFORM } as any, { context: SYS });
+    await engine.insert('sys_task', { id: 't1', object_name: 'contract', record_id: 'c1', scan: F_TASK_FIELD } as any, { context: SYS });
+    await engine.insert('sys_note', { id: 'n1' } as any, { context: SYS });
     await engine.insert('sys_test_decision', { id: 'd1', files: F_DECISION } as any, { context: SYS });
-    services.set('test-decisions', { authorizeFileRead: async () => true, recordOfFileOwner });
+    services.set('test-decisions', { authorizeFileRead: async () => true, downloadBasis });
     await plugin.start(ctx);
     for (const h of [...ready, ...bootstrapped]) await h();
     const storage = services.get('storage') as IStorageService;
@@ -188,7 +212,8 @@ describe('#46121 — view a file without the right to download it', () => {
   beforeEach(() => {
     editable = new Set();
     explain.mockClear();
-    recordOfFileOwner.mockReset().mockResolvedValue({ object: 'contract', recordId: 'c1' });
+    closed = new Set();
+    downloadBasis.mockReset().mockResolvedValue({ records: [{ object: 'contract', recordId: 'c1' }] });
     services.set('security', { explain });
     restrict(async () => true);
   });
@@ -258,12 +283,49 @@ describe('#46121 — view a file without the right to download it', () => {
       expect((await ask('/url', F_DECISION, { 'x-test-user': UPLOADER })).status).toBe(200);
       editable = new Set(['contract/c1']);
       expect((await ask('/url', F_DECISION)).status).toBe(200);
-      expect(recordOfFileOwner).toHaveBeenLastCalledWith('d1');
-      // A record that is not known is nobody's to edit, and a failed read opens nothing.
-      recordOfFileOwner.mockResolvedValueOnce(null);
+      expect(downloadBasis).toHaveBeenLastCalledWith('d1', expect.objectContaining({ userId: READER }));
+      // One of several is enough, whatever object it is of, and only one they read.
+      downloadBasis.mockResolvedValueOnce({ records: [{ object: 'contract', recordId: 'c3' }, { object: 'contract', recordId: 'c1' }] });
+      expect((await ask('/url', F_DECISION)).status).toBe(200);
+      downloadBasis.mockResolvedValueOnce({ records: [{ object: 'sys_test_profile', recordId: 'p1' }] });
       expect(await ask('/url', F_DECISION)).toEqual(REFUSED);
-      recordOfFileOwner.mockRejectedValueOnce(new Error('boom'));
+      closed = new Set(['contract']);
+      expect(await ask('/url', F_DECISION)).toEqual(REFUSED);
+      closed = new Set();
+      // The row is the caller's own: no record is asked about.
+      editable = new Set();
+      downloadBasis.mockResolvedValueOnce({ own: true, records: [] });
+      expect((await ask('/url', F_DECISION)).status).toBe(200);
+      // A record that is not known is nobody's to edit, and a failed read opens nothing.
+      editable = new Set(['contract/c1']);
+      downloadBasis.mockResolvedValueOnce({ records: [] });
+      expect(await ask('/url', F_DECISION)).toEqual(REFUSED);
+      downloadBasis.mockRejectedValueOnce(new Error('boom'));
       expect((await ask('/url', F_DECISION)).status).toBe(403);
+    });
+
+    it('[#46397] serves a task’s files to whoever may edit the task, or edit the record it names and read it', async () => {
+      for (const id of [F_TASK, F_TASK_FIELD]) {
+        editable = new Set();
+        expect(await ask('/url', id), id).toEqual(REFUSED);
+        expect((await ask('/preview/url', id)).status, id).toBe(200);
+        editable = new Set(['sys_task/t1']);
+        expect((await ask('/url', id)).status, id).toBe(200);
+        editable = new Set(['contract/c1']);
+        expect((await ask('/url', id)).status, id).toBe(200);
+        closed = new Set(['contract']);
+        expect(await ask('/url', id), id).toEqual(REFUSED);
+        editable = new Set(['sys_task/t1']);
+        expect((await ask('/url', id)).status, id).toBe(200);
+        closed = new Set();
+      }
+    });
+
+    it('[#46397] serves the files of a note about no record to whoever may edit the note', async () => {
+      expect(await ask('/url', F_LOOSE_NOTE)).toEqual(REFUSED);
+      expect((await ask('/preview/url', F_LOOSE_NOTE)).status).toBe(200);
+      editable = new Set(['sys_note/n1']);
+      expect((await ask('/url', F_LOOSE_NOTE)).status).toBe(200);
     });
 
     it('still shows the file: a picture at its own address, the rest through the preview doors', async () => {

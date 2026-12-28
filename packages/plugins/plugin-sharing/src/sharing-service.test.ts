@@ -1123,7 +1123,7 @@ describe('[ADR-0111 D1] SharingService.canManageShares', () => {
     expect(await svc.canManageShares('account', 'a1', { userId: 'mallory' })).toBe(false);
   });
 
-  it('DEPTH branch needs the enterprise resolver — a manager scope with no resolver falls back to owner-only', async () => {
+  it('DEPTH branch needs a hierarchy resolver — a manager scope with no resolver falls back to owner-only', async () => {
     const svc = new SharingService({
       engine,
       securityService: () => ({
@@ -2428,12 +2428,9 @@ describe('[ADR-0057] a missing hierarchy-scope resolver is said once per boot', 
     engine._tables.account = [{ id: 'a1', name: 'Acme', owner_id: 'alice' }];
   });
 
-  it('the notice names the capability, its registry provider and the owner-only consequence', () => {
-    expect(HIERARCHY_RESOLVER_ABSENT_NOTICE).toContain('"hierarchy-security"');
-    expect(HIERARCHY_RESOLVER_ABSENT_NOTICE).toContain('@objectstack/security-enterprise');
+  it('the notice names what brings a resolver and the owner-only consequence', () => {
+    expect(HIERARCHY_RESOLVER_ABSENT_NOTICE).toContain('SharingServicePlugin of @objectstack/plugin-sharing');
     expect(HIERARCHY_RESOLVER_ABSENT_NOTICE).toContain('owner-only');
-    // `os validate` / `os verify` / `os serve` quote these opening words
-    // (`ENTERPRISE_ABSENCE_RUNTIME_NOTICE` in the CLI's capability-preflight).
     expect(HIERARCHY_RESOLVER_ABSENT_NOTICE.startsWith('[sharing] hierarchy scope NOT widened')).toBe(true);
   });
 
@@ -2451,7 +2448,7 @@ describe('[ADR-0057] a missing hierarchy-scope resolver is said once per boot', 
     expect(notices(warn)).toHaveLength(1);
     expect(notices(warn)[0][1]).toMatchObject({
       capability: 'hierarchy-security',
-      provider: '@objectstack/security-enterprise',
+      provider: '@objectstack/plugin-sharing',
       scope: 'unit_and_below',
     });
   });

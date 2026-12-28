@@ -3501,6 +3501,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "下钻",
         helpText: "点击汇总后的行或单元格，打开其中的记录"
       },
+      userFilters: {
+        label: "使用者筛选",
+        helpText: "使用者看报表时可以按什么筛选。所选内容不会保存"
+      },
+      "userFilters.dimensions": {
+        label: "可筛选的分组",
+        helpText: "数据来源中指向记录的分组，例如仓库或物料组。选中一个组时，也包含它下面的组"
+      },
       blocks: {
         label: "分块",
         helpText: "子报表，各有自己的数据来源（仅 joined 报表）"

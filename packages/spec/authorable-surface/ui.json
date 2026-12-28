@@ -1366,6 +1366,7 @@
     "ui/Report:rows",
     "ui/Report:runtimeFilter",
     "ui/Report:type",
+    "ui/Report:userFilters",
     "ui/Report:values",
     "ui/ReportChart:annotations",
     "ui/ReportChart:aria [RETIRED]",

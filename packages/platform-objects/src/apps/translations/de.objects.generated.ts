@@ -1281,7 +1281,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_business_unit: {
     label: "Geschäftseinheit",
     pluralLabel: "Geschäftseinheiten",
-    description: "Ihre Unternehmensstruktur – Sparten, Abteilungen, Regionen und Standorte. Freigaberegeln können Datensätze für eine Einheit oder für eine Einheit samt der Einheiten darunter freigeben: Mitglieder erhalten diesen Zugriff und verlieren ihn, wenn sie ausscheiden. Damit ein Berechtigungssatz alle Datensätze einer Einheit lesen kann (Lesebereich 'unit'), ist die Enterprise Edition erforderlich.",
+    description: "Ihre Unternehmensstruktur – Sparten, Abteilungen, Regionen und Standorte. Freigaberegeln können Datensätze für eine Einheit oder für eine Einheit samt der Einheiten darunter freigeben: Mitglieder erhalten diesen Zugriff und verlieren ihn, wenn sie ausscheiden. Ein Berechtigungssatz kann Personen außerdem alle Datensätze ihrer eigenen Einheit lesen lassen (Lesebereich 'unit').",
     fields: {
       name: {
         label: "Name"
@@ -4353,6 +4353,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "Name"
+      },
+      package_id: {
+        label: "Paket-ID"
       },
       operation: {
         label: "Vorgang",

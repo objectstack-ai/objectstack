@@ -100,7 +100,6 @@ const pt = {
         colFrom: "Vem de",
         scope: {
           default: "Padrão do objeto",
-          levelHint: "Os escopos “{{scopeUnit}}” e “{{scopeUnitAndBelow}}” precisam da hierarquia da edição empresarial; a edição de código aberto aplica “{{scopeOwn}}” no lugar.",
         },
         viaEveryone: "{{set}} (todos)",
         rulesNote: "O escopo de registros é ampliado ainda pelas regras de escopo de registros de cada conjunto de permissões; as regras são combinadas com OU.",

@@ -1046,8 +1046,9 @@ describe('QuickJSScriptRunner — a limit that runs out during the setup of the 
       .toEqual(steps.map((code) => ({ step: code.slice(0, 80), message })));
     for (const { answer } of answers) {
       expect(answer).toBeInstanceOf(SandboxError);
-      expect((answer as SandboxError).innerMessage).toBe(kind === 'action' ? `Action 'slow' timed out: it exceeded its ${LIMIT} ms time limit and was stopped.` : undefined);
+      expect((answer as SandboxError).innerMessage).toBe(kind === 'action' ? `Action 'slow' timed out: it exceeded its ${LIMIT} ms time limit and was stopped. Nothing it wrote was saved.` : undefined);
       expect((answer as SandboxError).status).toBe(kind === 'action' ? 500 : undefined);
+      expect((answer as SandboxError).code).toBe(kind === 'action' ? 'ACTION_TIMED_OUT' : undefined);
     }
   });
 

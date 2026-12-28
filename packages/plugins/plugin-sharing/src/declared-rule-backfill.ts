@@ -88,6 +88,7 @@ import type { DeclaredRuleReconcileHalf } from './declared-rule-reconcile.js';
 import type { RulePassProgress, RulePassRow } from './rule-pass-progress.js';
 import type { DeclaredRulePassResult } from './sharing-rule-service.js';
 import { normalizeStoredAccessLevel } from './access-level.js';
+import type { RuleRecipient } from './record-unit-rule.js';
 import { criteriaReadsADay } from './rule-criteria.js';
 import { reportError } from './after-commit-repeat.js';
 import { RULE_PASS_REMEDY } from './rule-pass-second-reading.js';
@@ -149,6 +150,8 @@ export function declaredRuleVersion(rule: DeclaredSharingRule, unitRows = false)
     criteria: rule.criteria,
     recipientType: rule.recipientType,
     recipientId: rule.recipientId,
+    // Left out where there is none, so every other rule keeps the version it has.
+    ...(rule.expandAs ? { expandAs: rule.expandAs } : {}),
     accessLevel: normalizeStoredAccessLevel(rule.accessLevel),
     active: rule.active,
     ...(criteriaReadsADay(rule.criteria) ? { day: DAY_READING } : {}),
@@ -167,7 +170,7 @@ export interface DeclaredRuleBackfillEngine {
 export interface DeclaredRuleBackfillRules {
   listDeclaredRules(): Promise<DeclaredSharingRule[] | null>;
   /** Are the grants of such a rule stored as rows that name its unit? Absent: no. */
-  storesUnitRows?(rule: { recipient_type: DeclaredSharingRule['recipientType'] }): boolean;
+  storesUnitRows?(rule: RuleRecipient): boolean;
   reconcileDeclaredRule(
     name: string,
     options: { half?: DeclaredRuleReconcileHalf; organization?: string; shouldStop?: () => boolean; resume?: boolean },
@@ -222,7 +225,7 @@ interface MarkerRow {
 
 /** The version `rules` records for a completed pass of `rule` in this process. */
 export function versionToRecord(rules: Pick<DeclaredRuleBackfillRules, 'storesUnitRows'>, rule: DeclaredSharingRule): string {
-  return declaredRuleVersion(rule, rules.storesUnitRows?.({ recipient_type: rule.recipientType }) === true);
+  return declaredRuleVersion(rule, rules.storesUnitRows?.({ recipient_type: rule.recipientType, recipient_expand_as: rule.expandAs }) === true);
 }
 
 async function readMarkers(engine: Pick<DeclaredRuleBackfillEngine, 'find'>): Promise<MarkerRow[]> {

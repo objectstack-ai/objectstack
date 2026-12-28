@@ -118,7 +118,7 @@ import { useNavigationContext, useRecordBreadcrumbTitle } from '../context/Navig
 import { deriveRecordDetailSections } from './recordDetailSections.js';
 import type { FeedItem, RecordPageOperation, RecordPagePayload } from '@object-ui/types';
 import { arrangedHeaderActions, placedHeaderActions } from '@object-ui/types';
-import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler } from '@object-ui/core';
+import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler, ResultDialogOutcome } from '@object-ui/core';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { endedApprovalOutcome } from './endedApprovalOutcome.js';
@@ -1732,7 +1732,7 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
   // The console shell's holder outlives this page (objectstack#46181).
   const showHostedResult = useActionResultDialogHost();
   const resultDialogHandler = useCallback(
-    (spec: any, data: unknown, action?: any) => new Promise<void>((resolve) => {
+    (spec: any, data: unknown, action?: any) => new Promise<void | ResultDialogOutcome>((resolve) => {
       // Localize title/description/acknowledge + field labels via the
       // `_actions.<action>.resultDialog` convention (metadata literals as
       // fallback); the action's own object wins over the page object.

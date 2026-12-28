@@ -159,6 +159,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "只给记录所属公司的人",
         help: "仅用于接收方类型「岗位」。每条记录只共享给任职范围覆盖该记录所属公司的岗位人员：在这家公司任职，或在它的上级任职。没有所属公司的记录只给集团顶层的岗位人员。公司不足两家时不起作用。"
       },
+      recipient_expand_as: {
+        label: "业务单元范围",
+        help: "用于按记录某个字段所填的业务单元来共享的规则：是否包含该单元的下级单元。暂不可用。"
+      },
       access_level: {
         label: "访问级别",
         help: "接收方可以对匹配到的记录执行的操作——读取，或读取并编辑。",

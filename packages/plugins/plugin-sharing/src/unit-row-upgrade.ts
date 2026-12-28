@@ -58,6 +58,7 @@ import type { DeclaredSharingRule } from './declared-sharing-rules.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import type { RulePassProgress, StandingRulePass } from './rule-pass-progress.js';
 import { isDeclaredSharingRule, type SharingRuleService } from './sharing-rule-service.js';
+import { namesUnitOnRecord } from './record-unit-rule.js';
 import { SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS, inTransaction } from './unit-rule-pass.js';
 
 /** The name the run is scheduled under on the `job` service. */
@@ -219,7 +220,10 @@ export class UnitRowUpkeep {
     // Off: whatever it still holds goes, by the same pass.
     if (!rule.active) return standing.held.has(rule.id);
     // Its object cannot serve a unit row: the pass removes the rows of people and refuses, so it is never done.
-    if (this.deps.rules.unitRuleRefusal(rule) !== null) return standing.held.get(rule.id)?.people === true;
+    // Of one that reads its unit off the record every row goes: a save there no longer judges it.
+    if (this.deps.rules.unitRuleRefusal(rule) !== null) {
+      return namesUnitOnRecord(rule) ? standing.held.has(rule.id) : standing.held.get(rule.id)?.people === true;
+    }
     if (waiting.has(rule.id)) return true;
     // Begun and not known to have stopped: another server runs it, and would hold the rule against this one.
     const pass = standing.passes.get(rule.id);

@@ -36,11 +36,12 @@ export const TASK_DONE_STATUS = 'done';
  * The pair is written by whoever can edit the task, and kept by the hook in
  * `work/hooks.ts`: both halves or neither, and only a record the writer can
  * read. Deleting the record leaves the pointer as it is. The pointer grants
- * nothing on the record it names.
+ * nothing on the record it names; it is what lets that record's readers read
+ * the task.
  *
  * ## Who sees a task
  *
- * The object's own sharing, and nothing else:
+ * The object's own sharing, and the primary record:
  *
  *  - `sharingModel: 'private'` over `owner_id` — the creator. The security
  *    plugin stamps an empty `owner_id` with the creating user on insert, so the
@@ -50,6 +51,15 @@ export const TASK_DONE_STATUS = 'done';
  *  - the assignee, through the `sys_task_assignee` sharing rule this package
  *    declares beside the object (`work/sharing-rules.ts`): a `field` recipient
  *    naming `assignee_id`, so the share follows the assignee when it changes.
+ *
+ *  - whoever may read the primary record reads the task, and does not edit it
+ *    (ADR-0139 D7; `PRIMARY_RECORD_READ_OBJECTS` in `@objectstack/core`). A
+ *    task about no record stays with the two above.
+ *
+ * Where an organization keeps people who only view a record from downloading
+ * its files, a reader downloads the task's files when they may edit the task
+ * or the record it names (`mayDownloadFilesOf` in
+ * `@objectstack/service-storage`).
  *
  * Anyone else reads a task only through the existing sharing and permission-set
  * machinery (a manual share, an organization's own sharing rule, a set with

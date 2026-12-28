@@ -419,7 +419,7 @@ const result = AutomationApiErrorCode.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +422 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +423 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
 | **message** | `string` | ✅ | The inner refusal's own diagnostic text, verbatim, without the node and operation prefixes the run's failure text adds |
 
 ### Allowed Values: `FlowInnerRefusal.code`
@@ -478,6 +478,8 @@ const result = AutomationApiErrorCode.parse(data);
 * `ACCOUNT_LOCKED`
 * `ACTION_CONFIRMATION_REQUIRED`
 * `ACTION_DISABLED`
+* `ACTION_OUTCOME_UNKNOWN`
+* `ACTION_TIMED_OUT`
 * `ALREADY_REVERTED`
 * `AMBIGUOUS_MATCH`
 * `ANALYTICS_DATE_RANGE_UNRECOGNIZED`
@@ -811,7 +813,6 @@ const result = AutomationApiErrorCode.parse(data);
 * `STACK_COMPOSE_KEY_CONFLICT`
 * `STACK_COMPOSE_OBJECT_CONFLICT`
 * `STACK_CROSS_REFERENCE_INVALID`
-* `STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED`
 * `STACK_NAMESPACE_PREFIX_INVALID`
 * `STACK_PROVENANCE_MISSING`
 * `STACK_SCHEMA_INVALID`

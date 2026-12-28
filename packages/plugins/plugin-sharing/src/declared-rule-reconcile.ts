@@ -695,11 +695,19 @@ export function isConfirmedCriteriaRefusal(
   const declared = (schema as { fields?: unknown } | null | undefined)?.fields;
   // An empty field map confirms nothing, exactly as an absent one.
   if (!declared || typeof declared !== 'object' || Object.keys(declared).length === 0) return false;
-  if (criteriaRefusedBySpec(criteria, declared as Record<string, unknown>)) return true;
-  for (const name of [...filterFieldNames(criteria), ...fields]) {
-    if (!ALWAYS_PRESENT_COLUMNS.has(name) && !Object.prototype.hasOwnProperty.call(declared, name)) return true;
-  }
-  return false;
+  return criteriaRefusedBySpec(criteria, declared as Record<string, unknown>) || namesUndeclaredField(schema, criteria, fields);
+}
+
+/**
+ * Do the criteria, or `fields`, name a field that `schema` does not register? A read
+ * by them can reach the database and be refused there, which ends a transaction on
+ * PostgreSQL, so inside one it wants a savepoint.
+ */
+export function namesUndeclaredField(schema: unknown, criteria: unknown, fields: readonly string[]): boolean {
+  const declared = (schema as { fields?: unknown } | null | undefined)?.fields ?? {};
+  return [...filterFieldNames(criteria), ...fields].some(
+    (name) => !ALWAYS_PRESENT_COLUMNS.has(name) && !Object.prototype.hasOwnProperty.call(declared, name),
+  );
 }
 
 function organizationOf(row: Record<string, unknown>, column: string): string | undefined {

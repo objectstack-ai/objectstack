@@ -159,6 +159,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Solo dentro de la empresa del registro",
         help: "Solo para el tipo de destinatario «Puesto». Comparte cada registro únicamente con los titulares del puesto cuya asignación abarca la empresa del registro: una asignación en esa empresa o por encima de ella. Los registros sin empresa van a los titulares en lo más alto del grupo. No cambia nada mientras haya menos de dos empresas."
       },
+      recipient_expand_as: {
+        label: "Alcance de la unidad de negocio",
+        help: "Para una regla que comparte cada registro con la unidad de negocio indicada en uno de sus campos: si se incluyen las unidades subordinadas. Todavía no está disponible."
+      },
       access_level: {
         label: "Nivel de acceso",
         help: "Lo que los destinatarios pueden hacer con los registros coincidentes: leerlos, o leerlos y editarlos.",

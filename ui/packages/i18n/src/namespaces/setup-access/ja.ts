@@ -98,7 +98,6 @@ const ja = {
         colFrom: "付与元",
         scope: {
           default: "オブジェクトの既定",
-          levelHint: "「{{scopeUnit}}」と「{{scopeUnitAndBelow}}」にはエンタープライズ版の階層機能が必要です。オープンソース版では「{{scopeOwn}}」になります。",
         },
         viaEveryone: "{{set}}（全メンバー）",
         rulesNote: "レコード範囲は、各権限セットの「レコード範囲ルール」によってさらに広がります。ルール同士は OR で組み合わされます。",

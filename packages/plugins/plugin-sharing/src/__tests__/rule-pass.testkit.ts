@@ -41,6 +41,8 @@ const OBJECTS = [
     fields: {
       stage: text('Stage'), owner_id: text('Owner'), organization_id: text('Organization'),
       helper: { type: 'lookup', reference: 'sys_user', label: 'Helper' },
+      unit_id: { type: 'lookup', reference: 'sys_business_unit', label: 'Unit' },
+      second_unit_id: { type: 'lookup', reference: 'sys_business_unit', label: 'Second unit' },
     },
   },
   {
@@ -68,11 +70,11 @@ export type SharingModules = typeof import('../sharing-service.js') & typeof imp
   & typeof import('../rule-hooks.js') & typeof import('../recipient-membership-recompute.js')
   & typeof import('../position-switch-recompute.js') & typeof import('../queue-hooks.js')
   & typeof import('../bu-tree-recompute.js') & typeof import('../ownership-queue-service.js')
-  & typeof import('../sharing-plugin.js');
+  & typeof import('../sharing-plugin.js') & typeof import('../record-unit-hooks.js');
 
 /** One copy of the plugin's modules. */
 export async function freshModules(): Promise<SharingModules> {
-  const [service, rules, hooks, membership, position, queueHooks, tree, queues, plugin] = await Promise.all([
+  const [service, rules, hooks, membership, position, queueHooks, tree, queues, plugin, recordUnits] = await Promise.all([
     import('../sharing-service.js'),
     import('../sharing-rule-service.js'),
     import('../rule-hooks.js'),
@@ -82,8 +84,9 @@ export async function freshModules(): Promise<SharingModules> {
     import('../bu-tree-recompute.js'),
     import('../ownership-queue-service.js'),
     import('../sharing-plugin.js'),
+    import('../record-unit-hooks.js'),
   ]);
-  return { ...service, ...rules, ...hooks, ...membership, ...position, ...queueHooks, ...tree, ...queues, ...plugin };
+  return { ...service, ...rules, ...hooks, ...membership, ...position, ...queueHooks, ...tree, ...queues, ...plugin, ...recordUnits };
 }
 
 export interface LogLine { level: 'warn' | 'error'; message: string; meta: string }

@@ -159,6 +159,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "只給記錄所屬公司的人",
         help: "僅用於接收方類型「職位」。每筆記錄只共用給任職範圍涵蓋該記錄所屬公司的職位人員：在這家公司任職，或在它的上級任職。沒有所屬公司的記錄只給集團頂層的職位人員。公司不足兩家時不起作用。"
       },
+      recipient_expand_as: {
+        label: "業務單位範圍",
+        help: "用於依記錄某個欄位所填的業務單位來共用的規則：是否包含該單位的下級單位。目前尚無法使用。"
+      },
       access_level: {
         label: "存取層級",
         help: "接收方可以對符合的記錄做什麼——讀取，或讀取並編輯。",
