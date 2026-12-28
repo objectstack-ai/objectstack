@@ -28,6 +28,7 @@ import {
 import { TEMPORAL_SOURCE_FIELD_TYPES } from './measure-result-type.js';
 import type { DurationMeasureSpec } from './strategies/types.js';
 import { compileBalance, type BalanceMeasureSpec } from './balance-measure.js';
+import type { NegatedMeasures } from './negated-measure.js';
 
 /**
  * Dataset → Cube compiler (ADR-0021 D-A=(c), WS2).
@@ -113,6 +114,11 @@ export interface CompiledDataset {
    * (`balance-measure.ts`).
    */
   balances: Record<string, BalanceMeasureSpec>;
+  /**
+   * [#46445] The measures answered with the opposite sign. Each is a plain sum
+   * in `cube.measures`; only the executor turns it (`negated-measure.ts`).
+   */
+  negates: NegatedMeasures;
 }
 
 /**
@@ -926,6 +932,7 @@ export function compileDataset(
   const measureFilters: Record<string, FilterCondition> = {};
   const durations: Record<string, DurationMeasureSpec> = {};
   const balances: Record<string, BalanceMeasureSpec> = {};
+  const negates: Record<string, true> = {};
 
   for (const m of dataset.measures) {
     if (m.derived) {
@@ -969,6 +976,7 @@ export function compileDataset(
     measures[m.name] = metric;
     if (m.filter) measureFilters[m.name] = m.filter;
     if (m.balance) balances[m.name] = compileBalance(dataset, m.name, m.balance);
+    if (m.negate) negates[m.name] = true;
   }
 
   // [ADR-0144, M0-3] A measure `currency` over a record-mode amount, and a
@@ -1006,5 +1014,6 @@ export function compileDataset(
     measureFilters,
     durations,
     balances,
+    negates,
   };
 }

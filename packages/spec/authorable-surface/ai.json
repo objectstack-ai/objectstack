@@ -228,6 +228,7 @@
     "ai/DatasetToolCatalogMeasure:format",
     "ai/DatasetToolCatalogMeasure:label",
     "ai/DatasetToolCatalogMeasure:name",
+    "ai/DatasetToolCatalogMeasure:negate",
     "ai/DatasetToolCatalogMeasure:polarity",
     "ai/DatasetToolCatalogMeasure:synonyms",
     "ai/DraftReviewItem:label",

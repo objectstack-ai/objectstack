@@ -315,6 +315,19 @@ describe('list_datasets — the catalogue asks the query\'s own gates', () => {
     ]);
   });
 
+  it('says which sums are answered with the opposite sign', async () => {
+    const { service } = await bootWired();
+    const sales = {
+      ...PIPELINE,
+      measures: [
+        { name: 'moved', label: 'Moved', aggregate: 'sum', field: 'amount', negate: false },
+        { name: 'sold', label: 'Sold', aggregate: 'sum', field: 'amount', negate: true },
+      ],
+    };
+    const out = await service.datasetTools({ loadDatasets: async () => [sales] as any }).listDatasets({}, ADMIN);
+    expect(out.datasets[0].measures.map((m) => [m.name, 'negate' in m, m.negate])).toEqual([['moved', false, undefined], ['sold', true, true]]);
+  });
+
   it('lists the readable members for a caller who reads them, with no withholding stated; the internal one stays out', async () => {
     const { service } = await bootWired();
     const out = await service.datasetTools({ loadDatasets: loadSaved }).listDatasets({}, ADMIN);

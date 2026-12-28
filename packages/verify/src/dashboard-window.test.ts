@@ -103,6 +103,7 @@ const source = {
         { name: 'avg_effort', label: 'Effort', aggregate: 'avg', field: 'effort' },
         { name: 'closed_rate', label: 'Closed rate', derived: { op: 'ratio', of: ['closed_count', 'ticket_count'] } },
         { name: 'effort_total', label: 'Effort total', aggregate: 'sum', field: 'effort' },
+        { name: 'effort_opposite', label: 'Effort, opposite sign', aggregate: 'sum', field: 'effort', negate: true },
         { name: 'open_count', label: 'Not closed', derived: { op: 'difference', of: ['ticket_count', 'closed_count'] } },
         { name: 'effort_per_ticket', label: 'Effort per ticket', derived: { op: 'ratio', of: ['effort_total', 'ticket_count'] } },
         { name: 'effort_index', label: 'Effort index', derived: { op: 'ratio', of: ['avg_effort', 'ticket_count'] } },
@@ -148,6 +149,7 @@ const source = {
         { id: 'mixed', type: 'table', dataset: 'ticket_metrics', dimensions: ['priority'], values: ['ticket_count', 'avg_effort'] },
         // A sum, alone, grouped and beside a count; derived measures over counts and sums.
         { id: 'effort_sum', type: 'metric', dataset: 'ticket_metrics', values: ['effort_total'] },
+        { id: 'opposite', type: 'metric', dataset: 'ticket_metrics', values: ['effort_opposite'] },
         { id: 'workload', type: 'bar', dataset: 'ticket_metrics', dimensions: ['priority'], values: ['effort_total'] },
         { id: 'count_and_sum', type: 'table', dataset: 'ticket_metrics', values: ['ticket_count', 'effort_total'] },
         { id: 'rate', type: 'metric', dataset: 'ticket_metrics', values: ['closed_rate'] },
@@ -183,7 +185,7 @@ const source = {
 
 const PROVEN = [
   'open_tickets', 'by_status', 'due_window', 'mine', 'closed_tickets', 'with_assignee', 'high_or_low', 'not_closed', 'mixed',
-  'effort_sum', 'workload', 'count_and_sum', 'rate', 'still_open', 'per_ticket', 'stock_and_opened', 'all_tickets',
+  'effort_sum', 'opposite', 'workload', 'count_and_sum', 'rate', 'still_open', 'per_ticket', 'stock_and_opened', 'all_tickets',
 ];
 
 const widgetOf = (report: DashboardWindowReport, widget: string) => {
@@ -355,12 +357,12 @@ describe('runDashboardWindowProofs — the fixture app', () => {
   it('counts every dashboard, widget, measure and window', () => {
     expect(report.summary).toEqual({
       dashboards: { declared: 3, windowed: 2, notWindowed: 1, excluded: 0 },
-      widgets: { total: 29, unbound: 1, excluded: 11, probed: 17, proven: 17, contradicted: 0, failed: 0, inconclusive: 0 },
+      widgets: { total: 30, unbound: 1, excluded: 11, probed: 18, proven: 18, contradicted: 0, failed: 0, inconclusive: 0 },
       excludedBy: { 'no-count-measure': 4, balance: 1, 'filter-unmodelled': 3, 'field-type': 1, 'field-missing': 1, 'object-undeclared': 1 },
-      // 12 counts, 3 sums (one beside a count), 3 derived (a ratio and a difference of counts, a ratio over a sum).
-      measures: { probed: 18, excluded: 2, excludedBy: { 'not-a-count': 1, balance: 1 } },
-      probes: 18 * DATE_RANGE_PRESETS.length,
-      held: 18 * DATE_RANGE_PRESETS.length,
+      // 12 counts, 4 sums (one beside a count, one with the opposite sign), 3 derived (a ratio and a difference of counts, a ratio over a sum).
+      measures: { probed: 19, excluded: 2, excludedBy: { 'not-a-count': 1, balance: 1 } },
+      probes: 19 * DATE_RANGE_PRESETS.length,
+      held: 19 * DATE_RANGE_PRESETS.length,
       blank: 0,
       contradictions: 0,
       faults: 0,

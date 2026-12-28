@@ -34,6 +34,7 @@ import { axisBoundsStatedByFilter, narrowDayWindow, type AxisBounds } from './fi
 import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
 import { withMeasureFilterInWhere } from './measure-filter-in-where.js';
 import { balanceQueryOf, withBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
+import { negateRows, storedOrder, withNegateApplied } from './negated-measure.js';
 import { projectedDimensions } from './order-key-door.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
@@ -1649,6 +1650,15 @@ export class DatasetExecutor {
     },
   ): Promise<AnalyticsResult> {
     const { measures, dimensions, baseFilter, window, groupCount, wholeness, context, balances, suffix = '' } = opts;
+    // [#46445] Every query of this pass goes through here, so a negated measure
+    // carries its shown sign before anything reads its number.
+    const ask = async (query: AnalyticsQuery): Promise<AnalyticsResult> => {
+      if (!query.measures.some((m) => compiled.negates?.[m])) return this.service.query(query, context);
+      const stored = query.order ? { ...query, order: storedOrder(query.order, compiled.negates) } : query;
+      const answer = await this.service.query(withNegateApplied(stored), context);
+      negateRows(answer.rows, query.measures, compiled.negates);
+      return answer;
+    };
     const inPeriod = measures.filter((m) => !compiled.balances?.[m]);
     const { unfiltered, filtered } = splitMeasuresByFilter(inPeriod, compiled.measureFilters);
 
@@ -1702,7 +1712,7 @@ export class DatasetExecutor {
         window,
       });
       const request: GroupCountRequest | undefined = groupCount ?? (wholeness ? {} : undefined);
-      result = await this.service.query(request ? withGroupCountRequest(query, request) : query, context);
+      result = await ask(request ? withGroupCountRequest(query, request) : query);
       if (wholeness && request) noteWholeRead(wholeness, request, result.rows);
     } else {
       result = { rows: [], fields: [] };
@@ -1712,7 +1722,7 @@ export class DatasetExecutor {
     const measureNames = new Set(measures);
     for (const [i, { measures: of, query: subQuery }] of extras.entries()) {
       const subRequest: GroupCountRequest | undefined = wholeness ? {} : undefined;
-      const sub = await this.service.query(subRequest ? withGroupCountRequest(subQuery, subRequest) : subQuery, context);
+      const sub = await ask(subRequest ? withGroupCountRequest(subQuery, subRequest) : subQuery);
       if (wholeness && subRequest) noteWholeRead(wholeness, subRequest, sub.rows);
       result.rows = mergeByDimensions(result.rows, sub.rows, rowKeyColumns(selection, dimensions), of);
       // #5537 — with NO primary query there is nothing carrying the grid's

@@ -303,6 +303,25 @@ measures: [
   (`POST /analytics/query`) that names a balance measure is refused with
   `400 INVALID_FIELD`.
 
+### A sum with the opposite sign
+
+A stock ledger holds what goes out as a quantity below zero, and a report shows
+it above zero, under *Sold*. `negate: true` turns the sign of a `sum`:
+
+```ts
+{ name: 'sold_qty', aggregate: 'sum', field: 'quantity', filter: { reason: 'sale' }, negate: true },
+```
+
+- Records that add up to -9 are answered as 9, and records that add up to 9 as
+  -9.
+- Totals, order, a `compareTo` column and a `derived` measure all go by the number
+  shown. It works together with a measure `filter` and with `balance`.
+- A click opens the records of the sum. A `derived` measure that turns the sign
+  opens none, because a derived measure has no records of its own.
+- Only a `sum` takes it. Only a dataset query computes it: a query of the cube
+  (`POST /analytics/query`) that names such a measure is refused with
+  `400 INVALID_FIELD`.
+
 ### Creating one in Studio
 
 A package author does not have to leave the Studio to get a dataset over the

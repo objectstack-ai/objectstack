@@ -540,6 +540,13 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
     rollingWindow: 'balance',
     openingBalance: 'balance',
     closingBalance: 'balance',
+    // [#46445] The sum with the opposite sign, by the words of other tools.
+    negated: 'negate',
+    negative: 'negate',
+    invert: 'negate',
+    reverseSign: 'negate',
+    oppositeSign: 'negate',
+    showOppositeSign: 'negate',
     // [#26602] Which direction is good news. `betterWhen` is the spelling the
     // card that asked for the key proposed.
     betterWhen: 'polarity',
@@ -714,6 +721,19 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
     + '`at: "start"` is every record before its first day, `at: "end"` every record through its last day. '
     + 'For `sum` and `count`. A stock or an account balance at the start and end of a report.',
   ).meta({ title: 'Balance' }),
+  /**
+   * [#46445] A `sum` answered with the opposite sign, for records that hold what
+   * goes out below zero: `{ aggregate: 'sum', field: 'quantity', filter: {
+   * reason: 'sale' }, negate: true }` answers 9 where the records add up to -9.
+   *
+   * It is the number itself that is turned, so totals, order, a comparison and
+   * a derived measure all go by it. The records behind it stay the sum's, which
+   * a `derived` measure subtracting the sum from nothing would lose.
+   */
+  negate: z.boolean().optional().describe(
+    'Answer the sum with the opposite sign: records that add up to -9 show 9. For `sum` only. Totals, order, '
+    + 'comparison and derived measures use the number shown, and it opens the same records as the sum.',
+  ).meta({ title: 'Opposite Sign' }),
   /** [ADR-0149 D1] See {@link DatasetMemberSynonymsSchema}. */
   synonyms: DatasetMemberSynonymsSchema.optional().meta({ title: 'Synonyms' }),
   /** [ADR-0149 D1, M1 ruled A] A business definition, never a prompt. */
@@ -804,6 +824,20 @@ export const DatasetMeasureSchema = lazySchema(() => strictObject({
           + 'Delete `balance`, or make the measure a `sum` or a `count`.',
       });
     }
+  }
+
+  // [#46445] Only a sum has an opposite: a count is never below zero, and the
+  // least of the turned values is not the turned least.
+  if (measure.negate && (measure.aggregate !== 'sum' || measure.derived !== undefined || measure.duration !== undefined)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['negate'],
+      message:
+        '`negate` goes with `aggregate: \'sum\'` over a field. '
+        + (measure.derived !== undefined
+          ? 'A `derived` measure reads no record itself: declare `negate` on the sums it names in `of`.'
+          : 'Delete `negate`, or make the measure a `sum`.'),
+    });
   }
 
   // [#21409] `'*'` is the row wildcard a `count` aggregates (`COUNT(*)`), and

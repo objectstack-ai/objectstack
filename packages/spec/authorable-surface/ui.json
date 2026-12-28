@@ -448,6 +448,7 @@
     "ui/DatasetMeasure:format",
     "ui/DatasetMeasure:label",
     "ui/DatasetMeasure:name",
+    "ui/DatasetMeasure:negate",
     "ui/DatasetMeasure:polarity",
     "ui/DatasetMeasure:synonyms",
     "ui/DatasetMeasureBalance:at",

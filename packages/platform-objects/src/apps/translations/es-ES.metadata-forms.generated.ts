@@ -3868,6 +3868,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Saldo",
         helpText: "Lee todo lo anterior al período elegido, o hasta su último día, en lugar de solo lo que cae dentro. Para sumas y recuentos, como las existencias al inicio y al final de un mes."
       },
+      "measures.negate": {
+        label: "Signo opuesto",
+        helpText: "Muestra la suma con el signo opuesto, por ejemplo la mercancía vendida que se guarda con valores negativos. Solo para sumas."
+      },
       "measures.synonyms": {
         label: "Sinónimos",
         helpText: "Palabras que la gente usa para esta medida en una pregunta (p. ej., ingresos, ventas, revenue), separadas por comas; se pueden mezclar idiomas. Las cotejan las herramientas de IA del conjunto de datos y nunca se muestran. Como máximo 20, cada una de 60 caracteres como máximo; una palabra solo puede corresponder a un miembro de este conjunto de datos"

@@ -192,6 +192,12 @@
             }
           }
         },
+        "negate": {
+          "status": "live",
+          "verifiedAt": "2026-12-28",
+          "evidence": "packages/services/service-analytics/src/dataset-compiler.ts#compileDataset (the authored `negate`, into the compiled dataset's `negates`); packages/services/service-analytics/src/negated-measure.ts#negateRows (the sign of the sum turned on the rows of every query of the measure), run by packages/services/service-analytics/src/dataset-executor.ts#runMeasurePass",
+          "note": "[#46445] a `sum` answered with the opposite sign, its drill scope unchanged. Refused `400 INVALID_FIELD` on a query of the cube, which does not turn it. Exercised in negated-measure.test.ts."
+        },
         "synonyms": {
           "status": "live",
           "verifiedAt": "2026-11-09",
