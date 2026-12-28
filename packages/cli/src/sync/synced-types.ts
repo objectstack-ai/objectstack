@@ -22,7 +22,11 @@ export interface SyncedTypeRow {
   written: { from: string; call: string } | { from: string; as: string };
   /** The export of a file nobody has written yet, from its name in PascalCase. */
   exportName(name: string): string;
+  /** The places that name an item of this same package, `*` for each element of a list, and the type each names. */
+  names?: Readonly<Record<string, 'object' | 'dataset'>>;
 }
+
+const endingIn = (suffix: string) => (name: string): string => (name.endsWith(suffix) ? name : `${name}${suffix}`);
 
 /** In the order `index.ts` lists them: a type comes after the types it names. */
 export const SYNCED_TYPES = [
@@ -39,10 +43,31 @@ export const SYNCED_TYPES = [
     exportName: (name) => `${name}Views`,
   },
   {
+    type: 'dataset', folder: 'datasets', ending: '.dataset.ts', words: 'datasets',
+    describe: (name) => `dataset '${name}'`,
+    written: { from: '@objectstack/spec/ui', as: 'UI.Dataset' },
+    exportName: endingIn('Dataset'),
+    names: { object: 'object' },
+  },
+  {
+    type: 'report', folder: 'reports', ending: '.report.ts', words: 'reports',
+    describe: (name) => `report '${name}'`,
+    written: { from: '@objectstack/spec/ui', as: 'UI.Report' },
+    exportName: endingIn('Report'),
+    names: { dataset: 'dataset', 'blocks.*.dataset': 'dataset' },
+  },
+  {
+    type: 'dashboard', folder: 'dashboards', ending: '.dashboard.ts', words: 'dashboards',
+    describe: (name) => `dashboard '${name}'`,
+    written: { from: '@objectstack/spec/ui', as: 'UI.Dashboard' },
+    exportName: endingIn('Dashboard'),
+    names: { 'widgets.*.dataset': 'dataset' },
+  },
+  {
     type: 'app', folder: 'apps', ending: '.app.ts', words: 'apps',
     describe: (name) => `app '${name}'`,
     written: { from: '@objectstack/spec/ui', as: 'UI.App' },
-    exportName: (name) => (name.endsWith('App') ? name : `${name}App`),
+    exportName: endingIn('App'),
   },
   {
     type: 'translation', folder: 'translations', ending: '.translation.ts', words: 'translations',
@@ -59,7 +84,7 @@ const ROWS = new Map<string, SyncedTypeRow & { type: SyncedType; folder: SyncedF
 
 export const rowOf = (type: SyncedType): SyncedTypeRow & { type: SyncedType; folder: SyncedFolder } => ROWS.get(type)!;
 
-/** `objects with their fields, list views, apps and translations`. */
+/** `objects with their fields, list views, … and translations`. */
 export const SYNCED_TYPES_IN_WORDS = SYNCED_TYPES.map((row) => row.words).join(', ').replace(/, ([^,]*)$/, ' and $1');
 
 /** The whole statement of a file of a type, with a name and a body in it. */

@@ -10,9 +10,10 @@ server. `os push` sends the files to the server, and `os pull` brings what peopl
 changed there back into the files. The server may be on your machine or remote:
 the two commands are the same.
 
-It suits an app that is still being shaped: a few objects, their list views, a
-menu and the translations. An app with flows, pages, hooks or other code is not
-one. Keep that in `src/`, where [`os dev`](/docs/deployment/cli#os-dev) and
+It suits an app that is still being shaped: a few objects, their list views, the
+numbers people read in reports and on dashboards, a menu and the translations. An
+app with flows, pages, hooks or other code is not one. Keep that in `src/`, where
+[`os dev`](/docs/deployment/cli#os-dev) and
 [`os build`](/docs/deployment/cli#os-compile) work on it.
 
 ## What makes a package syncable
@@ -60,8 +61,14 @@ per file, and each folder has an `index.ts` with one export line per definition:
 | `index.ts` | the manifest and the folders, as above |
 | `objects/ticket.object.ts` | `export const Ticket = ObjectSchema.create({ … });` — an object with its fields. The file has the object's name |
 | `views/ticket.view.ts` | `export const TicketViews: UI.View = { … };` — `object`, `list` and `listViews`, the list views of one object |
+| `datasets/ticket_numbers.dataset.ts` | `export const TicketNumbersDataset: UI.Dataset = { … };` — the dimensions and measures of one object, which reports and dashboards read |
+| `reports/tickets_by_status.report.ts` | `export const TicketsByStatusReport: UI.Report = { … };` |
+| `dashboards/support.dashboard.ts` | `export const SupportDashboard: UI.Dashboard = { … };` |
 | `apps/desk.app.ts` | `export const DeskApp: UI.App = { … };` — the app and its menu. A package has one at most |
 | `translations/fr.translation.ts` | `export const Fr = defineTranslationBundle({ 'fr': { … } });` — one language |
+
+A folder that a package has no use for is left out, here and in `index.ts`. The
+types `UI.…` come from `import * as UI from '@objectstack/spec/ui';`.
 
 ```ts
 // packages/com.acme.leave/objects/index.ts
@@ -91,8 +98,10 @@ export const LeaveRequest = ObjectSchema.create({
 ```
 
 A lookup may point at another package's object, and a menu entry may open one
-when it carries `requiresObject`. A list view shows the package's own objects.
-The package cannot extend or change another package's object.
+when it carries `requiresObject`. A list view and a dataset read the package's
+own objects, a report and a dashboard its own datasets, and the menu opens its
+own reports and dashboards. The package cannot extend or change another package's
+object.
 
 Both commands read these files without running them. They check them before they
 change anything, and print the file and line of each thing that cannot be synced.
@@ -165,18 +174,17 @@ command goes on.
 
 ### A package that was made in Studio
 
-Name it by its id. When it holds only objects with fields, list views, an app and
-translations, the command writes the folder and marks the package as
-`syncable: true` on the server. Anything else it holds is named, and nothing is
-written.
+Name it by its id. When it holds only the types in [the table](#the-files), the
+command writes the folder and marks the package as `syncable: true` on the
+server. Anything else it holds is named, and nothing is written.
 
 ### Whose key
 
 Both commands need an API key of a person who may change metadata
-(`manage_metadata`), and who may see everything in the package. An app or a list
-view with `requiredPermissions` is shown only to a person who holds all of them.
-When the server holds something it does not show to that person, the commands
-stop and say so, rather than take it for deleted.
+(`manage_metadata`), and who may see everything in the package. An app, a
+dashboard or a list view with `requiredPermissions` is shown only to a person who
+holds all of them. When the server holds something it does not show to that
+person, the commands stop and say so, rather than take it for deleted.
 
 ### How it tells what changed
 
