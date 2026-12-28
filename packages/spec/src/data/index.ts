@@ -554,6 +554,7 @@ export * from './record-currency-path';
 // and Studio, so the four cannot drift.
 export * from './related-list-body-table';
 export * from './related-list-entry';
+export * from './related-list-record-link.zod';
 
 // Feed & Activity Protocol — retains only the UI activity-timeline config enums
 // (FeedItemType / FeedFilterMode); the feed backend contracts were retired (ADR-0052 §5).

@@ -307,6 +307,8 @@
     "RelatedListEntryObject": "data/RelatedListEntryObject",
     "RelatedListEntryObjectSchema": "data/RelatedListEntryObject",
     "RelatedListEntrySchema": "data/RelatedListEntry",
+    "RelatedListRecordLink": "data/RelatedListRecordLink",
+    "RelatedListRecordLinkSchema": "data/RelatedListRecordLink",
     "ReplicationConfig": "data/ReplicationConfig",
     "ReplicationConfigSchema": "data/ReplicationConfig",
     "RowCrudActionOverride": "data/RowCrudActionOverride",

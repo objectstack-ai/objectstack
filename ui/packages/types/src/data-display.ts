@@ -1915,6 +1915,18 @@ export interface DataTableSchema extends BaseSchema {
    */
   onRowClick?: (row: any, event?: any) => void;
   /**
+   * Opens the row's OWN record (objectstack#46178), where a click on the row
+   * opens another one: a related list whose rows lead to the record a lookup
+   * names (`recordLink`). Given, every row's "⋮" menu offers Open, and the
+   * context menu offers it once. It alone brings no "⋮" column: `rowActions`
+   * does, as for the other items.
+   *
+   * RUNTIME SLOT (objectui#6124) — a host-supplied function, NOT authorable
+   * metadata: JSON has no function value, so the zod twin refuses this key by
+   * name. Suppliers: `RelatedList` and `ObjectGrid`.
+   */
+  onRowOpen?: (row: any, event?: any) => void;
+  /**
    * Dynamic row class name
    * Function that returns a CSS class string for each row
    */
@@ -2033,7 +2045,7 @@ export interface DataTableSchema extends BaseSchema {
    * this declaration carries none. What the renderer DOES read off this node:
    * `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`,
    * `onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`,
-   * `onRowDelete`, `onRowEdit`, `onRowSave`, `onSelectionChange`,
+   * `onRowDelete`, `onRowEdit`, `onRowOpen`, `onRowSave`, `onSelectionChange`,
    * `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`,
    * `rowDeletePredicates`, `rowEditPredicates` (in
    * `packages/components/src/renderers/complex/data-table.tsx`).
@@ -2064,7 +2076,7 @@ export interface DataTableSchema extends BaseSchema {
    * this declaration carries none. What the renderer DOES read off this node:
    * `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`,
    * `onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`,
-   * `onRowDelete`, `onRowEdit`, `onRowSave`, `onSelectionChange`,
+   * `onRowDelete`, `onRowEdit`, `onRowOpen`, `onRowSave`, `onSelectionChange`,
    * `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`,
    * `rowDeletePredicates`, `rowEditPredicates` (in
    * `packages/components/src/renderers/complex/data-table.tsx`).
