@@ -434,7 +434,7 @@ describe('a non-system write may name as a tree parent only a record the caller 
     expect(stored()).toEqual(STORED);
   });
 
-  it('a field computed from the parent has no parent the caller could not read to be computed through, now or on a later system save', async () => {
+  it('a stored field computed from the parent follows the parent the write was given', async () => {
     await refusalOf(() => write('update by id', { parent: 'closed' }));
     await engine.update(NODE, { name: 'saved by the system' }, { where: { id: 'n1' }, context: SYSTEM } as any);
     expect(storeFor(NODE).get('n1')).toMatchObject({ name: 'saved by the system' });
