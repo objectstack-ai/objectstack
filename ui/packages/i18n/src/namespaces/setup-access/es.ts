@@ -501,6 +501,19 @@ const es = {
       },
     },
 
+    companies: {
+      title: "Empresas que abarca",
+      hint: "Las empresas que abarca una asignación dependen de su departamento. Aquí solo se muestran; los registros que la persona puede ver dependen de sus permisos.",
+      covers: "Abarca {{companies}}",
+      none: "No abarca ninguna empresa",
+      unnamed: "empresas cuyo nombre no puede ver",
+      showAll: "Mostrar todas las empresas",
+      followEach: "Las empresas que abarca dependen de los departamentos de cada persona.",
+      failed: "No se pudo leer qué empresas abarca.",
+      withoutPosition: "Permisos concedidos sin un puesto",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "Para abrir esta página se necesita el permiso {{capability}}, el mismo que pide App Studio.",
@@ -650,6 +663,7 @@ const es = {
           own_and_reports: "los propios, los de las personas a su cargo y los visibles de forma predeterminada",
           unit: "los de su departamento y los visibles de forma predeterminada",
           unit_and_below: "los de su departamento y de los departamentos inferiores y los visibles de forma predeterminada",
+          company: "todos los de su empresa y los visibles de forma predeterminada",
           org: "los de cualquier propietario de la organización y los visibles de forma predeterminada",
           default: "según el valor predeterminado («{{owd}}»)",
           rowRule: "solo los que permiten las reglas de fila (conjunto de permisos: {{sets}})",
@@ -965,6 +979,7 @@ const es = {
         deleteTransfer: "eliminar, administrar la papelera o transferir en «{{obj}}»",
         export: "exportar en «{{obj}}»", guestWildcard: "acceso a todos los objetos",
         guestEdit: "editar en «{{obj}}»", guestDeleteOwn: "eliminar lo propio en «{{obj}}»",
+        guestCompanyScope: "el alcance de registros «Empresa propia» en «{{obj}}»",
       },
       adj: {
         adjust: "Ajustar", done: "Terminar el ajuste",

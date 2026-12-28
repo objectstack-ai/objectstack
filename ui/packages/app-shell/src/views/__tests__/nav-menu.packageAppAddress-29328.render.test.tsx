@@ -52,6 +52,8 @@ const APPS = [
     _packageId: 'com.example.hr',
     navigation: [
       { id: 'nav_employee', type: 'object', objectName: 'hr_employee', label: 'Employees' },
+      { id: 'nav_start_hidden', type: 'url', url: '/apps/hr', label: 'Start for others', visible: false },
+      { id: 'nav_start', type: 'url', url: '/apps/hr', label: 'Start' },
       { id: 'nav_rules', type: 'url', url: '/apps/hr/page/rules', label: 'Rules' },
     ],
   },
@@ -137,6 +139,12 @@ describe("`nav:menu` addresses a package's second app by its own address", () =>
   it("control: a package's only app keeps its package-id address", () => {
     const menu = renderMenuAt('/apps/com.example.hr');
     expect(menu.getByRole('link', { name: 'Employees' })).toHaveAttribute('href', '/apps/com.example.hr/hr_employee');
+  });
+
+  it('marks the entry this person sees, not a hidden one of the same page (objectstack#46258)', () => {
+    const menu = renderMenuAt('/apps/com.example.hr');
+    expect(menu.queryByRole('link', { name: 'Start for others' })).toBeNull();
+    expect(menu.getByRole('link', { name: 'Start' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('a `url` entry that names its own app links to the app address (objectstack#46233)', () => {

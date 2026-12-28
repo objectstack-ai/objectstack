@@ -251,6 +251,8 @@ const NOT_CONTROLS: Array<[file: string, key: string, reason: string]> = [
   ['packages/plugin-grid/src/objectGridRowActionsOverlay.tsx', 'div · stopPropagation', GUARD],
   // A card's field cell: it stops a click on a link or button inside from also opening the card.
   ['packages/plugin-list/src/ObjectGallery.tsx', 'div · closest,stopPropagation', GUARD],
+  // The cell of a phone card's "⋮" (objectstack#46178): a press on it never opens the card.
+  ['packages/plugin-list/src/ObjectGallery.tsx', 'div · stopPropagation', GUARD],
 ];
 
 /**

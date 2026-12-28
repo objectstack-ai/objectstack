@@ -278,14 +278,14 @@ describe('[#41801] restore and the edits an adjustment allows', () => {
 });
 
 describe('[#41801 · R12] the scope select offers only the depths every build enforces', () => {
-  it('own and org, plus the depth in force — never another hierarchy depth', () => {
-    expect(scopeChoicesOf(undefined)).toEqual(['own', 'org']);
-    expect(scopeChoicesOf('org')).toEqual(['own', 'org']);
-    expect(scopeChoicesOf('unit')).toEqual(['own', 'unit', 'org']);
+  it('own, company and org, plus the depth in force — never another hierarchy depth', () => {
+    expect(scopeChoicesOf(undefined)).toEqual(['own', 'company', 'org']);
+    expect(scopeChoicesOf('org')).toEqual(['own', 'company', 'org']);
+    expect(scopeChoicesOf('unit')).toEqual(['own', 'unit', 'company', 'org']);
   });
 
   it('every depth once the server says the hierarchy resolver is mounted', () => {
-    expect(scopeChoicesOf(undefined, true)).toEqual(['own', 'own_and_reports', 'unit', 'unit_and_below', 'org']);
+    expect(scopeChoicesOf(undefined, true)).toEqual(['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org']);
   });
 });
 
@@ -306,6 +306,14 @@ describe('[#41801] the change log', () => {
     expect(loggedCellChanges(first, { objects: { crm_account: { allowExport: true } } })).toEqual([
       { ...object('crm_account', 'allowExport'), from: false, to: true, widened: true },
     ]);
+  });
+
+  it('a record depth: `company` and a unit depth each reach what the other does not, so either change is flagged', () => {
+    const depth = (readScope: string) => ({ objects: { crm_account: { readScope } } });
+    const widened = (from: string, to: string) => loggedCellChanges(depth(from), depth(to))[0]!.widened;
+    expect([widened('unit_and_below', 'company'), widened('company', 'unit')]).toEqual([true, true]);
+    expect([widened('own', 'company'), widened('company', 'org')]).toEqual([true, true]);
+    expect([widened('org', 'company'), widened('company', 'own')]).toEqual([false, false]);
   });
 
   it('a cell put back to the app\'s says so, with no value and no widening: the app\'s value then is not stored', () => {

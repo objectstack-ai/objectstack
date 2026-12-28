@@ -81,6 +81,7 @@ import {
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
 import { reconcileRuleInPages, type DesiredRecipients } from './rule-page-reconcile.js';
+import { deleteInParts } from './delete-in-parts.js';
 import { findOrphanedRuleGrants } from './orphaned-rule-grants.js';
 import {
   readHoldersOfDeclaredRules,
@@ -90,7 +91,7 @@ import {
 } from './declared-rule-recipient-check.js';
 import { ActivationLedgerUnreadError, type FailedLedgerReadAnswer } from './ownership-queue-service.js';
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
-import { RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
+import { RULE_PASS_REMEDY, RulePassUnconfirmedError, runRulePass, type RulePassRun } from './rule-pass-second-reading.js';
 import { recordGrantKey } from './record-pass-after-commit.js';
 import { bindUnitRuleWriteOrder, UnitRuleRows } from './unit-rule-rows.js';
 import { UNIT_WORDS, type UnitRuleEngine } from './unit-rule-pass.js';
@@ -1402,14 +1403,17 @@ export class SharingRuleService implements ISharingRuleService {
     if (filter.recipientType) where.recipient_type = filter.recipientType;
     const ids = filter.recipientIds ? [...filter.recipientIds] : null;
     if (ids?.length === 0) return [];
-    const out: SharingRuleRow[] = [];
-    const CHUNK = 200;
-    for (let i = 0; i < (ids?.length ?? 1); i += CHUNK) {
-      const chunk = ids ? { ...where, recipient_id: { $in: ids.slice(i, i + CHUNK) } } : where;
-      const rows = await this.readEveryRow('sys_sharing_rule', this.adminOrgScope(chunk, context), RULE_ROW_FIELDS);
-      out.push(...rows.map(rowFromRule));
-    }
-    return [...out, ...await this.declaredRules(context, filter)].sort(byName);
+    const stored = async (): Promise<SharingRuleRow[]> => {
+      const out: SharingRuleRow[] = [];
+      const CHUNK = 200;
+      for (let i = 0; i < (ids?.length ?? 1); i += CHUNK) {
+        const chunk = ids ? { ...where, recipient_id: { $in: ids.slice(i, i + CHUNK) } } : where;
+        const rows = await this.readEveryRow('sys_sharing_rule', this.adminOrgScope(chunk, context), RULE_ROW_FIELDS);
+        out.push(...rows.map(rowFromRule));
+      }
+      return out;
+    };
+    return (await Promise.all([stored(), this.declaredRules(context, filter)])).flat().sort(byName);
   }
 
   /**
@@ -1454,13 +1458,17 @@ export class SharingRuleService implements ISharingRuleService {
     if (rules.length === 0 || scopes.length === 0) return [];
     // [ADR-0131 D6 regime C] A declared rule the activation ledger switches off
     // is served nowhere: the row is deployment-level, so it covers every scope.
-    const off = await this.readSwitchedOffDeclaredRules(rules.map((r) => r.name), onFailedLedgerRead);
+    // And every holder: one this read misses leaves the declaration granting
+    // beside its row. Read together: neither answer decides what the other asks.
+    const names = rules.map((r) => r.name);
+    const [off, holders] = await Promise.all([
+      this.readSwitchedOffDeclaredRules(names, onFailedLedgerRead),
+      this.readEveryRow('sys_sharing_rule', { name: { $in: names } }, ['id', 'name', 'organization_id']),
+    ]);
     if (off.size > 0) rules = rules.filter((r) => !off.has(r.name));
     if (rules.length === 0) return [];
 
     const single = this.declaredScopes?.includes(DEPLOYMENT_WIDE_SCOPE) === true;
-    // Every holder: one this read misses leaves the declaration granting beside its row.
-    const holders = await this.readEveryRow('sys_sharing_rule', { name: { $in: rules.map((r) => r.name) } }, ['id', 'name', 'organization_id']);
     const held = new Set<string>();
     for (const row of holders) {
       held.add(single ? String(row.name) : `${String(row.name)}::${String(row.organization_id)}`);
@@ -2282,9 +2290,13 @@ export class SharingRuleService implements ISharingRuleService {
   async sweepOrphanedRuleGrants(): Promise<number> {
     const port = this.systemReadPort();
     const live = new Set<string>();
-    for await (const page of keysetPages(port, 'sys_sharing_rule', {}, ['id'])) {
-      for (const r of page) live.add(String(r.id));
-    }
+    const readStored = async (): Promise<void> => {
+      for await (const page of keysetPages(port, 'sys_sharing_rule', {}, ['id'])) {
+        for (const r of page) live.add(String(r.id));
+      }
+    };
+    // Both before the grants are read: a rule made in between is live, not an orphan's.
+    const [declared] = await Promise.all([this.declaredRules(SYSTEM_CTX, {}), readStored()]);
     // [ADR-0131 D2] A declared rule's grants carry its NAME, and they are live
     // exactly where it is served: deployment-wide (every organization's
     // records — {@link DeploymentWideSharingRule}) under `single`, its
@@ -2292,7 +2304,7 @@ export class SharingRuleService implements ISharingRuleService {
     // code, or answered in an organization by a row of its name, leaves grants
     // no projection claims — swept here.
     const liveDeclared = new Map<string, Set<string>>();
-    for (const rule of await this.declaredRules(SYSTEM_CTX, {})) {
+    for (const rule of declared) {
       if (isDeploymentWideSharingRule(rule)) live.add(rule.id);
       else liveDeclared.set(rule.id, (liveDeclared.get(rule.id) ?? new Set<string>()).add(String(rule.organization_id)));
     }
@@ -2504,8 +2516,11 @@ export class SharingRuleService implements ISharingRuleService {
    * Inactive rules are included: `evaluateRule` purges their grants (#4433),
    * so excluding them would leave withdrawal to the next restart. Best-effort
    * per rule — one broken rule must not stop its siblings being restored.
+   *
+   * `withdrawalFailed`: the grants were not revoked first, so a rule whose pass
+   * fails may still give what it should not. That is said at `error`.
    */
-  async evaluateAllRulesForObject(object: string): Promise<number> {
+  async evaluateAllRulesForObject(object: string, options: { withdrawalFailed?: boolean } = {}): Promise<number> {
     if (!object) return 0;
     // A declared rule under a wall is listed as one projection per
     // organization, all carrying one id: one rule, run as one pass.
@@ -2522,12 +2537,18 @@ export class SharingRuleService implements ISharingRuleService {
         reconciled += projections.length;
       } catch (err: any) {
         if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
-        this.logger?.warn?.('[sharing-rule] object reconcile failed for rule', {
-          object,
-          rule: projections[0].name ?? projections[0].id,
-          code: err?.code,
-          error: err?.message,
-        });
+        const rule = projections[0].name ?? projections[0].id;
+        const meta = { object, rule, code: err?.code, error: err?.message };
+        if (options.withdrawalFailed) {
+          reportError(
+            this.logger,
+            `[sharing-rule] the grants of sharing rule '${rule}' could not be withdrawn, and its pass in the background failed ` +
+              `too, so people it no longer reaches may keep its grants until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+            meta,
+          );
+        } else {
+          this.logger?.warn?.('[sharing-rule] object reconcile failed for rule', meta);
+        }
       }
     }
     return reconciled;
@@ -2536,15 +2557,16 @@ export class SharingRuleService implements ISharingRuleService {
   /**
    * [#4779] Revoke every rule-materialised grant on `object`, set-based.
    *
-   * The cheap, uncapped half of the ruling: one predicate delete over
-   * `sys_record_share`, whose cost does not grow with the number of records
-   * the triggering write touched. It is what lets a bulk write proceed
+   * The uncapped half of the ruling: a set-based delete over
+   * `sys_record_share`, in parts ({@link deleteInParts}), whose cost follows the
+   * object's rule grants and not the number of records the triggering write
+   * touched. It is what lets a bulk write proceed
    * without the recompute bound leaking out as a limit on how many rows an
    * admin may change — the write lands, every grant that may have gone stale
    * is gone before it returns, and {@link evaluateAllRulesForObject} puts
    * back the deserved ones asynchronously.
    *
-   * `multi: true` is required, not decorative: `ObjectQL.delete` refuses a
+   * Its `multi: true` is required, not decorative: `ObjectQL.delete` refuses a
    * predicate-shaped call that does not declare bulk intent
    * (`resolveEngineDeleteDispatch`), which is precisely the shape that made
    * every `DELETE /sharing/rules/:id` answer 500 in #4434.
@@ -2575,11 +2597,7 @@ export class SharingRuleService implements ISharingRuleService {
     }
     // [ADR-0170 D5] A unit rule may have a row for each record of the object, more than one engine delete takes.
     if (unitRules.length > 0) await this.unitRules!.withdrawFrom(object, unitRules);
-    await this.engine.delete('sys_record_share', {
-      where: { source: 'rule', object_name: object },
-      multi: true,
-      context: SYSTEM_CTX,
-    } as any);
+    await deleteInParts(this.engine, 'sys_record_share', { source: 'rule', object_name: object });
   }
 
   /**
@@ -2591,18 +2609,15 @@ export class SharingRuleService implements ISharingRuleService {
    * binding a thousand parameters is a portability trap (SQLite's default
    * `SQLITE_MAX_VARIABLE_NUMBER` is 999 on older builds). Chunking keeps this
    * O(ids/CHUNK) statements instead of O(ids), which is still set-based in
-   * the sense that matters.
+   * the sense that matters. A chunk whose records have many grants is deleted
+   * in parts ({@link deleteInParts}).
    */
   async revokeRuleGrantsForRecords(object: string, recordIds: readonly string[]): Promise<void> {
     if (!object || recordIds.length === 0) return;
     const CHUNK = 200;
     for (let i = 0; i < recordIds.length; i += CHUNK) {
       const batch = recordIds.slice(i, i + CHUNK);
-      await this.engine.delete('sys_record_share', {
-        where: { source: 'rule', object_name: object, record_id: { $in: batch } },
-        multi: true,
-        context: SYSTEM_CTX,
-      } as any);
+      await deleteInParts(this.engine, 'sys_record_share', { source: 'rule', object_name: object, record_id: { $in: batch } });
     }
   }
 
@@ -2648,7 +2663,9 @@ export class SharingRuleService implements ISharingRuleService {
    * under a system context `revoke` is itself a scalar-id delete with no
    * event and no audit trail, so per-row revocation would buy nothing and
    * cost one statement per grant on a path whose whole justification is that
-   * it stays cheap. Chunked at 200 for the same `$in` portability reason.
+   * it stays cheap. Chunked at 200 for the same `$in` portability reason, and
+   * each chunk in parts ({@link deleteInParts}): the number of grants the
+   * retired recipients hold does not decide whether they are withdrawn.
    *
    * `onFailedLedgerRead: 'refuse'` rejects, withdrawing nothing, when the
    * activation ledger cannot say whether a position the rule reaches is on:
@@ -2675,29 +2692,42 @@ export class SharingRuleService implements ISharingRuleService {
     // [ADR-0170 D5] A row that names the unit is right whoever is in the unit.
     if (rule.recipient_type === 'field' || this.storesUnitRows(rule)) return 0;
     const granted = new Set<string>();
-    for await (const page of keysetPages(this.systemReadPort(), 'sys_record_share', ruleGrantScope(rule), ['id', 'recipient_id'])) {
-      for (const { recipient_id: rid } of page) if (rid != null && rid !== '') granted.add(String(rid));
+    /** The recipients again, by the object and the kind of recipient their rows name. */
+    const holders = new Map<string, { named: Record<string, unknown>; recipients: Set<string> }>();
+    const columns = ['id', 'recipient_id', 'object_name', 'recipient_type'];
+    for await (const page of keysetPages(this.systemReadPort(), 'sys_record_share', ruleGrantScope(rule), columns)) {
+      for (const { recipient_id: rid, object_name, recipient_type } of page) {
+        if (rid == null || rid === '') continue;
+        granted.add(String(rid));
+        const key = JSON.stringify([object_name, recipient_type]);
+        let group = holders.get(key);
+        if (!group) {
+          const named = Object.fromEntries(Object.entries({ object_name, recipient_type }).filter(([, value]) => value != null));
+          holders.set(key, (group = { named, recipients: new Set() }));
+        }
+        group.recipients.add(String(rid));
+      }
     }
     if (granted.size === 0) return 0;
 
     const desired = rule.active
       ? new Set(await this.expandRecipient(rule, { onFailedLedgerRead: options.onFailedLedgerRead }))
       : new Set<string>();
-    const stale = [...granted].filter((recipientId) => !desired.has(recipientId));
-    if (stale.length === 0) return 0;
-
+    // The object and the kind of recipient lead an index of the table, so each
+    // delete finds these people's rows without reading the rule's others. Both
+    // are as stored, never as the rule says: it may have named another object.
     const CHUNK = 200;
-    for (let i = 0; i < stale.length; i += CHUNK) {
-      await this.engine.delete('sys_record_share', {
-        where: {
+    for (const { named, recipients } of holders.values()) {
+      const stale = [...recipients].filter((recipientId) => !desired.has(recipientId));
+      for (let i = 0; i < stale.length; i += CHUNK) {
+        await deleteInParts(this.engine, 'sys_record_share', {
+          ...named,
           ...ruleGrantScope(rule),
           recipient_id: { $in: stale.slice(i, i + CHUNK) },
-        },
-        multi: true,
-        context: SYSTEM_CTX,
-      } as any);
+        });
+      }
     }
-    return stale.length;
+    return [...granted].filter((recipientId) => !desired.has(recipientId)).length;
   }
 
   /**
@@ -2773,9 +2803,7 @@ export class SharingRuleService implements ISharingRuleService {
       reachAcross: (rule, users) => this.recipientReachAcross(rule, users),
       grantScope: ruleGrantScope,
       deploymentWide: isDeploymentWideSharingRule,
-      deleteGrants: async (where) => {
-        await this.engine.delete('sys_record_share', { where, multi: true, context: SYSTEM_CTX });
-      },
+      deleteGrants: (where) => deleteInParts(this.engine, 'sys_record_share', where),
       shouldStop: options.shouldStop,
     }, projections);
   }

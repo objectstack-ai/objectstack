@@ -40,7 +40,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { countWriteInTransaction, isWriteEpochOperation } from './write-epoch.js';
 import { trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { READABLE_IDS_WRITE_IN_FLIGHT } from './engine-readable-ids-permission-formula.js';
-import { isDetachedUnitHandle, trioCommitQueueOf } from './unit-detach.js';
+import { handlesAround, isDetachedUnitHandle, trioCommitQueueOf } from './unit-detach.js';
 import { bridgeAuthzInvalidation } from './authz-invalidation-bridge.js';
 import { droppingOwningCompanyReads } from './owning-company-stamp.js';
 import { settlingStoredWrite } from './stored-write-refusal.js';
@@ -149,7 +149,7 @@ export class MiddlewareAndContextFacet {
       this.writeEpoch.bump('write');
       // [#44290] Every handle the write can run in is counted: one too many only
       // makes `updateEach` read a row again.
-      const handles = new Set([ctx.context?.transaction, (ctx.options as { transaction?: unknown } | undefined)?.transaction, this.txStore.getStore()?.transaction]);
+      const handles = new Set([ctx.context?.transaction, (ctx.options as { transaction?: unknown } | undefined)?.transaction, this.txStore.getStore()?.transaction, ...handlesAround(this.txStore)]);
       for (const handle of handles) countWriteInTransaction(handle);
     }
 

@@ -61,7 +61,8 @@ interface Around {
 /** Decides for one connection, at the moment a statement goes out. */
 type Plan = (sql: string, limit: number | undefined) => Around | undefined;
 
-const CAN_WAIT_FOR_A_ROW = /^\s*\(*\s*(insert|update|delete|replace|with|merge|lock)\b|\bfor\s+(no\s+key\s+)?update\b|\bfor\s+(key\s+)?share\b|\block\s+in\s+share\s+mode\b/i;
+/** A row, a table, or the lock of an object (`sql-driver-object-lock.ts`), which has two numbers. Another advisory lock is not this module's to bound. */
+const CAN_WAIT_FOR_A_LOCK = /^\s*\(*\s*(insert|update|delete|replace|with|merge|lock)\b|\bfor\s+(no\s+key\s+)?update\b|\bfor\s+(key\s+)?share\b|\block\s+in\s+share\s+mode\b|\bpg_advisory_xact_lock(_shared)?\([^()]*,/i;
 
 /** How long a lock may be waited for, or `undefined` for as long as the database allows. */
 function waitLeft(limit: number | undefined): number | undefined {
@@ -101,7 +102,7 @@ function postgresPlan(): Plan {
       return undefined;
     }
     // A read pays for nothing, and an isolation level still comes before the first query.
-    if (!CAN_WAIT_FOR_A_ROW.test(sql)) {
+    if (!CAN_WAIT_FOR_A_LOCK.test(sql)) {
       theirs ||= inTransaction && sql.includes('lock_timeout');
       return undefined;
     }
@@ -132,7 +133,7 @@ function postgresPlan(): Plan {
 function mysqlPlan(): Plan {
   let inForce: number | undefined;
   return (sql, limit) => {
-    if (!CAN_WAIT_FOR_A_ROW.test(sql)) return undefined;
+    if (!CAN_WAIT_FOR_A_LOCK.test(sql)) return undefined;
     const ms = waitLeft(limit);
     if (ms === undefined && limit !== undefined) return undefined;
     const seconds = ms === undefined ? undefined : Math.max(1, Math.floor(ms / 1000));

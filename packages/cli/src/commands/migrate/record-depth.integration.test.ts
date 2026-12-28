@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -191,10 +191,10 @@ const summary = (payload: any) => payload.people.map((p: any) => [p.name, p.orga
 describe('os migrate record-depth', () => {
   it('lists each person whose reach changes, gains counted apart from losses, and writes nothing', async () => {
     const before = await digest(db);
-    const { payload, exitCode } = await run(['--database-url', `file:${db}`, '--json']);
+    const { payload, exitCode } = await run(['--resolver-before', '--database-url', `file:${db}`, '--json']);
     expect(payload.error, JSON.stringify(payload).slice(0, 600)).toBeUndefined();
     expect(exitCode).toBe(0);
-    expect(payload).toMatchObject({ checked: 6, changed: 4, gaining: 1, losing: 4, membershipsOutsideDates: 1, uncountedObjects: [] });
+    expect(payload).toMatchObject({ before: 'depths', checked: 6, changed: 4, gaining: 1, losing: 4, membershipsOutsideDates: 1, uncountedObjects: [] });
     expect(summary(payload)).toEqual([
       ['Lee', 'Example Org',
         'read rdc_deal +Home - give_assignment_its_unit:rdc_lead',
@@ -224,7 +224,7 @@ describe('os migrate record-depth', () => {
   }, CASE_TIMEOUT_MS);
 
   it('prints what is gained before what is lost, the assignments without a unit, the posts of different depth, the repair and what it does not cover', async () => {
-    const { printed, exitCode } = await run(['--database-url', `file:${db}`]);
+    const { printed, exitCode } = await run(['--resolver-before', '--database-url', `file:${db}`]);
     expect(exitCode).toBe(0);
     const lines = [
       'Reach gained (1)', 'Lee <lee@example.test> (Example Org)', '+ Home',
@@ -245,6 +245,49 @@ describe('os migrate record-depth', () => {
       expect(found, `${line}\n---\n${printed}`).toBeGreaterThanOrEqual(0);
       from = found;
     }
+  }, CASE_TIMEOUT_MS);
+
+  it('without --resolver-before, takes every unit depth as one that begins to apply, and says so', async () => {
+    const before = await digest(db);
+    const { payload, exitCode } = await run(['--database-url', `file:${db}`, '--json']);
+    expect(exitCode).toBe(0);
+    // Uma, whose posts reach the same units with a resolver and with these rules, is named here only.
+    expect(payload).toMatchObject({ before: 'own_records', checked: 6 });
+    expect(summary(payload).find(([name]: string[]) => name === 'Uma')).toEqual(['Uma', 'Example Org',
+      'read rdc_deal +Home+West - keep_own_records:rdc_lead,give_assignment_its_unit:rdc_lead',
+      'write rdc_deal +Home+West - keep_own_records:rdc_lead,give_assignment_its_unit:rdc_lead']);
+    expect(payload.owners).toEqual([expect.objectContaining({
+      name: 'Una', records: 3,
+      // Kim's organization-wide write depth needed no resolver, and no longer counts; no unit depth reached anybody.
+      noLongerReachedBy: [{ userId: 'u_kim', name: 'Kim', email: 'kim@example.test', read: [], write: ['rdc_deal'] }],
+    })]);
+    expect(await digest(db)).toBe(before);
+
+    const { printed } = await run(['--database-url', `file:${db}`]);
+    expect(printed).toContain("Reach before: the person's own records for every unit or manager-chain depth");
+    expect(printed).toContain('run this again with --resolver-before');
+    expect(printed).toContain("set that depth to 'own' before the upgrade");
+  }, CASE_TIMEOUT_MS);
+
+  it('refuses, rather than leaving people out, while a row names no organization', async () => {
+    // A database from before 18.0, whose organization columns still take no value.
+    const earlier = join(dir, 'earlier.db');
+    copyFileSync(db, earlier);
+    const driver = open(earlier);
+    try {
+      const k = (driver as any).knex;
+      await k.schema.alterTable('sys_user_position', (t: any) => { t.setNullable('organization_id'); });
+      await k('sys_user_position').where({ id: 'u_pat_rdc_lead' }).update({ organization_id: null });
+    } finally {
+      await driver.disconnect();
+    }
+    const before = await digest(earlier);
+    const { payload, exitCode } = await run(['--database-url', `file:${earlier}`, '--json']);
+    expect(payload.error, JSON.stringify(payload).slice(0, 600)).toContain('1 row(s) of sys_user_position name no organization');
+    expect(payload.error).toContain('os migrate organization-ownership');
+    expect(payload.people).toBeUndefined();
+    expect(exitCode).toBe(1);
+    expect(await digest(earlier)).toBe(before);
   }, CASE_TIMEOUT_MS);
 
   it('refuses, rather than naming nobody, when the composition carries no security plugin', async () => {
@@ -304,7 +347,7 @@ describe('os migrate record-depth, with packages installed on the deployment (#4
     install(manifest.id, { ...manifest, ...sections });
     const [before, ledgerBefore] = [await digest(db), files(ledger)];
 
-    const { payload, exitCode } = await run(['--database-url', `file:${db}`, '--json']);
+    const { payload, exitCode } = await run(['--resolver-before', '--database-url', `file:${db}`, '--json']);
     expect(payload.error, JSON.stringify(payload).slice(0, 600)).toBeUndefined();
     expect(exitCode).toBe(0);
     expect(payload.installedPackages).toEqual({ ledger, read: [{ id: 'com.example.rdc', version: '1.0.0' }], notRead: [] });
@@ -315,7 +358,7 @@ describe('os migrate record-depth, with packages installed on the deployment (#4
     expect(await digest(db)).toBe(before);
     expect(files(ledger)).toEqual(ledgerBefore);
 
-    const { printed } = await run(['--database-url', `file:${db}`]);
+    const { printed } = await run(['--resolver-before', '--database-url', `file:${db}`]);
     expect(printed).toContain(`Installed packages: 1 read from ${ledger} (com.example.rdc@1.0.0)`);
   }, CASE_TIMEOUT_MS);
 
@@ -331,7 +374,7 @@ describe('os migrate record-depth, with packages installed on the deployment (#4
     const earlier = join(dir, '.objectstack', 'installed-packages');
     install(manifest.id, { ...manifest, ...sections }, earlier);
 
-    const { payload } = await run(['--database-url', `file:${db}`, '--json']);
+    const { payload } = await run(['--resolver-before', '--database-url', `file:${db}`, '--json']);
     expect(payload.installedPackages.read).toEqual([{ id: 'com.example.rdc', version: '1.0.0' }]);
     expect(payload).toMatchObject({ changed: 4 });
     expect(existsSync(ledger)).toBe(false);

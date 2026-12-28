@@ -11,7 +11,23 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 | `color` | `gray` | Tile colour behind the white `icon`: `gray` `blue` `teal` `green` `amber` `orange` `red` `pink` `purple` (no hex). Group the app's objects into a few business families, one name each, as the platform's own objects do: people `blue`, security `purple`, approvals and work `orange`, messaging `pink`, integrations `teal`, reference data and finance `green`, audit and settings `amber`. `red` only for an alert object; one nobody opens gets none |
 | `highlightFields` | derived | Ordered field keys used as a record's compact face: the columns a **related list** renders on the parent's detail page, and what a lookup picker shows. Declare it on the CHILD object (see [Relationships](../rules/relationships.md)) |
 | `nameField` | derived (e.g. `'name'`/`'title'`) | The stored field used as the record's display name. Use a single text/email field; a composite title to import, sort or search by is a stored computed field (a non-`formula` field with an `expression`); a text formula is display-only |
-| `ownership` | `'user'` | Whether `owner_id` exists at all, a different axis from `sharingModel` |
+| `ownership` | `'user'` | Whether `owner_id` exists. `'org'`, `'none'`, `'business_unit'`: it does not, and `sharingModel: 'private'` is refused |
+
+### A record's company (`owningCompany`)
+
+On an `ownership: 'user'` object the platform writes a new record's company (a
+business unit of kind `company`) into its column `owning_company_id` (a field
+of that name is refused), once, at create, unless the create names one: a
+`master_detail` detail takes its master's, one a flow or hook creates as the
+system its triggering record's, any other its owner's. Only the permission
+depth `company` reads it.
+
+A document made from another declares its sources:
+`owningCompany: { inheritFrom: ['sales_order', 'contract'] }`, each a
+single-value `lookup` of the object, never a `master_detail`. The first one
+filled whose record has a company answers, and the master is not asked. An
+extension adds its own:
+`owningCompany: { inheritFrom: [{ field: 'quote', before: 'contract' }] }` (or `after`).
 
 ### Object Capabilities (`enable`)
 
@@ -131,31 +147,7 @@ export const SupportCase = ObjectSchema.create({
 });
 ```
 
-Declared `indexes`: [Index Strategy](../rules/indexing.md).
-
-### Lifecycle Hooks
-
-<!-- os:check -->
-```ts
-import { defineHook } from '@objectstack/spec/data';
-
-export default defineHook({
-  name: 'crm_account_defaults',
-  object: 'account',
-  events: ['beforeInsert'],
-  body: {
-    language: 'js',
-    source: `if (!ctx.input.industry) ctx.input.industry = 'Other';`,
-  },
-});
-```
-
-`body` is the metadata-native form: `source` is a function body run against
-`ctx` in an isolated VM (`capabilities` gates `ctx.api`, `ctx.log`, …), the
-shape AI/Studio-authored hooks and every build artifact carry. The inline
-`handler` function is deprecated. See [data-hooks.md](./data-hooks.md) for each
-lifecycle event, both registration forms, the **sandboxed `body` ctx + capability
-contract**, and canonical patterns.
+Declared `indexes`: [Index Strategy](../rules/indexing.md). Hooks: [data-hooks.md](./data-hooks.md).
 
 ## Metadata Protection (`protection`)
 
@@ -235,9 +227,6 @@ export const Task = ObjectSchema.create({
   searchableFields: ['name', 'project_name'],
 });
 ```
-
-`?search=apollo` expands to `name $contains 'apollo' OR project_name $contains
-'apollo'` — one single-table scan, every driver.
 
 ❌ **Never mirror onto a `formula` field.** It is *virtual* (no column to scan)
 and CEL reads only this record's own fields, so it cannot hold the related title;

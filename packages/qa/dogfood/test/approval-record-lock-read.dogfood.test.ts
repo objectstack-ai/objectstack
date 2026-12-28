@@ -199,6 +199,20 @@ describe('the record-anchored approval lock read, through the REST door (#26314)
         expect(refused.status, refusedText).toBe(409);
         expect(refusedText).toContain('RECORD_LOCKED');
 
+        // [#46121] The lock is no loss of the right to edit: where an
+        // organization restricts downloads, the file doors ask this question,
+        // so the editor still downloads the locked record's files.
+        const mayUpdateHeld = async (token: string): Promise<boolean> => {
+          const res = await stack.apiAs(token, 'POST', '/security/explain', { object: HELD, operation: 'update', recordId: heldId });
+          const text = await res.text();
+          expect(res.status, text).toBe(200);
+          const data = JSON.parse(text) as { allowed?: boolean; record?: { visible?: boolean } };
+          return data.allowed === true && data.record?.visible === true;
+        };
+        expect(await mayUpdateHeld(submitterToken)).toBe(true);
+        expect(await mayUpdateHeld(editorToken)).toBe(true);
+        expect(await mayUpdateHeld(readerToken)).toBe(false);
+
         // ⭐ 2 — the read-only reader: told it is locked.
         expect(await lockOf(readerToken, HELD, heldId)).toEqual(LOCKED);
 

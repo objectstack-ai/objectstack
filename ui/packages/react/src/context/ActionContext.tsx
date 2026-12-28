@@ -28,6 +28,7 @@ import {
   type ResultDialogHandler,
 } from '@object-ui/core';
 import { usePressedRecord } from './ActionRecordContext.js';
+import { usePreviewMode } from './previewModeFlag.js';
 import { useActionRunnerDisplayLocale, useActionRunnerTenantCurrency, useActionRunnerTranslator } from './actionRunnerTranslator.js';
 import { useRunnerScopeBindings } from '../hooks/useRunnerScopeBindings.js';
 
@@ -105,6 +106,8 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
   const displayLocale = useActionRunnerDisplayLocale();
   // Their no-argument `currency` holes in the tenant default currency.
   const tenantCurrency = useActionRunnerTenantCurrency();
+  // A provider mounted by a block of a design / preview surface (objectstack#46307).
+  const previewing = usePreviewMode();
 
   const runner = useMemo(() => {
     // Normalize the evaluator scope so predicates can use *either* flat
@@ -135,9 +138,10 @@ export const ActionProvider: React.FC<ActionProviderProps> = ({
         r.registerHandler(name, handler);
       });
     }
+    if (previewing) r.holdForPreview();
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(context)]);
+  }, [JSON.stringify(context), previewing]);
 
   // The roots of the surrounding predicate scope this runner's bag binds —
   // `current_user` (objectui#11242) and `features`, the deployment's public auth

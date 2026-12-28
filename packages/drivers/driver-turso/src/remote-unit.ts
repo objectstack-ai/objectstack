@@ -32,6 +32,14 @@
  * its request. They are the unit's own: the database refusing one refuses
  * nothing the caller asked for, so the request is then sent without them.
  *
+ * [#46325] Reads that are asked for at the same time do not need each other's
+ * answers, so they travel in one request. A read therefore waits until the code
+ * running now has asked for all it can ({@link everythingAsked}) and takes along
+ * the reads that stand right behind it in the queue. ⛔ Never one from behind a
+ * write, a step of a part or a COMMIT: its answer is the one after that. When
+ * the database refuses one of them, each is asked again on its own, so every
+ * caller gets the answer, or the refusal, of their own read.
+ *
  * # Nested parts
  *
  * {@link ShortTransaction.transaction} is the form `runInSavepoint` looks for.
@@ -57,6 +65,9 @@ import { isPlainRead, UnitPart } from './remote-unit-parts.js';
 import { MAX_WAITING_UNITS, type RemoteUnitPlace } from './remote-unit-places.js';
 import { SCHEMA_QUESTION, UnitReads, type ReadBehind } from './remote-unit-reads.js';
 import { rowsOf, SaveAlreadyStoredError, settle, SETTLE_MS, type ReceiptReading, type WriteReceipt } from './remote-unit-receipt.js';
+
+/** How many reads one request carries that were asked for at the same time. */
+export const MAX_READS_TOGETHER = 24;
 
 /** How long a unit may hold the write lock. `maxHoldMs` can only lower it. */
 export const MAX_HOLD_MS = 5_000;
@@ -188,6 +199,15 @@ interface Waiting {
   readonly refuse: (error: unknown) => void;
   readonly commit: boolean;
   sent: boolean;
+  /** [#46325] The one plain read it asks for, while that may still go with others. */
+  read?: LoneRead;
+  /** The answer to {@link read}, when it went with one that was asked before it. */
+  answer?: ResultSet;
+}
+
+interface LoneRead {
+  readonly handle: object;
+  readonly statement: InStatement;
 }
 
 /**
@@ -203,6 +223,10 @@ type PartStep = readonly ['open' | 'keep' | 'undo', string];
 export const isUnitStep = (sql: string): boolean => sql === SCHEMA_QUESTION || /^(?:SAVEPOINT|RELEASE|ROLLBACK TO) os_(?:unit|part_\d+)$/.test(sql);
 
 const NOTHING_STORED = 'Nothing of it was stored.';
+
+const afterThisTurn: (run: () => void) => unknown = globalThis.setImmediate ?? ((run) => setTimeout(run, 0));
+/** Settles when the code that runs now has asked for everything it can before an answer comes. */
+const everythingAsked = (): Promise<void> => new Promise((resolve) => { afterThisTurn(resolve); });
 
 export class RemoteUnit {
   /** The unit's own handle. */
@@ -294,13 +318,14 @@ export class RemoteUnit {
     const part = this.parts.get(handle)!;
     const inside = part.inside();
     this.reads.writing(statements);
+    const read = statements.length === 1 && isPlainRead(statements[0]!) ? { handle, statement: statements[0]! } : undefined;
     for (;;) {
       const answer = await this.inTurn(false, async (waiting) => {
         if (!part.open) throw new RemoteUnitError('ended', `This part of the short transaction is over, so the statement was not sent.`);
         // Looked at in its turn, so no part can open between the look and the sending.
         const inTheWay = this.openParts.find((at) => !at.shared && !inside.has(at));
         return inTheWay ?? this.sendInside(waiting, inside, statements);
-      });
+      }, read);
       if (!(answer instanceof UnitPart)) return answer;
       await Promise.race([answer.endedOrQuiet(), this.over]);
     }
@@ -311,8 +336,11 @@ export class RemoteUnit {
     if (!statements.every(isPlainRead)) for (const at of around) if (!inside.has(at)) at.tookIn = true;
     for (const at of around) at.began();
     try {
+      if (waiting.answer) return [waiting.answer];
       const known = this.reads.recall(statements);
       if (known) return known;
+      const together = waiting.read && await this.sendTogether(waiting, waiting.read);
+      if (together) return [together];
       const wide = this.reads.wider(statements);
       if (wide) {
         const [answer] = await this.send(waiting, this.head(), [wide]);
@@ -330,6 +358,39 @@ export class RemoteUnit {
     }
   }
 
+  /**
+   * [#46325] Send `read` and the reads asked for together with it as one
+   * request. Answers `undefined` when it is to be asked on its own after all.
+   */
+  private async sendTogether(waiting: Waiting, read: LoneRead): Promise<ResultSet | undefined> {
+    await everythingAsked();
+    if (this.end) throw this.end;
+    const group: { readonly of: Waiting; readonly statement: InStatement; readonly wide: InStatement | undefined }[] = [];
+    // In the order they were asked for, this one first.
+    for (const of of this.waiting) {
+      if (group.length === MAX_READS_TOGETHER || of.read?.handle !== read.handle) break;
+      const { statement } = of.read;
+      // One that is known by its turn is answered then.
+      if (of === waiting || !this.reads.recall([statement])) group.push({ of, statement, wide: this.reads.wider([statement]) });
+    }
+    if (group.length < 2) return undefined;
+    for (const { of } of group) of.read = undefined;
+    const asked = group.map(({ statement, wide }) => wide ?? statement);
+    let results: ResultSet[];
+    try {
+      results = await this.send(waiting, this.head(), asked);
+    } catch (error) {
+      if (this.end || typeof (error as { statementIndex?: unknown } | null | undefined)?.statementIndex !== 'number') throw error;
+      this.waiting.add(waiting);
+      return undefined;
+    }
+    group.forEach(({ of, statement, wide }, at) => {
+      this.reads.took([asked[at]!], [results[at]!]);
+      of.answer = wide ? this.reads.narrowed(statement, wide, results[at]!) : results[at]!;
+    });
+    return waiting.answer;
+  }
+
   private async sendWithReads(waiting: Waiting, statements: InStatement[], behind: ReadBehind[]): Promise<ResultSet[]> {
     try {
       return await this.send(waiting, this.head(), [...statements, ...behind.map(({ statement }) => statement)]);
@@ -343,10 +404,10 @@ export class RemoteUnit {
   }
 
   /** Run `body` when everything asked for before it has settled. The caller is answered at once when the unit ends. */
-  private inTurn<T>(commit: boolean, body: (waiting: Waiting) => Promise<T> | T): Promise<T> {
+  private inTurn<T>(commit: boolean, body: (waiting: Waiting) => Promise<T> | T, read?: LoneRead): Promise<T> {
     if (this.end) return Promise.reject(this.end);
     return new Promise<T>((resolve, reject) => {
-      const waiting: Waiting = { refuse: reject, commit, sent: false };
+      const waiting: Waiting = { refuse: reject, commit, sent: false, read };
       this.waiting.add(waiting);
       this.queue = this.queue.then(async () => {
         try {

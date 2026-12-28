@@ -21,7 +21,6 @@
 
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import { Clock } from 'lucide-react';
 import { SidebarMenuButton, SidebarMenuItem, cn } from '@object-ui/components';
 import { NavigationGroupSection } from '@object-ui/layout';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -116,12 +115,7 @@ export function WorkbenchRecentSection({ apps, title, open, onOpenChange, isMobi
 
   return (
     <NavigationGroupSection
-      label={
-        <span className="flex items-center gap-1.5">
-          <Clock className="h-3.5 w-3.5" />
-          {title}
-        </span>
-      }
+      label={title}
       open={open}
       onOpenChange={onOpenChange}
       isMobile={isMobile}

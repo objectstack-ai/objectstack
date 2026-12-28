@@ -488,6 +488,19 @@ const de = {
       },
     },
 
+    companies: {
+      title: "Abgedeckte Unternehmen",
+      hint: "Welche Unternehmen eine Zuweisung abdeckt, ergibt sich aus ihrer Abteilung. Hier wird es nur angezeigt; welche Datensätze die Person sehen kann, hängt von ihren Berechtigungen ab.",
+      covers: "Deckt ab: {{companies}}",
+      none: "Deckt kein Unternehmen ab",
+      unnamed: "Unternehmen, deren Namen Sie nicht sehen dürfen",
+      showAll: "Alle Unternehmen anzeigen",
+      followEach: "Welche Unternehmen abgedeckt werden, ergibt sich aus den Abteilungen der jeweiligen Person.",
+      failed: "Die abgedeckten Unternehmen konnten nicht gelesen werden.",
+      withoutPosition: "Ohne Position erteilte Berechtigungen",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "Zum Öffnen dieser Seite ist die Berechtigung {{capability}} nötig, dieselbe wie für App Studio.",
@@ -633,6 +646,7 @@ const de = {
           own_and_reports: "die eigenen, die der unterstellten Personen und die standardmäßig sichtbaren",
           unit: "die der eigenen Abteilung und die standardmäßig sichtbaren",
           unit_and_below: "die der eigenen Abteilung und der untergeordneten Abteilungen und die standardmäßig sichtbaren",
+          company: "alle des eigenen Unternehmens und die standardmäßig sichtbaren",
           org: "die aller Eigentümer in der Organisation und die standardmäßig sichtbaren",
           default: "gemäß Standard („{{owd}}“)",
           rowRule: "nur die, die von den Zeilenregeln freigegeben werden (Berechtigungssatz: {{sets}})",
@@ -937,6 +951,7 @@ const de = {
         deleteTransfer: "Löschen, Papierkorb verwalten oder Übertragen bei „{{obj}}“",
         export: "Exportieren bei „{{obj}}“", guestWildcard: "Zugriff auf alle Objekte",
         guestEdit: "Bearbeiten bei „{{obj}}“", guestDeleteOwn: "Löschen eigener Datensätze bei „{{obj}}“",
+        guestCompanyScope: "der Datensatzumfang „Eigenes Unternehmen“ bei „{{obj}}“",
       },
       adj: {
         adjust: "Anpassen", done: "Anpassung beenden",

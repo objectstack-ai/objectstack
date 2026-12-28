@@ -936,6 +936,17 @@ export {
   type RecordCompany,
 } from './move-record-company.js';
 
+// [#44086, ADR-0117] What another kind or parent of a business unit does to the
+// company of people and records, read before the save.
+export {
+  previewUnitCompanyChange,
+  type UnitCompanyChange,
+  type UnitCompanyEngine,
+  type UnitCompanyGroup,
+  type UnitCompanyPreview,
+  type UnitCompanyRecords,
+} from './unit-company-change.js';
+
 // Ruling of record 6355206139 — the EXTERNAL rung's OWD seam: plugin-security
 // stamps whether a held grant's RLS speaks, plugin-sharing floors the OWD.
 export {
@@ -957,6 +968,19 @@ export {
   resolveReadableParentIds,
   type ReadableParentIdsEngine,
 } from './readable-parent-ids.js';
+
+// [ADR-0117 D6] The records a `company` depth reaches, as a filter and for one row.
+export {
+  COMPANY_REACH_FIELD,
+  NO_COMPANY_REACHED,
+  companyReachAdmits,
+  companyReachColumns,
+  companyReachFilter,
+  reachesNoCompany,
+  recordsNameACompany,
+  recordsNameAnOrganization,
+  unitedCompanyReach,
+} from './company-reach.js';
 
 // [#11968] Authorization caching SUBSTRATE, TTL-bounded and invalidated over a
 // best-effort cross-node channel — the channel contract and the boot-time

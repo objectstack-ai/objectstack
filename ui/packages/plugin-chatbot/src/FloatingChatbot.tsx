@@ -14,6 +14,7 @@ import { FloatingChatbotProvider } from "./FloatingChatbotProvider"
 import { FloatingChatbotTrigger } from "./FloatingChatbotTrigger"
 import { FloatingChatbotPanel } from "./FloatingChatbotPanel"
 import { ChatbotEnhanced, type ChatbotEnhancedProps } from "./ChatbotEnhanced"
+import { HeldChat } from "./heldChat"
 
 export interface FloatingChatbotProps extends ChatbotEnhancedProps {
   /** Floating configuration */
@@ -80,29 +81,31 @@ export function FloatingChatbot({
         headerExtra={headerExtra}
         headerActions={headerActions}
       >
-        <ChatbotEnhanced
-          {...chatbotProps}
-          // FORCED, and the only thing this element keeps by force (objectui#8078).
-          // Load-bearing: `<ChatbotEnhanced>` defaults `maxHeight` to `'500px'`,
-          // which would cap the conversation well inside a panel whose height is
-          // `floatingConfig.panelHeight` (up to 800px, and the whole viewport in
-          // fullscreen). Nothing authored is dropped by writing it here:
-          // `ChatbotFloatingSchema` deliberately does not declare `maxHeight` — its
-          // docblock says the key is "NOT declared, on purpose" for exactly this
-          // reason — and the `chatbot-floating` registration forwards no such prop.
-          // Its twin below WAS dropping an authored value; this one has none to drop.
-          maxHeight="100%"
-          // MERGED, author last (objectui#8078). These three are the panel's DEFAULT
-          // fit, not its property: the surrounding `<FloatingChatbotPanel>` already
-          // draws the border and the radius, so the inner surface starts borderless,
-          // square and filling its container. `cn` is `twMerge(clsx(...))`, so the
-          // LAST conflicting utility wins — an author who declares `rounded-xl` or
-          // `border-2` on a `chatbot-floating` node gets it, which is the escape hatch
-          // AGENTS.md #3 requires every widget to expose, while an author who declares
-          // nothing about size still gets `h-full`. This was a bare literal written
-          // after `{...chatbotProps}`, which REPLACED an authored `className` outright.
-          className={cn("h-full border-0 rounded-none", chatbotProps.className)}
-        />
+        <HeldChat>
+          <ChatbotEnhanced
+            {...chatbotProps}
+            // FORCED, and the only thing this element keeps by force (objectui#8078).
+            // Load-bearing: `<ChatbotEnhanced>` defaults `maxHeight` to `'500px'`,
+            // which would cap the conversation well inside a panel whose height is
+            // `floatingConfig.panelHeight` (up to 800px, and the whole viewport in
+            // fullscreen). Nothing authored is dropped by writing it here:
+            // `ChatbotFloatingSchema` deliberately does not declare `maxHeight` — its
+            // docblock says the key is "NOT declared, on purpose" for exactly this
+            // reason — and the `chatbot-floating` registration forwards no such prop.
+            // Its twin below WAS dropping an authored value; this one has none to drop.
+            maxHeight="100%"
+            // MERGED, author last (objectui#8078). These three are the panel's DEFAULT
+            // fit, not its property: the surrounding `<FloatingChatbotPanel>` already
+            // draws the border and the radius, so the inner surface starts borderless,
+            // square and filling its container. `cn` is `twMerge(clsx(...))`, so the
+            // LAST conflicting utility wins — an author who declares `rounded-xl` or
+            // `border-2` on a `chatbot-floating` node gets it, which is the escape hatch
+            // AGENTS.md #3 requires every widget to expose, while an author who declares
+            // nothing about size still gets `h-full`. This was a bare literal written
+            // after `{...chatbotProps}`, which REPLACED an authored `className` outright.
+            className={cn("h-full border-0 rounded-none", chatbotProps.className)}
+          />
+        </HeldChat>
       </FloatingChatbotPanel>
     </FloatingChatbotProvider>
   )

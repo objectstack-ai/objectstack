@@ -20,7 +20,7 @@ import { isActingApprover } from '../utils/approvalDecisionFold.js';
 import { useAuth, createAuthenticatedFetch } from '@object-ui/auth';
 import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
-import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
+import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, OpenRowEditsContext, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, usePreviewMode, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
 import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, declaredUserMessage, recordDelete, resolveAffordance, ownRowDeleteOf, refusalToast, resolveRecordIdParamSeed, userActionPredicates, servedPackageId, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
@@ -40,8 +40,11 @@ import { localizeDialogNotices } from './ActionDialogNotices.js';
 import { ActionParamDialog, type ParamDialogState } from './ActionParamDialog.js';
 import { resolveParamDialogCompanion } from './actionDialogCompanion.js';
 import { ActionResultDialog, type ResultDialogState } from './ActionResultDialog.js';
+import { useActionResultDialogHost } from './ActionResultDialogHost.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
+import { MoveCompanyDialog } from './MoveCompanyDialog.js';
 import { useRecordChangeOwnerOffer } from './changeOwner.js';
+import { useRecordMoveCompanyOffer } from './moveCompany.js';
 import { FlowRunner, type ScreenSpec } from './FlowRunner.js';
 import { useScreenFlowQueue } from '../hooks/useScreenFlowQueue.js';
 import { FlowRefusalNotice, type FlowRefusalState } from './FlowRefusalNotice.js';
@@ -82,7 +85,7 @@ import { recordListRowOf } from './recordListRowState.js';
 import { applySavedRecordEcho } from './recordSaveEcho.js';
 import { authoredRecordPageApplies } from './recordPageSurface.js';
 import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
-import { RECORD_COMMENT_PARAM, RECORD_COMMENTS_PARAM, RECORD_SECTION_PARAM, RECORD_SECTION_OPENED_STATE, RECORD_COMMENTS_PUSHED_STATE as COMMENTS_PUSHED, RECORD_DETAIL_TAB_PARAM, RECORD_DRAWER_PARAM, RECORD_RELATED_ENLARGE_PARAM, RECORD_RELATED_ENLARGE_PUSHED_STATE as RELATED_ENLARGE_PUSHED, RECORD_TRAIL_PARAM, decodeRecordTrail, buildRecordTrailHref } from '../urlParams.js';
+import { RECORD_ATTACHMENT_PARAM, RECORD_COMMENT_PARAM, RECORD_COMMENTS_PARAM, RECORD_SECTION_PARAM, RECORD_SECTION_OPENED_STATE, RECORD_COMMENTS_PUSHED_STATE as COMMENTS_PUSHED, RECORD_DETAIL_TAB_PARAM, RECORD_DRAWER_PARAM, RECORD_RELATED_ENLARGE_PARAM, RECORD_RELATED_ENLARGE_PUSHED_STATE as RELATED_ENLARGE_PUSHED, RECORD_TRAIL_PARAM, decodeRecordTrail, buildRecordTrailHref } from '../urlParams.js';
 import { focusRecordSection, sectionCandidates } from './recordSectionAnchor.js';
 import { missingParamOwners, resolveActionParams, withKnownObjects } from '@object-ui/fields';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
@@ -121,6 +124,7 @@ import { endedApprovalOutcome } from './endedApprovalOutcome.js';
 import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
 import { useRecordDuplicate } from './recordDuplicateHost.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
+import { AttachmentLinkContext, ATTACHMENTS_TAB, dropAttachmentLinkParams, type AttachmentLink } from './attachmentLink.js';
 import { RecordApprovalsPanel, adminRescueTagParts, adminRescueTagText, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
 import { renderRelatedListConditions } from './relatedListConditions.js';
@@ -664,17 +668,42 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // not stack history entries (Back would page through tabs and fight the
   // overlay contract where Back closes `?form=…`).
   const [tabSearchParams, setTabSearchParams] = useSearchParams();
-  const activeTabParam = tabSearchParams.get(RECORD_DETAIL_TAB_PARAM) ?? undefined;
+  // objectstack#46129 — a comment notice about one of the record's files names
+  // the file: the page opens at its attachments tab, in either layout.
+  const linkedAttachment = embedded ? null : tabSearchParams.get(RECORD_ATTACHMENT_PARAM) || null;
+  // A strip reads its tab when it mounts, so a link followed on the record
+  // already open, and Back out of one, draw the page again at the address's tab
+  // (`usePageTabsAddress` does the same). The page's own way out of a link, a
+  // closed file or a tab picked, draws nothing again.
+  const attachmentLinkKey = linkedAttachment
+    ? [linkedAttachment, tabSearchParams.get(RECORD_COMMENTS_PARAM), tabSearchParams.get(RECORD_COMMENT_PARAM)].join(' ')
+    : null;
+  const drawnLinkKey = useRef(attachmentLinkKey);
+  const leftLink = useRef(false);
+  const [linkGeneration, setLinkGeneration] = useState(0);
+  useLayoutEffect(() => {
+    if (drawnLinkKey.current === attachmentLinkKey) return;
+    drawnLinkKey.current = attachmentLinkKey;
+    const left = attachmentLinkKey === null && leftLink.current;
+    leftLink.current = false;
+    if (!left) setLinkGeneration((n) => n + 1);
+  }, [attachmentLinkKey]);
+  const leaveAttachmentLink = useCallback((params: URLSearchParams) => {
+    const linked = dropAttachmentLinkParams(params);
+    if (linked) leftLink.current = true;
+    return linked;
+  }, []);
+  const activeTabParam = linkedAttachment ? ATTACHMENTS_TAB : tabSearchParams.get(RECORD_DETAIL_TAB_PARAM) ?? undefined;
   const location = useLocation();
   const handleTabChange = useCallback((value: string) => {
     const sp = new URLSearchParams(window.location.search);
-    if (sp.get(RECORD_DETAIL_TAB_PARAM) === value) return;
+    if (!leaveAttachmentLink(sp) && sp.get(RECORD_DETAIL_TAB_PARAM) === value) return;
     sp.set(RECORD_DETAIL_TAB_PARAM, value);
     // `setSearchParams` is a navigation: without an explicit `state` it drops
     // the entry's history state, losing the list-origin `state.from` that
     // renders the "← All <object>" back link — switching tabs must keep it.
     setTabSearchParams(sp, { replace: true, state: location.state });
-  }, [setTabSearchParams, location.state]);
+  }, [setTabSearchParams, leaveAttachmentLink, location.state]);
   // ── The active tab, `?related=object.field` (objectstack#27055, Target 9;
   // objectstack#27524, Targets 8 and 9) ── One path to a related list's every
   // record and column: a tab of the record's tab row (or a panel's header)
@@ -684,13 +713,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // REPLACES it, so Back, Esc and 「概览」 all return to the page in one step.
   // Closing — Esc or 「概览」 — pops the entry when this view pushed it, and
   // otherwise replaces the URL without the parameter.
-  const enlargedRelatedParam = tabSearchParams.get(RECORD_RELATED_ENLARGE_PARAM) ?? undefined;
+  const enlargedRelatedParam = linkedAttachment ? ATTACHMENTS_TAB : tabSearchParams.get(RECORD_RELATED_ENLARGE_PARAM) ?? undefined;
   // `replace`: the address takes the tab in place of its entry — a pinned page
   // narrowed out of its layout keeps the tab it implied (objectstack#35890).
   const openEnlargedRelated = useCallback((id: string, options?: { replace?: boolean }) => {
     const sp = new URLSearchParams(window.location.search);
-    const open = sp.get(RECORD_RELATED_ENLARGE_PARAM);
-    if (open === id) return;
+    const linked = leaveAttachmentLink(sp);
+    const open = linked ? ATTACHMENTS_TAB : sp.get(RECORD_RELATED_ENLARGE_PARAM);
+    if (open === id && !linked) return;
     sp.set(RECORD_RELATED_ENLARGE_PARAM, id);
     if (open || options?.replace) {
       setTabSearchParams(sp, { replace: true, state: location.state });
@@ -698,16 +728,17 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     }
     const state = location.state && typeof location.state === 'object' ? location.state : {};
     setTabSearchParams(sp, { state: { ...(state as object), [RELATED_ENLARGE_PUSHED]: true } });
-  }, [setTabSearchParams, location.state]);
+  }, [setTabSearchParams, leaveAttachmentLink, location.state]);
   const closeEnlargedRelated = useCallback(() => {
     if ((location.state as Record<string, unknown> | null)?.[RELATED_ENLARGE_PUSHED]) {
       navigate(-1);
       return;
     }
     const sp = new URLSearchParams(window.location.search);
+    leaveAttachmentLink(sp);
     sp.delete(RECORD_RELATED_ENLARGE_PARAM);
     setTabSearchParams(sp, { replace: true, state: location.state });
-  }, [setTabSearchParams, location.state, navigate]);
+  }, [setTabSearchParams, leaveAttachmentLink, location.state, navigate]);
   // The way back to where the page was opened from, which the page's top bar
   // draws (objectstack#27524, Target 7). Prefers an explicit history-state
   // `from` (legacy, in-session only), then falls back to the last ancestor in
@@ -947,10 +978,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // affordance is invisible until the transport lights up.
   const recordPresence = useRecordPresence(objectName, pureRecordId);
 
+  // The drawer of a list drawn in Studio's page editor: the favorites and the
+  // recent items are saved on the reader's account, not through the data
+  // source, so there they are left alone.
+  const previewing = usePreviewMode();
   const favoriteRecord = useMemo(() => {
-    if (!objectName || !pureRecordId) return null;
+    if (!objectName || !pureRecordId || previewing) return null;
     return recordFavoriteItem(appName, objectName, pureRecordId, recordTitle);
-  }, [appName, objectName, pureRecordId, recordTitle]);
+  }, [appName, objectName, pureRecordId, recordTitle, previewing]);
   const isRecordFavorite = favoriteRecord ? isFavorite(favoriteRecord.id) : false;
   const handleToggleRecordFavorite = useCallback(() => {
     if (favoriteRecord) toggleFavorite(favoriteRecord);
@@ -1118,7 +1153,24 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // whose comments are the full page's.
   const commentsSurfaceOffered = commentsPanelOffered || commentsPageOffered;
   const streamGivesUpComments = commentsSurfaceOffered || commentsLeftToFullPage;
-  const commentsParam = commentsPageOffered ? tabSearchParams.get(RECORD_COMMENTS_PARAM) : null;
+  // objectstack#46129 — beside a linked file, the comment parameters are the
+  // file's, so neither surface opens. Closing the file stays on its tab.
+  const linkedAttachmentThread = linkedAttachment ? tabSearchParams.get(RECORD_COMMENTS_PARAM) || null : null;
+  const linkedAttachmentComment = linkedAttachmentThread ? tabSearchParams.get(RECORD_COMMENT_PARAM) || null : null;
+  const dropAttachmentLink = useCallback(() => {
+    const sp = new URLSearchParams(window.location.search);
+    if (!leaveAttachmentLink(sp)) return;
+    sp.set(pageColumnsEligible ? RECORD_RELATED_ENLARGE_PARAM : RECORD_DETAIL_TAB_PARAM, ATTACHMENTS_TAB);
+    setTabSearchParams(sp, { replace: true, state: location.state });
+  }, [setTabSearchParams, leaveAttachmentLink, location.state, pageColumnsEligible]);
+  const attachmentLink = useMemo<AttachmentLink | null>(
+    () =>
+      linkedAttachment
+        ? { attachmentId: linkedAttachment, threadId: linkedAttachmentThread, commentId: linkedAttachmentComment, onClosed: dropAttachmentLink }
+        : null,
+    [linkedAttachment, linkedAttachmentThread, linkedAttachmentComment, dropAttachmentLink],
+  );
+  const commentsParam = commentsPageOffered && !linkedAttachment ? tabSearchParams.get(RECORD_COMMENTS_PARAM) : null;
   const commentsPageOpen = commentsParam !== null;
   const commentsPageThread = commentsParam ? commentsParam : null;
   // objectstack#36410 — a comment notice's link (`?comments={thread}`, and
@@ -1126,7 +1178,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // that thread, whatever this browser last chose, without changing the
   // choice; on the phone the page above opens at it. The comment to scroll
   // to rides with either.
-  const commentsLinkParam = commentsPanelOffered ? tabSearchParams.get(RECORD_COMMENTS_PARAM) : null;
+  const commentsLinkParam = commentsPanelOffered && !linkedAttachment ? tabSearchParams.get(RECORD_COMMENTS_PARAM) : null;
   const commentsLinkThread = commentsLinkParam ? commentsLinkParam : null;
   const commentsLinkComment = commentsLinkThread || commentsPageThread ? tabSearchParams.get(RECORD_COMMENT_PARAM) || null : null;
   // Opening pushes an entry (Back and 「‹」 return to the record where it was
@@ -1138,6 +1190,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     sp.set(RECORD_COMMENTS_PARAM, thread ?? '');
     // Another thread, or the list: the linked comment was the old thread's.
     sp.delete(RECORD_COMMENT_PARAM);
+    sp.delete(RECORD_ATTACHMENT_PARAM);
     const state = location.state && typeof location.state === 'object' ? location.state : {};
     setTabSearchParams(sp, { state: { ...(state as object), [COMMENTS_PUSHED]: true } });
   }, [setTabSearchParams, location.search, location.state]);
@@ -1639,13 +1692,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // previously-favorited entry whose label was saved as the raw record id
   // (because the title hadn't loaded yet at the time of the toggle).
   useEffect(() => {
-    if (!objectName || !pureRecordId || !appName) return;
+    if (!objectName || !pureRecordId || !appName || previewing) return;
     if (!recordTitle) return;
     const favId = `record:${objectName}:${pureRecordId}`;
     const href = `/apps/${appName}/${objectName}/record/${pureRecordId}`;
     addRecentItem({ id: favId, label: recordTitle, href, type: 'record' });
     refreshFavoriteLabel(favId, recordTitle);
-  }, [appName, objectName, pureRecordId, recordTitle, addRecentItem, refreshFavoriteLabel]);
+  }, [appName, objectName, pureRecordId, recordTitle, previewing, addRecentItem, refreshFavoriteLabel]);
 
   // ─── Action Provider Handlers ───────────────────────────────────────
 
@@ -1660,6 +1713,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // Result-dialog state — one-shot reveal of action response data
   // (2FA secrets, OAuth client_secret, recovery codes).
   const [resultDialogState, setResultDialogState] = useState<ResultDialogState>({ open: false });
+  // The console shell's holder outlives this page (objectstack#46181).
+  const showHostedResult = useActionResultDialogHost();
   const resultDialogHandler = useCallback(
     (spec: any, data: unknown, action?: any) => new Promise<void>((resolve) => {
       // Localize title/description/acknowledge + field labels via the
@@ -1669,9 +1724,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ? action.objectName
         : objectName || objectDef?.name;
       const localized = actionResultDialog(objForI18n, action?.name, spec) ?? spec;
+      if (showHostedResult) {
+        void showHostedResult(localized, data).then(resolve);
+        return;
+      }
       setResultDialogState({ open: true, spec: localized, data, resolve });
     }),
-    [objectName, objectDef, actionResultDialog],
+    [objectName, objectDef, actionResultDialog, showHostedResult],
   );
 
   // Typed as the PUBLISHED `ConfirmationHandler`, not a re-spelled copy of its
@@ -2816,6 +2875,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // the record page's one read below (`explain: ['transfer']`).
   const changeOwnerOffer = useRecordChangeOwnerOffer(objectDef, pureRecordId, pageRecord);
   const [changeOwnerOpen, setChangeOwnerOpen] = useState(false);
+  // objectstack#44086 — Move to Another Company, on the same verdict: offered
+  // where the record's company is shown (an organization with two or more).
+  const moveCompanyOffer = useRecordMoveCompanyOffer(objectDef, pureRecordId, pageRecord);
+  const [moveCompanyOpen, setMoveCompanyOpen] = useState(false);
   // objectstack#43804 — Duplicate, offered where New is and the object lets its records be copied.
   const recordDuplicate = useRecordDuplicate({ object: objectDef, recordId: pureRecordId, record: loadedRecord, objects, dataSource, perms });
 
@@ -2883,9 +2946,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (objectDef?.name && !deleteOffByObject && !deletesThroughOwnDoor) explain.push('delete');
     // Claim asks a transfer verdict only of a record sitting in a queue; the
     // payload asks it of every record of an object that has the column, and
-    // of every record of an object that offers Change Owner (objectstack#35403).
+    // of every record of an object that offers Change Owner (objectstack#35403)
+    // or Move to Another Company (objectstack#44086).
     if (
       changeOwnerOffer.asks
+      || moveCompanyOffer.asks
       || (objectDef?.fields && Object.prototype.hasOwnProperty.call(objectDef.fields, 'queue'))
     ) explain.push('transfer');
     const relatedExpand = (child: string, field: string): string[] => {
@@ -2904,7 +2969,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       // a second read.
       dataLock: true,
     });
-  }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, deletesThroughOwnDoor, changeOwnerOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
+  }, [hasPage, objectName, pureRecordId, dataSource, objectDef, editOffByObject, deleteOffByObject, deletesThroughOwnDoor, changeOwnerOffer.asks, moveCompanyOffer.asks, pageRecordExpand, effectivePage, assignedPage, childRelations, objects, perms]);
   recordPagePlanRef.current = recordPagePlan;
   // The stream parts ride whichever payload the plan above asks; they never ask
   // one of their own. So they are read off a ref when the payload goes out, not
@@ -3279,7 +3344,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [attachmentsFallbackEl, setAttachmentsFallbackEl] = useState<HTMLDivElement | null>(null);
   const [attachmentsFallbackSeen, setAttachmentsFallbackSeen] = useState(false);
   // No observer (SSR / a test environment): read at once, as before.
-  const attachmentsFallbackShown = attachmentsFallbackSeen || typeof IntersectionObserver === 'undefined';
+  const attachmentsFallbackShown = attachmentsFallbackSeen || linkedAttachment !== null || typeof IntersectionObserver === 'undefined';
   useEffect(() => {
     if (attachmentsFallbackShown || !attachmentsFallbackEl) return;
     const observer = new IntersectionObserver(
@@ -3980,7 +4045,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         sections?: Array<Record<string, any>>;
         highlightFields?: string[];
         headerActions?: ActionDef[];
-        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; tableColumns?: string[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
+        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; recordLink?: { recordId: string }; tableColumns?: string[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
         approvals?: { count?: number; node?: Record<string, any> };
       };
     }
@@ -4079,7 +4144,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       ...childRelations.filter((relation) => relation.isPrimary),
       ...childRelations.filter((relation) => !relation.isPrimary),
     ];
-    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, tableColumns, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
+    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, recordLink, tableColumns, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
       const childObjectDef = objects.find((o: any) => o.name === childObject);
       // objectstack#27055, Target 8 — the record's own BODY: a `lookup` or
       // `master_detail` list (its FK not declaring `relatedList: false`) that
@@ -4107,6 +4172,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ...(Array.isArray(columnsOverride) && columnsOverride.length > 0
           ? { columns: columnsOverride }
           : {}),
+        // objectstack#46178 — the lookup whose record a row leads to.
+        ...(recordLink ? { recordLink } : {}),
         // objectstack#41414 — the placing group's `tableColumns`: the body
         // table draws them, its tab keeps `columns`.
         ...(tableColumns ? { tableColumns } : {}),
@@ -4937,6 +5004,20 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         component: 'action:menu',
         ...(changeOwnerOffer.disabled ? { disabled: true, disabledReason: predicateDisabledReason } : {}),
         onClick: onceRecordIsHere(() => setChangeOwnerOpen(true)),
+      } as any);
+    }
+    // objectstack#44086 — after Change Owner, by the same verdict.
+    if (moveCompanyOffer.offered) {
+      items.push({
+        name: 'sys_move_company',
+        label: t('console.moveCompany.title', { defaultValue: 'Move to Another Company' }),
+        icon: 'building-2',
+        type: 'script',
+        locations: ['record_page'],
+        variant: 'outline',
+        order: 113,
+        component: 'action:menu',
+        onClick: onceRecordIsHere(() => setMoveCompanyOpen(true)),
       } as any);
     }
     // objectstack#27545 — in a record pane, the way to this record's full page,
@@ -5812,6 +5893,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         >
         <InlineEditUploadGateProvider>
         <RecordFormOpenerContext.Provider value={recordFormOpener}>
+        <AttachmentLinkContext.Provider value={attachmentLink}>
         <RecordEditStateController
           active={recordEditState}
           onExit={exitRecordEditState}
@@ -6103,7 +6185,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                           reader's arrangement belongs to the right column and
                           the tab row (objectstack#27524). */}
                       <ApprovalBandOnceScope>
-                        <SchemaRenderer schema={withPageTabsUrlSync(fallbackTabs.page, { defaultTab: activeTabParam, onTabChange: handleTabChange }) as any} />
+                        <SchemaRenderer key={linkGeneration} schema={withPageTabsUrlSync(fallbackTabs.page, { defaultTab: activeTabParam, onTabChange: handleTabChange }) as any} />
                       </ApprovalBandOnceScope>
                     </RecordBodyTablesContext.Provider>
                   </DefaultRecordPageContext.Provider>
@@ -6239,6 +6321,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         </DiscussionContextProvider>
         </HighlightFieldsProvider>
         </RecordEditStateController>
+        </AttachmentLinkContext.Provider>
         </RecordFormOpenerContext.Provider>
         </InlineEditUploadGateProvider>
         </InlineEditProvider>
@@ -6277,6 +6360,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         <ChangeOwnerDialog
           open={changeOwnerOpen}
           onOpenChange={setChangeOwnerOpen}
+          objectDef={objectDef as any}
+          records={[{ ...pageRecord, id: pureRecordId }]}
+        />
+      )}
+
+      {/* objectstack#44086 — the dialog Move to Another Company opens. */}
+      {moveCompanyOffer.offered && objectDef && pageRecord && (
+        <MoveCompanyDialog
+          open={moveCompanyOpen}
+          onOpenChange={setMoveCompanyOpen}
           objectDef={objectDef as any}
           records={[{ ...pageRecord, id: pureRecordId }]}
         />

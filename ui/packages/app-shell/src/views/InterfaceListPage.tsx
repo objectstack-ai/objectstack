@@ -30,7 +30,7 @@
 import * as React from 'react';
 import { useSearchParams, useNavigate, useParams, useHref } from 'react-router-dom';
 import { ListView } from '@object-ui/plugin-list';
-import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate, RelatedRecordActionsProvider, type RelatedRecordActionsValue } from '@object-ui/react';
+import { useAdapter, SchemaRenderer, useNavigationOverlay, useRowPredicate, usePreviewMode, RelatedRecordActionsProvider, type RelatedRecordActionsValue } from '@object-ui/react';
 import { Empty, EmptyTitle, EmptyDescription, NavigationOverlay } from '@object-ui/components';
 import { Database, FileText } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
@@ -50,6 +50,7 @@ import { documentHref } from './documentHref.js';
 import { parseUserFilterParams, applyUserFilterParams } from './userFilterUrlState.js';
 import { RecordDetailView } from './RecordDetailView.js';
 import { useRecordFormOpener } from './useRecordFormOpener.js';
+import { DesignModeRecords, designModeRecordSource, useDesignModeRecordRefusal } from './designModeRecords.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
 import type { RowCrudPredicates } from '../utils/crudAffordances.js';
 
@@ -301,6 +302,11 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
   const { appName, packageId } = useParams();
   const { currentAppName } = useNavigationContext();
   const dataSource = useAdapter();
+  // Studio's page editor: the list is drawn as on the page, and saves nothing.
+  const previewing = usePreviewMode();
+  // objectstack#46419 — the app in Design mode: the list saves nothing either.
+  const designModeRefusal = useDesignModeRecordRefusal();
+  const editingHeld = previewing || (designModeRefusal !== null && 'designMode');
   const navigate = useNavigate();
   // The router's root href, basename included (`documentHref`).
   const routerRootHref = useHref('/');
@@ -339,7 +345,7 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
   // objectstack#34807 — in the draft preview the list reads its object
   // definition with the draft-only fields marked, so a column on one is drawn
   // empty instead of refusing the whole list query; outside it, the adapter.
-  const listDataSource = usePreviewListDataSource(dataSource, objectDef);
+  const listDataSource = designModeRecordSource(usePreviewListDataSource(dataSource, objectDef), designModeRefusal);
   const resolvedView = React.useMemo(
     () => resolveSourceView(objectDef, cfg.sourceView),
     [objectDef, cfg.sourceView],
@@ -695,13 +701,15 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
         // widgets, same as the object views, and only where `ListView`'s
         // permission gate admits the principal (the object editable in place,
         // and the `update` grant). Written as the canonical key since the list
-        // has no edit mode for a legacy `inlineEdit` to start (objectstack#35684).
-        editInline: userActions.editInline !== false,
+        // has no edit mode for a legacy `inlineEdit` to start
+        // (objectstack#35684). Off in the page editor's preview and in Design
+        // mode, where a cell would open for a value that is then refused.
+        editInline: !editingHeld && userActions.editInline !== false,
       },
       allowExport: false,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [objectDefName, viewDefJson, cfg, orgAttribution]);
+  }, [objectDefName, viewDefJson, cfg, orgAttribution, editingHeld]);
 
   if (!objectDef || !schema) {
     return (
@@ -777,22 +785,26 @@ export function InterfaceListPage({ page, className, onConfigChange, reserveEdit
       )}
       <div className="flex-1 min-h-0 overflow-auto">
         <RelatedRecordActionsProvider value={recordLinks}>
-          <ListView
-            schema={schema}
-            dataSource={listDataSource}
-            userFilterSelections={initialUfSelections}
-            onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
-            onSortChange={onConfigChange ? (sort: any) => onConfigChange({ sort }) : undefined}
-            onColumnStateChange={onConfigChange ? (st: { order?: string[] }) => { if (st?.order?.length) onConfigChange({ columns: st.order }); } : undefined}
-            onRowClick={recordAction === 'none' ? undefined : handleRecordClick}
-            // objectstack#33317 — `none` (authored, or a list-only source)
-            // opens nothing, so the grid draws no record link and no Open.
-            rowOpensRecord={recordAction !== 'none'}
-            // Studio's preview has no form to open (`openRecordForm` absent):
-            // the button is drawn all the same, because it is what shows the
-            // author the switch and its position, and a click opens nothing.
-            onAddRecord={offersAddRecord ? () => openRecordForm?.(objectDef, null) : undefined}
-          />
+          <DesignModeRecords refusal={designModeRefusal}>
+            <ListView
+              schema={schema}
+              dataSource={listDataSource}
+              userFilterSelections={initialUfSelections}
+              onUserFilterSelectionsChange={handleUserFilterSelectionsChange}
+              onSortChange={onConfigChange ? (sort: any) => onConfigChange({ sort }) : undefined}
+              onColumnStateChange={onConfigChange ? (st: { order?: string[] }) => { if (st?.order?.length) onConfigChange({ columns: st.order }); } : undefined}
+              onRowClick={recordAction === 'none' ? undefined : handleRecordClick}
+              // objectstack#33317 — `none` (authored, or a list-only source)
+              // opens nothing, so the grid draws no record link and no Open.
+              rowOpensRecord={recordAction !== 'none'}
+              // Named as the cause only where the page itself allows editing.
+              editingHeld={cfg.userActions?.editInline !== false && editingHeld}
+              // Studio's preview has no form to open (`openRecordForm` absent):
+              // the button is drawn all the same, because it is what shows the
+              // author the switch and its position, and a click opens nothing.
+              onAddRecord={offersAddRecord ? () => openRecordForm?.(objectDef, null) : undefined}
+            />
+          </DesignModeRecords>
         </RelatedRecordActionsProvider>
       </div>
       {navOverlay.isOverlay && (

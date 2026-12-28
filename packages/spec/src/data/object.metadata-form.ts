@@ -74,7 +74,7 @@ export const objectForm = defineMetadataForm({
         // #27069 / #35897 / #35899 — the record page's tab list: inbound
         // relationship names (child object, or `object.field`), the three
         // built-in tabs by object name, or an entry's object form
-        // `{ list, label?, columns? }`. Its own widget, not `string-tags`: that
+        // `{ list, label?, columns?, recordLink? }`. Its own widget, not `string-tags`: that
         // chip input casts the value to `string[]`, and an object entry (which
         // Studio's Record page tabs editor writes once a title or columns are
         // set) cannot render as a chip there (#35923 review M1). A dangling name
@@ -641,13 +641,13 @@ export const objectForm = defineMetadataForm({
         // which is what still befalls a real field that is not a stored column
         // (a formula). The help text claims exactly those three.
         //
-        // `unique` is a select over `global` / `organization` ONLY, as the
-        // ruling says. The node is `boolean | 'global' | 'organization'`: a
+        // `unique` is a select over the stated scopes ONLY, as the ruling says.
+        // The node is `false | 'global' | 'organization' | 'company'`: a
         // derived face takes the union's first arm, the boolean, and would offer
         // a switch that writes the deprecated bare `true`; and no option can
         // spell a boolean anyway (`FormSelectOptionSchema.value` is a lowercase
-        // identifier). So the select writes only the two scopes the parse
-        // accepts now and after protocol 18. A stored `true` / `false` is shown
+        // identifier). So the select writes only the scopes the parse
+        // accepts. A stored `true` / `false` is shown
         // by no option, and it is not rewritten: an edit merges into the stored
         // entry, so `unique` changes only when the author picks a scope.
         {
@@ -660,6 +660,7 @@ export const objectForm = defineMetadataForm({
             { field: 'unique', label: 'Unique', type: 'select', helpText: 'Uniqueness scope (ADR-0120). Unset: not unique. The deprecated bare true (it means global) is not offered; an index that carries it keeps it until you pick a scope.', options: [
               { label: 'Global — one holder across the installation, over exactly these columns', value: 'global' },
               { label: 'Organization — one holder per organization (the driver prepends the organization column)', value: 'organization' },
+              { label: 'Company — one holder per company, by the company each record names', value: 'company' },
             ] },
           ],
         },
@@ -669,8 +670,8 @@ export const objectForm = defineMetadataForm({
         // states what the runtime does with the value, including what ABSENCE
         // resolves to, which is the half an author cannot see from the enum.
         { field: 'ownership', type: 'select', helpText: 'Record-ownership model. Absent resolves to user.', options: [
-          { label: 'User — reassignable owner_id plus owning_business_unit_id', value: 'user' },
-          { label: 'Business unit — owning_business_unit_id only, no owner_id', value: 'business_unit' },
+          { label: 'User — reassignable owner_id plus owning_company_id', value: 'user' },
+          { label: 'Business unit — no owner_id', value: 'business_unit' },
           { label: 'Organization', value: 'org' },
           { label: 'None — no per-record owner, neither anchor', value: 'none' },
         ] },

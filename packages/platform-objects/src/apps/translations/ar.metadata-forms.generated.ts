@@ -541,15 +541,16 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "نطاق التفرّد (ADR-0120). عند عدم التعيين: غير فريد. لا تُعرض القيمة المجرّدة المُهمَلة true (وتعني عامًا)؛ والفهرس الذي يحملها يحتفظ بها إلى أن تختار نطاقًا.",
         options: {
           global: "عام — مالك واحد على مستوى التثبيت، على هذه الأعمدة بالضبط",
-          organization: "المؤسسة — مالك واحد لكل مؤسسة (يضيف برنامج التشغيل عمود المؤسسة في البداية)"
+          organization: "المؤسسة — مالك واحد لكل مؤسسة (يضيف برنامج التشغيل عمود المؤسسة في البداية)",
+          company: "الشركة — مالك واحد لكل شركة، حسب الشركة التي يسمّيها كل سجل"
         }
       },
       ownership: {
         label: "الملكية",
         helpText: "نموذج ملكية السجلات. عند الغياب يُحَلّ إلى user.",
         options: {
-          user: "المستخدم — owner_id قابل لإعادة التعيين مع owning_business_unit_id",
-          business_unit: "وحدة العمل — owning_business_unit_id فقط، بلا owner_id",
+          user: "المستخدم — owner_id قابل لإعادة التعيين مع owning_company_id",
+          business_unit: "وحدة العمل — بلا owner_id",
           org: "المؤسسة",
           none: "لا شيء — بلا مالك لكل سجل، ولا أيٌّ من المرتكزين"
         }

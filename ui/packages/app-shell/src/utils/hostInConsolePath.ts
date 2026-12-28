@@ -42,6 +42,7 @@ export const CONSOLE_ROOT_SEGMENTS: ReadonlySet<string> = new Set([
   'dev',
   'docs',
   'f',
+  'files',
   'forgot-password',
   'forms',
   'home',

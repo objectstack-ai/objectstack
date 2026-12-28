@@ -57,13 +57,6 @@ export const SYSTEM_FIELD_DESCRIPTIONS: Readonly<Record<string, Readonly<Record<
     'ja-JP': 'レコードの所有者。作成時は作成者が自動で設定され、後から変更できます。所有者を基準とするビュー、レポート、通知はこの値に従います。',
     'es-ES': 'Propietario del registro. Al crearlo se asigna automáticamente a quien lo crea y después se puede cambiar. Las vistas, los informes y las notificaciones por propietario se basan en este valor.',
   },
-  owning_business_unit_id: {
-    en: 'Record-level business-unit ownership (ADR-0117 D1). Server-stamped scope anchor; '
-      + 'NULL until the stamping middleware lands.',
-    'zh-CN': '记录所属的业务单元。只由系统写入；在系统开始写入之前为空。',
-    'ja-JP': 'レコードが属するビジネスユニット。システムだけが設定し、設定が始まるまでは空です。',
-    'es-ES': 'Unidad de negocio a la que pertenece el registro. Solo la asigna el sistema; está vacía hasta que el sistema empiece a asignarla.',
-  },
   owning_company_id: {
     en: 'The company this record belongs to: a business unit of kind company, or empty. Written when the record is '
       + 'created and not changed by an edit (ADR-0117).',

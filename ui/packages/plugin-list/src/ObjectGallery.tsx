@@ -7,12 +7,12 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
-import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope, useRelatedRecordActions, RelatedRecordActionsProvider } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, compareByOptionOrder, getSortValue, optionRanksOf, singleChoiceOptions, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, declaresQuantityUnit, declaresUnitCode, withObjectUnitCode, type SchemaLike } from '@object-ui/core';
-import { cn, Card, CardContent, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
+import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope, useRelatedRecordActions, RelatedRecordActionsProvider, type RowRecordLinkOf } from '@object-ui/react';
+import { ComponentRegistry, buildExpandFields, compareByOptionOrder, getSortValue, optionRanksOf, singleChoiceOptions, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, resolveNameField, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, declaresQuantityUnit, declaresUnitCode, withObjectUnitCode, type SchemaLike } from '@object-ui/core';
+import { Button, cn, Card, CardContent, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
-import { ChevronRight, ChevronDown } from 'lucide-react';
+import { ChevronRight, ChevronDown, MoreVertical, PanelRightOpen } from 'lucide-react';
 import { getCellRenderer, resolveCellRendererType, resolveFormulaValueType, readFileValues, type CellRendererProps } from '@object-ui/fields';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
@@ -67,6 +67,17 @@ export interface ObjectGalleryProps {
      * node key reaches it.
      */
     rowOpensRecord?: boolean;
+    /**
+     * The record each card leads to instead of its own (objectstack#46178): a
+     * related list whose entry carries `recordLink`. A card it answers for is
+     * titled by that record and opens it; a card it answers `null` for is
+     * titled by its own record's name and opens that one. Either way the card
+     * does not repeat the title below it.
+     *
+     * A RUNTIME prop, never authored metadata: the host resolves it, and no
+     * node key reaches it.
+     */
+    rowRecordLink?: RowRecordLinkOf;
 }
 
 /**
@@ -865,11 +876,12 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     }
 
     // Detail rows (description / tags / badges) shared by both card layouts.
-    const renderFields = (item: Record<string, unknown>) => {
+    const renderFields = (item: Record<string, unknown>, titledBy?: string) => {
         if (!visibleFields || visibleFields.length === 0) return null;
         return (
             <div className="mt-1.5 space-y-1">
                 {visibleFields.map((field) => {
+                    if (field === titledBy) return null;
                     const value = (item as any)[field];
                     // THE FLOOR by name (objectui#8496), no extension: a card
                     // row is OMITTED for a valueless field rather than drawn
@@ -978,8 +990,16 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         // (an embedded record resolving through its display chain rather than
         // stringifying to `[object Object]`, objectui#12188) and otherwise
         // falls back to the object-level precedence, as before.
-        const title = getRecordDisplayName(objectDef, item, { titleField });
-        const titleContent = renderTitleContent(item, title);
+        // A list whose rows lead to another record titles each card by the
+        // record it opens (`rowRecordLink`), or, where a row leads to itself,
+        // by its own name. A row with no name keeps the title of every other
+        // list, the view's `titleField`.
+        const lead = props.rowRecordLink?.(item) ?? null;
+        const named = lead?.label ?? (props.rowRecordLink ? referencedRecordTitle(objectDef, item) : undefined);
+        const title = named ?? getRecordDisplayName(objectDef, item, { titleField });
+        const titleContent = named !== undefined ? title : renderTitleContent(item, title);
+        const titledBy = !props.rowRecordLink ? undefined
+            : lead?.field ?? (named !== undefined ? resolveNameField(objectDef) : titleField);
         const imageUrl = resolveCoverUrl(item, coverField);
         const placeholder = pickPlaceholderGradient(String(id) + '|' + title);
 
@@ -990,10 +1010,11 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             || (!!schema.navigation && navigation.mode !== 'none' && !schema.navigation.preventNavigation);
         const recordId = (item.id ?? item._id) as string | number | null | undefined;
         const href = cardOpens && clickOpens && schema.objectName && recordId != null && recordId !== ''
-            ? recordHost?.recordHref?.(schema.objectName, recordId) ?? null
+            ? recordHost?.recordHref?.(lead?.objectName ?? schema.objectName, lead?.recordId ?? recordId) ?? null
             : null;
         const openCard = (e: React.MouseEvent) => {
             if (href && (e.metaKey || e.ctrlKey || e.button === 1)) window.open(href, '_blank');
+            else if (lead) lead.open(e);
             else navigation.handleClick(item, e);
         };
         // The middle button sends `auxclick`, never `click`. Its `mousedown` is
@@ -1023,11 +1044,36 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                 </RelatedRecordActionsProvider>
             </a>
         ) : titleContent;
+        // Such a card opens no record of its own on a tap, so its "⋮" does. It
+        // answers for itself: a press on it never reaches the card.
+        const ownMenu = props.rowRecordLink && clickOpens ? (
+            <div className="-my-2 -me-2 shrink-0" onClick={(e) => e.stopPropagation()} data-testid="gallery-card-actions">
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="h-11 w-11 text-muted-foreground" aria-label={t('grid.openMenu')}>
+                            <MoreVertical className="h-4 w-4" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => navigation.handleClick(item)} data-testid="gallery-card-open">
+                            <PanelRightOpen className="me-2 h-4 w-4 rtl:-scale-x-100" />
+                            {t('table.open')}
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            </div>
+        ) : null;
         const cardClass = cn(
             'group relative overflow-hidden border-border/60 bg-card',
             'transition-all duration-200 ease-out',
             cardOpens && 'hover:shadow-lg hover:border-border hover:-translate-y-0.5',
             cardOpens && (props.onCardClick || props.onRowClick || schema.navigation) && 'cursor-pointer',
+        );
+
+        const headingLine = (
+            <h3 className={cn('font-medium tracking-tight truncate text-sm leading-tight text-foreground', ownMenu && 'min-w-0')} title={title}>
+                {heading}
+            </h3>
         );
 
         // Icon-style galleries (coverFit:'contain' — app marketplaces, logo
@@ -1048,11 +1094,10 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                         <div className="flex items-start gap-3">
                             <GalleryIconTile imageUrl={imageUrl} title={title} placeholder={placeholder} />
                             <div className="min-w-0 flex-1">
-                                <h3 className="font-medium tracking-tight truncate text-sm leading-tight text-foreground" title={title}>
-                                    {heading}
-                                </h3>
-                                {renderFields(item)}
+                                {headingLine}
+                                {renderFields(item, titledBy)}
                             </div>
+                            {ownMenu}
                         </div>
                     </CardContent>
                 </Card>
@@ -1077,10 +1122,8 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                     hidden={!showCoverArea}
                 />
                 <CardContent className={cn('p-3', showCoverArea && 'border-t border-border/60')}>
-                    <h3 className="font-medium tracking-tight truncate text-sm leading-tight text-foreground" title={title}>
-                        {heading}
-                    </h3>
-                    {renderFields(item)}
+                    {ownMenu ? <div className="flex items-center justify-between gap-2">{headingLine}{ownMenu}</div> : headingLine}
+                    {renderFields(item, titledBy)}
                 </CardContent>
             </Card>
         );

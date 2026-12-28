@@ -3097,7 +3097,8 @@ export interface IAutomationService {
      * on {@link AutomationResult.unusedAnswer}.
      *
      * With `screenNodeId`, also whether that is the screen the call first
-     * paused at (`ScreenSpec.nodeId`), which such a run showed before. A door
+     * paused at (`ScreenSpec.nodeId`), which such a run showed before. For a
+     * run that waits for such a run, the call is the restored run's. A door
      * that holds an answer to the screen it was given on asks this. A `map`
      * item's screen is never the run's own, so there it is `false`.
      *

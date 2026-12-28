@@ -386,6 +386,7 @@ const BARE_MANIFEST = { id: 'com.example.site', name: 'Site', version: '1.0.0', 
 const ACTION_BODY = [
   'action-body-regexp-literal-token-refused',
   'body-delete-options-invalid-refused',
+  'body-memory-limit-covers-what-it-keeps',
   'body-regexp-pattern-refused',
   'body-unrunnable-writes-refused',
   'body-update-each-write-refused',
@@ -536,6 +537,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'system-work-names-the-organization-day',
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-delete-options-invalid-refused',
+      'body-memory-limit-covers-what-it-keeps',
       'body-regexp-pattern-refused',
       'body-unrunnable-writes-refused',
       'body-update-each-write-refused',
@@ -570,7 +572,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'body-memory-limit-covers-what-it-keeps', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',
@@ -615,7 +617,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'translations[]',
     stack: { translations: [{ en: {} }] },
-    entries: ['translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
+    entries: ['refusal-translation-template-judged', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
   { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['package-run-resolves-the-whole-artifact', 'incremental-source-delete-policy-stated', 'mapping-source-field-gone-refuses-pull', 'pull-writes-its-jobs-organization-only', 'sourced-mapping-judged-at-the-door'] },
   { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-include-question-mark-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },

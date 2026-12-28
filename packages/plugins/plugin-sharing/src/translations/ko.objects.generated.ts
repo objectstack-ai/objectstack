@@ -220,7 +220,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "객체",
-        help: "공유된 레코드의 객체 약칭(예: ai_conversation, contracts_contract)"
+        help: "공유 레코드가 속한 객체입니다."
       },
       record_id: {
         label: "레코드",

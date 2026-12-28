@@ -92,6 +92,27 @@
  * (`inShownOrder`, objectstack#36591), so the menu reads the same in and out
  * of the mode, and a move is saved as `order` where the level carries it.
  *
+ * An app whose menu is split in areas (objectstack#46246) is edited one area at
+ * a time, the one `areaId` names. All its areas are one tree here
+ * (`areasMenu`), so what follows holds for them too, 「top level」 read as the
+ * area's own. They come from the stored app, the empty ones and those this
+ * admin may open nothing of included, and nothing is staged before it is read.
+ * An entry's 「⋮」, and a group's, gets 「Move to area」, which puts it at the
+ * end of another area's menu. `onAreas` tells the sidebar the areas there are.
+ *
+ * The areas themselves are changed from the sidebar's first row
+ * (`DesignModeAreaMenu`), through the actions `onAreas` hands it: added,
+ * renamed, sorted and deleted, all staged here with the rest. An area that
+ * holds entries is deleted into another one, or with its entries taken off the
+ * menu; the second is refused while it holds what this admin is not shown. An
+ * app with fewer than two areas has no such panel, and ends its menu with
+ * 「Add area」 instead. In an app with one menu that makes two: the menu there
+ * is, named as the app, and the new one (`split`).
+ *
+ * An installed app this environment customized ends with 「Restore package
+ * original」, the way back Studio's mark offers: it deletes the customization of
+ * the app as a whole, and says so before it does.
+ *
  * Loaded only while the mode is on (`UnifiedSidebar` lazy-loads it): it
  * brings the metadata client and the package doors the menu's write needs.
  *
@@ -103,7 +124,6 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   DndContext,
-  KeyboardCode,
   KeyboardSensor,
   PointerSensor,
   closestCenter,
@@ -113,7 +133,6 @@ import {
   type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
-  type KeyboardCodes,
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -124,7 +143,9 @@ import {
   LayoutDashboard,
   Link2,
   MoreVertical,
+  LayoutGrid,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   Table2,
@@ -135,6 +156,7 @@ import {
   Button,
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -148,6 +170,13 @@ import {
   DropdownMenuTrigger,
   Input,
   Label,
+  RadioGroup,
+  RadioGroupItem,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Textarea,
   SidebarGroup,
   SidebarGroupContent,
@@ -175,34 +204,44 @@ import { useMetadataClient } from '../views/metadata-admin/useMetadata.js';
 import { createTakenText } from '../views/runtimeCreateTaken.js';
 import { listedCustomizationPairOf } from '../views/studio-design/packages-io.js';
 import { fetchListedPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
-import { isAddMenuItemOpening, useDesignModeChange, useDesignModeOpening } from './designMode.js';
+import { isAddMenuItemOpening, useDesignMode, useDesignModeChange, useDesignModeOpening } from './designMode.js';
 import {
   MENU_TARGET_KINDS,
   aiChatFormOf,
   aiChatOffered,
   aiChatParamsOf,
+  areasMenu,
+  areasOfUnseen,
   asHome,
+  asOneArea,
   canBeHome,
   canMoveBy,
   entryFor,
+  entriesNotIn,
+  entryIdsOf,
   entryOf,
   groupsOf,
   inShownOrder,
   insertEntry,
   isAiChatEntry,
   isGroup,
+  itemsOf,
   menuTargets,
   moveBy,
   moveEntry,
   moveToNewGroup,
+  newAreaId,
   newEntryId,
   patchEntry,
   placeOf,
   removeEntry,
+  servedAreasMenu,
   siblingsAt,
   storedEntriesById,
   targetKeyFor,
   withEntryIds,
+  withEntriesBack,
+  withoutEntries,
   withOwnBeforeForeignRuns,
   type Menu,
   labelGoesToTranslation,
@@ -220,10 +259,17 @@ import {
   readStoredMenu,
   saveAppMenu,
   type DeploymentLocales,
+  type StoredAppMenu,
 } from './designModeMenuSave.js';
 import { freeItemName, isNewMenuItemKind, saveAppMenuWithNewItem, type NewMenuItemKind } from './designModeMenuCreate.js';
 import { dashboardEditArrival } from './designModeArrival.js';
 import { DesignModeMenuRefused, useAppMenuRefusal } from './designModeMenuRefusal.js';
+import { withoutAccountMenuGroup } from './accountMenuNav.js';
+import { OTHER_AREA_ID } from './appAreas.js';
+import { designModeAreaNote, type DesignModeArea, type DesignModeAreaActions, type DesignModeAreas } from './designModeAreas.js';
+import { MENU_KEYBOARD_CODES } from './designModeMenuKeys.js';
+import { servedCustomizationOf, usePackagedItemRestore, type RestoreClient, type ServedCustomization } from '../views/PackagedItemCustomizationMark.js';
+import { t as tStudio, useMetadataLocale } from '../views/metadata-admin/i18n.js';
 import { withStudioReturn } from '../views/studio-design/studioAddress.js';
 
 /**
@@ -237,6 +283,23 @@ const HIDDEN_ICON_LABEL_NOT_FOCUSABLE =
 
 /** The key the app's menu is staged under. */
 const APP_MENU_CHANGE_KEY = 'app-menu';
+
+/**
+ * The staged menu, with the one its edits started from. The two stay together
+ * when the app is read again under them (a refused save does that): an entry
+ * somebody added since is then no difference between them, and the save does
+ * not take it for one removed here.
+ */
+interface StagedMenu {
+  readonly menu: Menu;
+  readonly served: Menu;
+  readonly inAreas: boolean;
+  /** The area an app's one menu becomes, and where deleted areas' entries went (`AppMenuSaveInput`). */
+  readonly split?: string;
+  /** What `served` was before the split, the entries other packages add included. */
+  readonly plain?: Menu;
+  readonly into?: Readonly<Record<string, string>>;
+}
 
 /** Where the next picked entry goes. */
 interface AddAt {
@@ -252,45 +315,82 @@ const parentOfEndZone = (id: string): string | null | undefined => {
   return rest === '' ? null : rest;
 };
 
-/**
- * The keys of a keyboard move (objectstack#36538, review N13): Space picks an
- * entry up, so Enter on an entry still opens its page, as on any link; Space
- * or Enter drops it, Escape puts it back.
- */
-const MENU_KEYBOARD_CODES: KeyboardCodes = {
-  start: [KeyboardCode.Space],
-  cancel: [KeyboardCode.Esc],
-  end: [KeyboardCode.Space, KeyboardCode.Enter],
-};
-
 /** Whether the point `at` lies outside the box `box`. */
 function outside(at: { x: number; y: number }, box: DOMRect): boolean {
   return at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom;
 }
 
 export interface DesignModeMenuProps {
-  /** The app on screen: its name, its served `navigation` and its package. */
-  readonly app: { readonly name: string; readonly navigation?: unknown; readonly _packageId?: unknown };
+  /** The app on screen: its name, its served `navigation` and `areas`, and its package. */
+  readonly app: {
+    readonly name: string;
+    readonly label?: unknown;
+    readonly icon?: unknown;
+    readonly navigation?: unknown;
+    readonly areas?: unknown;
+    readonly landing?: unknown;
+    readonly _packageId?: unknown;
+  };
+  /** The area whose menu is edited; the app's first when it names none. */
+  readonly areaId?: string | null;
+  /** Told the app's areas as they are staged; `null` for an app with one menu, and when the editor goes. */
+  readonly onAreas?: (areas: DesignModeAreas | null) => void;
+  /** Asks for the area `areaId` to be shown. */
+  readonly onPickArea?: (areaId: string) => void;
   readonly basePath: string;
   readonly resolveTargetLabel?: NavTargetLabelResolver;
   readonly resolveTargetIcon?: NavTargetIconResolver;
 }
 
-export default function DesignModeMenu({ app, basePath, resolveTargetLabel, resolveTargetIcon }: DesignModeMenuProps) {
+export default function DesignModeMenu({ app, areaId = null, onAreas, onPickArea, basePath, resolveTargetLabel, resolveTargetIcon }: DesignModeMenuProps) {
   const { t, language } = useObjectTranslation();
-  const change = useDesignModeChange<Menu>(APP_MENU_CHANGE_KEY);
+  const change = useDesignModeChange<StagedMenu>(APP_MENU_CHANGE_KEY);
+  const mode = useDesignMode();
   const client = useMetadataClient();
   const packageId = typeof app._packageId === 'string' ? app._packageId : '';
-  const served = React.useMemo(
+  // The stored menu, for where a rename lands (objectstack#36504) and for the
+  // app's areas (objectstack#46246); `undefined` while read, `null` unread.
+  const [storedApp, setStoredApp] = React.useState<StoredAppMenu | null | undefined>(undefined);
+  const [storedReads, setStoredReads] = React.useState(0);
+  // The served app may lack every area this admin can open nothing of, so
+  // whether it is split in areas is asked of the stored one. An app that is
+  // served without the key has none.
+  const mayHaveAreas = Array.isArray(app.areas);
+  const nowInAreas = storedApp ? storedApp.areas.length > 0 : mayHaveAreas;
+  const storedAreas = storedApp?.areas;
+  const servedNow = React.useMemo(
     // Each level in the sidebar's order (objectstack#36591): the edits read a
     // level's array order as its shown order, and the save writes it back.
-    () => withEntryIds(inShownOrder(Array.isArray(app.navigation) ? (app.navigation as Menu) : [])),
-    [app.navigation],
+    () =>
+      withEntryIds(
+        inShownOrder(
+          nowInAreas
+            ? storedAreas
+              ? servedAreasMenu(app.areas, storedAreas)
+              : areasMenu(app.areas)
+            : Array.isArray(app.navigation)
+              ? (app.navigation as Menu)
+              : [],
+        ),
+      ),
+    [app.navigation, app.areas, nowInAreas, storedAreas],
   );
-  const staged = change.value ?? served;
+  const { menu: staged, served, inAreas, split, plain, into }: StagedMenu = change.value ?? { menu: servedNow, served: servedNow, inAreas: nowInAreas };
   // objectstack#39459 — what the save would refuse is asked first: while it
   // reads, and when it refuses, the menu is drawn read-only and stages nothing.
-  const refusal = useAppMenuRefusal(app);
+  const asked = useAppMenuRefusal(app);
+  // An app with areas is edited from the stored one alone (objectstack#46246).
+  const areasUnread = mayHaveAreas && !storedApp;
+  const refusal = {
+    checking: asked.checking || (areasUnread && storedApp === undefined),
+    reason:
+      asked.reason ??
+      (areasUnread && storedApp === null
+        ? t('designMode.menu.refusedStoredUnread', {
+            defaultValue: "This app's saved menu could not be read, so it cannot be changed here. Reload the page and try again.",
+          })
+        : null),
+  };
   const locked = refusal.checking || refusal.reason !== null;
 
   const texts = React.useMemo(
@@ -310,6 +410,12 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
       storedUnread: t('designMode.menu.storedUnread', {
         defaultValue: "This app's saved menu could not be read, so nothing was saved.",
       }),
+      areasMoved: t('designMode.menu.areasMoved', {
+        defaultValue: "Someone changed how this app's menu is split in areas, so nothing was saved. Reload the page and make your changes again.",
+      }),
+      areasUnseen: t('designMode.menu.areasUnseen', {
+        defaultValue: 'The area you deleted holds menu items you may not open, or that were added since this page was loaded, so nothing was saved. Move its items to another area instead.',
+      }),
       publishedMoved: t('designMode.menu.publishedMoved', {
         defaultValue: "Someone published this app's menu while you were saving, so nothing was saved. Save again to apply your changes over theirs.",
       }),
@@ -324,9 +430,9 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
   // (objectstack#36504): the save stores each label where that language reads it.
   const labels = React.useMemo(() => ({ language }), [language]);
   const commit = React.useCallback(
-    (navigation: Menu) =>
-      saveAppMenu({ appName, packageId, served, navigation, labels }, texts, consoleAppMenuDoors(client as never)),
-    [appName, packageId, served, labels, texts, client],
+    ({ menu: navigation, served, inAreas, split, into }: StagedMenu) =>
+      saveAppMenu({ appName, packageId, served, navigation, labels, areas: inAreas, split, into }, texts, consoleAppMenuDoors(client as never)),
+    [appName, packageId, labels, texts, client],
   );
   const stage = change.stage;
   // The save's result list names the menu; it commits after the items it
@@ -337,31 +443,48 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     [resultLabel],
   );
   const update = React.useCallback(
-    (next: Menu) => {
-      if (!locked) stage(next, commit, stagedAs(next));
+    (next: Menu, reshaped: Omit<StagedMenu, 'menu'> = { served, inAreas, split, plain, into }) => {
+      if (!locked) stage({ menu: next, ...reshaped }, commit, stagedAs(next));
     },
-    [locked, stage, commit, stagedAs],
+    [locked, stage, served, inAreas, split, plain, into, commit, stagedAs],
   );
 
   const [addAt, setAddAt] = React.useState<AddAt | null>(null);
   const [renaming, setRenaming] = React.useState<string | null>(null);
   /** The entry a new group is being named for (objectstack#43573). */
   const [grouping, setGrouping] = React.useState<string | null>(null);
+  /** The area whose name and icon are asked for; one without an `id` is a new one. */
+  const [namingArea, setNamingArea] = React.useState<{ readonly id: string | null } | null>(null);
+  /** The area being deleted, while it is asked where its entries go. */
+  const [deletingArea, setDeletingArea] = React.useState<string | null>(null);
   /** The AI inquiry page entry whose copy is being edited (objectstack#37832). */
   const [editingCopy, setEditingCopy] = React.useState<string | null>(null);
 
-  // The stored menu and the deployment's languages, for where a rename lands
-  // (objectstack#36504); both `undefined` while read.
-  const [storedMenu, setStoredMenu] = React.useState<Menu | null | undefined>(undefined);
+  // The deployment's languages, for where a rename lands (objectstack#36504); `undefined` while read.
   const [locales, setLocales] = React.useState<DeploymentLocales | null | undefined>(undefined);
   React.useEffect(() => {
     let cancelled = false;
-    void readStoredMenu(appName, packageId, client as never).then((nav) => !cancelled && setStoredMenu(nav));
+    void readStoredMenu(appName, packageId, client as never).then((stored) => !cancelled && setStoredApp(stored));
     void fetchDeploymentLocales().then((read) => !cancelled && setLocales(read));
     return () => {
       cancelled = true;
     };
-  }, [appName, packageId, client]);
+    // Read again with the served app, which changes when somebody saved it.
+  }, [appName, packageId, client, storedReads, app.navigation, app.areas]);
+  /** The stored menu, in the shape of `served`. */
+  const storedMenu = React.useMemo<Menu | null | undefined>(
+    () => {
+      if (!storedApp) return storedApp;
+      if (split) return asOneArea(storedApp.navigation, split, storedApp, appName);
+      return inAreas ? areasMenu(storedApp.areas) : storedApp.navigation;
+    },
+    [storedApp, inAreas, split, appName],
+  );
+  /** Everything the stored app holds: an app with areas may keep a `navigation` nobody is shown, whose ids are taken too. */
+  const storedAll = React.useMemo<Menu>(
+    () => (storedApp ? [...areasMenu(storedApp.areas), ...storedApp.navigation] : []),
+    [storedApp],
+  );
   const storedById = React.useMemo(
     () => (storedMenu ? storedEntriesById(served, storedMenu) : null),
     [served, storedMenu],
@@ -372,6 +495,23 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
   // before the stored read told them apart is drawn where the save puts it:
   // before them (objectstack#36538, review N10).
   const menu = storedById ? withOwnBeforeForeignRuns(staged, served, contributed) : staged;
+  /** The area on screen (objectstack#46246), the group every 「top level」 below is; `null` in an app with one menu. */
+  const root: string | null = !inAreas ? null : ((menu.find((area) => area.id === areaId) ?? menu[0])?.id as string | undefined) ?? null;
+  /**
+   * What is in no area (objectstack#46266): the served top-level `navigation`,
+   * or after a split what other packages add to the menu there was. The menus
+   * show it as one more area, so it is shown here, and stays as it is.
+   */
+  const other = React.useMemo<Menu>(() => {
+    if (!inAreas) return [];
+    if (!plain) return withEntryIds(inShownOrder(withoutAccountMenuGroup(Array.isArray(app.navigation) ? (app.navigation as MenuEntry[]) : [])));
+    const own = new Set(entryIdsOf(served));
+    return entriesNotIn(plain, own);
+  }, [inAreas, plain, served, app.navigation]);
+  const onOther = areaId === OTHER_AREA_ID && other.length > 0;
+  const shown: Menu = onOther ? other : (inAreas && root === null ? null : siblingsAt(menu, root)) ?? [];
+  /** Nothing on screen may be changed. */
+  const fixed = locked || onOther;
   /** Whether the group `parentId` (the top level for `null`) is another package's: no own entry goes into it. */
   const foreignGroup = (parentId: string | null): boolean => parentId !== null && contributed(parentId);
   /** Whether the entry beside `id`, `by` places away in its group, is another package's. */
@@ -403,7 +543,55 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
       String(entry.id ?? ''),
     [t, resolveTargetLabel, language],
   );
-  const groups = React.useMemo(() => groupsOf(menu), [menu]);
+  const groups = groupsOf(shown);
+
+  // objectstack#46246 — the app's areas as staged, for the sidebar's first row and app menu.
+  /** The areas that hold, as they are staged, an entry this admin is not shown. */
+  const unseenIn = inAreas && storedById && storedMenu ? areasOfUnseen(menu, storedMenu, storedById, into ?? {}) : new Set<string>();
+  const areas: DesignModeArea[] = !inAreas
+    ? []
+    : menu.map((area) => {
+        const id = String(area.id);
+        const hidden = unseenIn.has(id);
+        const holds = itemsOf([area]).length > 0;
+        return {
+          id,
+          label: resolveI18nLabel(area.label as never, language) || id,
+          ...(typeof area.icon === 'string' ? { icon: area.icon } : {}),
+          ...(holds || !storedById ? {} : { state: hidden ? ('hidden' as const) : ('empty' as const) }),
+        };
+      });
+  // The panel holds these across the edits; each reads what is staged when it is asked.
+  const focusBack = React.useRef<(() => void) | null>(null);
+  const areaEdits = React.useRef<Pick<DesignModeAreaActions, 'onDelete' | 'onMove'>>(null);
+  const areaActions = React.useMemo<DesignModeAreaActions>(
+    () => ({
+      onAdd: (back) => {
+        focusBack.current = back;
+        setNamingArea({ id: null });
+      },
+      onEdit: (id, back) => {
+        focusBack.current = back;
+        setNamingArea({ id });
+      },
+      onDelete: (id, back) => {
+        focusBack.current = back;
+        areaEdits.current?.onDelete(id, back);
+      },
+      onMove: (id, index) => areaEdits.current?.onMove(id, index),
+    }),
+    [],
+  );
+  const allAreas: DesignModeArea[] =
+    areas.length > 0 && other.length > 0
+      ? [...areas, { id: OTHER_AREA_ID, label: t('sidebar.otherArea', { defaultValue: 'Other' }), icon: 'blocks', state: 'other' }]
+      : areas;
+  const areasKey = inAreas && storedApp ? JSON.stringify(allAreas) : null;
+  React.useEffect(() => {
+    onAreas?.(areasKey === null ? null : { areas: JSON.parse(areasKey) as DesignModeArea[], actions: locked ? null : areaActions });
+  }, [areasKey, locked, areaActions, onAreas]);
+  React.useEffect(() => () => onAreas?.(null), [onAreas]);
+  const areaNote = designModeAreaNote(allAreas.find((area) => area.id === (onOther ? OTHER_AREA_ID : root))?.state, t);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -431,9 +619,10 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         else if (entry.type !== 'separator' && typeof entry.id === 'string') out.push(entry.id);
       }
     };
-    walk(menu);
+    walk(shown);
     return out;
-  }, [menu]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `shown` is `menu` at `root`
+  }, [menu, root]);
 
   // The click that ends a pointer drag lands on the dragged entry's link when
   // the drop moved nothing (a drop refused on another package's entry, say):
@@ -531,7 +720,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     if (!arrivalOpening.opening || refusal.checking) return;
     const taken = takeArrival();
     if (!taken || refusal.reason !== null) return;
-    startAdd({ parentId: null, index: menu.length });
+    startAdd({ parentId: root, index: shown.length });
     setPickerKind(taken.column);
     setArrivedFrom(taken.studioReturn);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- answered once per opening
@@ -567,7 +756,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
       );
       return false;
     }
-    const entry = entryFor(kind, name, newEntryId([...menu, ...(storedMenu ?? [])]));
+    const entry = entryFor(kind, name, newEntryId([...menu, ...storedAll]));
     const item = { kind, name, label };
     const itemTexts = {
       ...texts,
@@ -582,10 +771,10 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     };
     const withNew = insertEntry(menu, addAt.parentId, addAt.index, entry);
     const saved = await saveWith(
-      withNew,
-      (navigation) =>
+      { menu: withNew, served, inAreas, split, plain, into },
+      ({ menu: navigation }) =>
         saveAppMenuWithNewItem(
-          { appName, packageId, served, navigation, labels, item },
+          { appName, packageId, served, navigation, labels, areas: inAreas, split, into, item },
           itemTexts,
           consoleAppMenuDoors(client as never),
         ),
@@ -597,6 +786,100 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     navigate(arrivedFrom ? withStudioReturn(href, arrivedFrom) : href, { state: dashboardEditArrival(name) });
     return true;
   };
+
+  // The entry leaves the screen with its 「⋮」, which had the focus: the entry
+  // that takes its place gets it, else the area's 「Add menu item」.
+  const focusNext = React.useRef<string | null>(null);
+  const takeFocusNext = (): boolean => {
+    const next = focusNext.current;
+    if (next === null) return false;
+    focusNext.current = null;
+    const row = [...(menuArea.current?.querySelectorAll<HTMLElement>('[data-testid]') ?? [])].find(
+      (el) => el.dataset.testid === (next ? `design-menu-entry-${next}` : 'design-menu-add-top'),
+    );
+    (row?.querySelector('a') ?? row)?.focus();
+    return true;
+  };
+  const onMenuClosed = (event: Event) => {
+    if (takeFocusNext()) event.preventDefault();
+  };
+  // An act that asked nothing has no dialog to close: the focus goes once it is drawn.
+  const focusAfter = React.useRef(false);
+  React.useEffect(() => {
+    if (!focusAfter.current) return;
+    focusAfter.current = false;
+    takeFocusNext();
+  });
+  const moveToArea = (id: string, target: string) => {
+    const leaving = new Set(itemsOf([entryOf(menu, id)!]).map((entry) => entry.id));
+    const at = leafIds.findIndex((leaf) => leaving.has(leaf));
+    const rest = leafIds.filter((leaf) => !leaving.has(leaf));
+    focusNext.current = rest[Math.min(Math.max(at, 0), rest.length - 1)] ?? '';
+    update(moveToOwnEnd(id, target));
+  };
+  /** A question about an area is closed: the focus goes where the answer put it, else back to what asked. */
+  const onAreaDialogClosed = (event: Event) => {
+    const back = focusBack.current;
+    focusBack.current = null;
+    if (focusNext.current !== null || !back) return onMenuClosed(event);
+    event.preventDefault();
+    back();
+  };
+  const otherAreas = areas.filter((area) => area.id !== root);
+
+  const appLabel = resolveI18nLabel(app.label as never, language) || appName;
+  const addArea = (label: string, icon: string, nameOfMenu: string) => {
+    const taken = [...menu, ...storedAll];
+    const added: MenuEntry = { id: newAreaId(taken), label, ...(icon ? { icon } : {}), type: 'group', children: [] };
+    if (inAreas) {
+      update([...menu, added]);
+      // From the panel the new area is shown. Out of a menu that had none, that
+      // menu stays: its entries are what goes to the new area next.
+      if (areas.length > 1) onPickArea?.(String(added.id));
+      else focusNext.current = '';
+      return;
+    }
+    const first = newAreaId([...taken, added]);
+    // What other packages add goes into no area, so it is not shown in this one.
+    const own = (entries: Menu) => asOneArea(withoutEntries(entries, contributed), first, app, appName);
+    const menuAsArea = nameOfMenu === appLabel ? own(menu) : patchEntry(own(menu), first, { label: nameOfMenu });
+    update([...menuAsArea, added], { served: own(served), inAreas: true, split: first, plain: served });
+    onPickArea?.(first);
+    focusNext.current = '';
+  };
+  /** Delete the area `id`, its entries put at the end of the area `target`, or off the menu for `null`. */
+  const deleteArea = (id: string, target: string | null) => {
+    const held = siblingsAt(menu, id) ?? [];
+    const kept = target === null ? menu : held.reduce<Menu>((next, entry) => moveEntry(next, String(entry.id), target, siblingsAt(next, target)?.length ?? 0), menu);
+    const next = removeEntry(kept, id);
+    const only = next.length === 1 ? next[0] : null;
+    if (only) focusNext.current = '';
+    if (only && plain && only.id === split) {
+      // The areas just added are gone again: the app has one menu, as it had.
+      const [was] = served;
+      if (JSON.stringify(only.children) === JSON.stringify(was.children)) change.unstage();
+      else {
+        const kept = new Set(entryIdsOf(served));
+        const others = new Set(entryIdsOf(plain).filter((other) => !kept.has(other)));
+        update(withEntriesBack(only.children as Menu, plain, others), { served: plain, inAreas: false });
+      }
+      return;
+    }
+    update(next, { served, inAreas, split, plain, into: target === null ? into : { ...into, [id]: target } });
+    onPickArea?.(target ?? (onOther ? OTHER_AREA_ID : id === root ? String(next[0].id) : String(root)));
+  };
+  areaEdits.current = {
+    onMove: (id, index) => update(moveEntry(menu, id, null, index)),
+    // An area with nothing in it goes at once; 「Cancel」 brings it back, as it does everything here.
+    onDelete: (id) => {
+      if (areas.find((area) => area.id === id)?.state !== 'empty') return setDeletingArea(id);
+      deleteArea(id, null);
+      focusAfter.current = true;
+    },
+  };
+  const areaNamed = namingArea?.id ? menu.find((area) => area.id === namingArea.id) : undefined;
+  const areaDeleted = deletingArea ? menu.find((area) => area.id === deletingArea) : undefined;
+  const landings = new Set(Array.isArray(app.landing) ? app.landing.map((landing) => (landing as { item?: unknown } | null)?.item) : []);
 
   const renderLeaf = (entry: MenuEntry, depth: number) => {
     const id = String(entry.id);
@@ -610,9 +893,9 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         label={labelOf(entry)}
         basePath={basePath}
         resolveTargetIcon={resolveTargetIcon}
-        fixed={locked || contributed(id)}
+        fixed={fixed || contributed(id)}
         actions={
-          locked ? null : (
+          fixed ? null : (
           <EntryActions
             label={labelOf(entry)}
             fixed={contributed(id)}
@@ -622,10 +905,13 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
               .filter((g) => g.id !== place?.parentId && !contributed(g.id))
               .map((g) => ({ id: g.id, label: labelOf(g.entry), depth: g.depth }))}
             canAdd={!foreignGroup(place?.parentId ?? null)}
-            atTopLevel={place?.parentId === null}
+            areas={otherAreas}
+            atTopLevel={place?.parentId === root}
             onUp={() => update(moveBy(menu, id, -1))}
             onDown={() => update(moveBy(menu, id, 1))}
-            onMoveTo={(groupId) => update(moveToOwnEnd(id, groupId))}
+            onMoveTo={(groupId) => update(moveToOwnEnd(id, groupId ?? root))}
+            onMoveToArea={(target) => moveToArea(id, target)}
+            onClosed={onMenuClosed}
             onNewGroup={() => setGrouping(id)}
             onAddBefore={() => place && startAdd({ parentId: place.parentId, index: place.index })}
             onAddAfter={() => place && startAdd({ parentId: place.parentId, index: place.index + 1 })}
@@ -634,9 +920,9 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
             aiChat={
               isAiChatEntry(entry)
                 ? {
-                    canBeHome: canBeHome(menu, id),
+                    canBeHome: canBeHome(menu, id, root),
                     onEditCopy: () => setEditingCopy(id),
-                    onSetHome: () => update(asHome(menu, id)),
+                    onSetHome: () => update(asHome(menu, id, root)),
                   }
                 : undefined
             }
@@ -654,15 +940,28 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
       if (isGroup(entry)) {
         const gid = String(entry.id);
         rows.push(
-          <li key={gid} className="list-none" data-testid={`design-menu-group-${gid}`}>
+          <li key={gid} className={cn('list-none', depth === 0 && 'pb-3 pt-1')} data-testid={`design-menu-group-${gid}`}>
+            {/* As the menu draws its headings (`NavigationGroupSection`, objectstack#46234). */}
             <div
-              className="flex h-7 items-center gap-1 px-2 text-xs font-medium text-sidebar-foreground/70"
-              style={{ paddingLeft: `${0.5 + depth * 0.75}rem` }}
+              className={cn(
+                'group/menu-item relative flex h-8 items-center justify-between px-2 text-xs font-medium',
+                depth === 0 ? 'text-foreground/[0.68]' : 'text-sidebar-foreground/70',
+              )}
+              style={{ paddingInlineStart: depth === 0 ? 7 : `${0.5 + depth * 0.75}rem` }}
             >
-              <ChevronRight className="h-3 w-3 rotate-90" aria-hidden="true" />
-              <span className="truncate">{labelOf(entry)}</span>
+              <span className="me-auto min-w-0 truncate">{labelOf(entry)}</span>
+              {!fixed && otherAreas.length > 0 && (
+                <GroupActions
+                  label={labelOf(entry)}
+                  fixed={contributed(gid)}
+                  areas={otherAreas}
+                  onMoveToArea={(target) => moveToArea(gid, target)}
+                  onClosed={onMenuClosed}
+                />
+              )}
+              <ChevronRight className={cn('h-4 w-4 shrink-0 rotate-90', depth === 0 && 'opacity-70')} aria-hidden="true" />
             </div>
-            <ul className="flex flex-col gap-0.5">{renderEntries((entry.children as Menu) ?? [], gid, depth + 1)}</ul>
+            <ul className={cn('flex flex-col gap-0.5', depth === 0 && 'mt-1')}>{renderEntries((entry.children as Menu) ?? [], gid, depth + 1)}</ul>
           </li>,
         );
       } else if (entry.type === 'separator') {
@@ -673,12 +972,13 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     });
     if (addAt && addAt.parentId === parentId && addAt.index >= entries.length) rows.push(<Placeholder key="placeholder" depth={depth} />);
     // Another package's group takes no own entry: no 「Add menu item」, no drop at its end.
-    // A menu read-only (checking, or refused) takes none either.
-    if (locked || foreignGroup(parentId)) return rows;
+    // A menu read-only (checking, refused, or what is in no area) takes none either.
+    if (fixed || foreignGroup(parentId)) return rows;
     rows.push(
       <AddRow
         key="add"
         parentId={parentId}
+        testId={`design-menu-add-${parentId === root || parentId === null ? 'top' : parentId}`}
         depth={depth}
         label={t('designMode.menu.addItem', { defaultValue: 'Add menu item' })}
         onAdd={() => startAdd({ parentId, index: entries.length })}
@@ -687,6 +987,7 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
     return rows;
   };
 
+  const customization = servedCustomizationOf(app);
   const renamed = renaming ? entryOf(menu, renaming) : null;
   const grouped = grouping ? entryOf(menu, grouping) : null;
   const copyEdited = editingCopy ? entryOf(menu, editingCopy) : null;
@@ -708,12 +1009,20 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
       <SidebarGroupLabel className={HIDDEN_ICON_LABEL_NOT_FOCUSABLE}>{t('designMode.menu.title', { defaultValue: 'Menu' })}</SidebarGroupLabel>
       {refusal.reason ? (
         <DesignModeMenuRefused reason={refusal.reason} className={HIDDEN_ICON_LABEL_NOT_FOCUSABLE} />
-      ) : (
+      ) : onOther ? null : (
         <p
           className={cn('px-2 pb-1 text-xs text-sidebar-foreground/60', HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}
           data-testid="design-menu-keyboard-hint"
         >
           {keyboardHint}
+        </p>
+      )}
+      {areaNote && (
+        <p
+          className={cn('px-2 pb-1 text-xs text-sidebar-foreground/60', HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}
+          data-testid="design-menu-area-note"
+        >
+          {areaNote}
         </p>
       )}
       <SidebarGroupContent>
@@ -727,20 +1036,58 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
         >
           <SortableContext items={leafIds} strategy={verticalListSortingStrategy}>
             <div ref={menuArea} data-testid="design-menu-area">
-              <SidebarMenu>{renderEntries(menu, null, 0)}</SidebarMenu>
+              <SidebarMenu>{renderEntries(shown, root, 0)}</SidebarMenu>
             </div>
           </SortableContext>
         </DndContext>
+        {customization && (
+          <RestoreMenu
+            name={appName}
+            label={appLabel}
+            customization={customization}
+            client={client as unknown as RestoreClient}
+            unsavedEdit={change.value !== undefined}
+            saving={mode?.saving === true}
+            onRestored={() => {
+              change.unstage();
+              setStoredReads((n) => n + 1);
+            }}
+          />
+        )}
+        {!locked && storedApp && allAreas.length < 2 && (
+          <SidebarMenu className="mt-2">
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                type="button"
+                onClick={(event) => {
+                  const row = event.currentTarget;
+                  focusBack.current = () => row.focus();
+                  setNamingArea({ id: null });
+                }}
+                aria-describedby="design-menu-add-area-hint"
+                className="text-sidebar-foreground/60 hover:text-sidebar-foreground"
+                data-testid="design-menu-add-area"
+              >
+                <LayoutGrid className="h-4 w-4" />
+                <span>{t('designMode.menu.addArea', { defaultValue: 'Add area' })}</span>
+              </SidebarMenuButton>
+              <p id="design-menu-add-area-hint" className={cn('px-2 text-xs text-sidebar-foreground/60', HIDDEN_ICON_LABEL_NOT_FOCUSABLE)}>
+                {t('designMode.menu.addAreaHint', { defaultValue: 'Splits a menu that is too long into parts.' })}
+              </p>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        )}
       </SidebarGroupContent>
       {addAt && (
         <MenuItemPicker
           packageId={packageId}
-          inMenu={menuTargets(menu)}
-          aiChatOffered={aiChatOffered(menu, served, storedMenu)}
+          // One list may stand in two areas: what another area opens is still offered.
+          inMenu={menuTargets(shown)}
+          aiChatOffered={aiChatOffered(menu, served, storedMenu && storedAll)}
           initialKind={pickerKind}
           onClose={closePicker}
           onPick={(kind, name, link, params) =>
-            pick(entryFor(kind, name, newEntryId([...menu, ...(storedMenu ?? [])]), link, params))
+            pick(entryFor(kind, name, newEntryId([...menu, ...storedAll]), link, params))
           }
           onCreate={createItem}
           language={language}
@@ -752,8 +1099,8 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
           title={t('appDesigner.newGroup', { defaultValue: 'New Group' })}
           onCancel={() => setGrouping(null)}
           onCreate={(label) => {
-            const groupId = newEntryId([...menu, ...(storedMenu ?? [])], 'nav_group');
-            update(moveToNewGroup(menu, String(grouped.id), groupId, label));
+            const groupId = newEntryId([...menu, ...storedAll], 'nav_group');
+            update(moveToNewGroup(menu, String(grouped.id), groupId, label, root));
             setGrouping(null);
           }}
         />
@@ -785,7 +1132,103 @@ export default function DesignModeMenu({ app, basePath, resolveTargetLabel, reso
           }}
         />
       )}
+      {namingArea && (areaNamed || !namingArea.id) && (
+        <RenameDialog
+          testId="design-area-name"
+          title={
+            areaNamed
+              ? t('designMode.menu.areaNameIcon', { defaultValue: 'Name and icon' })
+              : t('designMode.menu.addArea', { defaultValue: 'Add area' })
+          }
+          required
+          label={areaNamed ? labelOf(areaNamed) : ''}
+          icon={typeof areaNamed?.icon === 'string' ? areaNamed.icon : ''}
+          nameOfMenu={inAreas ? undefined : appLabel}
+          translatedIn={areaNamed && entryOf(served, String(areaNamed.id)) ? translatedIn(String(areaNamed.id)) : null}
+          language={language}
+          onCloseAutoFocus={onAreaDialogClosed}
+          onClose={() => setNamingArea(null)}
+          onDone={(label, icon, nameOfMenu) => {
+            if (areaNamed) {
+              const patch: Record<string, unknown> = { icon: icon || undefined };
+              if (label !== labelOf(areaNamed)) patch.label = label;
+              update(patchEntry(menu, String(areaNamed.id), patch));
+            } else addArea(label, icon, nameOfMenu);
+            setNamingArea(null);
+          }}
+        />
+      )}
+      {areaDeleted && (
+        <DeleteAreaDialog
+          label={labelOf(areaDeleted)}
+          others={areas.filter((area) => area.id !== areaDeleted.id)}
+          unseen={unseenIn.has(String(areaDeleted.id))}
+          landing={itemsOf([areaDeleted]).some((entry) => landings.has(entry.id))}
+          onCloseAutoFocus={onAreaDialogClosed}
+          onClose={() => setDeletingArea(null)}
+          onDelete={(target) => {
+            deleteArea(String(areaDeleted.id), target);
+            setDeletingArea(null);
+          }}
+        />
+      )}
     </SidebarGroup>
+  );
+}
+
+/**
+ * 「Restore package original」 at the end of an installed app's customized menu
+ * (objectstack#46246). A customized menu stands in the package's place as a
+ * whole (ADR-0146), so without it a menu the package changes later is never
+ * seen here again. Not drawn for a caller the customization door is walled for.
+ */
+function RestoreMenu({
+  name,
+  label,
+  customization,
+  client,
+  unsavedEdit,
+  saving,
+  onRestored,
+}: {
+  name: string;
+  label: string;
+  customization: ServedCustomization;
+  client: RestoreClient;
+  unsavedEdit: boolean;
+  /** 「Save」 is writing the customization: it is not deleted under it. */
+  saving: boolean;
+  onRestored: () => void;
+}) {
+  const { t } = useObjectTranslation();
+  const locale = useMetadataLocale();
+  const restore = usePackagedItemRestore({
+    type: 'app',
+    name,
+    label,
+    customization,
+    client,
+    unsavedEdit,
+    detail: tStudio('engine.studio.customize.restoreAppDetail', locale),
+    onRestored,
+  });
+  if (!restore.ask) return null;
+  return (
+    <SidebarMenu className="mt-2">
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          type="button"
+          disabled={restore.busy || saving}
+          onClick={restore.ask}
+          className="text-sidebar-foreground/60 hover:text-sidebar-foreground"
+          data-testid="design-menu-restore"
+        >
+          <RotateCcw className="h-4 w-4" />
+          <span>{t('designMode.menu.restore', { defaultValue: 'Restore the original menu' })}</span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+      {restore.dialog}
+    </SidebarMenu>
   );
 }
 
@@ -867,7 +1310,19 @@ function Placeholder({ depth }: { depth: number }) {
   );
 }
 
-function AddRow({ parentId, depth, label, onAdd }: { parentId: string | null; depth: number; label: string; onAdd: () => void }) {
+function AddRow({
+  parentId,
+  testId,
+  depth,
+  label,
+  onAdd,
+}: {
+  parentId: string | null;
+  testId: string;
+  depth: number;
+  label: string;
+  onAdd: () => void;
+}) {
   const drop = useDroppable({ id: endZoneId(parentId) });
   return (
     <SidebarMenuItem ref={drop.setNodeRef} style={indent(depth)} className={cn(drop.isOver && 'rounded-md bg-sidebar-accent/50')}>
@@ -875,12 +1330,92 @@ function AddRow({ parentId, depth, label, onAdd }: { parentId: string | null; de
         type="button"
         onClick={onAdd}
         className="text-sidebar-foreground/60 hover:text-sidebar-foreground"
-        data-testid={`design-menu-add-${parentId ?? 'top'}`}
+        data-testid={testId}
       >
         <Plus className="h-4 w-4" />
         <span>{label}</span>
       </SidebarMenuButton>
     </SidebarMenuItem>
+  );
+}
+
+/** 「Move to area」 and the app's other areas (objectstack#46246). */
+function MoveToAreaSub({
+  fixed,
+  areas,
+  onMoveToArea,
+}: {
+  fixed: boolean;
+  areas: readonly DesignModeArea[];
+  onMoveToArea: (areaId: string) => void;
+}) {
+  const { t } = useObjectTranslation();
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger
+        disabled={fixed}
+        className="data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+        data-testid="design-menu-move-to-area"
+      >
+        {t('designMode.menu.moveToArea', { defaultValue: 'Move to area' })}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-h-[min(60vh,28rem)] overflow-y-auto">
+        {areas.map((area) => (
+          <DropdownMenuItem key={area.id} onSelect={() => onMoveToArea(area.id)} data-testid={`design-menu-move-to-area-${area.id}`}>
+            {React.createElement(getIcon(area.icon), { className: 'h-4 w-4 text-muted-foreground', 'aria-hidden': true })}
+            {area.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/** What a group's 「⋮」 offers in an app with other areas (objectstack#46246): it goes there with all it holds. */
+function GroupActions({
+  label,
+  fixed,
+  areas,
+  onMoveToArea,
+  onClosed,
+}: {
+  label: string;
+  fixed: boolean;
+  areas: readonly DesignModeArea[];
+  onMoveToArea: (areaId: string) => void;
+  onClosed: (event: Event) => void;
+}) {
+  const { t } = useObjectTranslation();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={t('designMode.menu.actions', { defaultValue: 'Actions for {{name}}', name: label })}
+          className="me-1 flex size-5 shrink-0 items-center justify-center rounded-md outline-none hover:bg-sidebar-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-sidebar-ring group-hover/menu-item:opacity-100 data-[state=open]:opacity-100 md:opacity-0"
+          data-testid="design-menu-group-actions"
+        >
+          <MoreVertical className="h-3.5 w-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="right" align="start" onCloseAutoFocus={onClosed}>
+        {fixed && <ContributedNote />}
+        <MoveToAreaSub fixed={fixed} areas={areas} onMoveToArea={onMoveToArea} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Why another package's entry is not changed here. */
+function ContributedNote() {
+  const { t } = useObjectTranslation();
+  return (
+    <>
+      <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground" data-testid="design-menu-contributed">
+        {t('designMode.menu.contributed', { defaultValue: 'Another package adds this item. It is moved, renamed or removed there.' })}
+      </p>
+      <DropdownMenuSeparator />
+    </>
   );
 }
 
@@ -890,11 +1425,14 @@ function EntryActions({
   canUp,
   canDown,
   groups,
+  areas,
   canAdd,
   atTopLevel,
   onUp,
   onDown,
   onMoveTo,
+  onMoveToArea,
+  onClosed,
   onNewGroup,
   onAddBefore,
   onAddAfter,
@@ -908,12 +1446,17 @@ function EntryActions({
   canUp: boolean;
   canDown: boolean;
   groups: Array<{ id: string; label: string; depth: number }>;
+  /** The app's other areas (objectstack#46246); none in an app with one menu. */
+  areas: readonly DesignModeArea[];
   /** Whether an item may be added beside it: not in another package's group. */
   canAdd: boolean;
   atTopLevel: boolean;
   onUp: () => void;
   onDown: () => void;
   onMoveTo: (groupId: string | null) => void;
+  onMoveToArea: (areaId: string) => void;
+  /** The menu has closed and is about to give the focus back to its trigger. */
+  onClosed: (event: Event) => void;
   /** Name a new group for it (objectstack#43573). */
   onNewGroup: () => void;
   onAddBefore: () => void;
@@ -935,15 +1478,8 @@ function EntryActions({
           <MoreVertical className="h-3.5 w-3.5" />
         </SidebarMenuAction>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="right" align="start">
-        {fixed && (
-          <>
-            <p className="max-w-56 px-2 py-1.5 text-xs text-muted-foreground" data-testid="design-menu-contributed">
-              {t('designMode.menu.contributed', { defaultValue: 'Another package adds this item. It is moved, renamed or removed there.' })}
-            </p>
-            <DropdownMenuSeparator />
-          </>
-        )}
+      <DropdownMenuContent side="right" align="start" onCloseAutoFocus={onClosed}>
+        {fixed && <ContributedNote />}
         <DropdownMenuItem disabled={fixed || !canUp} onSelect={onUp}>
           {t('designMode.menu.moveUp', { defaultValue: 'Move up' })}
         </DropdownMenuItem>
@@ -972,6 +1508,9 @@ function EntryActions({
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
+        {areas.length > 0 && (
+          <MoveToAreaSub fixed={fixed} areas={areas} onMoveToArea={onMoveToArea} />
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={!canAdd} onSelect={onAddBefore}>
           {t('designMode.menu.addBefore', { defaultValue: 'Add an item before' })}
@@ -1357,13 +1896,24 @@ function languageName(locale: string, reader: string): string {
 }
 
 function RenameDialog({
+  testId = 'design-menu-rename',
+  title,
+  required = false,
+  nameOfMenu,
   label,
   icon,
   translatedIn,
   language,
+  onCloseAutoFocus,
   onClose,
   onDone,
 }: {
+  testId?: string;
+  title?: string;
+  /** The name may not be left empty. */
+  required?: boolean;
+  /** Ask first for the name of the menu there is, which becomes an area beside the one named here; the name offered. */
+  nameOfMenu?: string;
   label: string;
   icon: string;
   /**
@@ -1373,28 +1923,49 @@ function RenameDialog({
   translatedIn: string | null;
   /** The reader's language, the one the hint names a language in. */
   language: string;
+  onCloseAutoFocus?: (event: Event) => void;
   onClose: () => void;
-  onDone: (label: string, icon: string) => void;
+  onDone: (label: string, icon: string, nameOfMenu: string) => void;
 }) {
   const { t } = useObjectTranslation();
   const [name, setName] = React.useState(label);
   const [iconName, setIconName] = React.useState(icon);
+  const [menuName, setMenuName] = React.useState(nameOfMenu ?? '');
+  const complete = !required || (name.trim() !== '' && (nameOfMenu === undefined || menuName.trim() !== ''));
   const preview = React.createElement(getIcon(iconName || undefined), { className: 'h-4 w-4' });
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-sm" data-testid="design-menu-rename">
+      <DialogContent className="sm:max-w-sm" onCloseAutoFocus={onCloseAutoFocus} data-testid={testId}>
         <DialogHeader>
-          <DialogTitle>{t('designMode.menu.rename', { defaultValue: 'Rename and icon' })}</DialogTitle>
+          <DialogTitle>{title ?? t('designMode.menu.rename', { defaultValue: 'Rename and icon' })}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            onDone(name.trim(), iconName.trim());
+            if (complete) onDone(name.trim(), iconName.trim(), menuName.trim());
           }}
         >
+          {nameOfMenu !== undefined && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="design-area-name-of-menu">{t('designMode.menu.areaOfMenu', { defaultValue: 'Name for the current menu' })}</Label>
+              <Input
+                id="design-area-name-of-menu"
+                aria-describedby="design-area-name-of-menu-hint"
+                value={menuName}
+                onChange={(e) => setMenuName(e.target.value)}
+              />
+              <p id="design-area-name-of-menu-hint" className="text-xs text-muted-foreground">
+                {t('designMode.menu.areaOfMenuHint', { defaultValue: 'It becomes the first area and keeps all its items.' })}
+              </p>
+            </div>
+          )}
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="design-menu-rename-label">{t('designMode.menu.name', { defaultValue: 'Name' })}</Label>
+            <Label htmlFor="design-menu-rename-label">
+              {nameOfMenu === undefined
+                ? t('designMode.menu.name', { defaultValue: 'Name' })
+                : t('designMode.menu.newAreaName', { defaultValue: 'Name of the new area' })}
+            </Label>
             <Input
               id="design-menu-rename-label"
               autoFocus
@@ -1424,9 +1995,106 @@ function RenameDialog({
             </p>
           </div>
           <DialogFooter>
-            <Button type="submit">{t('designMode.menu.done', { defaultValue: 'Done' })}</Button>
+            <Button type="submit" disabled={!complete}>{t('designMode.menu.done', { defaultValue: 'Done' })}</Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Asks where the entries of an area being deleted go: to another area, or off the menu. */
+function DeleteAreaDialog({
+  label,
+  others,
+  unseen,
+  landing,
+  onCloseAutoFocus,
+  onClose,
+  onDelete,
+}: {
+  label: string;
+  others: readonly DesignModeArea[];
+  /** It holds entries this admin is not shown, so they may not be taken off the menu. */
+  unseen: boolean;
+  /** One of its entries is a page the app opens on. */
+  landing: boolean;
+  onCloseAutoFocus: (event: Event) => void;
+  onClose: () => void;
+  onDelete: (target: string | null) => void;
+}) {
+  const { t } = useObjectTranslation();
+  const [off, setOff] = React.useState(false);
+  const [target, setTarget] = React.useState(others[0]?.id ?? '');
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md" onCloseAutoFocus={onCloseAutoFocus} data-testid="design-area-delete">
+        <DialogHeader>
+          <DialogTitle>{t('designMode.menu.deleteAreaTitle', { defaultValue: 'Delete the area "{{name}}"?', name: label })}</DialogTitle>
+          <DialogDescription>
+            {t('designMode.menu.deleteAreaWhere', { defaultValue: 'Choose where its menu items go. What they open is not deleted.' })}
+          </DialogDescription>
+        </DialogHeader>
+        <RadioGroup value={off ? 'off' : 'move'} onValueChange={(value) => setOff(value === 'off')} className="gap-3">
+          <div className="flex items-center gap-2">
+            <RadioGroupItem value="move" id="design-area-delete-move" />
+            <Label htmlFor="design-area-delete-move" className="shrink-0">
+              {t('designMode.menu.deleteAreaMove', { defaultValue: 'Move them to' })}
+            </Label>
+            <Select value={target} onValueChange={(value) => { setTarget(value); setOff(false); }}>
+              <SelectTrigger
+                className="h-8 min-w-0 flex-1"
+                aria-label={t('designMode.menu.deleteAreaMove', { defaultValue: 'Move them to' })}
+                data-testid="design-area-delete-target"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {others.map((area) => (
+                  <SelectItem key={area.id} value={area.id}>
+                    {area.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-start gap-2">
+            <RadioGroupItem
+              value="off"
+              id="design-area-delete-off"
+              disabled={unseen}
+              aria-describedby={unseen ? 'design-area-delete-unseen' : undefined}
+              className="mt-px"
+            />
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="design-area-delete-off" className={cn(unseen && 'opacity-50')}>
+                {t('designMode.menu.deleteAreaOff', { defaultValue: 'Take them off the menu' })}
+              </Label>
+              {unseen && (
+                <p id="design-area-delete-unseen" className="text-xs text-muted-foreground">
+                  {t('designMode.menu.deleteAreaUnseen', {
+                    defaultValue: 'Not possible: the area also holds menu items you may not open.',
+                  })}
+                </p>
+              )}
+            </div>
+          </div>
+        </RadioGroup>
+        {off && landing && (
+          <p className="text-xs text-muted-foreground" data-testid="design-area-delete-landing">
+            {t('designMode.menu.deleteAreaLanding', {
+              defaultValue: 'The app opens on one of these items. Without it, the app opens on another one.',
+            })}
+          </p>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t('common.cancel', { defaultValue: 'Cancel' })}
+          </Button>
+          <Button type="button" variant="destructive" onClick={() => onDelete(off ? null : target)} data-testid="design-area-delete-confirm">
+            {t('designMode.menu.deleteArea', { defaultValue: 'Delete area' })}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

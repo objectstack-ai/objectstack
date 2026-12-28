@@ -31,6 +31,7 @@ import {
 import { GripVertical, Plus } from 'lucide-react';
 import { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS } from '@objectstack/spec/browser-safe';
 import type { PageTemplate } from '@objectstack/spec/ui';
+import type { DataSource } from '@object-ui/types';
 import type { MetadataSelection } from '../preview-registry.js';
 import {
   BLOCK_TYPE_META,
@@ -42,8 +43,9 @@ import {
   type BlockTypeId,
 } from './block-types.js';
 import { parsePath, hopsToPath, getByPath, setByPath } from '../inspectors/PageBlockInspector.js';
-import { SchemaRenderer, PreviewModeProvider, RecordContextProvider } from '@object-ui/react';
+import { SchemaRenderer, RecordContextProvider } from '@object-ui/react';
 import { PreviewErrorBoundary } from './PreviewShell.js';
+import { ReadOnlyPreview } from './ReadOnlyPreview.js';
 import { isOverlayFormType } from './form-preview.js';
 import { t as tr, tFormat } from '../i18n.js';
 
@@ -113,6 +115,8 @@ export interface CanvasRecordBinding {
   recordId: string | number | null | undefined;
   data: Record<string, unknown>;
   objectSchema?: unknown;
+  /** What the blocks read through; the canvas hands one that writes nothing. */
+  dataSource?: DataSource;
 }
 
 /** The canvas's record binding, for its live blocks at any depth. */
@@ -136,6 +140,7 @@ function BoundToSampleRecord({ children }: { children: React.ReactNode }) {
       recordId={binding.recordId}
       data={binding.data}
       objectSchema={binding.objectSchema}
+      dataSource={binding.dataSource}
       embedded
     >
       {children}
@@ -171,11 +176,11 @@ function BlockLivePreview({
       {inView ? (
         <BoundToSampleRecord>
           <PreviewErrorBoundary fallbackHint={tFormat('engine.pageBlockCanvas.renderFailed', locale, { type: typeStr })}>
-            <PreviewModeProvider>
+            <ReadOnlyPreview locale={locale}>
               <React.Suspense fallback={<BlockPreviewPending />}>
                 <SchemaRenderer schema={toCanvasSchema(drawn) as never} />
               </React.Suspense>
-            </PreviewModeProvider>
+            </ReadOnlyPreview>
           </PreviewErrorBoundary>
         </BoundToSampleRecord>
       ) : (

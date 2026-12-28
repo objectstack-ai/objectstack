@@ -49,7 +49,9 @@ export const SysEmailTemplate = ObjectSchema.create({
       label: 'Name',
       required: true,
       maxLength: 128,
-      description: 'Dotted snake_case identifier (e.g. auth.password_reset)',
+      description:
+        'The name used to send this template: lower-case words joined by dots and underscores, such as ' +
+        '`auth.password_reset`.',
       group: 'Identity',
     }),
 
@@ -165,7 +167,9 @@ export const SysEmailTemplate = ObjectSchema.create({
     variables_json: Field.textarea({
       label: 'Variables (JSON)',
       required: false,
-      description: 'JSON array of {name,type,required,description}',
+      description:
+        "The variables the template uses, as a JSON list: each one's name, type, description, and whether " +
+        'it is required.',
       group: 'Lifecycle',
     }),
 
@@ -187,8 +191,8 @@ export const SysEmailTemplate = ObjectSchema.create({
         readonly: true,
         defaultValue: 'admin',
         description:
-          'Record provenance: platform = framework built-in / package = app/package-declared ' +
-          '(boot-seeded from declared email_template metadata) / admin = created in App Studio.',
+          'Where the template comes from: “platform” is built in, “package” is declared by an app or a ' +
+          'package and added when the server starts, “admin” is created in App Studio.',
         group: 'System',
       },
     ),

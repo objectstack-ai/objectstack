@@ -34,8 +34,8 @@ import React, { Suspense, useCallback, useContext, useEffect, useLayoutEffect, u
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
 import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
-import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LookupAutofillByField } from '@object-ui/fields';
-import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
+import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
+import { Button, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
   formatDisplayNumber,
   pickLocalized,
@@ -58,8 +58,9 @@ import { headerAsStored, taxPercentOf, useHeaderAsStored, type StoredHeader } fr
 import { MasterDetailFrameContext } from './masterDetailFrame';
 import { useFormChromeTranslation } from './formChrome';
 import { CreatedRecordLine, sitsInPage, usePageCreate } from './createdRecordLine';
-import { scrollToHeading } from './FormSectionNav';
-import { OpenLineNotice, lineAsOpened, markOpenLine, openLineAt, useOpenLineHold, withOwnMarks } from './openLineHold';
+import { LineDialog, type LineStep } from './LineDialog';
+import { useRepeatedPressGuard } from './repeatedPress';
+import { OpenLineNotice, lineAsOpened, markOpenLine, nextPlace, openLineAt, useOpenLineHold, withOwnMarks } from './openLineHold';
 import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './formSlots';
 import {
   buildMasterDetailBatch,
@@ -785,30 +786,31 @@ function createHeaderRecordFeed(opening: Record<string, unknown>, isNew: boolean
  * The full form of one line, its pickers reading the header as the user has it
  * (objectstack#45389), as the line's cells in the grid do. A component of its
  * own, so a header edit redraws this form and never the header.
+ *
+ * A pick in it fills what the same pick in the grid fills (objectstack#46308):
+ * `pickHost` is what the grid judges by, and the line carries what the picks
+ * filled from the grid to this form and back.
  */
-function LineObjectForm({ header, relationshipField, childSchema, schema, dataSource }: {
+function LineObjectForm({ header, line, pickHost, relationshipField, childSchema, schema, dataSource }: {
   header: HeaderRecordFeed;
+  /** The line as this form opened on it. */
+  line: Record<string, unknown>;
+  pickHost: LinePickHost;
   relationshipField: string | undefined;
   childSchema: { fields?: Record<string, unknown> } | undefined;
-  schema: Record<string, unknown>;
+  schema: Record<string, unknown> & { onSuccess: (values: Record<string, any>) => void };
   dataSource: DataSource | undefined;
 }) {
+  const [picks] = useState(() => openLinePicks(line));
+  const linePicks = useMemo(() => ({ line: picks, host: pickHost }), [picks, pickHost]);
   const record = useHeldHeader(header, [{ relationshipField, defs: Object.values(childSchema?.fields ?? {}) }]);
   const lineHeader = useMemo(
     () => (record && relationshipField ? { field: relationshipField, record } : undefined),
     [record, relationshipField],
   );
-  return <ObjectForm schema={{ ...schema, lineHeader } satisfies LineHeaderHandoff as any} dataSource={dataSource} />;
-}
-
-/** Brings the card of a line's full form into view when it opens: it opens below its table, often past the fold. */
-function RowFormInView() {
-  const ref = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const card = ref.current?.closest<HTMLElement>('[data-testid="md-row-form"]');
-    if (card) scrollToHeading(card);
-  }, []);
-  return <span ref={ref} hidden />;
+  const onSuccess = (values: Record<string, any>) => schema.onSuccess(picks.appliedTo(values));
+  const handoff: LineHeaderHandoff = { lineHeader, linePicks };
+  return <ObjectForm schema={{ ...schema, onSuccess, ...handoff } as any} dataSource={dataSource} />;
 }
 
 /**
@@ -987,6 +989,8 @@ interface MasterDetailLinesProps {
   onAddViaForm: (entryId: string) => void;
   /** Filled here, where the columns and the header's currency are known: the computed cells of a line the row editor changed. */
   recomputeLineRef: React.MutableRefObject<((entryId: string, row: Record<string, any>, before: Record<string, any>) => Record<string, any>) | null>;
+  /** The collections that take a new line now, by entry id: as their grid's own Add does. */
+  addableRef: React.MutableRefObject<Record<string, boolean>>;
   /**
    * The PARENT object's name, for the `underivable` config hint — "which parent
    * this collection could not be linked to" is half the diagnosis, and the
@@ -1037,10 +1041,6 @@ interface MasterDetailLinesProps {
  * never blocks Save with a browser bubble), a line button without a `type`
  * submits only the wrapper, which does nothing, and Enter in a cell finds the
  * wrapper's disabled default button and submits nothing.
- *
- * `ownsForm` says `children` already are a form of their own (an expanded row
- * editor is an `ObjectForm`, its only other control a `type="button"`), so no
- * wrapper is drawn: a form inside a form is a nesting React refuses.
  */
 const preventSubmit = (event: React.FormEvent) => event.preventDefault();
 
@@ -1082,14 +1082,12 @@ function refusedChildObjects(
 const FormSlotPlacement: React.FC<{
   store: FormSlotStore;
   id: string;
-  ownsForm?: boolean;
   children: React.ReactNode;
-}> = ({ store, id, ownsForm = false, children }) => {
+}> = ({ store, id, children }) => {
   useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
   const at = store.placement(id);
   if (at === 'inline') return <>{children}</>;
   if (!at) return null;
-  if (ownsForm) return createPortal(children, at);
   return createPortal(
     <form noValidate onSubmit={preventSubmit} data-form-slot-owner="">
       <button type="submit" disabled hidden aria-hidden="true" tabIndex={-1} />
@@ -1156,6 +1154,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   onRowExpand,
   onAddViaForm,
   recomputeLineRef,
+  addableRef,
   parentObjectName,
   formMode,
   slotStore,
@@ -1388,6 +1387,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         // provider mounted both read open, as before.
         const lineSource = { objectSchema: null, objectName: d.childObject, perms };
         const lineAddGranted = resolveAffordance('relatedNew', lineSource).allowed && createVisible[entryIndex] !== 'n';
+        addableRef.current[entry.id] = lineAddGranted && !parentHandLocked;
         const lineRemoveGranted =
           formMode === 'create' || resolveAffordance('relatedRowDelete', lineSource).allowed;
         // A column the caller may not read is left out above (`servedColumns`);
@@ -1405,7 +1405,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         // its position, so a sibling moving above it re-associated the section
         // and its rows with a different collection (objectui#6371).
         <FormSlotPlacement key={entry.id} store={slotStore} id={entry.id}>
-        <section className="space-y-2" data-testid="md-collection" data-md-collection={d.childObject}>
+        <section className="space-y-2" data-testid="md-collection" data-md-entry={entry.id} data-md-collection={d.childObject}>
           <h3 className="text-sm font-medium text-foreground">
             {collectionHeading({
               title: d.title,
@@ -1503,6 +1503,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
           ) : (
             <LineItemsField
               value={rowState[entry.id]?.rows ?? []}
+              storedRows={rowState[entry.id]?.original}
               onChange={(rows) => setRows(entry.id, rows)}
               // The grid's own `disabled`: cells locked, and no add,
               // duplicate, remove or reorder while the save is in flight
@@ -2160,6 +2161,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   const [expanded, setExpanded] = useState<{ entryId: string; rowIdx: number; opening: number; place: unknown; isNew?: boolean } | null>(null);
   // Names each opening, so the form drawn for one goes with its line when the line moves.
   const openingsRef = useRef(0);
+  // The opening whose form has been applied: a second submit of it does nothing.
+  const appliedRef = useRef(0);
+  // A double click on what opens or closes the line is one press.
+  useRepeatedPressGuard(expanded !== null);
   // `added` is the line Add is putting there, not in the lines yet.
   const openRow = useCallback((entryId: string, rowIdx: number, added?: Record<string, any>) => {
     openingsRef.current += 1;
@@ -2459,8 +2464,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // / Total stack.
   const taxRateField = schema.taxRateField || 'tax_rate';
 
-  const expandedRow =
-    expanded ? rowState[expanded.entryId]?.rows?.[expanded.rowIdx] : undefined;
+  const openLines = (expanded && rowState[expanded.entryId]?.rows) || [];
+  const expandedRow = expanded ? openLines[expanded.rowIdx] : undefined;
   const expandedEntry = expanded ? entries.find((e) => e.id === expanded.entryId) : undefined;
   const expandedDetail = expandedEntry?.config;
 
@@ -2471,9 +2476,28 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       : Object.keys(childSchemas[expandedDetail?.childObject ?? '']?.fields ?? {})
   ).filter((name) => name !== expandedDetail?.relationshipField);
 
+  // What a pick in the open line's form is judged by, as the grid judges its own.
+  const openStoredRows = expanded ? rowState[expanded.entryId]?.original : undefined;
+  const linePickHost = useMemo((): LinePickHost => {
+    const { childObject = '', columns, relationshipField } = expandedDetail ?? {};
+    const childSchema = childSchemas[childObject];
+    const followed = expandedEntry?.parentCurrencyFields ?? parentCurrencyFieldsOf(childSchema?.fields, relationshipField);
+    const header = () => headerReadRef.current && headerAsStored(headerReadRef.current.feed);
+    return {
+      columns: servedColumns(columns ?? [], { objectName: childObject, objectSchema: childSchema, perms }),
+      newRowValues: newRowValuesByChild[childObject],
+      columnCurrencies: () => followedColumnCurrencies(followed, header(), homeCurrency),
+      columnFields: childSchema?.fields,
+      storedRows: openStoredRows,
+      parent: () => header() ?? undefined,
+    };
+  }, [expandedEntry, expandedDetail, childSchemas, perms, newRowValuesByChild, homeCurrency, openStoredRows]);
+
   const defaultsFacts = useCreateDefaultsFacts();
   // The open row editor's answer to "did somebody empty this field".
   const rowEditorRef = useRef<ComputedDefaultsForm | null>(null);
+  const addableRef = useRef<Record<string, boolean>>({});
+  const rootRef = useRef<HTMLDivElement>(null);
   const recomputeLineRef = useRef<((entryId: string, row: Record<string, any>, before: Record<string, any>) => Record<string, any>) | null>(null);
   const applyRowEdit = useCallback(
     (entryId: string, rowIdx: number, values: Record<string, any>) => {
@@ -2511,28 +2535,53 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
    * the form does not draw or this person may not write included, and untouched
    * until the form is applied, so no save writes it and no total counts it.
    */
-  const addRowViaForm = useCallback((entryId: string) => {
-    if (openLineRefuses()) return;
+  const addOpenLine = useCallback((entryId: string, after?: Array<Record<string, any>>) => {
     nextEntryStarted(true);
-    const childObject = entries.find((e) => e.id === entryId)?.config.childObject;
-    const line = { ...(childObject ? newRowValuesByChild[childObject] : undefined), [UNTOUCHED_NEW_ROW]: true };
-    openRow(entryId, rowStateRef.current[entryId]?.rows.length ?? 0, line);
+    const entry = entries.find((e) => e.id === entryId);
+    const childObject = entry?.config.childObject;
+    const rows = rowStateRef.current[entryId]?.rows ?? [];
+    const line = {
+      ...(childObject ? newRowValuesByChild[childObject] : undefined),
+      // After the last one, as the grid numbers a line it adds: lines of one
+      // number come back from the server in no order.
+      ...(entry?.sortField ? { [entry.sortField]: nextPlace(after ?? rows, entry.sortField) } : {}),
+      [UNTOUCHED_NEW_ROW]: true,
+    };
+    openRow(entryId, rows.length, line);
     setRowState((prev) => {
       const cur = prev[entryId] ?? { rows: [], original: [] };
       return { ...prev, [entryId]: { ...cur, rows: [...cur.rows, line] } };
     });
-  }, [nextEntryStarted, entries, newRowValuesByChild, openRow, openLineRefuses]);
+  }, [nextEntryStarted, entries, newRowValuesByChild, openRow]);
+  const addRowViaForm = useCallback((entryId: string) => {
+    if (!openLineRefuses()) addOpenLine(entryId);
+  }, [addOpenLine, openLineRefuses]);
 
-  /** Editor cancelled: drop the row if it was a freshly-added (empty) one. */
-  const cancelRowEdit = useCallback(() => {
-    setExpanded(null);
-    if (!expanded?.isNew) return;
-    setRowState((prev) => {
-      const s = prev[expanded.entryId];
-      if (!s) return prev;
-      return { ...prev, [expanded.entryId]: { ...s, rows: s.rows.filter((_, j) => j !== expanded.rowIdx) } };
-    });
-  }, [expanded]);
+  /**
+   * Where the line's dialog goes from the open line: it closes, or stays on
+   * another one. `applied` is what was just put on the line, not in the lines yet.
+   */
+  const stepFromLine = useCallback((step: LineStep, applied?: Record<string, any>) => {
+    if (!expanded) return;
+    if (step === 'add') {
+      const rows = rowStateRef.current[expanded.entryId]?.rows ?? [];
+      addOpenLine(expanded.entryId, rows.map((r, j) => (j === expanded.rowIdx ? { ...r, ...applied } : r)));
+    }
+    else if (step === 'close') setExpanded(null);
+    else openRow(expanded.entryId, expanded.rowIdx + (step === 'next' ? 1 : -1));
+  }, [expanded, addOpenLine, openRow]);
+
+  /** The open line is left as it was: one just added is dropped. */
+  const leaveLine = useCallback((step: LineStep) => {
+    if (expanded?.isNew) {
+      setRowState((prev) => {
+        const s = prev[expanded.entryId];
+        if (!s) return prev;
+        return { ...prev, [expanded.entryId]: { ...s, rows: s.rows.filter((_, j) => j !== expanded.rowIdx) } };
+      });
+    }
+    stepFromLine(step);
+  }, [expanded, stepFromLine]);
 
   /**
    * Built-in feedback so a save is NEVER silent (a silent success looks broken
@@ -3089,6 +3138,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         }}
         onAddViaForm={addRowViaForm}
         recomputeLineRef={recomputeLineRef}
+        addableRef={addableRef}
         parentObjectName={schema.objectName}
         formMode={isEdit ? 'edit' : 'create'}
         slotStore={slotStore}
@@ -3097,55 +3147,54 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         newRowRequiredShown={saveTried}
       />
 
-      {/* Per-row "expand to full form": an inline editor panel for the selected
-          row. Rendered INLINE (not a portaled drawer) so it behaves identically
-          whether this form is itself inside a modal (New-from-list) or a full
-          page — nested portaled overlays inherit the host modal's
-          pointer-events / aria-hidden lock and become unclickable. Edits the
-          row in the child's COMPLETE form (rich types the grid omits) and writes
-          the values back into the in-memory row; the atomic batch persists
-          everything on the parent Save. */}
+      {/* Per-row "expand to full form": the line's dialog, over this form. It is
+          rendered inside this form's tree, so Radix stacks it on the dialog this
+          form may be in itself (New-from-list); measured there and on a page
+          (objectstack#46173). Edits the row in the child's COMPLETE form (rich
+          types the grid omits) and writes the values back into the in-memory
+          row; the atomic batch persists everything on the parent Save. */}
       {expanded && expandedDetail && (
-        // Beside its collection: where the header placed that collection, there.
-        <FormSlotPlacement store={slotStore} id={expanded.entryId} ownsForm>
-        <Card ref={openLine.frameRef} className="scroll-mb-40 scroll-mt-16 border-primary/40 shadow-none ring-1 ring-primary/10" data-testid="md-row-form">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2 space-y-0">
-            <CardTitle className="text-sm font-medium">
-              {t('form.masterDetail.rowTitle', {
-                title: expandedDetail.title || t('form.masterDetail.lineItem'),
-                row: expanded.rowIdx + 1,
-              })}
-            </CardTitle>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 text-xs text-muted-foreground"
-              onClick={cancelRowEdit}
-            >
-              {t('common.close')}
-            </Button>
-          </CardHeader>
-          <CardContent>
-            {/* Held while a save is in flight, like the grid (objectui#10631):
-                "Apply" writes the edited values over the row as a NEW object,
-                and a created row takes its echoed id by identity with the row
-                the batch was built from, so an apply mid-save would cost that
-                row its id. A disabled fieldset disables every control in the
-                editor, "Apply" included, until the save has settled. */}
+        <LineDialog
+          title={t('form.masterDetail.rowTitle', {
+            title: expandedDetail.title || t('form.masterDetail.lineItem'),
+            row: expanded.rowIdx + 1,
+          })}
+          lineKey={expanded.opening}
+          contentRef={openLine.frameRef}
+          dirty={openLine.dirty}
+          isNew={expanded.isNew === true}
+          saving={saving}
+          steps={{
+            previous: expanded.rowIdx > 0,
+            next: expanded.rowIdx < openLines.length - 1,
+            add: addableRef.current[expanded.entryId] === true && (expandedDetail.maxRows == null || openLines.length < expandedDetail.maxRows),
+          }}
+          onLeave={leaveLine}
+          returnFocusTo={() =>
+            rootRef.current?.querySelector<HTMLElement>(
+              `[data-md-entry=${JSON.stringify(expanded.entryId)}] [data-testid="line-items-expand-${expanded.rowIdx}"]`,
+            )}
+          notice={<OpenLineNotice hold={openLine} />}
+        >
+          {({ formId, takeStep }) => (
+            // Held while a save is in flight, like the grid (objectui#10631):
+            // "Apply" writes the edited values over the row as a NEW object, and
+            // a created row takes its echoed id by identity with the row the
+            // batch was built from, so an apply mid-save would cost that row its
+            // id. The dialog's own buttons are held with it.
             <fieldset disabled={saving} className="min-w-0">
               <FormDirtyReportContext.Provider value={reportRowEditorDirty}>
               {/* The form's own boundary: a field widget still loading would
-                  otherwise suspend the host's, which hides the whole form, takes
-                  every collection out of its slot and loses the scroll place. */}
+                  otherwise suspend the host's, which hides the whole form. */}
               <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">{t('common.loading')}</p>}>
-              <RowFormInView key={`view-${expanded.opening}`} />
-              {/* A cell of this line edited in the grid reaches the form as its
-                  new opening value: what was typed here stays (objectstack#45941). */}
+              {/* A line changed under its open form reaches it as its new
+                  opening value: what was typed here stays (objectstack#45941). */}
               <FormKeepsInputContext.Provider value>
               <LineObjectForm
                 key={`row-${expanded.opening}`}
                 header={headerRecord}
+                line={expandedRow ?? {}}
+                pickHost={linePickHost}
                 relationshipField={expandedDetail.relationshipField}
                 childSchema={childSchemas[expandedDetail.childObject]}
                 schema={{
@@ -3161,17 +3210,24 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                   // parent, one being created has no row to pick, and the save
                   // writes the link itself.
                   ...(rowFormFields?.length ? { fields: rowFormFields } : {}),
-                  submitText: t('form.masterDetail.applyRow'),
+                  // Two where the dialog is wide enough, one on a phone.
+                  columns: 2,
+                  // The dialog draws the buttons and submits this form by its id.
+                  formId,
+                  showSubmit: false,
+                  showCancel: false,
                   // Non-persisting: return the values; the atomic batch on the
                   // parent Save does the real write.
                   submitHandler: async (values: any) => values,
                   onSuccess: (values: any) => {
                     const sortField = expandedEntry?.sortField;
                     const { [sortField ?? '']: place, ...typed } = values;
-                    applyRowEdit(expanded.entryId, expanded.rowIdx, Object.is(place, expanded.place) ? typed : values);
-                    setExpanded(null);
+                    if (appliedRef.current === expanded.opening) return;
+                    appliedRef.current = expanded.opening;
+                    const applied = Object.is(place, expanded.place) ? typed : values;
+                    applyRowEdit(expanded.entryId, expanded.rowIdx, applied);
+                    stepFromLine(takeStep(), applied);
                   },
-                  onCancel: cancelRowEdit,
                 }}
                 dataSource={dataSource}
               />
@@ -3179,9 +3235,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
               </Suspense>
               </FormDirtyReportContext.Provider>
             </fieldset>
-          </CardContent>
-        </Card>
-        </FormSlotPlacement>
+          )}
+        </LineDialog>
       )}
     </>
   );
@@ -3189,6 +3244,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   return (
     <UploadGateProvider gate={uploadGate}>
     <div
+      ref={rootRef}
       className={cn(frame ? 'flex min-h-0 flex-1 flex-col' : 'space-y-6', className, schema.className)}
       {...(pageCreate ? userActs : undefined)}
     >
@@ -3228,7 +3284,6 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
           {/* Why Save is unavailable — above the row so it reads before the
               dead control (objectui#10166). */}
           <UploadInFlightNotice gate={uploadGate} />
-          <OpenLineNotice hold={openLine} />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <SaveConfirming step={saveStep} />
             {schema.onCancel && (

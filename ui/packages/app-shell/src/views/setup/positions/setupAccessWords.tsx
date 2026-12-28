@@ -75,6 +75,7 @@ const flatGroup = (group: SetupAccessGroup) => ({
 const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: Record<string, string> }> = {
   positions: flatGroup('positions'),
   members: flatGroup('members'),
+  companies: flatGroup('companies'),
   directory: flatGroup('directory'),
   upgradeNotices: flatGroup('upgradeNotices'),
   accessOverview: flatGroup('accessOverview'),

@@ -20,6 +20,7 @@ const de = {
     sourcesUsed_one: '{{count}} Quelle verwendet',
     sourcesUsed_other: '{{count}} Quellen verwendet',
     parameters: 'Parameter',
+    notSentInPreview: 'Nachrichten werden nur auf der echten Seite gesendet, nicht in dieser Vorschau.',
     decision: {
       submitting: 'Entscheidung wird gesendet…',
       approving: 'Genehmigung wird gesendet…',

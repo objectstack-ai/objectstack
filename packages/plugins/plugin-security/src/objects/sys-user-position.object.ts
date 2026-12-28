@@ -170,8 +170,8 @@ export const SysUserPosition = ObjectSchema.create({
       label: 'Delegated From',
       required: false,
       description:
-        'The delegator whose authority this row carries (职务代理). ' +
-        'A row with delegated_from set is not itself delegatable and not self-renewable — chains are cut both ways.',
+        'The person whose authority this assignment carries while someone stands in for them. The stand-in ' +
+        'cannot delegate it further and cannot renew it.',
     }),
 
     // [#9046] The same declared-but-inert D5 pair as on

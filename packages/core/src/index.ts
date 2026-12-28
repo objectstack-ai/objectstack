@@ -77,6 +77,8 @@ export * from './caller-identity.js';
 // [ADR-0117] Which company a business unit belongs to: one answer for every
 // writer of a record's owning company.
 export * from './owning-company.js';
+// [ADR-0117 D6] Which companies each post of a person covers.
+export * from './post-companies.js';
 // [ADR-0160 D3] The one envelope a record-material tool answer is built in
 // (`get_record_context`, `@objectstack/service-record-context`).
 export * from './record-material-envelope.js';
@@ -330,6 +332,10 @@ export * from './record-change-chain.js';
 // Here because the runner that opens the scope and the driver that reads it
 // share no other package.
 export * from './lock-wait-limit.js';
+
+// The calls of one batch of a caller. Here because the doors that run the batch
+// and the plugin that counts for all its calls share no other package.
+export * from './batch-calls.js';
 
 // The stored row and the pre-image of a write's `after*` dispatch, whatever an
 // app's hook did to the answer: read by the platform's own handlers. Here because

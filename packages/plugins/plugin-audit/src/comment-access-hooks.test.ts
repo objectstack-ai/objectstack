@@ -60,6 +60,8 @@ function asTriState(sharing: CommentSharingLike | TwoStateSharingDouble | null |
 /** Capture the three registered hooks so tests can drive them directly. */
 function install(opts: {
   comments?: Array<Record<string, unknown>>;
+  /** Stored `sys_attachment` rows, for a thread on a file (#46129). */
+  attachments?: Array<Record<string, unknown>>;
   sharing?: CommentSharingLike | TwoStateSharingDouble | null;
   /** The security service, for its master-detail write check (#22455). */
   security?: CommentSecurityLike | null;
@@ -84,8 +86,8 @@ function install(opts: {
       );
       return typeof options?.limit === 'number' ? rows.slice(0, options.limit) : rows;
     },
-    findOne: async (_object, options: any) =>
-      (opts.comments ?? []).find((r) =>
+    findOne: async (object, options: any) =>
+      ((object === 'sys_attachment' ? opts.attachments : opts.comments) ?? []).find((r) =>
         Object.entries(options?.where ?? {}).every(([k, v]) => { if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`); return r[k] === v; }),
       ) ?? null,
   };
@@ -477,6 +479,68 @@ function sharingCanEditDouble(opts: { ownerId: string; setsWithBypass?: string[]
     return hasWriteBypassDouble(callerCtx, opts.setsWithBypass ?? []);
   });
 }
+
+describe('#46129 — moderating a comment on an attachment asks the record the file is on', () => {
+  const comment = { id: 'c1', thread_id: 'sys_attachment:a1', author_id: 'rep1' };
+  const attachment = { id: 'a1', parent_object: 'crm_opportunity', parent_id: 'opp1' };
+  const visible = ['sys_attachment/a1', 'crm_opportunity/opp1'];
+  /** Judges a by-id update: admits exactly `editable`, and records what it was asked. */
+  const judging = (editable: string[]) => {
+    const asked: string[] = [];
+    const security = {
+      explain: async ({ object, recordId }: { object: string; recordId?: string }) => {
+        asked.push(`${object}/${recordId}`);
+        const allowed = editable.includes(`${object}/${recordId}`);
+        return { allowed, record: { visible: allowed } };
+      },
+    } as unknown as CommentSecurityLike;
+    return { asked, security };
+  };
+  const setup = (editable: string[], attachments: Array<Record<string, unknown>> = [attachment]) => {
+    const { asked, security } = judging(editable);
+    const hooks = install({
+      comments: [comment],
+      attachments,
+      security,
+      sharing: { canEdit: async () => true },
+      readable: visible,
+    });
+    return { asked, hooks };
+  };
+  const writes = (hooks: ReturnType<typeof install>, caller: CallerOpts) => [
+    () => hooks.beforeUpdate(writeCtx('beforeUpdate', { id: 'c1', data: { body: 'x' } }, caller)),
+    () => hooks.beforeDelete(writeCtx('beforeDelete', { id: 'c1' }, caller)),
+  ];
+
+  it('an editor of the record edits and deletes another member\'s comment', async () => {
+    const { asked, hooks } = setup(['crm_opportunity/opp1']);
+    for (const write of writes(hooks, { userId: 'mgr', visible })) await expect(write()).resolves.toBeUndefined();
+    expect(asked).toEqual(['crm_opportunity/opp1', 'crm_opportunity/opp1']);
+  });
+
+  it('a caller who may update the attachment row but not the record is refused', async () => {
+    const { hooks } = setup(['sys_attachment/a1']);
+    for (const write of writes(hooks, { userId: 'reader', visible })) {
+      await expect(write()).rejects.toMatchObject({ code: 'RECORD_NOT_ACCESSIBLE', status: 403 });
+    }
+  });
+
+  it.each([
+    ['is gone', []],
+    ['names no record', [{ id: 'a1', parent_object: 'crm_opportunity', parent_id: null }]],
+    ['is on another attachment', [{ id: 'a1', parent_object: 'sys_attachment', parent_id: 'a2' }]],
+  ])('an attachment that %s has no moderator', async (_state, attachments) => {
+    const { asked, hooks } = setup(['crm_opportunity/opp1', 'sys_attachment/a1', 'sys_attachment/a2'], attachments);
+    for (const write of writes(hooks, { userId: 'mgr', visible })) await expect(write()).rejects.toMatchObject({ status: 403 });
+    expect(asked).toEqual([]);
+  });
+
+  it('the author needs no edit on the record', async () => {
+    const { asked, hooks } = setup([]);
+    for (const write of writes(hooks, { userId: 'rep1', visible })) await expect(write()).resolves.toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+});
 
 describe('#7141 — caller envelope forwarded to the sharing gate', () => {
   const row = { id: 'c1', thread_id: 'crm_opportunity:opp1', author_id: 'someone_else', body: 'hi' };

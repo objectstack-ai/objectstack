@@ -541,15 +541,16 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Portée d’unicité (ADR-0120). Non défini : non unique. L’ancienne valeur nue true (qui signifie global) n’est pas proposée ; un index qui la porte la conserve jusqu’à ce que vous choisissiez une portée.",
         options: {
           global: "Global — un seul détenteur dans toute l'installation, sur exactement ces colonnes",
-          organization: "Organisation — un détenteur par organisation (le pilote ajoute la colonne d'organisation en tête)"
+          organization: "Organisation — un détenteur par organisation (le pilote ajoute la colonne d'organisation en tête)",
+          company: "Entreprise — un détenteur par entreprise, selon l'entreprise indiquée par chaque enregistrement"
         }
       },
       ownership: {
         label: "Propriété",
         helpText: "Modèle de propriété des enregistrements. En l’absence de valeur, user s’applique.",
         options: {
-          user: "Utilisateur — owner_id réattribuable plus owning_business_unit_id",
-          business_unit: "Unité commerciale — owning_business_unit_id seul, sans owner_id",
+          user: "Utilisateur — owner_id réattribuable plus owning_company_id",
+          business_unit: "Unité commerciale — sans owner_id",
           org: "Organisation",
           none: "Aucun — pas de propriétaire par enregistrement, aucun des deux ancrages"
         }

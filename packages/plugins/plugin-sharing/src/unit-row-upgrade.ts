@@ -196,10 +196,15 @@ export class UnitRowUpkeep {
 
   private async standing(): Promise<Standing> {
     const { engine, rules, passes } = this.deps;
-    const every = new Map((await rules.listEveryRule({}, SYSTEM_CTX)).map((rule) => [rule.id, rule]));
-    const declared = new Map((await rules.listDeclaredRules() ?? []).map((rule) => [rule.name, rule]));
+    const [every, declared, standingPasses, versions] = await Promise.all([
+      rules.listEveryRule({}, SYSTEM_CTX), rules.listDeclaredRules(), passes.rows(), recordedDeclaredRuleVersions(engine),
+    ]);
     return {
-      rules: every, declared, passes: await passes.rows(), versions: await recordedDeclaredRuleVersions(engine),
+      rules: new Map(every.map((rule) => [rule.id, rule])),
+      declared: new Map((declared ?? []).map((rule) => [rule.name, rule])),
+      passes: standingPasses,
+      versions,
+      // After the rules: what is held is judged against them.
       held: await this.holdings(),
     };
   }

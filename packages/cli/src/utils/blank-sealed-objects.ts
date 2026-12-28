@@ -126,7 +126,7 @@ function merge(a: BlankSingleValuesReport, b: BlankSingleValuesReport): BlankSin
 }
 
 /** Whether the sealed rows end the run non-zero. */
-export function sealedRowsFail({ sealed }: BlankSingleValuesReport): boolean {
+export function sealedRowsFail({ sealed }: Pick<BlankSingleValuesReport, 'sealed'>): boolean {
   return sealed !== undefined && (sealed.refused.length > 0 || sealed.lockLost !== undefined);
 }
 
@@ -136,7 +136,7 @@ export function refusedValues({ sealed }: BlankSingleValuesReport): number {
 }
 
 /** The sealed rows of a run, for a person: who signs, how many are amended, and each one refused. */
-export function printSealedRows({ applied, sealed }: BlankSingleValuesReport): void {
+export function printSealedRows({ applied, sealed }: Pick<BlankSingleValuesReport, 'applied' | 'sealed'>): void {
   if (!sealed) return;
   printRedactionSigning(sealed.signing);
   if (sealed.amended > 0) {

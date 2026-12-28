@@ -83,6 +83,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:approval-restore-prior-values-default-on': ['flows'],
   '19:before-insert-hook-stamped-column-ordering-by-priority': ['hooks'],
   '19:body-delete-options-invalid-refused': ['hooks', 'actions', 'objects'],
+  '19:body-memory-limit-covers-what-it-keeps': ['hooks', 'actions', 'objects', 'jobs'],
   '19:body-regexp-pattern-refused': ['actions', 'objects', 'hooks', 'jobs'],
   '19:body-table-currency-total-needs-sum-roll-up': ['objects', 'objectExtensions'],
   '19:body-unrunnable-writes-refused': ['hooks', 'actions', 'objects'],
@@ -186,6 +187,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:record-site-date-number-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:refusal-reasons-list-literal-judged': ['hooks', 'actions', 'objects'],
+  '19:refusal-translation-template-judged': ['translations'],
   '19:related-lists-declared-is-tab-list': ['objects', 'objectExtensions'],
   '19:revise-window-way-back-label-refused': ['flows'],
   '19:row-table-row-action-copy-templates-refused': ['pages'],

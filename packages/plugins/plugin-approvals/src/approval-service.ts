@@ -124,6 +124,7 @@ import {
   type ReaderLabels,
 } from './reader-locale-labels.js';
 import type { SlotLabelSource } from './display-label-backfill.js';
+import { asApprovalWrite } from './app-automation-hold.js';
 import { declaresClosedStates, passageRequestsFor, recordsHeldByLockingApproval } from './lifecycle-hooks.js';
 import { WITHHELD, type FieldVisibilitySource, type SnapshotFieldAnswer } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
@@ -210,6 +211,7 @@ import {
   ABANDONED_APPROVAL_TOPIC,
   ABANDONED_KEY,
   OUTCOME_HELD_KEY,
+  OUTCOME_REFUSED_KEY,
   OUTCOME_WRITTEN_KEY,
   FLOW_NOT_CONTINUED_TOPIC,
   LATER_STEP_NOT_OPENED_KEY,
@@ -248,6 +250,7 @@ import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/orga
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
+import { noteRequestOfActionRow } from './approval-activity-feed.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
 import { leftToOthers, putBackGround, snapshotBeforeOverlap, unapprovedChange, type LeftToOthers } from './approval-service/late-outcome.js';
 import { handedOnSnapshot, holdersStillAsked, openGroupsOf, settleHandedSlots, type SlotSnapshot } from './approval-service/approver-groups.js';
@@ -1185,7 +1188,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
       // An `expect` compares scalars: a multi-value field is written as before.
       const held = about?.held && !Array.isArray(about.held.value) ? { expect: { [field]: about.held.value as string | null } } : {};
-      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, { ...held, context });
+      await this.engine.update(object, { id: recordId, [field]: structuredClone(value) }, {
+        ...held, context: asApprovalWrite(
+          context, about?.request, status === 'pending' ? 'opening' : about?.outcome && 'outcome',
+        ),
+      });
       return undefined;
     } catch (err: any) {
       if (about?.held && err?.code === 'CONCURRENT_UPDATE') {
@@ -1518,7 +1525,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           if (!refused) {
             if (lastStepStopped !== undefined) await this.reportFlowNotContinued(latest, lastStepStopped, false);
             await this.clearMarks(marked);
-          }
+          } else await this.noteOutcomeRefused(latest);
           return 'finished';
         }
         const actor = decided && decided.requestId === String(latest.id)
@@ -1527,7 +1534,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const refusal = await this.mirrorStatusField(
           latest.object_name, latest.record_id, field!, String(latest.status), actor,
           latest.organization_id ?? null, requestAgentChain(latest), undefined,
-          { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null },
+          { request: latest, step: latest.flow_node_id ?? latest.current_step ?? null, outcome: true },
         );
         // [ruling 3 on #37767] The outcome and the administrators' notice in
         // one stroke. A refused write keeps the marks and sends no notice
@@ -1538,7 +1545,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // One that has ended meanwhile did not open its request since this write.
           if (left.over) await this.noteOn(latest, OUTCOME_WRITTEN_KEY, () => ({ at: this.clock.now().toISOString() }));
           await this.clearMarks(marked);
-        }
+        } else await this.noteOutcomeRefused(latest);
         return 'finished';
       }
       if (!(await this.abandonApproval(latest, marked, field!, why, left))) return 'in_progress';
@@ -2579,10 +2586,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     // [ADR-0019 amendment R1 ▲11, R4, #40399] Abandoned between two steps:
-    // put back off the latest request (a retry restores nothing twice), unless
-    // another approval that opened since is still open.
-    // Tried again beside an outcome that may be on the record by now, no value is written.
-    if (!ground.again || !ground.beside) {
+    // put back off the latest request, unless another approval that opened
+    // since is still open. A put-back that was made once (`put_back_at`)
+    // writes no value again: the approvals that ended since decided theirs,
+    // and only the status is tried again.
+    if (!ground.again) {
       await this.noticeRefusedRestore(latest, await this.restoreUnlessOpen(
         left.open, { request: latest, movedTest: true, actorId: null }, requestAgentChain(latest),
       ));
@@ -2667,6 +2675,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       }
     }
     return false;
+  }
+
+  /** Note once that the approval of `latest` is over but for a write of its status field that was refused ({@link OUTCOME_REFUSED_KEY}). */
+  private async noteOutcomeRefused(latest: any): Promise<void> {
+    await this.noteOn(latest, OUTCOME_REFUSED_KEY, (note) => (note ? undefined : { at: this.clock.now().toISOString() }));
   }
 
   /**
@@ -2990,6 +3003,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *   the flow, the step, the object, the field and what is missing, in the
    *   run's locale where the plugin carries it ({@link openingRefusalText}).
    *   The node fails the run with it, which is what the submitter reads.
+   *
+   * `first` says that the approval has no request yet, on any record, and that
+   * none on this record since its run started is without a root run. `false`
+   * where that is not known.
    */
   private async judgeOpening(
     input: {
@@ -2998,9 +3015,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       rootRun?: ApprovalRootRun | null; locale?: string;
     },
     context: ExecutionContext,
-  ): Promise<string | null> {
+  ): Promise<{ betweenSteps: string | null; first: boolean }> {
     const rootRun = input.rootRun;
-    if (!rootRun?.runId) return null;
+    if (!rootRun?.runId) return { betweenSteps: null, first: false };
 
     // A later request of the same approval carries its first request's set.
     let earlier: any[];
@@ -3015,11 +3032,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       this.logger?.warn?.('[approvals] could not read whether a request is its approval\'s first; it opens unjudged and carries no between-two-steps set', {
         run: input.runId, rootRun: rootRun.runId, error: err?.message ?? String(err),
       });
-      return null;
+      return { betweenSteps: null, first: false };
     }
     if (Array.isArray(earlier) && earlier[0]) {
       const stamp = earlier[0].between_steps_json;
-      return typeof stamp === 'string' && stamp !== '' ? stamp : null;
+      return { betweenSteps: typeof stamp === 'string' && stamp !== '' ? stamp : null, first: false };
     }
     // A request on the record since the root run started that records no root
     // run: the plugin cannot tell whether it was this approval's first.
@@ -3032,14 +3049,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           },
           fields: ['id'], limit: 1, context: SYSTEM_CTX,
         });
-        if (Array.isArray(unplaced) && unplaced[0]) return null;
+        if (Array.isArray(unplaced) && unplaced[0]) return { betweenSteps: null, first: false };
       } catch (err: any) {
         this.logger?.warn?.('[approvals] could not read the record\'s earlier requests; the request opens unjudged and carries no between-two-steps set', {
           run: input.runId, rootRun: rootRun.runId, error: err?.message ?? String(err),
         });
-        return null;
+        return { betweenSteps: null, first: false };
       }
     }
+    const first = !!rootRun.startedAt;
 
     // Nothing is read in an application where no object declares the key.
     const declares = (object: string | null | undefined): boolean => {
@@ -3051,7 +3069,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try { listed = this.engine.registry?.getAllObjects?.(); } catch { listed = undefined; }
     if (Array.isArray(listed)) appDeclares = listed.some((o) => closedValuesOf(o) !== undefined);
     else appDeclares = declares(input.object) || declares(rootRun.object);
-    if (!appDeclares) return null;
+    if (!appDeclares) return { betweenSteps: null, first };
 
     const judgement = await judgeApprovalOpening({
       rootFlow: await this.openingRootFlow(input, rootRun),
@@ -3076,8 +3094,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       throw new Error(`VALIDATION_FAILED: ${openingRefusalText(judgement.gaps, { object: input.object, record: input.recordId }, locale)}`);
     }
-    if (!judgement.touchesClosedStates) return null;
-    return JSON.stringify(judgement.between);
+    return { betweenSteps: judgement.touchesClosedStates ? JSON.stringify(judgement.between) : null, first };
   }
 
   /**
@@ -3510,7 +3527,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * nothing else. The organisation is the subject record's live one, read
    * through {@link recordOrgResolver} — the resolver the request row was
    * stamped by — and the request's own organisation for an object that has
-   * none (or a record that carries none), as at the stamp. ⛔ No `positions` /
+   * none (or a record that carries none), as at the stamp. `live` is the whole
+   * record where the caller has just read it as the system; the organization is
+   * then taken from it. ⛔ No `positions` /
    * `permissions`: a carried array is kept verbatim by every `runAs:'user'`
    * consumer, so an empty one would stand in for the actor's own grants.
    */
@@ -3519,11 +3538,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     recordId: string,
     actorId: string,
     requestOrg: string | null | undefined,
+    live?: Record<string, unknown>,
   ): Promise<ExecutionContext> {
     const column = this.recordOrgResolver.organizationFieldFor(object);
     let organization: string | null = null;
     if (column) {
-      const rows = await this.engine.find(object, {
+      const rows = live ? [live] : await this.engine.find(object, {
         where: { id: recordId }, fields: ['id', column], limit: 1, context: SYSTEM_CTX,
       });
       organization = this.recordOrgResolver.organizationOf(object, Array.isArray(rows) ? rows[0] : undefined);
@@ -3744,7 +3764,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // anything is written: a refused opening writes no request, mirrors
     // nothing and takes no lock. It answers the between-two-steps set this
     // request carries from its opening.
-    const betweenSteps = await this.judgeOpening(input, context);
+    const { betweenSteps, first } = await this.judgeOpening(input, context);
 
     // `organizationId` is not on the envelope — see isOverrideActor().
     const ctxOrg = (context as any)?.organizationId ?? context?.tenantId ?? input.organizationId ?? null;
@@ -4121,8 +4141,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     stampRequestAgentChain(configSnapshot, context);
     // ADR-0044 round numbering: rounds of a revise loop share the run — count
     // this (run, node)'s prior requests; the new one is round N+1. Stamped on
-    // the snapshot (precedent: __flowLabel), so no schema migration.
-    try {
+    // the snapshot (precedent: __flowLabel), so no schema migration. An
+    // approval's first request is round 1 by {@link judgeOpening}.
+    if (!first) try {
       const prior = await this.engine.find('sys_approval_request', {
         where: { flow_run_id: input.runId, flow_node_id: input.nodeId }, limit: 500, context: SYSTEM_CTX,
       });
@@ -4169,7 +4190,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       prior_values_json: await heldReadingsAtOpening(this.engine, {
         object: input.object, recordId: input.recordId, runId: input.runId, rootRunId: input.rootRun?.runId ?? null,
         record: input.record, previous: input.previous, stored: storedRecord ?? null,
-        statusField: input.config.approvalStatusField ?? null,
+        statusField: input.config.approvalStatusField ?? null, ...(first ? { first } : {}),
       }, this.logger),
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,
@@ -4186,6 +4207,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       updated_at: now,
     };
     await this.engine.insert('sys_approval_request', row, { context: SYSTEM_CTX });
+    if (first) noteRequestOfActionRow(this.engine, row, { laterStep: false });
     await this.syncApproverIndex(id, approvers, requestOrg, now, platformSlotOpened);
     // [ADR-0162 Execution item 8] A new request of the approval ends the
     // passage its earlier decisions began: their marks are cleared.
@@ -4329,7 +4351,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // first-party path.
       await this.mirrorStatusField(
         input.object, input.recordId, input.config.approvalStatusField, 'pending',
-        row.submitter_id ?? null, requestOrg, requestAgentChain(row),
+        row.submitter_id ?? null, requestOrg, requestAgentChain(row), undefined, { request: row, step: input.nodeId },
       );
     }
 
@@ -5034,7 +5056,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0019 amendment R1 ▲1, #40399] A reject puts the record back, with
     // the mirror's write and before the run is resumed.
     const restore = left
-      ? await this.restoreUnlessOpen(left.open, { request: raw, movedTest: true, actorId: actingUserId(context) ?? null }, agentChain)
+      ? await this.restoreUnlessOpen(left.open, {
+        request: raw, movedTest: true, actorId: actingUserId(context) ?? null, claimedFromPending: raw.status === 'pending',
+      }, agentChain)
       : undefined;
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh, runId, nodeId, finalized: true, decision: input.decision, outputs: mergedOutputs, ...(restore ? { restore } : {}) };
@@ -5120,10 +5144,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       now: () => this.clock.now().toISOString(),
       actionRow: (request, row) => this.display.actionRow(request, row),
       // The status mirror's attribution: the person as the system, else the system.
-      writeContext: async (object, recordId, actorId, org) => withAgentChain(
-        actorId ? await this.attributedMirrorContext(object, recordId, actorId, org) : SYSTEM_CTX,
+      writeContext: async (object, recordId, actorId, org, live) => asApprovalWrite(withAgentChain(
+        actorId ? await this.attributedMirrorContext(object, recordId, actorId, org, live) : SYSTEM_CTX,
         agentChain,
-      ),
+      ), at.request),
       closedValuesOf: (object, field) => this.closedValuesOf(object, field),
       // [R4 ▲5] The approval's own flow is its root run's, read as the restore is written.
       flowNameOfRun: async (runId) => {
@@ -5537,6 +5561,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw,
         movedTest: !inReviseWindow,
         actorId: actingUserId(context) ?? null,
+        claimedFromPending: raw.status === 'pending',
       },
     });
     // [ADR-0162 Execution item 8] The recall abandons the approval at its open
@@ -5586,7 +5611,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             output: { decision: 'recall', requestId },
             correlation: requestId,
             ...delegated,
-          });
+          }, 'labelled');
           resumed = true;
           if (bubbleStrand) {
             // [#15556; #15970] This door's OWN resume succeeded — `runId` did
@@ -6008,7 +6033,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         );
       }
       // [ADR-0019 amendment R1, #40399] The revision limit's reject is a reject.
-      const restore = await this.restoreUnlessOpen(left.open, { request: raw, movedTest: true, actorId: actingUserId(context) ?? null }, agentChain);
+      const restore = await this.restoreUnlessOpen(left.open, {
+        request: raw, movedTest: true, actorId: actingUserId(context) ?? null, claimedFromPending: raw.status === 'pending',
+      }, agentChain);
       // [ADR-0165 D6] A person's send-back past the limit reads as the reject
       // it records: the sender is its decider, with the credential that
       // admitted them, so the reject segment ends the chain as a decision's
@@ -8348,13 +8375,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Read as the system, before the close's first write: a read that fails
    * fails the close with nothing written.
    */
-  private async leftToOtherApprovals(raw: any): Promise<LeftToOthers> {
-    const own = raw.root_run_id ? { root_run_id: raw.root_run_id } : raw.flow_run_id ? { flow_run_id: raw.flow_run_id } : { id: raw.id };
-    const [first] = (await this.engine.find('sys_approval_request', {
-      where: { object_name: raw.object_name, record_id: raw.record_id, ...own }, fields: ['id', 'created_at'],
-      orderBy: [{ field: 'created_at', order: 'asc' }], limit: 1, context: SYSTEM_CTX,
-    })) ?? [];
-    return leftToOthers({ engine: this.engine, systemContext: SYSTEM_CTX }, raw, first?.created_at ?? raw.created_at);
+  private leftToOtherApprovals(raw: any): Promise<LeftToOthers> {
+    return leftToOthers({ engine: this.engine, systemContext: SYSTEM_CTX }, raw);
   }
 
   /**
@@ -8440,6 +8462,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       mark: mark.unjudged_since, step: raw.current_step ?? null,
       restore: {
         request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
+        claimedFromPending: raw.status === 'pending',
       },
     });
     await this.noticeRefusedRestore(raw, restore);
@@ -10261,9 +10284,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (!flowName || typeof this.automation?.getFlow !== 'function') return;
       const armed: any = await this.runs.requestFlow(raw, flowName);
       if (!armed?.nodes?.length) return;
-      const flow: any = await stepLineBody(this.automation, row.flow_run_id, armed);
-      const nodesById = new Map<string, any>(flow.nodes.map((n: any) => [n.id, n]));
       const run = await this.runStepRecord(row, armed);
+      // A run that provably ended on the armed body waits nowhere: there is no other body to ask for.
+      const flow: any = run?.ranArmed ? armed : await stepLineBody(this.automation, row.flow_run_id, armed);
+      const nodesById = new Map<string, any>(flow.nodes.map((n: any) => [n.id, n]));
       await this.attachFlowRoute(row, flowName, flow, nodesById, labels, raw, run);
       const steps: Array<{ id: string; label: string }> = [];
       const seen = new Set<string>();
@@ -10502,6 +10526,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     } catch {
       return false;
     }
+  }
+
+  /**
+   * [#46121] `IFileAccessDelegate` — the record a decision attachment's request
+   * is about. Where an organization keeps people who only view a record from
+   * downloading its files, that covers the files filed with its decisions: the
+   * storage service asks who may edit this record. Read as the system, after
+   * {@link authorizeFileRead} admitted the caller. An error propagates, and the
+   * storage service refuses the download on it.
+   */
+  async recordOfFileOwner(actionId: string): Promise<{ object: string; recordId: string } | null> {
+    const requestId = actionId ? await findChildRequestId(this.engine, 'sys_approval_action', actionId) : null;
+    if (!requestId) return null;
+    const [request] = await this.engine.find('sys_approval_request', {
+      where: { id: requestId },
+      fields: ['object_name', 'record_id'],
+      limit: 1,
+      context: SYSTEM_CTX,
+    });
+    return request?.object_name && request.record_id
+      ? { object: String(request.object_name), recordId: String(request.record_id) }
+      : null;
   }
 
   /**

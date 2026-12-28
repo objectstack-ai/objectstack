@@ -107,7 +107,9 @@ export const SysConnectorConnection = ObjectSchema.create({
       label: 'Grant',
       required: true,
       readonly: true,
-      description: 'The OAuth2 grant that produced this connection. Only `authorization_code` keeps a row: a `client_credentials` token is re-derived from the client secret.',
+      description:
+        'The OAuth2 grant that produced this connection. Only the authorization code grant keeps a row: a ' +
+        'token of the client credentials grant can be fetched again with the client secret at any time.',
     }),
 
     refresh_token: Field.secret({

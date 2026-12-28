@@ -5483,7 +5483,9 @@ export type { ImageCropperDialogProps } from './widgets/ImageCropperDialog.js';
 // (objectstack#36442), and the delimited-text reader its CSV view shares with
 // the grid's import wizard.
 export { FilePreviewDialog } from './widgets/FilePreviewDialog.js';
-export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem } from './widgets/FilePreviewDialog.js';
+export { FilePreviewHostContext, isViewOnlyRefusal } from './widgets/filePreviewHost.js';
+export type { FilePreviewHost } from './widgets/filePreviewHost.js';
+export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem, FilePreviewPanel } from './widgets/FilePreviewDialog.js';
 export { decodeSpreadsheetText, parseDelimited } from './widgets/delimitedText.js';
 export * from './widgets/LocationField.js';
 export * from './widgets/FormulaField.js';
@@ -5500,6 +5502,8 @@ export { decimalSum } from './widgets/decimalSum.js';
 export type { ColumnCurrencies, ColumnHelp, LineFieldAccess } from './widgets/GridField.js';
 export type { GridColumn } from './widgets/GridField.js';
 export * from './widgets/lookupAutofill.js';
+// A pick in a line's full form fills what a pick in the line grid fills.
+export { openLinePicks, type LinePickHost, type OpenLinePicks } from './widgets/linePicks.js';
 // objectstack#32770 (ADR-0150 D8 R1) — the grant's set-name column and the
 // package column beside it, which `permission-ref` writes on a create grant
 // form. `@object-ui/plugin-form`'s create payload reads it to keep that one

@@ -107,6 +107,12 @@ export const LinkCell: React.FC<{
   /** This row's primary key. Absent (a row with no id) ⇒ no anchor. */
   recordId?: string | number | null;
   /**
+   * Which record the link opens, in words, when the cell does not say it
+   * (objectstack#46178, a first column that shows another field than the one
+   * its row leads by): the link's `title`. Absent ⇒ no title.
+   */
+  title?: string;
+  /**
    * The column's authored `wrap` (objectui#6650). `true` ⇒ this cell drops its
    * one-line clamp so long link text flows onto further lines, matching what
    * `data-table` does to the body around it. Absent / `false` ⇒ unchanged.
@@ -162,9 +168,10 @@ const RecordLink: React.FC<{
   onActivate: () => void;
   objectName?: string;
   recordId?: string | number | null;
+  title?: string;
   wrap?: boolean;
   children: React.ReactNode;
-}> = ({ testId, onActivate, objectName, recordId, wrap, children }) => {
+}> = ({ testId, onActivate, objectName, recordId, title, wrap, children }) => {
   const host = useRelatedRecordActions();
   const cellClass = wrap ? LINK_CELL_CLASS_WRAP : LINK_CELL_CLASS;
   const href =
@@ -192,6 +199,7 @@ const RecordLink: React.FC<{
     return (
       <a
         href={href}
+        title={title}
         onPointerDown={anticipate ? (e) => {
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           anticipate('press');
@@ -240,6 +248,7 @@ const RecordLink: React.FC<{
     <span
       role="link"
       tabIndex={0}
+      title={title}
       data-testid={testId}
       className={cellClass}
       onClick={(e) => {

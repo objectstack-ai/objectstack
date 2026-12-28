@@ -157,8 +157,8 @@ function insideOf(handle: Savepoint | undefined): ReadonlySet<Savepoint> {
 /** The step knex rolls a savepoint back with, sent on the savepoint's own handle. */
 const ROLLBACK_TO = /^rollback to savepoint\b/i;
 
-/** A read that takes no lock leaves nothing a rollback could undo. */
-const PLAIN_READ = /^\s*select\b(?![\s\S]*\bfor\s+(?:no\s+key\s+|key\s+)?(?:update|share)\b)/i;
+/** A read that takes no lock, of a row or of an object, leaves nothing a rollback could undo. */
+const PLAIN_READ = /^\s*select\b(?![\s\S]*\b(?:for\s+(?:no\s+key\s+|key\s+)?(?:update|share)\b|pg_(?:try_)?advisory_xact_lock(?:_shared)?\([^()]*,))/i;
 
 type Send = (connection: unknown, query: unknown, ...rest: unknown[]) => Promise<unknown>;
 

@@ -50,6 +50,7 @@ import { keptRowFirst, shareGrantKey, type ShareGrantParts } from './share-grant
 import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
 import { CallerUnits } from './caller-units.js';
+import { companyDepthAdmitsWrite, companyDepthArms, companyDepthColumns } from './company-depth-arm.js';
 import { recordsSharedWithUnits, unitShareArms, withRuleNames } from './unit-share-arms.js';
 import { depthSupportOf, HIERARCHY_RESOLVER_DEPTH_LEGS_NOTICE, stampedReadDepth, stampedWriteDepth, type HierarchyDepthSupport } from './record-depth-stamp.js';
 import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
@@ -706,8 +707,10 @@ export interface SharingServiceOptions {
    */
   bypassObjects?: string[];
   /**
-   * [ADR-0057] Late-bound lookup for the enterprise hierarchy-scope resolver
-   * (`hierarchy-scope-resolver` service). Returns null in the open edition.
+   * [ADR-0057] Late-bound lookup for the hierarchy-scope resolver. The plugin
+   * answers a distribution's own (`hierarchy-scope-resolver` service) when there
+   * is one, else the platform's (`hierarchy/hierarchy-wiring.ts`). Absent or
+   * null → a hierarchy scope fails closed to owner-only.
    */
   hierarchyResolver?: () => IHierarchyScopeResolver | null | undefined;
   /**
@@ -975,7 +978,9 @@ export class SharingService implements ISharingService {
     // [ADR-0142 D3] Beside the owner match: the records sitting in a queue the
     // caller belongs to.
     const queueMatch = await this.queueSittingMatch(schema, context);
-    const disjuncts: unknown[] = [ownerMatch];
+    // [ADR-0117 D6] The `company` depth goes by the record's company, so it is
+    // an arm of its own beside the owners.
+    const disjuncts: unknown[] = [ownerMatch, ...companyDepthArms('read', readDepth)];
     if (queueMatch) disjuncts.push(queueMatch);
     // [ADR-0155 D3] The records shared to the caller, as the share-grant leaf:
     // the engine hands it to the driver, which evaluates it as a semi-join on
@@ -1122,13 +1127,15 @@ export class SharingService implements ISharingService {
     // `delete({multi:true})` scopes to the owner/DEPTH set ALONE — the shared
     // record ids are NOT OR-ed in, exactly as the single-id `canDelete` gate
     // drops the share branch. Update keeps the share widening.
-    if (verb === 'delete') return ownerMatch;
+    // [ADR-0117 D6] The `company` depth is part of that DEPTH set.
+    const companyArms = companyDepthArms('write', writeDepth);
+    if (verb === 'delete') return companyArms.length > 0 ? { $or: [ownerMatch, ...companyArms] } : ownerMatch;
 
     // [ADR-0142 D3] The update arm only: a queue member edits what sits in the
     // queue and deletes none of it (rows, never verbs — the delete arm above
     // returned before this line).
     const queueMatch = await this.queueSittingMatch(schema, context);
-    const disjuncts: unknown[] = [ownerMatch];
+    const disjuncts: unknown[] = [ownerMatch, ...companyArms];
     if (queueMatch) disjuncts.push(queueMatch);
     // [ADR-0155 D3, ③ ruled A] The records shared to the caller at a
     // {@link WRITE_ACCESS_LEVELS} level, as the leaf's write form: the engine
@@ -1515,7 +1522,8 @@ export class SharingService implements ISharingService {
    *    object `abstain` (for DELETE an owned `public_read_write` object is not
    *    write-open, {@link ownershipDecidesDeleteOnOpenWrites}); an object with
    *    no owner field `abstain`; a principal-less context `deny`;
-   * 5. ownership, widened by write DEPTH, `allow` ({@link matchesOwnerScope});
+   * 5. ownership, widened by write DEPTH, `allow` ({@link matchesOwnerScope},
+   *    and for the `company` depth `company-depth-arm.ts`);
    * 6. UPDATE only — an explicit write-level share (`edit`, plus
    *    not-yet-normalised `full`), to the caller or, [ADR-0170 D4] by a rule,
    *    to one of the caller's business units, `allow`, [ADR-0155 ② ruled R2] on an object
@@ -1611,7 +1619,9 @@ export class SharingService implements ISharingService {
     // [ADR-0170 D2] Read at the first record that asks, once for the call.
     const units = new CallerUnits(this.engine, this.logger);
 
-    const fields = queues ? ['id', OWNER_FIELD, QUEUE_FIELD, 'organization_id'] : ['id', OWNER_FIELD];
+    const fields = [
+      'id', OWNER_FIELD, ...(queues ? [QUEUE_FIELD, 'organization_id'] : []), ...companyDepthColumns(writeDepth),
+    ];
     const verdicts: SharingWriteVerdict[] = new Array(count);
     const levelRefused: string[] = [];
     const awaitingBypass: number[] = [];
@@ -1632,7 +1642,7 @@ export class SharingService implements ISharingService {
             chunkLevelRefused.push(chunkIds[k]);
           } else if (objectLevel) {
             chunkVerdicts[k] = objectLevel;
-          } else if (await this.matchesOwnerScope(object, row, context, owners)) {
+          } else if (await this.matchesOwnerScope(object, row, context, owners) || companyDepthAdmitsWrite(writeDepth, row)) {
             chunkVerdicts[k] = 'allow';
           } else {
             undecided.push(k);
@@ -1995,6 +2005,13 @@ export class SharingService implements ISharingService {
         if (depth && (depth.scope === 'unit' || depth.scope === 'unit_and_below' || depth.scope === 'own_and_reports')) {
           const ownerIds = await this.resolveOwnerScopeIds(context, depth);
           if (ownerIds.includes(String(owner))) return true;
+        }
+        // [ADR-0117 D6] The `company` depth widens here too. It is only ever
+        // answered where a permission set declares it, also where it is `org`
+        // (`'every'`), so it is not the case the paragraph above leaves out.
+        if (depth?.companies) {
+          const rowOf = await this.readWriteVerdictRows(object, [recordId], ['id', OWNER_FIELD, ...companyDepthColumns(depth)]);
+          return companyDepthAdmitsWrite(depth, rowOf(recordId));
         }
       } catch {
         /* fall through to deny */
@@ -3036,10 +3053,24 @@ export class SharingService implements ISharingService {
   ): Promise<void> {
     if (!shareId) throw new Error('VALIDATION_FAILED: shareId is required');
     if (context?.isSystem) {
-      await this.engine.delete('sys_record_share', {
-        where: { id: shareId },
-        context: SYSTEM_CTX,
-      });
+      try {
+        await this.engine.delete('sys_record_share', {
+          where: { id: shareId },
+          context: SYSTEM_CTX,
+        });
+      } catch (err) {
+        // Another server removed the row first, which is what the caller wanted. Read again, because
+        // a hook inside the delete may answer the same of another record: then this row still stands.
+        const { code, object } = (err ?? {}) as { code?: unknown; object?: unknown };
+        if (code !== 'RECORD_NOT_FOUND' || object !== 'sys_record_share') throw err;
+        const standing = await this.engine.find('sys_record_share', {
+          where: { id: shareId },
+          fields: ['id'],
+          limit: 1,
+          context: SYSTEM_CTX,
+        });
+        if (standing.length > 0) throw err;
+      }
       return;
     }
 
@@ -3132,10 +3163,9 @@ export class SharingService implements ISharingService {
    * recipients outright (#5103). The rows are also unbounded growth and show
    * up in Setup's Record Shares list pointing at nothing.
    *
-   * Set-based and chunked, so its cost tracks the number of ids, not the
-   * number of share rows. Returns nothing: counting would need a read the hot
-   * delete path should not pay for, and callers that need a count (tests, the
-   * sweep) can read the table.
+   * Set-based and chunked by id, each chunk in parts (`delete-in-parts.ts`).
+   * Returns nothing: callers that need a count (tests, the sweep) can read the
+   * table.
    *
    * [#5190] The mechanism now lives in `record-orphan-cleanup.ts`, shared with
    * `sys_share_link`'s identical cascade. This method keeps the meaning.
@@ -3214,11 +3244,10 @@ export class SharingService implements ISharingService {
   /**
    * [ADR-0057] Resolve the owner-id set for a DEPTH scope. `own`/unset/`org`
    * resolve locally to the caller. HIERARCHY scopes (`unit` / `unit_and_below`
-   * / `own_and_reports`) are an ENTERPRISE capability resolved by a pluggable
-   * {@link IHierarchyScopeResolver} (`hierarchy-scope-resolver` service, shipped
-   * only by `@objectstack/security-enterprise`). The open edition has none, so
-   * this fails CLOSED to owner-only — a hierarchy scope NEVER widens without the
-   * enterprise resolver (the spec gate also refuses to compile such a grant).
+   * / `own_and_reports`) are resolved by a pluggable
+   * {@link IHierarchyScopeResolver}: the platform's own, or the one a
+   * distribution registers. A service built without either fails CLOSED to
+   * owner-only — a hierarchy scope NEVER widens without a resolver.
    *
    * [#5859 / #5852] The PRODUCER side of {@link HierarchyScopeContext}: the
    * authoritative `organizationId` is filled from the execution context's

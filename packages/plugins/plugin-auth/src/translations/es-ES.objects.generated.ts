@@ -19,7 +19,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       oidc_client_secret: {
         label: "Secreto de cliente OIDC",
-        help: "Secreto de cliente OAuth emitido por el IdP, guardado en el canal cifrado de credenciales del motor. Se cifra en reposo en sys_secret; la lectura devuelve una máscara, nunca el secreto. Solo lo escribe y lo vuelve a leer la capa de adaptación de better-auth (registro / actualización del proveedor / callback)."
+        help: "Secreto de cliente OAuth emitido por el proveedor de identidad. Se guarda cifrado y, al leerlo, devuelve una máscara, nunca el secreto. Solo se usa al registrar o actualizar el proveedor y al iniciar sesión."
       }
     }
   }

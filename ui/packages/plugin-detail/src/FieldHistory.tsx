@@ -52,10 +52,11 @@ import {
 import { History, Loader2 } from 'lucide-react';
 import { useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import type { DataSource } from '@object-ui/types';
+import type { DataSource, FieldChangeEntry } from '@object-ui/types';
 import { formatDateTime, toDisplayDate } from '@object-ui/core';
 import { resolveFieldHistory } from '@objectstack/spec/browser-safe';
 import { FieldChangeItem } from './FieldChangeItem';
+import { companyChangeOf, useNamedCompanyChange } from './companyChange';
 import { useFieldChangeWording } from './fieldChangeText';
 import {
   activityActorLine,
@@ -221,7 +222,8 @@ export function useFieldHistory({ dataSource, objectName, recordId, field }: Use
             created = { actor, at };
             return;
           }
-          const change = activityFieldChangesOf(row)?.find((c) => c.field === field);
+          const company = companyChangeOf(row.metadata);
+          const change = activityFieldChangesOf(row)?.find((c) => c.field === field) ?? (company?.field === field ? company : undefined);
           if (change) found.push({ id: String(row.id ?? `${scanned + index}`), actor, at, change });
         });
         // A row written while the card pages shifts `$skip` by one, so the next
@@ -354,7 +356,13 @@ export const FieldHistoryCard: React.FC<FieldHistoryCardProps> = ({
   const { labelOfField, changeSideText } = useFieldChangeWording(objectName, objectSchema);
   const history = useFieldHistory({ dataSource, objectName, recordId, field });
   const label = labelOfField(field);
-  const visible = history.entries.slice(0, history.shown);
+  // A move to another company is recorded by id (objectstack#44086): its names are read here.
+  const isCompany = (change: FieldChangeEntry) => change.field === 'owning_company_id';
+  const namedCompanyChange = useNamedCompanyChange(dataSource, history.entries.map((entry) => entry.change).filter(isCompany));
+  const visible = history.entries.slice(0, history.shown).flatMap((entry) => {
+    const change = isCompany(entry.change) ? namedCompanyChange(entry.change) : entry.change;
+    return change ? [{ ...entry, change }] : [];
+  });
   const settled = !history.loading || visible.length > 0;
   const none = settled && !history.loading && visible.length === 0 && history.exhausted;
   // The scan stopped at this action's batches with nothing found: the recent

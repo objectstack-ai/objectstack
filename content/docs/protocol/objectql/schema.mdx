@@ -281,7 +281,7 @@ fields:
 | `type` | `string` | All | **Required.** Field type (see [Types](/docs/protocol/objectql/types)). |
 | `label` | `string` | All | **Required.** Display label in UI. |
 | `required` | `boolean` | All | Validation: Field must have a value. |
-| `unique` | `boolean \| 'global' \| 'organization'` | All | Enforce uniqueness at database level, at a stated scope. `'organization'` = one holder **per organization** (`true` is its positional synonym); `'global'` = one holder across the whole installation. See [Uniqueness and scope](#uniqueness-and-scope). |
+| `unique` | `boolean \| 'global' \| 'organization' \| 'company'` | All | Enforce uniqueness at database level, at a stated scope. `'organization'` = one holder **per organization** (`true` is its positional synonym); `'company'` = one holder per company of the organization; `'global'` = one holder across the whole installation. See [Uniqueness and scope](#uniqueness-and-scope). |
 | `searchable` | `boolean` | All | Is searchable. |
 | `defaultValue` | `any` | All | Default value when creating new records. |
 | `description` | `string` | All | Tooltip/Help text. |
@@ -576,8 +576,7 @@ Supported index `type` values: `btree` (default), `hash`, `gin`, `gist`, `fullte
 ### Uniqueness and scope
 
 `unique` states **which boundary the value must be unique within**. There are
-exactly two boundaries, and the same two words work on a field and on a declared
-index:
+three boundaries, and the same words work on a field and on a declared index:
 
 ```yaml
 fields:
@@ -585,6 +584,9 @@ fields:
     type: autonumber
     autonumberFormat: 'PROD-{00000}'
     unique: organization   # each organization may hold its own PROD-00001
+  invoice_no:
+    type: text
+    unique: company        # each company of an organization may hold its own INV-0001
   hostname:
     type: text
     unique: global         # no two organizations may claim the same hostname
@@ -601,6 +603,12 @@ value.
 Use `'global'` for the identifiers that genuinely are installation-wide: a DNS
 hostname, a reserved slug, an external provider id, a device identity, an engine
 dedup key.
+
+`'company'` compares a record only with those of the company it names in
+`owning_company_id`. It needs an object whose records carry that column
+(`ownership: 'user'`, stored by the platform) and is refused anywhere else; it
+never falls back to another scope. Records without a company form one group per
+organization. See [One holder per company](/docs/data-modeling/indexing#one-holder-per-company).
 
 Field-level `unique: true` is the positional synonym of `'organization'` and
 stays valid indefinitely; `'organization'` is simply the preferred spelling in

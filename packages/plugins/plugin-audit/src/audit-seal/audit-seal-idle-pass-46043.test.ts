@@ -64,6 +64,14 @@ function setup({ always = false, foldCase = false, noCount = false, maxLeaves }:
       else if (query.orderBy === undefined) read.unordered += 1;
       return rows.map((r) => (spelt.has(r.id) ? { ...r, created_at: spelt.get(r.id) } : r));
     };
+    // A pass counts each hour of the last seven days. Every time stored here is an ISO text, and those sort as the
+    // times they name, so the count compares the texts: for each hour the store double would parse three dates a row.
+    const count = one.count.bind(one);
+    one.count = async (object, query = {}) => {
+      if (object !== LEDGER.name) return count(object, query);
+      const { $gte, $lt } = (query.where as { created_at: { $gte: string; $lt: string } }).created_at;
+      return one.table(object).filter(({ created_at }) => (created_at as string) >= $gte && (created_at as string) < $lt).length;
+    };
     if (noCount) (one as { count?: unknown }).count = undefined;
   }
   const sealer = new AuditSealer({ engine: store.engine, crypto, signer: () => signer, logger, now: () => clock.now, ...(maxLeaves === undefined ? {} : { maxLeaves }) });
@@ -95,7 +103,8 @@ const sealed = (s: Setup, from = 0) => s.checkpoints().slice(from).map((c) => [c
 describe('a pass with nothing to seal reads no row of a sealed window', () => {
   it('whatever the newest window holds: three reads a store, of one row at most', async () => {
     const s = setup();
-    for (let i = 0; i < 1_200; i++) s.ledger.push(row(`r${String(i).padStart(4, '0')}`, new Date(DAY0 + 11 * H + i * 1_000).toISOString(), ['org_a', 'org_b', null][i % 3]));
+    // One row more than the sealer reads at a time (`PAGE_SIZE`), so the window is more than one of its reads.
+    for (let i = 0; i < 501; i++) s.ledger.push(row(`r${String(i).padStart(4, '0')}`, new Date(DAY0 + 11 * H + i * 1_000).toISOString(), ['org_a', 'org_b', null][i % 3]));
     s.cold.push(row('cold', at(11, 40), 'org_c'));
     expect((await s.pass()).written).toBe(4);
     // Now; three hours later, with no row since; and once the window is older than the late horizon.
@@ -247,7 +256,14 @@ describe('each row still to seal is found on the very next pass', () => {
 });
 
 describe('what is sealed does not depend on the read: random histories, beside a sealer that always walks', () => {
-  const HISTORIES = 20;
+  /** Each seed is a test of its own, with its own time limit: together they take seconds on a busy machine. */
+  const HISTORIES = Array.from({ length: 20 }, (_, i) => i + 1);
+  /**
+   * The histories where some passes read no row while the sealer that always
+   * walks reads some, so that the comparison is about those passes. Counted from
+   * the runs: a change to `history` counts them again.
+   */
+  const SOME_PASSES_DO_NOT_WALK = [1, 5, 6, 8, 13, 15, 16, 17, 20];
   /** A seeded generator (mulberry32), so a failing history is named by its seed. */
   const random = (seed: number) => () => {
     seed = (seed + 0x6d2b79f5) | 0;
@@ -297,19 +313,17 @@ describe('what is sealed does not depend on the read: random histories, beside a
     return { seen, idle };
   }
 
-  it.each<[string, Shape]>([
+  describe.each<[string, Shape]>([
     ['one part a window', {}],
     ['windows cut into parts of two rows', { maxLeaves: 2 }],
-    ['a store without count', { noCount: true }],
-  ])('%s', async (_name, shape) => {
-    let idle = 0;
-    for (let seed = 1; seed <= HISTORIES; seed++) {
+    ['a store without count', { noCount: true }], // its late-row check reads the sealed windows, so both sealers read rows on the same passes
+  ])('%s', (_name, shape) => {
+    it.each(HISTORIES)('history %i', async (seed) => {
       const mine = await history(seed, { ...shape, always: false });
       const walked = await history(seed, { ...shape, always: true });
-      expect(mine.seen, `history ${seed}`).toEqual(walked.seen);
-      idle += mine.idle;
-    }
-    expect(idle).toBeGreaterThan(shape.noCount ? -1 : HISTORIES); // passes that did not walk, so the comparison is about them
+      expect(mine.seen).toEqual(walked.seen);
+      if (!shape.noCount && SOME_PASSES_DO_NOT_WALK.includes(seed)) expect(mine.idle, 'passes that did not walk').toBeGreaterThan(walked.idle);
+    });
   });
 });
 

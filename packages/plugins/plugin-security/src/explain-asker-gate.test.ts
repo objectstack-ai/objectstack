@@ -245,11 +245,12 @@ beforeAll(async () => {
   // The D12 boundary: these delegates' adminScope covers the member, and
   // nobody else's does. Answered by a stub on the real gate's boundary
   // question, as the file header says; the gate's write-path checks stay its own.
-  const gate = (plugin as unknown as { delegatedAdminGate: { scopesCoverUser: (...a: any[]) => Promise<boolean> } })
+  const gate = (plugin as unknown as { delegatedAdminGate: { scopesCoverUsers: (...a: any[]) => Promise<Set<string>> } })
     .delegatedAdminGate;
-  vi.spyOn(gate, 'scopesCoverUser').mockImplementation(
-    async (_sets: unknown, target: string, caller: { userId?: string }) =>
-      (caller?.userId === DELEGATE.userId || caller?.userId === REFUSED_DELEGATE.userId) && target === MEMBER,
+  vi.spyOn(gate, 'scopesCoverUsers').mockImplementation(
+    async (_sets: unknown, targets: readonly string[], caller: { userId?: string }) =>
+      new Set(targets.filter((target) =>
+        (caller?.userId === DELEGATE.userId || caller?.userId === REFUSED_DELEGATE.userId) && target === MEMBER)),
   );
 });
 

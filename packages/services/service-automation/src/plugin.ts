@@ -2675,6 +2675,13 @@ export class AutomationServicePlugin implements Plugin {
                         'Compose ObjectQLPlugin before AutomationServicePlugin, or set `suspendedRunStore: \'memory\'` to make this explicit.',
                     );
                 } else {
+                    // [#46223] The two probes ask two tables and neither needs
+                    // the other's answer, so the start waits for them once. Each
+                    // is judged where its store is attached, below.
+                    const activationStore = new ObjectStoreFlowActivationStore(
+                        dataEngine as unknown as FlowActivationStoreEngine,
+                    );
+                    const [runProbe, activationProbe] = await Promise.allSettled([candidate.probe(), activationStore.probe()]);
                     // Advisory only — read the table once so a broken setup is
                     // visible at BOOT instead of one failed write at a time.
                     //
@@ -2686,7 +2693,7 @@ export class AutomationServicePlugin implements Plugin {
                     // is reported and the store attached anyway — every
                     // subsequent write failure is logged at error too.
                     try {
-                        await candidate.probe();
+                        if (runProbe.status === 'rejected') throw runProbe.reason;
                     } catch (err) {
                         // #5661 — this record exists to be READ: it states the
                         // durability consequence and the fix (#4632), and `err`
@@ -2758,11 +2765,8 @@ export class AutomationServicePlugin implements Plugin {
                     // service of its own to gate on: packaged-ACTION disable,
                     // whose door answered 503 on every actions-and-no-
                     // automation boot.
-                    const activationStore = new ObjectStoreFlowActivationStore(
-                        dataEngine as unknown as FlowActivationStoreEngine,
-                    );
                     try {
-                        await activationStore.probe();
+                        if (activationProbe.status === 'rejected') throw activationProbe.reason;
                         this.engine.setFlowActivationStore(activationStore);
                         ctx.logger.info('[Automation] Packaged-flow activation ledger enabled (sys_metadata_activation)');
                     } catch (err) {
@@ -2790,7 +2794,9 @@ export class AutomationServicePlugin implements Plugin {
 
         // [ADR-0153 D7] A pull a stopped server left `running` is closed
         // `failed` / `interrupted`; its committed read position stands.
-        await this.closeInterruptedSyncRuns(ctx);
+        // [#20790] Beside it, which live credentials the channel holds, before any
+        // flow is registered from a stored row that no longer carries its own.
+        await Promise.all([this.closeInterruptedSyncRuns(ctx), this.loadCredentialIndex(ctx, 'start')]);
 
         // Run-history AGE retention is declarative since ADR-0057 (#2834):
         // sys_automation_run carries `retention: { maxAge: '30d', onlyWhen:
@@ -2990,10 +2996,6 @@ export class AutomationServicePlugin implements Plugin {
         } catch (err) {
             ctx.logger.debug(`[Automation] runAs:user grant resolver not wired: ${(err as Error).message}`);
         }
-
-        // [#20790] Which live credentials the channel holds, before any flow is
-        // registered from a stored row that no longer carries its own.
-        await this.loadCredentialIndex(ctx, 'start');
 
         // Pull flow definitions from the ObjectQL schema registry. AppPlugin.init()
         // calls manifest.register(payload), which routes to ql.registerApp() and

@@ -541,15 +541,16 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Eindeutigkeitsbereich (ADR-0120). Nicht gesetzt: nicht eindeutig. Das veraltete bloße true (es bedeutet global) wird nicht angeboten; ein Index, der es trägt, behält es, bis Sie einen Bereich wählen.",
         options: {
           global: "Global — ein Inhaber in der gesamten Installation, über genau diese Spalten",
-          organization: "Organisation — ein Inhaber pro Organisation (der Treiber stellt die Organisationsspalte voran)"
+          organization: "Organisation — ein Inhaber pro Organisation (der Treiber stellt die Organisationsspalte voran)",
+          company: "Unternehmen — ein Inhaber pro Unternehmen, nach dem Unternehmen, das jeder Datensatz nennt"
         }
       },
       ownership: {
         label: "Eigentümerschaft",
         helpText: "Modell der Datensatz-Eigentümerschaft. Fehlt es, gilt user.",
         options: {
-          user: "Benutzer — neu zuweisbarer owner_id plus owning_business_unit_id",
-          business_unit: "Geschäftseinheit — nur owning_business_unit_id, kein owner_id",
+          user: "Benutzer — neu zuweisbarer owner_id plus owning_company_id",
+          business_unit: "Geschäftseinheit — kein owner_id",
           org: "Organisation",
           none: "Keine — kein Besitzer pro Datensatz, keiner der beiden Anker"
         }

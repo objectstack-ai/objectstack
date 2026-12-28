@@ -93,7 +93,7 @@ import {
 } from './held-readings-store.js';
 import { uid } from './ids.js';
 import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
-import { overlappingApprovals } from './overlapping-approvals.js';
+import { overlappingApprovals, requestsOnRecordOf, type RequestsOnRecord } from './overlapping-approvals.js';
 import { parseJson } from './parse-json.js';
 import { fieldTypesOf, sameFieldValue, type FieldValueDef } from './stored-value-equality.js';
 import { byTime, inputsOf, putBackOf, unitGroupsOf, withUnits, type Moment, type PutBack, type PutBackSet, type Together, type UnitGroup } from './values-before-save.js';
@@ -123,8 +123,10 @@ export interface PriorValuesRestoreHost {
   now(): string;
   /** The audit row as every row of the trail is written (`ApprovalDisplay.actionRow`). */
   actionRow(request: any, row: Record<string, unknown>): Promise<Record<string, unknown>>;
-  /** The context the status mirror writes under for `actorId` (the system's for `null`). */
-  writeContext(object: string, recordId: string, actorId: string | null, requestOrg: string | null): Promise<ExecutionContext>;
+  /** The context the status mirror writes under for `actorId` (the system's for `null`). `live` is the record as just read. */
+  writeContext(
+    object: string, recordId: string, actorId: string | null, requestOrg: string | null, live: Record<string, unknown>,
+  ): Promise<ExecutionContext>;
   /** The values `object` declares closed on `field` (`closedStates[field]`). */
   closedValuesOf(object: string, field: string): string[];
   /**
@@ -150,6 +152,13 @@ export interface RestoreAt {
   readonly movedTest: boolean;
   /** The person who rejected or recalled; `null` where the platform did. */
   readonly actorId: string | null;
+  /**
+   * This call moved the request on from `pending` itself, by the conditional
+   * update of its row. A restore is made as a request ends, so the trail of
+   * one that was `pending` until now holds no `restore` row, and it is not
+   * asked for.
+   */
+  readonly claimedFromPending?: boolean;
 }
 
 /** The field-keyed record of a restore, as `restore_outcome` stores it. */
@@ -161,12 +170,17 @@ export function restoreSwitchedOff(request: Record<string, any>): boolean {
   return isPlainObject(config) && config.restorePriorValues === false;
 }
 
-/** The requests of `request`'s approval on its record, oldest first, read as the system. */
-async function approvalRequests(host: PriorValuesRestoreHost, request: Record<string, any>): Promise<Record<string, any>[]> {
+/**
+ * The requests of `request`'s approval on its record, oldest first: those of
+ * the record's requests as `read`, or, where the record has more than that
+ * read took, read by themselves as the system.
+ */
+async function approvalRequests(host: PriorValuesRestoreHost, request: Record<string, any>, read: RequestsOnRecord): Promise<Record<string, any>[]> {
   const scope = request.root_run_id
     ? { root_run_id: request.root_run_id }
     : request.flow_run_id ? { flow_run_id: request.flow_run_id } : { id: request.id };
-  const rows = await host.engine.find('sys_approval_request', {
+  const [column, key] = Object.entries(scope)[0];
+  const rows = !read.partial ? read.rows.filter((r) => String(r[column] ?? '') === String(key)) : await host.engine.find('sys_approval_request', {
     where: { object_name: request.object_name, record_id: request.record_id, ...scope },
     fields: ['id', 'created_at', 'payload_json', HELD_READINGS_COLUMN],
     orderBy: [{ field: 'created_at', order: 'desc' }],
@@ -461,14 +475,15 @@ export async function restorePriorValues(
   /** The answer where the approval's own set is not recorded and nothing else is put back. */
   let unrecorded: ApprovalRestoreOutcome | undefined;
   try {
-    if (await hasRestoreRow(host, requestId)) return undefined;
-    const others = await overlappingApprovals(host, request);
+    if (!at.claimedFromPending && await hasRestoreRow(host, requestId)) return undefined;
+    const onRecord = await requestsOnRecordOf(host, request);
+    const others = await overlappingApprovals(host, request, onRecord);
     beside = others?.readings ?? [];
     overlap = others?.valuesFor;
     // The switch is the node's own (R6): the fields of an approval that left
     // them to this one are put back all the same.
     if (!restoreSwitchedOff(request)) {
-      requests = await approvalRequests(host, request);
+      requests = await approvalRequests(host, request, onRecord);
       const carry = carriedPriorValues(requests);
       if (!carry || carry.carried === undefined) {
         const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
@@ -522,12 +537,8 @@ export async function restorePriorValues(
   let refusal: string | undefined;
   let refusalCause: RestoreRefusalCause = 'app';
   let refusedBy: unknown;
+  let context: ExecutionContext | undefined;
   try {
-    const context = markedAsOwnWrite(
-      await host.writeContext(object, recordId, at.actorId, request.organization_id ?? null),
-      requestId,
-      await ownFlowOf(host, request, log),
-    );
     for (let attempt = 1; ; attempt++) {
       // A read that throws is the platform's cause too: no rule or hook of
       // the app refused a write that was never issued.
@@ -567,6 +578,12 @@ export async function restorePriorValues(
         break;
       }
       const lockable: boolean = strict && paired.together.some((one) => [...one.fields, ...Object.keys(one.beside)].some((f) => f in decided.write && declared?.[f]?.readonlyWhen));
+      // Asked once, off the first reading, for every attempt.
+      context ??= markedAsOwnWrite(
+        await host.writeContext(object, recordId, at.actorId, request.organization_id ?? null, live),
+        requestId,
+        await ownFlowOf(host, request, log),
+      );
       let changed: unknown;
       try {
         changed = await host.engine.update(object, decided.write, {

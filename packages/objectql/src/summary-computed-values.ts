@@ -199,10 +199,10 @@ export function computedFieldClass(object: string, field: string, fields: Fields
   for (const name of reads) {
     const read = fields[name];
     // A conversion fills its fields after the expressions ran, so an
-    // expression reads what the write before stored; and expressions run in
-    // declaration order, so one declared later is read as it was, too.
+    // expression reads what the write before stored.
     if (!read || read.type === 'formula' || filled.has(name)) return 'counts';
     if (read.expression === undefined || read.expression === null) continue;
+    // Not judged, which is always safe: a read of a field declared later. So a circle of reads ends here.
     if (declared.indexOf(name) >= declared.indexOf(field)) return 'counts';
     if (computedFieldClass(object, name, fields, indexed) === 'counts') return 'counts';
   }

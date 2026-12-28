@@ -418,19 +418,19 @@ describe('@objectstack/platform-objects', () => {
         '`set_user_role` may appear only in the removal note',
       ).toBe(1);
 
-      // …and the field points at the route that exists (ADR-0068 D2).
+      // …and the field points at the route that exists (ADR-0068 D2), naming
+      // the permission set by the label an administrator sees.
       const role = SysUser.fields.role as { description?: unknown };
       expect(typeof role.description).toBe('string');
       expect(role.description).not.toContain('Set Platform Role');
-      expect(role.description).toContain('sys_user_permission_set');
-      expect(role.description).toContain('admin_full_access');
+      expect(role.description).toContain('permission set “Administrator — Full Access”');
       // #19875 — which route exists depends on the tenancy posture. Under a
       // walled posture (`group` / `isolated`) the unscoped grant confers no
       // platform-admin standing (#11663 L5), so the text must name the anchor
-      // that confers on EVERY posture and keep the grant clause `single`-only;
+      // that confers on EVERY posture and keep the grant clause single-tenant-only;
       // an unqualified grant prescription silently does nothing on a walled rig.
       expect(role.description).toContain('OS_PLATFORM_OWNER_EMAIL');
-      expect(role.description).toContain('`single`');
+      expect(role.description).toContain('In single-tenant mode, assigning them the permission set');
     });
 
     it('SysSession revoke_session identifies its session by the row id, resolved server-side', () => {
