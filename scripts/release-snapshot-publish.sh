@@ -36,8 +36,10 @@ set -euo pipefail
 # ⛔ Do not restore npm_config_globalconfig — scripts/release-publish.sh's header
 # is the measurement. `changeset publish` v3 shells out to a nested pnpm per
 # package, which would hand npm one file as both its user and its global
-# config, and npm aborts before it parses argv. The caller wrote NPM_TOKEN to
-# $HOME/.npmrc, npm's user config, which this keeps.
+# config, and npm aborts before it parses argv. An approved run's caller wrote
+# NPM_TOKEN to $HOME/.npmrc, npm's user config, which this keeps. An automatic
+# run has no token: npm asks GitHub for the job's identity by itself, package by
+# package, from the ACTIONS_ID_TOKEN_REQUEST_* variables, which this keeps too.
 unset npm_config_globalconfig NPM_CONFIG_GLOBALCONFIG
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

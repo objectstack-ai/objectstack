@@ -529,9 +529,13 @@ Content-Type: application/json
 { "sharingModel": "private" }
 ```
 
-- `sharingModel` is `private`, `public_read`, `public_read_write`, or `null`
-  to restore the app's value. A value equal to the app's is not stored.
-- A value wider than the app's needs `"confirmWidening": true` beside it.
+- `sharingModel` is `private`, `company_read`, `company_read_write`,
+  `public_read`, `public_read_company_write`, `public_read_write`, or `null` to
+  restore the app's value. A value equal to the app's is not stored. The three
+  with `company` open records to the people of
+  [the record's own company](/docs/permissions/sharing-rules#own-company), and
+  are refused `400 VALIDATION_FAILED` on an object whose records name none.
+- A value wider than the app's lets more people read, or more people edit. It needs `"confirmWidening": true` beside it.
   Without it the door answers `400 VALIDATION_FAILED` naming
   `confirmWidening`, and nothing is saved.
 - An object that takes no change is refused `400 VALIDATION_ERROR` with the

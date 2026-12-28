@@ -18,7 +18,7 @@ To clear it, make the parent field a roll-up `summary` over the child amount and
 total: { type: 'summary', label: 'Total', summaryOperations: { object: 'quote_line', function: 'sum', field: 'amount' } },
 ```
 
-The server then computes the total over every line, whoever saves. An amount that is itself a `formula` field must first be a stored number with the same `expression`. An amount that reads a linked record is not yet safe to roll up: a save by a person who may not read the linked field empties it (#46116). Copy the value into a field of the line first.
+The server then computes the total over every line, whoever saves. An amount that is itself a `formula` field must first be a stored number with the same `expression`. An amount that reads a linked record can be rolled up as well: the server computes it with the platform's rights, whoever saves.
 
 It is a warning, so nothing is refused that was accepted before. `os validate --strict` and `os lint --strict` exit 1 on it, as on any other warning.
 

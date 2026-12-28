@@ -429,7 +429,7 @@ the only trace is a server-side `WARN` naming the object, the field, and both re
 
 ## 5. Sharing Rules & Organization-Wide Defaults
 
-The baseline visibility of an object is set by its **Organization-Wide Default (OWD)** — the `sharingModel` field on the object (`packages/spec/src/data/object.zod.ts`), one of the four canonical values `private`, `public_read`, `public_read_write`, `controlled_by_parent` (the legacy aliases `read`/`read_write`/`full` were **removed from the enum**; authoring rejects them). A custom object with no declared `sharingModel` resolves to **`private`** (the unset state no longer means public). There is no separate external default: an external portal/partner principal reaches explicitly shared rows only. **Sharing rules** then grant *additional* access on top of that baseline — sharing only ever widens, RLS only ever narrows.
+The baseline visibility of an object is set by its **Organization-Wide Default (OWD)** — the `sharingModel` field on the object (`packages/spec/src/data/object.zod.ts`), one of `private`, `company_read`, `company_read_write`, `public_read`, `public_read_company_write`, `public_read_write`, `controlled_by_parent` (the legacy aliases `read`/`read_write`/`full` were **removed from the enum**; authoring rejects them). A custom object with no declared `sharingModel` resolves to **`private`** (the unset state no longer means public). There is no separate external default: an external portal/partner principal reaches explicitly shared rows only. **Sharing rules** then grant *additional* access on top of that baseline — sharing only ever widens, RLS only ever narrows.
 
 ```yaml
 # account.object.yml

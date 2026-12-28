@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { RouteHandler } from '@objectstack/spec/contracts';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { StorageServicePlugin } from '../storage-service-plugin.js';
 import { installDefaultOrganization, DEFAULT_ORGANIZATION_ID } from '../default-organization.testkit.js';
@@ -142,6 +142,10 @@ export async function bootDoorStack(opts: { httpServer?: boolean; preview?: Stor
       return context.userId === ALICE || context.userId === BOB ? 'allow' : 'deny';
     },
   });
+
+  // The kernel's own audit stamps, as every booted app has them: `created_at` is
+  // the instant of the insert unless the write declares that it keeps its own.
+  (new ObjectQLPlugin(engine) as unknown as { registerAuditHooks(ctx: unknown): void }).registerAuditHooks(ctx);
 
   const plugin = new StorageServicePlugin({ adapter: 'local', local: { rootDir }, bindToSettings: false, preview: opts.preview });
   await plugin.init(ctx as never);

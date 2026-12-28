@@ -2237,6 +2237,14 @@ const en = {
     cancelAttachmentUpload: 'Cancel uploading {{name}}',
     removeFailedUpload: 'Remove',
     attachmentTooLarge: 'This file is over the size limit.',
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: 'Version {{version}}',
+    attachmentVersionOpen: 'Version {{version}} of {{name}}: show version history',
+    uploadAttachmentVersion: 'Upload new version',
+    attachmentVersionHistory: 'Version history',
+    attachmentVersionNow: '{{name}} is now version {{version}}',
+    attachmentNewVersionOf: 'New version of {{name}}',
+    attachmentVersionChanged: 'Someone just updated this attachment',
     // Discussion
     discussion: 'Discussion',
     showDiscussion: 'Show Discussion ({{count}})',
@@ -2534,6 +2542,9 @@ const en = {
     leaveConfirm: 'Leave without saving? Your unsaved changes will be lost.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: 'Not added up: different units',
+    notAddedCurrency: 'Not added up: different currencies',
     total: 'Total',
     noDataSourceFor: 'No data source available for',
     drillTooMany: 'Too many records are related to this value to list them here. Narrow the dashboard filters and try again.',

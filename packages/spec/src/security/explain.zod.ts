@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
+import { CUSTOM_SHARING_MODELS } from '../data/field-customization';
 import { EXPLAIN_BATCH_MAX_RECORD_IDS } from './explain-batch-limit';
 import { ObjectAccessScopeSchema } from './permission.zod';
 
@@ -364,21 +365,23 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
    * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `owd_baseline`
    * layer only: the record baseline the layer's `detail` names, as values.
    * `model` is the object's declared org-wide default, `null` when it declares
-   * none of the canonical four (the engine then applies the system default or
+   * no known one (the engine then applies the system default or
    * fails closed, as `effect` says). `effect` is the baseline THIS principal
-   * meets for THIS operation: `private` (owner-visible only), `read` (all rows
-   * readable, writes owner-scoped) or `public` (org-shared). The two can
+   * meets for THIS operation: `private` (no row opened by itself), `read` (all rows
+   * readable, writes not opened by itself) or `public` (org-shared). The two can
    * differ: an external principal meets `private` on a `public_read` object.
+   * What a default with "own company" in it opens beside `effect` is said by
+   * `model` and the layer's `detail`.
    */
   owd: z.object({
-    model: z.enum(['private', 'public_read', 'public_read_write', 'controlled_by_parent']).nullable(),
+    model: z.enum([...CUSTOM_SHARING_MODELS, 'controlled_by_parent']).nullable(),
     effect: z.enum(['private', 'read', 'public']),
     adjusted: z.literal(true).optional()
       .describe('Present when the declared default visibility is this organization\'s adjustment of the installed app\'s object.'),
-    appDefault: z.enum(['private', 'public_read', 'public_read_write', 'controlled_by_parent']).optional()
+    appDefault: z.enum([...CUSTOM_SHARING_MODELS, 'controlled_by_parent']).optional()
       .describe('With adjusted: the default visibility the app ships.'),
   }).optional()
-    .describe('owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public.'),
+    .describe('owd_baseline layer only: the declared org-wide default (null when no known one is declared) and the baseline effect this principal meets for this operation — private, read or public.'),
   /**
    * [Field-axis split, ruling of record 6912661484] `fls` layer only: for each
    * field of the object, the channel that cast the winning READ vote and the
