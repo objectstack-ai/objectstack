@@ -42,6 +42,8 @@ const REPORTS = setWith('qa_pd_writes_reports_rows', { readScope: 'own', writeSc
 const VIEW_ALL = setWith('qa_pd_view_all', { readScope: 'own', writeScope: 'own_and_reports', viewAllRecords: true });
 const MODIFY_ALL = setWith('qa_pd_modify_all', { readScope: 'own', writeScope: 'own', modifyAllRecords: true });
 const OWN = setWith('qa_pd_own', { readScope: 'own', writeScope: 'own' });
+/** The same, without reading who owns an `ORDER`. */
+const OWNER_HIDDEN = { ...setWith('qa_pd_owner_hidden', { readScope: 'own', writeScope: 'own' }), fields: { [`${ORDER}.owner_id`]: { readable: false, editable: true } } };
 const COMPANY = setWith('qa_pd_company', { readScope: 'company', writeScope: 'company' });
 /** Row rules on the write verbs. */
 const MEMBER = {
@@ -60,7 +62,7 @@ const atPostIn = (unit: string) => context(COMPANY, { permissionSetAddresses: [{
 /** `d_review` and `d_shared` are someone else's, `d_own` is the approver's, and each has a second record; a step waits on both of `waitingOn`. */
 const boot = async (waitingOn: readonly string[]) => {
   const h = await bootApprovals({
-    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MODIFY_ALL, OWN, COMPANY, MEMBER],
+    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MODIFY_ALL, OWN, OWNER_HIDDEN, COMPANY, MEMBER],
     fallbackPermissionSet: NOTHING.name,
     objects: [SysRecordShare, SysBusinessUnit, SysBusinessUnitMember, ...([[CASE, 'private'], [NOTICE, 'public_read_write'], [ORDER, 'company_read_write']] as const).flatMap(([record, sharingModel]) => [
       { name: record, label: record, sharingModel, fields: { name: textField('name') } },
@@ -211,6 +213,21 @@ describe('a step on a record opens its read, and no write of the record or of it
     }
     // Neither a change of owner nor a delete is part of the default, and the transfer grant they hold does not make it one.
     expect(Object.keys(landed).filter((what) => !landed[what]).sort()).toEqual(['delete it', 'delete it by condition', 'take it over']);
+  });
+
+  it('an owner beside "own company" counts as sent back only where the caller reads it and their row carries it', async () => {
+    const { owner_id, ...without } = { id: 'd_shared', name: 'd_shared', owner_id: 'u_submitter', owning_company_id: SOUTH, organization_id: DEFAULT_ORGANIZATION_ID };
+    const saves = async (set: { name: string }, row: Record<string, unknown>, sent: string | null) => {
+      const h = await boot([]);
+      vi.spyOn(h.plugin as any, 'getCallerPreImage').mockResolvedValue(row);
+      const { code } = await outcome(() => h.engine.update(ORDER, { id: 'd_shared', name: 'x', owner_id: sent }, { context: context(set) } as any));
+      const after: any = await h.engine.findOne(ORDER, { where: { id: 'd_shared' }, context: SYS } as any);
+      expect([after.owner_id, after.name], String(code)).toEqual(['u_submitter', code === undefined ? 'x' : 'd_shared']);
+      return code === undefined;
+    };
+    expect(await saves(OWN, { ...without, owner_id }, owner_id), 'CONTROL: read, and carried').toBe(true);
+    expect(await saves(OWNER_HIDDEN, { ...without, owner_id }, owner_id), 'carried, and not read').toBe(false);
+    expect(await saves(OWN, without, null), 'read, and not carried').toBe(false);
   });
 });
 

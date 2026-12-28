@@ -3713,12 +3713,11 @@ function isScalarId(v: unknown): v is string | number {
  * [ADR-0168 D3.1] What an update that names a row's owner, queue or company
  * changes of them, as the refusal that says so; `null` where each is the stored
  * value sent back. `stored` is the row as the caller reads it: with none (a
- * write by condition, a row they cannot read) naming one is a change, and so is
- * naming a column `reads` says they do not read. The field permissions say
- * that, not the row: a column they do read is empty where the row lacks it, as
- * the engine answers one a driver left out. The stored value sent back is the plain id the owner step takes as
- * one (`isScalarId`), or empty where it is empty; a list or an object is a
- * change, whatever it holds.
+ * write by condition, a row they cannot read) naming one is a change. A column
+ * counts as sent back only where the field permissions say the caller reads it
+ * (`reads`) and the row carries it. The stored value sent back is the plain id
+ * the owner step takes as one (`isScalarId`), or empty where it is empty; a
+ * list or an object is a change, whatever it holds.
  */
 function changedByTransfer(
   data: unknown, options: unknown, stored: Record<string, unknown> | null, reads: (column: string) => boolean,
@@ -3726,7 +3725,7 @@ function changedByTransfer(
   const rows = ((Array.isArray(data) ? data : [data]) as unknown[]).filter((row): row is Record<string, unknown> => !!row && typeof row === 'object');
   const empty = (value: unknown): boolean => value == null || value === '';
   const differs = (row: Record<string, unknown>, column: string): boolean => {
-    if (!stored || !reads(column)) return true;
+    if (!stored || !reads(column) || !Object.prototype.hasOwnProperty.call(stored, column)) return true;
     const [sent, held] = [row[column], stored[column]];
     if (empty(sent) || empty(held)) return !(empty(sent) && empty(held));
     return !(isScalarId(sent) && isScalarId(held) && String(sent) === String(held));
