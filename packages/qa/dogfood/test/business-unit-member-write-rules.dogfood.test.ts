@@ -47,7 +47,7 @@ describe('department membership rules and unit deletion over HTTP', () => {
     (await ql.findOne('sys_user', { where: { id: userId }, context: SYS }))?.primary_business_unit_id ?? null;
 
   beforeAll(async () => {
-    stack = await bootShowcase({});
+    stack = await bootShowcase({ companies: 'any-number' });
     admin = await stack.signIn();
     await stack.signUp(EMAIL);
     ql = await stack.kernel.getServiceAsync('objectql');

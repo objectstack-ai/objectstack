@@ -12,6 +12,7 @@
  * (objectstack#46308), and the line remembers for both what earlier picks
  * filled, so either may replace what the other left.
  */
+import { fieldStaticallyReadOnlyByHand } from '@object-ui/core';
 import { booleanColumnsOf, isShownByDefault, lineIdOf, lineLockAtPick, sameNamedCopyTargets, type ColumnCurrencies, type GridColumn } from './GridField.js';
 import type { AmountCurrency, LookupAutofillPair, PickTargetLock } from './lookupAutofill.js';
 import { sameValue } from './pickOverwriteRule.js';
@@ -108,9 +109,12 @@ export function openLinePicks(row: Row): OpenLinePicks {
     const columns = host.columns.filter(isShownByDefault);
     const col = columns.find((c) => c.name === name);
     if (!col || col.type !== 'lookup' || col.multiple) return face;
-    const declared: readonly LookupAutofillPair[] = Array.isArray(face.lookupAutofill) ? face.lookupAutofill : [];
-    const copies = sameNamedCopyTargets(columns, col, declared);
-    if (copies.length + declared.length === 0) return face;
+    // The save leaves such a field out, so a pick fills none (objectstack#46429).
+    const takesFill = (target: string) => !fieldStaticallyReadOnlyByHand(host.columnFields?.[target] as never);
+    const pairs: readonly LookupAutofillPair[] = Array.isArray(face.lookupAutofill) ? face.lookupAutofill : [];
+    const declared = pairs.filter((pair) => takesFill(pair.target));
+    const copies = sameNamedCopyTargets(columns, col, pairs).filter(takesFill);
+    if (copies.length + declared.length === 0) return declared.length < pairs.length ? { ...face, lookupAutofill: undefined } : face;
     const linePick: LinePick = {
       copies: new Set(copies),
       startedOn: () => {

@@ -60,6 +60,7 @@ import { ExpressionProvider } from '../providers/ExpressionProvider.js';
 import { buildExpressionUser } from '../providers/expressionUser.js';
 import { SkeletonDetail } from '../skeletons/index.js';
 import { ManagedByBadge } from '../components/ManagedByBadge.js';
+import { designModeRecordSource, useDesignModeRecordRefusal } from './designModeRecords.js';
 import { readRecordFormCreateValues, readRecordFormDuplicate, readRecordFormFocus, recordFormSubforms, resolveRecordFormChrome } from '../utils/recordFormNavigation.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
 import { useRecordDuplicateNotice } from './recordDuplicateHost.js';
@@ -103,7 +104,8 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
   // drawn disabled, and the proxy leaves it out of every create and update.
   // Outside preview this is `dataSource` itself. The answer-warning claim below
   // keeps the raw adapter.
-  const formDataSource = usePreviewFormDataSource(dataSource);
+  // In the app's Design mode a save is refused, with the reason (objectstack#46438).
+  const formDataSource = designModeRecordSource(usePreviewFormDataSource(dataSource), useDesignModeRecordRefusal());
   // ⛔ `metadata.objects` is read only when the route handed none: reading it
   // loads the whole registry (objectui#12811).
   const metadata = useMetadata();

@@ -58,6 +58,18 @@ tree works the same regardless. Reorganizing works the same way: **Edit** a
 unit and change its parent. *(Rough edge today: the tree view is a read-only
 presentation — re-parenting happens through the record form, not drag-and-drop.)*
 
+**Several companies.** The community edition allows one company in an
+organization; more need an Enterprise licence. What counts is a unit of kind
+`company`, active or not. The top unit of a group does not count once a company
+is below it, so a group with one subsidiary is within the limit. Departments,
+divisions, offices and cost centers are never counted. Creating a second
+company, changing a unit's kind to `company`, and moving a unit so that one more
+company results are refused with `403 COMPANY_LIMIT_REACHED`, whether the change
+comes from this screen, the API, an import or a package. An organization that
+already has several companies keeps them: they can be renamed, moved, switched
+off and deleted, and only adding one is refused. The same holds after a licence
+has ended.
+
 **Location.** Each unit has an optional **Location** field: the province and
 city where the unit is, such as `浙江省绍兴市`. The AI assistant reads it to
 answer policies that differ by place, such as in-province and
@@ -114,9 +126,12 @@ record's history then says who moved it, when, and from which company to which. 
 move changes only the company, and the owner stays. Who has the record scope
 **Own company** then reaches the record by its new company. A sharing rule that
 shares only within the record's company follows the move too: its people in the
-old company lose the record, and those in the new one get it. For everybody else
-nothing changes. A record that cannot move is listed with the reason, and the others go
-on. The top unit of a group is no target.
+old company lose the record, and those in the new one get it. A condition you write
+on the company yourself, in a sharing rule or a row policy, is judged by the new
+company as well. For everybody else nothing changes. Once you choose the company, the
+dialog names the records that cannot go because that company already has their number.
+A record that cannot move is listed with the reason, and the others go on. The top unit
+of a group is no target.
 
 **Changing the tree asks first.** Another kind or another parent of a unit can
 change which company people belong to. Before you save one in a form, in a list or

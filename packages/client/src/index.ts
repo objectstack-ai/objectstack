@@ -450,6 +450,10 @@ export interface MoveToCompanyDetailPreview {
   other: number;
   /** The objects under this one, whose records go along by the same rule. */
   below: Array<{ object: string; label: string }>;
+  /** Of the records that go along and those under them, the ones the company cannot take, as `duplicates` of the preview. */
+  duplicates?: Array<{ object: string; id: string }>;
+  /** Records that go along and were not compared, because one call compares only so many. */
+  notCompared?: number;
 }
 
 /** [#44086] `data.previewMoveToCompany`'s answer. */
@@ -461,6 +465,12 @@ export interface MoveToCompanyPreview {
   /** Ids the caller's read did not answer. */
   unavailable: number;
   details: MoveToCompanyDetailPreview[];
+  /**
+   * [#44085] Records the company named in the request cannot take: it holds
+   * their value of a field that is unique inside a company. Present where the
+   * request names a company and the caller holds the transfer grant.
+   */
+  duplicates?: string[];
 }
 
 /** [#44086] A business unit as a save would leave it. A member that is left out does not change. */
@@ -9314,13 +9324,16 @@ export class ObjectStackClient {
     /**
      * [#44086] What moving these records would change, and the companies on
      * offer: `POST /data/:object/move-company/preview`. Writes nothing. Every
-     * count is of what the caller can read.
+     * count is of what the caller can read. With `companyId`, the company the
+     * records would go to, the answer also names the ones it cannot take because
+     * it holds their value of a field that is unique inside a company
+     * (`duplicates`, #44085).
      */
-    previewMoveToCompany: async (object: string, ids: string[]): Promise<MoveToCompanyPreview> => {
+    previewMoveToCompany: async (object: string, ids: string[], options: { companyId?: string } = {}): Promise<MoveToCompanyPreview> => {
         const route = this.getRoute('data');
         const res = await this.fetch(
             `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company/preview`,
-            { method: 'POST', body: JSON.stringify({ ids }) },
+            { method: 'POST', body: JSON.stringify({ ids, ...(options.companyId !== undefined ? { companyId: options.companyId } : {}) }) },
         );
         return this.unwrapResponse<MoveToCompanyPreview>(res);
     },

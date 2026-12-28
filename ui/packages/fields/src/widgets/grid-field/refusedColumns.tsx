@@ -18,7 +18,7 @@
  *
  * Only the person's own right is a reason here. What nobody fills in this grid
  * carries none: a computed column, a field the server works out for everyone, a
- * hand-locked column, an object the grid only draws.
+ * column locked for all (`readonly`, `uiReadonly`), an object the grid only draws.
  */
 
 import React from 'react';
@@ -37,7 +37,7 @@ export interface RefusedColumnsContext {
 /** Would the grid let somebody with every right fill this cell? */
 function takesInput(c: GridColumn, line: Line, { fieldAccess, columnFields }: RefusedColumnsContext): boolean {
   if (c.computed || (c as { uiReadonly?: boolean }).uiReadonly === true) return false;
-  if (fieldAccess?.serverComputes(c.name)) return false;
+  if (fieldAccess?.serverComputes(c.name) || fieldAccess?.lockedForAll?.(c.name)) return false;
   const objectType = objectTypeOf(c, line[c.name], columnFields);
   return !objectType || objectType === 'address';
 }

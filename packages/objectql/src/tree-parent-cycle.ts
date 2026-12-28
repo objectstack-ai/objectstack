@@ -26,8 +26,10 @@
  *  - Past {@link TREE_PARENT_MAX_DEPTH} records the write is refused, because
  *    it cannot be judged. A read that fails fails the write, with its own
  *    error: a check that could not read the chain never answers "no loop".
- *  - The chain is read elevated inside the caller's organization, as the
- *    reference check reads a `tree` target (`engine-referential-integrity.ts`).
+ *  - The chain is read elevated inside the caller's organization. The parent
+ *    itself is the reference check's first (`engine-referential-integrity.ts`):
+ *    for a caller that is not the system it must be one the caller's own read
+ *    returns, and one it does not return is refused there, before this check.
  *    The refusal names only the value the caller sent. A restore's tells a
  *    caller who may not query the field no parent of any record. To any other
  *    it names a record it would bring back, and one it would not only when the

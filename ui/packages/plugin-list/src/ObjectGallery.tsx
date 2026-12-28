@@ -13,7 +13,7 @@ import { Button, cn, Card, CardContent, DropdownMenu, DropdownMenuContent, Dropd
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
 import { ChevronRight, ChevronDown, MoreVertical, PanelRightOpen } from 'lucide-react';
-import { getCellRenderer, resolveCellRendererType, resolveFormulaValueType, readFileValues, type CellRendererProps } from '@object-ui/fields';
+import { ReferenceReads, getCellRenderer, resolveCellRendererType, resolveFormulaValueType, readFileValues, type CellRendererProps } from '@object-ui/fields';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { ListEmptyState, hasDeclaredFilter, filterNamesCurrentUser } from './ListEmptyState';
@@ -357,13 +357,22 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
      * key the query does not use is exactly the stale-key mismatch
      * `useSettledSchema`'s render-time comparison exists to make unrepresentable.
      */
-    const { ready: objectDefReady, def: objectDef } = useSettledSchema<any>(
+    const { ready: objectDefReady, def: settledDef } = useSettledSchema<any>(
         schema.objectName ?? '',
         // No cast: `useSettledSchema` declares `DataSource<any> | null |
         // undefined` and, since objectui#7912, that is exactly what the seam
         // hands over.
         dataSource,
     );
+    // Until it settles, the definition the data source already holds, so rows a
+    // list hands down are drawn by it from the first frame: without it a card
+    // drew a lookup's stored id as plain text for that frame (objectstack#46374).
+    // The record query waits for the settled one.
+    const heldDef = useMemo<any>(
+        () => (schema.objectName ? dataSource?.peekObjectSchema?.(schema.objectName) : undefined) ?? null,
+        [dataSource, schema.objectName],
+    );
+    const objectDef = objectDefReady ? settledDef : heldDef;
 
     // Permissions context, read here rather than inside the fetch effect below:
     // an effect's DEPENDENCY ARRAY is evaluated during render, so `perms` has
@@ -1141,6 +1150,8 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     return (
         <>
             <WithheldFieldsNotice fields={withheldLeftOut} />
+            {/* objectstack#46431 — one read of the records the cards name, not one per card. */}
+            <ReferenceReads>
             {isGrouped ? (
                 <div className="space-y-2">
                     {groupedItems.map((group) => (
@@ -1173,6 +1184,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             ) : (
                 renderGrid(items)
             )}
+            </ReferenceReads>
             {navigation.isOverlay && (
                 <NavigationOverlay {...navigation} title={t('detail.recordDetail')}>
                     {(record) => {

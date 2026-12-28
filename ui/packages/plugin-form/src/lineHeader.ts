@@ -42,12 +42,15 @@ export function underLineHeader<T extends object>(defs: T[] | undefined, header:
 /**
  * What the host of an `ObjectForm` that edits one line hands it, never metadata:
  * the header the line is entered under, the id its form takes, so buttons
- * outside the form can submit it, and the picks of the line, so one made in the
- * form fills what one in the grid fills (objectstack#46308).
+ * outside the form can submit it, the picks of the line, so one made in the
+ * form fills what one in the grid fills (objectstack#46308), and the line as
+ * stored. The form reads no record of its own, so without the last it judged a
+ * saved line as a new one, which no lock holds on (objectstack#46430).
  */
 export interface LineHeaderHandoff {
   formId?: string;
   lineHeader?: LineHeader;
+  storedLine?: Record<string, unknown>;
   linePicks?: { readonly line: OpenLinePicks; readonly host: LinePickHost };
 }
 

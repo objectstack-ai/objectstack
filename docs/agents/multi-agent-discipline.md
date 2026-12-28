@@ -7,6 +7,9 @@ and where a paragraph below reads as a rule, the sentence in `AGENTS.md` is the 
 paragraph back, edit `AGENTS.md` (a governed surface, Tier H) and delete it here in the same PR, so the text
 exists in exactly one place.
 
+The five sections whose back-link names `landing-operations.md` explain rules that moved there (ruling record
+7415367635, plan row PR-7); for them that file is the authority, in the same way.
+
 ## The shared stash
 
 ← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
@@ -116,21 +119,21 @@ The queue rebuilds your PR
 
 ## Arming a red PR hides it
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 Arming a red PR does not queue it, it hides it:
    every poll then misreads "not on `main` yet" as "queued".
 
 ## Advisory checks ride through
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 A check outside the required set is advisory and rides through, and an advisory red
    that lands rides `main`'s merge ref into every later PR until stanched.
 
 ## Two speeds: which runs carry which battery
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 **Two speeds** (ruling record 6120820653): PR and queue runs carry the fast set; `main`'s scheduled (4-hourly) and push runs
    carry the full battery — dogfood, e2e, `Temporal Conformance (live PG + MySQL)` — read by the publish lane before
@@ -177,7 +180,7 @@ Rules and pins: `scripts/ci/scheduled-full-run.mjs` HALF 4.
 
 ## Re-arm awareness
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 **Re-arm awareness** — none of these is a reason to avoid the queue; all are reasons to
    confirm a PR is still *in* it: a red queue build **ejects** your entry and drops
@@ -199,7 +202,7 @@ Rules and pins: `scripts/ci/scheduled-full-run.mjs` HALF 4.
 
 ## The serial-merge fallback
 
-← [`AGENTS.md` › Multi-agent working discipline](../../AGENTS.md#multi-agent-working-discipline)
+← [`landing-operations.md`](../../.claude/skills/pm-dispatch/references/landing-operations.md)
 
 It loses badly
    under load, which is why the queue is the default path, not an optimisation.

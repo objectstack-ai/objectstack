@@ -12,7 +12,7 @@
  * - **the predicate update's two statements**, each evaluating the write form
  *   for itself, and each reading the grants as they stand when it runs;
  * - **the statement**: one, every value bound, no tenant scope inside;
- * - **the unit list**: one, many, and one longer than the dialect can bind;
+ * - **the unit list**: one, many, and one longer than the values a statement may bind;
  * - **the refusal** of a leaf anywhere but as a field's `$in` comparand;
  * - **MySQL's plan** (`fixed-read-leaf-mysql-plan.ts`): a count over many
  *   records reads the grants once, not once per record.
@@ -222,12 +222,12 @@ function declareUnitLeaf(cell: DialectCell): void {
 
       // What one statement may bind: 32,766 values on SQLite and 65,535 on
       // PostgreSQL; none on MySQL, whose client writes the values into the text.
-      it('longer than the dialect can bind is refused by the database, never answered in part', async () => {
+      // [ADR-0172 D3] A long set is one bound value on the first two.
+      it('longer than the values one statement may bind is answered in full', async () => {
         const units = (n: number) => [...Array.from({ length: n }, (_, i) => `bu_none_${i}`), 'bu_east', 'bu_west'];
         const count = (n: number) => driver.count(DOC, { where: seamed({ id: { $in: read(units(n)) } }) });
         expect(await count(30_000)).toBe(3);
-        if (cell.id === 'mysql') expect(await count(66_000)).toBe(3);
-        else await expect(count(66_000)).rejects.toMatchObject({ code: 'DATABASE_ERROR', status: 500 });
+        expect(await count(70_000)).toBe(3);
       });
     });
 

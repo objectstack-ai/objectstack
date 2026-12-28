@@ -83,6 +83,7 @@
  * epoch for it.
  */
 import {
+  askedByAWrite,
   type PluginContext,
   asksToMoveOwningCompany,
   isFederatedObject,
@@ -618,7 +619,7 @@ function labelList(ctx: PluginContext, labels: readonly string[], locale: Denial
  * probe, whose verdict is admitted or refused and nothing more.
  */
 async function readDoorAnswerForGateRefusal(
-  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'getCallerPreImage'>,
+  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'getCallerPreImage' | 'refusalOfUnreadableRow'>,
   opCtx: any,
   refusal: unknown,
   nestedInOperation: boolean,
@@ -637,7 +638,7 @@ async function readDoorAnswerForGateRefusal(
     throw readRefusal;
   }
   if (row == null && isUnreadableAddressedRowRefusal(refusal)) {
-    return recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+    return this.refusalOfUnreadableRow(opCtx, addressedId, refusal);
   }
   return refusal;
 }
@@ -686,6 +687,7 @@ export interface AuthzMiddlewareHost {
   pendingApproverUngrantedRead: SecurityPlugin['pendingApproverUngrantedRead'];
   raiseWriteWallRefusal: SecurityPlugin['raiseWriteWallRefusal'];
   readableRowsScopeForPredicateWrite: SecurityPlugin['readableRowsScopeForPredicateWrite'];
+  refusalOfUnreadableRow: SecurityPlugin['refusalOfUnreadableRow'];
   resolveCallerPosture: SecurityPlugin['resolveCallerPosture'];
   resolveOperationPrincipals: SecurityPlugin['resolveOperationPrincipals'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
@@ -732,7 +734,7 @@ function judgedUnderObjectName(opCtx: any, ql: IObjectQLEngine): any {
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
+  this: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'refusalOfUnreadableRow' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -1715,7 +1717,7 @@ export function registerAuthzMiddleware(
           const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
           if (asked.refused && declaredHttpStatus(asked.error) === 403) throw asked.error;
           if (!asked.refused && asked.value == null) {
-            throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+            throw await this.refusalOfUnreadableRow(opCtx, addressedId, recordAccessDenied(ownDelete.id));
           }
         }
         throw recordAccessDenied(ownDelete.id);
@@ -1923,14 +1925,14 @@ export function registerAuthzMiddleware(
               { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess: false },
             );
             const otherwise = withoutRecordAccess
-              ? await readUnlessRefused(() =>
+              ? await readUnlessRefused(() => askedByAWrite(() =>
                   this.ql.findOne(opCtx.object, {
                     where: {
                       $and: [{ id: targetId }, markFilterSubtreeProvenance({ $and: [withoutRecordAccess] }, 'policy')],
                     },
                     context: opCtx.context,
                   }),
-                )
+                ))
               : { refused: false, value: true };
             modifyAllRecordAccessAlone = otherwise.refused || !otherwise.value;
             // A row the composition admits anyway, written with the transfer
@@ -2013,13 +2015,14 @@ export function registerAuthzMiddleware(
           // refuses this caller), which is no row to write; anything else is
           // a store fault and propagates as raised — an outage is neither a
           // hidden row nor a refusal, and answering it as either would
-          // relabel it.
-          const reRead = await readUnlessRefused(() =>
+          // relabel it. [ruling 6429330267] Asked on the write's behalf, as
+          // the read question below is (`getCallerPreImage`).
+          const reRead = await readUnlessRefused(() => askedByAWrite(() =>
             this.ql.findOne(opCtx.object, {
               where: { $and: [{ id: targetId }, platformWritePredicate] },
               context: opCtx.context,
             }),
-          );
+          ));
           const visible: unknown = reRead.refused ? null : reRead.value;
           // [#39225] A refused re-read asks the read door too. Whether a row
           // reaches this branch or the one below follows the row's own
@@ -2040,7 +2043,7 @@ export function registerAuthzMiddleware(
               const asked = await readUnlessRefused(() => this.getCallerPreImage(opCtx, addressedId));
               if (asked.refused && declaredHttpStatus(asked.error) === 403) throw asked.error;
             } else if (await this.callerCannotReadAddressedRow(opCtx, addressedId)) {
-              throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+              throw await this.refusalOfUnreadableRow(opCtx, addressedId, recordAccessDenied(targetId));
             }
           }
           if (!visible) throw recordAccessDenied(targetId);
@@ -2068,7 +2071,7 @@ export function registerAuthzMiddleware(
             throw recordAccessDenied(targetId);
           }
           if (asked.value == null) {
-            throw recordNotFoundError(opCtx.object, addressedId as string | number, opCtx.context);
+            throw await this.refusalOfUnreadableRow(opCtx, addressedId, recordAccessDenied(targetId));
           }
         }
       }

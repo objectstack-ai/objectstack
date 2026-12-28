@@ -294,6 +294,9 @@ export default class MigrateOwningCompanies extends Command {
         printWarning(report.empty > 0 ? incomplete.refused : `${incomplete.answer} ${incomplete.refused}`);
       } else if (!apply && report.decided > 0) {
         printInfo(`Dry run only: ${report.decided} record(s) would get a company. Re-run with --apply.`);
+      } else if (report.duplicates.length > 0) {
+        printWarning(`Nothing to write: ${report.duplicates.length} record(s) hold a number their company already uses`
+          + `${report.undecided > 0 ? `, and ${report.undecided} have no company that can be decided` : ''}.`);
       } else if (report.undecided > 0) {
         printWarning(`Nothing to write: ${report.undecided} record(s) have no company and none can be decided.`);
       } else {

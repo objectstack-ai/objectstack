@@ -53,7 +53,7 @@ import type { LucideIcon } from 'lucide-react';
 import type { DataSource, FieldMetadata } from '@object-ui/types';
 import type { LookupFilterEntry, RelatedListRecordLink } from '@objectstack/spec/data';
 import type { ViewFilterElement } from '@objectstack/spec/ui';
-import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, coerceToSafeValue, formatCurrency } from '@object-ui/fields';
+import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, ReferenceReadsContext, coerceToSafeValue, formatCurrency } from '@object-ui/fields';
 import {
   fieldStaticallyReadOnlyByHand,
   buildExpandFields,
@@ -142,7 +142,8 @@ import { dependsOnFromParent } from './relatedParentScope';
 import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { useRelatedCardTitleField } from './relatedCardTitle';
 import { useRelatedDeleteCopy } from './relatedDeleteCopy';
-import { RelatedRowLinkCell, drawsOwnLink, resolveRelatedLookupLabel, rowLinkFieldOf, useRelatedRowLink } from './relatedRowLink';
+import { RelatedRowLinkCell, drawsOwnLink, rowLinkFieldOf, useRelatedRowLink } from './relatedRowLink';
+import { bareReferences, readReferenceNames, referenceReadsOf, withSettlement, type ReferenceAnswers } from './referenceNameRead';
 import { detectStatusField } from '@object-ui/types';
 
 export interface RelatedListProps {
@@ -2801,82 +2802,42 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // page's one request are whole records with only the drawn lookups expanded,
   // so without this every other lookup on them would cost a read of its own.
   // Drawn: the roots this list expands, and the field a row is named by.
+  //
+  // objectstack#46374 — the cells under this list ask it first
+  // (`referenceReads`), so an id in this read costs no read of its own.
+  const namesToRead = React.useMemo(
+    () => (dataSource?.find
+      ? bareReferences({ fields: objectSchema?.fields, rows: relatedData, drawn: (field) => field !== referenceField && (expandFields.includes(field) || field === rowNameField) })
+      : []),
+    // `expandKey` is the content of `expandFields`, as for the fetch above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dataSource, objectSchema, relatedData, referenceField, expandKey, rowNameField],
+  );
+  const [nameAnswers, setNameAnswers] = React.useState<ReferenceAnswers>({});
+  const referenceReads = React.useMemo(() => referenceReadsOf(namesToRead, nameAnswers), [namesToRead, nameAnswers]);
   React.useEffect(() => {
-    if (!dataSource?.find || !objectSchema?.fields || !relatedData.length) return;
-    const fields = objectSchema.fields as Record<string, any>;
-    const tasks: Array<{ fieldName: string; target: string; ids: string[] }> = [];
-    for (const [fieldName, def] of Object.entries(fields)) {
-      if (!isExpandableFieldType(def)) continue;
-      if (fieldName === referenceField) continue;
-      if (!expandFields.includes(fieldName) && fieldName !== rowNameField) continue;
-      // objectui#6837 half 2 — maintainer 2026-08-31: protocol normalization
-      // belongs on the SERVER, the front end just executes the protocol.
-      // `reference` is the only target spelling `@objectstack/spec`'s
-      // `FieldSchema` declares; it refuses `reference_to` by name with its own
-      // "did you mean -> `reference`?" rename. objectstack#13847 rewrites
-      // stored `reference_to` on the serve path and in `os migrate meta`. A
-      // legacy-only def is canonicalised ONCE at the ingestion choke point
-      // (`normalizeSchemaReferenceKeys`, which warns in dev) — never here.
-      const target = def.reference;
-      if (!target) continue;
-      const ids = new Set<string>();
-      for (const row of relatedData) {
-        const v = row?.[fieldName];
-        if (v == null) continue;
-        if (typeof v === 'string' && v) ids.add(v);
-        else if (typeof v === 'number') ids.add(String(v));
-      }
-      // Skip ids already cached
-      const cached = lookupLabels[fieldName] || {};
-      const missing = Array.from(ids).filter((id) => !(id in cached));
-      if (missing.length > 0) tasks.push({ fieldName, target, ids: missing });
-    }
+    // Skip ids already cached
+    const tasks = namesToRead
+      .map(({ fieldName, ids, ...rest }) => ({ ...rest, fieldName, ids: ids.filter((id) => !(String(id) in (lookupLabels[fieldName] || {}))) }))
+      .filter(({ ids }) => ids.length > 0);
     if (tasks.length === 0) return;
     let cancelled = false;
-    Promise.all(
-      tasks.map(({ fieldName, target, ids }) =>
-        Promise.all([
-          dataSource.find(target, { $filter: { id: { $in: ids } }, $top: ids.length }),
-          // Target object's schema (nameField / titleFormat) so the batch map
-          // resolves display names through the same ADR-0079 resolver as the
-          // cell's own fetch — see resolveRelatedLookupLabel (objectui#3330).
-          typeof dataSource.getObjectSchema === 'function'
-            ? dataSource.getObjectSchema(target).catch(() => undefined)
-            : Promise.resolve(undefined),
-        ])
-          .then(([res, refSchema]: [any, any]) => {
-            const records: any[] = Array.isArray(res) ? res : res?.data || [];
-            const map: Record<string, string> = {};
-            for (const r of records) {
-              const id = r?.id || r?._id;
-              if (!id) continue;
-              map[String(id)] = resolveRelatedLookupLabel(r, refSchema) ?? String(id);
-            }
-            return { fieldName, map };
-          })
-          .catch((err: unknown) => {
-            console.warn(`[RelatedList] Failed to resolve lookups for ${fieldName}:`, err);
-            return { fieldName, map: {} as Record<string, string> };
-          }),
-      ),
-    ).then((results) => {
-      if (cancelled) return;
-      setLookupLabels((prev) => {
-        const next = { ...prev };
-        for (const { fieldName, map } of results) {
-          next[fieldName] = { ...(next[fieldName] || {}), ...map };
-        }
-        return next;
+    // Each read is taken as it comes: one slow object holds no other column.
+    for (const task of tasks) {
+      const { fieldName, target } = task;
+      void readReferenceNames(dataSource!, task, (answers) => {
+        if (!cancelled) setNameAnswers((prev) => withSettlement(prev, target, answers));
+      }).then((names) => {
+        if (!cancelled) setLookupLabels((prev) => ({ ...prev, [fieldName]: { ...prev[fieldName], ...names } }));
       });
-    });
+    }
     return () => {
       cancelled = true;
     };
     // Intentionally exclude `lookupLabels` from deps: we add to the cache and
     // would otherwise loop. We dedupe via the `missing` check.
-    // `expandKey` is the content of `expandFields`, as for the fetch above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataSource, objectSchema, relatedData, referenceField, expandKey, rowNameField]);
+  }, [dataSource, namesToRead]);
 
   // Confirm-delete dialog state. Replaces window.confirm() so the related
   // list matches the rest of the app's Shadcn AlertDialog UX.
@@ -5104,7 +5065,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             {tabFilterNode !== undefined ? t('detail.relatedNoMatches') : t('detail.noRelatedRecords')}
           </div>
         ) : (
-          <>
+          <ReferenceReadsContext.Provider value={referenceReads}>
             {statusGroups ? (
               <RelatedStatusGroups
                 groups={statusGroups}
@@ -5170,7 +5131,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
               </div>
             )}
             {bodyTable && <BodyTableTotalsLine totals={bodyTotals} ruled />}
-          </>
+          </ReferenceReadsContext.Provider>
         )}
         {trailingDialogs}
       </section>
@@ -5483,7 +5444,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             data-body-table-overflow={bodyTable ? (bodyTableNarrow ? 'true' : 'false') : undefined}
             data-body-table-columns-omitted={bodyTableColumnsOmitted ? String(tableColumns.length - bodyTableColumnCap!) : undefined}
           >
-            <SchemaRenderer schema={viewSchema} {...(rowRecordLink && viewSchema?.type === 'object-gallery' ? { rowRecordLink } : {})} />
+            <ReferenceReadsContext.Provider value={referenceReads}>
+              <SchemaRenderer schema={viewSchema} {...(rowRecordLink && viewSchema?.type === 'object-gallery' ? { rowRecordLink } : {})} />
+            </ReferenceReadsContext.Provider>
           </div>
         )}
         {/* objectstack#35831 — the totals of the summed columns left out for

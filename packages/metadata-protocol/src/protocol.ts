@@ -11542,7 +11542,7 @@ export class ObjectStackProtocolImplementation implements
 
     /**
      * Edit an installed package's manifest (name / description / version /
-     * dependencies) — the durable half of `PATCH /packages/:id`. Merges the
+     * dependencies / syncable) — the durable half of `PATCH /packages/:id`. Merges the
      * patch into the registry (preserving lifecycle state — see
      * {@link SchemaRegistry.updatePackageManifest}; `dependencies` replaces the
      * stored row whole) then re-persists the merged manifest to `sys_packages`
@@ -11560,7 +11560,7 @@ export class ObjectStackProtocolImplementation implements
      */
     updatePackage(request: {
         packageId: string;
-        patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> };
+        patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean };
     }): Promise<{ package: any; message: string }> {
         // [#25467 cut 7] The body moved to `protocol-package-install.ts` (see `PackageInstallHost`).
         const readEngine = () => this.engine;

@@ -231,6 +231,7 @@ const en = {
     recordStillLoading: 'This record is still loading. Try again in a moment.',
     // Any action pressed in a design or preview surface: it does not run (objectstack#46307).
     notRunInPreview: 'Actions run only on the real page, not in this preview.',
+    notRunInDesignMode: 'This action doesn’t run in Design mode.',
     // A `type: 'api'` action whose backing service this deployment does not
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).
@@ -635,8 +636,10 @@ const en = {
       passwordProtected: 'This file is password-protected and cannot be previewed. Please download it.',
       previewFailed: 'A preview of this file could not be generated. Please download it.',
       converterBusy: 'The preview service is busy. Try again in a moment, or download the file.',
+      limitReached: "This month's online previews are used up. Please download the file.",
       viewOnlyCannotShow: 'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
       viewOnlyBusy: 'The preview service is busy. Try again in a moment.',
+      viewOnlyLimitReached: "This month's online previews are used up.",
       viewOnlySheets: 'Showing the first {{limit}} rows of each sheet.',
       retry: 'Try again',
       print: 'Print',
@@ -3793,6 +3796,16 @@ const en = {
       detailNone_one: '{{count}} belongs to no company and stays as it is.',
       detailNone_other: '{{count}} belong to no company and stay as they are.',
       detailsStay: 'What you do not tick stays in its company. You can move it later.',
+      duplicates: '{{count}} records cannot move: {{company}} already has a record with the same number or code.',
+      duplicates_one: '{{count}} record cannot move: {{company}} already has a record with the same number or code.',
+      duplicates_other: '{{count}} records cannot move: {{company}} already has a record with the same number or code.',
+      duplicatesUnread: 'The numbers could not be compared with those of {{company}}. You can still move the records.',
+      detailDuplicates: '{{count}} cannot go along: {{company}} already has the same number or code.',
+      detailDuplicates_one: '{{count}} cannot go along: {{company}} already has the same number or code.',
+      detailDuplicates_other: '{{count}} cannot go along: {{company}} already has the same number or code.',
+      detailUnchecked: '{{count}} were not checked for this beforehand. The move checks them.',
+      detailUnchecked_one: '{{count}} was not checked for this beforehand. The move checks it.',
+      detailUnchecked_other: '{{count}} were not checked for this beforehand. The move checks them.',
       refused: 'The records could not be moved: {{message}}',
       changed: 'Moved to {{company}}',
       submit: 'Move',

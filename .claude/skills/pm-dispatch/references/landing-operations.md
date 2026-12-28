@@ -43,6 +43,21 @@
 - `skills/**`:`scripts/check-skills-token-ratchet.mjs`;`ui/**/locales/en.ts`:`ui/scripts/check-eager-closure-budget.mjs`
 - 标签即 `check-generated-translation-bundles`、`check-no-new-untranslated-declared-labels` 所计显示标签。
 
+## 绿、必需集、两速与重挂
+
+- 绿 = 承载门禁的 job `conclusion` 为 `success`,`in_progress` 不算;给红 PR 挂 auto-merge 只会把红藏起来。
+- 恒读两处:在不在队列与 `origin/main`,读法住 `readings-queue.md`。
+- 队列只强制必需集:名单住 `readings-ci.md`,全部 `check:*` 门禁在内;其余检查对队列只是 advisory,红也拦不住合并(入队资格仍照 SKILL.md)。
+- 必需检查按 check-run 名匹配,改名即静默脱闸 ⇒ 名字当契约。
+- 两速:PR 跑快集,draft 的绿不含 `Test Core`/`Test UI`,转 ready 才起跑,已挂的 PR 等它们;队列另加 dogfood 分片,两套里只跑 runtime 的;`main` 定时跑全量,push 跑两套加 main 独有 job。
+- 队列构建红 ⇒ 踢出并掉 auto-merge:先照分诊评论按上节四分支诊断,准重挂者只挂一次,⛔ 不反射式重挂。
+- 连带踢出无声:不在 `main` 也不在队列 = 已掉队。
+- 先 ready 后挂:未入队的 PR 退回 draft 即掉 auto-merge。
+- PR 上的陈旧红同样只有新提交能清(`git merge origin/main`),重跑无效。
+- ⛔ 不试探直接 `gh pr merge` 会不会被拒。
+- 队列不可用时的退路:串行合并,远端 CI 全绿才合,合下一个前先变基其他 open 分支。
+- 各条缘由见 `docs/agents/multi-agent-discipline.md`。
+
 ## A. 碰生成物的 PR:入队前先同步 + 整体重生成
 
 - `merge=os-regen` 路径清单当场读 `grep os-regen .gitattributes`,唯一权威。
@@ -89,6 +104,7 @@
 - 认领并派止血,⛔ 不等分诊首触、不等维护者。
 - 首道止血 = 回退引入红的提交(主干末绿与首红之间找),根因另立卡。
 - p0 fix-forward 止血跳队,限机械、根因已核实;维护者可按 governed 例外人工直合一行修复。
+- 全量红是归属车道的头等活:该车道下一个 PR 修它,其间 ⛔ 该车道别的 PR 不挂队列。
 - 止血非机械 ⇒ 锚卡点名归属车道、敲其信箱 `Notify: main-red`;根因卡恒归该车道。
 - main-red 约定②:一个失败 check 只锚一张卡,先立者赢,后见者评论到锚卡,⛔ 不另立。
 - 约定③:锚卡一轮(`seat-lifecycle.md`)分诊无人认领 ⇒ 分诊与总监当轮轮报点名卡与归属车道。

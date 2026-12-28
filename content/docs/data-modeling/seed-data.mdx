@@ -557,6 +557,11 @@ if the row named none. A department, or the top unit of a group with companies b
 is refused when the seed loads
 ([The company a record belongs to](/docs/data-modeling/objects#the-company-a-record-belongs-to)).
 
+Seeded business units are held to the number of companies an organization may have, which is one in
+the community edition ([Several companies](/docs/permissions/administrator-guide#step-1--build-the-organization-business-units)).
+List a unit after its parent: a company that is read before the group above it counts as a second one
+beside it, and is left out with the reason in the seed's report.
+
 **At compile time**, for a record written as an object literal directly in
 `records`, TypeScript reports an unknown key immediately:
 

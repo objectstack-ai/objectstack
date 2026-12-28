@@ -33,6 +33,11 @@
  * before this one has committed by then, so its lines are in the second read.
  * Whoever comes after reads after this commit.
  *
+ * [#46412] A recompute that finds its totals stored already writes nothing, and
+ * reads again all the same. It counts as a write of the same totals at that
+ * moment, because it reads the parent under the lock a write takes, and so
+ * waits for the same savers (`summary-unmoved-parent.ts`).
+ *
  * Nothing is held for it and nothing is shared between processes, so it holds
  * between several servers of one deployment, for a parent on another datasource
  * than its lines, and for a driver without transactions. ⛔ It does not hold in

@@ -14,10 +14,12 @@
  * (objectui#10501), so it follows the permission policy of the render that
  * shows it rather than the one in force when the record arrived.
  *
- * Two writers fill it: `useLookupName` (the lookup cell's read of one id) and
- * a pick (objectstack#36046) — the record a picker handed back is the record
+ * Three writers fill it: `useLookupName` (the lookup cell's read of one id), a
+ * pick (objectstack#36046) — the record a picker handed back is the record
  * the id names, so the cell that stores the id draws its name and face from
- * it at once, before any read of the list or of the record.
+ * it at once, before any read of the list or of the record — and a list that
+ * read the names of all its references in one request (objectstack#46374), so
+ * its cells ask for none of them again.
  *
  * Kept in its own module, free of React, so the picker (`LookupField`) and the
  * cell renderers (the package barrel) share it without an import cycle.
@@ -69,6 +71,18 @@ export function rememberPickedRecords(
     const heldSchema = held?.state === 'ok' ? held.schema : undefined;
     referenceRecordCache.set(key, { state: 'ok', record, schema: schema ?? heldSchema });
   }
+}
+
+/**
+ * objectstack#46374 — keep the records a list read by id for its cells, as what
+ * their ids name.
+ */
+export function rememberReadRecords(
+  referenceTo: string,
+  records: ReadonlyArray<Record<string, unknown> | null | undefined>,
+  schema?: unknown,
+): void {
+  rememberPickedRecords(referenceTo, records, 'id', schema);
 }
 
 /**

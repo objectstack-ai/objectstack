@@ -430,13 +430,12 @@ export async function priorMasterIdsCallerReads(
  *
  * ⛔ No caller writes a row naming a related row it cannot read (#29029,
  * ruling records 6573561091 and 6663849489). A non-system write may name, in
- * a `master_detail`, `lookup` or `user` field, only a row the caller's own
+ * a `master_detail`, `lookup`, `user` or `tree` field, only a row the caller's own
  * read door returns, and that reference check runs BEFORE the rules
  * (`assertReferencesResolve`), so a rule never answers for a reference the
  * caller supplied and cannot read: the write answers `reference_not_found`.
  * The elevated value read therefore serves a related row the caller can read,
- * a value the row already stores (#29062), a `tree` parent, and a system
- * caller.
+ * a value the row already stores (#29062), and a system caller.
  *
  * Which ROWS a caller that is not SYSTEM may have read is a different
  * question, answered before any value is read:

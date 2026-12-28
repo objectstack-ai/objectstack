@@ -480,6 +480,45 @@ interface VisibleObjectExtension {
 }
 
 /**
+ * [ADR-0171 D3] A syncable package is never code, so no stack carries one.
+ *
+ * A package that declares `syncable: true` lives in the environment's store as
+ * a writable base and is synced with its files by `os pull` and `os push`.
+ * Built into a stack it would be registered from code beside its stored rows:
+ * two sources for each item, and the code one read-only in Studio. Refused on
+ * the schema rather than in `defineStack` alone, so every reader of a stack
+ * (`defineStack`, `os validate`, `os build`, the artifact reader) gives the
+ * same answer. The two commands read their source as authored and put it
+ * through this schema without the key.
+ *
+ * Judged per package: the stack's own manifest, and each `packages[i]` body's.
+ */
+function refuseSyncablePackageInStack(
+  config: { manifest?: unknown; packages?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  const judge = (manifest: unknown, path: (string | number)[]): void => {
+    if (typeof manifest !== 'object' || manifest === null) return;
+    const { id, syncable } = manifest as { id?: unknown; syncable?: unknown };
+    if (syncable !== true) return;
+    const [named, folder] = typeof id === 'string' && id !== '' ? [`Package '${id}'`, `packages/${id}/`] : ['This package', 'packages/<package id>/'];
+    ctx.addIssue({
+      code: 'custom',
+      path: [...path, 'syncable'],
+      message: `${named} declares \`syncable: true\`: it is stored in the environment and synced with its files, `
+        + 'so it is never built or loaded as code (ADR-0171). Keep it out of the stack: '
+        + `its files stay in \`${folder}\`, which no config imports. To ship it as code instead, remove \`syncable\`.`,
+    });
+  };
+  judge(config.manifest, ['manifest']);
+  if (!Array.isArray(config.packages)) return;
+  config.packages.forEach((entry: unknown, i: number) => {
+    if (typeof entry !== 'object' || entry === null) return;
+    judge((entry as { manifest?: unknown }).manifest, ['packages', i, 'manifest']);
+  });
+}
+
+/**
  * [ADR-0168 D3] Who writes a position extension: only an app's paired
  * `.custom` package. A package that is not a pair (`<base>.custom`, ADR-0146
  * D3) carrying `positionExtensions` is refused here, at the build — the same
@@ -2613,7 +2652,8 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(refuseAuthoredToolPlatformStamp)
   .superRefine(applyControlledByParentExtensionGate)
   .superRefine(applyPositionExtensionPairGate)
-  .superRefine(applyPermissionExtensionPairGate));
+  .superRefine(applyPermissionExtensionPairGate)
+  .superRefine(refuseSyncablePackageInStack));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;
 /** Post-parse shape of {@link ObjectStackDefinition} — defaults applied, transforms run (ADR-0122). */
