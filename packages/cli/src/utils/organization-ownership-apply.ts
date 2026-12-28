@@ -52,9 +52,7 @@ import {
   cloneNameOf,
   declarationsOf,
   findSettledClones,
-  rulesPassOf,
   notCheckedLine,
-  type RulesPass,
   type SettledClones,
   type SettledKind,
 } from './organization-ownership-settled-clones.js';
@@ -259,6 +257,12 @@ export type CeremonyStep = (typeof CEREMONY_STEPS)[number];
 /** The raw-SQL seam: the plan's reader plus the one write verb. */
 export interface ApplyExecutor extends PlanReader {
   execute(sql: string, params?: readonly unknown[]): Promise<void>;
+  /**
+   * An instant (ISO text) in the form the driver stores it in `table.column`
+   * (`IDataDriver.temporalFilterValue`): MySQL refuses the ISO spelling in a
+   * `datetime` column. Absent, the ISO text is bound as it is.
+   */
+  instant?(table: string, column: string, iso: string): unknown;
 }
 
 /**
@@ -479,10 +483,15 @@ export interface CeremonyCheckpoint {
   completed: Partial<Record<CeremonyStep, { at: string; summary: Record<string, number>; finished?: { at: string; summary: Record<string, number> } }>>;
   /**
    * The settlements a run completed without reading everything the deployment
-   * declares: the next run settles them again. `ruleNames`: what
-   * `sys_sharing_rule` held then, when that was the rules' first pass.
+   * declares: the next run settles them again.
    */
-  notLookedAt?: Partial<Record<CeremonyStep, { ruleNames?: string[] }>>;
+  notLookedAt?: CeremonyStep[];
+  /**
+   * The steps an earlier run stopped at and none has finished since, kept
+   * across a new digest, which starts `completed` over
+   * ({@link stepsAnEarlierRunStoppedAt}).
+   */
+  stoppedAt?: CeremonyStep[];
   /**
    * The `--metadata-choice` rows whose conflict this ceremony resolved, recorded
    * before the conflict's organization rows are deleted: a rerun after a crash
@@ -852,8 +861,8 @@ interface Run {
    * promotion pass mirror deletion re-runs, so a resumed run verifies afresh.
    */
   verifiedTemplateIds: Set<string>;
-  /** {@link rulesPassOf} the ledger as this run found it. */
-  rulesPass: RulesPass;
+  /** {@link stepsAnEarlierRunStoppedAt} the ledger as this run found it. */
+  stoppedAt: ReadonlySet<CeremonyStep>;
   /** The checkpoint this run writes into (set once the ledger is read). */
   checkpoint?: CeremonyCheckpoint;
   /** This apply's `history-renumber` verified `event_seq` and version uniqueness environment-wide. */
@@ -3215,7 +3224,7 @@ const blockedStep = (step: CeremonyStep, summary: Record<string, number>, blocke
  * row (ADR-0131 D14) keyed `(metadata_type, name)` — to `active`, read back.
  * `false` when the row already said so (nothing written).
  */
-async function setActivation(run: Run, type: string, name: string, packageId: string | null, active: boolean): Promise<boolean> {
+async function setActivation(run: Run, type: string, name: string, packageId: string | null, active: boolean, { onlyNew = false } = {}): Promise<boolean> {
   const [table] = presentTables(run, ACTIVATIONS);
   if (!table) {
     throw new Error(
@@ -3226,21 +3235,29 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
   const cols = (await columnsOf(run, table))!;
   const { sql } = databaseFor(run, table);
   const q = (c: string): string => sql.q(c, table);
-  const read = (): Promise<Record<string, unknown>[]> =>
-    sql.read(
+  // [ADR-0150 D4] A webhook's switch is its package's own, else the one that names no package.
+  const keyed = type === 'webhook' && cols.has('package_id');
+  const read = async (): Promise<Record<string, unknown>[]> => {
+    const rows = await sql.read(
       table,
-      `SELECT ${q('id')} AS ${q('id')}, ${q('active')} AS ${q('active')} FROM ${q(table)} WHERE ${q('metadata_type')} = ? AND ${q('name')} = ?`,
+      `SELECT ${q('id')} AS ${q('id')}, ${q('active')} AS ${q('active')}${keyed ? `, ${q('package_id')} AS ${q('package_id')}` : ''} FROM ${q(table)} WHERE ${q('metadata_type')} = ? AND ${q('name')} = ?`,
       [type, name],
     );
+    if (!keyed) return rows;
+    const of = (holder: string | null) => rows.filter((r) => text(r.package_id) === holder);
+    return [...of(packageId), ...(packageId === null ? [] : of(null))];
+  };
   const [row] = await read();
-  if (row && truthy(row.active) === active) return false;
-  const at = (run.opts.now ?? (() => new Date()))().toISOString();
+  if (row && (onlyNew || truthy(row.active) === active)) return false;
+  const now = (run.opts.now ?? (() => new Date()))().toISOString();
+  const { executor } = databaseFor(run, table);
+  const at = (column: string): unknown => (executor.instant ? executor.instant(table, column, now) : now);
   if (row) {
     await execute(
       run,
       table,
       `UPDATE ${q(table)} SET ${q('active')} = ?${cols.has('updated_at') ? `, ${q('updated_at')} = ?` : ''} WHERE ${q('id')} = ?`,
-      [sql.bind(active), ...(cols.has('updated_at') ? [at] : []), row.id],
+      [sql.bind(active), ...(cols.has('updated_at') ? [at('updated_at')] : []), row.id],
     );
   } else {
     const values: Record<string, unknown> = {
@@ -3249,8 +3266,8 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
       name,
       package_id: packageId,
       active: sql.bind(active),
-      created_at: at,
-      updated_at: at,
+      created_at: at('created_at'),
+      updated_at: at('updated_at'),
     };
     const keys = Object.keys(values).filter((c) => cols.has(c));
     await execute(
@@ -3421,9 +3438,11 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
   summary.undeclaredKept = rows.length - held.length;
   if (summary.undeclaredKept > 0) {
     notes.push(
-      `${table}: ${summary.undeclaredKept} seeded row(s) name a webhook no installed package declares any more ` +
-        `(${rows.filter((r) => !declared.has(String(r.name))).map((r) => String(r.id)).sort().join(', ')}). Each is an ` +
-        'ordinary webhook — it dispatches as itself, as it did in 18.0 — and stays.',
+      `${table}: ${summary.undeclaredKept} seeded row(s) name a webhook ${run.opts.declarationsIncomplete ? 'nothing this run could read declares' : 'no installed package declares any more'} ` +
+        `(${rows.filter((r) => !declared.has(String(r.name))).map((r) => String(r.id)).sort().join(', ')}). ` +
+        (run.opts.declarationsIncomplete
+          ? 'Each stays until a run that can read every declaration decides on it.'
+          : 'Each is an ordinary webhook — it dispatches as itself, as it did in 18.0 — and stays.'),
     );
   }
   const customized = held.filter((r) => truthy(r.customized));
@@ -4036,21 +4055,26 @@ const settledClonesOf = (run: Run, kind: SettledKind): Promise<SettledClones> =>
     plan: run.plan,
     sqlOf: (database) => run.databases.get(database)!.sql,
     declared: () => declarationsOf(kind, run.opts),
-    rules: run.rulesPass,
+    stoppedAt: run.stoppedAt,
   });
 
 /** Finish the clones `kind`'s settlement left unfinished: the two writes a clone's declaration owes, and what is only reported. */
-async function finishSettledClones(run: Run, step: CeremonyStep, kind: SettledKind): Promise<StepReport & Pick<SettledClones, 'notChecked' | 'ruleNames'>> {
-  const { due, undecided, notChecked, ruleNames } = await settledClonesOf(run, kind);
+async function finishSettledClones(run: Run, step: CeremonyStep, kind: SettledKind): Promise<StepReport & Pick<SettledClones, 'notChecked'>> {
+  const { due, undecided, notChecked } = await settledClonesOf(run, kind);
   const summary: Record<string, number> = {};
   const notes: string[] = [];
   for (const { table, id, clone, declared, packageId } of due) {
     // The grants first, the switch last: a clone is found by the missing switch row.
     // Then the grants once more: a server beside this run may have made some before it saw the switch.
     let grants = kind === 'sharing_rule' ? await removeDeclaredRuleGrants(run, declared) : 0;
-    if (await setActivation(run, kind, declared, packageId, false)) summary.activationRows = (summary.activationRows ?? 0) + 1;
-    if (kind === 'sharing_rule') grants += await removeDeclaredRuleGrants(run, declared);
+    const written = await setActivation(run, kind, declared, packageId, false, { onlyNew: true });
+    if (written && kind === 'sharing_rule') grants += await removeDeclaredRuleGrants(run, declared);
     if (grants > 0) summary.grantsRemoved = (summary.grantsRemoved ?? 0) + grants;
+    if (!written) {
+      notes.push(`${table} ${id}: the switch of the declared ${declared} was set while this run was at work, and stays as it was set.`);
+      continue;
+    }
+    summary.activationRows = (summary.activationRows ?? 0) + 1;
     summary.clonesFinished = (summary.clonesFinished ?? 0) + 1;
     notes.push(
       `${table} ${id}: ${clone} was made of the stored copy of the declared ${declared}, which is now switched off. ` +
@@ -4058,7 +4082,37 @@ async function finishSettledClones(run: Run, step: CeremonyStep, kind: SettledKi
     );
   }
   if (notChecked !== null) notes.push(notCheckedLine(notChecked));
-  return { step, status: 'done', summary, blockers: [], notes: [...notes, ...undecided], notChecked, ruleNames };
+  return { step, status: 'done', summary, blockers: [], notes: [...notes, ...undecided], notChecked };
+}
+
+/**
+ * Whether a package's own row still stands under a name `kind` declares: a
+ * settlement that saw the declaration leaves none, whatever the checkpoint
+ * records. Where the posture would refuse an edited one, a finished step is
+ * not taken back over it.
+ */
+async function seededRowsOwed(run: Run, kind: SettledKind): Promise<boolean> {
+  const { items } = await declarationsOf(kind, run.opts);
+  const names = [...new Set(items.map((d) => d.name))];
+  let owed = false;
+  for (const table of presentTables(run, kind === 'webhook' ? WEBHOOKS : SHARING_RULES)) {
+    const cols = await columnsOf(run, table);
+    if (!cols?.has('managed_by') || !cols.has('name') || !cols.has('customized')) continue;
+    const { sql } = databaseFor(run, table);
+    const seeded = predicateSql(sql, table, cols, [{ column: 'managed_by', in: SEEDED_PROVENANCE }]);
+    for (let i = 0; i < names.length; i += IN_CHUNK) {
+      const chunk = names.slice(i, i + IN_CHUNK);
+      const rows = await readAll(run, table, ['customized'], {
+        text: `(${seeded.text}) AND ${sql.q('name', table)} IN (${chunk.map(() => '?').join(', ')})`,
+        params: [...seeded.params, ...chunk],
+      });
+      const edited = rows.some((r) => truthy(r.customized));
+      if (edited && run.opts.posture !== 'single') return false;
+      // An unedited rule is the mirror deletion's.
+      owed ||= edited || (kind === 'webhook' && rows.length > 0);
+    }
+  }
+  return owed;
 }
 
 /** `a` with the counts of `b` added. */
@@ -4074,10 +4128,9 @@ const afterUnfinished = (step: CeremonyStep, kind: SettledKind, settle: (run: Ru
   const report = await settle(run);
   // Kept with the checkpoint, so the step is settled again by a run that can read what this one could not.
   const checkpoint = run.checkpoint!;
-  const unread: NonNullable<CeremonyCheckpoint['notLookedAt']> = { ...checkpoint.notLookedAt };
-  delete unread[step];
-  if (finished.notChecked !== null) unread[step] = finished.ruleNames ? { ruleNames: finished.ruleNames } : {};
-  if (Object.keys(unread).length > 0) checkpoint.notLookedAt = unread;
+  const unread = (checkpoint.notLookedAt ?? []).filter((s) => s !== step);
+  if (finished.notChecked !== null) unread.push(step);
+  if (unread.length > 0) checkpoint.notLookedAt = unread;
   else delete checkpoint.notLookedAt;
   return { ...report, summary: added(report.summary, finished.summary), notes: [...finished.notes, ...report.notes] };
 };
@@ -4266,7 +4319,7 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
     movedIn: new Map(),
     saved: new Map(),
     verifiedTemplateIds: new Set(),
-    rulesPass: { first: false, stoodThen: null },
+    stoppedAt: new Set(),
   };
   // Refuses (driver, catalog, an uninventoried table) before anything is written.
   run.plan = await planFor(run);
@@ -4276,11 +4329,14 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
   for (const warning of before.warnings) opts.onWarning?.(warning);
 
   const stored = await opts.ledger.read();
+  const stoppedAt = stepsAnEarlierRunStoppedAt(stored);
+  run.stoppedAt = new Set(stoppedAt);
   // The applied choices outlive a new digest: their rows are already resolved.
-  // So does what an earlier run could not look at.
+  // So do what an earlier run could not look at, and where it stopped.
   const applied = {
     ...(stored?.metadataChoicesApplied?.length ? { metadataChoicesApplied: [...stored.metadataChoicesApplied] } : {}),
-    ...(stored?.notLookedAt ? { notLookedAt: { ...stored.notLookedAt } } : {}),
+    ...(stored?.notLookedAt ? { notLookedAt: [...stored.notLookedAt] } : {}),
+    ...(stoppedAt.length ? { stoppedAt } : {}),
   };
   const checkpoint: CeremonyCheckpoint =
     stored && stored.ceremony === 'ADR-0131 D10' && stored.inventoryDigest === before.inventoryDigest
@@ -4289,7 +4345,6 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
   await validateMetadataChoices(run, new Set(checkpoint.metadataChoicesApplied ?? []));
   refuseUnreviewedChoices(run.plan, opts);
   run.checkpoint = checkpoint;
-  run.rulesPass = rulesPassOf(stored);
   for (const kind of Object.values(SETTLEMENTS)) {
     for (const warning of (await settledClonesOf(run, kind)).warnings) {
       if (before.warnings.includes(warning)) continue;
@@ -4297,8 +4352,12 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
       opts.onWarning?.(warning);
     }
   }
+  const owed = new Set<CeremonyStep>();
+  for (const [step, kind] of Object.entries(SETTLEMENTS) as Array<[CeremonyStep, SettledKind]>) {
+    if (checkpoint.completed[step] && (await seededRowsOwed(run, kind))) owed.add(step);
+  }
   /** A step an earlier run finished, having read what it needed. */
-  const doneOf = (s: CeremonyStep) => (checkpoint.notLookedAt?.[s] ? undefined : checkpoint.completed[s]);
+  const doneOf = (s: CeremonyStep) => (checkpoint.notLookedAt?.includes(s) || owed.has(s) ? undefined : checkpoint.completed[s]);
   const resumedFrom = CEREMONY_STEPS.filter((s) => doneOf(s));
   const steps: StepReport[] = [];
   const superseded = stored && stored.inventoryDigest !== before.inventoryDigest
@@ -4444,7 +4503,7 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
       continue;
     }
     // What a run that could not read every declaration settled stays in the summary of the one that could.
-    checkpoint.completed[step] = { at: now().toISOString(), summary: added(checkpoint.completed[step]?.summary ?? {}, report.summary) };
+    checkpoint.completed[step] = { at: now().toISOString(), summary: { ...added(checkpoint.completed[step]?.summary ?? {}, report.summary), ...(report.summary.undeclaredKept === undefined ? {} : { undeclaredKept: report.summary.undeclaredKept }) } };
     await opts.ledger.write(checkpoint, { complete: false, blocking: 0, advisory: 0 });
     // Later steps read the tables as this one left them.
     run.columns.clear();
@@ -4528,6 +4587,17 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
   };
 }
 
+/**
+ * The steps an earlier run stopped at and none has finished: the first one the
+ * stored checkpoint does not record, since the steps run in order, and those it
+ * carried from a checkpoint a new digest superseded.
+ */
+export function stepsAnEarlierRunStoppedAt(stored: CeremonyCheckpoint | null): CeremonyStep[] {
+  if (!stored) return [];
+  const first = CEREMONY_STEPS.find((s) => !stored.completed[s]);
+  return CEREMONY_STEPS.filter((s) => !stored.completed[s] && (s === first || stored.stoppedAt?.includes(s)));
+}
+
 /** Parse a checkpoint from the ledger row's `details`, or `null` when it holds none. */
 export function checkpointFromDetails(details: unknown): CeremonyCheckpoint | null {
   let parsed: unknown = details;
@@ -4541,12 +4611,16 @@ export function checkpointFromDetails(details: unknown): CeremonyCheckpoint | nu
   const cp = (parsed as { checkpoint?: unknown } | null)?.checkpoint as CeremonyCheckpoint | undefined;
   if (!cp || cp.ceremony !== 'ADR-0131 D10' || typeof cp.inventoryDigest !== 'string' || typeof cp.completed !== 'object') return null;
   const applied = Array.isArray(cp.metadataChoicesApplied) ? cp.metadataChoicesApplied.filter((x): x is string => typeof x === 'string') : [];
+  const stepsOf = (listed: unknown): CeremonyStep[] => (Array.isArray(listed) ? CEREMONY_STEPS.filter((s) => listed.includes(s)) : []);
+  const notLookedAt = stepsOf(cp.notLookedAt);
+  const stoppedAt = stepsOf(cp.stoppedAt);
   return {
     ceremony: cp.ceremony,
     inventoryDigest: cp.inventoryDigest,
     ...(typeof cp.shapeGeneration === 'number' ? { shapeGeneration: cp.shapeGeneration } : {}),
     completed: { ...cp.completed },
     ...(applied.length ? { metadataChoicesApplied: applied } : {}),
-    ...(cp.notLookedAt && typeof cp.notLookedAt === 'object' ? { notLookedAt: { ...cp.notLookedAt } } : {}),
+    ...(notLookedAt.length ? { notLookedAt } : {}),
+    ...(stoppedAt.length ? { stoppedAt } : {}),
   };
 }

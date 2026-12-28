@@ -14,10 +14,11 @@ import {
   type ApplySibling,
   type CeremonyCheckpoint,
   type DeclaredSharingRulesPort,
+  stepsAnEarlierRunStoppedAt,
   type DeclaredWebhooksPort,
 } from './organization-ownership-apply.js';
 import { Sql, type OrganizationOwnershipPlan, type PlanReader } from './organization-ownership-plan.js';
-import { declarationsOf, findSettledClones, rulesPassOf } from './organization-ownership-settled-clones.js';
+import { declarationsOf, findSettledClones } from './organization-ownership-settled-clones.js';
 
 type ServiceLookup = { getService(name: string): unknown };
 
@@ -111,7 +112,7 @@ export async function settledCloneWarnings(opts: {
   /** `incomplete`: why that boot holds fewer declarations than the deployment, or `null`. */
   declaring(): Promise<{ kernel: ServiceLookup; incomplete: string | null; shutdown(): Promise<unknown> }>;
 }): Promise<string[]> {
-  const rules = rulesPassOf(await recordedCheckpoint(opts.plan, opts.reader));
+  const stoppedAt = new Set(stepsAnEarlierRunStoppedAt(await recordedCheckpoint(opts.plan, opts.reader)));
   const out = new Set<string>();
   let declaring: Awaited<ReturnType<typeof opts.declaring>> | undefined;
   let failure: string | null = null;
@@ -134,7 +135,7 @@ export async function settledCloneWarnings(opts: {
           }
           return { items: [], disabled: [], incomplete: failure };
         },
-        rules,
+        stoppedAt,
       });
       for (const warning of warnings) out.add(warning);
     }

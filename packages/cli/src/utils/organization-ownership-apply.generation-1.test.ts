@@ -38,6 +38,7 @@ import { buildOrganizationOwnershipPlan, inventoryDigest } from './organization-
 import {
   applyOrganizationOwnership,
   CEREMONY_STEPS,
+  checkpointFromDetails,
   DECLARED_WEBHOOK_REF_PREFIX,
   reviewedConflictsOf,
   type ApplyExecutor,
@@ -50,6 +51,7 @@ import {
 } from './organization-ownership-apply.js';
 // Clocked windows measure behaviour, never loading: the ceremony's dynamic
 // imports are paid here, at collection (`check:test-source-alias`).
+import '@objectstack/cloud-connection';
 import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
 import '@objectstack/metadata-protocol';
@@ -58,6 +60,7 @@ import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 const ORG = 'org_default';
 
@@ -65,6 +68,10 @@ let dir: string;
 let db: Database.Database;
 let writes: string[];
 let tightened: NotNullColumn[];
+/** Statements the database refuses, as MySQL refused the switch's timestamp; none by default. */
+let refused: RegExp | null;
+/** What each raw timestamp write asked the driver to spell, `table.column`. */
+let instants: string[];
 
 function executor(): ApplyExecutor {
   return {
@@ -74,8 +81,13 @@ function executor(): ApplyExecutor {
       return db.prepare(sql).all(...(params as unknown[])) as Record<string, unknown>[];
     },
     async execute(sql, params = []) {
+      if (refused?.test(`${sql} ${params.join(' ')}`)) throw new Error('refused by the database');
       writes.push(sql);
       db.prepare(sql).run(...(params as unknown[]));
+    },
+    instant: (table, column, iso) => {
+      instants.push(`${table}.${column}`);
+      return iso.replace('T', ' ').replace('Z', '');
     },
   };
 }
@@ -149,7 +161,7 @@ async function apply(
     ...(opts.webhooks === false ? {} : { declaredWebhooks: { async list() { return opts.webhookList ?? WEBHOOKS; } } }),
     ...(opts.rules === false
       ? {}
-      : { declaredSharingRules: { async rules() { return RULES.map((name) => ({ name, refused: null, packageId: 'com.example.app' })); } } }),
+      : { declaredSharingRules: { async rules() { return RULES.map((name) => ({ name, refused: null, packageId: 'com.example.app', object: 'crm_deal' })); } } }),
     ...(opts.notNull === false ? {} : { notNull: opts.notNullPort ?? notNull }),
     door: {
       async save(type, name) {
@@ -185,6 +197,8 @@ beforeEach(() => {
   db = new Database(join(dir, 'fixture.db'));
   writes = [];
   tightened = [];
+  refused = null;
+  instants = [];
   db.exec(`
     CREATE TABLE sys_organization (id TEXT PRIMARY KEY, slug TEXT);
     INSERT INTO sys_organization VALUES ('${ORG}', 'default');
@@ -466,6 +480,127 @@ describe('ownership shape generation 1 — the ceremony steps an 18.0 database o
     await apply();
     expect(rows(`SELECT name, package_id, active FROM sys_metadata_activation WHERE metadata_type = 'webhook' AND name = 'deal_won'`))
       .toEqual([{ name: 'deal_won', package_id: 'com.example.app', active: 1 }]);
+  });
+
+  it('5a/5c every timestamp of a switch row is bound in the form the driver stores it in', async () => {
+    db.exec(`INSERT INTO sys_metadata_activation (id, metadata_type, name, package_id, active) VALUES ('act_on', 'webhook', 'lead_scored', 'com.example.app', 1)`);
+    await apply();
+    const stamps = rows(`SELECT name, created_at, updated_at FROM sys_metadata_activation ORDER BY name`);
+    const at = '2026-10-19 00:00:00.000';
+    expect(stamps).toEqual([
+      { name: 'deal_won', created_at: at, updated_at: at },
+      { name: 'lead_scored', created_at: null, updated_at: at },
+      { name: 'share_collides', created_at: at, updated_at: at },
+      { name: 'share_custom', created_at: at, updated_at: at },
+    ]);
+    expect(new Set(instants)).toEqual(new Set(['sys_metadata_activation.created_at', 'sys_metadata_activation.updated_at']));
+  });
+
+  /** The switch rows, by declared name: `1` on, `0` off. */
+  const switches = () => Object.fromEntries(rows(`SELECT name, active FROM sys_metadata_activation`).map((r) => [r.name, r.active]));
+  const SETTLED = { deal_won: 1, lead_scored: 0, share_collides: 0, share_custom: 0 };
+
+  it('5a/5c a run stopped at a refused switch keeps the copy under its name, and the re-run finishes', async () => {
+    const l = ledger();
+    refused = /INSERT INTO "sys_metadata_activation"/;
+    await expect(apply(l)).rejects.toThrow('The write to sys_metadata_activation failed');
+    expect(Object.keys(l.stored()!.completed)).not.toContain('declared-webhooks');
+    expect(rows(`SELECT name FROM sys_webhook WHERE id = 'whk_edited'`)).toEqual([{ name: 'lead_scored' }]);
+    refused = null;
+    expect((await apply(l)).complete).toBe(true);
+    expect(switches()).toEqual(SETTLED);
+  });
+
+  // What an earlier release left when the database refused a switch: each copy of that step renamed, no switch written.
+  const RENAMED_WEBHOOK = `
+    UPDATE sys_webhook SET name = 'lead_scored_custom', managed_by = 'admin', customized = 0,
+      definition_json = json_remove(json_set(definition_json, '$.name', 'lead_scored_custom'), '$._provenance', '$._packageId', '$._packageVersion') WHERE id = 'whk_edited';`;
+  const RENAMED_RULES = `
+    UPDATE sys_sharing_rule SET name = name || '_custom', managed_by = 'admin', customized = 0 WHERE id IN ('rule_custom', 'rule_collides');
+    -- The seeder's row of another rule, which says that it ran here.
+    INSERT INTO sys_sharing_rule VALUES ('rule_seeded', '${ORG}', 'share_retired', 'crm_deal', 'package', 0);`;
+  /** An earlier run the database stopped at the first switch of `type`. */
+  const stopAt = async (type: 'webhook' | 'sharing_rule') => {
+    const l = ledger();
+    refused = new RegExp(`INSERT INTO "sys_metadata_activation".* ${type} `);
+    await expect(apply(l)).rejects.toThrow('The write to sys_metadata_activation failed');
+    refused = null;
+    return l;
+  };
+  const recovered = (report: OrganizationOwnershipApplyReport, name: string) =>
+    step(report, name).notes.filter((n) => n.includes('was made of the stored copy of the declared'));
+
+  it('5a ⭐ a webhook clone an earlier release left with its declaration on: the re-run switches the declaration off, and says so', async () => {
+    const l = await stopAt('webhook');
+    db.exec(`${RENAMED_WEBHOOK}
+      -- The administrator's own, under a clone's name: its definition does not name it.
+      INSERT INTO sys_webhook (id, name, managed_by, customized, active, definition_json) VALUES ('own_hook', 'task_changed_custom', 'admin', 0, 1, '{"timeoutMs":5}');
+    `);
+    const report = await apply(l);
+    expect(report.complete).toBe(true);
+    expect(switches()).toEqual(SETTLED);
+    expect(recovered(report, 'declared-webhooks')).toEqual([expect.stringContaining('lead_scored_custom')]);
+  });
+
+  it('5c ⭐ rule clones an earlier release left with their declarations on: the re-run switches those off, and says so', async () => {
+    const l = await stopAt('sharing_rule');
+    db.exec(RENAMED_RULES);
+    const report = await apply(l);
+    expect(report.complete).toBe(true);
+    expect(switches()).toEqual(SETTLED);
+    expect(recovered(report, 'declared-rule-copies')).toHaveLength(2);
+    // The stale grant under the declared rule's name goes with its switch, as on a first run.
+    expect(rows(`SELECT id FROM sys_record_share ORDER BY id`).map((r) => r.id)).toEqual(['grant_custom', 'grant_own']);
+  });
+
+  it('5c the stop is remembered across a new inventory digest whose first run stops at an earlier step', async () => {
+    const l = await stopAt('sharing_rule');
+    db.exec(RENAMED_RULES);
+    await l.write({ ...l.stored()!, inventoryDigest: 'superseded' }, { complete: false, blocking: 0, advisory: 0 });
+    refused = /INSERT INTO "sys_platform_setting_audit"|DELETE FROM "sys_email"|UPDATE "sys_webhook"/;
+    db.exec(`INSERT INTO sys_setting_audit VALUES ('aud_late', '2026-10-19T12:00:03Z', '${ORG}', 'auth', 'x', 'global', 'set', 'fnv32:4', 0)`);
+    await expect(apply(l)).rejects.toThrow('refused by the database');
+    expect(l.stored()!.stoppedAt).toEqual(['declared-rule-copies']);
+    expect(Object.keys(l.stored()!.completed)).not.toContain('sibling-moves');
+    // As the command reads it back from the ledger row.
+    expect(checkpointFromDetails({ checkpoint: l.stored() })?.stoppedAt).toEqual(['declared-rule-copies']);
+    refused = null;
+    expect((await apply(l)).complete).toBe(true);
+    expect(switches()).toEqual(SETTLED);
+  });
+
+  it('5c CONTROL a run that stopped before the rule step made no rule clone: the administrator\'s own rule under such a name switches nothing off', async () => {
+    db.exec(`DELETE FROM sys_sharing_rule WHERE id <> 'rule_own'; UPDATE sys_sharing_rule SET name = 'share_custom_custom'`);
+    const l = await stopAt('webhook');
+    db.exec(RENAMED_WEBHOOK);
+    const report = await apply(l);
+    expect(report.complete).toBe(true);
+    expect(switches()).toEqual({ deal_won: 1, lead_scored: 0 });
+    expect(recovered(report, 'declared-rule-copies')).toEqual([]);
+    expect(rows(`SELECT id FROM sys_record_share WHERE source_id = 'share_custom'`)).toHaveLength(1);
+  });
+
+  it('5c CONTROL a declared rule whose stored copy still stands was not cloned, though the run stopped in the rule step', async () => {
+    db.exec(`
+      UPDATE sys_sharing_rule SET customized = 0 WHERE id = 'rule_custom';
+      INSERT INTO sys_sharing_rule VALUES ('rule_named', '${ORG}', 'share_custom_custom', 'crm_deal', 'admin', 0);
+    `);
+    const l = await stopAt('sharing_rule');
+    db.exec(`UPDATE sys_sharing_rule SET name = 'share_collides_custom' WHERE id = 'rule_collides'`);
+    const report = await apply(l);
+    expect(report.complete).toBe(true);
+    expect(switches()).toEqual({ deal_won: 1, lead_scored: 0, share_collides: 0 });
+    expect(recovered(report, 'declared-rule-copies')).toEqual([expect.stringContaining('share_collides_custom')]);
+  });
+
+  it('5a/5c CONTROL on a first run, an administrator\'s own item under a clone\'s name switches nothing off', async () => {
+    db.exec(`
+      DELETE FROM sys_webhook; DELETE FROM sys_sharing_rule;
+      INSERT INTO sys_webhook (id, name, managed_by, customized, active, definition_json) VALUES ('own_hook', 'lead_scored_custom', 'admin', 0, 1, '{"name":"lead_scored_custom"}');
+      INSERT INTO sys_sharing_rule VALUES ('rule_own', '${ORG}', 'share_custom_custom', 'crm_deal', 'admin', 0), ('rule_seeded', '${ORG}', 'share_retired', 'crm_deal', 'package', 0);
+    `);
+    expect((await apply()).complete).toBe(true);
+    expect(switches()).toEqual({});
   });
 
   it('5a without the declared webhooks to read, a seeded row blocks the step and nothing is deleted', async () => {

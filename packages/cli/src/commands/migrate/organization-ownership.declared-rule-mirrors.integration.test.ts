@@ -96,7 +96,8 @@ const stackConfig = () => ({
     },
   ],
   requires: ['webhooks'],
-  webhooks: [{ name: 'deal_changed', object: 'crm_deal', triggers: ['create'], url: 'https://hooks.example/deal' }],
+  webhooks: [{ name: 'deal_changed', object: 'crm_deal', triggers: ['create'], url: 'https://hooks.example/deal' },
+    { name: 'deal_closed', object: 'crm_deal', triggers: ['update'], url: 'https://hooks.example/closed' }],
   sharingRules: DECLARED.map((name) => ({
     name,
     type: 'criteria',
@@ -351,6 +352,15 @@ describe('os migrate organization-ownership on a database whose packages declare
         `SELECT 'hook_clone', id, 'deal_changed_custom', 'Deal', 'crm_deal', '["create"]', 'https://hooks.example/own', 'post', 1, 'admin', 0 ` +
         `FROM sys_organization WHERE slug = 'default'`,
     );
+    // A row the retired seeder wrote for a declared webhook, which nobody edited.
+    sql(
+      'INSERT INTO sys_webhook (id, organization_id, name, label, object_name, triggers, url, method, active, managed_by, customized) ' +
+        `SELECT 'whk_seeded', id, 'deal_closed', 'Closed', 'crm_deal', '["update"]', 'https://hooks.example/closed', 'post', 1, 'package', 0 ` +
+        `FROM sys_organization WHERE slug = 'default'`,
+    );
+    const seededHook = () => sql(`SELECT id FROM sys_webhook WHERE id = 'whk_seeded'`);
+    const recorded = () => JSON.parse(String(sql('SELECT details FROM sys_migration WHERE id = ?', ORGANIZATION_OWNERSHIP_MIGRATION_ID)[0]!.details)).checkpoint;
+    const notLookedAt = () => recorded().notLookedAt;
     // The lifecycle-classed objects have a database of their own, so the plan reads two.
     const telemetry = new Database(join(dir, 'telemetry.db'));
     telemetry.exec(`CREATE TABLE sys_audit_log (id TEXT PRIMARY KEY, object_name TEXT, record_id TEXT, old_value TEXT, new_value TEXT);
@@ -381,7 +391,12 @@ describe('os migrate organization-ownership on a database whose packages declare
       outside = await run([...planArgs, join(dir, 'plan-3.json')]);
       writeFileSync(config, `throw new Error('refused by the test');\n`);
       unloadable = await run([...planArgs, join(dir, 'plan-4.json')]);
+      // The two settlements not reached yet, as on a database that is upgraded for the first time.
+      const checkpoint = recorded();
+      for (const step of ['declared-webhooks', 'declared-rule-copies']) delete checkpoint.completed[step];
+      sql('UPDATE sys_migration SET details = ? WHERE id = ?', JSON.stringify({ checkpoint }), ORGANIZATION_OWNERSHIP_MIGRATION_ID);
       applied.push(await applyOf('plan-4.json', 'apply-4.json'));
+      expect([seededHook(), notLookedAt()]).toEqual([[{ id: 'whk_seeded' }], ['declared-webhooks', 'declared-rule-copies']]);
       renameSync(join(dir, 'kept.mjs'), config);
 
       // An installed package this release does not load.
@@ -408,6 +423,8 @@ describe('os migrate organization-ownership on a database whose packages declare
       [expect.stringMatching(/refused by the test/)], [expect.stringMatching(/1 installed package\(s\) did not load/)],
     ]);
     expect(sql('SELECT COUNT(*) AS n FROM sys_metadata_activation')).toEqual([{ n: 0 }]);
+    // The configuration loads again in the second one, and with it the declaration that row is a copy of.
+    expect([seededHook(), notLookedAt()]).toEqual([[], ['declared-webhooks', 'declared-rule-copies']]);
     for (const [{ payload, exitCode }, why] of [
       [outside, /no objectstack\.config\.ts/], [unloadable, /refused by the test/], [notLoaded, /1 installed package\(s\) did not load/],
     ] as const) {
@@ -437,6 +454,8 @@ describe('os migrate organization-ownership on a database whose packages declare
     expect(sql(`SELECT name, package_id, active FROM sys_metadata_activation WHERE metadata_type = 'sharing_rule'`)).toEqual([
       { name: DECLARED[0], package_id: 'com.test.declared_rule_mirrors', active: 0 },
     ]);
+
+    expect(notLookedAt()).toBeUndefined();
 
     // Every address the lines print is one the door itself takes, as printed.
     const lines = [...report.warnings, ...report.steps.flatMap((s: { notes: string[] }) => s.notes)].join('\n');

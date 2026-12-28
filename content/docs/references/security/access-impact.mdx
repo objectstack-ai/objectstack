@@ -246,7 +246,7 @@ This schema accepts one of the following structures:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **sharingModel** | `{ object: string; sharingModel: Enum<'private' \| 'public_read' \| 'public_read_write'> \| null }` | ✅ | A proposed default visibility for an installed app's object |
+| **sharingModel** | `{ object: string; sharingModel: Enum<'private' \| 'company_read' \| 'company_read_write' \| 'public_read' \| …> \| null }` | ✅ | A proposed default visibility for an installed app's object |
 | **limit** | `integer` | optional | How many people the page lists (default 50) |
 | **offset** | `integer` | optional | How many people the page skips |
 
@@ -255,7 +255,7 @@ This schema accepts one of the following structures:
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **object** | `string` | ✅ | The installed app's object |
-| **sharingModel** | `Enum<'private' \| 'public_read' \| 'public_read_write'> \| null` | ✅ | The proposed default visibility; null: the app's value |
+| **sharingModel** | `Enum<'private' \| 'company_read' \| 'company_read_write' \| 'public_read' \| …> \| null` | ✅ | The proposed default visibility; null: the app's value |
 
 ---
 

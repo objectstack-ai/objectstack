@@ -11,6 +11,7 @@
  */
 
 import {
+    carryAdmittedSession,
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
     matchInboundHookRoute, PackageScopedNameRefusedError,
 } from '@objectstack/core';
@@ -291,7 +292,9 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     // `userId` stays the impersonated user. Absent on the user's own request.
     // `AutomationContext.impersonatedBy` names its readers.
     if (typeof ec?.impersonatedBy === 'string' && ec.impersonatedBy.trim()) automationContext.impersonatedBy = ec.impersonatedBy.trim();
-    return automationContext;
+    // The session that admitted the caller, for the hooks of the run's own
+    // writes (`admitted-session.ts`, `@objectstack/core`).
+    return carryAdmittedSession(ec, automationContext);
 }
 
 /**

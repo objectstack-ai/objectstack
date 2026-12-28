@@ -62,6 +62,7 @@ const CARRIERS: Readonly<Record<string, Role>> = {
   'packages/plugins/plugin-security/src/record-reach-report.ts': 'reads',
   'packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts': 'forwards',
   'packages/plugins/plugin-security/src/security-plugin-permission-sets.ts': 'reads',
+  'packages/plugins/plugin-sharing/src/own-company-default.ts': 'reads',
   'packages/runtime/src/domains/mcp-authoring.ts': 'forwards',
   'packages/runtime/src/domains/mcp-package-docs.ts': 'forwards',
   'packages/runtime/src/flow-run-principal.ts': 'forwards',

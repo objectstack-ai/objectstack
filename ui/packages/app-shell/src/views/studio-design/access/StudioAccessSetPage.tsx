@@ -42,7 +42,7 @@
  */
 
 import * as React from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
   Checkbox,
@@ -284,7 +284,6 @@ function AccessSetPage({
   const { c: pc } = usePermissionSetsCopy();
   const client = useMetadataClient();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
   const tab = studioAccessSetTabOf(searchParams);
   const { label: objectLabel } = useObjectLabels();
@@ -377,9 +376,10 @@ function AccessSetPage({
   React.useEffect(() => {
     if (!dirty) return undefined;
     return registerUnsavedEdits(c('save.leave'), {
-      keeps: (url) => url.pathname === pathname && url.searchParams.get(STUDIO_ACCESS_SET_PARAM) === name,
+      // The browser's own path: the router's leaves out the prefix the Console is served under.
+      keeps: (url) => url.pathname === window.location.pathname && url.searchParams.get(STUDIO_ACCESS_SET_PARAM) === name,
     });
-  }, [dirty, c, pathname, name]);
+  }, [dirty, c, name]);
 
   const declared = data.declaredCapabilities;
   const change = React.useCallback(

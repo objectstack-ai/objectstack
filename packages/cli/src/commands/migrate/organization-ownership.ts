@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
+import type { IDataDriver } from '@objectstack/spec/contracts';
 import { resolveTenancyPosture } from '@objectstack/types';
 import {
   installedPackagesOf,
@@ -96,6 +97,12 @@ function undeclaredReasonOf(composition: SchemaMigrationComposition): string | n
 /** Who the ceremony's metadata saves name as their actor. */
 const CEREMONY_ACTOR = 'os migrate organization-ownership';
 
+/** The driver's own storage form of an instant, for the ceremony's raw writes ({@link ApplyExecutor.instant}). */
+function storedInstantOf(driver: unknown): NonNullable<ApplyExecutor['instant']> {
+  const { temporalFilterValue } = driver as Pick<IDataDriver, 'temporalFilterValue'>;
+  return (table, column, iso) => (temporalFilterValue ? temporalFilterValue.call(driver, table, column, iso) : iso);
+}
+
 /**
  * The databases beside the primary this boot provisioned — the `telemetry`
  * sibling an `OS_TELEMETRY_DB` deployment keeps its lifecycle-classed objects
@@ -126,6 +133,7 @@ async function ceremonySiblings(stack: {
         execute: async (sql, params) => {
           await exec(sql, params ? [...params] : []);
         },
+        instant: storedInstantOf(telemetry),
       },
     });
   }
@@ -826,6 +834,7 @@ export default class OrganizationOwnershipCeremony extends Command {
         execute: async (sql, params) => {
           await exec(sql, params ? [...params] : []);
         },
+        instant: storedInstantOf(stack.driver),
       };
       const ledger: CeremonyLedgerPort = {
         read: async () => checkpointFromDetails((await readDataMigrationFlag(engine, ORGANIZATION_OWNERSHIP_MIGRATION_ID))?.details),

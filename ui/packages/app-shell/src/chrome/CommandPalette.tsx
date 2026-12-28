@@ -69,6 +69,10 @@ import { appAddressSegment, appIdentityKey, filterActiveApps, isSameApp } from '
 import { navigationNames } from '../console/appObjectScope.js';
 import { getIcon } from '../utils/getIcon.js';
 import { AppMark } from '../layout/AppMark.js';
+import { areasOnAppAddress, hasAreas, visibleAppAreas } from '../layout/appAreas.js';
+import { pageAddress } from '../layout/areaPages.js';
+import { useAreaLabel } from '../layout/MenuAppAreas.js';
+import { SIDEBAR_AREA_STATE } from '../layout/sidebarAreaElection.js';
 import { useRecentItems } from '../context/RecentItemsProvider.js';
 import { useRecentItemLabel } from '../hooks/useRecentItemLabel.js';
 import { recentItemObject } from '../console/home/recentItemTypeLabel.js';
@@ -78,7 +82,7 @@ import { ErrorBoundary } from './ErrorBoundary.js';
 import { confirmUnsavedLeave } from './unsavedEdits.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { resolveHref, resolveNavItemLabel } from '@object-ui/layout';
-import type { NavigationItem } from '@object-ui/types';
+import type { NavigationArea, NavigationItem } from '@object-ui/types';
 import { findByName, useNavTargetLabel, useObjectRecordNoun, type NavTargetLabelOptions } from '../hooks/useNavTargetLabel.js';
 import { readObjectsByName } from '../hooks/useObjectPresence.js';
 import { useNavTargetColor } from '../hooks/useNavTargetIcon.js';
@@ -90,7 +94,7 @@ import type { PkgEntry } from '../views/studio-design/packages-io.js';
 import { isPackageLessItem, packageLessItemPath } from '../views/studio-design/studioScope.js';
 import { studioItemPath } from '../views/studio-design/studioAddress.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
-import { flattenNavigationWithGroups, useAppReportEntries } from '../views/appReportIndex.js';
+import { flattenNavigationWithGroups, useAppReportEntries, type NavigationLeaf } from '../views/appReportIndex.js';
 import { navEntryKeywords, paletteNavEntryHit } from './paletteNavKeywords.js';
 import { PaletteNavEntryText } from './PaletteNavEntryText.js';
 import { useServedApps } from '../hooks/useLauncherApps.js';
@@ -399,7 +403,13 @@ function CommandPaletteBody(
   // the page holds unsaved edits (objectui#13253): it navigates from a
   // palette item, which no page's link guard sees. Cancel keeps the page and
   // its edits; OK, or a clean page, goes at once.
-  const leaveTo = (to: string) => runCommand(() => confirmUnsavedLeave(() => navigate(to)));
+  // An entry of an area names it in `state` (`navAreaState`); picked on its own
+  // page it only turns the sidebar to that area, so no second history entry of
+  // the page is made, as pressing the area makes none.
+  const leaveTo = (to: string, state?: object) => {
+    const replace = to === pageAddress(location);
+    runCommand(() => confirmUnsavedLeave(() => (state ? navigate(to, { state, replace }) : navigate(to))));
+  };
   // objectstack#39038 — a navigation entry opens where its sidebar row's link
   // does (`resolveHref`): a `_blank` address in a new tab, leaving this page
   // as it is; an address with a scheme by a document load, which the router
@@ -412,7 +422,7 @@ function CommandPaletteBody(
     if (external) runCommand(() => window.open(href, '_blank', 'noopener,noreferrer'));
     // A server path is a document load too, by the url action's rule (objectstack#40204).
     else if (server || /^([a-z][a-z\d+.-]*:|\/\/)/i.test(href)) runCommand(() => confirmUnsavedLeave(() => window.location.assign(href)));
-    else leaveTo(href);
+    else leaveTo(href, navAreaState(item));
   };
 
   // The active app's navigation entries as the sidebar shows them to this
@@ -426,9 +436,56 @@ function CommandPaletteBody(
   // `requiredPermissions`, by a runtime-capability gate, or by its group's
   // `visible`, and opened it empty. Each entry keeps the groups it sits in,
   // shown before it as 「分组 › 页面」 (objectstack#39055).
-  const navLeaves = gates ? flattenNavigationWithGroups(navEntriesShownToMember(activeApp?.navigation || [], gates)) : [];
+  //
+  // objectstack#46479 — of an app that declares areas the sidebar draws one
+  // area at a time and never `navigation` beside them, so the entries here are
+  // those of every area it offers this member, by its own functions
+  // (`areasOnAppAddress`, `visibleAppAreas`): *Other*, which holds what
+  // `navigation` does, is one of them. The area stands first in an entry's
+  // path wherever the menus name it (`hasAreas`: one area alone is an ordinary
+  // app). An entry two areas hold is listed once for each, told apart by that
+  // name, and opens in the area it names (`navAreaState`).
+  const appAreas = useMemo(() => areasOnAppAddress(apps, activeApp), [apps, activeApp]);
+  // Asked only while open: a closed palette reads nothing (objectui#11863).
+  const checkDocTarget = useNavDocTargetCheck(
+    open && gates ? [activeApp?.navigation, ...appAreas.map((area) => area.navigation)] : [],
+  );
+  const areaLabel = useAreaLabel();
+  const shownAreas = gates ? visibleAppAreas(appAreas, { ...gates, checkDocTarget, hasActionHandler: true }) : [];
+  const navLeaves: Array<NavigationLeaf & { area?: NavigationArea }> = !gates
+    ? []
+    : shownAreas.length === 0
+      ? flattenNavigationWithGroups(navEntriesShownToMember(activeApp?.navigation || [], gates))
+      : shownAreas.flatMap((area) =>
+          flattenNavigationWithGroups(navEntriesShownToMember(area.navigation, gates)).map((leaf) =>
+            // A copy of the entry: a host may put one entry object in two areas.
+            hasAreas(shownAreas) ? { ...leaf, item: { ...leaf.item }, area } : leaf,
+          ),
+        );
   const navItems = navLeaves.map((leaf) => leaf.item);
-  const navGroups = new Map(navLeaves.map((leaf) => [leaf.item, leaf.groups]));
+  const navLeafOf = new Map(navLeaves.map((leaf) => [leaf.item, leaf]));
+  /** What an entry sits in, outermost first: its area, then its groups. */
+  const navPath = (item: NavigationItem): Array<{ label: string; keywords: string[] }> => {
+    const { area, groups = [] } = navLeafOf.get(item) ?? {};
+    return [
+      ...(area ? [{ label: areaLabel(area), keywords: [] }] : []),
+      ...groups.map((group) => ({ label: navLabel(group), keywords: navEntryKeywords(group) })),
+    ];
+  };
+  /** The entry's id among all areas': an id is only told apart within one menu. */
+  const navRowId = (item: NavigationItem): string => {
+    const area = navLeafOf.get(item)?.area;
+    return area ? `${area.id}/${item.id}` : item.id;
+  };
+  /** A row's cmdk value: the rows of one page, in two areas or two groups, need two. */
+  const navRowValue = (item: NavigationItem, value: string): string =>
+    navPath(item).length > 0 ? `${value} ${navRowId(item)}` : value;
+  /** What tells the sidebar which area the entry was picked in, as pressing that area does. */
+  const navAreaState = (item: NavigationItem): object | undefined => {
+    const area = navLeafOf.get(item)?.area;
+    return area && { [SIDEBAR_AREA_STATE]: area.id };
+  };
+  const openNavPage = (item: NavigationItem) => leaveTo(resolveHref(item, baseUrl, templateContext).href, navAreaState(item));
 
   // The entries the palette shows for the query: a navigation entry or app by
   // its label and its machine name, a built-in command by its label and its
@@ -441,13 +498,11 @@ function CommandPaletteBody(
   // served already merged for the viewer's locale; only when its own terms
   // miss, and then the row names the keyword that found it. The groups it
   // sits in find it too, by their label or their `keywords` (a renamed
-  // group's old name), so a group hit lists the visible entries under it.
+  // group's old name), so a group hit lists the visible entries under it; an
+  // area's name does the same (objectstack#46479).
   const navKeywordHits = new Map<NavigationItem, string>();
   const matchesNav = (item: NavigationItem, ...terms: Array<string | undefined>) => {
-    const groups = (navGroups.get(item) ?? []).map((group) => ({
-      terms: [navLabel(group)],
-      keywords: navEntryKeywords(group as { keywords?: unknown }),
-    }));
+    const groups = navPath(item).map(({ label, keywords }) => ({ terms: [label], keywords }));
     const hit = paletteNavEntryHit(inputValue, terms, navEntryKeywords(item as { keywords?: unknown }), groups);
     if (hit.keyword !== undefined) navKeywordHits.set(item, hit.keyword);
     return hit.found;
@@ -455,7 +510,7 @@ function CommandPaletteBody(
   const navEntryText = (item: NavigationItem) => (
     <PaletteNavEntryText
       label={navLabel(item)}
-      groups={(navGroups.get(item) ?? []).map((group) => navLabel(group))}
+      groups={navPath(item).map(({ label }) => label)}
       keyword={navKeywordHits.get(item)}
     />
   );
@@ -476,9 +531,7 @@ function CommandPaletteBody(
   // objectstack#39168 — a `doc` entry too, by its label and the doc and book
   // it names, opening the address its sidebar row opens; only one the sidebar
   // draws, by the sidebar's own readability answer (`useNavDocTargetCheck`,
-  // which passes every entry until it knows). Asked only while open: a closed
-  // palette reads nothing (objectui#11863).
-  const checkDocTarget = useNavDocTargetCheck(open && gates ? [activeApp?.navigation] : []);
+  // which passes every entry until it knows).
   const addressItems = navItems.filter(
     (item) =>
       ((item.type === 'component' && matchesNav(item, navLabel(item), item.componentRef)) ||
@@ -551,12 +604,16 @@ function CommandPaletteBody(
   const studioFlows = studio.flows.filter(studioMatches);
 
   // Whitelist of object names visible in this app's nav — used as the search
-  // scope so we don't fan out to every object in the tenant.
+  // scope so we don't fan out to every object in the tenant. Each once: an
+  // object two areas list is searched, and its hits are shown, once.
   const searchableObjectNames = useMemo(
-    () =>
-      navItems
-        .filter((i) => i.type === 'object' && typeof i.objectName === 'string')
-        .map((i) => i.objectName as string),
+    () => [
+      ...new Set(
+        navItems
+          .filter((i) => i.type === 'object' && typeof i.objectName === 'string')
+          .map((i) => i.objectName as string),
+      ),
+    ],
     // navItems is rebuilt every render (filtered list); use a stable signature.
     [activeApp?.name, activeApp?._packageId, navItems.map((i) => i.objectName || '').join('|')],
   );
@@ -875,9 +932,9 @@ function CommandPaletteBody(
                 const color = item.objectName ? navTargetColor({ kind: 'object', objectName: item.objectName }) : undefined;
                 return (
                   <CommandItem
-                    key={item.id}
-                    value={`object ${navLabel(item)} ${item.objectName}`}
-                    onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
+                    key={navRowId(item)}
+                    value={navRowValue(item, `object ${navLabel(item)} ${item.objectName}`)}
+                    onSelect={() => openNavPage(item)}
                   >
                     <ObjectIconTile glyph={Icon} color={color} className="me-2" />
                     {navEntryText(item)}
@@ -893,9 +950,9 @@ function CommandPaletteBody(
             {dashboardItems
               .map(item => (
                 <CommandItem
-                  key={item.id}
-                  value={`dashboard ${navLabel(item)} ${item.dashboardName}`}
-                  onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
+                  key={navRowId(item)}
+                  value={navRowValue(item, `dashboard ${navLabel(item)} ${item.dashboardName}`)}
+                  onSelect={() => openNavPage(item)}
                 >
                   <LayoutDashboard className="me-2 h-4 w-4" />
                   {navEntryText(item)}
@@ -910,9 +967,9 @@ function CommandPaletteBody(
             {pageItems
               .map(item => (
                 <CommandItem
-                  key={item.id}
-                  value={`page ${navLabel(item)} ${item.pageName}`}
-                  onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
+                  key={navRowId(item)}
+                  value={navRowValue(item, `page ${navLabel(item)} ${item.pageName}`)}
+                  onSelect={() => openNavPage(item)}
                 >
                   <FileText className="me-2 h-4 w-4" />
                   {navEntryText(item)}
@@ -928,8 +985,8 @@ function CommandPaletteBody(
                     : FileText;
               return (
                 <CommandItem
-                  key={item.id}
-                  value={`${item.type} ${navLabel(item)} ${item.type === 'component' ? item.componentRef : ''} ${item.id}`}
+                  key={navRowId(item)}
+                  value={`${item.type} ${navLabel(item)} ${item.type === 'component' ? item.componentRef : ''} ${navRowId(item)}`}
                   onSelect={() => openNavEntry(item)}
                 >
                   <Icon className="me-2 h-4 w-4" />
@@ -946,9 +1003,9 @@ function CommandPaletteBody(
             {reportItems
               .map(item => (
                 <CommandItem
-                  key={item.id}
-                  value={`report ${navLabel(item)} ${item.reportName ?? ''}`}
-                  onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
+                  key={navRowId(item)}
+                  value={navRowValue(item, `report ${navLabel(item)} ${item.reportName ?? ''}`)}
+                  onSelect={() => openNavPage(item)}
                 >
                   <BarChart3 className="me-2 h-4 w-4" />
                   {navEntryText(item)}
@@ -1049,6 +1106,7 @@ function CommandPaletteBody(
           items={navActionItems}
           label={navLabel}
           entryText={navEntryText}
+          rowId={navRowId}
           onRun={(item) => runCommand(() => runNavAction(item))}
         />
 

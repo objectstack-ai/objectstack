@@ -19,7 +19,7 @@
  */
 
 import { predicateSql, columnListSql, columnNameOf, PRIMARY_DATABASE, type OrganizationOwnershipPlan, type Sql } from './organization-ownership-plan.js';
-import type { CeremonyCheckpoint, DeclaredSharingRulesPort, DeclaredWebhooksPort } from './organization-ownership-apply.js';
+import type { CeremonyStep, DeclaredSharingRulesPort, DeclaredWebhooksPort } from './organization-ownership-apply.js';
 
 /** The `name` column's length on `sys_webhook` and `sys_sharing_rule`. */
 export const NAME_MAX = 100;
@@ -43,8 +43,8 @@ export function clonedNamesOf(name: string, declared: Iterable<string>): string[
 export type SettledKind = 'webhook' | 'sharing_rule';
 
 const KINDS = {
-  webhook: { table: 'sys_webhook', noun: 'webhook' },
-  sharing_rule: { table: 'sys_sharing_rule', noun: 'sharing rule' },
+  webhook: { table: 'sys_webhook', noun: 'webhook', step: 'declared-webhooks' },
+  sharing_rule: { table: 'sys_sharing_rule', noun: 'sharing rule', step: 'declared-rule-copies' },
 } as const;
 
 /** One holder of a declared name, as the ceremony's ports list them. */
@@ -82,33 +82,10 @@ async function declaredItemsOf(
   );
 }
 
-/** What the ledger says of the sharing rules' first pass ({@link SettledClonesInput.rules}). */
-export interface RulesPass {
-  /**
-   * Whether this run reaches the settlement for the first time: neither it nor
-   * the mirror deletion after it is in the ledger. Until then the retired
-   * seeder's row under a declared name still stands, so its absence says
-   * something.
-   */
-  first: boolean;
-  /**
-   * The names `sys_sharing_rule` held when the first pass could not read what
-   * the deployment declares (`CeremonyCheckpoint.notLookedAt`): what that pass
-   * would have decided on, kept for the one that can.
-   */
-  stoodThen: readonly string[] | null;
-}
-
-/** {@link RulesPass} by the ledger a run found, whatever inventory it was recorded under. */
-export const rulesPassOf = (stored: CeremonyCheckpoint | null): RulesPass => ({
-  first: !stored?.completed?.['declared-rule-copies'] && !stored?.completed?.['mirror-deletion'],
-  stoodThen: stored?.notLookedAt?.['declared-rule-copies']?.ruleNames ?? null,
-});
-
 /** What the operator reads when a run could not read everything the deployment declares. */
 export const notCheckedLine = (reason: string): string =>
   'NOT CHECKED: whether a stored webhook or sharing rule named as the upgrade names a settled copy (NAME_custom), or one a ' +
-  'package\'s seeder wrote and somebody edited, stands beside a declared one that has no switch row. What this deployment ' +
+  'package\'s seeder wrote, stands beside a declared one. What this deployment ' +
   `declares could not all be read: ${reason}. Everything else in this answer stands. Resolve that and run the same command ` +
   'again: --apply does not record this part as looked at.';
 
@@ -122,7 +99,13 @@ export interface SettledClonesInput {
    * Asked only when a stored row depends on the answer.
    */
   declared(): Promise<{ items: readonly DeclaredItem[]; disabled: readonly DeclaredItem[]; incomplete: string | null }>;
-  rules: RulesPass;
+  /**
+   * The steps an earlier run stopped at (`stepsAnEarlierRunStoppedAt`). Only a
+   * run that reached a settlement can have left a clone of it unfinished; until
+   * the rules' one is done, the retired seeder's row under a declared name
+   * still stands, so its absence says something.
+   */
+  stoppedAt: ReadonlySet<CeremonyStep>;
 }
 
 /** A clone whose declaration is due to be switched off. */
@@ -142,8 +125,6 @@ export interface SettledClones {
   undecided: string[];
   /** Why nothing was decided: the declarations could not all be read. `null` when they were, or no row depends on them. */
   notChecked: string | null;
-  /** With {@link notChecked}, on the sharing rules' first pass: the names a later pass decides on ({@link RulesPass.stoodThen}). */
-  ruleNames?: string[];
 }
 
 const NONE: SettledClones = { due: [], warnings: [], undecided: [], notChecked: null };
@@ -207,6 +188,17 @@ interface Candidate {
   name: string;
   object: string | null;
   packageId: string | null;
+  /** The name in a webhook's own definition: the settlement writes the clone's into it. */
+  definitionName: string | null;
+}
+
+/** The `name` in a stored webhook definition, or `null`. */
+function definitionNameOf(stored: unknown): string | null {
+  try {
+    return text((typeof stored === 'string' ? JSON.parse(stored) : stored)?.name);
+  } catch {
+    return null;
+  }
 }
 
 /** The administrator's rows of `kind` whose name ends as a clone's does. */
@@ -216,7 +208,7 @@ async function candidatesOf(tables: Tables, kind: SettledKind): Promise<Candidat
     const cols = await tables.columns(table, sql);
     if (!cols.has('name') || !cols.has('managed_by')) continue;
     const q = (c: string): string => sql.q(c, table);
-    const select = ['id', 'name', 'object_name', 'package_id'].filter((c) => cols.has(c));
+    const select = ['id', 'name', 'object_name', 'package_id', 'definition_json'].filter((c) => cols.has(c));
     const rows = await sql.read(
       table,
       `SELECT ${select.map((c) => `${q(c)} AS ${q(c)}`).join(', ')} FROM ${q(table)} WHERE ${q('managed_by')} = ? AND ${q('name')} LIKE ? ORDER BY ${q('id')}`,
@@ -224,31 +216,26 @@ async function candidatesOf(tables: Tables, kind: SettledKind): Promise<Candidat
     );
     for (const row of rows) {
       if (!CLONE_SUFFIX.test(String(row.name))) continue;
-      out.push({ id: String(row.id), table, name: String(row.name), object: text(row.object_name), packageId: text(row.package_id) });
+      out.push({ id: String(row.id), table, name: String(row.name), object: text(row.object_name), packageId: text(row.package_id), definitionName: definitionNameOf(row.definition_json) });
     }
   }
   return out;
 }
 
-/** Whether `kind`'s table holds a package's copy somebody edited: the settlement's own, once it knows the declared names. */
-async function editedCopies(tables: Tables, kind: SettledKind): Promise<boolean> {
+/**
+ * Whether `kind`'s table holds rows of a package's seeder that only the declared
+ * names say what to do with: every seeded webhook, and an edited rule (an
+ * unedited one is the mirror deletion's, which goes by the row).
+ */
+async function seededCopies(tables: Tables, kind: SettledKind): Promise<boolean> {
   for (const { table, sql } of tables.of(KINDS[kind].table)) {
     const cols = await tables.columns(table, sql);
-    if (!cols.has('managed_by') || !cols.has('customized')) continue;
-    const where = predicateSql(sql, table, cols, [{ column: 'managed_by', in: SEEDED }, { column: 'customized', equals: true }]);
+    if (!cols.has('managed_by') || (kind === 'sharing_rule' && !cols.has('customized'))) continue;
+    const edited = kind === 'sharing_rule' ? [{ column: 'customized', equals: true }] : [];
+    const where = predicateSql(sql, table, cols, [{ column: 'managed_by', in: SEEDED }, ...edited]);
     if ((await sql.count(table, `SELECT COUNT(*) AS n FROM ${sql.q(table, table)} WHERE ${where.text}`, where.params)) > 0) return true;
   }
   return false;
-}
-
-/** Every name `sys_sharing_rule` holds. */
-async function ruleNamesOf(tables: Tables): Promise<string[]> {
-  const out = new Set<string>();
-  for (const { table, sql } of tables.of(KINDS.sharing_rule.table)) {
-    if (!(await tables.columns(table, sql)).has('name')) continue;
-    for (const row of await sql.read(table, `SELECT ${sql.q('name', table)} AS ${sql.q('name', table)} FROM ${sql.q(table, table)}`)) out.add(String(row.name));
-  }
-  return [...out].sort();
 }
 
 /** Whether every switch row can be read with the package it names. */
@@ -313,13 +300,11 @@ export async function findSettledClones(kind: SettledKind, input: SettledClonesI
   if (input.plan.posture !== 'single') return NONE;
   const tables = new Tables(input);
   const candidates = await candidatesOf(tables, kind);
-  if (candidates.length === 0 && !(await editedCopies(tables, kind))) return NONE;
+  if (candidates.length === 0 && !(await seededCopies(tables, kind))) return NONE;
   const { items: declared, disabled, incomplete } = await input.declared();
-  const { first, stoodThen } = input.rules;
   if (incomplete !== null) {
     // A holder this run cannot see may be the one the row came from: nothing is decided.
-    const keep = kind === 'sharing_rule' && (stoodThen ?? (first && (await ruleSeederRan(tables, input.plan)) ? await ruleNamesOf(tables) : null));
-    return { ...NONE, warnings: [notCheckedLine(incomplete)], notChecked: incomplete, ...(keep ? { ruleNames: [...keep] } : {}) };
+    return { ...NONE, warnings: [notCheckedLine(incomplete)], notChecked: incomplete };
   }
   const { noun } = KINDS[kind];
   const names = new Set(declared.map((d) => d.name));
@@ -351,9 +336,8 @@ export async function findSettledClones(kind: SettledKind, input: SettledClonesI
   }
   const standing = new Set((await tables.where(KINDS[kind].table, 'name', bases, [])).map((r) => String(r.name)));
   const audited = await auditedCopies(tables, kind, clones.map((c) => c.row.id));
-  const seeded = kind === 'sharing_rule' && (stoodThen !== null || (first && (await ruleSeederRan(tables, input.plan))));
-  // What the first pass saw, when a later one decides for it: the row was a clone then, and the declared name had no row.
-  const absentThen = (clone: string, name: string): boolean => stoodThen === null || (stoodThen.includes(clone) && !stoodThen.includes(name));
+  const stoppedHere = input.stoppedAt.has(KINDS[kind].step);
+  const seeded = kind === 'sharing_rule' && stoppedHere && (await ruleSeederRan(tables, input.plan));
 
   const out: SettledClones = { due: [], warnings: [], undecided: [], notChecked: null };
   for (const { row, bases: from } of clones) {
@@ -365,8 +349,8 @@ export async function findSettledClones(kind: SettledKind, input: SettledClonesI
     const packages = [...new Set(own.map((d) => d.packageId))];
     const holder = own[0];
     if (from.length === 1 && packages.length === 1 && holder && !switches.has(holder.name)) {
-      const renamedOut = seeded && own.some((d) => d.served) && !standing.has(holder.name) && absentThen(row.name, holder.name) && row.object !== null && own.some((d) => d.object === row.object);
-      if (evidenceOf(kind, row, audited) || renamedOut) {
+      const renamedOut = seeded && own.some((d) => d.served) && !standing.has(holder.name) && row.object !== null && own.some((d) => d.object === row.object);
+      if (evidenceOf(kind, row, audited) || (stoppedHere && row.definitionName === row.name) || renamedOut) {
         const due = { id: row.id, table: row.table, clone: row.name, declared: holder.name, packageId: holder.packageId };
         out.due.push(due);
         // Its switch row is written once: a second package's clone of the name finds one that is not its own.
@@ -389,7 +373,7 @@ export async function findSettledClones(kind: SettledKind, input: SettledClonesI
     if (kind === 'sharing_rule' && from.length === 1 && holders.length > 1) {
       out.undecided.push(
         `${what}, which ${holders.length} holders declare (${holders.join(', ')}). A rule two holders declare is served to nobody and ` +
-          'cannot be switched, so nothing is changed. Once one of them declares it, it is on beside this one: run the plan again then.',
+          'cannot be switched, so nothing is changed. Once only one of them declares it, it is on beside this one: run the plan again then.',
       );
       continue;
     }

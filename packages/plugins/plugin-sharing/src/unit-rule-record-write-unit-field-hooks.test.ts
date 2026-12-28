@@ -20,7 +20,7 @@ const CODED = 'record_unit_coded';
 const moves = async (ctx: any) => { if (ctx.input.data.stage === 'moved') ctx.input.data.unit_id = SOUTH; };
 
 for (const database of DATABASES) {
-  describe.skipIf(!database.url)(`[ADR-0172] the saves that count and the rules that are served · ${database.id}`, () => {
+  describe.skipIf(!database.url)(`[ADR-0172] the saves that count and the rules that are served · ${database.id}`, { timeout: 60_000 }, () => {
     let t: RecordUnitDatabase;
     const boot = async (options: UnitDatabaseOptions = {}) => {
       t = await bootRecordUnits(database, options);
@@ -194,7 +194,7 @@ for (const database of DATABASES) {
     });
   });
 
-  describe.skipIf(!database.url)(`[ADR-0172 D1] a server that does not serve such a rule · ${database.id}`, () => {
+  describe.skipIf(!database.url)(`[ADR-0172 D1] a server that does not serve such a rule · ${database.id}`, { timeout: 60_000 }, () => {
     let t: UnitDatabase;
     afterEach(async () => { await t?.close(); });
 

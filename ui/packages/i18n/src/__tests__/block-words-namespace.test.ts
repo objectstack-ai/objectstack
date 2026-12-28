@@ -4,7 +4,7 @@
  *
  *   1. LAZY BY CONSTRUCTION. `namespaces/block-words/index.ts` reaches its
  *      catalogues through one literal `import()` each and nothing else.
- *   2. ITS OWN GROUPS. Every catalogue holds exactly its three groups, and no
+ *   2. ITS OWN GROUPS. Every catalogue holds exactly its groups, and no
  *      pack holds one.
  *   3. THE ALL-PACKS DOOR IS COMPLETE, so every parity suite walks these keys.
  *   4. ONE WAY TO COUNT. A counted key is an i18next family, never a
@@ -12,7 +12,7 @@
  *   5. THE LOADER refuses a language it ships nothing for and memoises a load.
  *
  * What each block shows while the namespace loads, and its words as drawn, are
- * the three packages' own tests (`*I18n-44828.test.tsx`).
+ * the packages' own tests (`*I18n-44828.test.tsx` and the attachments panel's).
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
