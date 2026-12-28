@@ -204,7 +204,7 @@ describe('DatasetReportRenderer reads userFilters (objectstack#46446)', () => {
     await screen.findByText('Bolt');
     const before = selections.length;
     await pick('item_group', 'Raw material');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Your choice in “Item group” covers more than 1,000 records');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Your choice in “Item group” covers more than 1,000 records'));
     expect(screen.queryByText('Bolt')).not.toBeInTheDocument();
     expect(selections).toHaveLength(before);
     // The way back is the control itself.
@@ -216,7 +216,7 @@ describe('DatasetReportRenderer reads userFilters (objectstack#46446)', () => {
     findFails = 'network down';
     renderReport({ userFilters: { dimensions: ['item_group'] } });
     await pick('item_group', 'Raw material');
-    expect(await screen.findByRole('alert')).toHaveTextContent('network down');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('network down'));
     expect(selections.every((s) => s.runtimeFilter === undefined)).toBe(true);
   });
 
