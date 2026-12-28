@@ -1714,6 +1714,7 @@ function buildSandboxApi(engineCtx: any, ql: any, errLabel: string) {
     refuseStoredMetadataBodyWrites(
       refuseStoredMetadataBodyReads(
         answerLandedWritesDespiteStaleSummary(buildSandboxApiSource(engineCtx, ql, errLabel), errLabel),
+        ql,
       ),
     ),
     errLabel,

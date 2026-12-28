@@ -347,6 +347,20 @@ describe('[#21544] door / seam parity — one collector, one narrowing', () => {
     return { ran: { searchFields: handed[0]?.searchFields } };
   }
 
+  /** Two ordinary objects that reach the family: a note with a lookup into each table, a folder with a lookup to the note. */
+  const RELATED: Record<string, unknown> = {
+    seam_note: {
+      name: 'seam_note',
+      fields: {
+        title: { name: 'title', type: 'text' },
+        metadata: { name: 'metadata', type: 'textarea' },
+        item: { name: 'item', type: 'lookup', reference: 'sys_metadata' },
+        version: { name: 'version', type: 'lookup', reference: 'sys_metadata_history' },
+      },
+    },
+    seam_folder: { name: 'seam_folder', fields: { note: { name: 'note', type: 'lookup', reference: 'seam_note' } } },
+  };
+
   // [label, object, query, expected column (refused) or null (ran), compare param?, schema overrides]
   const cases: Array<[string, string, Record<string, unknown>, string | null, boolean?, Record<string, unknown>?]> = [
     // The search half: an explicit list, the default search, an emptied set.
@@ -389,6 +403,22 @@ describe('[#21544] door / seam parity — one collector, one narrowing', () => {
       { groupBy: ['type'], aggregations: [{ function: 'count', alias: 'n', filter: deep(33, { metadata: { $contains: 'z' } }) }] },
       'metadata',
     ],
+    // A read of another object that reaches the family through a reference field: the door's
+    // refusal for the site, the same at the seam (one function, fed the same field maps).
+    ['a body filter beneath a lookup into the family', 'seam_note', { where: { item: { metadata: { $contains: 'z' } } } }, 'metadata', true, RELATED],
+    ['a parent-hash filter beneath a lookup into the history table', 'seam_note', { where: { version: { previous_checksum: 'z' } } }, 'previous_checksum', true, RELATED],
+    ['a body filter two relationships away', 'seam_folder', { where: { note: { item: { metadata: 'z' } } } }, 'metadata', true, RELATED],
+    ['a cross-field comparand on the body beneath a lookup', 'seam_note', { where: { item: { name: { $ne: { $field: 'metadata' } } } } }, 'metadata', true, RELATED],
+    [
+      'a body filter beneath a lookup in an aggregation filter',
+      'seam_note',
+      { groupBy: ['title'], aggregations: [{ function: 'count', alias: 'n', filter: { item: { metadata: 'z' } } }] },
+      'metadata',
+      true,
+      RELATED,
+    ],
+    ['control: a scalar column of the family beneath a lookup', 'seam_note', { where: { item: { type: 'view' } } }, null, false, RELATED],
+    ['control: an ordinary object\'s own column named like the body column', 'seam_note', { where: { metadata: { $contains: 'z' } } }, null, false, RELATED],
     // Controls: scalar columns, and a `having` alias spelled like a family column, run on both.
     ['control: a cross-field comparand between scalar columns', 'sys_metadata', { where: { name: { $ne: { $field: 'type' } } } }, null],
     ['control: a scalar filter 33 levels deep', 'sys_metadata', { where: deep(33, { type: 'view' }) }, null],
@@ -413,6 +443,34 @@ describe('[#21544] door / seam parity — one collector, one narrowing', () => {
       }
     });
   }
+
+  it('`count` and `findOne` of an ordinary object are asked the same, and a read that reaches no family column answers by reference', async () => {
+    const rows = [{ id: 'n1' }];
+    const reads: string[] = [];
+    const repo = {
+      async find() { reads.push('find'); return rows; },
+      async findOne() { reads.push('findOne'); return rows[0]; },
+      async count() { reads.push('count'); return 1; },
+    };
+    const api = serveStoredMetadataReadsThrough(
+      { object: (_name: string) => repo } as any,
+      { getKeyedDigest: () => provider, getObject: (name: string) => familySchemas(RELATED)[name] },
+    );
+    const served = api.object('seam_note') as typeof repo & { count(q: unknown): Promise<number>; findOne(q: unknown): Promise<unknown>; find(q: unknown): Promise<unknown> };
+    const reaching = { where: { id: 'n1', item: { checksum: 'z' } } };
+    for (const verb of ['count', 'findOne', 'find'] as const) {
+      await expect(served[verb](reaching), verb).rejects.toMatchObject({ code: 'INVALID_FIELD', status: 400, object: 'sys_metadata', field: 'checksum', param: 'filter.item' });
+    }
+    // The one-read form an action handler's `ctx.engine.find` goes through.
+    const engine = { getKeyedDigest: () => provider, getObject: (name: string) => familySchemas(RELATED)[name] };
+    const read = async () => { reads.push('engine.find'); return rows; };
+    await expect(serveStoredMetadataRead('seam_note', reaching, engine, read)).rejects.toMatchObject({ code: 'INVALID_FIELD', object: 'sys_metadata', field: 'checksum' });
+    expect(reads).toEqual([]);
+    expect(await served.find({ where: { item: { type: 'view' } } })).toBe(rows);
+    expect(await served.findOne({ where: { id: 'n1' } })).toBe(rows[0]);
+    expect(await served.count({ where: { title: 'a' } })).toBe(1);
+    expect(reads).toEqual(['find', 'findOne', 'count']);
+  });
 
   it('the default search is handed on narrowed — the body and hash columns never scanned', async () => {
     const door = await viaDoor('sys_metadata_history', { search: 'datasource' }, familySchemas(), false);

@@ -1151,6 +1151,13 @@ async function enforceRelationTargetExposure(
   for (const site of relationConditionSites(def?.fields, where)) {
     const position = `${prefix}.${site.field}`;
     await enforceApiExposure(reads, site.target, GATED_ACTIONS.query, context, position);
+    // The engine runs the condition on the target, so a target of the
+    // stored-metadata-body family is asked what a filter of the table itself is
+    // asked below ({@link storedMetadataBodyRefusal}, {@link storedMetadataHashRefusal}),
+    // after its exposure as there. Hoisted declarations: both are defined further down.
+    const familyRefusal = storedMetadataBodyRefusal(site.target, { where: site.condition })
+      ?? storedMetadataHashRefusal(site.target, { where: site.condition });
+    if (familyRefusal) throw familyRefusal;
     await enforceRelationTargetExposure(reads, site.target, site.condition, context, position, depth + 1);
   }
 }

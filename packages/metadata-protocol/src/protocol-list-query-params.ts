@@ -19,8 +19,12 @@ import {
     type QueryAliasConflict,
     type QueryAST,
 } from '@objectstack/spec/data';
+import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
+import { relationConditionSites } from '@objectstack/core';
 import {
     isStoredMetadataBodyObject,
+    storedMetadataBodyPredicateRefusal,
+    storedMetadataHashEvaluateRefusal,
     storedMetadataSearchRefusal,
 } from './metadata-redaction.js';
 
@@ -794,6 +798,122 @@ export function collectStoredMetadataFilterFields(object: string, query: unknown
     const out = new Set<string>();
     for (const filter of filters) collectFilterReads(isFilterAST(filter) ? parseFilterAST(filter) : filter, out);
     return [...out];
+}
+
+/**
+ * How many related objects deep {@link storedMetadataRelationEvaluateRefusal}
+ * follows a query. The engine answers fewer (3 relationships in a filter, 3
+ * levels of `expand`), so a query past this is refused, never passed on
+ * unjudged ({@link storedMetadataRelationTooDeep}).
+ */
+const STORED_METADATA_RELATION_WALK_DEPTH = 8;
+
+/** The answer for a query that reaches past {@link STORED_METADATA_RELATION_WALK_DEPTH}. */
+function storedMetadataRelationTooDeep(object: string, param: string): Error {
+    const err = new Error(
+        `Cannot judge '${param}': the query was not run. It reaches '${object}' through more than `
+        + `${STORED_METADATA_RELATION_WALK_DEPTH} related objects. Read the related object with a query of its own.`,
+    ) as Error & { code?: string; status?: number; param?: string; object?: string };
+    err.code = 'INVALID_QUERY';
+    err.status = 400;
+    err.param = param;
+    err.object = object;
+    return err;
+}
+
+/**
+ * The stored-metadata family's evaluate refusals for a read of ANOTHER object
+ * that reaches a family table through a reference field. A condition beneath a
+ * lookup (`{ item: { metadata: … } }`) is run by the engine on the related
+ * object, so it evaluates the family's columns exactly as a filter of the table
+ * itself does; the refusals ask the same of it. `undefined` when the query
+ * reaches no family table, or reaches one by its scalar columns only. A query
+ * that reaches through more related objects than the walk follows is refused
+ * (`INVALID_QUERY` / 400), never passed on unjudged.
+ *
+ * The sites are the ones the internal-field and credential refusals judge, by
+ * the same walk (`relationConditionSites`, `@objectstack/core`) and at the same
+ * positions: the filter (`where`, or the `filter` alias), each aggregation's own
+ * `filter`, and each `expand` entry's filter and sort, every level against its
+ * own target. At a site whose target is a family table, the columns its
+ * condition reads come from the family's ONE collector
+ * ({@link collectStoredMetadataFilterFields}: a key's head, a cross-field
+ * comparand, at any depth) and are put to the family's own refusals, body first
+ * and content hash second, as the data door asks them of the table itself.
+ * The refusal names the family table as its `object` and the site as its
+ * `param` (`filter.item`, `expand['note'].filter.item`).
+ *
+ * `fieldsOf` answers an object's declared field map, or nothing for an object
+ * it does not know: there is then no reference to follow from it.
+ *
+ * Called by every caller of the collector: the generic data door, the
+ * in-process reader seam (`@objectstack/runtime`) and the automation read nodes.
+ */
+export function storedMetadataRelationEvaluateRefusal(
+    object: string,
+    query: unknown,
+    fieldsOf: (object: string) => Record<string, any> | null | undefined,
+): Error | undefined {
+    if (query === null || typeof query !== 'object' || Array.isArray(query)) return undefined;
+    const bag = query as Record<string, unknown>;
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+        value !== null && typeof value === 'object' && !Array.isArray(value);
+    const sortFieldsOf = (orderBy: unknown): unknown[] =>
+        (Array.isArray(orderBy) ? orderBy.map((entry) => (isRecord(entry) ? entry.field : entry)) : []);
+    /** The family's refusals for `target`, read by `where` and ordered by `orderBy`, at the named places. */
+    const reached = (target: string, where: unknown, orderBy: unknown, filterAt: string, sortAt: string): Error | undefined => {
+        if (!isStoredMetadataBodyObject(target)) return undefined;
+        const opts = {
+            filterFields: where == null ? [] : collectStoredMetadataFilterFields(target, { where }),
+            sortFields: sortFieldsOf(orderBy),
+            filterAt,
+            sortAt,
+        };
+        return storedMetadataBodyPredicateRefusal(target, opts) ?? storedMetadataHashEvaluateRefusal(target, opts);
+    };
+    const inFilter = (source: string, where: unknown, param: string, depth: number): Error | undefined => {
+        if (where == null) return undefined;
+        if (depth > STORED_METADATA_RELATION_WALK_DEPTH) return storedMetadataRelationTooDeep(source, param);
+        const fields = fieldsOf(source);
+        if (!fields) return undefined;
+        const condition = isFilterAST(where) ? parseFilterAST(where) : where;
+        for (const site of relationConditionSites(fields, condition)) {
+            const position = `${param}.${site.field}`;
+            const refusal = reached(site.target, site.condition, undefined, position, position)
+                ?? inFilter(site.target, site.condition, position, depth + 1);
+            if (refusal) return refusal;
+        }
+        return undefined;
+    };
+    const inExpand = (source: string, expand: unknown, prefix: string, depth: number): Error | undefined => {
+        if (!isRecord(expand)) return undefined;
+        if (depth > STORED_METADATA_RELATION_WALK_DEPTH) return storedMetadataRelationTooDeep(source, prefix);
+        const fields = fieldsOf(source);
+        if (!fields) return undefined;
+        for (const [rel, entry] of Object.entries(expand)) {
+            if (!isRecord(entry)) continue;
+            const def = fields[rel];
+            const target = def != null && REFERENCE_VALUE_TYPES.has(def.type) ? referenceTargetOf(def) : undefined;
+            if (!target) continue;
+            const path = `${prefix}['${rel}']`;
+            const refusal = reached(target, entry.where, entry.orderBy, `${path}.filter`, `${path}.sort`)
+                ?? inFilter(target, entry.where, `${path}.filter`, 0)
+                ?? inExpand(target, entry.expand, `${path}.expand`, depth + 1);
+            if (refusal) return refusal;
+        }
+        return undefined;
+    };
+    const filters: Array<[unknown, string]> = [[bag.where, 'filter'], [bag.filter, 'filter']];
+    if (Array.isArray(bag.aggregations)) {
+        bag.aggregations.forEach((aggregation, i) => {
+            if (isRecord(aggregation)) filters.push([aggregation.filter, `aggregations[${i}].filter`]);
+        });
+    }
+    for (const [where, param] of filters) {
+        const refusal = inFilter(object, where, param, 0);
+        if (refusal) return refusal;
+    }
+    return inExpand(object, bag.expand, 'expand', 0);
 }
 
 /** The head segment of a column name: `metadata.x` reads `metadata`. */
