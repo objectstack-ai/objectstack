@@ -17,6 +17,7 @@
  * @packageDocumentation
  */
 
+import type { RelatedListRecordLink } from '@objectstack/spec/data';
 import type { ElementDataSource, EmptyState, I18nLabel, ViewFilterElement } from '@objectstack/spec/ui';
 
 /**
@@ -526,6 +527,12 @@ export interface RecordRelatedListComponentProps {
   parentDataSource?: ElementDataSource;
   /** Columns to display in the related list */
   columns?: string[];
+  /**
+   * The record a row leads to, in place of its own (objectstack#46178, the
+   * spec's `RecordRelatedListProps.recordLink`): `recordId` names a lookup of
+   * the related object.
+   */
+  recordLink?: RelatedListRecordLink;
   /** Sort configuration — `'field'` / `'-field'` string or explicit array (spec union) */
   sort?: string | Array<{ field: string; order: 'asc' | 'desc' }>;
   /**

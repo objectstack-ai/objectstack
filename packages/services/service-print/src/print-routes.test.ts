@@ -421,6 +421,7 @@ describe('the print door — a print browser lost after it answered, and found a
     const engine = { up: true };
     const page = {
       goto: async () => undefined,
+      on: () => undefined,
       waitForFunction: async () => undefined,
       evaluate: async () => true,
       pdf: async () => PDF,

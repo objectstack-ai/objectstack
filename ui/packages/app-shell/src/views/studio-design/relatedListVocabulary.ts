@@ -167,28 +167,43 @@ export function builtinTabLabelKey(name: RecordPageBuiltinTab): string {
   return `engine.studio.settings.relatedListsBuiltin.${name}`;
 }
 
+/** What an object entry carries beside its list. `recordLink` travels as stored: no Studio face edits it. */
+export interface RelatedListEntryDetails<Columns = string[]> {
+  label?: string;
+  columns?: Columns;
+  recordLink?: { recordId: string };
+}
+
 /**
- * One entry with its own title and columns: the bare name when it carries
- * neither (the spelling an entry without details is written in), else the
+ * One entry with its own title, columns and row link (`recordLink`,
+ * objectstack#46178): the bare name when it carries none of them (the
+ * spelling an entry without details is written in), else the
  * object form with only the keys that carry something.
  */
 export function entryWithDetails(
   name: string,
-  details: { label?: string; columns?: readonly string[] },
+  details: RelatedListEntryDetails<readonly string[]>,
 ): RelatedListEntryInput {
   const label = details.label?.trim() ? details.label : undefined;
   const columns = details.columns && details.columns.length > 0 ? [...details.columns] : undefined;
-  if (label === undefined && columns === undefined) return name;
-  return { list: name, ...(label !== undefined ? { label } : {}), ...(columns !== undefined ? { columns } : {}) };
+  const { recordLink } = details;
+  if (label === undefined && columns === undefined && recordLink === undefined) return name;
+  return {
+    list: name,
+    ...(label !== undefined ? { label } : {}),
+    ...(columns !== undefined ? { columns } : {}),
+    ...(recordLink !== undefined ? { recordLink } : {}),
+  };
 }
 
-/** An entry's own title and columns (none for a bare name). */
-export function entryDetails(entry: unknown): { label?: string; columns?: string[] } {
+/** An entry's own title, columns and row link (none for a bare name). */
+export function entryDetails(entry: unknown): RelatedListEntryDetails {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return {};
-  const { label, columns } = entry as { label?: unknown; columns?: unknown };
+  const { label, columns, recordLink } = entry as { label?: unknown; columns?: unknown; recordLink?: unknown };
   return {
     ...(typeof label === 'string' ? { label } : {}),
     ...(Array.isArray(columns) ? { columns: columns.filter((c): c is string => typeof c === 'string') } : {}),
+    ...(recordLink && typeof recordLink === 'object' ? { recordLink: recordLink as { recordId: string } } : {}),
   };
 }
 

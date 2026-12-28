@@ -575,7 +575,7 @@ const actionParams: EntryRead = (value, denied, scope) => (
  * and [#41414] each child field a placing field group's table keys read on the
  * child it places ({@link placedTableFields}, judged by
  * {@link scrubPlacedTableKeys}), and [#41415] each child column a `relatedLists`
- * object entry names ({@link relatedListEntries}). The objects named here are the ones the caller
+ * object entry names, and the one its `recordLink` does ({@link relatedListEntries}). The objects named here are the ones the caller
  * is related on, and an unreadable read changes the served body, so it enters
  * the fingerprint. In document order, duplicates kept.
  *
@@ -603,13 +603,14 @@ export function objectOverrideReads(document: unknown): Array<{ object: string; 
         for (const entry of rec.relatedLists) {
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
             const { columns } = entry as Record<string, unknown>;
-            if (columns === undefined) continue;
+            const link = recordLinkReads(entry as Record<string, unknown>);
+            if (columns === undefined && link.length === 0) continue;
             const child = relatedListEntryChild(entry as Record<string, unknown>);
-            if (child === undefined || !Array.isArray(columns)) {
+            if (child === undefined || (columns !== undefined && !Array.isArray(columns))) {
                 reads.push(UNATTRIBUTED_READ);
                 continue;
             }
-            for (const name of columns) {
+            for (const name of [...(Array.isArray(columns) ? columns : []), ...link]) {
                 if (typeof name !== 'string') reads.push(UNATTRIBUTED_READ);
                 // A list of this object's own children reads this object's fields:
                 // judged against the denied set, not related.
@@ -874,6 +875,29 @@ function relatedListEntryChild(entry: Record<string, unknown>): string | undefin
 }
 
 /**
+ * [#46178] The child field a list's `recordLink` reads: none without the key,
+ * its `recordId`, or `undefined` where that is no string, which no reader is
+ * served.
+ */
+export function recordLinkReads(entry: Record<string, unknown>): unknown[] {
+    const { recordLink } = entry;
+    if (recordLink === undefined) return [];
+    const recordId = recordLink && typeof recordLink === 'object' ? (recordLink as Record<string, unknown>).recordId : undefined;
+    return [typeof recordId === 'string' ? recordId : undefined];
+}
+
+/**
+ * [#46178] `entry` without its `recordLink` when the reader may not read the
+ * child field it names: the row then leads to its own record, as it does for a
+ * reader who is served no value of that field. Same reference otherwise.
+ */
+export function withJudgedRecordLink<E extends Record<string, unknown>>(entry: E, readable: (field: string) => boolean): E {
+    if (recordLinkReads(entry).every((field) => typeof field === 'string' && readable(field))) return entry;
+    const { recordLink: _dropped, ...rest } = entry;
+    return rest as E;
+}
+
+/**
  * [#41415] The `relatedLists` entries. A bare entry (a child, `object.field`,
  * a built-in tab, `'*'`) names an object, never a field of this object, so it
  * is served as written (#27069). An object entry's `columns` name fields of the
@@ -883,22 +907,25 @@ function relatedListEntryChild(entry: Record<string, unknown>): string | undefin
  * emptied or the child's set is unknown (fail closed). A deleted `columns`
  * leaves the tab on the child's derived columns, which the child's own
  * projection governs. Column names a caller can't read stay withheld, as they
- * were while they lived on the child's relationship field. The entry's `label`
- * is author text and is kept. Same reference when nothing changed.
+ * were while they lived on the child's relationship field. The entry's
+ * `recordLink` names one child field and is judged by the same set
+ * ({@link withJudgedRecordLink}). The entry's `label` is author text and is
+ * kept. Same reference when nothing changed.
  */
 const relatedListEntries: Scrub = (value, denied, scope = NO_RELATED) => {
     if (!Array.isArray(value)) return value;
     let changed = false;
     const out = value.map((entry) => {
         if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
-        const rec = entry as Record<string, unknown>;
-        if (rec.columns === undefined) return entry;
-        const readable = childReadable(relatedListEntryChild(rec), denied, scope);
+        const readable = childReadable(relatedListEntryChild(entry as Record<string, unknown>), denied, scope);
+        const rec = withJudgedRecordLink(entry as Record<string, unknown>, readable);
+        if (rec !== entry) changed = true;
+        if (rec.columns === undefined) return rec;
         const columns = rec.columns;
         const kept = Array.isArray(columns)
             ? columns.filter((name) => typeof name === 'string' && readable(fieldRoot(name)))
             : [];
-        if (Array.isArray(columns) && kept.length === columns.length) return entry;
+        if (Array.isArray(columns) && kept.length === columns.length) return rec;
         changed = true;
         if (kept.length > 0) return { ...rec, columns: kept };
         const { columns: _dropped, ...rest } = rec;
