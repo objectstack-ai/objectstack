@@ -99,7 +99,7 @@ export function SearchResultsPage() {
   const areaLabel = useAreaLabel();
 
   // Build searchable items from navigation
-  const allItems = useMemo((): SearchResult[] => {
+  const listItems = (): SearchResult[] => {
     if (!activeApp) return [];
     const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData };
     return shownEntries.map((entry) => {
@@ -125,11 +125,11 @@ export function SearchResultsPage() {
         link: state && !isServerPath(href) ? { state } : undefined,
       };
     }).filter((item: SearchResult) => item.href !== '#');
-    // `areaLabel` is a new function each render; `t` and `language` are all it reads.
-  }, [activeApp, shownEntries, baseUrl, user?.id, entryData, t, targetLabel, language]);
+  };
+  const allItems = listItems();
 
   // Filter results
-  const results = useMemo(() => {
+  const filterItems = () => {
     if (!query.trim()) return allItems;
     const lower = query.toLowerCase();
     return allItems.filter(
@@ -139,7 +139,8 @@ export function SearchResultsPage() {
         item.path.toLowerCase().includes(lower) ||
         (item.description && item.description.toLowerCase().includes(lower)),
     );
-  }, [allItems, query]);
+  };
+  const results = filterItems();
 
   const handleSearch = (value: string) => {
     setQuery(value);
@@ -147,13 +148,10 @@ export function SearchResultsPage() {
   };
 
   // Group results by type
-  const grouped = useMemo(() => {
-    const groups: Record<string, SearchResult[]> = {};
-    for (const r of results) {
-      (groups[r.type] ||= []).push(r);
-    }
-    return groups;
-  }, [results]);
+  const grouped: Record<string, SearchResult[]> = {};
+  for (const r of results) {
+    (grouped[r.type] ||= []).push(r);
+  }
 
   // Record search — the same global-search path the ⌘K palette uses
   // (`/api/v1/search` via `useRecordSearch`/`searchAll`), scoped to the app's
@@ -161,6 +159,7 @@ export function SearchResultsPage() {
   // what makes the full-page search actually surface records, not just the
   // metadata nav items above (issue objectstack-ai/objectstack#3371 follow-up).
   // Not at all where the app lists objects and this member is shown none of them.
+
   // A hit is labelled from the row as the viewer may read it: the hook removes
   // the fields this policy denies before the resolver reads it (objectui#10500).
   const perms = usePermissions();

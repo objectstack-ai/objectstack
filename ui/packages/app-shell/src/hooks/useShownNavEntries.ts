@@ -24,7 +24,7 @@ export interface ShownNavEntry extends NavigationLeaf {
 }
 
 export interface ShownNavEntries {
-  /** In the sidebar's order, area after area. */
+  /** Area after area, each as the app declares it. */
   entries: ShownNavEntry[];
   /** The objects those entries open, each once: what a record search covers. */
   objectNames: string[];
@@ -69,30 +69,28 @@ export function useShownNavEntries(
   const checkDocTarget = useNavDocTargetCheck(
     readDocs && gates ? [app?.navigation, ...areas.map((area) => area.navigation)] : [],
   );
-  const { evaluateVisibility, checkPermission, checkCapability, can } = gates ?? {};
-  // Memoised for cost only (ui AGENTS.md #10): the consumers derive from the entries' content.
-  return useMemo(() => {
-    if (!evaluateVisibility || !checkPermission || !checkCapability || !can) return NONE;
-    const memberGates: NavMemberGates = { evaluateVisibility, checkPermission, checkCapability, can };
-    const shownAreas = visibleAppAreas(areas, { ...memberGates, checkDocTarget, hasActionHandler: true });
-    const leavesOf = (navigation: NavigationItem[] | undefined) =>
-      flattenNavigationWithGroups(navEntriesShownToMember(navigation ?? [], memberGates)).filter(
-        ({ item }) => item.type !== 'doc' || !checkDocTarget || checkDocTarget({ book: item.book, doc: item.doc }),
-      );
-    const entries: ShownNavEntry[] =
-      shownAreas.length === 0
-        ? leavesOf(app?.navigation)
-        : shownAreas.flatMap((area) =>
-            leavesOf(area.navigation).map((leaf) =>
-              // A copy of the entry: a host may put one entry object in two areas.
-              hasAreas(shownAreas) ? { ...leaf, item: { ...leaf.item }, area } : leaf,
-            ),
-          );
-    const objectNames = [...new Set(navigationNames(entries.map(({ item }) => item), objectOf))];
-    const trees = areas.length > 0 ? areas.map((area) => area.navigation) : [app?.navigation];
-    const listsObjects = trees.some((tree) => navigationNames(tree, objectOf).length > 0);
-    return { entries, objectNames, searchesRecords: objectNames.length > 0 || !listsObjects };
-  }, [app, areas, checkDocTarget, evaluateVisibility, checkPermission, checkCapability, can]);
+  if (!gates) return NONE;
+  // Worked out on each render, never kept: a `visible` may read the clock.
+  const shownAreas = visibleAppAreas(areas, { ...gates, checkDocTarget, hasActionHandler: true });
+  const leavesOf = (navigation: NavigationItem[] | undefined) =>
+    flattenNavigationWithGroups(navEntriesShownToMember(navigation ?? [], gates)).filter(
+      ({ item }) => item.type !== 'doc' || !checkDocTarget || checkDocTarget({ book: item.book, doc: item.doc }),
+    );
+  const entries: ShownNavEntry[] =
+    shownAreas.length === 0
+      ? leavesOf(app?.navigation)
+      : shownAreas.flatMap((area) =>
+          leavesOf(area.navigation).map((leaf) =>
+            // A copy of the entry: a host may put one entry object in two areas.
+            hasAreas(shownAreas) ? { ...leaf, item: { ...leaf.item }, area } : leaf,
+          ),
+        );
+  // Each entry's own object, not those of its `children`: the gates above prune
+  // the children of groups alone, so a hidden one may still be among them.
+  const objectNames = [...new Set(entries.map(({ item }) => objectOf(item)).filter((name): name is string => typeof name === 'string' && name !== ''))];
+  const trees = areas.length > 0 ? areas.map((area) => area.navigation) : [app?.navigation];
+  const listsObjects = trees.some((tree) => navigationNames(tree, objectOf).length > 0);
+  return { entries, objectNames, searchesRecords: objectNames.length > 0 || !listsObjects };
 }
 
 /** What an entry sits in, outermost first: its area, then its groups. */

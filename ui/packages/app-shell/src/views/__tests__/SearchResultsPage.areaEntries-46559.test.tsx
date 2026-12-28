@@ -158,6 +158,9 @@ describe('objectstack#46559 — the full search page of an app divided into area
     mount(ERP, '财务', 'zh-CN');
     expect(cards()).toContain('客户 (财务)');
     expect(cards()).toHaveLength(4);
+    cleanup();
+    mount({ ...ERP, navigation: [TICKETS] }, '其他', 'zh-CN');
+    expect(cards()).toEqual(['Tickets (其他)']);
   });
 
   it.each([

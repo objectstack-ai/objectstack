@@ -70,6 +70,23 @@ describe("objectstack#46559 — ⌘K's record search and hidden object entries",
     expect(await searchedIn({ navigation: [SHOWN, HIDDEN] })).toEqual(['sales_order']);
   });
 
+  it('a hidden child of a shown object entry: its parent alone, and no "New" row of it', async () => {
+    expect(await searchedIn({ navigation: [{ ...SHOWN, children: [HIDDEN] }] })).toEqual(['sales_order']);
+    fireEvent.change(document.querySelector('[cmdk-input]')!, { target: { value: 'new' } });
+    const created = Array.from(document.querySelectorAll('[cmdk-item]')).map((row) => row.textContent);
+    expect(created.some((text) => text!.includes('sales_order'))).toBe(true);
+    expect(created.some((text) => text!.includes('payroll'))).toBe(false);
+  });
+
+  it('an entry whose `visible` reads the clock is found once its time has come', async () => {
+    vi.setSystemTime(new Date('2026-12-28T10:00:00Z'));
+    const closing = { ...SHOWN, label: 'Closing', visible: 'now() > timestamp("2026-12-28T11:00:00Z")' };
+    expect(await searchedIn({ navigation: [closing] })).toEqual([]);
+    vi.setSystemTime(new Date('2026-12-28T12:00:00Z'));
+    fireEvent.change(document.querySelector('[cmdk-input]')!, { target: { value: 'closing' } });
+    expect(document.querySelectorAll('[cmdk-item][data-value^="object "]')).toHaveLength(1);
+  });
+
   it('no object entry in the app: every object in hand', async () => {
     expect(await searchedIn({ navigation: [HOME] })).toEqual(NAMES);
   });
