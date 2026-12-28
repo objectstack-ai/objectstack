@@ -114,15 +114,31 @@ import type { FlowSlotsModule } from './engine-flow-slots.js';
  * called.
  */
 interface RecordFlowFrame {
+    readonly owner: RunModule;
     key?: string;
     readonly outer?: RecordFlowFrame;
 }
 
-/** The nearest of `frame` and the runs around it that is still going; with `key`, the nearest one going for it. */
-function runningFrame(frame: RecordFlowFrame | undefined, key?: string): RecordFlowFrame | undefined {
+/**
+ * The run the current calls are made in, and through it the runs that one
+ * descends from. One for the process, as a storage of each engine would stay
+ * with the process after its engine is gone; `owner` keeps the engines apart.
+ */
+const recordFlowFrames = new AsyncLocalStorage<RecordFlowFrame>();
+
+/** The nearest of `frame` and the runs around it that is still going. */
+function runningFrame(frame: RecordFlowFrame | undefined): RecordFlowFrame | undefined {
     let at = frame;
-    while (at && (at.key === undefined || (key !== undefined && at.key !== key))) at = at.outer;
+    while (at && at.key === undefined) at = at.outer;
     return at;
+}
+
+/** Does a run going for `key` in `frame`'s engine stand at `frame` or around it? */
+function descendsFrom(frame: RecordFlowFrame, key: string): boolean {
+    for (let at: RecordFlowFrame | undefined = frame; at; at = at.outer) {
+        if (at.key === key && at.owner === frame.owner) return true;
+    }
+    return false;
 }
 
 /** Running a flow, and the run log of one `AutomationEngine`. */
@@ -171,8 +187,6 @@ export class RunModule {
      * in every place an ended run leaves, and grow in place of ending.
      */
     private readonly activeRecordFlows = new Map<string, { going: number; full: boolean }>();
-    /** The run the current calls are made in, and through it the runs that one descends from. */
-    private readonly recordFlowFrames = new AsyncLocalStorage<RecordFlowFrame>();
     /**
      * The body checksum each in-memory run entry's record carried — see
      * {@link RunModule.getRunFlowChecksum}. Beside the entry, never on it: the entry is
@@ -345,8 +359,8 @@ export class RunModule {
      * `flowName`, already resolved. Every record of the run is keyed by it.
      */
     executeKey(flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
-        const frame: RecordFlowFrame = { outer: runningFrame(this.recordFlowFrames.getStore()) };
-        return this.recordFlowFrames.run(frame, () => this.executeInFrame(flowName, context, startTime, frame));
+        const frame: RecordFlowFrame = { owner: this, outer: runningFrame(recordFlowFrames.getStore()) };
+        return recordFlowFrames.run(frame, () => this.executeInFrame(flowName, context, startTime, frame));
     }
 
     /** The body of {@link RunModule.executeKey}, run inside `frame`. */
@@ -562,7 +576,7 @@ export class RunModule {
             // the same skip envelope. What changed is that reaching it now MEANS
             // something — the condition was evaluated and returned true — which is
             // why the message can state that as fact.
-            const looped = reentryKey !== undefined && runningFrame(frame, reentryKey) !== undefined;
+            const looped = reentryKey !== undefined && descendsFrom(frame, reentryKey);
             const active = reentryKey === undefined ? undefined : this.activeRecordFlows.get(reentryKey);
             if (looped) {
                 // #6654 — the record id is CALLER data (nothing schema-constrains

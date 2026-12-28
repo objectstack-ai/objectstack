@@ -149,6 +149,26 @@ describe('#46621 — a write is not refused its run because another run is going
         expect(h.ran).toEqual(['a:saved', 'a:later']);
         expect(h.loops()).toBe(0);
     });
+
+    it('a run of another engine in the process, for a flow and a record of the same names', async () => {
+        const logger = { info() {}, debug() {}, error() {}, warn() {}, child() { return logger; } } as never;
+        const context = { record: { id: 'r1' }, object: 'task', event: 'record-after-update' } as unknown as AutomationContext;
+        const ran: string[] = [];
+        const engineOf = (name: string, step: () => Promise<unknown>) => {
+            const engine = new AutomationEngine(logger);
+            engine.registerNodeExecutor({ type: 'step', async execute() { ran.push(name); await step(); return { success: true }; } });
+            engine.registerFlow('on_task', {
+                name: 'on_task', label: 'On task', type: 'autolaunched', status: 'active',
+                nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'step', type: 'step', label: 'Step' }, { id: 'end', type: 'end', label: 'End' }],
+                edges: [{ id: 'e1', source: 'start', target: 'step' }, { id: 'e2', source: 'step', target: 'end' }],
+            } as never);
+            return engine;
+        };
+        const second = engineOf('second', async () => {});
+        const first = engineOf('first', () => second.execute('on_task', context));
+        await first.execute('on_task', context);
+        expect(ran).toEqual(['first', 'second']);
+    });
 });
 
 describe('#46621 — a loop still ends', () => {
