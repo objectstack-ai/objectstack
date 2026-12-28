@@ -123,6 +123,7 @@ import { fileIdOf, getLazyFieldWidget } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { SCREEN_FIELD_RECORD_LINK_TYPE, flowScreenFieldOptionKey } from '@objectstack/spec/browser-safe';
 import { appRecordPath, routableObjectNames } from './RelatedRecordActionsBridge.js';
+import { navigatesInPlace } from './navigatesInPlace.js';
 import { recordFormSubforms } from '../utils/recordFormNavigation.js';
 import { recordFormFieldNames } from '../utils/recordFormFields.js';
 
@@ -833,18 +834,6 @@ function ScreenRecordLink({
       )}
     </div>
   );
-}
-
-/**
- * Whether a click on a router `Link` navigates this window: the router's own
- * rule — a primary click with no modifier key, not already handled. Any other
- * click opens the record elsewhere (a new tab or window) and leaves this page,
- * and whatever is drawn over it, where it is.
- */
-function navigatesInPlace(event: React.MouseEvent<HTMLAnchorElement>): boolean {
-  return !event.defaultPrevented
-    && event.button === 0
-    && !event.metaKey && !event.altKey && !event.ctrlKey && !event.shiftKey;
 }
 
 /**

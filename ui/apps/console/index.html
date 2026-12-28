@@ -16,6 +16,23 @@
     <link rel="manifest" href="./manifest.json" />
     <title></title>
     <!--
+      Room for every file of the first load in the browser's resource timing
+      list (objectstack#46181).
+
+      On a first visit the page tells its service worker which files it fetched
+      before the worker was in control, and reads them from that list
+      (`cacheLoadedResources` in `@object-ui/mobile`). The browser stops the list
+      at 250 entries by default, and the sign-in page's first load reached that:
+      the files after it were never cached, so an offline start failed on one of
+      them. Set HERE, ahead of everything that is fetched, because an entry that
+      found the list full does not come back when the limit is raised later.
+    -->
+    <script>
+      if (window.performance && performance.setResourceTimingBufferSize) {
+        performance.setResourceTimingBufferSize(5000);
+      }
+    </script>
+    <!--
       zod runs without its JIT (objectui#13511).
 
       zod v4 decides whether it may compile parsers by calling
