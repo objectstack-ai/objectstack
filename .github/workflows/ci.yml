@@ -3563,6 +3563,7 @@ jobs:
         run: |
           : "${OS_TEST_POSTGRES_URL:?}" "${OS_TEST_MYSQL_URL:?}"
           pnpm --filter @objectstack/cli exec vitest run \
+            src/commands/migrate/organization-ownership.live-dialects \
             src/commands/migrate/preview-read-only \
             src/utils/schema-migrate.text-collation-drift \
             src/utils/schema-migration-lock \

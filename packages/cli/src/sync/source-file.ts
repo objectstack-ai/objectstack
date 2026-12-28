@@ -13,6 +13,7 @@
  */
 
 import type TS from 'typescript';
+import { SYNCED_TYPES, SYNCED_TYPES_IN_WORDS, rowOf, statementOf, type SyncedType } from './synced-types.js';
 
 export interface Finding {
   /** The file, relative to the package folder, `/`-separated. */
@@ -20,17 +21,6 @@ export interface Finding {
   line?: number;
   message: string;
 }
-
-/** The folders of the synced form, in the order `index.ts` lists them, with the ending of the files each holds. */
-export const SYNCED_FOLDERS = [
-  { folder: 'objects', type: 'object', ending: '.object.ts' },
-  { folder: 'views', type: 'view', ending: '.view.ts' },
-  { folder: 'apps', type: 'app', ending: '.app.ts' },
-  { folder: 'translations', type: 'translation', ending: '.translation.ts' },
-] as const;
-
-export type SyncedType = (typeof SYNCED_FOLDERS)[number]['type'];
-export type SyncedFolder = (typeof SYNCED_FOLDERS)[number]['folder'];
 
 export const PACKAGE_INDEX_FILE = 'index.ts';
 
@@ -64,12 +54,8 @@ class NotData extends Error {
   }
 }
 
-const HOW: Record<SyncedType, string> = {
-  object: "`export const NAME = ObjectSchema.create({ … });`",
-  view: '`export const NAME: UI.View = { … };`',
-  app: '`export const NAME: UI.App = { … };`',
-  translation: "`export const NAME = defineTranslationBundle({ 'LOCALE': { … } });`",
-};
+/** How a definition of a type is written, for a finding. */
+const howToWrite = (type: SyncedType): string => `\`${statementOf(type, 'NAME', type === 'translation' ? "{ 'LOCALE': { … } }" : '{ … }')}\``;
 
 const pathKey = (path: ReadonlyArray<string | number>): string => JSON.stringify(path);
 
@@ -135,23 +121,23 @@ export class SourceFileReader {
       || !(statement.declarationList.flags & ts.NodeFlags.Const)
       || !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
     ) {
-      if (statement) this.refuse(statement, `Write the definition as ${HOW[type]}.`);
-      else this.findings.push({ file: this.file, message: `It holds no definition: write ${HOW[type]}.` });
+      if (statement) this.refuse(statement, `Write the definition as ${howToWrite(type)}.`);
+      else this.findings.push({ file: this.file, message: `It holds no definition: write ${howToWrite(type)}.` });
       return undefined;
     }
-    const wrapper = { object: 'ObjectSchema.create', translation: 'defineTranslationBundle', view: undefined, app: undefined }[type];
+    const { written } = rowOf(type);
     let literal: TS.Expression = declaration.initializer;
-    if (wrapper) {
+    if ('call' in written) {
       const callee = ts.isCallExpression(literal) ? literal.expression.getText(this.sf) : '';
       const root = callee.split('.')[0]!;
-      if (!ts.isCallExpression(literal) || callee !== wrapper || imports.get(root) !== root || literal.arguments.length !== 1) {
-        this.refuse(literal, `Write the definition as ${HOW[type]}.`);
+      if (!ts.isCallExpression(literal) || callee !== written.call || imports.get(root) !== root || literal.arguments.length !== 1) {
+        this.refuse(literal, `Write the definition as ${howToWrite(type)}.`);
         return undefined;
       }
       literal = literal.arguments[0]!;
     }
     if (!ts.isObjectLiteralExpression(literal)) {
-      this.refuse(literal, `Write the definition as ${HOW[type]}.`);
+      this.refuse(literal, `Write the definition as ${howToWrite(type)}.`);
       return undefined;
     }
     const read = this.read(literal, { fields: type === 'object', Field: imports.get('Field') === 'Field' });
@@ -260,13 +246,13 @@ export class SourceFileReader {
     for (const s of this.sf.statements) {
       if (ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier)) {
         const bindings = s.importClause?.namedBindings;
-        const folder = SYNCED_FOLDERS.find((f) => s.moduleSpecifier.getText(this.sf).slice(1, -1) === `./${f.folder}/index.js`)?.folder;
+        const folder = SYNCED_TYPES.find((f) => s.moduleSpecifier.getText(this.sf).slice(1, -1) === `./${f.folder}/index.js`)?.folder;
         if (folder && bindings && ts.isNamespaceImport(bindings)) {
           barrels.set(bindings.name.text, folder);
           continue;
         }
         if (SPEC_MODULE.test(s.moduleSpecifier.text)) continue;
-        this.refuse(s, `It imports \`defineStack\` and the barrels of ${SYNCED_FOLDERS.map((f) => `\`${f.folder}/\``).join(', ')} only.`);
+        this.refuse(s, `It imports \`defineStack\` and the barrels of ${SYNCED_TYPES.map((f) => `\`${f.folder}/\``).join(', ')} only.`);
       } else if (ts.isExportAssignment(s) && !s.isExportEquals) stack = s.expression;
       else if (!ts.isVariableStatement(s) || s.getText(this.sf).replace(/\s+/g, '') !== EXPORTS_OF_LINE.replace(/\s+/g, '')) {
         this.refuse(s, 'It holds the imports, the `exportsOf` line and `export default defineStack({ … })` only.');
@@ -286,7 +272,7 @@ export class SourceFileReader {
       else if (name === 'manifest') {
         if (ts.isObjectLiteralExpression(p.initializer)) manifest = this.read(p.initializer);
         else this.refuse(p, 'Write the manifest as an object literal.');
-      } else if (!SYNCED_FOLDERS.some((f) => f.folder === name)) {
+      } else if (!SYNCED_TYPES.some((f) => f.folder === name)) {
         this.refuse(p, `\`${name}\` cannot be synced: a syncable package holds ${SYNCED_TYPES_IN_WORDS} only.`);
       } else {
         const list = /^(?:exportsOf|Object\.values)\((\w+)\)$/.exec(p.initializer.getText(this.sf).replace(/\s+/g, ''))?.[1];
@@ -301,7 +287,5 @@ export class SourceFileReader {
     return { manifest, folders };
   }
 }
-
-export const SYNCED_TYPES_IN_WORDS = 'objects with their fields, list views, apps and translations';
 
 const NOT_DATA = 'Only data can be synced: write the value itself here (text, a number, `true`, `false`, `null`, a list or an object), not a call, a name or a computed value.';

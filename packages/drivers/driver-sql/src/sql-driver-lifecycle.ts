@@ -38,6 +38,7 @@
  */
 
 import { readMysqlServer } from './mysql-server-identity.js';
+import { readPgZoneNames } from './pg-zone-names.js';
 import { SqliteDatabaseFileError } from './sqlite-database-file.js';
 import type { SqliteJournalMode } from './sql-driver-top-level.js';
 import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
@@ -76,6 +77,8 @@ export class LifecycleFacet {
       await this.ensureDatabaseExists();
       // [#45965] Which server it is decides what the driver declares (`supports.skipLockedRows`, `serverProduct`).
       if (this.knex.client.dialect === 'mysql') await readMysqlServer(this.knex);
+      // [#46605] Which names the server knows time zones by: a zoned date bucket binds one of them.
+      if (this.knex.client.dialect === 'postgresql') await readPgZoneNames(this.knex);
 
       if (this.isSqlite) {
         // Both pragmas below are persistent properties of the FILE, so one

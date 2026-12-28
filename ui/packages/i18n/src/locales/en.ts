@@ -2542,6 +2542,9 @@ const en = {
     leaveConfirm: 'Leave without saving? Your unsaved changes will be lost.',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: 'Not added up: different units',
+    notAddedCurrency: 'Not added up: different currencies',
     total: 'Total',
     noDataSourceFor: 'No data source available for',
     drillTooMany: 'Too many records are related to this value to list them here. Narrow the dashboard filters and try again.',

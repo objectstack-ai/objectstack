@@ -224,6 +224,7 @@ const result = DatasetNextStepSchema.parse(data);
 | **description** | `string` | optional | The measure's business definition at the caller's locale: what the number includes and when to use it. Absent when the dataset declares none |
 | **aggregate** | `Enum<'count' \| 'sum' \| 'avg' \| 'min' \| 'max' \| 'count_distinct'>` | optional | The measure's aggregate; absent on a derived measure, which has no single aggregate |
 | **balance** | `Enum<'start' \| 'end'>` | optional | Set on a measure that is a balance: `start` takes in every record before the first day of the asked period, `end` every record through its last day. Absent on a measure that takes in the records of the period |
+| **reverseSign** | `true` | optional | Set on a sum answered with the opposite sign of the stored values: records that add up to -9 are answered as 9 |
 | **format** | `string` | optional | Display format hint, as the measure declares it (e.g. "$0,0", "0.0%") |
 | **polarity** | `Enum<'higher' \| 'lower' \| 'neutral'>` | optional | Which direction of change is good news, as the measure declares it; absent means a rise is good |
 | **synonyms** | `string[]` | optional | The words a person uses for this measure in a question, as the dataset declares them; matched, never rendered |
@@ -250,6 +251,7 @@ const result = DatasetNextStepSchema.parse(data);
 | **description** | `string` | optional | The measure's business definition at the caller's locale: what the number includes and when to use it. Absent when the dataset declares none |
 | **aggregate** | `Enum<'count' \| 'sum' \| 'avg' \| 'min' \| 'max' \| 'count_distinct'>` | optional | The measure's aggregate; absent on a derived measure, which has no single aggregate |
 | **balance** | `Enum<'start' \| 'end'>` | optional | Set on a measure that is a balance: `start` takes in every record before the first day of the asked period, `end` every record through its last day. Absent on a measure that takes in the records of the period |
+| **reverseSign** | `true` | optional | Set on a sum answered with the opposite sign of the stored values: records that add up to -9 are answered as 9 |
 | **format** | `string` | optional | Display format hint, as the measure declares it (e.g. "$0,0", "0.0%") |
 | **polarity** | `Enum<'higher' \| 'lower' \| 'neutral'>` | optional | Which direction of change is good news, as the measure declares it; absent means a rise is good |
 | **synonyms** | `string[]` | optional | The words a person uses for this measure in a question, as the dataset declares them; matched, never rendered |
@@ -377,7 +379,7 @@ const result = DatasetNextStepSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **rows** | `Record<string, any>[]` | ✅ | Result rows |
 | **fields** | `{ name: string; type: string; label?: string; format?: string; … }[]` | ✅ | Column metadata |
-| **totals** | `{ dimensions: string[]; rows: Record<string, any>[] }[]` | optional | Marginal aggregates - one entry per requested totals grouping, in request order, each computed with the measure's true aggregate over the underlying data (never re-derived from bucketed values). The grand-total grouping yields a single dimensionless row. |
+| **totals** | `{ dimensions: string[]; rows: Record<string, any>[]; notAdded?: Record<string, Enum<'unit' \| 'currency'>> }[]` | optional | Marginal aggregates - one entry per requested totals grouping, in request order, each computed with the measure's true aggregate over the underlying data (never re-derived from bucketed values). The grand-total grouping yields a single dimensionless row. |
 | **object** | `string` | optional | The base object of the dataset the answer was computed from: the dataset's `object`, by machine name. Every dataset answer (`POST /analytics/dataset/query`) must carry it, whatever dimensions are selected and whether or not rows came back, so a consumer can refresh on that object's record changes and drill into its records. Absent on a cube query answer, which has no dataset behind it. |
 | **dimensionFields** | `Record<string, string>` | optional | Drill-through sidecar: each equality-drillable dimension the answer is grouped by, dimension name to that dataset dimension's own `field` (a base-object field or a `relationship.field` path). Set only on a dataset answer (`POST /analytics/dataset/query`) that has rows and groups by at least one dimension with a `field` that is not `type: 'date'`; a date dimension is never listed (see `drillRanges`). Absent on a cube query answer. |
 | **drillRawRows** | `Record<string, any>[]` | optional | Drill-through sidecar, aligned to `rows` by index: each `dimensionFields` dimension name to the stored value that row was grouped by (a select option's value, a lookup's record id), captured before label resolution rewrites the row to its display label. An exact-match drill filter is built from these, not from the labels in `rows`. Set exactly when `dimensionFields` is. |
@@ -419,6 +421,7 @@ const result = DatasetNextStepSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **dimensions** | `string[]` | ✅ | The dimension subset this marginal was grouped by (empty array = grand total) |
 | **rows** | `Record<string, any>[]` | ✅ | The grouping's dimension columns plus the same measure columns as the main rows |
+| **notAdded** | `Record<string, Enum<'unit' \| 'currency'>>` | optional | The selected measures this total has no number for, by name, each with the reason: their cells are `null` in every row of the entry, the comparison included. `unit`: a quantity whose unit is each record's own (`unitMode: 'record'`), in a total that does not group by the unit. `currency`: the same for an amount (`currencyMode: 'record'`). A derived measure over such a measure is named too. It follows from the declaration, not from the records. Absent when every measure has its number. |
 
 ### Nested Shape: `QueryDatasetOutput.drillRanges[number][string]`
 

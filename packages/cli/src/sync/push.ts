@@ -13,8 +13,9 @@
 import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameDocument, sameItem, sameValue, type StoredItem, type StoredItems } from './documents.js';
 import { describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { SyncRequestError, issueLines, type ServedPackage, type ServerDraft, type SyncServer } from './server.js';
-import { PACKAGE_INDEX_FILE, SYNCED_FOLDERS, type SourceReader, type SyncedFolder } from './source-file.js';
+import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
+import { SYNCED_TYPES, type SyncedFolder } from './synced-types.js';
 import { newPackageFolder, withBarrelLine } from './write-source.js';
 
 /** One item the push saves. */
@@ -107,7 +108,7 @@ export function planPush({ id, source, state, served, replace }: PushInput): Pus
     for (const item of items.values()) if (documentKeyOfItem(item) === documentKey(doc) && !names.has(itemKey(item)) && !remove.includes(item)) remove.push(item);
   }
   // What names another item goes before the item it names.
-  const rank = (item: StoredItem): number => -SYNCED_FOLDERS.findIndex((f) => f.type === item.type);
+  const rank = (item: StoredItem): number => -SYNCED_TYPES.findIndex((f) => f.type === item.type);
   remove.sort((a, b) => rank(a) - rank(b));
 
   // A key the files do not declare any more is emptied: that door takes no removal.

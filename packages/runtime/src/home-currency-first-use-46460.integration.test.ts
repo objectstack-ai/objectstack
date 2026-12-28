@@ -634,7 +634,18 @@ for (const { label, concurrent, config, place } of CELLS) {
           expect(await t.currency(), `round ${round}`).toMatchObject({ value: 'USD', locked: false });
         } else {
           expect(saved, `round ${round}`).toBeInstanceOf(SettingsValidationError);
-          expect((saved as SettingsValidationError).fields[0].constraint).toMatchObject({ lockedBy: 'in_use', objects: [BILL] });
+          // When the reader lets go, the writer and the save both wait for the
+          // key's lock row, and the database may give it to either; both
+          // refusals are right. Writer first: the save's early wait
+          // (recordedAfterWaiting) finds the record, and the lock counts the
+          // stored rows: in_use, with the object. Save first: its early wait
+          // finds no record and gives the row back, the writer stores its
+          // amount and the record in one unit, and the save's own write waits
+          // for that unit (holdSave) and is refused `recorded` before it
+          // stores anything. Either way the assertions below hold.
+          const constraint = (saved as SettingsValidationError).fields[0].constraint as { lockedBy?: unknown };
+          if (constraint.lockedBy === 'recorded') expect(constraint, `round ${round}`).toEqual({ lockedBy: 'recorded' });
+          else expect(constraint, `round ${round}`).toMatchObject({ lockedBy: 'in_use', objects: [BILL] });
           expect(wrote, `round ${round}`).toBe('stored');
           expect(rows.map((r) => Number(r.amount_home)), `round ${round}`).toEqual([100]);
           expect(records, `round ${round}`).toEqual(['CNY']);

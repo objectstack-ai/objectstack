@@ -1,6 +1,14 @@
+import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  resolve: {
+    alias: [
+      // `src/cel-root-member-reads.test.ts` compares the token reader with the
+      // platform's CEL parser: the parser of the checkout, never of `dist/`.
+      { find: /^@objectstack\/formula$/, replacement: path.resolve(__dirname, '../formula/src/index.ts') },
+    ],
+  },
   test: {
     // A late console.* must not redden a green suite (#10374): vitest's worker
     // forwards console output over RPC and discards the promise, and a write
