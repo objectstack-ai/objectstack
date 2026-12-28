@@ -16,6 +16,8 @@ import {
 
 export const EAST = 'bu_east';
 export const SOUTH = 'bu_south';
+/** A second object whose records name a unit. */
+export const CASE = 'record_unit_case';
 /** A person, and the unit they are in, are of no interest here: the row names the unit. */
 export const WAITS = { ruleWriteMs: 30_000, updateMs: 30_000, followMs: 2_000 } as const;
 /** Long enough for a statement to reach the database and wait there. */
@@ -53,6 +55,20 @@ export async function bootRecordUnits(database: Database, options: UnitDatabaseO
   await t.unit(1, EAST);
   await t.unit(1, SOUTH);
   const other = await t.boot();
+  for (const server of [t.one, other]) {
+    server.ql.registerObject({
+      name: CASE, label: 'Case', sharingModel: 'private',
+      fields: {
+        stage: { type: 'text', label: 'Stage' }, organization_id: { type: 'text', label: 'Organization' },
+        unit_id: { type: 'lookup', reference: 'sys_business_unit', label: 'Unit' },
+      },
+    } as never);
+    await server.ql.syncObjectSchema(CASE);
+    // As when the registry changes: the hooks bound before are replaced.
+    server.modules.bindRecordUnitHooks(server.ql as never, server.rules);
+    // A test runs the pass of a rule itself, so that it sees what the writes alone left.
+    server.ql.unregisterHooksByPackage(server.modules.RULE_REBIND_TRIGGER_PACKAGE);
+  }
   const write = (server: UnitServer) => ({
     insert: (data: Record<string, unknown>) => server.ql.insert(DEAL, { stage: 'open', owner_id: 'u_owner', ...data } as never, { context: IN(data) } as never),
     update: (id: string, data: Record<string, unknown>) => server.ql.update(DEAL, { id, ...data }, { context: SYSTEM } as never),

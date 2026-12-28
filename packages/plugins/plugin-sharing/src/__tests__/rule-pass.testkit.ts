@@ -42,6 +42,7 @@ const OBJECTS = [
       stage: text('Stage'), owner_id: text('Owner'), organization_id: text('Organization'),
       helper: { type: 'lookup', reference: 'sys_user', label: 'Helper' },
       unit_id: { type: 'lookup', reference: 'sys_business_unit', label: 'Unit' },
+      second_unit_id: { type: 'lookup', reference: 'sys_business_unit', label: 'Second unit' },
     },
   },
   {
