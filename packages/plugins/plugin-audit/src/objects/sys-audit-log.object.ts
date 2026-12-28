@@ -564,7 +564,7 @@ export const SysAuditLog = ObjectSchema.create({
         required: true,
         readonly: true,
         searchable: true,
-        description: 'Action type (snake_case)',
+        description: 'What was done, for example “Create”, “Update” or “Login”.',
         group: 'Event',
       },
     ),
@@ -600,7 +600,7 @@ export const SysAuditLog = ObjectSchema.create({
       readonly: true,
       searchable: true,
       maxLength: 255,
-      description: 'Target object (e.g. sys_user, project_task)',
+      description: 'The object the event was about.',
       group: 'Target',
     }),
 

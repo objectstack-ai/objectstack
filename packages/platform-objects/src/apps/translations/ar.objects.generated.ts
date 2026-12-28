@@ -35,7 +35,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "دور المنصة",
-        help: "قيمة الدور القديمة في better-auth (admin، user، …). لم يعد ObjectStack يكتبها. لمنح صلاحية مسؤول المنصة، أدرِج البريد الإلكتروني الموثَّق للمستخدم في `OS_PLATFORM_OWNER_EMAIL`؛ وفي وضعية المستأجرين `single` يمنحها أيضًا إسناد `admin_full_access` غير المقيَّد بنطاق في `sys_user_permission_set`."
+        help: "نص الدور من إصدار سابق. لم يعد ObjectStack يكتبه. لجعل المستخدم مسؤولًا للمنصة، أضِف بريده الإلكتروني الموثَّق إلى `OS_PLATFORM_OWNER_EMAIL`. وفي وضع المستأجر الواحد، يؤدي إسناد مجموعة الأذونات «المسؤول — وصول كامل» إليه من دون نطاق إلى النتيجة نفسها."
       },
       banned: {
         label: "محظور",
@@ -69,7 +69,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "تاريخ تغيير كلمة المرور",
-        help: "الطابع الزمني لآخر تغيير لكلمة المرور. يستند إليه password_expiry_days؛ يديره النظام."
+        help: "وقت آخر تغيير لكلمة المرور. يبدأ منه حساب الإعداد «انتهاء صلاحية كلمة المرور (أيام)». يديره النظام."
       },
       phone_number: {
         label: "رقم الهاتف",
@@ -89,7 +89,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "تاريخ فرض المصادقة متعددة العوامل",
-        help: "وقت تطبيق المصادقة متعددة العوامل الإلزامية على هذا المستخدم لأول مرة (بداية مهلة السماح). يستند إليه mfa_required؛ يديره النظام."
+        help: "وقت سريان الإعداد «طلب المصادقة متعددة العوامل» على هذا المستخدم لأول مرة. تبدأ منه فترة السماح. يديره النظام."
       },
       last_login_at: {
         label: "آخر تسجيل دخول",
@@ -101,7 +101,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "الوصول إلى الذكاء الاصطناعي",
-        help: "ما إذا كان هذا المستخدم يشغل مقعد ذكاء اصطناعي. يمنح المقعد صلاحية `ai_seat` التي تفتح مساعدي الذكاء الاصطناعي في التطبيق (البناء والسؤال). يحدّ عدد المقاعد المضمّنة في ترخيصك عدد المستخدمين الذين يمكنهم شغل مقعد."
+        help: "ما إذا كان هذا المستخدم يشغل مقعد ذكاء اصطناعي. يمنح المقعد الصلاحية التي تفتح مساعدي الذكاء الاصطناعي في التطبيق، للبناء ولطرح الأسئلة. يحدّ عدد المقاعد المضمّنة في ترخيصك عدد المستخدمين الذين يمكنهم شغل مقعد."
       },
       principal_kind: {
         label: "نوع الكيان",
@@ -128,7 +128,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "وحدة الأعمال الأساسية",
-        help: "وحدة الأعمال الأساسية للمستخدم — إسقاط غير مُطبَّع لـ sys_business_unit_member.is_primary تتولى plugin-sharing صيانته. يتيح لحقل البحث عن المستخدمين تصفية المرشحين حسب وحدة الأعمال دون المرور بجدول العضوية الوسيط. لا تعدّله مباشرة؛ اضبطه عبر عضوية وحدة الأعمال."
+        help: "وحدة الأعمال الأساسية للمستخدم، منقولة من العضوية المحددة على أنها «الإسناد الأساسي»، لتصفية الأشخاص حسب وحدة الأعمال. لا تعدّلها هنا؛ اضبطها في العضوية."
       },
       source: {
         label: "مصدر الهوية",
@@ -573,7 +573,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "سبب الإلغاء",
-        help: "سبب إلغاء الجلسة (idle_timeout، absolute_max، concurrent_cap، ip_not_allowed، user_revoked، admin، organization_membership_ended، admin_password_reset، dev_seed_retired، password_reset، …)."
+        help: "سبب انتهاء الجلسة قبل موعدها: خمول طويل (`idle_timeout`)، أو بلوغ المدة القصوى (`absolute_max`)، أو كثرة الجلسات (`concurrent_cap`)، أو عنوان غير مسموح به (`ip_not_allowed`)، أو إنهاء من المستخدم (`user_revoked`) أو من مسؤول (`admin`)، أو انتهاء العضوية في المؤسسة (`organization_membership_ended`)، أو إعادة تعيين كلمة المرور من المستخدم (`password_reset`) أو من مسؤول (`admin_password_reset`)، أو إيقاف كلمة مرور التطوير (`dev_seed_retired`)، أو حذف موفر تسجيل الدخول الموحّد (`sso_provider_deleted`)، أو الحاجة إلى تسجيل دخول جديد لأن الجلسة لم تسجّل طريقة تسجيل الدخول (`sso_sign_in_renewal`)."
       },
       sso_provider_id: {
         label: "مزوّد SSO",
@@ -698,7 +698,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "تجزئات كلمات المرور السابقة",
-        help: "مصفوفة JSON بتجزئات كلمات المرور السابقة (يحدّها password_history_count)؛ لمنع إعادة الاستخدام فقط. يديره النظام."
+        help: "تجزئات كلمات المرور السابقة بصيغة JSON. تُستخدم فقط لمنع إعادة استخدامها؛ ويحدّد الإعداد «سجل كلمات المرور (دون إعادة استخدام)» عدد ما يُحتفظ به منها. يديرها النظام."
       }
     },
     _views: {
@@ -1739,7 +1739,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "المفتاح",
-        help: "مفتاح التفضيل (مثل theme، locale، plugin.ai.auto_save)"
+        help: "أي تفضيل هذا، مثل السمة أو اللغة."
       },
       value: {
         label: "القيمة",
@@ -1913,7 +1913,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "معرّف اكتشاف العميل",
-        help: "معرّف معتم يستخدمه المزوّد للبحث عن هذا العميل على مسار الاكتشاف، ويُبقى منفصلًا عن `client_id` العام"
+        help: "معرّف يعثر به المزوّد على هذا العميل أثناء الاكتشاف. وهو غير «معرّف العميل» العام."
       },
       client_secret: {
         label: "سر العميل",
@@ -1943,7 +1943,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "طريقة المصادقة لنقطة نهاية الرمز",
-        help: "مثل client_secret_basic، client_secret_post، none"
+        help: "كيف يثبت العميل هويته عند طلب رمز، مثلًا بإرسال سرّه في ترويسة الطلب (`client_secret_basic`)، أو في نص الطلب (`client_secret_post`)، أو من دون إثبات (`none`)."
       },
       grant_types: {
         label: "أنواع المنح",
@@ -1959,7 +1959,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "نطاقات بيانات اعتماد العميل",
-        help: "قائمة النطاقات التي يجوز للعميل طلبها في منح client_credentials، حيث لا يوجد مستخدم ليوافق، بصيغة JSON مُسلسَلة — وتُبقى منفصلة عن `scopes` التي تحكم المنح المفوَّضة من المستخدم"
+        help: "النطاقات التي يجوز للعميل طلبها عندما يسجّل الدخول باسمه، من دون مستخدم يوافق، كقائمة JSON. أما ما يجوز له طلبه نيابةً عن مستخدم فموجود في «النطاقات المسموح بها»."
       },
       subject_type: {
         label: "نوع الموضوع",
@@ -1967,11 +1967,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "مجموعة مفاتيح JSON Web Key الخاصة بالعميل (للتحقق عبر private_key_jwt / الطلبات الموقَّعة)"
+        help: "المفاتيح العامة للعميل (JWKS)، وتُستخدم للتحقق مما يوقّعه العميل: طلباته وإثبات هويته."
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "رابط مجموعة مفاتيح JSON Web Key الخاصة بالعميل"
+        help: "عنوان الويب الذي ينشر فيه العميل مفاتيحه العامة (JWKS)."
       },
       dpop_bound_access_tokens: {
         label: "رموز وصول مرتبطة بـ DPoP",
@@ -2471,7 +2471,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "قراءة المطالبات من رمز المعرّف فقط",
-        help: "لـ OIDC فقط. تُقرأ عناوين البريد الإلكتروني والاسم والمجموعات من رمز المعرّف الذي تحقق منه موفر الهوية، ولا تُستدعى نقطة نهاية userinfo الخاصة به. فعّله لـ Microsoft Entra ID، إذ لا تتضمن استجابة userinfo لديه مجموعات ولا preferred_username. معطّل افتراضيًا: الموفر الذي لديه نقطة نهاية userinfo يقرأ مطالباته من تلك الاستجابة. غيّره عبر «تعديل خيارات تسجيل الدخول»."
+        help: "لـ OIDC فقط. تُقرأ عناوين البريد الإلكتروني والاسم والمجموعات من رمز المعرّف الذي تحقق منه موفر الهوية، ولا تُستدعى نقطة نهاية userinfo الخاصة به. فعّله لـ Microsoft Entra ID، إذ لا تتضمن استجابة userinfo لديه مجموعات ولا اسم مستخدم. معطّل افتراضيًا: الموفر الذي لديه نقطة نهاية userinfo يقرأ مطالباته من تلك الاستجابة. غيّره عبر «تعديل خيارات تسجيل الدخول»."
       },
       sign_out_of_idp: {
         label: "تسجيل الخروج من حساب الشركة أيضًا",
@@ -3190,7 +3190,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "مصدر الملف الشخصي",
-        help: "إسقاط sys_scim_user الذي يغذّي حاليًا الملف الشخصي لهذا المستخدم"
+        help: "مستخدم SCIM الذي يأتي منه حاليًا الملف الشخصي لهذا المستخدم."
       },
       revision: {
         label: "المراجعة",
@@ -3450,7 +3450,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "القنوات المُستبعدة",
-        help: "القنوات التي تخطّاها التوزيع لأنها غير متاحة لهذا المستأجر، بالشكل [{channel, reason}]؛ والسبب من مجموعة مغلقة: transport_not_configured"
+        help: "القنوات التي لم يُرسل عبرها هذا الإشعار، بصيغة JSON، مع سبب كل منها. السبب الوحيد حاليًا أن الإرسال عبر القناة غير مُعدّ."
       },
       dedup_key: {
         label: "مفتاح إزالة التكرار",
@@ -3462,7 +3462,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "السجل المصدر",
-        help: "معرّف السجل داخل source_object"
+        help: "معرّف السجل المرتبط. الكائن الذي ينتمي إليه مذكور في «الكائن المصدر»."
       },
       actor_id: {
         label: "المنفِّذ",
@@ -3531,11 +3531,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "الملف",
-        help: "إدخال التخزين sys_file الذي يُرفَق"
+        help: "الملف المخزَّن الذي يشير إليه هذا المرفق."
       },
       file_name: {
         label: "اسم الملف",
-        help: "نسخة غير مُطبَّعة من sys_file.name لعرض القوائم بسرعة"
+        help: "اسم الملف المخزَّن، منسوخ هنا لتُحمَّل القوائم بسرعة."
       },
       mime_type: {
         label: "نوع MIME"
@@ -3604,7 +3604,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "المرفقات (JSON)",
-        help: "المرفقات كمصفوفة JSON من { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. المحتوى حتى ميزانية plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES، ‏256 KiB خامًا مجتمعة — نحو 350 KB بترميز base64 في أسوأ الأحوال) يُخزَّن بترميز base64 في `inline`؛ أما المحتوى الأكبر فيذهب إلى قدرة تخزين الملفات ويحمل العنصر `storageKey` بدلًا منه، فيبقى حجم الصف محدودًا في الحالتين. القيم filename/contentType/size/hash دليل تدقيق دائم؛ أما المحتوى خارج الصف فهو أثر من آثار التسليم ويُحذف بعد مهلة سماح من وصول الصف إلى حالة نهائية، وعندها يُستبدل `storageKey` بـ `contentReclaimedAt`."
+        help: "المرفقات بصيغة JSON: اسم كل منها ونوعه وحجمه وتجزئته، ومحتواه أو مكان تخزينه. يُحفظ هنا ما مجموعه 256 كيلوبايت كحد أقصى؛ أما المحتوى الأكبر فيذهب إلى تخزين الملفات ويُحذف بعد مدة من انتهاء الإرسال. ويُحتفظ بالاسم والنوع والحجم والتجزئة دليلًا للتدقيق."
       },
       status: {
         label: "الحالة",
@@ -3634,7 +3634,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "السجل المرتبط",
-        help: "معرّف السجل داخل related_object"
+        help: "معرّف السجل المرتبط. الكائن الذي ينتمي إليه مذكور في «الكائن المرتبط»."
       },
       sent_by: {
         label: "أرسله"
@@ -3690,7 +3690,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "المرفقات (JSON)",
-        help: "المرفقات كمصفوفة JSON من { filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }. المحتوى حتى ميزانية plugin-email (SYS_EMAIL_ATTACHMENT_LIMIT_BYTES، ‏256 KiB خامًا مجتمعة — نحو 350 KB بترميز base64 في أسوأ الأحوال) يُخزَّن بترميز base64 في `inline`؛ أما المحتوى الأكبر فيذهب إلى قدرة تخزين الملفات ويحمل العنصر `storageKey` بدلًا منه، فيبقى حجم الصف محدودًا في الحالتين. القيم filename/contentType/size/hash دليل تدقيق دائم؛ أما المحتوى خارج الصف فهو أثر من آثار التسليم ويُحذف بعد مهلة سماح من وصول الصف إلى حالة نهائية، وعندها يُستبدل `storageKey` بـ `contentReclaimedAt`."
+        help: "المرفقات بصيغة JSON: اسم كل منها ونوعه وحجمه وتجزئته، ومحتواه أو مكان تخزينه. يُحفظ هنا ما مجموعه 256 كيلوبايت كحد أقصى؛ أما المحتوى الأكبر فيذهب إلى تخزين الملفات ويُحذف بعد مدة من انتهاء الإرسال. ويُحتفظ بالاسم والنوع والحجم والتجزئة دليلًا للتدقيق."
       },
       status: {
         label: "الحالة",
@@ -3720,7 +3720,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "السجل المرتبط",
-        help: "معرّف السجل داخل related_object"
+        help: "معرّف السجل المرتبط. الكائن الذي ينتمي إليه مذكور في «الكائن المرتبط»."
       },
       sent_by: {
         label: "أرسله"
@@ -3743,7 +3743,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "الاسم",
-        help: "معرّف بصيغة snake_case مفصول بنقاط (مثل auth.password_reset)"
+        help: "الاسم المستخدم لإرسال هذا القالب: كلمات بأحرف صغيرة تربط بينها نقاط وشرطات سفلية، مثل `auth.password_reset`."
       },
       package_id: {
         label: "الحزمة",
@@ -3800,11 +3800,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "المتغيرات (JSON)",
-        help: "مصفوفة JSON من {name,type,required,description}"
+        help: "المتغيرات التي يستخدمها القالب كقائمة JSON: اسم كل متغير ونوعه ووصفه وما إذا كان إلزاميًا."
       },
       managed_by: {
         label: "جهة الإدارة",
-        help: "مصدر السجل: platform = مدمج في إطار العمل / package = مُعلَن من تطبيق أو حزمة (يُزرع عند الإقلاع من البيانات الوصفية email_template المُعلَنة) / admin = أُنشئ في App Studio.",
+        help: "مصدر القالب: «المنصّة» مدمج، و«الحزمة» يعلنه تطبيق أو حزمة ويُضاف عند بدء الخادم، و«المسؤول» أُنشئ في App Studio.",
         options: {
           platform: "المنصّة",
           package: "الحزمة",
@@ -3833,7 +3833,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "اسم المهمة",
-        help: "معرّف مهمة فريد (snake_case)، فريد على مستوى التثبيت بأكمله — ففهرس المهام خاصية للنشر، لا لمؤسسة"
+        help: "اسم المهمة، وهو فريد على مستوى التثبيت بأكمله. تنتمي المهام إلى النشر، لا إلى مؤسسة."
       },
       schedule_type: {
         label: "نوع الجدولة",
@@ -3979,7 +3979,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "قائمة الانتظار",
-        help: "اسم قائمة الانتظار المنطقي (snake_case)"
+        help: "قائمة الانتظار التي توجد فيها هذه الرسالة."
       },
       idempotency_key: {
         label: "مفتاح عدم التكرار",
@@ -3991,7 +3991,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "البيانات الوصفية (JSON)",
-        help: "حقيبة بيانات وصفية مُسلسَلة (tenant_id، source_record، ...)"
+        help: "تفاصيل إضافية عن الرسالة بصيغة JSON، مثل مؤسستها والسجل الذي جاءت منه."
       },
       status: {
         label: "الحالة",
@@ -4166,7 +4166,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "معرّف الحزمة",
-        help: "سلسلة معرّف بيان الحزمة القديمة. استخدم package_version_id للسجلات الجديدة."
+        help: "معرّف الحزمة التي ينتمي إليها هذا العنصر. يكون فارغًا إذا لم ينتمِ إلى أي حزمة."
       },
       package_version_id: {
         label: "إصدار الحزمة",
@@ -4428,7 +4428,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "العناصر",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — خطة الاسترجاع."
+        help: "ما غيّره هذا الالتزام بصيغة JSON: نوع كل عنصر واسمه، وهل كان موجودًا من قبل، وإصداره السابق. يُستخدم للتراجع عن الالتزام."
       },
       item_count: {
         label: "عدد العناصر"
@@ -4458,7 +4458,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "المفتاح",
-        help: "مفتاح المحدِّد داخل مساحة الاسم (snake_case)."
+        help: "اسم الإعداد داخل مساحة الأسماء الخاصة به."
       },
       scope: {
         label: "النطاق",
@@ -4474,11 +4474,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "القيمة",
-        help: "قيمة مُرمَّزة بصيغة JSON. فارغة عندما يكون encrypted=true (انظر value_enc)."
+        help: "قيمة الإعداد بصيغة JSON. تكون فارغة عند تفعيل «مُشفَّر»، وعندها توجد القيمة في «القيمة المُشفَّرة»."
       },
       encrypted: {
         label: "مُشفَّر",
-        help: "عندما تكون القيمة true، تُخزَّن القيمة مُشفَّرة أثناء التخزين في value_enc؛ ويكون عمود value فارغًا."
+        help: "عند التفعيل تُخزَّن القيمة مشفّرة في «القيمة المُشفَّرة» وتبقى «القيمة» فارغة."
       },
       locked: {
         label: "مقفل",
@@ -4532,15 +4532,15 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "المفتاح",
-        help: "مفتاح المحدِّد داخل مساحة الاسم (snake_case)."
+        help: "اسم الإعداد داخل مساحة الأسماء الخاصة به."
       },
       value: {
         label: "القيمة",
-        help: "قيمة مُرمَّزة بصيغة JSON. فارغة عندما يكون encrypted=true (انظر value_enc)."
+        help: "قيمة الإعداد بصيغة JSON. تكون فارغة عند تفعيل «مُشفَّر»، وعندها توجد القيمة في «القيمة المُشفَّرة»."
       },
       encrypted: {
         label: "مُشفَّر",
-        help: "عندما تكون القيمة true، تُخزَّن القيمة مُشفَّرة أثناء التخزين في value_enc؛ ويكون عمود value فارغًا."
+        help: "عند التفعيل تُخزَّن القيمة مشفّرة في «القيمة المُشفَّرة» وتبقى «القيمة» فارغة."
       },
       locked: {
         label: "مقفل",
@@ -4552,7 +4552,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "القيمة المُشفَّرة",
-        help: "مقبض صف sys_secret الذي يحمل النص المُشفَّر. يُعيَّن فقط عندما يكون encrypted=true."
+        help: "يشير إلى السر الذي يحفظ القيمة المشفّرة. لا يُملأ إلا عند تفعيل «مُشفَّر»."
       },
       updated_by: {
         label: "حدّثه",
@@ -4567,7 +4567,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "المعرّف",
-        help: "مقبض معتم. يقع المرجع في عمود الحامل الخاص بالجهة المنتجة الكاتبة — `sys_setting.value_enc`، أو مرجع `secret:` في صف أعمال، أو `credentialsRef` لمصدر بيانات — لذا فإن الصف غير المُشار إليه من `sys_setting` ليس بالضرورة غير مُشار إليه."
+        help: "معرّف السر. تحتفظ به الجهة التي تستخدم السر: إعداد أو سجل أعمال أو مصدر بيانات أو أختام سجل التدقيق. لذلك قد يكون السر الذي لا يشير إليه أي إعداد ما زال مستخدمًا."
       },
       created_at: {
         label: "تاريخ الإنشاء",
@@ -4678,7 +4678,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "معرّف الطلب",
-        help: "يربط بـ sys_audit_log / التتبع."
+        help: "معرّف الطلب الذي أجرى التغيير. يكون فارغًا إذا لم يُسجَّل أي معرّف."
       }
     },
     _views: {
@@ -4800,15 +4800,15 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "تاريخ رصد الانحراف",
-        help: "آخر وقت قبِل فيه هذا النشر قيمة يرفضها عقده المُتحقَّق منه، عبر منفذ تجاوز OS_ALLOW_LAX_*. لا يمسح verified_at عمدًا: بل يسحب فقط النصف غير القابل للعكس مما تخوّله الشهادة — يتوقف حذف البايتات، ويستمر التحقق ووضع الشواهد. يُمسح عند التشغيل التالي بوضع التطبيق."
+        help: "أول وقت، منذ آخر تشغيل كتب التغييرات، سمح فيه هذا النشر بقيمة ترفضها قواعده المتحقَّق منها، لأن استثناءً (`OS_ALLOW_LAX_*`) كان مفعّلًا. منذ ذلك الحين لا يُحذف محتوى الملفات نهائيًا؛ وتستمر عمليات الفحص ووضع علامات الحذف، ويبقى «تاريخ التحقق» كما هو. يُمسح في التشغيل التالي الذي يكتب التغييرات."
       },
       deviation_detail: {
         label: "تفاصيل الانحراف (JSON)",
-        help: "أول مثال مضاد مُرمَّز بصيغة JSON وراء deviation_observed_at (الكائن، الحقل، النوع، مشكلة التحليل)، ليتمكن المشغّل من إيجاد القيمة التي أغلقت البوابة غير القابلة للعكس."
+        help: "أول قيمة كانت وراء «تاريخ رصد الانحراف» بصيغة JSON: الكائن والحقل والنوع والخطأ فيها. استخدمها للعثور على القيمة التي أوقفت الحذف النهائي."
       },
       columns_moved_at: {
         label: "تاريخ نقل الأعمدة",
-        help: "آخر وقت أكمل فيه هذا النشر نقل الأعمدة لهذا الترحيل — الخطوة التي تعيد تعيين أنواع الأعمدة المُرحَّلة وتعيد كتابة القيم التي تحملها بالترميز الجديد. دليل منفصل عن الحقلين applied_at، verified_at، اللذين يشهدان على ملء البيانات وفحصه الذاتي فقط: قد يحمل النشر كليهما ويظل يخزّن الترميز القديم. القيمة الفارغة تعني ذلك تمامًا، وهي حالة مستقرة متوقعة وليست خطأ — وهي ما يجب أن يفترضه المستهلك الذي لا يستطيع قراءة هذا الحقل."
+        help: "آخر وقت أكمل فيه هذا النشر نقل أعمدة هذا الترحيل: إعطاؤها نوعها الجديد وإعادة كتابة قيمها بالتنسيق الجديد. لا يشمل «تاريخ التطبيق» و«تاريخ التحقق» هذه الخطوة؛ فقد يكون لكليهما قيمة بينما لا تزال القيم بالتنسيق القديم. الفراغ يعني ذلك تحديدًا، وهو حالة طبيعية وليس خطأ."
       },
       created_at: {
         label: "تاريخ الإنشاء"
@@ -4828,11 +4828,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "معرّف التشغيل",
-        help: "يحدّد عملية تشغيل واحدة لخطة واحدة. كل صف فريد حسب (run_id, seq)."
+        help: "يحدّد تشغيلًا واحدًا لخطة واحدة. يرقّم «الرقم التسلسلي» الإدخالات داخل هذا التشغيل."
       },
       seq: {
         label: "الرقم التسلسلي",
-        help: "رقم متزايد داخل كل عملية تشغيل يبدأ من 0. هو المرجع في الترتيب: قد تتساوى قيم created_at عندما تكون دقة الساعة منخفضة وقد تنحرف، لذلك لا يُرتَّب وفقها أبدًا عند الاستعادة."
+        help: "رقم الإدخال داخل تشغيله، تصاعديًا بدءًا من 0. هذا الرقم هو الذي يحدّد الترتيب، لا «تاريخ الإنشاء»: فقد يكون لإدخالين الوقت نفسه، وقد تنحرف الساعات."
       },
       kind: {
         label: "النوع",
@@ -4848,7 +4848,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "معرّف الترحيل",
-        help: "الترحيل المسمّى الذي تنتمي إليه عملية التشغيل هذه، إن وُجد؛ يرتبط بـ sys_migration.id."
+        help: "الترحيل المسمّى الذي ينتمي إليه هذا التشغيل، إن وُجد."
       },
       plan_hash: {
         label: "تجزئة الخطة",
@@ -4887,7 +4887,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "نوع البيانات الوصفية",
-        help: "نوع العنصر في السجل ('flow'، 'action'، 'position'، 'permission'، 'sharing_rule'، 'webhook'، 'queue'، 'assignment_rule'، 'agent')."
+        help: "نوع العنصر الذي يفعّله هذا الصف أو يعطّله، مثل تدفق أو إجراء أو مجموعة أذونات أو Webhook."
       },
       name: {
         label: "الاسم",
@@ -4925,7 +4925,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "المصدر",
-        help: "مصدر المفتاح. `local`: أُضيف على هذا المضيف عبر `os plugin trust add`. أما `platform` و`cloud` فمحجوزان للمفاتيح المخزّنة مؤقتًا من سلسلة توقيع السوق، ولا يكتبهما أي شيء بعد.",
+        help: "مصدر المفتاح. «محلي»: أُضيف على هذا المضيف باستخدام `os plugin trust add`. أما «المنصة» و«السحابة» فمحجوزان لمفاتيح توقيعات السوق، ولا يستخدمهما أي مفتاح بعد.",
         options: {
           local: "محلي",
           platform: "المنصة",
@@ -4942,7 +4942,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "أضافه",
-        help: "من أضاف المفتاح: لمفتاح `local`، هو حساب نظام التشغيل الذي نفّذ `os plugin trust add`."
+        help: "من أضاف المفتاح. إذا كان مصدره «محلي» فهو حساب نظام التشغيل الذي نفّذ `os plugin trust add`."
       },
       added_at: {
         label: "تاريخ الإضافة",
@@ -4968,11 +4968,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "معرّف الساعة",
-        help: "معرّف ساعة متفق عليه. `lifecycle` هو تنظيف دورة الحياة في ObjectQL، و`sharing_passed_dates` هي العملية التي تطبّق تواريخ عضويات الوحدات وتعيينات المناصب عند حلولها. صف واحد لكل ساعة."
+        help: "أي ساعة يحفظها هذا الصف: ساعة تنظيف البيانات القديمة، أو ساعة العملية التي تطبّق تواريخ عضويات وحدات الأعمال وإسنادات المناصب عند حلولها. صف واحد لكل ساعة."
       },
       last_swept_at: {
         label: "آخر تنظيف",
-        help: "`lifecycle`: متى اكتمل التنظيف آخر مرة دون خطأ في السياسات في مخزن البيانات هذا؛ وفي مخزن أنشأته العملية فارغًا، هو وقت العثور عليه فارغًا، إذ لا يمكن أن يكون فيه صف أقدم. `sharing_passed_dates`: اللحظة التي طُبّقت كل التواريخ المنقضية حتى بلوغها."
+        help: "لتنظيف البيانات القديمة: آخر وقت اكتمل فيه على مخزن البيانات هذا من دون خطأ في السياسة، أو وقت التحقق من خلوّ المخزن إذا أنشأه الخادم فارغًا. ولتواريخ العضويات والإسنادات: الوقت الذي طُبّقت حتى حلوله كل التواريخ المنقضية."
       },
       created_at: {
         label: "تاريخ الإنشاء"
@@ -5005,7 +5005,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "اللقطة",
-        help: "مجموعة الحذف المتتالي كما كانت وقت الحذف: السجل الرئيسي أولًا، ثم تفاصيله بترتيب التتالي، إضافة إلى مراجع set_null التي أفرغها الحذف. تُستثنى مراجع قناة الأسرار."
+        help: "السجلات المحذوفة كما كانت عند حذفها: السجل الرئيسي أولًا، ثم سجلاته التفصيلية، ثم الروابط إليها التي أفرغها الحذف. لا تتضمن الأسرار."
       },
       deleted_by: {
         label: "حذفه",
@@ -5021,7 +5021,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "الحذف النهائي بعد",
-        help: "موعد الحذف النهائي، ويُسجَّل وقت الحذف بقيمة deleted_at مضافًا إليها retention_days. لا يُحذف أي عنصر نهائيًا قبله."
+        help: "الوقت الذي يمكن بعده إزالة الإدخال نهائيًا: «تاريخ الحذف» زائد «مدة الاحتفاظ (بالأيام)»، ويُحدَّد عند الحذف. لا يُزال تلقائيًا قبل ذلك؛ ويمكن لمن يدير سلة المحذوفات إزالته في وقت أبكر."
       },
       organization_id: {
         label: "المؤسسة",

@@ -44,6 +44,7 @@
  * | `record_owner_remove_denied` | they tried to leave this record with no owner | ask an administrator |
  * | `record_queue_change_denied` | they tried to change which queue an existing record is in (put it in one, take it out, or move it to another) without the right to | ask an administrator |
  * | `record_queue_assign_denied` | they tried to create a record in a queue they do not belong to | leave the queue blank or choose one they belong to, or ask an administrator |
+ * | `record_company_change_denied` | they tried to move this record to another company without the right to | ask an administrator |
  * | `master_record_edit_denied` / `master_record_read_denied` (and their `_opaque` forms) | they wrote a `controlled_by_parent` record (a detail) without the edit access (or, where the detail asks it, the read access) its master record requires | ask the master record's owner, or an administrator |
  * | `field_edit_denied` / `field_edit_denied_opaque` | they changed a field their permissions do not let them edit | undo that change, or ask an administrator |
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
@@ -266,14 +267,14 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * knows the delegator only as an opaque user id, and the delegation the user
  * just tried to change names that person on their own screen.
  *
- * The ownership, queue and field-edit keys are the `userMessage` of
- * plugin-security's owner-anchor, queue and field-write refusals. Those
+ * The ownership, queue, company and field-edit keys are the `userMessage` of
+ * plugin-security's owner-anchor, queue, company-move and field-write refusals. Those
  * refusals keep their developer sentence as `message`; these keys are the
  * end user's half beside it, so a client that shows `userMessage` shows them.
  * They name no grant and no API name, re-derived per site:
  *
- *   - the five ownership and queue keys take no placeholders: the user knows
- *     which record and which owner or queue they just entered, and the only
+ *   - the six ownership, queue and company keys take no placeholders: the user knows
+ *     which record and which owner, queue or company they just entered, and the only
  *     other nameable facts are the transfer grants, which are internal
  *     authorization vocabulary.
  *   - the queue keys split by verb for the same reason the owner keys do
@@ -591,6 +592,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have permission to change which queue this record is in. Contact your administrator if it needs to be moved.',
     record_queue_assign_denied:
       'You do not have permission to create a record in that queue. Leave the queue blank or choose a queue you belong to, or contact your administrator.',
+    record_company_change_denied:
+      'You do not have permission to move this record to another company. Contact your administrator if it needs to be moved.',
     master_record_edit_denied:
       'You need edit access to the {{master}} this record belongs to. Contact the person who owns that {{master}}, or your administrator, if you need access.',
     master_record_edit_denied_opaque:
@@ -810,6 +813,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_owner_remove_denied: '您无权清除这条记录的负责人，如需更换负责人请联系管理员。',
     record_queue_change_denied: '您无权更改这条记录所在的队列，如需调整请联系管理员。',
     record_queue_assign_denied: '您无权在该队列中创建记录，请将队列留空或选择您所属的队列，或联系管理员。',
+    record_company_change_denied: '您无权把这条记录转到其他公司，如需调整请联系管理员。',
     master_record_edit_denied: '您需要拥有这条记录所属{{master}}的编辑权限，如需访问请联系该{{master}}的负责人或管理员。',
     master_record_edit_denied_opaque: '您需要拥有这条记录所属上级记录的编辑权限，如需访问请联系管理员。',
     master_record_read_denied: '您需要拥有这条记录所属{{master}}的查看权限，如需访问请联系该{{master}}的负责人或管理员。',
@@ -997,6 +1001,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'このレコードのキューを変更する権限がありません。移動が必要な場合は管理者にお問い合わせください。',
     record_queue_assign_denied:
       '指定したキューにレコードを作成する権限がありません。キューを空欄にするか自分が所属するキューを選択するか、管理者にお問い合わせください。',
+    record_company_change_denied:
+      'このレコードを別の会社に移す権限がありません。移動が必要な場合は管理者にお問い合わせください。',
     master_record_edit_denied:
       'このレコードが属する{{master}}の編集権限が必要です。アクセスが必要な場合は、その{{master}}の担当者または管理者にお問い合わせください。',
     master_record_edit_denied_opaque:
@@ -1218,6 +1224,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene permiso para cambiar la cola en la que está este registro. Póngase en contacto con su administrador si es necesario moverlo.',
     record_queue_assign_denied:
       'No tiene permiso para crear un registro en esa cola. Deje la cola vacía o elija una cola a la que pertenezca, o póngase en contacto con su administrador.',
+    record_company_change_denied:
+      'No tiene permiso para mover este registro a otra empresa. Póngase en contacto con su administrador si es necesario moverlo.',
     master_record_edit_denied:
       'Necesita acceso de edición al registro de {{master}} al que pertenece este registro. Póngase en contacto con la persona responsable de ese registro de {{master}} o con su administrador si necesita acceso.',
     master_record_edit_denied_opaque:

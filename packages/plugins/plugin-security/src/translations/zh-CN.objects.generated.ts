@@ -132,7 +132,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "委派自",
-        help: "此行所承载权限的委派人（职务代理）。设置了 delegated_from 的行本身不可再委派、不可自续期——双向切断链条。"
+        help: "此岗位分配所代理的人（职务代理），权限来自此人。代理人不能再转委派，也不能自行续期。"
       },
       last_certified_at: {
         label: "最近认证时间",
@@ -195,7 +195,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "部署级决定",
-        help: "由持有 manage_metadata 能力的人为整个部署接受或忽略该建议时为 true。只有带此标记且已接受的记录才会扩大「全体成员」岗位的授权；没有此标记的已处理记录，要么是系统观察到的，要么是在接受成为部署级决定之前由租户管理员作出的，除非基线已包含该权限集，否则会重新打开。"
+        help: "由有权管理元数据的人为整个部署接受或忽略该建议时为 true。只有带此标记且已接受的记录才会扩大「全体成员」岗位的授权；没有此标记的已处理记录，要么是系统观察到的，要么是在接受成为部署级决定之前由租户管理员作出的，除非基线已包含该权限集，否则会重新打开。"
       },
       resolved_by: {
         label: "处理人",

@@ -89,7 +89,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       instance_created_at: {
         label: "基礎套件記錄建立時間",
-        help: "副本寫入時，該基礎套件在套件儲存區中記錄的 created_at 時間；之後以同一 ID 建立的基礎套件時間不同。"
+        help: "該基礎套件的建立時間，在複製時從套件儲存區讀取。之後以同一 ID 建立的基礎套件，時間會不同。"
       }
     }
   }

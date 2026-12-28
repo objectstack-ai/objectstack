@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { MOVE_OWNING_COMPANY } from '@objectstack/core';
 import type { PermissionSet } from '@objectstack/spec/security';
+import { renderOperationMessage } from '@objectstack/spec/system';
 import { SecurityPlugin } from './security-plugin.js';
 
 const set = (name: string, bits: Record<string, boolean>): PermissionSet =>
@@ -80,6 +81,16 @@ describe('[#44086] moving a record to another company asks for the transfer gran
     const error: any = await update(MOVE).then(() => undefined, (e) => e);
     expect(error).toMatchObject({ code: 'PERMISSION_DENIED' });
     expect(error.message).toMatch(REFUSED);
+  });
+
+  it("carries the person's own sentence, in their language, and names no grant in it", async () => {
+    const update = await boot([member]);
+    for (const [locale, said] of [['en', /another company/], ['zh-CN', /其他公司/]] as const) {
+      const error: any = await update(MOVE, { locale }).then(() => undefined, (e) => e);
+      expect(error.userMessage).toMatch(said);
+      expect(error.userMessage).toBe(renderOperationMessage({ messageKey: 'record_company_change_denied' }, { locale }));
+      expect(error.userMessage).not.toMatch(/allowTransfer|owning_company_id/);
+    }
   });
 
   it.each([['allowTransfer', transfer, 'can_transfer'], ['modifyAllRecords', modifyAll, 'can_modify_all']])(

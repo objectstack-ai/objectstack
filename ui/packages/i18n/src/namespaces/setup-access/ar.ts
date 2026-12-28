@@ -540,6 +540,19 @@ const ar = {
       },
     },
 
+    companies: {
+      title: "الشركات المشمولة",
+      hint: "تتحدد الشركات التي يشملها التعيين بحسب قسمه. تُعرض هنا للعلم فقط؛ أما السجلات التي يمكن للشخص رؤيتها فتحددها أذوناته.",
+      covers: "يشمل: {{companies}}",
+      none: "لا يشمل أي شركة",
+      unnamed: "شركات لا يُسمح لك برؤية أسمائها",
+      showAll: "عرض كل الشركات",
+      followEach: "تتحدد الشركات المشمولة بحسب أقسام كل شخص.",
+      failed: "تعذّرت قراءة الشركات المشمولة.",
+      withoutPosition: "أذونات ممنوحة من دون منصب",
+      sep: "، ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "يتطلب فتح هذه الصفحة الإذن {{capability}}، وهو الإذن نفسه الذي يطلبه App Studio.",

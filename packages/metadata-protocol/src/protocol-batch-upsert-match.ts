@@ -65,8 +65,8 @@ import {
 } from '@objectstack/core';
 import type { BatchUpdateRequest } from '@objectstack/spec/api';
 import type { ISecurityService } from '@objectstack/spec/contracts';
-import { isUniqueDeclared } from '@objectstack/spec/data';
-import { renderValidationMessage } from '@objectstack/spec/system';
+import { isCompanyUnique, isUniqueDeclared } from '@objectstack/spec/data';
+import { SystemFieldName, renderValidationMessage } from '@objectstack/spec/system';
 
 /** What a matchFields upsert decides once per request, before any row runs. */
 export interface MatchFieldsUpsertPlan {
@@ -144,17 +144,23 @@ function declaredFields(batchSchema: any): Record<string, any> | undefined {
  * `FieldSchema` declares no `primaryKey`, so a hand-set one proves nothing,
  * and the primary key `id` never reaches here (refused in the plan, with the
  * by-id upsert as its remedy).
+ *
+ * ⛔ A `unique: 'company'` field does not make the set unique: each company may
+ * hold the key once, so the key alone names a record per company, and the door
+ * never guesses the company. Nor does such an index, unless it lists the
+ * company column itself: then the row's own key names the company.
  */
 function isUniqueKeySet(keySet: readonly string[], fields: Record<string, any>, indexes: unknown): boolean {
     if (keySet.length === 1) {
         const def = fields[keySet[0]!];
-        if (isUniqueDeclared(def?.unique)) return true;
+        if (isUniqueDeclared(def?.unique) && !isCompanyUnique(def?.unique)) return true;
         if (def?.type === 'autonumber' && def?.unique === undefined) return true;
     }
     const wanted = new Set(keySet);
     return Array.isArray(indexes) && indexes.some((index: any) =>
         isUniqueDeclared(index?.unique)
         && Array.isArray(index?.fields)
+        && (!isCompanyUnique(index.unique) || index.fields.includes(SystemFieldName.OWNING_COMPANY_ID))
         && new Set(index.fields).size === wanted.size
         && index.fields.every((f: unknown) => typeof f === 'string' && wanted.has(f)));
 }
@@ -231,7 +237,8 @@ export function planMatchFieldsUpsert(args: {
             `matchFields ${notUnique.map((set) => `[${set.map((f) => `"${f}"`).join(', ')}]`).join(', ')} `
             + `${notUnique.length === 1 ? 'is' : 'are'} not declared unique on '${object}': a match key must be a field `
             + 'declared unique, or the exact field set of a unique index, so that a retried row updates its record '
-            + 'instead of creating a second one.',
+            + 'instead of creating a second one. `unique: \'company\'` is not enough: each company may hold the value, '
+            + 'so it does not say which record is meant.',
         );
     }
     const fieldLabel = (f: string): string => {

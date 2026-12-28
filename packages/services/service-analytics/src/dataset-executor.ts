@@ -1361,6 +1361,7 @@ export class DatasetExecutor {
         const sub = await this.executeSelection(compiled, {
           ...selection,
           dimensions: grouping,
+          timeDimensions: this.totalsDates(selection, grouping),
           totals: undefined,
           order: undefined,
           limit: undefined,
@@ -1374,6 +1375,22 @@ export class DatasetExecutor {
 
     if (options?.groupCount && counted?.outcome) options.groupCount.outcome = counted.outcome;
     return result;
+  }
+
+  /**
+   * [#46357] The dates of one totals pass: a date the grouping leaves out is a
+   * window alone, and every other entry stays as it is.
+   *
+   * A `granularity` its own entry states would go on splitting the subtotal:
+   * several rows for one group, and {@link mergeByDimensions} writes a filtered
+   * measure on one of them. `selection.dateGranularity` needs nothing here,
+   * because {@link buildQuery} fills it in only for a date the pass groups by.
+   *
+   * `compareTo` shifts the window of these same entries, so its rows are grouped
+   * as the total beside them is.
+   */
+  private totalsDates(selection: DatasetSelection, grouping: string[]): DatasetSelection['timeDimensions'] {
+    return selection.timeDimensions?.map((t) => (grouping.includes(t.dimension) ? t : { ...t, granularity: undefined }));
   }
 
   private async executeSelection(
@@ -1859,22 +1876,20 @@ export class DatasetExecutor {
     /**
      * Does a caller-supplied entry that stated NO granularity get one filled in?
      *
-     * Only when something in the request says this date is being bucketed:
-     *   - the dimension is one of the grid dimensions this query groups by (so
-     *     it is a column regardless, and leaving it unbucketed would group raw
-     *     timestamps — one bucket per row, the #3588 defect); or
-     *   - `selection.dateGranularity` is set, which is the presentation stating
-     *     a bucket size for its date axes.
-     * An entry carrying its own `granularity` never reaches here (nothing to
-     * fill in), and stays grouped.
+     * Only when the dimension is one of the grid dimensions this query groups
+     * by: it is a column regardless, and leaving it unbucketed would group raw
+     * timestamps — one bucket per row, the #3588 defect. An entry carrying its
+     * own `granularity` never reaches here (nothing to fill in), and stays
+     * grouped.
      *
-     * The dataset dimension's own `dateGranularity` is deliberately NOT such a
-     * signal on its own: it is how this date renders WHEN grouped, not a request
-     * to group by it. Reading it as one is what made a date-range filter behave
-     * like a second GROUP BY.
+     * Neither `selection.dateGranularity` nor the dataset dimension's own
+     * `dateGranularity` is such a signal: each says how big a bucket is WHEN the
+     * date is grouped, not that it is. Reading one as a request to group made a
+     * date-range filter behave like a second GROUP BY (#5688, #46376): a widget
+     * with `compareTo` sends its window beside its `dateGranularity`, whether or
+     * not the date is among its dimensions.
      */
-    const bucketsUnstatedEntry = (dimension: string): boolean =>
-      groupedDims.has(dimension) || opts.selection.dateGranularity != null;
+    const bucketsUnstatedEntry = (dimension: string): boolean => groupedDims.has(dimension);
     // Fill in a bucket size for caller-supplied entries that named none — for
     // the entries that are asking to be bucketed at all.
     const resolvedTimeDims = selTimeDims.map((t) => {

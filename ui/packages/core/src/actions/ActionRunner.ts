@@ -730,6 +730,8 @@ export type ToastHandler = (message: string, options?: {
  * - `recordStillLoading` — the refusal of an action that needs a value of the
  *   page's record while that record is still being read (objectstack#44417,
  *   objectstack#44494, `readsPendingRecord`).
+ * - `notRunInPreview` — the refusal of every action on a design or preview
+ *   surface (objectstack#46307, {@link ActionRunner.holdForPreview}).
  *
  * The translator is also asked for one text this table does not hold: a
  * handler's early refusal that names an `errorKey` (`ActionRunnerHandler`'s
@@ -765,6 +767,10 @@ const RUNNER_TEXT = {
   recordStillLoading: {
     key: 'actions.recordStillLoading',
     defaultValue: 'This record is still loading. Try again in a moment.',
+  },
+  notRunInPreview: {
+    key: 'actions.notRunInPreview',
+    defaultValue: 'Actions run only on the real page, not in this preview.',
   },
 } as const;
 
@@ -1695,6 +1701,8 @@ export class ActionRunner {
   private translate: RunnerTranslate | null;
   private displayLocale: (() => string | undefined) | null;
   private tenantCurrency: (() => string | undefined) | null;
+  /** Nothing handed to this runner runs — see {@link ActionRunner.holdForPreview}. */
+  private previewHeld = false;
   /** Who {@link ActionRunner.subscribeContext} tells of a context change. */
   private readonly contextListeners = new Set<() => void>();
 
@@ -1782,6 +1790,37 @@ export class ActionRunner {
    */
   setTenantCurrency(tenantCurrency: () => string | undefined): void {
     this.tenantCurrency = tenantCurrency;
+  }
+
+  /**
+   * Make this the runner of a design or preview surface (objectstack#46307):
+   * from now on it runs no action of any type. `execute` and `executeChain`
+   * ask nothing, open nothing and send nothing; they tell the person that
+   * actions run only on the real page and answer a refusal. An author who
+   * presses a button while drawing a page must not run it on the sample
+   * record, which is a real one. There is no way back: a runner is built for
+   * a preview or for a live page.
+   *
+   * Everything a surface reads to DRAW its actions — the context, the
+   * predicates, `launchRefusal`, `hasParamCollectionHandler` — answers as
+   * before, so the preview shows the buttons the page shows.
+   */
+  holdForPreview(): void {
+    this.previewHeld = true;
+  }
+
+  /**
+   * A held copy of this runner for a preview drawn below it: the same context
+   * and handlers, and nothing runs (see {@link ActionRunner.holdForPreview}).
+   * This runner is not held, so the editor around the preview keeps running
+   * its own actions, and what the preview's blocks write onto their runner's
+   * context stays in the preview. The handler and script registries are
+   * shared: one registered from inside the preview is on this runner too.
+   */
+  heldForPreview(): ActionRunner {
+    const held = this.scopedTo({});
+    held.holdForPreview();
+    return held;
   }
 
   /**
@@ -1913,6 +1952,7 @@ export class ActionRunner {
    */
   async execute(action: ActionDef, callContext?: Partial<ActionContext>): Promise<ActionResult> {
     if (callContext) return this.scopedTo(callContext).execute(action);
+    if (this.previewHeld) return this.refuseInPreview();
     try {
       // `ActionDef` accepts any key of any type, so a typo (`targt`) and a
       // retired key (`execute`) both reach here having type-checked. Neither
@@ -2237,6 +2277,9 @@ export class ActionRunner {
       return { success: true };
     }
 
+    // One sentence for the chain, not one per action in it.
+    if (this.previewHeld) return this.refuseInPreview();
+
     if (mode === 'parallel') {
       const results = await Promise.allSettled(
         actions.map(a => this.execute(a))
@@ -2268,6 +2311,20 @@ export class ActionRunner {
       }
     }
     return lastResult;
+  }
+
+  /**
+   * What a held runner answers to every dispatch. A caller that shows the
+   * outcome itself (`reportsRefusal`, `reportsSuccess`: a bulk run's result
+   * panel, one dispatch per record) reads the sentence off `error` and gets no
+   * toast. An action's own `toast.showOnError: false` does not silence it: that
+   * is about the action's failures, and this action never ran.
+   */
+  private refuseInPreview(): ActionResult {
+    const error = this.runnerText(RUNNER_TEXT.notRunInPreview);
+    const callerShowsIt = this.context.reportsRefusal === true || this.context.reportsSuccess === true;
+    if (!callerShowsIt) this.toastHandler?.(error, { type: 'info' });
+    return { success: false, error };
   }
 
   /**
@@ -3888,6 +3945,7 @@ export class ActionRunner {
     scoped.translate = this.translate;
     scoped.displayLocale = this.displayLocale;
     scoped.tenantCurrency = this.tenantCurrency;
+    scoped.previewHeld = this.previewHeld;
     return scoped;
   }
 

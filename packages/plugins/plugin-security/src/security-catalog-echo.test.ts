@@ -610,6 +610,37 @@ describe('the boot pass echoes every stored env-wide overlay, and only those', (
     expect([...metadata.of('position').keys()]).toEqual(['env_position']);
   });
 
+  it('reads the rows of different names side by side, and one that fails costs the others nothing', async () => {
+    const names = ['set_a', 'set_b', 'set_c'];
+    const rows: Row[] = [...names.map((name) => ({ type: 'permission', name })), { type: 'position', name: 'rep' }]
+      .map((row, i) => ({ ...row, id: `row_${i}`, state: 'active' }));
+    const engine = { registry: { listItems: () => [] }, find: async (_object: string, query: { where: Row; limit?: number }) =>
+      rows.filter((row) => matches(row, query.where)).slice(0, query.limit ?? rows.length) };
+    const base = stubProtocol(Object.fromEntries(rows.map((row) => [`${row.type}/${row.name}`, { body: { name: row.name, label: row.name } }])));
+    let asked = 0;
+    let together: () => void;
+    const allAsked = new Promise<void>((resolve) => { together = resolve; });
+    const protocol = {
+      ...base,
+      getMetaItemLayered: async (request: { type: string; name: string }) => {
+        asked += 1;
+        if (asked === rows.length) together();
+        await Promise.race([allAsked, new Promise((_, reject) => { setTimeout(() => reject(new Error('the reads were not sent together')), 1000); })]);
+        if (request.name === 'set_b') throw new Error('unreadable in this test');
+        return base.getMetaItemLayered(request);
+      },
+    };
+    const warned: unknown[] = [];
+    const metadata = makeMetadataService();
+    const registered = await echoStoredSecurityCatalogOverlays(protocol as never, {
+      ql: engine, metadata, logger: { warn: (_message: string, meta?: Row) => { warned.push(meta?.name); } },
+    } as never);
+    expect(registered).toBe(3);
+    expect(warned).toEqual(['set_b']);
+    expect([...metadata.store.keys()].sort()).toEqual(['set_a', 'set_c']);
+    expect([...metadata.of('position').keys()]).toEqual(['rep']);
+  });
+
   it('a metadata table it cannot read is said, not read as "no overlays"', async () => {
     const warnings: string[] = [];
     const engine = { registry: { listItems: () => [] }, find: async () => { throw new Error('no such table: sys_metadata'); } };

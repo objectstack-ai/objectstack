@@ -13,7 +13,7 @@ import { createClient, type Client, type InStatement, type ResultSet } from '@li
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
 import { MAX_ASKED_BEHIND, MAX_IN_VAIN, MAX_KEPT_ROWS, MAX_ROWS_BEHIND, SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
-import { isUnitStep, RemoteUnit, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
+import { isUnitStep, MAX_READS_TOGETHER, RemoteUnit, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'turso-32500-reads-'));
 let files = 0;
@@ -611,5 +611,78 @@ describe('[#46215] whether a short transaction may have written a table', () => 
     expect(wrote()).toBe(false);
     await run(LINE, ['a', 1]);
     expect(wrote()).toBe(true);
+  });
+});
+
+describe('[#46325] reads asked for at the same time', () => {
+  const TOTAL = 'SELECT "total" FROM "quote" WHERE "id" = ? LIMIT ?';
+  const IDS = 'SELECT "id" FROM "quote" ORDER BY "id"';
+  const MISSING = 'SELECT "x" FROM "missing"';
+
+  it('are one request, and each caller gets the answer of their own', async () => {
+    const [quote, lines, ids] = await Promise.all([run(QUOTE, ['r']), run(LINES, ['q']), run(IDS)]);
+    expect(sent).toEqual([[QUOTE, LINES, IDS]]);
+    expect([quote.rows[0]!.id, lines.rows[0]!.s, ids.rows.map(({ id }) => id)]).toEqual(['r', null, ['q', 'r']]);
+  });
+
+  it('also when each has to compute first, but not when one needs the answer of another', async () => {
+    const later = async <T>(read: () => Promise<T>) => { for (let i = 0; i < 50; i += 1) await Promise.resolve(); return read(); };
+    await Promise.all([run(LINES, ['q']), later(() => run(IDS))]);
+    await run(QUOTE, ['q']).then(() => run(LINES, ['r']));
+    expect(sent).toEqual([[LINES, IDS], [QUOTE], [LINES]]);
+  });
+
+  it('answer the later ones as if each had been sent on its own', async () => {
+    // The read by id goes as the whole row, with or without company.
+    const [total] = await Promise.all([run(TOTAL, ['q', 1]), run(IDS)]);
+    expect(total.rows.map((row) => ({ ...row }))).toEqual([{ total: 0 }]);
+    await Promise.all([run(QUOTE, ['q']), run(IDS), run(LINES, ['q'])]);
+    expect(sent).toEqual([['SELECT * FROM "quote" WHERE "id" = ? LIMIT ?', IDS], [LINES]]);
+  });
+
+  it('never go in front of a write that was asked for before them', async () => {
+    await run(LINES, ['r']);
+    const [before, , after] = await Promise.all([run(LINES, ['q']), run(LINE, ['1', 5]), run(LINES, ['q']), run(IDS)]);
+    expect([before.rows[0]!.s, after.rows[0]!.s]).toEqual([null, 5]);
+    expect(sent.map(([first]) => first)).toEqual([LINES, LINES, LINE, IDS]);
+    expect(sent[1]).toEqual([LINES]);
+  });
+
+  it('see a write that ended before they were asked, together as well', async () => {
+    await Promise.all([run(LINES, ['q']), run(IDS)]);
+    await run(LINE, ['1', 5]);
+    const [lines] = await Promise.all([run(LINES, ['q']), run(LINES, ['r'])]);
+    expect(lines.rows[0]!.s).toBe(5);
+  });
+
+  it('of a part and of the code around it are not mixed', async () => {
+    await unit.handle.transaction(async (part) => {
+      await Promise.all([run(LINES, ['q'], part), run(IDS, [], part)]);
+      await run(LINE, ['1', 5], part);
+    });
+    await Promise.all([run(LINES, ['q']), run(QUOTE, ['q'])]);
+    expect(sent.map((request) => request.length)).toEqual([2, 2, 1]);
+    // Undone with its part, for the reads that go together too.
+    await unit.handle.transaction(async (part) => { await run(LINE, ['2', 7], part); throw new Error('no'); }).catch(() => undefined);
+    const [lines] = await Promise.all([run(LINES, ['q']), run(IDS)]);
+    expect(lines.rows[0]!.s).toBe(5);
+  });
+
+  it('are each asked on their own when the database refuses one, and only that caller is refused', async () => {
+    await run(LINE, ['1', 5]);
+    sent.length = 0;
+    const [lines, missing, ids] = await Promise.allSettled([run(LINES, ['q']), run(MISSING), run(IDS)]);
+    expect(missing).toMatchObject({ status: 'rejected', reason: { message: expect.stringContaining('no such table: missing') } });
+    expect([lines, ids]).toMatchObject([{ status: 'fulfilled', value: { rows: [{ s: 5 }] } }, { status: 'fulfilled', value: { rows: [{ id: 'q' }, { id: 'r' }] } }]);
+    expect(sent).toEqual([[LINES, MISSING, IDS], [LINES], [MISSING], [IDS]]);
+    // What the save wrote before is still there.
+    await unit.commit(unit.handle);
+    expect((await db.execute('SELECT amount FROM quote_line')).rows).toMatchObject([{ amount: 5 }]);
+  });
+
+  it('are at most so many in one request', async () => {
+    const answers = await Promise.all(Array.from({ length: MAX_READS_TOGETHER + 3 }, (_, i) => run('SELECT ? AS v', [i])));
+    expect(sent.map((request) => request.length)).toEqual([MAX_READS_TOGETHER, 3]);
+    expect(answers.map(({ rows }) => rows[0]!.v)).toEqual(answers.map((_, i) => i));
   });
 });

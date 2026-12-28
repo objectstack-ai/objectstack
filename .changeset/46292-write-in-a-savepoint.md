@@ -13,7 +13,7 @@ feat(objectql): a hook can have its write undone alone inside a transaction that
 - Work the write left for the commit is dropped with it: `async` hooks, flows and signals to a dispatcher. Its audit and activity rows are undone too. What the caller's other writes left still runs after the commit.
 - It works for an insert, an update and a delete, on the transaction the write really uses, also one that the engine did not open.
 - The question is asked again when the write starts, so a transaction that a middleware opened in between gets a savepoint too.
-- `updateEach` runs in one savepoint as a whole, so one refused entry undoes every entry of the call. With no transaction open it answers as before, but for one thing: when it has opened one, a middleware that catches the error of an entry no longer makes the call store the others. The call throws that error at its end.
+- `updateEach` runs in one savepoint as a whole, so one refused entry undoes every entry of the call. With no transaction open it answers as before, but for one thing: when it has opened one, a middleware that catches the error of an entry's own work no longer makes the call store the others. The call throws that error at its end.
 - In a batch that recomputes each roll-up once (`deferSummaryRecompute`), such writes still share the one recompute, and an undone write takes no total of another write with it.
 - On a transaction that takes no savepoint, the in-memory driver's or MongoDB's, the write is refused with `ERR_TRANSACTION_UNSUPPORTED` before anything is written.
 - Any other value of `requireTransaction` is refused at registration.

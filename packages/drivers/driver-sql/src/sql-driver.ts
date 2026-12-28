@@ -254,7 +254,7 @@ import { LifecycleFacet } from './sql-driver-lifecycle.js';
 import { CrudFacet } from './sql-driver-crud.js';
 // [#29520 codemod] The sequence semantics a second face shares, stated once: the methods of the same names below hand the bodies what they read (`SequenceSemanticsHost`).
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
-import { skipsLockedRows } from './sql-driver-skip-locked.js';
+import { serverProductOf, skipsLockedRows } from './sql-driver-skip-locked.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
 import { incrementById } from './sql-driver-increment.js';
@@ -5474,7 +5474,7 @@ export class SqlDriver implements IDataDriver {
     // [#29520 codemod] The body moved to `sql-driver-managed-drift.ts` (see `ManagedDriftHost`).
     return ManagedDriftFacet.dialectName.call(managedDriftHost.of(this));
   }
-
+  /** [#45965] The product behind a MySQL client once connected, else `undefined`; read structurally by `plugin-sharing`. */ public get serverProduct() { return serverProductOf(this.knex); }
   /** [#41874] The exact text collation a table created now names (MySQL family), else `null`; read structurally by `service-package`. */
   public textCollationForNewTables(): Promise<string | null> {
     return RotationFacet.textCollationForNewTables.call(rotationHost.of(this));

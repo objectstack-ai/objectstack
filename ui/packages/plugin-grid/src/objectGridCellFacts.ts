@@ -23,6 +23,7 @@ export type CellReadOnlyKind =
   | 'notInline'
   | 'noFieldPermission'
   | 'viewOff'
+  | 'preview'
   | 'objectReadOnly'
   | 'noPermission'
   | 'closedLocked'
@@ -37,6 +38,7 @@ export function readOnlyReasonText(kind: CellReadOnlyKind, t: (key: string) => s
     case 'notInline': return t('grid.readOnlyReason.notInline');
     case 'noFieldPermission': return t('grid.readOnlyReason.noFieldPermission');
     case 'viewOff': return t('grid.readOnlyReason.viewOff');
+    case 'preview': return t('grid.readOnlyReason.preview');
     case 'objectReadOnly': return t('grid.readOnlyReason.objectReadOnly');
     case 'noPermission': return t('grid.readOnlyReason.noPermission');
     case 'closedLocked': return t('grid.readOnlyReason.closedLocked');
@@ -66,6 +68,8 @@ export interface CellReadOnlyInputs {
   fieldWritable: boolean;
   /** The authored `editable` the grid was handed (the list page folds `userActions.editInline` into it). */
   gridEditable: boolean;
+  /** The host turned editing off for a preview; the view allows it (`ObjectGrid`'s `editingHeld`). */
+  editingHeld?: boolean;
   /** The object's own answer: lifecycle bucket, `userActions.edit` and the API operation set. */
   objectEditable: boolean;
   /** The reader's `update` grant on the object. */
@@ -95,7 +99,7 @@ export function cellReadOnlyKind(inputs: CellReadOnlyInputs): CellReadOnlyKind |
   if (!inputs.fieldWritable) return 'noFieldPermission';
   if (!inputs.canUpdate) return 'noPermission';
   if (!inputs.objectEditable) return 'objectReadOnly';
-  if (!inputs.gridEditable) return 'viewOff';
+  if (!inputs.gridEditable) return inputs.editingHeld ? 'preview' : 'viewOff';
   if (inputs.closedLocked) return 'closedLocked';
   if (inputs.approvalLocked) return 'approvalLocked';
   if (inputs.recordUpdate === false) return 'noRecordPermission';

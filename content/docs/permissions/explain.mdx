@@ -117,6 +117,33 @@ rule:
 
 A deployment without `@objectstack/plugin-security` answers 501.
 
+## Which companies a post covers
+
+In an organization with several companies, the place where a position is held
+decides which of them it covers: the company at or above that business unit,
+and every company below the unit. A second read answers this for many posts at
+once:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"unitIds":["bu_east","bu_group_finance"],"userIds":["usr_123"]}' \
+  "$BASE/api/v1/security/company-coverage"
+```
+
+- `unitIds` asks about posts held **at** those business units, `userIds` about
+  what a person holds **without** one: a position assigned with no business
+  unit, or a permission set given directly. Those count in each business unit
+  the person belongs to. At most 200 of each; any other key is refused
+  `400 VALIDATION_FAILED`.
+- `companyIds` lists the companies covered, and `companies` names each once. An
+  empty list means none: a department at the head office, with no company above
+  or below it, or a person who belongs to no business unit.
+- `coverage: null` is "not told", never "covers none". A unit is told to a
+  caller who may read it; a person, to whoever may explain that person's access,
+  and to themselves.
+
+The answer describes the organization. It allows and refuses nothing.
+
 ## What it powers
 
 - **The admin simulator** — Studio builds its "why can this user access?"

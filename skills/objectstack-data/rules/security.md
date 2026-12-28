@@ -419,9 +419,9 @@ unit. What the posts bring adds up.
   `readScope` has no such condition.
 - `org`, `viewAllRecords` and `modifyAllRecords` ignore the unit.
 
-One person holds a position once. To give its depth where it is needed: set the
-unit on the assignment, anchor it at a common parent unit (`unit_and_below`), or
-assign a second position in the other unit.
+One person holds a position once per unit. To give its depth where needed: set
+the assignment's unit, assign the same position in the other unit, or anchor it
+at a common parent unit (`unit_and_below`).
 
 ## Ownership queues — park a record for a team to claim
 

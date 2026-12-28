@@ -89,7 +89,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       instance_created_at: {
         label: "Ligne de base créée le",
-        help: "La valeur created_at de la ligne de la base dans le magasin de paquets quand la copie a été terminée ; une base créée plus tard sous le même ID en a une autre."
+        help: "Date de création du package de base, lue dans le magasin de packages au moment de la copie. Une base créée plus tard sous le même ID a une autre date."
       }
     }
   }

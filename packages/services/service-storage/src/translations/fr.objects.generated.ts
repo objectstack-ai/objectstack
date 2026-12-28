@@ -25,7 +25,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       attachment_id: {
         label: "Pièce jointe",
-        help: "La ligne sys_attachment à laquelle appartient cette version"
+        help: "La pièce jointe dont il s’agit d’une version."
       },
       version_number: {
         label: "Version",
@@ -33,7 +33,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "Fichier",
-        help: "La ligne sys_file qui contient cette version"
+        help: "Le fichier stocké qui contient le contenu de cette version."
       },
       file_name: {
         label: "Nom du fichier"
@@ -146,7 +146,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Supprimé le",
-        help: "Horodatage de pierre tombale — défini quand la dernière référence sys_attachment à un fichier de portée attachments est retirée ; le TTL du cycle de vie récupère la ligne (et ses octets stockés, via la garde de récupération de sys_file) après le délai de grâce. NULL pour les lignes actives."
+        help: "Date à laquelle le fichier a été marqué pour suppression : au retrait de sa dernière pièce jointe, lorsque le champ de fichier d’un enregistrement a cessé de l’utiliser, ou à son téléversement par un lien tant qu’il n’est ajouté à aucun enregistrement. Après un délai de grâce, le fichier et son contenu sont supprimés. Effacé dès qu’un enregistrement utilise le fichier."
       }
     }
   },

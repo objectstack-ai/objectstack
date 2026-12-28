@@ -582,6 +582,8 @@ and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's
 `setupAccess.*` holds the words of Setup's access pages, one sub-group per
 surface. `setupAccess.positions.*` (the positions list, a position's page and
 its dialogs), `setupAccess.members.*` (its Members tab),
+`setupAccess.companies.*` (which companies an assignment covers: that tab, its
+dialogs, and a person's page),
 `setupAccess.upgradeNotices.*`, `setupAccess.directory.*` (the directory's own
 line), `setupAccess.accessOverview.*` (the overview, its dialogs, and who a
 save really affects), `setupAccess.permissionSets.*` (the permission sets list

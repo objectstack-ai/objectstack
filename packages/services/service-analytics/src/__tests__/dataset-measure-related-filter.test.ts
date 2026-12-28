@@ -191,6 +191,21 @@ for (const { label, config } of CELLS) {
       }
     }
 
+    it('the subtotals are the known numbers: one row for each machine, and the total', async () => {
+      const total = (lines: typeof LINES) => {
+        const qty = (kind?: string) => lines.filter((l) => !kind || l.own_kind === kind).reduce((sum, l) => sum + l.qty, 0);
+        const [taken, back] = [qty('issue'), qty('receipt')];
+        return { all_qty: qty(), taken, back, used: taken - back };
+      };
+      const known = [['A', 'B', 'C'].map((machine) => ({ machine, ...total(LINES.filter((l) => l.machine === machine)) })), [total(LINES)]];
+      expect(known[1]).toEqual([{ all_qty: 10100, taken: 6500, back: 2600, used: 3900 }]);
+      for (const face of ['native', 'objectql'] as const) {
+        for (const spelling of ['own', 'dotted', 'nested'] as const) {
+          expect((await ask(faces[face]!, spelling, SELECTIONS['with subtotals']!)).totals, `${face}, ${spelling}`).toEqual(known);
+        }
+      }
+    });
+
     it('a comparison period carries the filter too', async () => {
       const { rows } = await ask(faces.objectql!, 'dotted', SELECTIONS['compared with the previous period']!);
       const sum = (key: string) => rows.reduce((total, row) => total + Number(row[key]), 0);

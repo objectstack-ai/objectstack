@@ -139,7 +139,7 @@ export const SysAuditCheckpoint = ObjectSchema.create({
       label: 'Seed Handle',
       required: true,
       readonly: true,
-      description: 'The sys_secret row holding the sealed seed that salts the value columns of this checkpoint',
+      description: "Points to the secret that holds the seed used to salt this checkpoint's value columns.",
     }),
     fencing_token: Field.text({ label: 'Fencing Token', required: true, readonly: true }),
     sealed_at: Field.datetime({ label: 'Sealed At', required: true, readonly: true }),

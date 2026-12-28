@@ -25,7 +25,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       attachment_id: {
         label: "Anhang",
-        help: "Die sys_attachment-Zeile, zu der diese Version gehört"
+        help: "Der Anhang, zu dem diese Version gehört."
       },
       version_number: {
         label: "Version",
@@ -33,7 +33,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "Datei",
-        help: "Die sys_file-Zeile mit dem Inhalt dieser Version"
+        help: "Die gespeicherte Datei mit dem Inhalt dieser Version."
       },
       file_name: {
         label: "Dateiname"
@@ -146,7 +146,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Gelöscht am",
-        help: "Tombstone-Zeitstempel — wird gesetzt, wenn die letzte sys_attachment-Referenz auf eine Datei im Bereich attachments entfernt wird; die Lebenszyklus-TTL entfernt die Zeile (und ihre gespeicherten Bytes, über die Bereinigungssperre von sys_file) nach der Karenzzeit. NULL für aktive Zeilen."
+        help: "Wann die Datei zum Löschen markiert wurde: als ihr letzter Anhang entfernt wurde, als das Dateifeld eines Datensatzes sie nicht mehr verwendete oder als sie über einen Link hochgeladen wurde und noch zu keinem Datensatz gehörte. Nach einer Schonfrist werden die Datei und ihr Inhalt gelöscht. Wird geleert, sobald ein Datensatz die Datei verwendet."
       }
     }
   },

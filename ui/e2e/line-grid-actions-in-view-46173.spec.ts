@@ -327,6 +327,12 @@ test.describe('the buttons of a line stay in view while its grid is wider than i
       expect(grown).toBe(true);
       expect((await read(page, BUTTONS)).hits).toEqual(Object.fromEntries(BUTTONS.map((id) => [id, true])));
       for (const key of ['Shift', 'Control']) await page.keyboard.press(key);
+      // Coming back with Ctrl+Tab, Alt+Tab or Cmd+Tab: the page gets the key's release only.
+      for (const held of ['Control', 'Alt', 'Meta']) {
+        await page.keyboard.down(held);
+        await page.keyboard.up('Tab');
+        await page.keyboard.up(held);
+      }
       expect(await page.evaluate(() => document.querySelector('[data-line-items-scroll]')!.scrollLeft)).toBe(before);
     });
   }

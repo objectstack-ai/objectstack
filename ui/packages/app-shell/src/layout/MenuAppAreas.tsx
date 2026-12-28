@@ -18,7 +18,7 @@ import { getIcon } from '../utils/getIcon.js';
 import { appAddressSegment, appIdentityKey, isSameApp } from '../utils/appRoute.js';
 import { useNavDocTargetCheck } from '../hooks/useNavDocTargetCheck.js';
 import { useNavMemberGates } from '../hooks/useNavMemberGates.js';
-import { areasOnAppAddress, declaresAreas, hasAreas, visibleAppAreas, type AppAreasView, type OpenAppAreas } from './appAreas.js';
+import { OTHER_AREA_ID, areasOnAppAddress, declaresAreas, hasAreas, servedAreas, visibleAppAreas, type AppAreasView, type OpenAppAreas } from './appAreas.js';
 
 /** The areas of a listed app, or `null` for an app without any: one visible area alone is none. */
 export type AreasOf = (app: unknown) => AppAreasView | null;
@@ -66,7 +66,7 @@ function OtherAppAreas({
   children: (areasOf: AreasOf) => React.ReactNode;
 }) {
   const { user, activeOrganization } = useAuth();
-  const declared: NavigationArea[] = others.flatMap((app) => app.areas as NavigationArea[]);
+  const declared: NavigationArea[] = others.flatMap((app) => servedAreas(app));
   const { evaluateVisibility, checkPermission, checkCapability, can, entryData } = useNavMemberGates({ areas: declared });
   const checkDocTarget = useNavDocTargetCheck(declared.map((area) => area?.navigation));
   // Every host of these menus runs a menu's action entries, so they count as content.
@@ -94,14 +94,17 @@ function OtherAppAreas({
 
 /** An area's name in the reader's language. */
 export function useAreaLabel(): (area: NavigationArea) => string {
-  const { language } = useObjectTranslation();
-  return (area) => resolveInlineI18nLabel(area.label, language) || area.id;
+  const { t, language } = useObjectTranslation();
+  return (area) =>
+    area.id === OTHER_AREA_ID
+      ? t('sidebar.otherArea', { defaultValue: 'Other' })
+      : resolveInlineI18nLabel(area.label, language) || area.id;
 }
 
-const TILE_CLASS =
+export const TILE_CLASS =
   'flex min-w-0 flex-col items-center justify-center gap-1.5 rounded-[10px] px-0.5 text-xs text-foreground/80';
 /** The area shown now, in the primary colour. */
-const CURRENT_TILE_CLASS =
+export const CURRENT_TILE_CLASS =
   'bg-primary/10 font-medium text-primary hover:bg-primary/15 focus:bg-primary/20 focus:text-primary dark:bg-primary/30 dark:text-foreground dark:focus:bg-primary/40 dark:focus:text-foreground';
 
 export interface AppAreaGridProps {

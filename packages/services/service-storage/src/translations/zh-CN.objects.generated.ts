@@ -25,7 +25,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       attachment_id: {
         label: "附件",
-        help: "这个版本所属的 sys_attachment 行"
+        help: "这个版本所属的附件。"
       },
       version_number: {
         label: "版本",
@@ -33,7 +33,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "文件",
-        help: "存放这个版本内容的 sys_file 行"
+        help: "存放这个版本内容的文件。"
       },
       file_name: {
         label: "文件名"
@@ -146,7 +146,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "删除时间",
-        help: "墓碑时间戳——当附件作用域文件的最后一个 sys_attachment 引用被移除时设置;宽限期过后生命周期 TTL 回收该行(并经 sys_file 回收守卫回收其存储字节)。存活行为 NULL。"
+        help: "文件被标记为待删除的时间：最后一个使用它的附件被移除时、记录中的文件字段不再使用它时，或者通过链接上传后还没有加入任何记录时。宽限期过后，文件及其内容会被删除。有记录开始使用该文件时清空。"
       }
     }
   },

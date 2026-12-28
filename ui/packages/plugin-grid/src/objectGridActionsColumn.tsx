@@ -58,6 +58,8 @@ type RowActionOfferInputs = {
   onDelete: ObjectGridComponentProps['onDelete'];
   editPredicates: RowCrudAffordances['editPredicates'];
   deletePredicates: RowCrudAffordances['deletePredicates'];
+  /** objectstack#46178 — opens the row's own record, on a list whose rows lead to another (`RowActionMenuProps.onOpen`). */
+  onOpen?: (row: any) => void;
   /**
    * objectstack#33230 — draw no inline button: every primary action renders at
    * the top of its row's "⋮" menu instead. `ObjectGrid` sets it while the
@@ -78,7 +80,7 @@ type RowActionOfferInputs = {
 export function resolveObjectGridRowActionOffer({
   schema, data, objectSchema, operations, resolvedRowActionDefs, wantEditAction, wantDeleteAction,
   mayInvokeRowAction, rowOperations, canEdit, canDelete, recordVerdict, approvalLocks, predicateScope,
-  onEdit, onDelete, editPredicates, deletePredicates, foldInlineRowActions = false,
+  onOpen, onEdit, onDelete, editPredicates, deletePredicates, foldInlineRowActions = false,
 }: RowActionOfferInputs) {
   // `operations`, the row-action lists and the row CRUD affordance verdict are
   // resolved further up, next to the permission reads they AND with — the
@@ -87,7 +89,7 @@ export function resolveObjectGridRowActionOffer({
   // may not sit behind a conditional return. Nothing here is a hook, so this
   // reads the same above those returns as below them.
   const hasActions = !!(operations && (operations.update || operations.delete));
-  const hasRowActions = resolvedRowActionDefs.length > 0 || wantEditAction || wantDeleteAction;
+  const hasRowActions = resolvedRowActionDefs.length > 0 || wantEditAction || wantDeleteAction || !!onOpen;
 
   // objectui#12708 — the Actions column is drawn only when a row on screen
   // OFFERS something: its plan, the one `RowActionMenu` renders the row's cell
@@ -137,6 +139,7 @@ export function resolveObjectGridRowActionOffer({
       actionDefs: rowActionDefsGated,
       maxInlineActions: maxInlineRowActions,
       ...rowCrudVerdicts(row),
+      onOpen,
       onEdit,
       onDelete,
       editPredicates,
@@ -179,7 +182,7 @@ export function resolveObjectGridRowActionOffer({
 export function resolveObjectGridActionsColumn({
   schema, data, objectName, objectSchema, persistedColumns, operations, resolvedRowActionDefs,
   wantEditAction, wantDeleteAction, mayInvokeRowAction, rowOperations, canEdit, canDelete,
-  recordVerdict, approvalLocks, demandRowActions, predicateScope, onEdit, onDelete, editPredicates,
+  recordVerdict, approvalLocks, demandRowActions, predicateScope, onOpen, onEdit, onDelete, editPredicates,
   deletePredicates, executeAction, setRefreshKey, t, foldInlineRowActions = false, drawRowControls = true,
   rowActionsPlacement = 'column',
 }: RowActionOfferInputs & {
@@ -218,7 +221,7 @@ export function resolveObjectGridActionsColumn({
   } = resolveObjectGridRowActionOffer({
     schema, data, objectSchema, operations, resolvedRowActionDefs, wantEditAction, wantDeleteAction,
     mayInvokeRowAction, rowOperations, canEdit, canDelete, recordVerdict, approvalLocks, predicateScope,
-    onEdit, onDelete, editPredicates, deletePredicates, foldInlineRowActions,
+    onOpen, onEdit, onDelete, editPredicates, deletePredicates, foldInlineRowActions,
   });
   const drawActionsColumn = drawRowControls && anyRowOffersAction();
 
@@ -282,6 +285,7 @@ export function resolveObjectGridActionsColumn({
         : undefined,
       editPredicates,
       deletePredicates,
+      onOpen,
       onEdit,
       onDelete,
       onAction: (action, r) => {

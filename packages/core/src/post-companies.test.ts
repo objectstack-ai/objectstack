@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it, vi } from 'vitest';
-import { resolvePostCompanies, type PostCompaniesRequest } from './post-companies.js';
+import { resolveCompanyCoverages, resolvePostCompanies, type PostCompaniesRequest } from './post-companies.js';
 import { isAuthzStoreUnavailableError } from './security/authz-store-unavailable.js';
 
 type Row = Record<string, any>;
@@ -132,5 +132,27 @@ describe('[ADR-0117 D6] the companies each post covers', () => {
     await ask(engine, [null, 'south_sales', 'group_finance']);
     // The memberships and the companies, the units asked about, and the top above them.
     expect(engine.find).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('[ADR-0117 D6] the companies many posts cover, asked at once', () => {
+  it('answers each unit and each person as `resolvePostCompanies` answers one, in as many reads as for one', async () => {
+    const members = [member('east_sales'), member('south', { user_id: 'chen' }), member('group', { user_id: 'li' }), member('group_finance', { user_id: 'wang' })];
+    const engine = engineOver(TREE, members);
+    const people = ['zhang', 'chen', 'li', 'wang', 'nobody'];
+    const units = ['group', 'group_finance', 'east_sales', 'gone'];
+    const answer = await resolveCompanyCoverages(engine, { organizationId: 'org_1', unitIds: units, userIds: people, nowMs: NOW });
+    const said = ({ companies }: { companies: ReadonlySet<string> }) => [...companies].sort();
+    expect(people.map((id) => said(answer.ofUser(id)))).toEqual([['east'], ['south'], ['east', 'south', 'suzhou'], [], []]);
+    expect(units.map((id) => said(answer.ofUnit(id)))).toEqual([['east', 'south', 'suzhou'], [], ['east'], []]);
+    // The memberships, the companies and the units asked about, whose tops the companies' own ways already read.
+    const reads = engine.find.mock.calls.length;
+
+    for (const id of people) {
+      engine.find.mockClear();
+      const one = await resolvePostCompanies(engine, { userId: id, organizationId: 'org_1', posts: [null, ...units].map((unit) => ({ unit })), nowMs: NOW });
+      expect(said(one.of({ unit: null }))).toEqual(said(answer.ofUser(id)));
+      expect(engine.find).toHaveBeenCalledTimes(reads);
+    }
   });
 });

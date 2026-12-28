@@ -390,6 +390,11 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           defaultValue: "You don't have access to download this attachment.",
         });
       }
+      if (has('FILE_DOWNLOAD_NOT_PERMITTED')) {
+        return t('detail.attachmentViewOnly', {
+          defaultValue: 'You can view this attachment, but you do not have permission to download it.',
+        });
+      }
       if (has('AUTH_REQUIRED')) {
         return t('detail.attachmentAuthRequired', {
           defaultValue: 'Please sign in to download this attachment.',
@@ -752,6 +757,31 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [doorAnswerFor, linkIn],
   );
 
+  // Where the organization restricts downloads (objectstack#46121), the answer
+  // hangs on the right to edit this record and on who uploaded the file, so one
+  // file somebody else uploaded is asked about for the menus of them all, not a
+  // signed link per row. Download waits for a yes. A file another record holds
+  // too may be answered differently: the preview asks for the very file it
+  // shows, and a refused download says why.
+  const restricted = perms.fileDownloadsRestricted === true;
+  const askedRow = restricted ? rows.find((row) => !isOwnUpload(row)) : undefined;
+  const askedFileId = askedRow?.file_id;
+  const [servedFileId, setServedFileId] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!askedRow) return;
+    let live = true;
+    void signedUrlFor(askedRow).then(
+      () => live && setServedFileId(askedRow.file_id),
+      () => live && setServedFileId(null),
+    );
+    return () => {
+      live = false;
+    };
+    // Keyed on the file's id, never on the row object (ui/AGENTS.md #10).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedFileId, signedUrlFor]);
+  const mayDownloadOthers = !askedFileId || servedFileId === askedFileId;
+
   const handleDownload = React.useCallback(
     async (row: AttachmentRow) => {
       setError(null);
@@ -1088,6 +1118,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         <ul className="divide-y border-t">
           {rows.map((row, index) => {
             const name = row.file_name || row.file_id;
+            const mayDownload = mayDownloadOthers || isOwnUpload(row);
             const uploader = uploaderOf(row);
             return (
               // One 33 px row: type mark, name, size, uploader, date, ⋮. Size
@@ -1151,6 +1182,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     corner at full scroll — under the console assistant's
                     button, which no further scroll can move it out from. The
                     marker makes that button step aside while they overlap. */}
+                {(mayDownload || canRename(row) || canDeleteRow(row)) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
@@ -1164,10 +1196,12 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => void handleDownload(row)}>
-                      <Download className="me-2 h-4 w-4" />
-                      {t('detail.downloadAttachment', { defaultValue: 'Download' })}
-                    </DropdownMenuItem>
+                    {mayDownload && (
+                      <DropdownMenuItem onSelect={() => void handleDownload(row)}>
+                        <Download className="me-2 h-4 w-4" />
+                        {t('detail.downloadAttachment', { defaultValue: 'Download' })}
+                      </DropdownMenuItem>
+                    )}
                     {canRename(row) && (
                       <DropdownMenuItem
                         onSelect={() => {
@@ -1190,6 +1224,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
+                )}
               </li>
             );
           })}

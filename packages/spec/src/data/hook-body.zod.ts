@@ -245,8 +245,9 @@ export const ScriptBodySchema = strictObject(
    */
   timeoutMs: z.number().int().positive().max(30_000).optional().describe('Per-invocation timeout (ms)'),
   /**
-   * Per-invocation memory cap in MB.
-   * Subject to engine support (isolated-vm enforces, quickjs approximates).
+   * Per-invocation memory cap in MB. Default: 32.
+   * It covers all the memory the body keeps, what is handed to it included. A
+   * body that goes over it ends with an out-of-memory error.
    */
   memoryMb: z.number().int().positive().max(256).optional().describe('Per-invocation memory cap (MB)'),
 }).describe('L2 sandboxed JS body — runs inside an isolated VM with declared capabilities');

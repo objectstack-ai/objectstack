@@ -179,6 +179,8 @@ export interface DerivedRelatedList {
   title?: string;
   /** Explicit columns from the parent's `relatedLists` entry `columns` (else auto-derived by the renderer). */
   columns?: any[];
+  /** objectstack#46178 — the lookup whose record a row leads to, from the parent's `relatedLists` entry `recordLink`. */
+  recordLink?: { recordId: string };
   /**
    * objectstack#41414 — a BODY TABLE's own columns: the placing field group's
    * `tableColumns` (child field names; ruling 7732150933 Q4, naming record
@@ -508,6 +510,7 @@ interface RelatedListEntryObjectLike {
   list: string;
   label?: unknown;
   columns?: unknown;
+  recordLink?: { recordId?: unknown };
 }
 
 /**
@@ -834,6 +837,7 @@ export function deriveRelatedLists(
       ...list,
       ...(typeof entry.label === 'string' && entry.label ? { title: entry.label } : {}),
       ...(Array.isArray(entry.columns) && entry.columns.length > 0 ? { columns: entry.columns } : {}),
+      ...(typeof entry.recordLink?.recordId === 'string' ? { recordLink: { recordId: entry.recordLink.recordId } } : {}),
     });
   }
   // Multi-FK disambiguation: when a child object points here through more than

@@ -214,11 +214,13 @@ describe('[#44090] waiting for a company name keeps the order of the events', ()
         const engine = {
             find: (object: string) => (object === UNIT
                 ? new Promise<unknown[]>((resolve) => { answer = resolve; })
-                : Promise.resolve([{ id: 'wh_1', name: 'erp_invoice', object_name: 'invoice', url: 'https://receiver.invalid', triggers: ['update'], active: true, organization_id: 'org_a' }])),
+                // Nothing was sent about these records before.
+                : Promise.resolve(object === 'sys_http_delivery' ? [] : [{ id: 'wh_1', name: 'erp_invoice', object_name: 'invoice', url: 'https://receiver.invalid', triggers: ['update'], active: true, organization_id: 'org_a' }])),
         };
         const realtime = new FanOut();
         const enqueued: any[] = [];
-        const enqueuer = new AutoEnqueuer(engine as any, realtime, async (input) => { enqueued.push(input.payload); return 'd'; }, { refreshIntervalMs: 0 });
+        const refused: unknown[] = [];
+        const enqueuer = new AutoEnqueuer(engine as any, realtime, async (input) => { enqueued.push(input.payload); refused.push(input.undeliverableReason); return 'd'; }, { refreshIntervalMs: 0 });
         await enqueuer.start();
         open.push(() => enqueuer.stop());
 
@@ -233,6 +235,7 @@ describe('[#44090] waiting for a company name keeps the order of the events', ()
         answer([{ id: 'east', name: 'East Trading Ltd' }]);
         await new Promise((r) => setTimeout(r, 10));
         expect(enqueued.map((p) => [p.recordId, p.owningCompanyName])).toEqual([['first', 'East Trading Ltd'], ['second', undefined]]);
+        expect(refused).toEqual([undefined, undefined]);
     });
 });
 

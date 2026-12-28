@@ -58,6 +58,8 @@ export interface ExtensionPlacementFinding {
 type AnyRec = Record<string, unknown>;
 
 const isRec = (v: unknown): v is AnyRec => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** The display keys a placement's message names: `recordLink` (#46178) only where the entry writes one. */
+const displayKeysOf = (entry: AnyRec): string => (entry.recordLink === undefined ? 'label / columns' : 'label / columns / recordLink');
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
 const TRAILING_BUILTIN_TABS: ReadonlySet<string> = new Set(['sys_approval_request', 'sys_activity']);
@@ -203,7 +205,7 @@ export function validateExtensionPlacement(stack: AnyRec): ExtensionPlacementFin
             `It applies once '${ext.target}' declares \`${key}\`.`,
           hint:
             key === 'relatedLists'
-              ? `Declare relatedLists on '${ext.target}' (ask its owner when it is not yours): ['*'] keeps every other list in the automatic order and places this one first among them, any label / columns this entry writes applied.`
+              ? `Declare relatedLists on '${ext.target}' (ask its owner when it is not yours): ['*'] keeps every other list in the automatic order and places this one first among them, any ${displayKeysOf(entry)} this entry writes applied.`
               : `Ask the owner of '${ext.target}' to declare fieldGroups; until then your fields show after its own, in declaration order.`,
         });
       };
@@ -211,11 +213,11 @@ export function validateExtensionPlacement(stack: AnyRec): ExtensionPlacementFin
       if (typeof entry.list === 'string') {
         const list = entry.list;
         if (tabs.length === 0) {
-          const inert = entry.label !== undefined || entry.columns !== undefined;
+          const inert = entry.label !== undefined || entry.columns !== undefined || entry.recordLink !== undefined;
           notApplied(
             `list '${list}'`,
             'relatedLists',
-            `its tabs keep the automatic order and the list shows there${inert ? ', and this entry\'s label / columns are not applied either' : ''}`,
+            `its tabs keep the automatic order and the list shows there${inert ? `, and this entry's ${displayKeysOf(entry)} are not applied either` : ''}`,
           );
           return;
         }
@@ -225,7 +227,7 @@ export function validateExtensionPlacement(stack: AnyRec): ExtensionPlacementFin
         if (tabNames.has(list)) return;
         const covering = [...tabNames].filter((name) => coversPlacedList(name, list));
         if (covering.length > 0) {
-          if (str(entry.label) !== undefined || (Array.isArray(entry.columns) && entry.columns.length > 0)) {
+          if (str(entry.label) !== undefined || (Array.isArray(entry.columns) && entry.columns.length > 0) || entry.recordLink !== undefined) {
             findings.push({
               severity: 'warning',
               rule: EXTENSION_PLACEMENT_NOT_APPLIED,
@@ -233,10 +235,10 @@ export function validateExtensionPlacement(stack: AnyRec): ExtensionPlacementFin
               path,
               message:
                 `${path} places list '${list}', which keeps the position '${ext.target}' gives it: its relatedLists ` +
-                `names it as ${covering.map((name) => `'${name}'`).join(', ')}, so this entry's label / columns are not applied.`,
+                `names it as ${covering.map((name) => `'${name}'`).join(', ')}, so this entry's ${displayKeysOf(entry)} are not applied.`,
               hint:
-                `Leave the label / columns out, or ask the owner of '${ext.target}' to name '${list}' itself in ` +
-                'relatedLists: an entry of the same name takes the label / columns it leaves out from this placement.',
+                `Leave the ${displayKeysOf(entry)} out, or ask the owner of '${ext.target}' to name '${list}' itself in ` +
+                `relatedLists: an entry of the same name takes the ${displayKeysOf(entry)} it leaves out from this placement.`,
             });
           }
           return;

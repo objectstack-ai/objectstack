@@ -1258,6 +1258,8 @@ export const REMOTE_FACE_ANSWERS = {
   // [#41874] `null`: the inherited body answers a collation only on the MySQL
   // family and reads no connection anywhere else, so libSQL gets `null`.
   textCollationForNewTables: 'inherited',
+  // [#45965] `undefined`, as on every database that is no MySQL server.
+  serverProduct: 'inherited',
   // Pure functions of the registries the remote arms read themselves.
   temporalFilterValue: 'inherited',
   temporalFilterColumnSql: 'inherited',

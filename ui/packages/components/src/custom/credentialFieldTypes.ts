@@ -7,8 +7,9 @@
  */
 
 /**
- * The field types whose value the server never compares in a filter
- * (objectstack#45129): it accepts only the empty checks on them.
+ * The credential field types: the server stores their value and never hands it
+ * back. The form refuses to draw one in the clear, and a filter offers only the
+ * empty checks on them, the one comparison the server accepts (objectstack#45129).
  *
  * The rule's one owner is the spec's `isCredentialFieldType`
  * (`@objectstack/spec/data`), the predicate the server's refusal reads. That
@@ -18,8 +19,8 @@
  * `__tests__/filter-builder-json-column-operators.test.tsx` holds this set
  * equal to the spec's over every field type.
  */
-const CREDENTIAL_TYPES: ReadonlySet<string> = new Set(["password", "secret"])
+export const CREDENTIAL_FIELD_TYPES: ReadonlySet<string> = new Set(["password", "secret"])
 
 export function isFilterCredentialType(type: string): boolean {
-  return CREDENTIAL_TYPES.has(type)
+  return CREDENTIAL_FIELD_TYPES.has(type)
 }

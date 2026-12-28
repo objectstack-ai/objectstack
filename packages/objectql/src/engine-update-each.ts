@@ -97,9 +97,10 @@
  *
  * Where the call has one unit for all its entries, its own transaction or that
  * savepoint, an entry that failed may have written before it did, and only the
- * end of the unit undoes that. So a middleware that catches the error of an entry
- * does not save the call: the entries after it run, and then the call throws the
- * first error of an entry, and all of it is undone ({@link inTheUnitOfTheCall}).
+ * end of the unit undoes that. So a middleware that catches the error of an
+ * entry's own work does not save the call: the entries after it run, and then the
+ * call throws the first such error, and all of it is undone
+ * ({@link inTheUnitOfTheCall}).
  */
 
 import type { EngineUpdateEachEntry, EngineUpdateEachResult, IDataDriver } from '@objectstack/spec/contracts';
