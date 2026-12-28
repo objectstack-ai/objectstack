@@ -62,8 +62,8 @@ describe('a PostgreSQL-family connection attempt that fails', () => {
     ['redshift', 'the port setting', { ...AT, port: 70000 }],
   ])('%s: %s is judged by the range, and only the attempt reports it', async (client, _what, connection) => {
     const failure = await connectFailure(client, connection);
-    expect(failure?.message).toMatch(PORT_RULE);
     expect(unhandled).toEqual([]);
+    expect(failure?.message).toMatch(PORT_RULE);
   });
 
   it('names the setting and no credential', async () => {

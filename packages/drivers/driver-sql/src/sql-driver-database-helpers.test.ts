@@ -44,45 +44,52 @@ describe('createDatabaseStatement', () => {
   });
 });
 
-describe('the name of a database the driver creates (live postgres)', () => {
-  declareDialectCell(PG_CELL, 'created database name', () => {
-    const NAME = 'os_created "my db" é%41';
-    const quoted = `"${NAME.replace(/"/g, '""')}"`;
-    let admin: Knex;
-    beforeAll(async () => {
-      admin = knexFactory({ client: 'pg', connection: PG_CELL.url!, pool: { min: 0, max: 1 } });
-      await admin.raw(`DROP DATABASE IF EXISTS ${quoted}`);
-    });
-    afterAll(async () => {
-      await admin?.raw(`DROP DATABASE IF EXISTS ${quoted}`).catch(() => {});
-      await admin?.destroy();
-    });
+for (const cell of [PG_CELL, MYSQL_CELL]) {
+  const client = cell === PG_CELL ? 'pg' : 'mysql2';
+  const q = cell === PG_CELL ? '"' : '`';
+  const NAME = `os_created ${q}my db${q} é%41`;
+  const quoted = q + NAME.split(q).join(q + q) + q;
+  /** The live server's URL naming another database. */
+  const urlOf = (database: string): string => {
+    const url = new URL(cell.url!);
+    url.pathname = `/${encodeURIComponent(database)}`;
+    return url.toString();
+  };
+  const withDriver = async (connection: unknown, run: (driver: SqlDriver) => Promise<void>) => {
+    const driver = new SqlDriver({ client, connection, pool: { min: 0, max: 1 } } as never);
+    try {
+      await run(driver);
+    } finally {
+      await driver.disconnect();
+    }
+  };
 
-    it('is the name the client itself connects to, in the URL form', async () => {
-      const url = new URL(PG_CELL.url!);
-      url.pathname = `/${encodeURIComponent(NAME)}`;
-      const driver = new SqlDriver({ client: 'pg', connection: url.toString(), pool: { min: 0, max: 1 } });
-      try {
-        await driver.connect();
-        const [row] = rowsOf(await (driver as any).knex.raw('select current_database() as name'));
-        expect(row.name).toBe(NAME);
-      } finally {
-        await driver.disconnect();
-      }
-    });
+  declareDialectCell(cell, 'created database name', () => {
+    describe(`the name of a database the driver creates (live ${cell.id})`, () => {
+      let admin: Knex;
+      beforeAll(async () => {
+        admin = knexFactory({ client, connection: cell.url!, pool: { min: 0, max: 1 } });
+        await admin.raw(`DROP DATABASE IF EXISTS ${quoted}`);
+      });
+      afterAll(async () => {
+        await admin?.raw(`DROP DATABASE IF EXISTS ${quoted}`).catch(() => {});
+        await admin?.destroy();
+      });
 
-    it("CONTROL: a URL given beside other settings creates nothing and keeps the server's answer", async () => {
-      const url = new URL(PG_CELL.url!);
-      url.pathname = '/os_created_never';
-      const driver = new SqlDriver({ client: 'pg', connection: { connectionString: url.toString() }, pool: { min: 0, max: 1 } });
-      try {
-        await expect(driver.connect()).rejects.toMatchObject({ code: '3D000' });
-      } finally {
-        await driver.disconnect();
-      }
+      it('is the name the client itself connects to, in the URL form', () =>
+        withDriver(urlOf(NAME), async (driver) => {
+          await driver.connect();
+          const [row] = rowsOf(await (driver as any).knex.raw(`select ${client === 'pg' ? 'current_database' : 'database'}() as name`));
+          expect(row.name).toBe(NAME);
+        }));
+
+      it("CONTROL: a URL given beside other settings creates nothing and keeps the server's answer", () =>
+        withDriver({ [client === 'pg' ? 'connectionString' : 'uri']: urlOf('os_created_never') }, async (driver) => {
+          await expect(driver.connect()).rejects.toMatchObject({ code: client === 'pg' ? '3D000' : 'ER_BAD_DB_ERROR' });
+        }));
     });
   });
-});
+}
 
 /** Issue-prefixed, and outside the per-file schema: these are the databases the pins create and drop. */
 const CREATED = 'os42112_created';
