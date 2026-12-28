@@ -28,11 +28,18 @@ describe('unreadEnvReferenceReason', () => {
     for (const name of ['OS_X', 'PGPASSWORD', 'OS_X=']) expect(unreadEnvReferenceReason(name)).toBe(platformEnvNameReason(name));
   });
 
-  it.each(['A=', '=', 'A\n', 'A\0', 'A\u007f', 'A\ud800'])('%j is no variable name, and is shown escaped', (ref) => {
+  it.each([
+    ['A=', "'A='"], ['=', "'='"], ['A\n', "'A\\u000a'"], ['A\0', "'A\\u0000'"], ['A\u007f', "'A\\u007f'"], ['A\ud800', "'A\\ud800'"],
+  ])('%j is no variable name, and is shown escaped as %s', (ref, shown) => {
     expect(unreadEnvReferenceReason(ref)).toBe(
-      `credential ${JSON.stringify(ref)} is not a name an environment variable can have. Give the credential a name of its own, `
-        + "such as 'BILLING_API_TOKEN', and set its value under that name",
+      `credential ${shown} is not a name an environment variable can have. Give the credential a name of its own, `
+        + "such as 'BILLING_API_TOKEN', and set its value under that name, or answer this one from a stored credential or the "
+        + "host's credential resolver, where the server has them",
     );
+  });
+
+  it('a platform name is shown escaped the same way', () => {
+    expect(platformEnvNameReason('OS_X\n')).toMatch(/^credential 'OS_X\\u000a' names a setting of the platform/);
   });
 
   it.each(['BILLING_API_TOKEN', 'billing-api.token', 'JETON_É', 'KEY_\u{1f511}'])('CONTROL: the environment is read for %s', (ref) => {

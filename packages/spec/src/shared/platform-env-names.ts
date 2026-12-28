@@ -43,13 +43,18 @@ export function isPlatformEnvName(name: string): boolean {
   return PLATFORM_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix)) || PLATFORM_ENV_OLDER_NAMES.includes(upper);
 }
 
+/** `name` in quotes, a control character and half of a surrogate pair written as `\uXXXX`. */
+function quoted(name: string): string {
+  return `'${name.replace(/[\p{Cc}\p{Cs}]/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}'`;
+}
+
 /**
  * Why a reference to `name` is not read from the environment, and what to do.
  * The same sentence at every door, whether or not the variable is set. No
  * closing full stop, so a caller can end or continue it.
  */
 export function platformEnvNameReason(name: string): string {
-  return `credential '${name}' names a setting of the platform, never a credential of the app. Give the credential a `
+  return `credential ${quoted(name)} names a setting of the platform, never a credential of the app. Give the credential a `
     + "name of its own, such as 'BILLING_API_TOKEN', and set its value under that name";
 }
 
@@ -70,6 +75,7 @@ const NO_VARIABLE_NAME = /[\p{Cc}\p{Cs}=]/u;
 export function unreadEnvReferenceReason(ref: string): string | undefined {
   if (isPlatformEnvName(ref)) return platformEnvNameReason(ref);
   if (!NO_VARIABLE_NAME.test(ref)) return undefined;
-  return `credential ${JSON.stringify(ref)} is not a name an environment variable can have. Give the credential a name of `
-    + "its own, such as 'BILLING_API_TOKEN', and set its value under that name";
+  return `credential ${quoted(ref)} is not a name an environment variable can have. Give the credential a name of its own, `
+    + "such as 'BILLING_API_TOKEN', and set its value under that name, or answer this one from a stored credential or the "
+    + "host's credential resolver, where the server has them";
 }

@@ -8,8 +8,10 @@
  * `packages/`, comments blanked. A name with an `OS_` or `OBJECTSTACK_` prefix
  * needs no list. Any other name read there, a new alias included, is red until it
  * is on `PLATFORM_ENV_OLDER_NAMES` (`@objectstack/spec/shared`) or on
- * {@link LEFT_OPEN}. A name held in a constant or in an array before it is read is
- * seen; one that is put together at run time is not. Nor is a name that only a
+ * {@link LEFT_OPEN}. A name held in a constant is seen, in its own file or imported by
+ * name, and so is an array that `for (const x of …)` or an arrow function in `find`,
+ * `some`, `map`, `every`, `filter`, `flatMap` or `forEach` walks. Not seen: any other
+ * walk, an object of names, and a name put together at run time. Nor is a name that only a
  * client library reads: {@link READ_BY_A_LIBRARY} says those by hand.
  *
  * A push credential's reference is held here too: it comes from the host's own
@@ -87,7 +89,8 @@ const NAME_LITERAL = /['"`]([A-Z][A-Z0-9_]+)['"`]/g;
 const CONSTANT_CALLS = /\b(?:read|resolve|get)\w*Env(?!ironment|elope)\w*\(([^()]*)\)/g;
 /** `const X = 'NAME'` and `const X = ['NAME', …]`. */
 const CONSTANTS = /\b(export )?const (\w+)(?:\s*:[^=;]+)?\s*=\s*(['"`][A-Z][A-Z0-9_]+['"`]|(?:Object\.freeze\()?\[[^\]]*\])/g;
-const IMPORTS = /\bimport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g;
+/** `import { X } from '…'` and `const { X } = await import('…')`. */
+const IMPORTS = /\b(?:import|const)\s*\{([^}]*)\}\s*(?:from|=\s*await import\()\s*['"]([^'"]+)['"]/g;
 /** `for (const x of LIST)` and `LIST.find((x) => …)`, where LIST is a constant or an array written there. */
 const LOOPS = /\bfor\s*\(const (\w+) of (\w+|\[[^\]]*\])\)/g;
 const WALKS = /(\w+|\[[^[\]]*\])\s*\.(?:find|some|map|every|filter|flatMap|forEach)\(\s*\(?(\w+)/g;
@@ -130,7 +133,7 @@ function reach(code: string, from: number, pairs: number): string {
 function namesRead({ code, pkg }: Source, exported: Exported = new Map()): string[] {
   const constants = new Map<string, readonly string[]>();
   for (const [, ids, from] of code.matchAll(IMPORTS)) {
-    for (const [, id, alias] of ids!.matchAll(/(\w+)(?:\s+as\s+(\w+))?/g)) {
+    for (const [, id, alias] of ids!.matchAll(/(\w+)(?:(?:\s+as\s+|\s*:\s*)(\w+))?/g)) {
       const names = exported.get(`${from!.startsWith('.') ? pkg : from!.split('/').slice(0, 2).join('/')}#${id}`);
       if (names) constants.set(alias ?? id!, names);
     }
@@ -182,6 +185,7 @@ describe('the environment names the platform reads', () => {
 
     const exported = exportedConstants([{ code: "export const HELD = 'B_THREE';", pkg: '@x/there' }]);
     expect(reads("import { HELD as IT } from '@x/there'; env[IT];", exported)).toEqual(['B_THREE']);
+    expect(reads("const { HELD: IT } = await import('@x/there'); env[IT];", exported)).toEqual(['B_THREE']);
   });
 
   it('CONTROL: a name that is not read is not taken for one', () => {

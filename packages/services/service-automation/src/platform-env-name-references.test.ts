@@ -138,7 +138,7 @@ describe('a reference in metadata names a credential of the app, never a setting
 
     it.each([...PLATFORM_ENV_OLDER_NAMES, APP_NAME].flatMap((name) => [`${name}\0`, `${name}\0_REST`, `${name}\n`, `${name}=`]))(
         'a reference that is no variable name is not read from the environment: %j', (ref) => {
-            // A value that begins with `=`, so a lookup of `NAME=` would find it.
+            // A value this row must not return.
             vi.stubEnv(ref.replace(/[\0\n=].*$/s, ''), `=${DUMMY}`);
             expect(defaultEnvCredentialResolver(ref)).toBeUndefined();
         });
