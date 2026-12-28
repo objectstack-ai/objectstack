@@ -68,8 +68,7 @@
  * meanwhile is refused as a missing unit. A company derived here is not held,
  * nor is one a system write names, as with any link the platform fills. Where its unit is
  * deleted between the read and the commit, the mark names a unit that is gone:
- * it answers nothing for the next record, and only the record scope `company` and a
- * default visibility that says "own company" read it.
+ * it answers nothing for the next record.
  *
  * ## On which objects
  *
@@ -86,7 +85,8 @@
  * transaction. The mark is a fact about the record, not something handed to the
  * caller: a source or a master the caller cannot read refuses the insert in the
  * reference check, before anything is stored. The record scope `company`
- * and a default visibility that says "own company" read the mark.
+ * and a default visibility that says "own company" decide access by the mark, and
+ * so does a row rule or a sharing rule whose condition names the column.
  */
 
 import {

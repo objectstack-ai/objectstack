@@ -4657,8 +4657,9 @@ const ObjectSchemaBase = strictObject(
    * A company the write names itself always wins.
    *
    * Read once, at insert: changing a listed lookup afterwards leaves the
-   * record's company as it is. Two things read the company to
-   * decide access: the record scope `company`, and a `sharingModel` that says "own company". Each name is a single-value `lookup` of this object (`refuseDishonestInheritFrom`,
+   * record's company as it is. The record scope
+   * `company` and a `sharingModel` that says "own company" decide access by the company, and so does a row rule or a
+   * sharing rule whose condition names the column. Each name is a single-value `lookup` of this object (`refuseDishonestInheritFrom`,
    * `./owning-company.ts`); an object extension adds lookups of its own
    * through its own `owningCompany`.
    */
@@ -4669,7 +4670,7 @@ const ObjectSchemaBase = strictObject(
     + 'For documents made from another document (an invoice from an order). Without it, a master_detail detail '
     + 'takes its master\'s company and any other record its owner\'s; an object that declares it never asks its master. '
     + 'With or without it, a record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. '
-    + 'A company the write names wins. Read once, at create. Two things read the company to decide access: the record scope company, and a sharingModel that says own company.',
+    + 'A company the write names wins. Read once, at create. The record scope company and a sharingModel that says own company decide access by the company, and so does a row rule or a sharing rule whose condition names the column.',
   ),
 
   /**

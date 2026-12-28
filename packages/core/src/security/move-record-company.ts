@@ -19,9 +19,9 @@
  * owner means nothing, while its company does.
  *
  * ⛔ The company is a fact about the record. The record scope `company`
- * and a default visibility that says "own company" read it, so a move changes who
- * reaches the record for those who hold that scope and, on such an object, for the
- * people of the two companies, and for nobody else. Nothing here allows or refuses by the
+ * and a default visibility that says "own company" decide access by it, and so does
+ * a row rule or a sharing rule whose condition names the column, so a move can
+ * change who reaches the record. Nothing here allows or refuses by the
  * company a record is in: the write path's own judges do.
  *
  * ## The target
