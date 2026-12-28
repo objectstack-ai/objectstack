@@ -70,7 +70,8 @@ await packages.delete('com.example.crm', '1.0.0');
 - **Upsert by (id, version)** — re-publishing the same version overwrites `manifest`, `metadata`, `hash`, and `updated_at`.
 - **Integrity hash** — SHA-256 of `{ manifest, metadata }` is computed on publish and stored alongside the row.
 - **`get(id, 'latest')`** resolves to the most recently inserted version. Use an explicit version string for pinned lookups.
-- **`list()`** returns the latest version per package, ordered by `created_at DESC`.
+- **`list()`** returns the latest version per package, ordered by `updated_at DESC`. A row whose stored JSON does not parse is logged and left out.
+- **A failed read is never "not found"** — when the database refuses the read, `get` and `list` throw `503 SERVICE_UNAVAILABLE` with the driver's error on `cause`; they answer `null` / `[]` only when nothing is stored.
 - **System bypass** — the service uses `IDataEngine.execute()` directly (raw SQL), so security/RLS middleware is not applied to registry storage; callers are responsible for authorizing publish/delete at their API layer.
 
 ## Storage Schema
