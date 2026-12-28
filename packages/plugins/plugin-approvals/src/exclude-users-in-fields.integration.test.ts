@@ -669,6 +669,16 @@ describe('[#46497] excludeUsersInFields keeps the people the record names from a
       expect((await approve(row.id, 'u_admin')).request.status).toBe('approved');
     });
 
+    it('…also for a group whose only approver is a position nobody holds, which names nobody the record does', async () => {
+      const row = await open([user('u_eng', 'engineering'), position('unstaffed', 'finance')], { behavior: 'per_group' });
+      expect([...row.pending_approvers].sort()).toEqual(['u_admin', 'u_owner']);
+      expect(await configOf(row.id)).toMatchObject({
+        __approvalsAsked: { groups: { engineering: 1, finance: 1 } },
+        __approverGroups: { u_owner: ['engineering', 'finance'], u_admin: ['engineering', 'finance'] },
+      });
+      expect((await approve(row.id, 'u_admin')).request.status).toBe('approved');
+    });
+
     it.each(['unanimous', 'quorum'])('a %s step that names no number asks everyone who is left', async (behavior) => {
       const row = await open([user('u_eng'), user('u_bob'), user('u_carol')], { behavior });
       expect([...row.pending_approvers].sort()).toEqual(['u_bob', 'u_carol']);
