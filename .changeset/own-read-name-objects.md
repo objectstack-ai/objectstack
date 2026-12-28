@@ -21,4 +21,4 @@ Metadata-protocol: semantic — for a reference into one of eleven platform tabl
 - **Expanded reads.** The id is served as the key declares, and the name is the floor. A reader who can read the row is served it as without the key.
 - **Activity rows.** The sentence for a changed lookup into a table of the set shows the id for every writer, a write as the system included, and so does the row's record event.
 - **At author time.** `os validate`, `os build` and the object save door report a warning where `referenceNameVisible` is declared on a reference into one of the eleven tables. The declaration loads, builds and saves.
-- **Unchanged.** Every other target of the key, and the stored rows.
+- **Unchanged.** Every other target of the key. Activity rows already stored keep the title they were written with: no stored row is rewritten.
