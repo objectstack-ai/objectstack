@@ -7,7 +7,7 @@
  * @module
  */
 
-import { useState, useMemo, type ReactNode } from 'react';
+import { useState, useMemo } from 'react';
 import { useSearchParams, Link, useParams } from 'react-router-dom';
 import {
   Input,
@@ -48,15 +48,8 @@ interface SearchResult {
   description?: string;
   /** The area and the groups the entry sits in, where the menus name areas. */
   path: string;
-  /** Turns the sidebar to the entry's area (`navEntryAreaState`). */
-  areaState?: object;
-}
-
-type ResultLinkProps = Pick<SearchResult, 'href' | 'areaState'> & { className: string; children: ReactNode };
-
-/** A result's link. One of an area opens in that area, as the palette's row does. */
-function ResultLink({ href, areaState, ...rest }: ResultLinkProps) {
-  return areaState && !isServerPath(href) ? <Link to={href} state={areaState} {...rest} /> : <NavTargetLink to={href} {...rest} />;
+  /** For the router's link: the entry opens in its area (`navEntryAreaState`), as the palette's row does. */
+  link?: { state: object };
 }
 
 const TYPE_ICONS: Record<string, React.ElementType> = {
@@ -112,6 +105,7 @@ export function SearchResultsPage() {
     return shownEntries.map((entry) => {
       const { item } = entry;
       const { href } = resolveHref(item, baseUrl, templateContext);
+      const state = navEntryAreaState(entry);
 
       return {
         id: navEntryId(entry),
@@ -127,7 +121,8 @@ export function SearchResultsPage() {
         path: entry.area
           ? navEntryPath(entry, areaLabel, (group) => resolveNavItemLabel(group, t, targetLabel, language)).map(({ label }) => label).join(' › ')
           : '',
-        areaState: navEntryAreaState(entry),
+        // A server path is a plain link, which takes no router state.
+        link: state && !isServerPath(href) ? { state } : undefined,
       };
     }).filter((item: SearchResult) => item.href !== '#');
     // `areaLabel` is a new function each render; `t` and `language` are all it reads.
@@ -344,7 +339,7 @@ export function SearchResultsPage() {
                     const ItemIcon = TYPE_ICONS[item.type] || Database;
                     const itemBadgeKey = `search.badge${item.type.charAt(0).toUpperCase()}${item.type.slice(1)}`;
                     return (
-                    <ResultLink key={item.id} href={item.href} areaState={item.areaState} className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                    <NavTargetLink key={item.id} to={item.href} {...item.link} className="rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                       <Card className="hover:bg-accent/50 transition-colors cursor-pointer">
                         <CardContent className="flex items-center gap-3 p-3">
                           <div className={`flex h-8 w-8 items-center justify-center rounded ${TYPE_COLORS[item.type] || ''}`}>
@@ -364,7 +359,7 @@ export function SearchResultsPage() {
                           </Badge>
                         </CardContent>
                       </Card>
-                    </ResultLink>
+                    </NavTargetLink>
                     );
                   })}
                 </div>

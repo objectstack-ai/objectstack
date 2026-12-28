@@ -182,9 +182,11 @@ describe('objectstack#46559 — the full search page of an app divided into area
 
   it("a server path in an area stays the browser's own link", () => {
     mount(ERP, 'portal');
+    const link = screen.getByText('Portal').closest('a')!;
+    expect(link).not.toHaveAttribute('state');
     const click = new MouseEvent('click', { bubbles: true, cancelable: true });
     // The router's link would take the click over; the browser's leaves it alone.
-    screen.getByText('Portal').closest('a')!.dispatchEvent(click);
+    link.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(false);
   });
 });
