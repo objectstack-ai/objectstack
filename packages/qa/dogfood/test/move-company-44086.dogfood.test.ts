@@ -10,9 +10,6 @@
 //   ├─ East (company) └─ East sales (department): Zhang, Li who may transfer, and Wang
 //   └─ South (company)
 //
-// Li and Wang change the records of the whole organization, so they reach both
-// companies. Who does not is `name-only-reached-company-46272.dogfood.test.ts`.
-//
 // An account with contacts; a quote under it, and lines under the quote.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -67,6 +64,7 @@ const set = (name: string, more: Record<string, boolean | string>) => Permission
   ])),
 });
 const baseline = set('mvc_baseline', {});
+// These two reach both companies. Who does not: `name-only-reached-company-46272.dogfood.test.ts`.
 const everywhere = set('mvc_everywhere', { writeScope: 'org' });
 const mover = set('mvc_mover', { writeScope: 'org', allowTransfer: true });
 

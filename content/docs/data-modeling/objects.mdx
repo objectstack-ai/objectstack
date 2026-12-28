@@ -412,6 +412,30 @@ Only the companies of the organization the write is made in are asked: a record
 created for another organization gets no company, and naming one there is refused.
 Where the write has no organization at all, only units that have none are asked.
 
+#### Which company a person may name
+
+In an organization with several companies, a person names one they reach on the
+object:
+
+- those of the business units they are a member of: the company at or above the unit,
+  and every company below it;
+- those that a position with `writeScope: 'company'` on the object covers;
+- every company, with `writeScope: 'org'` or `modifyAllRecords` on the object.
+
+A create that names another one is refused with `403 PERMISSION_DENIED`, before any
+uniqueness is judged and without saying which companies there are. That holds at
+every door a person creates through: the API and its batches, an upsert, a clone, a
+form, an MCP tool, each row of an import, and what an action's own code creates for
+the person who started it. A [move](/docs/api/data-api#post-dataobjectmove-company)
+asks the same of the company the record is in and of the one it goes to.
+
+This limits what is chosen, not what the list above works out: a line under a master
+of another company still gets that company. A seed, a flow or hook that runs as the
+system, and an integration that is set up with a company name any. With one company,
+or none, nothing is limited.
+
+#### Source documents
+
 Declare the source documents on an object whose records are made from another
 document, so that an invoice belongs to the company of its order and not to that
 of the person who types it:
@@ -461,28 +485,6 @@ lookup to `sys_business_unit` of your own. Its name may be
 objects with a user or business-unit owner and never wrote. An upgraded database keeps that column and
 any value in it, a field you declare under the name takes both over, and
 `os migrate plan` does not list the column while nothing declares it.
-
-### Which company a person may name
-
-In an organization with several companies, a person names one they reach on the
-object:
-
-- those of the business units they are a member of: the company at or above the unit,
-  and every company below it;
-- those that a position with `writeScope: 'company'` on the object covers;
-- every company, with `writeScope: 'org'` or `modifyAllRecords` on the object.
-
-A create that names another one is refused with `403 PERMISSION_DENIED`, before any
-uniqueness is judged and without saying which companies there are. That holds at
-every door a person creates through: the API and its batches, an upsert, a clone, a
-form, an MCP tool, each row of an import, and what an action's own code creates for
-the person who started it. A [move](/docs/api/data-api#post-dataobjectmove-company)
-asks the same of the company the record is in and of the one it goes to.
-
-This limits what is chosen, not what the list above works out: a line under a master
-of another company still gets that company. A seed, a flow or hook that runs as the
-system, and an integration that is set up with a company name any. With one company,
-or none, nothing is limited.
 
 ### Lifecycle bucket (`managedBy`)
 
