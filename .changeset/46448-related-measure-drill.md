@@ -16,6 +16,7 @@ Metadata-protocol: none
   before.
 - The entry holds the path as a nested condition (`{ stock_ledger: { reason: 'purchase' } }`), the form a record list
   serves. The numbers themselves do not change.
-- Still left out: a path under `$not`, and one compared with another field (`$field`), because no nested condition says
-  the same.
+- Still left out: a path under `$not`, one compared with another field (`$field`), one under `$or` beside a branch that
+  does not need the same related record, and one through a lookup that holds several records. For these no nested
+  condition is sure to list the records of the number.
 - `@objectstack/spec`: the description of `drillScopes` says so. No key or type changed.

@@ -271,17 +271,62 @@ export function lowerCrossObjectWhere(
   return { where: rewritten, served, unserved };
 }
 
+/** The relationships (every prefix of a dotted path, `a` and `a.b` of `a.b.x`) a condition names, and those no row matches it without. */
+function relationshipsOf(condition: Record<string, unknown>): { named: Set<string>; needed: Set<string> } {
+  const named = new Set<string>();
+  const needed = new Set<string>();
+  const add = (from: ReturnType<typeof relationshipsOf>) => {
+    for (const path of from.named) named.add(path);
+    for (const path of from.needed) needed.add(path);
+  };
+  for (const [key, spec] of Object.entries(condition)) {
+    if (key === '$and' || key === '$or') {
+      const branches = (Array.isArray(spec) ? spec : []).filter(isPlainCondition).map(relationshipsOf);
+      if (key === '$and') branches.forEach(add);
+      else {
+        add({
+          named: new Set(branches.flatMap((b) => [...b.named])),
+          needed: new Set([...(branches[0]?.needed ?? [])].filter((path) => branches.every((b) => b.needed.has(path)))),
+        });
+      }
+    } else if (!key.startsWith('$')) {
+      const segments = key.split('.').slice(0, -1);
+      segments.forEach((_, i) => {
+        const path = segments.slice(0, i + 1).join('.');
+        named.add(path);
+        needed.add(path);
+      });
+    }
+  }
+  return { named, needed };
+}
+
 /**
- * A condition in object-field names with every dotted path respelled that
- * {@link lowerCrossObjectWhere} serves; the others stay as written. For a
- * reader that holds no strategy: a drill's list filter (`drill-scope.ts`).
+ * A condition in object-field names with its dotted paths respelled as
+ * {@link lowerCrossObjectWhere} does, for a reader that holds no strategy: a
+ * drill's list filter (`drill-scope.ts`), which has to select the records the
+ * number counted on EITHER strategy. So it comes back as written where the
+ * native strategy's join and the nested form differ:
+ *
+ * - **A relationship named under `$or` that some matching row does not need.**
+ *   The join puts the related object's read scope in the `WHERE` of the whole
+ *   statement, which drops a row without a readable parent even where the other
+ *   branch matches it. The nested form keeps that row.
+ * - **A relationship that holds several records** (`multiple: true`). The join
+ *   compares the stored list with one id.
  */
 export function nestRelationshipPaths(
   condition: Record<string, unknown>,
   cube: Cube,
   baseObject: string,
   referenceOf: HopReference | undefined,
+  holdsSeveral: (object: string, field: string) => boolean,
 ): Record<string, unknown> {
+  const { named, needed } = relationshipsOf(condition);
+  for (const path of named) {
+    if (!needed.has(path)) return condition;
+    if (resolvePathHops(cube, baseObject, path.split('.'), referenceOf).some((h) => holdsSeveral(h.from, h.field))) return condition;
+  }
   return lowerCrossObjectWhere(condition, {
     cube,
     baseObject,

@@ -4507,7 +4507,10 @@ export class AnalyticsService implements IAnalyticsService {
         filter: scoped.filter,
         measureFilterOf: (m) => scopedMeasureFilter(scoped, m, scoped.cube.name),
         sourceOf: (m) => datasetMeasureSource(scoped, m),
-        nestPaths: (leg) => nestRelationshipPaths(leg, scoped.cube, dataset.object, this.hopReference),
+        nestPaths: (leg) => nestRelationshipPaths(
+          leg, scoped.cube, dataset.object, this.hopReference,
+          (object, field) => this.sourceFieldMeta?.(object, field)?.multiple === true,
+        ),
       });
     }
 

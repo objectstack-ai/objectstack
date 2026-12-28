@@ -354,7 +354,9 @@ export interface AnalyticsResult {
      * (it combines other measures, so it has no record set of its own), and a
      * measure whose scope holds a relationship path that the nested-relation
      * form cannot say: one under `$not`, one compared with a `$field`
-     * reference, or a dotted `$field` reference. Every other path
+     * reference, a dotted `$field` reference, one under `$or` beside a branch
+     * that does not need the same related record, or one through a relationship
+     * that holds several records. Every other path
      * (`account.region`, as a filter key or as the measure's own field) is
      * answered in that form (`{ account: { region: 'emea' } }`), because the
      * record list serves it and refuses a dotted key.
