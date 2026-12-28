@@ -148,6 +148,7 @@ import { subjectCollection, subjectExtensions } from './subject-reads.js';
 import { injectedColumnsFor } from './system-fields.js';
 import type { UserTextParams } from './finding-user-text.js';
 import { owdUnsetWayOutWithoutOwner, privateWithoutOwnerVerdict } from './private-object-posture.js';
+import { pushActionHiddenFieldFindings } from './validate-security-action-hidden-field.js';
 import {
   PUBLIC_READ_WRITE_WAY_OUT,
   READ_ONLY_EXTERNAL_WAY_OUT,
@@ -1711,6 +1712,9 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
   }
 
   pushCrossSetFieldReopen(findings, stack, permissionSets, flsGraph);
+  // [#46075] A set hides a field an action its holders can run names: in the
+  // handler (warning), or in a position that withholds the action (note).
+  pushActionHiddenFieldFindings(findings, stack, permissionSets, flsGraph);
 
   // ── D3 (`security-role-word`) lives in `validateSecurityRoleWord` below ──
   // [#8310] Extracted into its own registry entry when the rest of this block

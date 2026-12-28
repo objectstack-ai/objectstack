@@ -73,6 +73,27 @@ describe('a package answer', () => {
         expect((await answer(holding('studio.access'))).manifest.skills).toEqual([{ name: 's', label: 'S', instructions: 'PROMPT' }]);
     });
 
+    it('[#46075] serves an action, and an object\'s own actions, as their doors serve them: the handler source to authors', async () => {
+        const script = (name: string) => ({ name, label: name, type: 'script', body: { language: 'js', source: 'return 1;', capabilities: [] } });
+        const body = {
+            id: 'com.example.crm', version: '1.0.0',
+            objects: [{ name: 'crm_lead', fields: {}, actions: [script('rate'), { name: 'help', type: 'url', target: '/help' }] }],
+            actions: [{ ...script('rate_now'), objectName: 'crm_lead' }],
+        };
+        const bare = { language: 'js', capabilities: [] };
+        for (const form of ['package', 'export'] as const) {
+            const read = (caller: Record<string, unknown> | undefined) => createPackageAnswer(sources(caller))(body, form) as Promise<any>;
+            const reader = await read(holding('setup.access'));
+            expect(reader.actions, form).toEqual([{ ...body.actions[0], body: bare }]);
+            expect(reader.objects[0].actions, form).toEqual([{ ...body.objects[0].actions[0], body: bare }, body.objects[0].actions[1]]);
+            // Kept, each in its place: an action served without its source is not an action left out.
+            expect(reader.leftOut, form).toBeUndefined();
+            for (const author of [holding('studio.access'), holding('setup.access', 'manage_metadata'), { isSystem: true }, undefined]) {
+                expect(await read(author), form).toEqual(body);
+            }
+        }
+    });
+
     it('leaves out a dashboard the caller may not open, and the navigation entries they may not', async () => {
         const { manifest: served } = await answer(holding('setup.access'));
         expect(served.dashboards).toEqual([{ name: 'open' }]);
