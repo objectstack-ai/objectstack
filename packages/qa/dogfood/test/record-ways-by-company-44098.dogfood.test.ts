@@ -1,16 +1,73 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+//
+// [#44098] The same person reaches the same records through every door, in an
+// organization with two companies (ADR-0117 D6 and D7, the notes of 2026-12-27).
+//
+// ── The list ────────────────────────────────────────────────────────────────
+//
+// record-ways-by-company.classification.ts says of every mounted route, every
+// MCP tool, every domain of the raw dispatcher and every kind of declared
+// endpoint whether it is a way to a record. This file reads all four from the
+// booted stack and holds the list to them, both ways round. The stack composes
+// every capability that has a provider (`CAPABILITY_PROVIDERS`), so a service
+// that is new with its routes joins by itself. (`push` is left out: it needs a
+// hosted relay to start, and mounts nothing.) A door that is listed as asked
+// and that no question went through turns the last case red.
+//
+// Records do not travel over a subscription: the realtime service has no wire
+// surface (its own no-channel-route.pin.test.ts), so no such door is listed.
+//
+// ── The scene ───────────────────────────────────────────────────────────────
+//
+// A group with two companies, East and South, and the four people of the last
+// example under D7: a colleague in East, the rep of South, the manager of South
+// (scope `company`, read and write) and finance at the head office (scope `org`,
+// read). Everybody has the bare rights on their own records. Three objects:
+//
+//   rwc_open    its default is "own company" (`company_read_write`);
+//   rwc_scoped  `private`: only a scope opens it;
+//   rwc_ruled   `private`, with two sharing rules: one gives the record of East
+//               to South, to edit; one gives each record to the sellers of its
+//               own company, to read (`withinRecordCompany`).
+//
+// Each object has four records: of East, of South (the rep's), of no company,
+// and one marked with the group. What a person reaches comes from `rule` below,
+// a few lines that restate the text, and never from asking a second door.
+//
+// Then South stops being a company, and the same doors answer for an
+// organization with one: "own company" is everyone, the scope is `org`.
+//
+// ── How much is asked ───────────────────────────────────────────────────────
+//
+// Every way, by each of the four people. Which of the three objects, and for a
+// door that takes one record which two of the four, takes turns, so that the
+// file stays near a minute. The local switch asks everything of everyone.
+//
+// ── What a red run prints, and the local switch ─────────────────────────────
+//
+// How many questions, and no more. A way that shows too much is a hole, and this
+// output is public. For the way, the person and the records, on your own machine:
+//
+//   OS_TEST_RECORD_WAYS_DETAIL=1 pnpm --filter @objectstack/dogfood \
+//     exec vitest run test/record-ways-by-company-44098.dogfood.test.ts
+//
+// ⛔ Never set it in CI; it is ignored there. A way that shows MORE than the rule
+// gives goes to the maintainers in private, and in no issue, title or commit.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CAPABILITY_PROVIDERS } from '@objectstack/core';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { HttpDispatcher } from '@objectstack/runtime';
 import { defineStack } from '@objectstack/spec';
+import { ApiEndpointSchema } from '@objectstack/spec/api';
 import { EMBEDDER_SERVICE } from '@objectstack/spec/contracts';
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
-import { HttpDispatcher } from '@objectstack/runtime';
+import { MCP_DOOR_TOOL_NAMES } from '@objectstack/spec/system';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { DOMAINS, doorsOf, ENDPOINTS, namesOf, ROUTES, TOOLS } from './record-ways-by-company.classification.js';
 
 type Row = Record<string, any>;
 const SYS = { context: { isSystem: true } } as const;
@@ -108,7 +165,7 @@ const setOf = (name: string, bits: Row) => PermissionSetSchema.parse({ name, lab
 const all = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowTransfer: true, allowExport: true };
 const baseline = PermissionSetSchema.parse({
   name: 'rwc_everybody', label: 'Own records', objects: {
-    ...Object.fromEntries([...OBJECTS, ACCOUNT, LINK].map((o) => [o, all])), ...Object.fromEntries(SIDE.map((o) => [o, { allowRead: true, allowCreate: o === 'sys_comment', allowEdit: o === 'sys_attachment' }])),
+    ...Object.fromEntries([...OBJECTS, ACCOUNT, LINK].map((o) => [o, all])), ...Object.fromEntries(SIDE.map((o) => [o, { allowRead: true, allowCreate: o === 'sys_comment' }])),
   },
 });
 const manager = setOf('rwc_manager', { ...all, readScope: 'company', writeScope: 'company' });
@@ -147,10 +204,16 @@ const embedder = {
 };
 
 const UNIT: Record<Person | 'owner', string> = { owner: 'rwc_east_sales', colleague: 'rwc_east_sales', rep: 'rwc_south', manager: 'rwc_south', finance: 'rwc_finance' };
+const listedRoutes = (verdict?: string) => ROUTES.filter((family) => !verdict || family.verdict === verdict).flatMap((family) => doorsOf(family.doors, family.under));
+const NEW_DOOR = 'not on the list: record-ways-by-company.classification.ts says in its header what to do with a new door';
+const HINT = 'Which way, who and what is local only: OS_TEST_RECORD_WAYS_DETAIL=1 (see the header).';
+/** The local switch (header). */
 const DETAIL = process.env.OS_TEST_RECORD_WAYS_DETAIL === '1' && !process.env.CI;
+const LIMIT = DETAIL ? 240_000 : 60_000;
 
 let stack: VerifyStack;
 let ql: any;
+let knowledge: any;
 let organization: string;
 let dispatcher: HttpDispatcher;
 /** Two companies, or one. */
@@ -177,8 +240,8 @@ const throughDispatcher = async (person: string, method: string, path: string, b
     return await answerOf(result instanceof Response ? result : Response.json(response!.body, { status: response!.status }));
   } catch (err: any) {
     // A refusal is thrown to the host, which writes it.
-    if (!err.status && !err.statusCode) throw err;
-    return { status: err.status ?? err.statusCode, text: err.message, json: undefined };
+    if (!err.code) throw err;
+    return { status: err.status ?? err.statusCode ?? 400, text: err.message, json: undefined };
   }
 };
 const call = async (person: string | undefined, method: string, path: string, body?: unknown): Promise<Answer> =>
@@ -187,7 +250,7 @@ const call = async (person: string | undefined, method: string, path: string, bo
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   }));
 const tool = async (person: string, name: string, args: Row): Promise<Answer> => {
-  walked.add(`mcp ${name}`);
+  walked.add(`mcp ${name}`).add('POST /mcp');
   const res = await stack.raw('/api/v1/mcp', {
     method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token[person]}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
@@ -247,8 +310,8 @@ const once = (person: Person, door: string, ask: () => Promise<Answer>): Promise
   if (!heard.has(key)) heard.set(key, ask());
   return heard.get(key)!;
 };
-/** The four spellings of one flow door, the qualified ones included; they take turns. */
 let turn = 0;
+/** Doors that are one door in several spellings take turns. */
 const spelled = (...ways: string[]) => ways[turn++ % ways.length]!;
 const triggers = (flow: string) => spelled(`/automation/${flow}/trigger`, `/automation/trigger/${flow}`, `/automation/rwc/${flow}/trigger`, `/automation/trigger/rwc/${flow}`);
 const READS: Record<string, Way> = {
@@ -304,6 +367,7 @@ const READS: Record<string, Way> = {
     const made = await call(p, 'POST', '/calendar-feeds', { object: o, view: 'calendar' });
     expect(made.status, made.text).toBe(201);
     const seen = await call(undefined, 'GET', `${new URL(made.json.url, 'http://x').pathname}`);
+    expect((await call(p, 'DELETE', `/calendar-feeds/${made.json.id}`)).status).toBe(200);
     return listed(o, seen);
   },
   'comment on a record': (p, o) => each(async (key) => (await call(p, 'POST', '/data/sys_comment', { thread_id: `${o}:${ids[o][key]}`, body: 'said' })).status === 201),
@@ -333,7 +397,10 @@ const READS: Record<string, Way> = {
   'declared find': async (p, o) => listed(o, await call(p, 'GET', `/api/v1/apps/rwc/${o}/find`)),
   'declared flow': async (p, o) => listed(o, await call(p, 'POST', `/api/v1/apps/rwc/${o}/run`, {})),
   'declared get': (p, o) => by(p, 'GET', (x, id) => `/api/v1/apps/rwc/${x}/get?id=${id}`)(o),
-  'action on a record': (p, o) => by(p, 'POST', (x, id) => `/actions/${x}/${x}_open/${id}`, () => ({}))(o),
+  'action on a record': (p, o) => each(async (key) => {
+    const id = ids[o][key];
+    return (await call(p, 'POST', spelled(`/actions/${o}/${o}_open/${id}`, `/actions/rwc/${o}/${o}_open/${id}`, `/actions/${o}/${o}_open`), { recordId: id })).status === 200;
+  }),
   'import match': async (p, o) => {
     const { json, text: said, status } = await call(p, 'POST', `/data/${o}/import`, { format: 'json', writeMode: 'update', matchFields: ['name'], dryRun: true, rows: KEYS.map((key) => ({ name: nameOf(o, key), note: 'dry' })) });
     expect(status, said).toBe(200);
@@ -358,7 +425,7 @@ const READS: Record<string, Way> = {
   file: (p, o) => each(async (key) => (await call(p, 'GET', `/storage/files/file_${ids[o][key]}`)).status === 302),
   'file preview': (p, o) => each(async (key) => /PREVIEW/.test((await call(p, 'GET', `/storage/files/file_${ids[o][key]}/preview`)).json?.error?.code ?? '')),
   'file preview url': (p, o) => each(async (key) => /PREVIEW/.test((await call(p, 'GET', `/storage/files/file_${ids[o][key]}/preview/url`)).json?.error?.code ?? '')),
-  'preview of a unit that is no company any more': among(['east', 'south'], async (p, o) => {
+  'a unit that is no company any more': among(['east', 'south'], async (p, o) => {
     const { json } = await call(p, 'POST', '/data/sys_business_unit/company-change/preview', { changes: ['rwc_east', 'rwc_south'].map((unitId) => ({ unitId, kind: 'division' })) });
     const counted = (json.groups as Row[]).filter((group) => (group.objects as Row[]).some((row) => row.object === o && row.count === 1));
     return (['east', 'south'] as const).filter((key) => counted.some((group) => group.from?.id === `rwc_${key}`));
@@ -387,10 +454,11 @@ const READS: Record<string, Way> = {
   },
 };
 
-
 const shareRows = {} as Record<Obj, Row[]>;
 const rows = {} as Record<Obj, Row[]>;
 const store = async (table: string, where: Row = {}): Promise<Row[]> => ql.find(table, { where, limit: 500, ...SYS });
+/** What was deleted and put back below the hooks is in no index. */
+const index = async () => { for (const object of OBJECTS) await knowledge.reindexSource(`${object}_src`); };
 const snapshot = async () => {
   for (const object of OBJECTS) {
     rows[object] = await store(object);
@@ -437,13 +505,27 @@ const importJob = async (p: string, o: Obj, note: string) => {
   await expect.poll(async () => (await call(p, 'GET', `/data/import/jobs/${id}`)).json?.status, { timeout: 10_000, interval: 10 }).toMatch(/succeeded|failed/);
   return id;
 };
+/** A file on its way onto a record: a place for it, the bytes, and the door that puts it there. */
+const completed = async (p: Person, onto: Row): Promise<boolean> => {
+  const { json } = await call(p, 'POST', '/storage/upload/presigned', { filename: 'n.txt', mimeType: 'text/plain', size: 1, scope: 'attachments' });
+  const put = await stack.raw(String(json.uploadUrl).replace(/^https?:\/\/[^/]+/, ''), { method: 'PUT', headers: json.headers ?? { 'content-type': 'text/plain' }, body: 'x' });
+  expect(put.status).toBeLessThan(300);
+  return (await call(p, 'POST', '/storage/upload/complete', { fileId: json.fileId, ...onto })).status === 200;
+};
 const CHANGES: Record<string, Way> = {
   'by id': lands((p, o, note) => perKey(o, (id) => call(p, 'PATCH', `/data/${o}/${id}`, { note }))),
   updateMany: lands((p, o, note) => call(p, 'POST', `/data/${o}/updateMany`, { records: idList(o).map((id) => ({ id, data: { note } })), ...loose })),
   batch: lands((p, o, note) => call(p, 'POST', `/data/${o}/batch`, { operation: 'update', records: idList(o).map((id) => ({ id, data: { note } })), ...loose })),
   'cross-object batch': lands((p, o, note) => perKey(o, (id) => call(p, 'POST', '/batch', { operations: [{ object: o, action: 'update', id, data: { note } }] }))),
   import: lands((p, o, note) => call(p, 'POST', `/data/${o}/import`, { format: 'json', writeMode: 'update', matchFields: ['id'], rows: idList(o).map((id) => ({ id, note })) })),
-  'import job': lands(importJob),
+  'import job': async (p, o) => {
+    const note = `note ${++marks}`;
+    const { results } = (await call(p, 'GET', `/data/import/jobs/${await importJob(p, o, note)}/results`)).json;
+    const reached = await keysWhere(o, (row) => row?.note === note);
+    // What the job says of each row is what became of it.
+    expect(KEYS.filter((_, i) => (results as Row[]).some((row) => row.row === i + 1 && row.action === 'updated'))).toEqual(reached);
+    return reached;
+  },
   'undo of an import': async (p, o) => {
     const [before, after] = [`before ${++marks}`, `after ${marks}`];
     const driver = ql.getDriverForObject(o);
@@ -460,16 +542,13 @@ const CHANGES: Record<string, Way> = {
     const { json } = await tool(p, 'create_upload_link', { objectName: o, recordId: ids[o][key], attachments: true });
     const link = String(json?.url ?? json?.uploadUrl ?? '');
     if (!link) return false;
+    walked.add(`PUT ${new URL(link).pathname}`);
     const sent = await stack.raw(new URL(link).pathname, { method: 'PUT', headers: { authorization: `Bearer ${token[p]}`, 'content-type': 'text/plain', 'x-file-name': 'n.txt' }, body: 'x' });
     if (sent.status >= 300) throw new Error(`the link answered ${sent.status} ${await sent.text()}`);
     return true;
   }),
-  'attach a file': (p, o) => each(async (key) => {
-    const { json } = await call(p, 'POST', '/storage/upload/presigned', { filename: 'n.txt', mimeType: 'text/plain', size: 1, scope: 'attachments' });
-    const put = await stack.raw(String(json.uploadUrl).replace(/^https?:\/\/[^/]+/, ''), { method: 'PUT', headers: json.headers ?? { 'content-type': 'text/plain' }, body: 'x' });
-    expect(put.status).toBeLessThan(300);
-    return (await call(p, 'POST', '/storage/upload/complete', { fileId: json.fileId, attachTo: { parentObject: o, parentId: ids[o][key] } })).status === 200;
-  }),
+  'attach a file': (p, o) => each((key) => completed(p, { attachTo: { parentObject: o, parentId: ids[o][key] } })),
+  'next version of a file': (p, o) => each((key) => completed(p, { newVersionOf: { attachmentId: `att_${ids[o][key]}` } })),
   'dispatcher update': lands((p, o, note) => perKey(o, (id) => throughDispatcher(p, 'PATCH', `/data/${o}/${id}`, { note }))),
   explanation: (p, o) => each(async (key) => (await call(p, 'GET', `/security/explain?object=${o}&operation=update&recordId=${ids[o][key]}`)).json?.record?.visible === true),
 };
@@ -586,18 +665,35 @@ async function mint(person: string): Promise<string> {
 }
 
 type Verb = 'read' | 'change' | 'remove' | 'give' | 'agent change' | 'make' | 'move';
-/** Nobody here reaches two companies, so no record goes from one to the other. */
+/** Nobody here reaches two companies, so with two no record goes from one to the other. */
 const MOVES: Record<string, Way> = {
-  'move to the other company': async (p, o) => {
-    const companyId = COMPANY[p] === 'rwc_east' ? 'rwc_south' : 'rwc_east';
-    const stood = await keysWhere(o, (row) => row?.[COLUMN] === companyId);
+  'move to a company': async (p, o) => {
+    const companyId = apart && COMPANY[p] === 'rwc_east' ? 'rwc_south' : 'rwc_east';
+    const there = () => keysWhere(o, (row) => row?.[COLUMN] === companyId);
+    const before = await there();
     await call(p, 'POST', `/data/${o}/move-company`, { ids: idList(o), companyId });
-    const stands = await keysWhere(o, (row) => row?.[COLUMN] === companyId);
+    const moved = (await there()).filter((key) => !before.includes(key));
     await restore(o);
-    return stands.filter((key) => !stood.includes(key));
+    return moved;
   },
 };
 
+/**
+ * What the text gives, and nothing else.
+ *
+ *  - the own record, to read, change, delete and give away;
+ *  - "own company" as the default: read and change, for who belongs to the
+ *    record's company. A record of the group is every company's, one of no company
+ *    is nobody's. It opens no deletion and no giving away;
+ *  - the scope `company`: all of it, by the company of the post;
+ *  - the scope `org`, for finance to read;
+ *  - the rule that shares the record of East with South: change and give away;
+ *    the rule for the sellers: read, each their own company's;
+ *  - with one company, "own company" is everyone and the scope is `org`.
+ *
+ * An agent reads what its person reads, and changes what that person owns: today
+ * neither a scope nor a share of the person's is handed on to it for a change.
+ */
 function rule(person: Person, object: Obj, key: Key, verb: Verb): boolean {
   const own = person === 'rep' && key === 'south';
   const inSouth = !apart || key === 'south' || key === 'group';
@@ -608,7 +704,7 @@ function rule(person: Person, object: Obj, key: Key, verb: Verb): boolean {
   const byPosition = object === RULED && (!apart || (person === 'colleague' && key === 'east')) && (person === 'colleague' || person === 'rep');
   if (verb === 'make') return key === 'east' ? person === 'colleague' || !apart : key === 'south' && apart && (person === 'rep' || person === 'manager');
   if (verb === 'agent change') return own;
-  if (verb === 'move') return false;
+  if (verb === 'move') return !apart && key !== 'east' && rule(person, object, key, 'give');
   if (verb === 'read') return own || byPosition || byDefault || byScope || byRule || person === 'finance';
   if (verb === 'change') return own || byDefault || byScope || byRule;
   if (verb === 'give') return own || byScope || byRule || (byDefault && !apart);
@@ -617,43 +713,57 @@ function rule(person: Person, object: Obj, key: Key, verb: Verb): boolean {
 const expected = (p: Person, o: Obj, verb: Verb) => KEYS.filter((key) => rule(p, o, key, verb));
 
 type Ways = Record<string, Way>;
-/** Every way, asked by the four people about the three objects, against the rule. */
-async function wrongs(ways: Ways, verb: Verb, pairs: ReadonlyArray<readonly [Person, Obj]>): Promise<string[]> {
+type Pair = readonly [Person, Obj];
+/**
+ * Who asks about what. Each way is asked by each of the four, and each object is
+ * met for each reason to reach it: the default, the scope, the rules, the whole
+ * organization. A person with one reason for all three objects takes them in turn.
+ */
+const pairsOf = (n: number): Pair[] => apart
+  ? [
+    ['colleague', OPEN], ['colleague', n % 2 ? SCOPED : RULED], ['rep', RULED], ['rep', n % 2 ? OPEN : SCOPED],
+    ['manager', OBJECTS[n % 3]!], ['finance', OBJECTS[(n + 1) % 3]!],
+  ]
+  : [['colleague', OPEN], ([['manager', SCOPED], ['rep', RULED], ['finance', SCOPED]] as const)[n % 3]!];
+const everyPair = PEOPLE.flatMap((person) => OBJECTS.map((object): Pair => [person, object]));
+
+/** What each way answers against what the rule gives. */
+async function agree(ways: Ways, verb: Verb) {
   const wrong: string[] = [];
-  for (const [name, way] of Object.entries(ways)) {
-    const t = Date.now();
-    for (const [person, object] of pairs) {
-      const among = way.among ?? KEYS;
+  let asked = 0;
+  for (const [n, [name, way]] of Object.entries(ways).entries()) {
+    for (const [person, object] of DETAIL ? everyPair : pairsOf(n)) {
       const given = expected(person, object, verb);
       const refused = KEYS.filter((key) => !given.includes(key));
       turn += 1;
-      sample = [given[turn % given.length], refused[turn % refused.length]].filter((key): key is Key => key !== undefined);
+      asked += 1;
+      sample = DETAIL ? KEYS : [given[turn % given.length], refused[turn % refused.length]].filter((key): key is Key => key !== undefined);
       sampled = false;
       const got = await way(person, object).catch((err: Error) => `threw ${err.message.slice(0, 400)}`);
-      const want = given.filter((key) => among.includes(key) && (!sampled || sample.includes(key)));
+      const want = given.filter((key) => (way.among ?? KEYS).includes(key) && (!sampled || sample.includes(key)));
       const same = typeof got === 'number' ? got === want.length : JSON.stringify([...got].sort()) === JSON.stringify([...want].sort());
       if (!same) wrong.push(`${name}: ${person}, ${object}: got ${JSON.stringify(got)}, the rule gives ${JSON.stringify(want)}`);
     }
-    if (DETAIL) console.log('WAYTIME', name, Date.now() - t);
   }
-  return wrong;
-}
-const everyPair = PEOPLE.flatMap((person) => OBJECTS.map((object) => [person, object] as const));
-const HINT = 'Which way, who and what is local only: set OS_TEST_RECORD_WAYS_DETAIL=1 and run this file alone (see its header).';
-async function agree(ways: Ways, verb: Verb, pairs: ReadonlyArray<readonly [Person, Obj]> = everyPair) {
-  const wrong = await wrongs(ways, verb, pairs);
-  expect(wrong.length, DETAIL ? `\n${wrong.join('\n')}\n` : `answers that are not what the rule gives. ${HINT}`).toBe(0);
+  expect(wrong.length, DETAIL ? `\n${wrong.join('\n')}\n` : `of ${asked} questions not answered as the rule says. ${HINT}`).toBe(0);
 }
 
+/** A print and a preview that are allowed end at an address where nothing listens; agents sign in. */
+const ENV = {
+  OS_PRINT_BROWSER_ENDPOINT: 'ws://127.0.0.1:9', OS_PRINT_CONSOLE_URL: 'http://127.0.0.1:9/_console', OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://127.0.0.1:9',
+  OS_OIDC_PROVIDER_ENABLED: 'true',
+};
+const envBefore = Object.fromEntries(Object.keys(ENV).map((name) => [name, process.env[name]]));
+
 beforeAll(async () => {
-  Object.assign(process.env, { OS_PRINT_BROWSER_ENDPOINT: 'ws://127.0.0.1:9', OS_PRINT_CONSOLE_URL: 'http://127.0.0.1:9/_console', OS_OIDC_PROVIDER_ENABLED: 'true', OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://127.0.0.1:9' });
+  Object.assign(process.env, ENV);
   stack = await bootStack(app as never, {
     companies: 'any-number', extraPlugins: [embedder],
     security: new SecurityPlugin({ defaultPermissionSets: [...securityDefaultPermissionSets, baseline, finance], fallbackPermissionSet: baseline.name }),
   });
   dispatcher = new HttpDispatcher(stack.kernel as never);
   const passages = new Map<string, Row>();
-  const knowledge: any = await stack.kernel.getServiceAsync('knowledge');
+  knowledge = await stack.kernel.getServiceAsync('knowledge');
   const files: any = await stack.kernel.getServiceAsync('file-storage');
   token.admin = await stack.signIn();
   ql = await stack.kernel.getServiceAsync('objectql');
@@ -704,7 +814,6 @@ beforeAll(async () => {
   });
   for (const object of OBJECTS) {
     knowledge.registerSource({ name: `${object}_src`, label: object, adapter: 'every_passage', source: { kind: 'object', object, content: ['name'] } });
-    await knowledge.reindexSource(`${object}_src`);
   }
   for (const key of KEYS) await ql.insert(LINK, { id: `link_${key}`, name: `link ${key}`, ...Object.fromEntries(OBJECTS.map((o) => [`to_${o}`, ids[o][key]])), ...own }, SYS);
   const byPost = await call('admin', 'POST', '/sharing/rules', {
@@ -715,31 +824,98 @@ beforeAll(async () => {
     name: 'rwc_tenders', label: 'Tenders', object: RULED, criteria: { tender: true }, recipientType: 'business_unit', recipientId: 'rwc_south', accessLevel: 'edit',
   });
   expect(shared.status, shared.text).toBe(201);
+  await index();
   await snapshot();
 }, 120_000);
-afterAll(async () => { await stack?.stop?.(); });
-
-const REST: ReadonlyArray<[string, Ways, Verb]> = [
-  ['change', CHANGES, 'change'], ['remove', REMOVES, 'remove'], ['give away', GIVES, 'give'], ['make', MAKES, 'make'],
-  ['move', MOVES, 'move'], ['read, by an agent', AGENT_READS, 'read'], ['change, by an agent', AGENT_CHANGES, 'agent change'], ['remove, by an agent', AGENT_REMOVES, 'agent change'],
-];
-
-describe('two companies: every way answers what the rule gives', () => {
-  it('read', () => agree(READS, 'read'), 90_000);
-  it.each(REST)('%s', (_, ways, verb) => agree(ways, verb), 60_000);
+afterAll(async () => {
+  await stack?.stop?.();
+  for (const [name, value] of Object.entries(envBefore)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
 });
 
-describe('one company', () => {
-  // One pair for each reason to reach a record: the default, the scope, the rule.
-  const pairs = [['colleague', OPEN], ['manager', SCOPED], ['rep', RULED]] as const;
+const VERBS: ReadonlyArray<[string, Ways, Verb]> = [
+  ['read', READS, 'read'], ['change', CHANGES, 'change'], ['remove', REMOVES, 'remove'], ['give away', GIVES, 'give'], ['make', MAKES, 'make'], ['move', MOVES, 'move'],
+  ['read, by an agent', AGENT_READS, 'read'], ['change, by an agent', AGENT_CHANGES, 'agent change'], ['remove, by an agent', AGENT_REMOVES, 'agent change'],
+];
+
+describe('the list is closed', () => {
+  const twice = (names: string[]) => names.filter((name, i) => names.indexOf(name) !== i);
+
+  it('every mounted route is on it, once, and nothing on it is gone', async () => {
+    const http: any = await stack.kernel.getServiceAsync('http-server');
+    const mounted = new Set<string>([
+      ...http.getRawApp().routes.map((route: Row) => `${route.method} ${route.path}`),
+      ...http.getMountedRoutes().map((route: Row) => `${route.method} ${route.pattern}`),
+    ]);
+    const all = listedRoutes();
+    expect(twice(all)).toEqual([]);
+    expect([...mounted].filter((door) => !all.includes(door)), NEW_DOOR).toEqual([]);
+    expect(all.filter((door) => !mounted.has(door)), 'on the list and not mounted any more').toEqual([]);
+  });
+
+  it('so is every MCP tool, every domain of the raw dispatcher and every kind of declared endpoint', async () => {
+    const res = await stack.raw('/api/v1/mcp', {
+      method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token.admin}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    });
+    const served: string[] = ((await res.json()) as any).result.tools.map((entry: Row) => entry.name);
+    const tools = Object.values(TOOLS).flatMap(namesOf);
+    const registry = new Set([...MCP_DOOR_TOOL_NAMES, ...served]);
+    expect(twice(tools)).toEqual([]);
+    expect([...registry].filter((name) => !tools.includes(name)), NEW_DOOR).toEqual([]);
+    expect(tools.filter((name) => !registry.has(name)), 'on the list and no tool any more').toEqual([]);
+
+    const domains: string[] = (dispatcher as any).domainRegistry.list().map((entry: Row) => entry.prefix);
+    expect([...domains].sort(), NEW_DOOR).toEqual(['/data', ...namesOf(DOMAINS.mounted)].sort());
+    expect([...ApiEndpointSchema.shape.type.options].sort(), NEW_DOOR).toEqual(Object.keys(ENDPOINTS).sort());
+  });
+
+  it('a flow that runs as the system shows its caller every record, as the list says', async () => {
+    const answer = await call('colleague', 'POST', `/automation/${flowOf(SCOPED, 'all')}/trigger`, { params: {} });
+    expect(listed(SCOPED, answer)).toEqual([...KEYS]);
+    expect(expected('colleague', SCOPED, 'read')).toEqual([]);
+  });
+});
+
+describe('two companies: every way gives what the rule gives', () => {
+  it.each(VERBS)('%s', (_name, ways, verb) => agree(ways, verb), LIMIT);
+});
+
+describe('one company: every way answers as in an organization without companies', () => {
   beforeAll(async () => {
     apart = false;
     await ql.update('sys_business_unit', { id: 'rwc_south', kind: 'division' }, SYS);
-    await expect.poll(async () => (await store('sys_record_share', { object_name: RULED })).length, { timeout: 10_000, interval: 50 }).toBe(9);
+    // The rule for a post is worked out again: both holders, all four records, and the tender beside it.
+    await vi.waitFor(async () => expect(await store('sys_record_share', { object_name: RULED })).toHaveLength(9), { timeout: 15_000, interval: 50 });
+    await index();
     await snapshot();
   });
-  // With one company a unit that stops being one is told of no company, so there is nothing to count.
-  const { 'preview of a unit that is no company any more': _, ...reads } = READS;
-  it('read', () => agree(reads, 'read', pairs), 60_000);
-  it.each(REST)('%s', (_, ways, verb) => agree(ways, verb, pairs), 60_000);
+  // A unit that stops being the only company is told of none, so there is nothing to count.
+  const { 'a unit that is no company any more': _, ...reads } = READS;
+  it.each(VERBS)('%s', (_name, ways, verb) => agree(ways === READS ? reads : ways, verb), LIMIT);
+});
+
+describe('no door is on the list as asked and was not gone through', () => {
+  /** The door a request went through: of the patterns it fits, the one that says most of it. */
+  const through = (request: string, doors: string[]): string | undefined => {
+    const [method, path] = request.split(' ');
+    const parts = path!.split('?')[0]!.split('/');
+    const holes = (door: string) => door.split('/:').length;
+    return doors
+      .filter((door) => {
+        const pattern = door.split(' ')[1]!.split('/');
+        return door.startsWith(`${method} `) && pattern.length === parts.length && pattern.every((part, i) => part.startsWith(':') || part === parts[i]);
+      })
+      .sort((a, b) => holes(a) - holes(b))[0];
+  };
+
+  it('each was', () => {
+    const hosted = doorsOf(DOMAINS.asked);
+    const gone = new Set<string>();
+    for (const request of walked) {
+      if (request.startsWith('dispatcher ')) gone.add(`dispatcher ${through(request.slice(11), hosted)}`);
+      else gone.add(request.startsWith('mcp ') ? request : String(through(request.replace(/ (?!\/api)/, ' /api/v1'), listedRoutes())));
+    }
+    const asked = [...listedRoutes('asked'), ...hosted.map((door) => `dispatcher ${door}`), ...namesOf(TOOLS.asked).map((name) => `mcp ${name}`)];
+    expect(asked.filter((door) => !gone.has(door)), 'listed as asked, and no question of this file went through it').toEqual([]);
+  });
 });
