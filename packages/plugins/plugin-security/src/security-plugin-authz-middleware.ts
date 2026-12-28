@@ -2431,13 +2431,6 @@ export function registerAuthzMiddleware(
       // must not make ordinary field-only updates look like ownership
       // writes). It and the insert stamp below are `owner-anchor-stamp.ts`,
       // shared with the action-body stamp ahead of the `isSystem` bypass.
-      // A valid owner id is a NON-EMPTY SCALAR. Anything else (array / object /
-      // boolean / '' ) is neither a stampable self-owner nor a tolerable echo —
-      // String()-coercing it would let `owner_id: [selfId]` pass as "self" and
-      // corrupt the anchor into an array (self-lockout).
-      const isScalarId = (v: unknown): v is string | number =>
-        (typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v));
-
       // Cheap pre-check: does any row actually WRITE an anchor (`owner_id`, or
       // [ADR-0142 D3] `queue`)? On update this skips the whole guard (and the
       // field-set resolution) for the common path whose change-set mentions
@@ -3705,15 +3698,33 @@ function asksForTransfer(opCtx: { data?: unknown; options?: unknown }): boolean 
 }
 
 /**
+ * A valid owner id is a NON-EMPTY SCALAR. Anything else (array / object /
+ * boolean / '' ) is neither a stampable self-owner nor a tolerable echo:
+ * String()-coercing it would let `owner_id: [selfId]` pass as "self" and
+ * corrupt the anchor into an array (self-lockout).
+ */
+function isScalarId(v: unknown): v is string | number {
+  return (typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v));
+}
+
+/**
  * [ADR-0168 D3.1] What an update that names a row's owner, queue or company
  * changes of them, as the refusal that says so; `null` where each is the stored
  * value sent back. `stored` is the row as the caller reads it: with none (a
- * write by condition, a row they cannot read) naming one is a change.
+ * write by condition, a row they cannot read), or without the column (a field
+ * they cannot read), naming one is a change. The stored value sent back is the
+ * plain id the owner step takes as one (`isScalarId`), or empty where it is
+ * empty; a list or an object is a change, whatever it holds.
  */
 function changedByTransfer(data: unknown, options: unknown, stored: Record<string, unknown> | null): UserFacingDenialKey | null {
   const rows = ((Array.isArray(data) ? data : [data]) as unknown[]).filter((row): row is Record<string, unknown> => !!row && typeof row === 'object');
-  const differs = (row: Record<string, unknown>, column: string): boolean =>
-    !stored || String(row[column] ?? '') !== String(stored[column] ?? '');
+  const empty = (value: unknown): boolean => value == null || value === '';
+  const differs = (row: Record<string, unknown>, column: string): boolean => {
+    if (!stored || !Object.prototype.hasOwnProperty.call(stored, column)) return true;
+    const [sent, held] = [row[column], stored[column]];
+    if (empty(sent) || empty(held)) return !(empty(sent) && empty(held));
+    return !(isScalarId(sent) && isScalarId(held) && String(sent) === String(held));
+  };
   if (rows.some((row) => writesOwner(row) && differs(row, OWNER_FIELD))) return 'record_owner_change_denied';
   if (rows.some((row) => writesQueue(row) && differs(row, QUEUE_FIELD))) return 'record_queue_change_denied';
   const company = SystemFieldName.OWNING_COMPANY_ID;

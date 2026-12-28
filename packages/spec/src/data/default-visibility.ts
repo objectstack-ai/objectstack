@@ -24,7 +24,8 @@
  *
  * "Changes" is update and nothing else. Own company opens no delete and no
  * change of owner: those stay with the record's owner, write depth and Modify
- * All (ADR-0111 D3).
+ * All (ADR-0111 D3). For one who holds the transfer grant, an edit share and the
+ * record's queue admit a change of owner too.
  */
 
 import type { z } from 'zod';

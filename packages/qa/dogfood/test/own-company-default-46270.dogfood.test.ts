@@ -52,6 +52,8 @@ const right = (name: string, more: Record<string, boolean>) => PermissionSetSche
   name, label: name, objects: Object.fromEntries([CUSTOMER, ORDER, BOARD].map((object) => [object, { allowRead: true, allowEdit: true, allowTransfer: true, ...more }])),
 });
 const TRANSFER = right('ocd_transfer', {});
+/** The same grant for one who does not read the owner. */
+const OWNER_HIDDEN = PermissionSetSchema.parse({ ...right('ocd_owner_hidden', {}), fields: { [`${CUSTOMER}.owner_id`]: { readable: false, editable: true } } });
 const MODIFY_ALL = right('ocd_modify_all', { modifyAllRecords: true });
 
 /** The licence service a build that counts companies asks; one that does not count them asks nothing. */
@@ -166,7 +168,7 @@ describe('[#46270] own company in the default visibility', () => {
   beforeAll(async () => {
     stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, TRANSFER, MODIFY_ALL], fallbackPermissionSet: baseline.name,
+        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, TRANSFER, OWNER_HIDDEN, MODIFY_ALL], fallbackPermissionSet: baseline.name,
       }),
       extraPlugins: [anyNumberOfCompanies],
     });
@@ -393,6 +395,39 @@ describe('[#46270] own company in the default visibility', () => {
     await put(CUSTOMER, { owner_id: null });
     const empty = await call('amy', 'PATCH', `/data/${CUSTOMER}/${mine}`, { owner_id: null, note: 'unowned' });
     expect([empty.status, (await stored(CUSTOMER, mine)).note, await ownerOf(CUSTOMER)], empty.text).toEqual([200, 'unowned', null]);
+    await put(CUSTOMER, {});
+
+    // What is sent back unchanged is the plain id, as at the owner step: nothing else is taken for it, and nothing else is stored.
+    await ql.insert('sys_user_permission_set', { user_id: id.head, permission_set: OWNER_HIDDEN.name }, SYS);
+    const sends = async (person: string, held: string | null, owner_id: unknown, door: string) => {
+      const note = `form ${++mark}`;
+      await put(CUSTOMER, { owner_id: held });
+      const path = `/data/${CUSTOMER}`;
+      const answer = door === 'byId' ? await call(person, 'PATCH', `${path}/${mine}`, { owner_id, note })
+        : door === 'updateMany' ? await call(person, 'POST', `${path}/updateMany`, { records: [{ id: mine, data: { owner_id, note } }] })
+          : door === 'batch' ? await call(person, 'POST', `${path}/batch`, { operation: 'update', records: [{ id: mine, data: { owner_id, note } }], options: {} })
+            : await call(person, 'POST', `${path}/import`, { format: 'json', writeMode: 'update', matchFields: ['id'], rows: [{ id: mine, owner_id, note }] });
+      const after = await stored(CUSTOMER, mine);
+      const said = `${person} sends ${JSON.stringify(owner_id)} for ${held ? 'ann' : 'nobody'} by ${door}: ${answer.text}`;
+      expect(answer.status, said).toBeLessThan(500);
+      expect(after.owner_id ?? null, said).toBe(held);
+      return after.note === note;
+    };
+    for (const door of ['byId', 'updateMany', 'batch', 'import']) {
+      expect(await sends('amy', id.ann!, id.ann, door), `CONTROL: the plain id, by ${door}`).toBe(true);
+      expect(await sends('amy', id.ann!, id.both, door), `another id, by ${door}`).toBe(false);
+      expect(await sends('head', id.ann!, id.ann, door), `an owner they do not read, by ${door}`).toBe(false);
+      if (door === 'import') {
+        // An import reads cells: an empty one is left out, and a list of one id is that id. The owner stays, which `sends` judges.
+        for (const owner of [null, '', [id.ann]]) await sends('amy', id.ann!, owner, door);
+        for (const owner of [null, '']) await sends('head', id.ann!, owner, door);
+        continue;
+      }
+      for (const owner of [null, '', ` ${id.ann}`]) expect(await sends('amy', id.ann!, owner, door), `${JSON.stringify(owner)} by ${door}`).toBe(false);
+      for (const owner of [null, '']) expect(await sends('head', id.ann!, owner, door), `an owner they do not read, ${JSON.stringify(owner)} by ${door}`).toBe(false);
+      for (const owner of [[id.ann], [[id.ann]], [], { toString: 'x' }]) expect(await sends('amy', id.ann!, owner, door), `${JSON.stringify(owner)} by ${door}`).toBe(false);
+      expect(await sends('amy', null, [], door), `an empty list for an unowned record, by ${door}`).toBe(false);
+    }
     await put(CUSTOMER, {});
 
     // CONTROL: with one company it answers as under "everyone" for both, for one who holds the grant and one who does not.
