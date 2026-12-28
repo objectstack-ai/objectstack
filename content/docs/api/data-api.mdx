@@ -788,6 +788,11 @@ owner. It leaves an entry in the record's history with the person, the time and
 the two companies by id, in `metadata.old` and `metadata.new`; the entry's text
 says that the company changed and names neither.
 
+The exception is a [sharing rule](/docs/permissions/sharing-rules) that shares
+only within the record's company (`withinRecordCompany`). It then shares the
+record with the holders of its position who cover the new company, and no longer
+with those who cover only the old one.
+
 **Body**:
 
 ```json

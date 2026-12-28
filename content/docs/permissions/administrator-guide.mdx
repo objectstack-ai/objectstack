@@ -95,6 +95,10 @@ of a record page stay as they are, and an object of an external datasource does
 not offer it. An open page shows it after a reload. The company is a record's origin and never a permission: it
 decides nobody's access.
 
+The exception is a sharing rule that shares only within the record's company
+(`withinRecordCompany`): for such a rule the company decides which holders of its
+position get the record.
+
 A new record gets the company of its master or of the record it comes from, else
 that of its owner's department. The last field of the form shows it before the
 save, and whoever may create the record may choose another. Where none can be
@@ -111,6 +115,10 @@ record's history then says who moved it, when, and from which company to which. 
 move changes only the company: the owner and everybody who can see the record stay
 the same. A record that cannot move is listed with the reason, and the others go
 on. The top unit of a group is no target.
+
+The exception is again a sharing rule that shares only within the record's
+company. It follows the move: its people in the old company lose the record, and
+those in the new one get it.
 
 **Changing the tree asks first.** Another kind or another parent of a unit can
 change which company people belong to. Before you save one in a form, in a list or

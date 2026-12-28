@@ -21,6 +21,11 @@
  * ⛔ The company is a fact about the record. Moving one changes nobody's access,
  * and nothing here allows or refuses by the company a record is in.
  *
+ * A sharing rule that shares only within the record's company
+ * (`sharedWith.withinRecordCompany`, plugin-sharing) does read it: such a rule
+ * follows the move, so its people in the former company lose the record and those
+ * in the new one get it.
+ *
  * ## The target
  *
  * A company the engine offers for the object ({@link MoveCompanyEngine.owningCompanyTargets}):

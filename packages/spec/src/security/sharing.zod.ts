@@ -225,9 +225,10 @@ const BaseSharingRuleSchema = strictObject(
     ),
     withinRecordCompany: z.boolean().optional().describe(
       "Only with `type: 'position'`. `true` shares each matched record only with the holders of the position " +
-      'whose post covers the company the record is marked with: a post at that company, below it, or above it, ' +
-      'the top of the group included. A record marked with no company goes to the holders at the top of the ' +
-      'group. Off by default: every holder of the position, whatever company they work in. It changes nothing ' +
+      'whose post covers the company the record is marked with: a post in that company or one of its departments, ' +
+      'or above it, the top of the group included, and not a post in a company nested below it. A record marked ' +
+      'with no company goes to the holders at the top of the group, and to nobody where no unit stands above the ' +
+      'companies. Off by default: every holder of the position, whatever company they work in. It changes nothing ' +
       'in an organization with fewer than two companies. It chooses whom this rule shares with and takes no ' +
       'access away that comes from anywhere else',
     ),

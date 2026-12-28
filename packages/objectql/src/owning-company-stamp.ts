@@ -70,6 +70,12 @@
  * deleted between the read and the commit, the mark names a unit that is gone:
  * it answers nothing for the next record, and no permission reads it.
  *
+ * ## The one sharing rule that reads it
+ *
+ * A sharing rule that shares only within the record's company
+ * (`sharedWith.withinRecordCompany`, plugin-sharing) asks the mark which holders
+ * of its position get the record. A mark whose unit is gone counts there as none.
+ *
  * ## On which objects
  *
  * An object with an owning person whose column is the platform's own and has

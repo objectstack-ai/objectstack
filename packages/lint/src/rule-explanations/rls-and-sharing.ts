@@ -512,9 +512,9 @@ export const SHARING_RULE_OBJECT_WITHOUT_COMPANY_EXPLANATION: RuleExplanation = 
   covers: 'why sharing within a company needs records that have one',
   paragraphs: [
     '`sharedWith.withinRecordCompany: true` on a position recipient shares each matched record only with the ' +
-      'holders whose post covers the company the record is marked with (`owning_company_id`): a post at that ' +
-      'company, below it or above it. A record marked with no company goes to the holders at the top of the ' +
-      'group.',
+      'holders whose post covers the company the record is marked with (`owning_company_id`): a post in that ' +
+      'company or one of its departments, or above it, and not a post in a company nested below it. A record ' +
+      'marked with no company goes to the holders at the top of the group.',
     'The platform marks the records of an object that has an owning person: `ownership: \'user\'`, or no ' +
       '`ownership` at all. An object of another `ownership`, a `sys_` object and a platform-managed one carry no ' +
       'such column, so each of its records counts as one without a company. Once the organization has two ' +
