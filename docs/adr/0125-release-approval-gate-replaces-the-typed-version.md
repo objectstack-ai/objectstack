@@ -285,6 +285,8 @@ Each line below is one bound line of ruling record `6677910954`, restated as the
 3. **A run nobody approves is the system working, not a state to clear; the next day's run supersedes it; the stable prompt sweep stays untouched.** A waiting proposal is not swept and is not an error. "Supersedes" is read in the lane as: once the next day's preflight has passed, the older *scheduled* proposal still waiting at the environment is cancelled, so one snapshot prompt is ever waiting and it is the newest. A proposal somebody has approved has started and is never touched; a dispatched proposal is a human's own act and is never touched; `stale-prompts` and `scripts/release-pending-publish.mjs` are untouched, and no stable prompt is ever cancelled by the snapshot lane.
 4. **Everything else in the 2026-11-05 amendment stands.** `next` only, never `latest`; no debut; workspace only; no tag, no Release, no Version Packages PR touch; the full battery green at the commit; every refusal before any deployment is queued; the approval screen's shape. Option B was not chosen: there is no publish without the approval.
 
+   > **⚠️ Amended 2026-12-28 ([#46417](https://github.com/objectstack-ai/objectstack/issues/46417)).** "There is no publish without the approval" now holds for a stable version, and for a snapshot outside the automatic mode. See the 2026-12-28 amendment at the end.
+
 ### How the 2026-11-05 text reads with it
 
 - **Bound line 2 of 2026-11-05** reads "maintainer-approved, proposed daily by `schedule` or by dispatch, exclusive on both". Its reading of Prime Directive #15 — dispatching `release.yml` is reserved from every seat — is unchanged, and the schedule gives it nothing to reserve: a cron is not a seat.
@@ -329,6 +331,9 @@ Bound line 8 of the 2026-11-05 amendment gives the director a report on #29466 a
 
 - Merging the Version Packages PR is the decision to release, and approving `release` is the authorisation (D2). Nothing in this amendment approves anything.
 - D3: this record is void if the `release` environment has no required reviewers — the scheduled snapshot included. A scheduled start with no approval behind it would be option B, which was not chosen, so the lane is removed in the same change that reverts D1 to a dispatch trigger, as the 2026-11-05 amendment already reads it.
+
+  > **⚠️ Amended 2026-12-28 ([#46417](https://github.com/objectstack-ai/objectstack/issues/46417)).** Option B is now chosen for the scheduled snapshot in the automatic mode. D3 still holds: with no reviewer on `release`, that mode refuses too. See the 2026-12-28 amendment at the end.
+
 - D4, D5's groups and D6; the 2026-09-29 amendment; and every bound line of the 2026-11-05 amendment but the sentence replaced above.
 - Not decided here: whether a snapshot builds the runtime image, and what becomes of the `next` channel when the trial ends — both still the maintainer's call, as the 2026-11-05 amendment left them.
 
@@ -349,12 +354,12 @@ Three details are this record's own proposals, not the requester's words, and ar
 
 3. **A switch.** The repository variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` turns the automatic publish on, and only the exact value `true` does. Unset, the lane is the lane of 2026-11-06. So the merge changes nothing until the settings exist, and turning it off brings the approval back.
 4. **A token of its own.** `NPM_NEXT_TOKEN` is a secret of `npm-next`. An automatic run never falls back to the stable token.
-5. **The schedule alone.** A dispatched snapshot still waits at `release`. Dispatching stays reserved from every seat, and the approval is what holds one that happens anyway. It also keeps the automatic publish to one a day.
+5. **The first attempt of the scheduled run alone.** A dispatched snapshot still waits at `release`. So does a scheduled run somebody runs again in full; one of which only the failed jobs are run again is refused. A re-run is a person's act, and an old run could put older code on `next`. Dispatching stays reserved from every seat, and the approval is what holds one that happens anyway. It also keeps the automatic publish to one a day.
 
 ### What must hold
 
-- **The settings are read, not trusted.** D3 says that no file can assert a repository setting. A job can read one: with the switch on, the preflight asks the API for both environments and refuses when `npm-next` is missing or admits anything but `main`, or when `release` has no required reviewer. "Missing" matters: a job that names an environment that does not exist creates it with no protection. The refusal is an unexpected one: red, the card, nothing published. It never falls back to the approval in silence. D3's condition stands for a stable release, which reads no setting.
-- **One job at `npm-next`.** `scripts/ci/snapshot-next.mjs --self-test`, which `lint.yml` runs, reads every workflow and fails when another job names `npm-next` or its token, picks its environment by an expression, or runs the stable publish script, and when `publish` leaves the literal `environment: release`.
+- **The settings are read, not trusted.** D3 says that no file can assert a repository setting. A job can read one: with the switch on, the preflight asks the API for both environments and refuses when `npm-next` is missing or admits anything but `main`, or when `release` has no required reviewer. "Missing" matters: a job that names an environment that does not exist creates it with no protection. The refusal is an unexpected one: red, the card, nothing published. It never falls back to the approval in silence. The snapshot job reads the switch once more before it does anything, because it can queue after the mode was named. D3's condition stands for a stable release, which reads no setting.
+- **One job at `npm-next`.** `scripts/ci/snapshot-next.mjs --self-test`, which `lint.yml` runs, parses every workflow and fails when another job names `npm-next` or its token, picks its environment by an expression, calls a workflow of another repository, or runs a publishing command, and when `publish` leaves the literal `environment: release`.
 - **Every check stays.** The full battery green on the commit, `next` alone, no debut, no RC cycle, no stable prompt or publish in the way, nothing when the commit is already on `next`, the guard over the packed manifests, the read-back after the publish.
 
 ### How the earlier text reads with it

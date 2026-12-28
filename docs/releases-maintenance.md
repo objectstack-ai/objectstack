@@ -230,11 +230,13 @@ Set up once, by a repository administrator, in this order:
 snapshot waits for an approval at `release` again. To stop a run that is already
 publishing is to leave the group half on npm; let it finish.
 
-While the switch is on, the preflight reads steps 1 and 4 every day and refuses, with the
-card, when either does not hold; a missing token fails the job before it builds. A
-snapshot started by hand always waits for an approval, and while one waits, the automatic
-one queues behind it. When the token expires the publish fails and the card says so:
-make a new one and replace the secret.
+While the switch is on, the preflight reads steps 1 and 4 on every day that has something
+to publish, and refuses, with the card, when either does not hold; a missing token fails
+the job before it builds. A snapshot started by hand always waits for an approval, and
+while one waits, the automatic one queues behind it. A *Re-run* is never automatic: *Re-run
+all jobs* waits for an approval, and *Re-run failed jobs* on an automatic run is refused.
+When the token expires the publish fails and the card says so: make a new one and replace
+the secret. To publish again the same day, start a snapshot by hand.
 
 There is no `rc` channel. The Cut RC lane that cut `X.Y.Z-rc.N` is retired and its
 workflow deleted, and a pre-release cycle enters pre mode with tag `next`, never `rc`.

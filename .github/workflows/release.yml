@@ -2359,12 +2359,16 @@ jobs:
   #               `true`. An unset variable is this mode, so the lane does not
   #               change until an administrator turns the switch on, and turning
   #               it off brings the approval back.
-  #   automatic   a SCHEDULED run with the switch on, once the preflight has read
+  #   automatic   the FIRST attempt of a SCHEDULED run with the switch on, once the preflight has read
   #               the settings: `npm-next` exists and admits branch `main` alone,
   #               and `release` still has a required reviewer. The job runs in
   #               `npm-next`, which has no reviewer, with that environment's own
   #               `NPM_NEXT_TOKEN`. A setting that is missing, wrong or unread is
   #               an UNEXPECTED refusal: red, the card, nothing published.
+  # A re-run is a person's act on an old run, so it is never automatic: "Re-run
+  # all jobs" is held at `release`, and "Re-run failed jobs", which carries the
+  # first attempt's mode, is refused by the guard step. That step reads the
+  # switch again too, for a job that queued while somebody turned it off.
   # Lines 2 and 3 above describe the approval mode; everything else in this
   # header holds in both. ⛔ An npm token cannot be held to one dist-tag, so what
   # keeps this lane off `latest` is the guard, never the token. ⛔ No other job
@@ -2760,6 +2764,9 @@ jobs:
           PUBLISH_MODE: ${{ needs.snapshot-next-preflight.outputs.publish-mode }}
           # Only whether it is set; the token itself is read by the publish step.
           NEXT_TOKEN_SET: ${{ secrets.NPM_NEXT_TOKEN != '' }}
+          # Read again here: the mode was named before this job queued.
+          AUTOPUBLISH_SWITCH: ${{ vars.OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           EVENT_NAME: ${{ github.event_name }}
           SCHEDULE_CRON: ${{ github.event.schedule }}
         run: |
@@ -2768,8 +2775,8 @@ jobs:
             echo "::error::the snapshot lane may only run on main (got ${GITHUB_REF})."
             exit 1
           fi
-          if [ "${PUBLISH_MODE}" = 'automatic' ] && { [ "${EVENT_NAME}" != 'schedule' ] || [ "${NEXT_TOKEN_SET}" != 'true' ]; }; then
-            echo "::error::an automatic snapshot is a scheduled run with the secret NPM_NEXT_TOKEN set in the npm-next environment (event ${EVENT_NAME}, secret set: ${NEXT_TOKEN_SET}). Refusing: this lane never falls back to the stable token."
+          if [ "${PUBLISH_MODE}" = 'automatic' ] && { [ "${EVENT_NAME}" != 'schedule' ] || [ "${RUN_ATTEMPT}" != '1' ] || [ "${AUTOPUBLISH_SWITCH}" != 'true' ] || [ "${NEXT_TOKEN_SET}" != 'true' ]; }; then
+            echo "::error::an automatic snapshot is the first attempt of a scheduled run, with the switch OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED on and the secret NPM_NEXT_TOKEN set in the npm-next environment (event ${EVENT_NAME}, attempt ${RUN_ATTEMPT}, switch '${AUTOPUBLISH_SWITCH}', secret set: ${NEXT_TOKEN_SET}). Refusing: this lane never falls back to the stable token. To publish now, dispatch with snapshot_next and have it approved."
             exit 1
           fi
           if ! printf '%s' "$COMMIT" | grep -Eqx '[0-9a-f]{40}'; then

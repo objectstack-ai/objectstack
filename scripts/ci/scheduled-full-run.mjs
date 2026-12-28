@@ -1034,8 +1034,8 @@ export function renderSnapshotCardBody({ identity, kind, reason, runUrl, commit,
           '⛔ A partial publish is fixed by a FRESH, COMPLETE snapshot with a new timestamp -- the next scheduled',
           'proposal, or one dispatch with `snapshot_next` -- which the preflight re-reads from scratch. ⛔ Never',
           'republish into the half-published version, and ⛔ never touch `latest` (ADR-0125; AGENTS.md Prime Directive',
-          '15: a snapshot with neither the scheduled run nor an approval behind it is an incident for the maintainer, never repaired',
-          'with a counter-publish).',
+          '15: a snapshot with neither the scheduled run in the automatic mode nor an approval behind it is an incident for the',
+          'maintainer, never repaired with a counter-publish).',
         ];
   return [
     `${identity.marker} — machine-findable marker for this generated card. ⛔ Do not delete this line: it is how the`,
