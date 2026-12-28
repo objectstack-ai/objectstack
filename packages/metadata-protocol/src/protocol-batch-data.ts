@@ -979,6 +979,21 @@ export async function databaseMakesKey(
     return driver.databaseMakesKey(request.object, transaction === undefined ? undefined : { transaction });
 }
 
+/**
+ * [#44091] The body of `ObjectStackProtocolImplementation#owningCompaniesOf`: the
+ * engine's own derivation. An engine without one refuses: a guess would match a
+ * row with another company's record.
+ */
+export async function owningCompaniesOf(
+    this: Pick<BatchDataHost, 'engine'>,
+    request: { object: string, records: any[], context?: any }): Promise<Array<string | null>> {
+    const engine = this.engine as { owningCompaniesOfNewRows?: (object: string, records: any[], context?: any) => Promise<Array<string | null>> };
+    if (typeof engine.owningCompaniesOfNewRows !== 'function') {
+        throw new Error('owningCompaniesOf requires an engine that says which company a new record is given.');
+    }
+    return engine.owningCompaniesOfNewRows(request.object, request.records, request.context);
+}
+
 /** The body of `ObjectStackProtocolImplementation#updateManyData`; the method's docblock there is its contract. */
 export async function updateManyData(
     this: Pick<BatchDataHost, 'assertObjectRegistered' | 'buildRolledBackBatchResponse' | 'buildUpdateManyResponse' | 'runAtomicBatch' | 'runUpdateManyLoop'>,

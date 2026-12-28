@@ -349,6 +349,7 @@ import { TransactionsSectionFacet } from './engine-transactions-section.js';
 import { CompatibilitySectionFacet } from './engine-compatibility-section.js';
 // [#44086] What a form asks about the company of a record.
 import { defaultOwningCompany, owningCompanyTargets } from './owning-company-default.js';
+import { owningCompaniesOfNewRows } from './owning-company-of-new-rows.js';
 // [#29986 codemod] The facets' hosts, one per engine, which the static block at the end of the class builds.
 import {
   actionsHost, cascadePlanningHost, compatibilitySectionHost, defaultsAndAutonumbersHost, deleteAndAggregateHost,
@@ -5295,6 +5296,14 @@ export class ObjectQL implements IObjectQLEngine {
   /** [#44086, ADR-0117] The companies this caller may put a record of `object` in, by name (`owning-company-default.ts`). */
   owningCompanyTargets(object: string, options: { organizationId?: string; context: ExecutionContext }): Promise<Array<{ id: string; name: string }>> {
     return owningCompanyTargets(this, this.resolveObjectName(object), options);
+  }
+
+  /**
+   * [#44091, ADR-0117] The company an insert of each of these rows would be given, `null` for none
+   * (`owning-company-of-new-rows.ts`). For a write that has to find a record by it, never for an answer to a caller.
+   */
+  owningCompaniesOfNewRows(object: string, records: readonly Record<string, unknown>[], context?: ExecutionContext): Promise<Array<string | null>> {
+    return owningCompaniesOfNewRows(this, this.resolveObjectName(object), records, context);
   }
 
   delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { randomUUID } from 'node:crypto';
-import { coerceRow, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
+import { coerceRow, defineOwnColumn, type CoerceContext, type ReferenceMaster, type RefResolver, type RefMatch } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import type { HookContext } from '@objectstack/spec/data';
 import { storedHookRow } from '../stored-hook-row.js';
@@ -16,9 +16,12 @@ import type { CreateDataRequest, FindDataRequest, GetMetaItemRequest, UpdateData
 import { isMatchKeySets } from '@objectstack/spec/api';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
 import {
-  findExisting as findExistingRecord, inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
+  inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
   multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf, withoutHeldKey, type MatchVerdict,
 } from './match-key.js';
+import {
+  blankWithCompany, companiesOfRows, findExistingIn, inCompany, loadMatchTarget, withCompany, withoutCompany, type MatchTarget,
+} from './company-match-key.js';
 
 // The match-key refusal moved to `match-key.ts` with the rest of the shared
 // match rule; re-exported here so this module's public surface is unchanged.
@@ -259,6 +262,14 @@ export interface ImportProtocolLike {
    * runner's own ids on every object.
    */
   databaseMakesKey?(args: ImportProtocolRequest<{ object: string }>): Promise<boolean>;
+  /**
+   * [#44091] The company a create of each of these rows would be given, by the
+   * insert's own derivation, index-aligned; `null` for none. Asked only where
+   * the match key is unique inside a company (`unique: 'company'`), to find the
+   * record of the row's company. A protocol that omits it fails such rows: it
+   * cannot say whose record a row means.
+   */
+  owningCompaniesOf?(args: ImportProtocolRequest<{ object: string; records: any[] }>): Promise<Array<string | null>>;
   /**
    * Validate-only (commit 18189983d — #4633 ruling D). The write path's verdict on a
    * candidate row, with nothing persisted. The dry run routes through THIS
@@ -1290,8 +1301,10 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   const createOnly = new Set(createOnlyFields ?? []);
   // The patch an update writes: the row minus its create-only columns, and minus
   // the key it was found by where the record holds that value ({@link withoutHeldKey}).
+  // Nor does it write the company of a record it was found in (#44091).
   const updatePatch = (data: Record<string, any>, keySet: readonly string[], target: Record<string, any>): Record<string, any> => {
-    const patch = withoutHeldKey(data, keySet, target, (f) => metaMap.get(f)?.type);
+    const held = matchTarget?.isCompanyKey(keySet) ? withoutCompany(data) : data;
+    const patch = withoutHeldKey(held, keySet, target, (f) => metaMap.get(f)?.type);
     for (const k of createOnly) if (!keySet.includes(k)) delete patch[k];
     return patch;
   };
@@ -1314,24 +1327,37 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
   // caller. Answers the record or a sentinel ('non_scalar', 'blank', 'inexact',
   // 'none', 'ambiguous') and the key set the row was matched by.
   const keySetOf = (data: Record<string, any>): string[] | undefined => keySetOfRow(keySets, data, blankKeyFields);
-  // The organization the match lookup is scoped to ({@link loadMatchScope}),
-  // read from the target's declaration once per import, on the first lookup.
-  let matchScope: Promise<{ field: string; organization: string } | null> | undefined;
+  // The organization the match lookup is scoped to, and which keys are unique
+  // inside a company only: read from the target's declaration once per import.
+  let matchTarget: MatchTarget | undefined;
+  /**
+   * [#44091] The company of each row, `null` for none, as a create of the row
+   * would be given it: filled for the whole file by {@link rowsSharingKey}. A row
+   * that is missing here (its lookup names an earlier row of the file) is asked
+   * for by itself.
+   */
+  const rowCompanies: Array<string | null | undefined> = [];
   const findExisting = async (
+    i: number,
     data: Record<string, any>,
     inexactFields: readonly string[],
-  ): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[]; inexactFields?: string[] }> =>
-    findExistingRecord({
+  ): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[]; inexactFields?: string[] }> => {
+    const keySet = keySetOf(data);
+    const target = keySet ? (matchTarget ??= await loadMatchTarget(p, objectName, context)) : undefined;
+    const company = !keySet || !target!.isCompanyKey(keySet) ? undefined
+      : rowCompanies[i] !== undefined ? rowCompanies[i] : (await companiesOfRows(opts, [data], writeCtx))[0];
+    return findExistingIn(company, {
       keySets,
       data,
       inexactFields,
       blankKeyFields,
-      scope: keySetOf(data) ? await (matchScope ??= loadMatchScope(p, objectName, context)) : null,
+      scope: target?.scope ?? null,
       read: async (where, limit) => findRows(await p.findData(findArgsBase({
         object: objectName,
         query: { object: objectName, where, limit },
       }))),
     });
+  };
 
   // One coercion context for every `coerceRow` call, so the key a row is
   // grouped by below is the value its own coercion produces. A miss on this
@@ -1449,26 +1475,55 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
    * blank on every key set or whose number key was rounded (`inexactNumbers`),
    * has no key here; its own row report answers as before. Insert mode matches
    * nothing, so it has no keys.
+   *
+   * [#44091] Where the key is unique inside a company, the row's company is a
+   * part of it: one number in two companies is two records. The whole row is
+   * read then, because its lookups say which company it is of. A row with a
+   * lookup that cannot be read has no key here.
    */
   const rowsSharingKey = async (): Promise<Map<number, { rowNos: number[]; keySet: string[] }>> => {
     if (writeMode === 'insert') return new Map();
     const keyColumns = [...new Set(keySets.flat())];
+    const { isCompanyKey } = matchTarget ??= await loadMatchTarget(p, objectName, context);
+    const companyKeySets = withCompany(keySets, isCompanyKey);
+    const readsCompany = keySets.some(isCompanyKey);
+    const decides = (f: string): boolean => keyColumns.includes(f) || (readsCompany && metaMap.get(f)?.reference !== undefined);
     const keyed: Array<Record<string, unknown> | undefined> = [];
     const inexact: string[][] = [];
+    let waiting: number[] = [];
+    // Many rows are asked for in one call: what they name in common is read once.
+    const askCompanies = async (): Promise<void> => {
+      const asked = waiting;
+      waiting = [];
+      const ask = (of: readonly number[]) => companiesOfRows(opts, of.map((i) => keyed[i]!), writeCtx);
+      const together = asked.length > 0 ? await ask(asked).catch(() => undefined) : undefined;
+      for (const [k, i] of asked.entries()) {
+        // Refused together, each is asked alone; one that is refused alone says so in its own pass.
+        const company = together ? together[k] : await ask([i]).then(([own]) => own, () => undefined);
+        rowCompanies[i] = company;
+        keyed[i] = company === undefined ? undefined : inCompany(keyed[i]!, company);
+      }
+    };
     for (let i = 0; i < rows.length; i++) {
       const cells: Record<string, unknown> = {};
-      for (const f of keyColumns) if (Object.prototype.hasOwnProperty.call(rows[i], f)) cells[f] = rows[i][f];
+      for (const f of readsCompany ? Object.keys(rows[i]) : keyColumns) if (Object.prototype.hasOwnProperty.call(rows[i], f)) defineOwnColumn(cells, f, rows[i][f]);
       try {
         // The whole row is the scope source: a key column naming a detail is
         // resolved within the row's master as the row's own pass does, one
         // level deep (a master column outside the keys resolves unscoped).
         const coerced = await coerceRow(cells, metaMap, coerceCtx, rows[i]);
         inexact[i] = coerced.inexactNumbers;
-        keyed.push(coerced.errors.length > 0 ? undefined : coerced.data);
+        const keySet = coerced.errors.some((e) => decides(e.field)) ? undefined : keySetOf(coerced.data);
+        keyed.push(keySet ? coerced.data : undefined);
+        if (keySet && isCompanyKey(keySet)) waiting.push(i);
       } catch { keyed.push(undefined); /* the row's own pass reports the throw */ }
+      if (waiting.length >= MAX_CREATE_BATCH_SIZE) await askCompanies();
       if ((i + 1) % progressEvery === 0) await yieldToEventLoop();
     }
-    return rowsSharingKeyOf(keyed, keySets, inexact, blankKeyFields);
+    await askCompanies();
+    const shared = rowsSharingKeyOf(keyed, companyKeySets, inexact, readsCompany ? blankWithCompany(blankKeyFields) : blankKeyFields);
+    // A refusal names the author's key.
+    return new Map([...shared].map(([i, found]) => [i, { ...found, keySet: keySets[companyKeySets.indexOf(found.keySet)]! }]));
   };
 
   const writeCtx = importWriteContext({ context, runAutomations, treatAsHistorical });
@@ -2006,9 +2061,23 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
           let nonScalarFields: string[] | undefined;
           let inexactFields: string[] | undefined;
           let handled = false;
+          let earlier = -1;
           if (writeMode !== 'insert') {
-            ({ match: existing, keySet: matchedKeySet, nonScalarFields, inexactFields } = await findExisting(data, inexactNumbers));
-            if (existing === 'non_scalar' || existing === 'inexact') {
+            ({ match: existing, keySet: matchedKeySet, nonScalarFields, inexactFields } = await findExisting(i, data, inexactNumbers));
+            // [#44091] A row whose company could be read only now was compared with
+            // no other row of the file: the record it finds may be one of theirs.
+            if (typeof existing === 'object' && rowCompanies[i] === undefined && matchTarget!.isCompanyKey(matchedKeySet)) {
+              const { id } = existing;
+              earlier = results.findIndex((r) => r?.ok === true && r.id === String(id));
+            }
+            if (earlier >= 0) {
+              errCount++;
+              results[i] = {
+                row: rowNo, ok: false, action: 'failed', code: 'DUPLICATE_MATCH_KEY',
+                error: duplicateMatchKeyMessage([earlier + 1, rowNo], matchedKeySet),
+              };
+              handled = true;
+            } else if (existing === 'non_scalar' || existing === 'inexact') {
               // [#39764 R-c] A key value that is an object or an array: never
               // matched (it would read as a filter) and never created.
               // [#42994] Nor is one whose digits a number lost: it would match

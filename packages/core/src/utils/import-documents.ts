@@ -18,6 +18,11 @@
  *  - Any other row with document cells starts a document, ⛔ also one that is
  *    then refused: its lines must never slide into the document above.
  *
+ * Where the key is unique inside a company, the document's company is a part of
+ * it (`company-match-key.ts`): one number in two companies is two documents. A
+ * row that repeats the number and leaves a cell blank is read with the document's
+ * own cell there, so a company written once, on the first row, holds for all.
+ *
  * ## Whole or not at all
  *
  * Each document is written in one transaction ({@link ImportDocumentUnit}). The
@@ -55,12 +60,13 @@ import { defaultIsTransientError, withTransientRetry } from './bulk-write.js';
 import { coerceRow, isBlank } from './import-coerce.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import {
-  createImportCoercion, extractRecordId, findRows, importReadRequest, importWriteContext, isAnswerMissing, loadMatchScope,
+  createImportCoercion, extractRecordId, findRows, importReadRequest, importWriteContext, isAnswerMissing,
   responseDrops, rowDrops, toFailedResult, yieldToEventLoop,
   type ImportAction, type ImportProtocolLike, type ImportProtocolRequest, type ImportRowResult, type ImportRunSummary,
   type ImportUndoLog, type RunImportOptions,
 } from './import-runner.js';
-import { findExisting, inexactKeyRefusal, keySetOf, withoutHeldKey, type MatchVerdict } from './match-key.js';
+import { companiesOfRows, findExistingIn, loadMatchTarget, withoutCompany, type MatchTarget } from './company-match-key.js';
+import { inexactKeyRefusal, keySetOf, withoutHeldKey, type findExisting } from './match-key.js';
 
 /**
  * The most lines one import writes for one document. One transaction holds them
@@ -133,6 +139,8 @@ interface ImportedDocument {
   faults: ImportRowResult[];
   /** The id a new document gets; absent where the database makes it. */
   newId?: string;
+  /** The company it is matched in, where its key is unique inside one and could be read; `null` for none. */
+  company?: string | null;
 }
 
 /** The faults of a document, thrown out of its transaction so that everything it wrote is undone. */
@@ -253,18 +261,46 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       ?? failed(row, 'DOCUMENT_REFUSED', say('import_document_refused', documentLabel, { rows: at })));
   };
 
+  // ── Which company a document is matched in ─────────────────────────────
+  let target: MatchTarget | undefined;
+  const matchTarget = async (): Promise<MatchTarget> => target ??= await loadMatchTarget(p, objectName, context);
+  /** `undefined` where the key is not unique inside a company, or the row leaves it blank. */
+  const companyOf = async (data: Record<string, any>): Promise<string | null | undefined> =>
+    ((await matchTarget()).isCompanyKey(matchFields) && keySetOf(keySets, data, blankKeyFields)
+      ? (await companiesOfRows(opts, [data], baseContext))[0] : undefined);
+  /** The same of a row of the file; `undefined` too where its key or a lookup of it cannot be read: {@link prepare} says why. */
+  const companyIn = async (cellsOf: Record<string, any>): Promise<string | null | undefined> => {
+    if (!(await matchTarget()).isCompanyKey(matchFields)) return undefined;
+    const read = await coerceRow(cellsOf, metaMap, cells).catch(() => undefined);
+    if (!read || read.errors.some((e) => matchFields.includes(e.field) || metaMap.get(e.field)?.reference !== undefined)) return undefined;
+    return companyOf(read.data).catch(() => undefined);
+  };
+
   // ── Which rows are one document ────────────────────────────────────────
+  /** The rows of one document stand apart in the file. */
+  const split = (row: number, at: readonly number[]): ImportRowResult =>
+    invalid(row, say('import_document_split', matchFields.map(labelOf).join(' + '), { object: documentLabel, rows: rowList(at) }));
   const groupRows = async (): Promise<ImportedDocument[]> => {
     const found: ImportedDocument[] = [];
     const places = new Map<string, ImportedDocument[]>();
     let current: { doc: ImportedDocument; cells: string; key: string | undefined; named: boolean } | undefined;
-    const start = (cellsOf: string, key: string | undefined, named: boolean): void => {
-      const doc: ImportedDocument = { rows: [], lines: [], repeats: [], faults: [] };
+    const start = (cellsOf: string, key: string | undefined, named: boolean, company?: string | null): void => {
+      const doc: ImportedDocument = { rows: [], lines: [], repeats: [], faults: [], ...(company === undefined ? {} : { company }) };
       found.push(doc);
       current = { doc, cells: cellsOf, key, named };
       if (key === undefined) return;
-      const same = places.get(key);
-      if (same) same.push(doc); else places.set(key, [doc]);
+      const place = company === undefined ? key : JSON.stringify([key, company]);
+      const same = places.get(place);
+      if (same) same.push(doc); else places.set(place, [doc]);
+    };
+    /** Does row `i`, which repeats the key of the document above, belong to another company? Its blank cells say what the document says. */
+    const isOfAnotherCompany = async (i: number): Promise<boolean> => {
+      const { company, rows: [first] } = current!.doc;
+      if (company === undefined) return false;
+      const own = Object.entries(rows[i]!).filter(([f, v]) => !isBlank(v, nullValues) && cellText(v) !== cellText(rows[first!]![f]));
+      if (own.length === 0) return false;
+      const read = await companyIn({ ...rows[first!]!, ...Object.fromEntries(own) });
+      return read !== undefined && read !== company;
     };
     for (let i = 0; i < rows.length; i++) {
       if (!filled[i] && !lines.filled[i]) {
@@ -283,7 +319,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
       } else {
         const own = Object.fromEntries(matchFields.map((f) => [f, rows[i]![f]]));
         const text = JSON.stringify(matchFields.map((f) => cellText(own[f])));
-        if (current?.named && text === current.cells) {
+        if (current?.named && text === current.cells && !await isOfAnotherCompany(i)) {
           current.doc.repeats.push(i);
         } else {
           const read = await coerceRow(own, metaMap, cells, rows[i]).catch(() => undefined);
@@ -291,8 +327,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
           // A key whose cells cannot be read is still one key wherever it is written.
           const key = set ? `is:${JSON.stringify(set.map((f) => read!.data[f] ?? null))}`
             : read && read.errors.length === 0 ? undefined : `as:${text}`;
-          if (key !== undefined && current?.named && key === current.key) current.doc.repeats.push(i);
-          else start(text, key, true);
+          if (key !== undefined && current?.named && key === current.key && !await isOfAnotherCompany(i)) current.doc.repeats.push(i);
+          else start(text, key, true, await companyIn(rows[i]!));
         }
       }
       current!.doc.rows.push(i);
@@ -302,8 +338,7 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     for (const same of places.values()) {
       if (same.length < 2) continue;
       const at = same.map((doc) => doc.rows[0]!);
-      const error = say('import_document_split', matchFields.map(labelOf).join(' + '), { object: documentLabel, rows: rowList(at) });
-      for (const doc of same) doc.faults.push(invalid(doc.rows[0]!, error));
+      for (const doc of same) doc.faults.push(split(doc.rows[0]!, at));
     }
     for (const doc of found) {
       if (doc.lines.length <= IMPORT_DOCUMENT_MAX_LINES) continue;
@@ -332,10 +367,9 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
 
   // ── One document ───────────────────────────────────────────────────────
   type ReadRow = Awaited<ReturnType<typeof coerceRow>>;
-  let scope: ReturnType<typeof loadMatchScope> | undefined;
-  const find = async (read: ReadRow) => findExisting({
+  const find = async (read: ReadRow, company: string | null | undefined) => findExistingIn(company, {
     keySets, data: read.data, inexactFields: read.inexactNumbers, blankKeyFields,
-    scope: await (scope ??= loadMatchScope(p, objectName, context)),
+    scope: (await matchTarget()).scope,
     read: async (where, limit) =>
       findRows(await p.findData(importReadRequest({
         object: objectName,
@@ -382,12 +416,19 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
           const blank = keySets.length > 0 && !keySetOf(keySets, head.data, blankKeyFields);
           if (blank) faults.push(matchFault(first, { match: 'blank', keySet: [] })!);
         } else {
-          const found = await find(head);
+          const company = doc.company !== undefined ? doc.company : await companyOf(head.data);
+          const found = await find(head, company);
           const fault = matchFault(first, found);
+          const stored = typeof found.match === 'object' ? found.match : undefined;
+          // Its company could be read only now, so nobody has compared its key with the other documents of the file.
+          const earlier = stored && company !== undefined && doc.company === undefined
+            ? results.findIndex((r) => r?.ok === true && r.id === String(stored.id)) : -1;
           if (fault) faults.push(fault);
-          else if (typeof found.match === 'object') {
-            existing = found.match as Exclude<MatchVerdict, string>;
-            head = { ...head, data: withoutHeldKey(head.data, found.keySet, existing, (f) => metaMap.get(f)?.type) };
+          else if (earlier >= 0) faults.push(split(first, [earlier, first]));
+          else if (stored) {
+            existing = stored;
+            const own = company === undefined ? head.data : withoutCompany(head.data);
+            head = { ...head, data: withoutHeldKey(own, found.keySet, existing, (f) => metaMap.get(f)?.type) };
           }
           else if (writeMode === 'update' && faults.length === 0) return 'no_match';
         }

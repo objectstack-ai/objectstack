@@ -174,6 +174,7 @@ import {
     deleteManyData,
     insertManyData,
     locateBatchCause,
+    owningCompaniesOf,
     reconcileStoppedBatch,
     runAtomicBatch,
     runAtomicBatchData,
@@ -6051,6 +6052,13 @@ export class ObjectStackProtocolImplementation implements
         const readEngine = () => this.engine;
         const host: ThisParameterType<typeof databaseMakesKey> = { get engine() { return readEngine(); } };
         return databaseMakesKey.call(host, request);
+    }
+
+    /** [#44091] The company a create of each of these rows would be given, `null` for none: how an import finds the record of a row's own company. Never an answer to a caller. */
+    owningCompaniesOf(request: { object: string, records: any[], context?: any }): Promise<Array<string | null>> {
+        const readEngine = () => this.engine;
+        const host: ThisParameterType<typeof owningCompaniesOf> = { get engine() { return readEngine(); } };
+        return owningCompaniesOf.call(host, request);
     }
     
     updateManyData(request: UpdateManyDataRequest & { context?: any }): Promise<BatchUpdateResponse> {
