@@ -12,8 +12,7 @@
  * (objectstack#46308), and the line remembers for both what earlier picks
  * filled, so either may replace what the other left.
  */
-import { lineIdOf } from './grid-field/lineKeys.js';
-import { booleanColumnsOf, isShownByDefault, lineLockAtPick, sameNamedCopyTargets, type ColumnCurrencies, type GridColumn } from './GridField.js';
+import { booleanColumnsOf, isShownByDefault, lineIdOf, lineLockAtPick, sameNamedCopyTargets, type ColumnCurrencies, type GridColumn } from './GridField.js';
 import type { AmountCurrency, LookupAutofillPair, PickTargetLock } from './lookupAutofill.js';
 import { sameValue } from './pickOverwriteRule.js';
 

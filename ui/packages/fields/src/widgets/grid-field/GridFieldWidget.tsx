@@ -63,7 +63,7 @@ import { GridObjectValue, objectPaperText, objectTypeOf } from './GridObjectValu
 import { PAPER_FRAME_ATTRIBUTE, paperSheet, staysWhole } from './gridPaper.js';
 import { usePaperFace } from './paperFace.js';
 import { dependentsEmptied, dependsOnLabelsOf, pickerKeysOf } from './lineDependents.js';
-import { LineKeys, lineIdOf } from './lineKeys.js';
+import { LineKeys } from './lineKeys.js';
 import { optionRecordOf, optionsOffered } from './lineOptions.js';
 import { lineReferenceSource } from './lineReferenceReads.js';
 import { isRefusedCell, RefusedColumnsNote } from './refusedColumns.js';
@@ -82,6 +82,7 @@ import {
   BOOLEAN_READINGS,
   booleanColumnsOf,
   isShownByDefault,
+  lineIdOf,
   lineLockAtPick,
   planLookupAutofill,
   ruleRecordOf,

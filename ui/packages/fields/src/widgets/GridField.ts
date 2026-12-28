@@ -5,7 +5,6 @@ import React from 'react';
 import type { InlineGridColumn } from '@objectstack/spec/data';
 import { evalFieldPredicate, evaluateExpressionDefault, readsOnlyOwnFields, recordFieldsRead, type FieldRulePredicate } from '@object-ui/core';
 import { resolveFieldCurrency, currencyFractionDigits } from '../currency.js';
-import { lineIdOf } from './grid-field/lineKeys.js';
 import {
   declaredPickWrites,
   judgePickWrites,
@@ -243,6 +242,11 @@ function runArith(expr: string, refOf: (id: string) => number | null): { parsed:
   const result = expression();
   const parsed = !bad && pos === toks.length;
   return { parsed, value: parsed && !blank && Number.isFinite(result) ? result : null };
+}
+
+/** The id of a line the server already stores (`id`, `_id` or `recordId`), else `undefined`. */
+export function lineIdOf(row: Row): unknown {
+  return [row.id, row._id, row.recordId].find((v) => v != null && v !== '');
 }
 
 /** Is the column drawn until somebody uses the column chooser? */
