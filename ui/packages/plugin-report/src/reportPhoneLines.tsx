@@ -49,7 +49,7 @@ function CellText({ cell }: { cell: ReportPhoneCell | undefined }) {
   return (
     <>
       {cell.notAdded.text}
-      <span className="block text-xs font-normal whitespace-normal text-muted-foreground" data-testid="report-phone-not-added">
+      <span className="block min-w-28 text-xs font-normal whitespace-normal text-muted-foreground" data-testid="report-phone-not-added">
         {cell.notAdded.reason}
       </span>
     </>
