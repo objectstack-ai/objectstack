@@ -174,6 +174,10 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
     role: 'slot-vs-slot',
     why: '[ADR-0117 D6] partitions the slate by shape and by who was handed a slot; no caller identity is involved',
   },
+  'approval-service/approver-reresolution.ts · lookUpAgain · pending.filter((slot) => byHand.has(slot) && addressedPosition(slot) !== undefined)': {
+    role: 'slot-vs-slot',
+    why: '[ADR-0117 D6] the positions somebody handed a slot to by hand; no caller identity is involved',
+  },
   'approval-service/approver-reresolution.ts · lookUpAgain · pending.includes(refOf(entry))': {
     role: 'slot-vs-slot',
     why: 'is an entry\'s own address on the slate, which stands for its holders already; no caller identity is involved',
