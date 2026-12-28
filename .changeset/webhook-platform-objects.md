@@ -3,7 +3,7 @@
 '@objectstack/spec': minor
 ---
 
-fix(plugin-webhooks)!: a webhook sends nothing the platform restricts, and one without an object sends app records only
+fix(plugin-webhooks)!: a webhook leaves out what the platform restricts, and one without an object sends app records only
 
 Clause-②: no (narrowing)
 Metadata-protocol: semantic
@@ -19,4 +19,4 @@ Skills-docs: updated here
 
 The records of app objects are sent as before. No stored webhook is changed.
 
-What to do: to go on receiving the changes of a platform object, add a webhook that names it, one for each object. A receiver that needs a restricted value reads it over the data API as a user who holds the permission. The [webhook guide](https://docs.objectstack.ai/docs/automation/webhooks#platform-objects) says how.
+What to do: to go on receiving the changes of a platform object, add a webhook that names it, one for each object. That includes an app's own object whose name begins with `sys_`, `cloud_` or `ai_`, such as `ai_lab_note`. A receiver that needs a restricted value reads it over the data API as a user who holds the permission. The [webhook guide](https://docs.objectstack.ai/docs/automation/webhooks#platform-objects) says how.

@@ -21,8 +21,10 @@ export const entry: SemanticMigration = {
     + 'record part (`after`, `changes`) where the object itself declares them for a read. The records of app objects '
     + 'are sent as before. A stored `sys_webhook` row follows the same rules and is not changed.',
   acceptanceCriteria:
-    'List the declared webhooks with no `object`: for each, the receiver uses no `sys_`, `cloud_` or `ai_` object, or '
-    + 'a webhook that names that object is declared beside it. List those that name a platform object: the receiver '
-    + 'works without the restricted fields, or reads them over the data API.',
+    'List the declared webhooks with no `object`: for each, the receiver uses no object whose name begins with '
+    + '`sys_`, `cloud_` or `ai_` (an app\'s own object included) or whose definition says `isSystem: true`, or a '
+    + 'webhook that names that object is declared beside it. List those that name such an object: the receiver works '
+    + 'without the restricted fields, and without `after` and `changes` where the object itself asks a permission to '
+    + 'be read, or reads them over the data API.',
   relevantWhen: { kind: 'stack-declares', keys: ['webhooks'] },
 };

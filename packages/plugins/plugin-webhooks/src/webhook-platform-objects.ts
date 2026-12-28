@@ -7,9 +7,9 @@
  *
  * "Platform object" is the declaration the registry already carries, read
  * through the one spelling of that test (`isPlatformObjectSchema`,
- * `@objectstack/spec/data`), or a name in a namespace the spec reserves
+ * `@objectstack/spec/data`), or a name with a platform prefix
  * (`hasPlatformObjectPrefix`, `@objectstack/spec/system`), never a list of
- * names kept here. "Restricted" is the declaration's own `requiredPermissions`
+ * names kept here. An app's own object with such a prefix counts as one. "Restricted" is the declaration's own `requiredPermissions`
  * (ADR-0066 D3), on the column or on the object as a whole. All of it is read
  * when the event is matched, so an object or a column a later release adds is
  * covered the day it is declared.
@@ -32,7 +32,7 @@ export function liveObjectSchema(engine: unknown, objectName: string): unknown {
   }
 }
 
-/** Whether `objectName` is a platform object: by its schema, or by a reserved name, which needs none. */
+/** Whether `objectName` is a platform object: by its schema, or by a platform prefix, which needs none. */
 export function isPlatformObject(engine: unknown, objectName: string): boolean {
   return hasPlatformObjectPrefix(objectName) || isPlatformObjectSchema(liveObjectSchema(engine, objectName));
 }

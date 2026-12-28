@@ -312,9 +312,11 @@ filter the delivery list by `status` (§3.2) instead of subscribing to it.
 
 ### Platform objects
 
-A platform object is one the platform keeps for itself: its name begins with
-`sys_`, `cloud_` or `ai_`, or its definition says `isSystem: true`. Users,
-positions and the audit log are such objects. Three rules hold for them, for a
+A webhook treats an object as a platform object when its name begins with
+`sys_`, `cloud_` or `ai_`, or when its definition says `isSystem: true`. Users,
+positions and the audit log are such objects. An app's own object whose name
+begins with one of the three prefixes, such as `ai_lab_note`, counts as one too,
+so a webhook for it has to name it. Three rules hold for these objects, for a
 `sys_webhook` row and for a webhook declared in code alike:
 
 - **A webhook without an object sends app records only.** It receives no change
@@ -788,7 +790,9 @@ Notes:
 - **`after`** and **`changes`** leave out the fields the platform never sends:
   those marked `internal`, and on a platform object those that declare
   `requiredPermissions` ([see above](#platform-objects)). A secret field that is
-  set arrives as a mask.
+  set arrives as a mask. A delete carries neither key, and nor does any event of
+  a platform object that is restricted as a whole
+  ([see above](#platform-objects)).
 - **`owningCompanyId`** and **`owningCompanyName`** — the company the record
   belongs to (a business unit of kind `company`, the record's
   `owning_company_id`), so a receiver can route the message without a second
