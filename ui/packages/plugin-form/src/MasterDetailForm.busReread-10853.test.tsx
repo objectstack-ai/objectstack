@@ -474,7 +474,7 @@ describe('object-master-detail-form (edit): an open row editor holds its collect
     expect(editorInput('label')?.value, 'the re-read reset the editor’s draft').toBe('first (draft)');
     expect(reads(dataSource, 'po_line'), 'a bus re-read ran under an open row editor').toBe(atRest);
 
-    await settle(() => fireEvent.click(editorButton('Close')!));
+    await settle(() => fireEvent.click(editorButton('Cancel')!));
     await waitFor(() => expect(editor()).toBeNull());
     await waitFor(() => expect(reads(dataSource, 'po_line'), 'closing the editor did not replay the held re-read').toBe(atRest + 1));
     await waitFor(() => expect(shown('Line')).toEqual(['first (server)', 'second']));
@@ -504,7 +504,7 @@ describe('object-master-detail-form (edit): an open row editor holds its collect
 
     state.hold = false;
     stored.po_line[0] = { ...stored.po_line[0], label: 'first (server)' };
-    await settle(() => fireEvent.click(editorButton('Close')!));
+    await settle(() => fireEvent.click(editorButton('Cancel')!));
     await waitFor(() => expect(editor()).toBeNull());
     await waitFor(() => expect(reads(dataSource, 'po_line')).toBe(atRest + 2));
     await waitFor(() => expect(shown('Line')).toEqual(['first (server)', 'second']));

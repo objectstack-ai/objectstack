@@ -11,9 +11,9 @@
  * what was typed in its own form until Apply, so a save now would leave it out,
  * and another line opened now would take its place. One rule for a new and a
  * stored document, whatever asked: while that form holds changes nobody applied,
- * nothing is written and no other line opens, the form stays as it is, and the
- * action bar says what to do. An open form nobody changed holds nothing. And the
- * form stays with its line when lines are removed or moved ({@link openLineAt}).
+ * nothing is written and no other line opens, the form stays as it is, and its
+ * dialog says what to do. An open form nobody changed holds nothing. And the form
+ * stays with its line when lines are removed or moved ({@link openLineAt}).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFormChromeTranslation } from './formChrome';
@@ -87,6 +87,14 @@ export function lineAsOpened(line: Line, sortField: string | undefined, place: u
   return rest;
 }
 
+/** The place of a line added after `lines`: one past the last, `0` for the first. */
+export function nextPlace(lines: readonly Line[], sortField: string): number {
+  return lines.reduce((next, line) => {
+    const place = Number(line[sortField] ?? NaN);
+    return Number.isFinite(place) && place >= next ? place + 1 : next;
+  }, lines.length);
+}
+
 /** `opening` names one opening of a line's full form, `null` when none is open. */
 export function useOpenLineHold(opening: number | null): OpenLineHold {
   const [dirty, setDirty] = useState(false);
@@ -111,7 +119,7 @@ export function useOpenLineHold(opening: number | null): OpenLineHold {
   return { dirty, reportDirty, refuse, frameRef, refused: refused && opening !== null };
 }
 
-/** Why Save, Add or another line did nothing, above Save. */
+/** Why Save, Add or another line did nothing, above the open line's own buttons. */
 export const OpenLineNotice: React.FC<{ hold: OpenLineHold }> = ({ hold }) => {
   const { t } = useFormChromeTranslation();
   if (!hold.refused) return null;

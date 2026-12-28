@@ -367,6 +367,51 @@ GET would be a different request. To bring the webhook back, edit it and set
 the method to `POST`, `PUT`, `PATCH` or `DELETE`, whichever the endpoint
 accepts a body on; it re-arms at the next periodic cache refresh.
 
+### The most notices about one record
+
+One webhook sends at most 1,000 notices of one kind of change (created, updated
+or deleted) about one record in 60 minutes. The next one is not sent. It is
+recorded, so nothing is dropped without a trace, and the webhook stays on:
+
+- **What is recorded.** Each change past the limit is written to
+  `sys_http_delivery` with status `dead` (shown as **Given up**) and 0 attempts.
+  Its `error` begins `Not sent:` and names the webhook, the record, the limit and
+  what to do. Such a row cannot be redelivered.
+- **What goes on.** The change to the record is saved as always. Notices about
+  other records, other kinds of change and other webhooks are still sent.
+- **When it starts again.** By itself, as soon as fewer than 1,000 notices of
+  that kind about that record were sent in the last 60 minutes. Refused ones do
+  not count.
+
+The numbers are fixed; there is no setting for them. They are counted on the
+stored deliveries, so servers that share a database share the count and a restart
+keeps it. Changes made at the same moment can pass the number by as many as are
+under way.
+
+Some notices go out without the limit:
+
+- a bulk event, which names no record;
+- one whose `dedup_key` is stored as a digest (§4.3), because the digest does not
+  show the record;
+- one whose count cannot be read, or is not read within 5 seconds. The server log
+  says so once, until a read works again. A host that keeps its deliveries
+  anywhere but the default `sys_http_delivery` table has no count to read.
+
+**Ignore the changes you wrote yourself.** A receiver that writes back to the
+record it was told about gets a notice of its own change. Make it stop there:
+
+- **Compare the actor.** Let the receiver write with an account of its own and
+  skip every notice whose body `userId` (§4.1) is that account's id. The key is
+  absent when the write named no user.
+- **Write only what differs.** Compare the record in the notice with what you are
+  about to write, and send nothing when they are equal. This also covers two
+  systems that write in turn.
+
+**After a large number of ordinary changes**, for example an import that updates
+more than 1,000 lines of one order and with each line the order's total, let the
+receiving system read the record again: the last notice it got may not be the last
+change.
+
 ### 3.2 `sys_http_delivery`
 
 The outbox + audit. One row per delivery. Persisted **before** any HTTP
@@ -578,9 +623,11 @@ For each incoming event the subscriber:
    ([see above](#objects-a-webhook-cannot-subscribe-to)).
 2. For each match, builds the payload (§5). The name of the record's company is
    read once and then held in memory; it is read again after a business unit
-   changes and at each cache refresh. A row that waits for that read keeps its
-   place, so later events do not overtake it.
-3. Enqueues a `sys_http_delivery` row (`source = 'webhook'`).
+   changes and at each cache refresh. One more read asks whether the webhook has
+   reached [its limit for this record](#the-most-notices-about-one-record). A row
+   that waits for a read keeps its place, so later events do not overtake it.
+3. Enqueues a `sys_http_delivery` row (`source = 'webhook'`), or records it as
+   not sent when the limit is reached.
 
 ### 4.3 Stage 3 — Persist
 
@@ -877,9 +924,10 @@ envelope — `{ success: false, error: { code, message } }` — with `401`
 `RESOURCE_NOT_FOUND`, `409` `DELIVERY_NOT_ELIGIBLE`, or `409`
 `DELIVERY_NEVER_SENT`. The last one is the refusal behind the table
 row above: a row with `attempts = 0` is a durable record of a delivery that
-could never be prepared — its webhook's signing secret could not be decrypted,
-or the stored webhook carries the retired method `GET` ([see
-above](#stored-get-webhooks-are-parked)); the row's `error`, which the refusal
+was never sent — its webhook's signing secret could not be decrypted,
+the stored webhook carries the retired method `GET` ([see
+above](#stored-get-webhooks-are-parked)), or the webhook had reached its [limit
+for the record](#the-most-notices-about-one-record); the row's `error`, which the refusal
 quotes, says which — so it carries **no HMAC signature**, and re-queuing it
 would not replay anything, it would send the payload for the first time and
 send it unsigned. Fix the cause the recorded reason names instead; subsequent
@@ -944,7 +992,8 @@ partition is in flight at a time (default 8 partitions per node). Both
 > **Not yet implemented.** Per-receiver rate limiting (tracking request rate
 > per `hostname(url)` and delaying further requests to a busy host) is future
 > work — see Phase 4 of the plan below. Today nothing shields a receiver from
-> bulk traffic beyond the sequential-per-partition send loop.
+> bulk traffic beyond the sequential-per-partition send loop and the [limit for
+> one record](#the-most-notices-about-one-record).
 
 ## 10. Observability
 
@@ -991,7 +1040,8 @@ A precise table of what the runtime promises and what it does not.
 | DNS / connect / TLS error                | Treated as 5xx — retry per backoff.                         |
 | Timeout (per-attempt)                    | Treated as 5xx — retry per backoff.                         |
 | Network partition between dispatcher and DB | Worker pauses; row stays `pending`. On reconnect, normal claim resumes. |
-| Two events for the same record arrive out of order | No explicit ordering primitive; holds today only because a single node runs the emit → match → enqueue path synchronously (see §4.1). Not guaranteed across nodes. |
+| One webhook sent 1,000 notices of one kind about one record in 60 minutes | The next ones are recorded as `dead` with 0 attempts and a reason, and not sent, until fewer than 1,000 were sent in the last 60 minutes ([details](#the-most-notices-about-one-record)). |
+| Two events for the same record arrive out of order | No explicit ordering primitive. Within one node the enqueues are handed over in the order the events were published, each after what it reads first (§4.2). Not guaranteed across nodes. |
 | Duplicate delivery (at-least-once)       | Receiver gets the same `X-Objectstack-Delivery` id twice. Must dedupe on that header — we provide the key, can't enforce. |
 
 ## 13. Plugin location & layering

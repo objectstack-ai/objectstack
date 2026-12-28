@@ -2,7 +2,8 @@
 
 /**
  * [#46357] A `totals` grouping that leaves a date out is not grouped by it, and
- * the date's range still narrows its rows.
+ * the date's range still narrows its rows. [#46376] Nor is the main grid grouped
+ * by a date that is only a window, whatever `dateGranularity` the selection has.
  *
  * The totals pass re-runs the selection over a subset of its dimensions. It used
  * to keep the selection's `timeDimensions` and `dateGranularity` as they were, so
@@ -204,6 +205,18 @@ for (const { label, config } of CELLS) {
           }, GROUPINGS)).toEqual(GROUPINGS.map((g) => plain(compared(g))));
         });
       }
+
+      // The date is a window and no dimension; #46376. `[]` is a single-number tile.
+      it.each([[['machine']], [[]]])(`${face}: the main grid by %j, a window beside dateGranularity, against the period before`, async (dimensions: string[]) => {
+        const earlier = expected(dimensions, LINES.filter((l) => l.day >= '2026-01-01' && l.day <= '2026-02-28'));
+        const rows = expected(dimensions, LINES.filter((l) => l.day >= '2026-03-01' && l.day <= '2026-04-30'))
+          .map((row, i) => ({ ...row, ...Object.fromEntries(BASE_MEASURES.map((m) => [`${m}__compare`, (earlier[i] as Record<string, unknown>)[m]])) }));
+        const answer = await faces[face]!.queryDataset(DATASET, {
+          dimensions, measures: MEASURES, ...BY_MONTH.lowered!(['2026-03-01', '2026-04-30']), compareTo: { kind: 'previousPeriod', dimension: 'day' },
+        } as DatasetSelection);
+        expect(plain(answer.rows)).toEqual(plain(rows));
+        expect(answer.fields.map((f) => f.name)).not.toContain('day');
+      });
 
       it(`${face}: two dates, each kept with its own bucket and left out without one`, async () => {
         const groupings = [['day'], ['due'], ['machine', 'due'], ['machine'], []];

@@ -55,6 +55,8 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const cell = (row: number, col: number) => document.querySelector(`[data-cell="${row}-${col}"]`) as HTMLInputElement | null;
 const editor = () => document.querySelector('[data-testid="md-row-form"]') as HTMLElement | null;
+/** Closes the open line without applying what was typed. */
+const dropLine = () => { fireEvent.click(screen.getByTestId('md-row-cancel')); };
 const edited = (name: string) => editor()?.querySelector(`[data-field="${name}"] input`) as HTMLInputElement | null;
 
 const permitted = (children: React.ReactElement, fields: Record<string, { readable: boolean; editable: boolean }>, lineGrant: object = FULL) => {
@@ -524,7 +526,7 @@ describe('a document saved while the full form of a new line is open', () => {
       type('name', 'Other');
       // Only a press of Save says it.
       expect(held()).toBe('');
-      fireEvent.click(editor()!.querySelector('button')!);
+      dropLine();
       await waitFor(() => expect(editor()).toBeNull());
       expect(await save(1)).toEqual([]);
     });
@@ -612,7 +614,7 @@ describe.each([
     remove(0);
     await waitFor(() => expect(names().slice(0, 2)).toEqual(['Two', 'Three']));
     expect(edited('name')!.value).toBe('Fourth');
-    fireEvent.click(editor()!.querySelector('button')!);
+    dropLine();
     await waitFor(() => expect(editor()).toBeNull());
     expect(names()).toEqual(['Two', 'Three']);
   });

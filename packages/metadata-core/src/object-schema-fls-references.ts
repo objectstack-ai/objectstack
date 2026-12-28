@@ -91,7 +91,8 @@
  *   matched, even where an author meant it to evoke the field.
  * - A list view or action that reads a denied field anywhere outside its
  *   column lists (a nested `kanban.groupByField`, a sort, a param) is dropped
- *   whole rather than partially rewritten.
+ *   whole rather than partially rewritten. An action's handler is not such a
+ *   position ({@link ACTION_SCRIPT_KEYS}).
  * - An action param whose `name` equals a denied field drops the action,
  *   although a param name is a request-body key rather than a field. It is
  *   kept a reference on purpose: it defaults to the param's `field`, and the
@@ -506,7 +507,8 @@ export function actionParamReadsDenied(param: unknown, denied: ReadonlySet<strin
  * fail-safe way, as every other key of the action is.
  *
  * Kept apart from {@link PROSE_KEYS} on purpose: an action's top-level `body`
- * is its script body (`HookBodySchema`) and stays read.
+ * is its script body (`HookBodySchema`), which has a reading of its own
+ * ({@link ACTION_SCRIPT_KEYS}).
  */
 export const ACTION_NOTICE_POSITIONS = {
     severity: 'vocabulary',
@@ -538,6 +540,26 @@ const actionNotices: EntryRead = (value, denied, scope) => {
         return mentionsDenied(read, denied, 'skip', 'classified');
     });
 };
+
+/**
+ * [#46075] The keys of an action that hold its handler: the script (`body`,
+ * or the `handler` function `os build` lowers into it) and what the script may
+ * use (`capabilities`, `timeoutMs`, `memoryMb`). Never a read (ADR-0106,
+ * amendment "an action's handler"): an action is withheld for what the caller
+ * would be served of it, and a handler runs as the system, reads every field
+ * of the record, and returns what its author decided. A field name in its
+ * code, in a comment or a string of it, or as a key of another object's
+ * record, says nothing of what the caller is shown. Who may run the action is
+ * `requiredPermissions`.
+ */
+export const ACTION_SCRIPT_KEYS = ['body', 'handler', 'capabilities', 'timeoutMs', 'memoryMb'] as const;
+
+/** An action's handler: never a read, whatever its shape. */
+const actionScript: EntryRead = () => false;
+
+const ACTION_SCRIPT_READS: Readonly<Record<string, EntryRead>> = Object.fromEntries(
+    ACTION_SCRIPT_KEYS.map((key) => [key, actionScript]),
+);
 
 /** An action's `params`: the action reads a denied field when any one param does. */
 const actionParams: EntryRead = (value, denied, scope) => (
@@ -1265,7 +1287,8 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // `objectOverride` belongs to the object it names (see `actionParamReadsDenied`).
     // An action's `notices` are display only: only each notice's `visible` is
     // read (see `actionNotices`); its `title` / `body` are prose.
-    actions: arrayOf(presentationEntry({}, { params: actionParams, notices: actionNotices })),
+    // An action's handler is never a read (see `ACTION_SCRIPT_KEYS`).
+    actions: arrayOf(presentationEntry({}, { ...ACTION_SCRIPT_READS, params: actionParams, notices: actionNotices })),
     ...PROTECTION_ENVELOPE,
 };
 

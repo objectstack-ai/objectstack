@@ -38,6 +38,8 @@ const DECLARATIONS: Record<string, Declaration> = {
       // An opted-out autonumber: a display-only ordinal, never asked.
       ordinal: { type: 'autonumber', unique: false },
       external_code: { type: 'text', unique: 'global' },
+      // One holder per COMPANY: the value alone does not say whose, so never asked.
+      erp_no: { type: 'text', unique: 'company' },
       // Already a fixed key: asked once, in its fixed place.
       email: { type: 'email', unique: 'organization' },
     },
@@ -46,7 +48,7 @@ const DECLARATIONS: Record<string, Declaration> = {
 
 const ROWS: Record<string, Row[]> = {
   xu_account: [
-    { id: 'a1', name: 'Acme', account_number: 'ACC-000012', region: 'EMEA', tax_id: 'TX-1', ordinal: '7', external_code: 'EXT-1' },
+    { id: 'a1', name: 'Acme', account_number: 'ACC-000012', region: 'EMEA', tax_id: 'TX-1', ordinal: '7', external_code: 'EXT-1', erp_no: 'ERP-1' },
     // A name that equals another record's autonumber: the name is asked first.
     { id: 'a2', name: 'ACC-000013', account_number: 'ACC-000002', region: 'APAC', tax_id: 'TX-2', ordinal: '8' },
     { id: 'a3', name: 'Globex', account_number: 'ACC-000013', region: 'APAC', tax_id: 'TX-3', ordinal: '9' },
@@ -102,6 +104,14 @@ describe('[#27947] import resolves a lookup cell by the target object\'s unique 
     expect(summary.results.map(verdict)).toEqual([OK]);
     expect(createData.mock.calls.map(([a]) => a.data.account)).toEqual(['a3']);
     expect(asked(findData)).toEqual([...FIXED, 'account_number', 'tax_id']);
+  });
+
+  it("a field unique per company is not asked, even where one record holds the value: the cell does not name the company", async () => {
+    const { p, findData, createData } = protocol();
+    const summary = await run(p, [{ name: 'r', account: 'ERP-1' }]);
+    expect(summary.results.map((r) => r.ok)).toEqual([false]);
+    expect(createData).not.toHaveBeenCalled();
+    expect(asked(findData)).not.toContain('erp_no');
   });
 
   it('an earlier candidate that matches still wins: the name ACC-000013 links a2, not a3\'s autonumber', async () => {

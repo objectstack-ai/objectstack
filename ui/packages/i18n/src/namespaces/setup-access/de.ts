@@ -488,6 +488,19 @@ const de = {
       },
     },
 
+    companies: {
+      title: "Abgedeckte Unternehmen",
+      hint: "Welche Unternehmen eine Zuweisung abdeckt, ergibt sich aus ihrer Abteilung. Hier wird es nur angezeigt; welche Datensätze die Person sehen kann, hängt von ihren Berechtigungen ab.",
+      covers: "Deckt ab: {{companies}}",
+      none: "Deckt kein Unternehmen ab",
+      unnamed: "Unternehmen, deren Namen Sie nicht sehen dürfen",
+      showAll: "Alle Unternehmen anzeigen",
+      followEach: "Welche Unternehmen abgedeckt werden, ergibt sich aus den Abteilungen der jeweiligen Person.",
+      failed: "Die abgedeckten Unternehmen konnten nicht gelesen werden.",
+      withoutPosition: "Ohne Position erteilte Berechtigungen",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "Zum Öffnen dieser Seite ist die Berechtigung {{capability}} nötig, dieselbe wie für App Studio.",

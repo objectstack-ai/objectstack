@@ -112,7 +112,7 @@ describe('a stored read that holds no app refuses the save (objectstack#36538, r
     const layered = vi.fn(async () => NOT_FOUND);
     expect(await readStoredMenu('crm', 'com.acme.crm', { layered })).toBeNull();
     layered.mockResolvedValueOnce({ code: { name: 'crm', label: 'CRM' }, effective: null } as never);
-    expect(await readStoredMenu('crm', 'com.acme.crm', { layered })).toEqual({ navigation: [], areas: [] });
+    expect(await readStoredMenu('crm', 'com.acme.crm', { layered })).toEqual({ label: 'CRM', navigation: [], areas: [] });
   });
 });
 

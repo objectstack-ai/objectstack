@@ -26,6 +26,7 @@ import {
 } from '@object-ui/components';
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { Loader2 } from 'lucide-react';
+import { CoverageOfChoice } from '../../companies/CompanyCoverageLine.js';
 import { useMembersCopy } from './membersCopy.js';
 import {
   dayOf,
@@ -165,6 +166,7 @@ function SettingsFields({
             )}
           </RadioGroup>
           <p className="text-xs text-muted-foreground">{c(unitRequired ? 'add.departmentHintDelegate' : 'add.departmentHint')}</p>
+          <CoverageOfChoice unitId={choiceOf(state).businessUnitId} userId={view.row.userId} />
           {unitsFailed !== null && (
             <p className="text-xs text-destructive" role="alert">
               {c('add.departmentsFailed', { reason: unitsFailed })}

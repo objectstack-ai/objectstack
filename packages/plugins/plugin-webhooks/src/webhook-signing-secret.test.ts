@@ -64,7 +64,8 @@ class FakeRealtime implements IRealtimeService {
  */
 function makeEngine(rows: any[]): IDataEngine {
     return {
-        async find() { return rows; },
+        // The delivery rows are the outbox's, not this double's.
+        async find(name: string) { return name === 'sys_http_delivery' ? [] : rows; },
         async findOne(object: string, query?: EngineFindOneQueryInput) {
                           assertEngineFindOnePredicate(object, query); return rows[0] ?? null; },
         async insert(_n: string, d: any) { return d; },

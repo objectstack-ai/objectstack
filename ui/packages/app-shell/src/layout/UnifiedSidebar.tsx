@@ -66,7 +66,6 @@ import { useHomePath } from '../hooks/useHomePath.js';
 // names stopped colliding in objectui#4167): this is the spec's resolver (new in
 // @objectstack/spec 17.0.0-rc.6) for the INLINE per-locale map form of
 // `I18nLabel`, not for a translation-key ref.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation } from '@object-ui/i18n';
 // The served app label as given; the `{ns}.apps.{name}.label` bundle lookup
 // only for an app no server translated (objectstack#30311).
@@ -112,13 +111,13 @@ import {
 } from './conversationFavorites.js';
 import { resolveAiApiBase } from '../hooks/aiApiBase.js';
 import { useDesignModeActive } from './designMode.js';
-import type { DesignModeArea } from './designModeAreas.js';
+import type { DesignModeAreas } from './designModeAreas.js';
 import { areaAddressesRoute, electSidebarArea, pickedArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
 import { areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAreas, type OpenAppAreas } from './appAreas.js';
 import { pageToRemember, readAreaMemory, rememberArea } from './areaPages.js';
 import { useAreaPageScope } from './useAreaNavigation.js';
 import { usePublishOpenAppAreas } from './OpenAppAreasContext.js';
-import { AppAreaName } from './MenuAppAreas.js';
+import { AppAreaName, useAreaLabel } from './MenuAppAreas.js';
 import type { FavoriteItem } from '../hooks/useFavorites.js';
 import { usePhoneAppHomeSlot } from './PhoneAppHome.js';
 import { useSidebarFooterSlot } from './sidebarFooterSlot.js';
@@ -262,6 +261,7 @@ export function UnifiedSidebar({
   const { isMobile, setOpenMobile } = useSidebar();
   const location = useLocation();
   const { t, language } = useObjectTranslation();
+  const areaName = useAreaLabel();
   const { appLabel } = useServedAppLabel();
   const { context, currentAppName } = useNavigationContext();
   const { user, activeOrganization } = useAuth();
@@ -588,15 +588,19 @@ export function UnifiedSidebar({
   // the app has, the ones this admin is not shown included. Picking one changes
   // the menu being edited and opens no page; the pick holds until the page
   // moves the sidebar to another area.
-  const [designAreas, setDesignAreas] = React.useState<readonly DesignModeArea[] | null>(null);
+  const [designAreas, setDesignAreas] = React.useState<DesignModeAreas | null>(null);
   const [designPick, setDesignPick] = React.useState<{ appKey?: string; at: string | null; id: string } | null>(null);
   const shownAreaId = activeArea?.id ?? null;
   if (designPick && (!designMode || designPick.appKey !== activeAppKey || designPick.at !== shownAreaId)) setDesignPick(null);
-  // One the editor does not hold is no area to edit: it falls back to the first.
+  // One the editor does not hold, or has deleted since, is no area to edit: it falls back to the first.
   const designAreaId =
-    [designPick?.id, shownAreaId].find((id) => id && (!designAreas || designAreas.some((area) => area.id === id))) ??
-    designAreas?.[0]?.id ??
+    [designPick?.id, shownAreaId].find((id) => id && (!designAreas || designAreas.areas.some((area) => area.id === id))) ??
+    designAreas?.areas[0]?.id ??
     null;
+  const pickDesignArea = React.useCallback(
+    (id: string) => setDesignPick({ appKey: activeAppKey, at: shownAreaId, id }),
+    [activeAppKey, shownAreaId],
+  );
 
   // Home navigation items. For workspace admins we surface the full system
   // ("Administration") nav right here on /home — previously the home context
@@ -916,12 +920,7 @@ export function UnifiedSidebar({
                    {visibleAreas.map((area) => {
                      const AreaIcon = getIcon(area.icon);
                      const isActiveArea = area.id === activeArea?.id;
-                     // `NavigationArea.label` is the spec's `I18nLabel`,
-                     // widened in @objectstack/spec 17.0.0-rc.6 to
-                     // `string | Record<string, string>`, so the inline
-                     // per-locale form has to be resolved before it reaches a
-                     // text slot or it renders as `[object Object]`.
-                     const areaLabel = resolveInlineI18nLabel(area.label, language);
+                     const areaLabel = areaName(area);
                      return (
                        <SidebarMenuItem key={area.id}>
                          <SidebarMenuButton
@@ -952,6 +951,7 @@ export function UnifiedSidebar({
                  app={activeApp}
                  areaId={designAreaId}
                  onAreas={setDesignAreas}
+                onPickArea={pickDesignArea}
                  basePath={basePath}
                  resolveTargetLabel={resolveNavTargetLabel}
                  resolveTargetIcon={resolveNavTargetIcon}
@@ -1017,7 +1017,7 @@ export function UnifiedSidebar({
             <AppMark app={activeApp} size="md" />
             <span className="flex-1 truncate text-[15px] font-semibold">
               {railOverlay && activeArea && hasAreas(visibleAreas) ? (
-                <AppAreaName app={appLabel(activeApp)} area={resolveInlineI18nLabel(activeArea.label, language) || activeArea.id} />
+                <AppAreaName app={appLabel(activeApp)} area={areaName(activeArea)} />
               ) : (
                 appLabel(activeApp)
               )}
@@ -1047,12 +1047,8 @@ export function UnifiedSidebar({
                 openAreas={openAreas}
                 gates={areaGates}
                 designAreas={
-                  designMode && designAreas && hasAreas(designAreas)
-                    ? {
-                        areas: designAreas,
-                        activeAreaId: designAreaId,
-                        onPick: (id) => setDesignPick({ appKey: activeAppKey, at: shownAreaId, id }),
-                      }
+                  designMode && designAreas && hasAreas(designAreas.areas)
+                    ? { ...designAreas, activeAreaId: designAreaId, onPick: pickDesignArea }
                     : null
                 }
               />

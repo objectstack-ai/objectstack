@@ -7,7 +7,9 @@
  *
  * For each person, organization, object and read/write it compares two reaches:
  *
- *  - reach BEFORE: what the version without these rules reads for the person;
+ *  - reach BEFORE: what the version before the upgrade reads for the person. On a
+ *    deployment that ran without a hierarchy resolver that is their own records
+ *    for every unit or manager-chain depth ({@link RecordReachInput.before});
  *  - reach AFTER: what these rules read: the depth as {@link recordDepthOver}
  *    answers it, not restated here, over the rows that count
  *    ({@link reachedBy}). A post and a membership count within their dates; a
@@ -111,6 +113,8 @@ export interface RecordReachSource {
  *    membership role, which have no unit to give;
  *  - `grant_write_with_depth`: a write depth counts beside a write grant of the
  *    same post, a direct one or the `everyone` baseline's, add that grant;
+ *  - `keep_own_records`: the deployment had no hierarchy resolver, so a declared
+ *    depth begins to apply: set it to `own` if the person is not to gain by it;
  *  - `review_reports_depth`: a post brings `own_and_reports`, take it off if the
  *    person is not to reach the people below them;
  *  - `correct_membership_dates`: a membership is outside its dates, correct or
@@ -122,7 +126,7 @@ export interface RecordReachSource {
  */
 export interface RecordReachRepair {
   readonly kind: 'give_assignment_its_unit' | 'anchor_at_common_parent' | 'assign_in_second_unit' | 'replace_direct_grant'
-    | 'review_standing_set' | 'grant_write_with_depth' | 'review_reports_depth'
+    | 'review_standing_set' | 'grant_write_with_depth' | 'review_reports_depth' | 'keep_own_records'
     | 'correct_membership_dates' | 'switch_unit_on' | 'hand_over_records' | 'move_person';
   readonly position?: string;
   readonly permissionSet?: string;
@@ -208,7 +212,16 @@ export interface RecordReachInput {
   readonly nowMs?: number;
   /** Whether the database has no table for this object: its records are then none, and it is not asked. */
   readonly tableAbsent?: (object: string) => boolean;
+  /**
+   * What the version before the upgrade made of a unit or manager-chain depth:
+   * `depths` (the default) = it applied them, through a hierarchy resolver;
+   * `own_records` = it had no resolver, so each left the person at their own
+   * records. An organization-wide depth never needed one.
+   */
+  readonly before?: RecordReachBefore;
 }
+
+export type RecordReachBefore = 'depths' | 'own_records';
 
 /** The answer about a database that holds no assignment, membership or unit. */
 export const EMPTY_RECORD_REACH_REPORT = (): RecordReachReport => ({
@@ -222,7 +235,7 @@ export const RECORD_REACH_NOT_COVERED: readonly string[] = [
   'It reads dates as of now: an assignment that has ended or has not started is not counted, and a membership that ends later is not listed. Run it again before a date that matters.',
   'The people who own records are listed for a membership that is still there, outside its dates. A membership that was removed left no row to list.',
   'The number of records is counted on every object a record depth decides on, for the owner of the record: for a person in several organizations it includes the others. Whoever reaches such a record through a share, a sharing rule or the manager chain keeps it.',
-  'It takes a hierarchy resolver that counts a membership within its dates, gives the people of a unit that is switched off nothing from it, and applies the legs it is handed. With one that does not apply the legs, the reach changes only for a person who holds a write depth that no write grant of the same post, of a direct grant or of the defaults every member holds stands beside.',
+  'It takes the platform\'s own hierarchy resolver, or another that counts a membership within its dates, gives the people of a unit that is switched off nothing from it, and applies the legs it is handed. With one that does not apply the legs, the reach changes only for a person who holds a write depth that no write grant of the same post, of a direct grant or of the defaults every member holds stands beside.',
   'Record shares, sharing rules, row-level rules and queues are not compared: they do not depend on a post.',
   'A membership outside its dates does not count either for a sharing rule, a queue or an approval step that names the unit or one above it, or for whom a delegated administrator may give a position or a permission set. The list counts these memberships and does not name who loses what by it: look at the memberships that have ended or not begun, and correct a date that is wrong before the upgrade.',
   'An object whose access follows its parent record is not listed: its parent is.',
@@ -460,7 +473,7 @@ interface DepthPair {
 }
 
 /** What `held` reaches by depth, per object and access; the objects a depth decides nothing on are left out. */
-function depthsOf(evaluator: PermissionEvaluator, schemas: readonly any[], { holdings, external }: Held): DepthPair[] {
+function depthsOf(evaluator: PermissionEvaluator, schemas: readonly any[], { holdings, external }: Held, ran: RecordReachBefore): DepthPair[] {
   const sets = holdings.map((holding) => holding.set);
   const pairs: DepthPair[] = [];
   for (const schema of schemas) {
@@ -473,8 +486,9 @@ function depthsOf(evaluator: PermissionEvaluator, schemas: readonly any[], { hol
       const allowed = (access === 'read' ? ['find'] : DEPTH_READING_WRITES)
         .some((operation) => evaluator.checkObjectPermission(operation, object, sets, { isPrivate }));
       if (!allowed) continue;
-      const before = evaluator.getEffectiveScope(access, object, sets, { isPrivate });
-      if (before === 'own') continue;
+      const widest = evaluator.getEffectiveScope(access, object, sets, { isPrivate });
+      if (widest === 'own') continue;
+      const before = widest === 'org' || ran === 'depths' ? widest : 'own';
       pairs.push({ object, isPrivate, access, before, after: recordDepthOver(evaluator, access, object, holdings, { isPrivate }) });
     }
   }
@@ -580,8 +594,11 @@ function repairsFor(units: Units, before: RecordDepth['scope'], sources: readonl
       }
       continue;
     }
+    if (before === 'own' && gained && depth !== 'org') {
+      add({ kind: 'keep_own_records', ...held, text: `The depth '${depth}' of permission set '${permissionSet}' had no effect before the upgrade and has one after it. If the people who hold the set are to keep to their own records here, set that depth to 'own' before the upgrade.` });
+    }
     if (depth === 'own_and_reports') {
-      if (gained?.reports) {
+      if (gained?.reports && before !== 'own') {
         add({ kind: 'review_reports_depth', ...held, text: `${broughtBy(source)} brings the depth 'own_and_reports': the person reaches the records of everyone below them on the manager chain. Take that depth off if they are not to.` });
       }
       continue;
@@ -698,11 +715,24 @@ function mixedDepthsOf(evaluator: PermissionEvaluator, units: Units, pairs: read
   return [...grouped.values()].map((mixed) => ({ ...mixed, objects: mixed.objects.sort() }));
 }
 
-/** Everyone who holds something in an organization, with the combination of rows they hold. */
+/**
+ * Everyone who holds something in an organization, with the combination of rows they hold.
+ *
+ * An assignment, a grant and a membership apply in their own organization, so a
+ * row that names none belongs to nobody the list can name. A database from
+ * before the organization columns were filled has such rows, and they begin to
+ * apply once it is upgraded: the list refuses there rather than leaving those
+ * people out.
+ */
 async function readPeople(ql: any, nowMs: number): Promise<Person[]> {
   const window = ['user_id', 'organization_id', 'valid_from', 'valid_until'];
-  const valid = async (object: string, fields: string[]): Promise<Row[]> =>
-    (await readAll(ql, object, [...window, ...fields])).filter((row) => isGrantActive(row as never, nowMs) && text(row.user_id));
+  const unplaced = new Map<string, number>(); // object → its rows without an organization
+  const valid = async (object: string, fields: string[]): Promise<Row[]> => {
+    const rows = (await readAll(ql, object, [...window, ...fields])).filter((row) => isGrantActive(row as never, nowMs) && text(row.user_id));
+    const placed = rows.filter((row) => text(row.organization_id));
+    if (placed.length < rows.length) unplaced.set(object, rows.length - placed.length);
+    return placed;
+  };
   const people = new Map<string, Person & { rows: string[] }>();
   const personOf = (row: Row): Person & { rows: string[] } => {
     const [organizationId, userId] = [String(row.organization_id), String(row.user_id)];
@@ -712,20 +742,24 @@ async function readPeople(ql: any, nowMs: number): Promise<Person[]> {
     return person;
   };
   for (const row of await valid('sys_user_position', ['position', 'business_unit_id'])) {
-    if (!text(row.organization_id) || !text(row.position)) continue;
+    if (!text(row.position)) continue;
     const assignment = { position: String(row.position), unit: text(row.business_unit_id) ?? null };
     const person = personOf(row);
     person.assignments.push(assignment);
     person.rows.push(JSON.stringify(['assignment', assignment.position, assignment.unit]));
   }
   for (const row of await valid('sys_member', ['role'])) {
-    if (text(row.organization_id)) personOf(row).rows.push(JSON.stringify(['member', row.role ?? null]));
+    personOf(row).rows.push(JSON.stringify(['member', row.role ?? null]));
   }
-  const everywhere = new Map<string, string[]>();
   for (const row of await valid('sys_user_permission_set', ['permission_set', 'permission_set_package'])) {
-    const grant = JSON.stringify(['grant', row.permission_set ?? null, row.permission_set_package ?? null]);
-    if (text(row.organization_id)) personOf(row).rows.push(grant);
-    else everywhere.set(String(row.user_id), [...(everywhere.get(String(row.user_id)) ?? []), grant]);
+    personOf(row).rows.push(JSON.stringify(['grant', row.permission_set ?? null, row.permission_set_package ?? null]));
+  }
+  if (unplaced.size > 0) {
+    throw new Error(
+      `The list cannot be made: ${[...unplaced].map(([object, rows]) => `${rows} row(s) of ${object}`).join(', ')} name no organization, `
+        + 'so the people who hold them would be missing from it. Run `os migrate organization-ownership` first, correct or remove '
+        + 'the rows it cannot place, and make the list again.',
+    );
   }
   // An agent account holds less than a person with the same rows. A database
   // from before the column cannot be asked: each person is then their own combination.
@@ -734,7 +768,7 @@ async function readPeople(ql: any, nowMs: number): Promise<Person[]> {
   return [...people.values()].map(({ rows, ...person }) => ({
     ...person,
     signature: JSON.stringify([
-      person.organizationId, agents ? agents.has(person.userId) : person.userId, [...rows, ...(everywhere.get(person.userId) ?? [])].sort(),
+      person.organizationId, agents ? agents.has(person.userId) : person.userId, [...rows].sort(),
     ]),
   }));
 }
@@ -772,7 +806,7 @@ export async function buildRecordReachReport(input: RecordReachInput): Promise<R
     const held: Held = { holdings: await holdingsOf(catalog, grants, defaults), external: grants.audience === 'external' };
     // A configured administrator holds more than their rows say.
     const derived = Object.values(grants.permissionOrigins ?? {}).some((origins) => origins.some((origin) => origin.kind === 'derived'));
-    const pairs = depthsOf(evaluator, schemas, held);
+    const pairs = depthsOf(evaluator, schemas, held, input.before ?? 'depths');
     return { ...held, pairs, mixed: mixedDepthsOf(evaluator, units, pairs, held.holdings), derived };
   };
 

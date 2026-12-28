@@ -15,9 +15,10 @@ view / page / dashboard / report metadata.
   currency or unit: the code or unit dimension (or the home amount) a
   `sum` needs, on the dataset's object and along an `include` path, a
   derived sum across units left unwritten, the dataset's code dimension
-  added before a field is switched to per-record currency, and a dashboard
+  added before a field is switched to per-record currency, a dashboard
   filter bound only to a field its type can compare (a requested wrong-type
-  binding re-targeted or opted out).
+  binding re-targeted or opted out), and one net number from two measures
+  that differ by a field of the parent record.
 - `page-data-bindings.json` — a page element's API `dataSource` drawn with
   `face: 'quiet'` for a small figure inside a line; an action param's own
   `lookupFilters` reading the row its dialog was opened on (`{ $record }`);

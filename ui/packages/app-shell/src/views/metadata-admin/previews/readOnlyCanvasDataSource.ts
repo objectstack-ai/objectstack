@@ -17,18 +17,17 @@
  *   Add, an approval's Recall) offers no control it could not honour;
  * - `create`, `update` and `delete`, which the contract requires, reject with
  *   {@link CanvasWriteRefusedError} and send nothing;
- * - a member of the adapter that the contract does not name and
- *   {@link ADAPTER_READS} does not list is absent. `getClient()` is one: the
- *   client it hands out writes.
+ * - `getClient()` hands out the client with only the calls {@link CLIENT_READS}
+ *   lists; any other call on it is refused as the three writes are;
+ * - any other member of the adapter that the contract does not name and
+ *   {@link ADAPTER_READS} does not list is absent.
  *
  * So a member added to the adapter is out of the canvas's reach until it is
  * listed here, and one added to `DataSource` does not compile until
  * {@link CONTRACT_MEMBERS} says which kind it is.
  *
- * ⚠️ It covers a page composed of blocks, and only that. An html or react page
- * (`SourcePageEditor`) and an interface list page (`InterfaceListPage`) are
- * drawn by `PagePreview` without it, and still write through the shell's
- * adapter.
+ * Every kind of page, and a view in its editor, is drawn over it, through
+ * `ReadOnlyPreview`.
  *
  * ⚠️ What this cannot stop is a block that writes past the data source, with a
  * fetch of its own or through the host's action runner.
@@ -108,6 +107,26 @@ export const ADAPTER_READS: ReadonlySet<string> = new Set([
   'listImportMappings',
 ]);
 
+/**
+ * The client's calls that only read and that a page asks for: a block of the
+ * console, a dialog of the record drawer, or a react page's own code. Named by
+ * path. A call that is not here is refused, so a new one on the client is out
+ * of the canvas's reach until it is listed.
+ */
+export const CLIENT_READS: ReadonlySet<string> = new Set([
+  'data.find',
+  'data.get',
+  'data.query',
+  'data.changeOwnerCascades',
+  'data.defaultCompany',
+  'data.previewMoveToCompany',
+  'meta.getItem',
+  'meta.getItems',
+  'oauth.authorizedClients.list',
+  'oauth.authorizedClients.listForUser',
+  'security.describeEffectiveAccess',
+]);
+
 /** The writes `DataSource` requires: present, and refused. */
 const REFUSED_WRITES: ReadonlySet<string> = new Set(['create', 'update', 'delete']);
 
@@ -123,6 +142,30 @@ export class CanvasWriteRefusedError extends Error {
     this.name = 'CanvasWriteRefusedError';
     this.userMessage = sentence;
   }
+}
+
+type Refuse = () => Promise<never>;
+
+/** `part` of the client at `path`, with only the calls {@link CLIENT_READS} lists. */
+function readOnlyClient(part: object, path: string, refuse: Refuse): object {
+  const members = new Map<string, unknown>();
+  return new Proxy(Object.create(null) as object, {
+    get(_target, prop) {
+      if (typeof prop !== 'string') return undefined;
+      if (members.has(prop)) return members.get(prop);
+      const value: unknown = Reflect.get(part, prop, part);
+      let member: unknown;
+      if (typeof value === 'function') {
+        member = CLIENT_READS.has(path + prop) ? (value as (...args: unknown[]) => unknown).bind(part) : refuse;
+      } else if (value && typeof value === 'object') {
+        member = readOnlyClient(value, `${path}${prop}.`, refuse);
+      } else {
+        return undefined;
+      }
+      members.set(prop, member);
+      return member;
+    },
+  });
 }
 
 /**
@@ -142,7 +185,15 @@ export function readOnlyCanvasSource(source: object, sentence: string): DataSour
   const held = bySentence.get(sentence);
   if (held) return held;
 
-  const refuse = () => Promise.reject(new CanvasWriteRefusedError(sentence));
+  const refuse: Refuse = () => Promise.reject(new CanvasWriteRefusedError(sentence));
+  const clients = new WeakMap<object, object>();
+  const getClient = () => {
+    const client: unknown = (source as { getClient(): unknown }).getClient();
+    if (!client || typeof client !== 'object') return client;
+    let readOnly = clients.get(client);
+    if (!readOnly) clients.set(client, (readOnly = readOnlyClient(client, '', refuse)));
+    return readOnly;
+  };
   // Bound once per member, so a reader that keys an effect on a method sees the
   // same function on every access.
   const reads = new Map<string, unknown>();
@@ -150,6 +201,7 @@ export function readOnlyCanvasSource(source: object, sentence: string): DataSour
     get(_target, prop) {
       if (typeof prop !== 'string') return undefined;
       if (REFUSED_WRITES.has(prop)) return refuse;
+      if (prop === 'getClient') return typeof Reflect.get(source, prop, source) === 'function' ? getClient : undefined;
       const readable = Object.prototype.hasOwnProperty.call(CONTRACT_MEMBERS, prop)
         ? CONTRACT_MEMBERS[prop as keyof DataSource] === 'read'
         : ADAPTER_READS.has(prop);
@@ -174,7 +226,13 @@ export function readOnlyCanvasSource(source: object, sentence: string): DataSour
 export function useReadOnlyCanvasDataSource(locale: string | undefined): DataSource | undefined {
   const source = useCanvasDataSource();
   if (!source || typeof source !== 'object') return undefined;
-  // The Studio form preview's own sentence: the draft is what is drawn, and
-  // nothing is saved from it.
-  return readOnlyCanvasSource(source, tr('engine.studio.data.form.draftChipTitle', locale));
+  return readOnlyCanvasSource(source, canvasRefusalSentence(locale));
+}
+
+/**
+ * What a refused write says: the Studio form preview's own sentence. The draft
+ * is what is drawn, and nothing is saved from it.
+ */
+export function canvasRefusalSentence(locale: string | undefined): string {
+  return tr('engine.studio.data.form.draftChipTitle', locale);
 }

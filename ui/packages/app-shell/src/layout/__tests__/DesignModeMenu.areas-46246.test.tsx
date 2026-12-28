@@ -210,14 +210,37 @@ const rows = () =>
   [...screen.getByTestId('design-mode-menu').querySelectorAll('[data-testid^="design-menu-entry-"]')].map((row) =>
     row.getAttribute('data-testid')!.slice('design-menu-entry-'.length),
   );
-const tiles = () => {
+/** The ordinary app menu, open. */
+const appMenu = () => {
   fireEvent.keyDown(head(), { key: 'Enter' });
-  return within(screen.getByTestId('sidebar-app-menu')).getAllByRole('menuitem');
+  return screen.getByTestId('sidebar-app-menu');
 };
+/** The panel of areas, open. */
+async function panel() {
+  if (!screen.queryByTestId('design-area-menu')) fireEvent.click(head());
+  return screen.findByTestId('design-area-menu');
+}
+const tiles = async () =>
+  [...(await panel()).querySelectorAll<HTMLElement>('[data-testid^="design-area-"]')].filter((el) => !/-actions-|-add$/.test(el.dataset.testid!));
 async function pickArea(name: string) {
-  fireEvent.click(tiles().find((tile) => tile.textContent!.startsWith(name))!);
+  fireEvent.click((await tiles()).find((tile) => tile.textContent!.startsWith(name))!);
   await flush();
 }
+/** An act of a tile's 「⋮」. */
+async function areaAct(id: string, name: string) {
+  await panel();
+  fireEvent.pointerDown(screen.getByTestId(`design-area-actions-${id}`), { button: 0, pointerType: 'mouse' });
+  fireEvent.click(await screen.findByRole('menuitem', { name }));
+  await flush();
+}
+async function nameArea(name: string, icon = '') {
+  const dialog = await screen.findByTestId('design-area-name');
+  fireEvent.change(within(dialog).getByLabelText(/^(Name|Name of the new area)$/), { target: { value: name } });
+  if (icon) fireEvent.change(within(dialog).getByLabelText('Icon'), { target: { value: icon } });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+  await flush();
+}
+const savedApp = () => state.written.find(([c, type]) => c === 'save' && type === 'app')![3] as Record<string, unknown> & { areas: Array<Record<string, unknown>> };
 async function openActions(id: string) {
   fireEvent.pointerDown(within(screen.getByTestId(`design-menu-entry-${id}`)).getByTestId('design-menu-actions'), {
     button: 0,
@@ -285,14 +308,14 @@ describe('the menu of an app with areas under the design mode (objectstack#46246
 
   it('the app menu lists every stored area and nothing else; a press changes the menu, not the page', async () => {
     await design('/apps/com.acme.erp/item');
-    expect(tiles().map((tile) => tile.getAttribute('title'))).toEqual([
+    expect((await tiles()).map((tile) => tile.getAttribute('title'))).toEqual([
       'Stock',
       'Sales',
       'Books: This area holds only menu items you may not open. They are kept as they are.',
       'Spare: This area is empty. People do not see it until it holds a menu item.',
     ]);
-    expect(within(screen.getByTestId('sidebar-app-menu')).queryByText('HR')).toBeNull();
-    fireEvent.click(screen.getByTestId('design-app-menu-area-spare'));
+    expect(screen.queryByText('HR')).toBeNull();
+    fireEvent.click(screen.getByTestId('design-area-spare'));
     await flush();
     expect(head()).toHaveTextContent('ERP/Spare');
     expect(rows()).toEqual([]);
@@ -370,8 +393,7 @@ describe('the menu of an app with areas under the design mode (objectstack#46246
     await design('/apps/com.acme.erp', { areas: [] }, one);
     expect(screen.getByTestId('design-menu-area-note')).toHaveTextContent('This area is empty.');
     expect(head()).toHaveTextContent(/^ERP$/);
-    tiles();
-    expect(within(screen.getByTestId('sidebar-app-menu')).getByText('HR')).toBeInTheDocument();
+    expect(within(appMenu()).getByText('HR')).toBeInTheDocument();
   });
 
   it('arriving from Studio to add a dashboard opens the picker in the area on screen', async () => {
@@ -402,8 +424,7 @@ describe('the menu of an app with areas under the design mode (objectstack#46246
     expect(screen.queryByTestId('design-menu-move-to-area')).toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await flush();
-    tiles();
-    expect(within(screen.getByTestId('sidebar-app-menu')).getByText('HR')).toBeInTheDocument();
+    expect(within(appMenu()).getByText('HR')).toBeInTheDocument();
   });
 });
 
@@ -431,5 +452,262 @@ describe('back to the package’s own menu (objectstack#46246)', () => {
   it('an app nobody customized offers none', async () => {
     await design('/apps/com.acme.erp/item');
     expect(screen.queryByTestId('design-menu-restore')).toBeNull();
+  });
+});
+
+describe('the areas themselves under the design mode (objectstack#46246)', () => {
+  const plain = { navigation: AREAS[0].navigation, landing: [{ item: 'item' }] };
+  const names = async () => (await tiles()).map((tile) => tile.dataset.testid!.slice('design-area-'.length));
+
+  it('adds one from the last tile, shows it, and gives the focus back to the first row', async () => {
+    await design('/apps/com.acme.erp/item');
+    fireEvent.click(within(await panel()).getByTestId('design-area-add'));
+    const dialog = await screen.findByTestId('design-area-name');
+    expect(within(dialog).getByRole('button', { name: 'Done' })).toBeDisabled();
+    await nameArea('Quality', 'badge-check');
+    expect(head()).toHaveTextContent('ERP/Quality');
+    await waitFor(() => expect(head()).toHaveFocus());
+    expect(where.path).toBe('/apps/com.acme.erp/item');
+    await save();
+    expect(savedApp().areas.slice(0, 4)).toEqual(AREAS);
+    expect(savedApp().areas[4]).toEqual({ id: expect.stringMatching(/^area_[a-z0-9]{8,}$/), label: 'Quality', icon: 'badge-check', navigation: [] });
+  });
+
+  it('renames and moves one; the order saved is the order shown', async () => {
+    await design('/apps/com.acme.erp/item');
+    await areaAct('stock', 'Name and icon');
+    await nameArea('Warehouse');
+    expect(head()).toHaveTextContent('ERP/Warehouse');
+    await areaAct('stock', 'Move later');
+    expect(await names()).toEqual(['sales', 'stock', 'books', 'spare']);
+    await save();
+    expect(savedApp().areas).toEqual([AREAS[1], { ...AREAS[0], label: 'Warehouse' }, AREAS[2], AREAS[3]]);
+  });
+
+  it('a tile is moved from the keyboard; Escape puts it back and keeps the panel open', async () => {
+    // No layout here: each tile's box is its place in the row.
+    const box = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const at = this.tagName === 'LI' && this.parentElement ? [...this.parentElement.children].indexOf(this) : 0;
+      return new DOMRect(at * 80, 0, 70, 60);
+    });
+    try {
+      await design('/apps/com.acme.erp/item');
+      await panel();
+      // The drag listens on the document one macrotask after it starts.
+      const key = async (code: string) => {
+        fireEvent.keyDown(document.activeElement!, { code, key: code === 'Space' ? ' ' : code });
+        await flush();
+      };
+      screen.getByTestId('design-area-stock').focus();
+      await key('Space');
+      await key('ArrowRight');
+      await key('Escape');
+      expect(await names()).toEqual(['stock', 'sales', 'books', 'spare']);
+      expect(screen.getByTestId('design-area-menu')).toBeInTheDocument();
+      await key('Space');
+      await key('ArrowRight');
+      await key('Space');
+      expect(await names()).toEqual(['sales', 'stock', 'books', 'spare']);
+    } finally {
+      box.mockRestore();
+    }
+  });
+
+  it('an area that got a group with an item this admin may not open is not taken off the menu', async () => {
+    const areas = [AREAS[0], { ...AREAS[1], navigation: [{ id: 'daily', type: 'group', label: 'Daily', children: [object('order', 'Orders'), object('payroll', 'Payroll')] }] }, AREAS[3]];
+    await design('/apps/com.acme.erp/order', { areas: AREAS.slice(0, 2) }, { areas });
+    fireEvent.pointerDown(within(screen.getByTestId('design-menu-group-daily')).getByTestId('design-menu-group-actions'), { button: 0, pointerType: 'mouse' });
+    await flush();
+    fireEvent.keyDown(screen.getByTestId('design-menu-move-to-area'), { key: 'ArrowRight' });
+    fireEvent.click(await screen.findByTestId('design-menu-move-to-area-spare'));
+    await flush();
+    // The area it left holds nothing now, so it goes without a question.
+    await areaAct('spare', 'Delete area');
+    expect(within(await screen.findByTestId('design-area-delete')).getByLabelText('Take them off the menu')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await flush();
+    await areaAct('sales', 'Delete area');
+    expect(screen.queryByTestId('design-area-delete')).toBeNull();
+    expect(await names()).toEqual(['stock', 'spare']);
+  });
+
+  it('a new area that is still empty is there again after the save and a fresh start of the design mode', async () => {
+    await design('/apps/com.acme.erp/item');
+    fireEvent.click(within(await panel()).getByTestId('design-area-add'));
+    await nameArea('Quality');
+    await save();
+    // Stored with nothing in it; people are served the areas they were.
+    const { areas } = savedApp() as { areas: Array<{ id: string; navigation: unknown[] }> };
+    expect(areas.at(-1)).toMatchObject({ label: 'Quality', navigation: [] });
+    state.stored = { ...state.stored, areas };
+    cleanup();
+    await design('/apps/com.acme.erp/item', { areas: AREAS.slice(0, 2) }, { areas });
+    expect(await names()).toEqual(areas.map((area) => area.id));
+    expect(screen.getByTestId(`design-area-${areas.at(-1)!.id}`)).toHaveAttribute('title', expect.stringContaining('This area is empty.'));
+  });
+
+  it('「Cancel」 after a mix of these leaves the areas as they were', async () => {
+    await design('/apps/com.acme.erp/item');
+    await areaAct('stock', 'Move later');
+    await areaAct('spare', 'Delete area');
+    fireEvent.click(within(await panel()).getByTestId('design-area-add'));
+    await nameArea('Quality');
+    fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    await flush();
+    const discard = screen.queryByRole('alertdialog');
+    if (discard) fireEvent.click(within(discard).getAllByRole('button').at(-1)!);
+    await flush();
+    fireEvent.click(screen.getByText('enter'));
+    await screen.findByTestId('design-mode-menu');
+    await flush();
+    await flush();
+    expect(await names()).toEqual(['stock', 'sales', 'books', 'spare']);
+    expect(state.written).toEqual([]);
+  });
+
+  it('deleting an empty area down to one gives the focus to the menu, once', async () => {
+    await design('/apps/com.acme.erp/item', { areas: AREAS.slice(0, 1) }, { areas: [AREAS[0], AREAS[3]] });
+    await areaAct('spare', 'Delete area');
+    await waitFor(() => expect(screen.getByTestId('design-menu-add-top')).toHaveFocus());
+    await openActions('item');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await flush();
+    expect(screen.getByTestId('design-menu-add-top')).not.toHaveFocus();
+  });
+
+  it('deletes one into another: what this admin is not shown goes along, and taking it off the menu is refused', async () => {
+    await design('/apps/com.acme.erp/item');
+    await areaAct('books', 'Delete area');
+    const dialog = await screen.findByTestId('design-area-delete');
+    expect(within(dialog).getByLabelText('Take them off the menu')).toBeDisabled();
+    expect(dialog).toHaveTextContent('may not open');
+    fireEvent.click(within(dialog).getByTestId('design-area-delete-confirm'));
+    await flush();
+    expect(await names()).toEqual(['stock', 'sales', 'spare']);
+    await save();
+    expect(savedAreas()).toEqual({ stock: ['item', 'move', 'ledger'], sales: ['daily'], spare: [] });
+  });
+
+  it('deletes one with its items taken off the menu, and says when the app opens on one of them', async () => {
+    const landing = [{ item: 'item' }];
+    await design('/apps/com.acme.erp/order', { areas: AREAS.slice(0, 2), landing }, { areas: AREAS, landing });
+    await areaAct('stock', 'Delete area');
+    const dialog = await screen.findByTestId('design-area-delete');
+    expect(screen.queryByTestId('design-area-delete-landing')).toBeNull();
+    fireEvent.click(within(dialog).getByLabelText('Take them off the menu'));
+    expect(screen.getByTestId('design-area-delete-landing')).toHaveTextContent('opens on one of these');
+    fireEvent.click(within(dialog).getByTestId('design-area-delete-confirm'));
+    await flush();
+    expect(head()).toHaveTextContent('ERP/Sales');
+    await save();
+    expect(savedApp().areas).toEqual(AREAS.slice(1));
+    expect(savedApp()).not.toHaveProperty('landing');
+  });
+
+  it('an empty one goes without a question', async () => {
+    await design('/apps/com.acme.erp/item');
+    await areaAct('spare', 'Delete area');
+    expect(screen.queryByTestId('design-area-delete')).toBeNull();
+    expect(await names()).toEqual(['stock', 'sales', 'books']);
+  });
+
+  it('an app of one menu ends with 「Add area」, which makes its menu the first of two areas', async () => {
+    await design('/apps/com.acme.erp/item', plain, plain);
+    fireEvent.click(screen.getByTestId('design-menu-add-area'));
+    const dialog = await screen.findByTestId('design-area-name');
+    expect(within(dialog).getByLabelText('Name for the current menu')).toHaveValue('ERP');
+    await nameArea('Quality');
+    // The menu there was stays on screen, under the app's name.
+    expect(head()).toHaveTextContent('ERP/ERP');
+    expect(rows()).toEqual(['item', 'move']);
+    expect(screen.queryByTestId('design-menu-add-area')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('design-menu-add-top')).toHaveFocus());
+    const [first, second] = await names();
+    await moveToArea('move', second);
+    await save();
+    expect(savedApp()).toMatchObject({
+      landing: plain.landing,
+      areas: [
+        { id: first, label: 'ERP', navigation: [plain.navigation[0]] },
+        { id: second, label: 'Quality', navigation: [plain.navigation[1]] },
+      ],
+    });
+    expect(savedApp()).not.toHaveProperty('navigation');
+  });
+
+  it('adding the first area and deleting it again leaves nothing to save', async () => {
+    await design('/apps/com.acme.erp/item', plain, plain);
+    fireEvent.click(screen.getByTestId('design-menu-add-area'));
+    await nameArea('Quality');
+    const [, second] = await names();
+    await areaAct(second, 'Delete area');
+    expect(head()).toHaveTextContent(/^ERP$/);
+    expect(rows()).toEqual(['item', 'move']);
+    expect(screen.getByTestId('design-menu-add-area')).toBeInTheDocument();
+    expect(screen.getByTestId('design-mode-save')).toBeDisabled();
+  });
+
+  it('what is in no area is one more area at the end, shown and not changed', async () => {
+    await design('/apps/com.acme.erp/extra', { areas: AREAS.slice(0, 2), navigation: [object('extra', 'Extra')] });
+    // The page on screen is one of it (objectstack#46266).
+    expect(head()).toHaveTextContent('ERP/Other');
+    expect(rows()).toEqual(['extra']);
+    expect(screen.getByTestId('design-menu-area-note')).toHaveTextContent('They cannot be changed here.');
+    expect(within(screen.getByTestId('design-mode-menu')).queryByTestId('design-menu-actions')).toBeNull();
+    expect(screen.queryByTestId('design-menu-add-top')).toBeNull();
+    expect(await names()).toEqual(['stock', 'sales', 'books', 'spare', 'platform:other']);
+    expect(screen.queryByTestId('design-area-actions-platform:other')).toBeNull();
+    // The last area of the app's own has nowhere later to go.
+    fireEvent.pointerDown(screen.getByTestId('design-area-actions-spare'), { button: 0, pointerType: 'mouse' });
+    await flush();
+    expect(screen.getByRole('menuitem', { name: 'Move later' })).toHaveAttribute('data-disabled');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await flush();
+    fireEvent.click(screen.getByTestId('design-area-stock'));
+    await flush();
+    await openActions('item');
+    fireEvent.keyDown(screen.getByTestId('design-menu-move-to-area'), { key: 'ArrowRight' });
+    await screen.findByTestId('design-menu-move-to-area-sales');
+    expect(screen.queryByTestId('design-menu-move-to-area-platform:other')).toBeNull();
+    fireEvent.click(screen.getByTestId('design-menu-move-to-area-sales'));
+    await flush();
+    await save();
+    expect(savedAreas()).toEqual({ stock: ['move'], sales: ['daily', 'item'], books: ['ledger'], spare: [] });
+  });
+
+  it('the first split undone with its items moved back is the app of one menu again, other packages’ items included', async () => {
+    const served = { navigation: [...AREAS[0].navigation, object('extra', 'Extra')] };
+    await design('/apps/com.acme.erp/item', served, plain);
+    await openActions('item');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move down' }));
+    await flush();
+    expect(rows()).toEqual(['move', 'item', 'extra']);
+    fireEvent.click(screen.getByTestId('design-menu-add-area'));
+    await nameArea('Quality');
+    // No area holds what another package adds to the app's menu; it is shown beside them.
+    expect(rows()).toEqual(['move', 'item']);
+    const [first, second, ...rest] = await names();
+    expect(rest).toEqual(['platform:other']);
+    fireEvent.click(screen.getByTestId('design-area-platform:other'));
+    await flush();
+    expect(rows()).toEqual(['extra']);
+    fireEvent.click(within(await panel()).getByTestId(`design-area-${first}`));
+    await flush();
+    await moveToArea('item', second);
+    await areaAct(second, 'Delete area');
+    fireEvent.click(await screen.findByTestId('design-area-delete-confirm'));
+    await flush();
+    expect(rows()).toEqual(['move', 'item', 'extra']);
+    expect(head()).toHaveTextContent(/^ERP$/);
+    await save();
+    expect(savedApp()).toMatchObject({ navigation: [plain.navigation[1], plain.navigation[0]] });
+    expect(savedApp()).not.toHaveProperty('areas');
+    expect(JSON.stringify(savedApp())).not.toContain(first);
+  });
+
+  it('offers none of it while the menu is read-only', async () => {
+    state.unread = true;
+    await design('/apps/com.acme.erp/item', plain, plain);
+    expect(screen.queryByTestId('design-menu-add-area')).toBeNull();
   });
 });

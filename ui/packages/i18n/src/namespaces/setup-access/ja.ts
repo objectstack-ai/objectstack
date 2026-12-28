@@ -488,6 +488,19 @@ const ja = {
       },
     },
 
+    companies: {
+      title: "担当範囲の会社",
+      hint: "割り当てがどの会社に及ぶかは、その部門で決まります。ここでは表示するだけです。本人が見られるレコードは、本人の権限で決まります。",
+      covers: "担当する会社：{{companies}}",
+      none: "担当する会社はありません",
+      unnamed: "名前を表示できない会社",
+      showAll: "すべての会社を表示",
+      followEach: "どの会社に及ぶかは、それぞれの本人の部門で決まります。",
+      failed: "担当する会社を読み込めませんでした。",
+      withoutPosition: "役職によらずに付与された権限",
+      sep: "、",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "このページを開くには {{capability}} 権限が必要です。App Studio に入るときに必要な権限と同じです。",

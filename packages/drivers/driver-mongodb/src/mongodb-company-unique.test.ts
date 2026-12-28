@@ -8,9 +8,11 @@
 // (`OS_TEST_MONGODB_MEMORY_SERVER_ENABLED=1`, #5517). Only the second proves
 // that MongoDB folds the records without a company into one group.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from 'mongodb';
 import type { MongoMemoryServer } from 'mongodb-memory-server';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { syncCollectionSchema } from './mongodb-schema.js';
 import { MongoDBDriver } from './mongodb-driver.js';
 import { createTestMongod } from './test-mongod.js';
@@ -116,6 +118,36 @@ describe("unique: 'company' index DDL (fake Db, runs on every lane)", () => {
     expect(lines.warn[0]).toMatch(/retired unique index 'idx_code_unique'.*one holder per company/);
   });
 
+  it('an unnamed unique that gets a name in the same edit: the old index goes both ways', async () => {
+    const f = fakeDb();
+    await sync(f, invoice(undefined, [{ fields: ['code'], unique: 'global' }]));
+    f.ops.length = 0;
+    const lines = await sync(f, named('company'));
+    expect(f.ops).toEqual(['create uq_invoice_code', `drop ${LISTED}`]);
+    expect(lines.warn).toHaveLength(1);
+
+    const back = fakeDb();
+    await sync(back, invoice('company'));
+    back.ops.length = 0;
+    const said = await sync(back, named('global'));
+    expect(back.ops).toEqual(['create uq_invoice_code', `drop ${COMPANY}`]);
+    expect(said.warn).toHaveLength(1);
+  });
+
+  it('a wider unique under a name an author gave is not dropped, and a line says it still refuses', async () => {
+    const f = fakeDb();
+    await sync(f, named('organization'));
+    f.ops.length = 0;
+    for (const _start of [1, 2]) {
+      const lines = await sync(f, invoice('company'));
+      expect(lines.error).toEqual([]);
+      expect(lines.warn).toHaveLength(1);
+      expect(lines.warn[0]).toMatch(/unique index 'uq_invoice_code' on \(code\) is no longer declared and still refuses a value two companies share/);
+      expect(lines.warn[0]).toContain('db.invoice.dropIndex("uq_invoice_code")');
+    }
+    expect(f.ops).not.toContain('drop uq_invoice_code');
+  });
+
   it('stored duplicates: the old index stays, and the error line says so and how to find them', async () => {
     const f = fakeDb({ [COMPANY]: { code: 11000, message: 'E11000 duplicate key error' } });
     await sync(f, invoice(true));
@@ -185,6 +217,110 @@ describe("unique: 'company' index DDL (fake Db, runs on every lane)", () => {
 // ---------------------------------------------------------------------------
 
 const sharedMongod: MongoMemoryServer | undefined = await createTestMongod("MongoDB unique: 'company'");
+
+describe("an object that declares unique: 'company' is not served on MongoDB until a real server has run the index", () => {
+  const driver = () => new MongoDBDriver({ url: 'mongodb://127.0.0.1:1/none' } as any);
+
+  it.each([
+    ['a field', invoice('company'), 'invoice (code)'],
+    ['a declared index', invoice(undefined, [{ fields: ['year', 'code'], unique: 'company' }]), 'invoice (year, code)'],
+  ])('%s: its sync is refused before the database is asked, on both doors', async (_, schema, named) => {
+    for (const run of [
+      () => driver().syncSchema('invoice', schema),
+      () => driver().syncSchemasBatch([{ object: 'invoice', schema }]),
+    ]) {
+      await expect(run()).rejects.toMatchObject({ code: 'VALIDATION_ERROR', status: 400, message: expect.stringContaining(named) });
+    }
+  });
+
+  /** The platform started over the driver and a stand-in database: `asked` holds every collection it opened. */
+  const start = async (packages: any[], options: { skipSchemaSync?: boolean } = {}) => {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    const mongo = driver();
+    const asked: string[] = [];
+    const db = {
+      listCollections: () => ({ toArray: async () => [] }),
+      createCollection: async (name: string) => void asked.push(name),
+      collection: (name: string) => (asked.push(name), {
+        createIndex: async () => {},
+        indexes: async () => [],
+        insertOne: async () => ({ acknowledged: true }),
+        findOne: async () => null,
+        find: () => ({ toArray: async () => [] }),
+      }),
+    };
+    vi.spyOn(mongo, 'connect').mockImplementation(async () => void ((mongo as any).db = db));
+    vi.spyOn(mongo, 'disconnect').mockResolvedValue(undefined);
+    const said = [vi.spyOn((kernel as any).logger, 'error'), vi.spyOn((mongo as any).logger, 'error').mockImplementation(() => {})];
+    await kernel.use({ name: 'mongo', type: 'driver', version: '1.0.0', init: async (ctx: any) => ctx.registerService('driver.mongo', mongo) } as any);
+    await kernel.use({
+      name: 'apps', type: 'app', version: '1.0.0',
+      init: async (ctx: any) => packages.forEach((p) => ctx.registerService(`app.${p.id}`, { version: '1.0.0', ...p })),
+    } as any);
+    await kernel.use(new ObjectQLPlugin(options));
+    await kernel.bootstrap();
+    /** The error lines of the start, each with the text of the error it carries. */
+    const errors = () => said.flatMap((spy) => spy.mock.calls.map(([message, error]: any[]) => `${message} ${error?.message ?? ''}`));
+    return { kernel, mongo, asked, errors, engine: kernel.getService<ObjectQL>('objectql') };
+  };
+  const system = { context: { isSystem: true, positions: [], permissions: [] } };
+  const refusal = { code: 'VALIDATION_ERROR', status: 400, message: expect.stringContaining('invoice (code)') };
+  const plain = (unique: unknown) => ({ ...invoice(unique, undefined, false), label: 'Invoice' });
+  const receipt = { name: 'receipt', label: 'Receipt', fields: { code: { type: 'text', unique: 'organization' } } };
+
+  it.each([
+    ['a start that syncs', {}],
+    ['a start without a schema sync', { skipSchemaSync: true }],
+  ])('%s names the object at error and goes on: each read and write of it is refused, the object beside it is served', async (_, options) => {
+    const { kernel, mongo, asked, errors, engine } = await start([{ id: 'com.test.t', name: 't', namespace: 't', objects: [plain('company'), receipt] }], options);
+    try {
+      expect(errors()).toContainEqual(expect.stringContaining("unique: 'company' is not supported on MongoDB yet: invoice (code)"));
+      for (const run of [
+        () => engine.insert('invoice', { code: 'INV-0001' }, system),
+        () => engine.insert('invoice', [{ code: 'INV-0001' }, { code: 'INV-0002' }], system),
+        () => engine.find('invoice', system),
+        () => mongo.find('invoice', { limit: 0 }),
+        () => mongo.findOne('invoice', { limit: 0 }),
+        () => engine.update('invoice', { id: 'i1', code: 'INV-0001' }, system),
+        () => engine.delete('invoice', { where: { id: 'i1' }, ...system }),
+      ]) await expect(run()).rejects.toMatchObject(refusal);
+      expect(asked).not.toContain('invoice'); // no collection, no index, no record
+      expect(await engine.insert('receipt', { code: 'R-1' }, system)).toMatchObject({ code: 'R-1' });
+
+      // The install door goes through the engine's own sync, which logs and goes on as well.
+      await engine.syncSchemas();
+      await expect(engine.find('invoice', system)).rejects.toMatchObject(refusal);
+
+      // Declared with a scope this driver enforces, it is served again.
+      await mongo.syncSchema('invoice', invoice('organization'));
+      expect(await engine.insert('invoice', { code: 'INV-0001' }, system)).toMatchObject({ code: 'INV-0001' });
+    } finally {
+      await kernel.shutdown();
+    }
+  });
+
+  it('an extension that declares it takes the object it extends out of service, its package enabled or not', async () => {
+    const { kernel, engine } = await start([
+      { id: 'com.test.t', name: 't', namespace: 't', objects: [plain(undefined), receipt] },
+      { id: 'com.test.more', name: 'more', namespace: 'more', objectExtensions: [{ extend: 'invoice', indexes: [{ fields: ['code'], unique: 'company' }] }] },
+    ]);
+    try {
+      await expect(engine.find('invoice', system)).rejects.toMatchObject(refusal);
+      (engine as any).registry.disablePackage('com.test.more');
+      await engine.syncSchemas();
+      await expect(engine.find('invoice', system)).rejects.toMatchObject(refusal);
+      expect(await engine.insert('receipt', { code: 'R-1' }, system)).toMatchObject({ code: 'R-1' });
+    } finally {
+      await kernel.shutdown();
+    }
+  });
+
+  it('is kept when another refusal of the same sync comes first', async () => {
+    const mongo = driver();
+    await expect(mongo.syncSchema('invoice', { ...plain('company'), tenancy: { enabled: true } })).rejects.toThrow();
+    await expect(mongo.find('invoice', {})).rejects.toMatchObject(refusal);
+  });
+});
 
 describe.skipIf(!sharedMongod)("unique: 'company' against a real mongod", () => {
   const mongod = sharedMongod as MongoMemoryServer;

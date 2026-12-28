@@ -488,6 +488,20 @@ const en = {
       },
     },
 
+    // Which companies an assignment covers: under its department on the Members tab, in its dialogs and on a person’s page.
+    companies: {
+      title: "Companies covered",
+      hint: "Which companies an assignment covers follows from its department. This only shows it; which records the person can see depends on their permissions.",
+      covers: "Covers {{companies}}",
+      none: "Covers no company",
+      unnamed: "companies whose names you may not see",
+      showAll: "Show all companies",
+      followEach: "Which companies it covers follows from each person’s own departments.",
+      failed: "Could not read which companies are covered.",
+      withoutPosition: "Permissions given without a position",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "Opening this page needs the {{capability}} capability, the one App Studio asks.",

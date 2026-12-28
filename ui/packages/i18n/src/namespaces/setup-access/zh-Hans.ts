@@ -488,6 +488,19 @@ const zh = {
       },
     },
 
+    companies: {
+      title: "管到的公司",
+      hint: "每条岗位分配管到哪些公司，由它的部门决定。这里只是显示出来；此人能看到哪些记录，由其权限决定。",
+      covers: "管到{{companies}}",
+      none: "没有管到任何公司",
+      unnamed: "你无权查看名称的公司",
+      showAll: "显示全部公司",
+      followEach: "管到哪些公司，由每个人自己所在的部门决定。",
+      failed: "没有读到这些分配管到哪些公司。",
+      withoutPosition: "不经岗位得到的权限",
+      sep: "、",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "打开此页需要 {{capability}} 权限，即进入应用搭建所需的权限。",

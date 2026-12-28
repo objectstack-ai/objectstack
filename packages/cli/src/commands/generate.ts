@@ -36,6 +36,8 @@ import {
   isNowDefaultToken,
   isRuntimeDefaultToken,
   isTenancyDisabled,
+  platformProvisionsStorage,
+  resolveInjectedSystemColumns,
   isUniqueDeclared,
   // [#18199] Not a second answer to "is this multi-valued": the roster states
   // which types {@link FIELD_TYPE_MAP} has ALREADY spelled as an array, so the
@@ -3736,7 +3738,7 @@ function fileReferenceVarcharChars(fieldType: string): number {
  * so the mirror matches it character for character — ⛔ not a scope this
  * predicate adds on top of spec's. Measured
  * against the built spec, `isUniqueDeclared('organization')` is already `true`
- * (`packages/spec/src/data/field.zod.ts` lists all three spellings), so that
+ * (`packages/spec/src/data/field.zod.ts` lists every spelling), so that
  * disjunct is redundant today and the answer is spec's. The driver's own
  * comment still reads as though the word were accepted ahead of the spec
  * helper (ADR-0120 D1, driver first); that was true when it was written, it is
@@ -3749,8 +3751,8 @@ function isUniqueScopeDeclared(unique: unknown): boolean {
 /**
  * `schema-drift.ts`'s `isCompanyScopedUnique`: one holder per company the
  * record itself names. One word on both surfaces, a field and a declared index.
- * The spec's schemas do not accept the word yet, and its `isUniqueDeclared`
- * answers `false` for it, so this disjunct is not redundant.
+ * Spec's `isUniqueDeclared` answers `true` for it too, so the disjunct above is
+ * the driver's spelling, as the first one is.
  */
 function isCompanyScopedUnique(unique: unknown): boolean {
   return unique === 'company';
@@ -3801,6 +3803,16 @@ function companyScopedColumns(listed: readonly string[], tenantField: string | n
     columns.splice(tenantField ? columns.indexOf(tenantField) + 1 : 0, 0, COMPANY_KEY_COLUMN);
   }
   return columns;
+}
+
+/**
+ * Does the object's table have the company column? Declared in hand (a built
+ * artifact), or injected with storage behind it. Without it the driver builds
+ * nothing for `unique: 'company'` and logs an error.
+ */
+function carriesCompany(obj: Record<string, any>): boolean {
+  return Object.prototype.hasOwnProperty.call(obj.fields ?? {}, COMPANY_KEY_COLUMN)
+    || (resolveInjectedSystemColumns(obj).owningCompany && platformProvisionsStorage(obj));
 }
 
 /**
@@ -4040,7 +4052,9 @@ function partitionUniqueIndexes(
     if (index.companyFold) {
       skipped.push({
         index,
-        why: `its company part is COALESCE(${COMPANY_KEY_COLUMN}, '__none__'), which this file does not write; the platform builds it at its first start`,
+        why: carriesCompany(obj)
+          ? `its company part is COALESCE(${COMPANY_KEY_COLUMN}, '__none__'), which this file does not write; the platform builds it at its first start`
+          : `the platform writes no company on this object's records, so it builds no such index and the rule is not enforced`,
       });
       continue;
     }

@@ -64,6 +64,14 @@ function setup({ always = false, foldCase = false, noCount = false, maxLeaves }:
       else if (query.orderBy === undefined) read.unordered += 1;
       return rows.map((r) => (spelt.has(r.id) ? { ...r, created_at: spelt.get(r.id) } : r));
     };
+    // A pass counts each hour of the last seven days. Every time stored here is an ISO text, and those sort as the
+    // times they name, so the count compares the texts: for each hour the store double would parse three dates a row.
+    const count = one.count.bind(one);
+    one.count = async (object, query = {}) => {
+      if (object !== LEDGER.name) return count(object, query);
+      const { $gte, $lt } = (query.where as { created_at: { $gte: string; $lt: string } }).created_at;
+      return one.table(object).filter(({ created_at }) => (created_at as string) >= $gte && (created_at as string) < $lt).length;
+    };
     if (noCount) (one as { count?: unknown }).count = undefined;
   }
   const sealer = new AuditSealer({ engine: store.engine, crypto, signer: () => signer, logger, now: () => clock.now, ...(maxLeaves === undefined ? {} : { maxLeaves }) });
@@ -95,7 +103,8 @@ const sealed = (s: Setup, from = 0) => s.checkpoints().slice(from).map((c) => [c
 describe('a pass with nothing to seal reads no row of a sealed window', () => {
   it('whatever the newest window holds: three reads a store, of one row at most', async () => {
     const s = setup();
-    for (let i = 0; i < 1_200; i++) s.ledger.push(row(`r${String(i).padStart(4, '0')}`, new Date(DAY0 + 11 * H + i * 1_000).toISOString(), ['org_a', 'org_b', null][i % 3]));
+    // One row more than the sealer reads at a time (`PAGE_SIZE`), so the window is more than one of its reads.
+    for (let i = 0; i < 501; i++) s.ledger.push(row(`r${String(i).padStart(4, '0')}`, new Date(DAY0 + 11 * H + i * 1_000).toISOString(), ['org_a', 'org_b', null][i % 3]));
     s.cold.push(row('cold', at(11, 40), 'org_c'));
     expect((await s.pass()).written).toBe(4);
     // Now; three hours later, with no row since; and once the window is older than the late horizon.

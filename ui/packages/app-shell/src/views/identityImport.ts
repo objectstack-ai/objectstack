@@ -65,7 +65,8 @@ interface IdentityRowExtras {
   /** One entry per named position; `unreadable` when the cell is no list.
    *  `businessUnit` is the unit the user holds it in, and `cause` says that
    *  nothing was asked, because the row's unit was not assigned
-   *  (objectstack#44077). */
+   *  (objectstack#44077), that the assignment has ended or has not started, or
+   *  that a step after the save failed (objectstack#46339). */
   positions?: Array<IdentityRowOutcome & { position: string; businessUnit?: IdentityNamedUnit; cause?: string }> | 'unreadable';
   /** What became of the business unit the row named (objectstack#44077).
    *  `cause` is there when the refused unit is switched off, or when the user
@@ -441,7 +442,14 @@ export type IdentityNotSavedReason =
   // database refused a second unit for a position the user holds in another one
   // (it still has the key of one per person, objectstack#45334); the position is
   // already held, with no unit.
-  | 'unitNotAssigned' | 'heldElsewhere' | 'heldWithoutUnit';
+  | 'unitNotAssigned' | 'heldElsewhere' | 'heldWithoutUnit'
+  // The dates of a position's assignment, and a step after it was stored
+  // (objectstack#46339): it has ended; it has not started; the user holds it, and
+  // what runs after the save failed.
+  | 'assignmentEnded' | 'assignmentNotStarted' | 'laterStepFailed'
+  // The same database refused the row's unit, and the one assignment the user has
+  // names no unit and has ended (objectstack#46339).
+  | 'endedWithoutUnit';
 
 /** One part of a row that was not saved: the refused names, or none where the
  *  part is a single link (the manager) or a cell that could not be read. */
@@ -468,6 +476,15 @@ const UNIT_REASON_BY_CAUSE: Record<string, IdentityNotSavedReason> = {
   business_unit_membership_ended: 'membershipEnded',
 };
 
+/** The causes the endpoint names on a position, whatever its outcome: two of
+ *  these stand beside a position the user has. */
+const POSITION_REASON_BY_CAUSE: Record<string, IdentityNotSavedReason> = {
+  business_unit_not_assigned: 'unitNotAssigned',
+  position_assignment_ended: 'assignmentEnded',
+  position_assignment_not_started: 'assignmentNotStarted',
+  later_step_failed: 'laterStepFailed',
+};
+
 /** The business unit a row named, when it was not saved as asked. */
 function businessUnitNotSaved(unit: IdentityRowExtras['businessUnit']): IdentityNotSavedPart | undefined {
   if (!unit) return undefined;
@@ -485,16 +502,17 @@ function businessUnitNotSaved(unit: IdentityRowExtras['businessUnit']): Identity
   }
 }
 
-/** The positions of a row that were not saved, or not in the unit it names. */
+/** The positions of a row that were not saved, or not simply held in the unit it names. */
 function positionsNotSaved(row: IdentityRowExtras): IdentityNotSavedPart['names'] {
   const inUnit = row.businessUnit?.outcome === 'assigned' || row.businessUnit?.outcome === 'already_assigned';
   const out: IdentityNotSavedPart['names'] = [];
   for (const p of Array.isArray(row.positions) ? row.positions : []) {
-    if (p.outcome === 'refused' && p.cause === 'business_unit_not_assigned') out.push({ name: p.position, reason: 'unitNotAssigned' });
+    const reason = p.cause ? POSITION_REASON_BY_CAUSE[p.cause] : undefined;
+    if (reason) out.push({ name: p.position, reason });
     else if (p.outcome === 'refused' || p.outcome === 'unresolved') out.push(notSavedName(p.position, p));
     else if (p.outcome === 'held_elsewhere') {
       const unit = p.businessUnit?.name ?? p.businessUnit?.code ?? p.businessUnit?.id;
-      out.push({ name: p.position, reason: 'heldElsewhere', ...(unit ? { unit } : {}) });
+      out.push({ name: p.position, ...(unit ? { reason: 'heldElsewhere', unit } : { reason: 'endedWithoutUnit' }) });
     } else if (p.outcome === 'already_assigned' && inUnit && !p.businessUnit) out.push({ name: p.position, reason: 'heldWithoutUnit' });
   }
   return out;
@@ -503,7 +521,8 @@ function positionsNotSaved(row: IdentityRowExtras): IdentityNotSavedPart['names'
 /**
  * The users who were imported while a part of their row was not: an added
  * field, the business unit, a position or the manager the server refused, or a
- * position the user already holds with no unit where the row names one (pure;
+ * position the user already holds with no unit where the row names one, that
+ * starts later, or whose later step failed (pure;
  * exported for tests). Read from the row's own outcomes, never from its `error`
  * sentence, which can leave some of them out: the first part of the row that was
  * refused writes it, and only the positions put several sentences there.

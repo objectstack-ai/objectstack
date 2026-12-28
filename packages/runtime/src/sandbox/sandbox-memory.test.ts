@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import type { RunMemory } from './body-memory.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
 import type { ScriptContext, ScriptRunOptions } from './script-runner.js';
 
@@ -105,6 +106,35 @@ describe('the memory of a sandboxed run', () => {
     await run(r, 'return 1;');
     expect(built[1].memory).not.toBe(built[0].memory);
     expect(same(built[1].image, built[0].image)).toBe(true);
+  });
+
+  it('is dropped when its run went over the memory limit, also where it did not have to grow for that', async () => {
+    const r = runner({ memoryMb: 1 });
+    const over = 'const a = []; for (let i = 0; i < 40; i++) a.push(new Uint8Array(100 * 1024)); return a.length;';
+    await expect(run(r, over)).rejects.toThrow('out of memory (its memory limit is 1 MB)');
+    expect(built[0].memory.buffer.byteLength).toBe(16 * 1024 * 1024);
+    await run(r, 'return 1;');
+    expect(built[1].memory).not.toBe(built[0].memory);
+  });
+
+  it('brings the next run no limit of the run before it: each is held to its own', async () => {
+    const r = runner();
+    const keep = (blocks: number, memoryMb?: number) => r.runScript(
+      { ...js(`const a = []; for (let i = 0; i < ${blocks}; i++) a.push(new Uint8Array(100 * 1024)); return a.length;`), memoryMb },
+      { input: {} } as ScriptContext, hook,
+    );
+    // Each pair on one memory: the first run leaves it at the engine's first size.
+    for (const [first, second] of [[1, undefined], [256, undefined], [256, 1]] as const) {
+      built.length = 0;
+      expect((await keep(2, first)).value).toBe(2);
+      const limit = second ?? 32;
+      await expect(keep(limit * 10 + 80, second)).rejects.toThrow(`out of memory (its memory limit is ${limit} MB)`);
+      expect(built[1].memory).toBe(built[0].memory);
+      built.length = 0;
+      expect((await keep(2, first)).value).toBe(2);
+      expect((await keep(limit * 10 - 5, second)).value).toBe(limit * 10 - 5);
+      expect(built[1].memory).toBe(built[0].memory);
+    }
   });
 
   it('is dropped when the engine trapped, even if the run answered', async () => {
@@ -208,6 +238,8 @@ describe('the memory of a sandboxed run', () => {
 
     expect(() => built[0].engine._malloc(8)).toThrow(/a run that has ended/);
     expect(view.byteLength).toBe(0);
+    // While it waits for the next run, the memory holds nothing of that engine.
+    expect((built[0].memory as unknown as RunMemory).engine).toBeUndefined();
   });
 
   it('is never shared by a run and the run nested in it, nor by runs side by side', async () => {

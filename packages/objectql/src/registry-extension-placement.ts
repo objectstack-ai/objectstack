@@ -126,6 +126,8 @@ export interface ExtensionPlacementNote {
   readonly key: string;
   readonly packageId: string | undefined;
   readonly message: string;
+  /** Set where the declaration asks for a constraint that is not enforced: said at `error`, not `warn`. */
+  readonly notEnforced?: true;
 }
 
 type AnyRecord = Record<string, unknown>;

@@ -501,6 +501,19 @@ const fr = {
       },
     },
 
+    companies: {
+      title: "Sociétés couvertes",
+      hint: "Les sociétés couvertes par une attribution dépendent de son service. Elles sont seulement affichées ici ; les enregistrements que la personne peut voir dépendent de ses autorisations.",
+      covers: "Couvre {{companies}}",
+      none: "Ne couvre aucune société",
+      unnamed: "des sociétés dont vous ne pouvez pas voir le nom",
+      showAll: "Afficher toutes les sociétés",
+      followEach: "Les sociétés couvertes dépendent des services de chaque personne.",
+      failed: "Impossible de lire les sociétés couvertes.",
+      withoutPosition: "Autorisations accordées sans poste",
+      sep: ", ",
+    },
+
     // The access directory’s own line: what opening it needs.
     directory: {
       notAllowed: "L’ouverture de cette page nécessite l’autorisation {{capability}}, la même que pour App Studio.",

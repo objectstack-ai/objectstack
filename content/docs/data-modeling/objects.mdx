@@ -335,7 +335,7 @@ indexes: [
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `fields` | `string[]` | ✅ | Fields in the index |
-| `unique` | `boolean \| 'global' \| 'organization'` | optional | Enforce uniqueness, and at which scope (default: `false`) |
+| `unique` | `boolean \| 'global' \| 'organization' \| 'company'` | optional | Enforce uniqueness, and at which scope (default: `false`) |
 | `name` | `string` | optional | Index name (auto-generated if omitted) |
 
 <Callout type="warn">
@@ -446,6 +446,11 @@ only the record scope `company` reads it
 ([the rule](/docs/permissions/permission-sets#one-company-of-a-group)). On these objects the name `owning_company_id`
 is the platform's, so declaring a field of your own under it is refused, and an
 object extension may never add one.
+
+A field or an index may be unique inside a company:
+[`unique: 'company'`](/docs/data-modeling/indexing#one-holder-per-company). The id
+`__none__` stands for "no company" in those keys, so no business unit may be
+created under it.
 
 The platform stores no department on a record: which department a record belongs
 to is read from where its owner is now. To record a unit on your rows, declare a
