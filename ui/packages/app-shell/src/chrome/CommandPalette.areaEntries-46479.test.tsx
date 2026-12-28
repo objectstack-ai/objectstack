@@ -11,10 +11,11 @@
  * row names.
  */
 
+import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, fireEvent, cleanup, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigationType } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 import { MetadataCtx } from '@object-ui/react';
 import { translateApp, type TranslationBundle } from '@objectstack/spec/system';
@@ -143,21 +144,30 @@ const BUNDLE: TranslationBundle = {
 
 function Probe() {
   const { pathname, state } = useLocation();
-  return <output data-testid="where">{JSON.stringify({ pathname, state })}</output>;
+  const how = useNavigationType();
+  return <output data-testid="where" data-how={how}>{JSON.stringify({ pathname, state })}</output>;
 }
 const where = () => JSON.parse(screen.getByTestId('where').textContent!) as { pathname: string; state: unknown };
 
 const find = vi.fn(async (name: string) => ({ data: [{ id: `${name}-1`, name: `Release ${name}` }] }));
 
-function mount(app: object, query: string, { locale = 'en', open = true }: { locale?: 'en' | 'zh-CN'; open?: boolean } = {}) {
-  const served = translateApp(app as never, BUNDLE, { locale, defaultLocale: 'en' }) as { name: string };
+interface MountOptions {
+  locale?: 'en' | 'zh-CN';
+  open?: boolean;
+  /** The page the palette is opened on. */
+  at?: string;
+  /** The app as a host built it in code, not as the server's JSON. */
+  asBuilt?: boolean;
+}
+function mount(app: object, query: string, { locale = 'en', open = true, at, asBuilt = false }: MountOptions = {}) {
+  const served = (asBuilt ? app : translateApp(app as never, BUNDLE, { locale, defaultLocale: 'en' })) as { name: string };
   render(
     <I18nProvider
       instance={createI18n({ defaultLanguage: locale === 'en' ? 'en' : 'zh', detectBrowserLanguage: false })}
       persistLanguage={false}
     >
       <MetadataCtx.Provider value={METADATA as never}>
-        <MemoryRouter initialEntries={[`/apps/${served.name}/page/start${open ? '?palette=1' : ''}`]}>
+        <MemoryRouter initialEntries={[`${at ?? `/apps/${served.name}/page/start`}${open ? '?palette=1' : ''}`]}>
           <CommandPaletteProvider>
             <Probe />
             <CommandPalette apps={[served]} activeApp={served} objects={OBJECTS} onAppChange={() => {}} dataSource={{ find }} />
@@ -268,10 +278,44 @@ describe('objectstack#46479 — an entry two areas hold', () => {
     expect(where()).toEqual({ pathname: `/apps/${ERP._packageId}/customer`, state: { sidebarArea } });
   });
 
-  it('an address entry opens in its area too', () => {
-    mount(ERP, 'exchange');
-    fireEvent.click(row('Finance › Exchange Rates'));
-    expect(where()).toEqual({ pathname: `/apps/${ERP._packageId}/rates`, state: { sidebarArea: 'finance' } });
+  it.each([
+    ['dashboard', { dashboardName: 'cash' }, 'dashboard/cash'],
+    ['page', { pageName: 'month_end' }, 'page/month_end'],
+    ['report', { reportName: 'ageing' }, 'report/ageing'],
+    ['url', { url: `/apps/${ERP.name}/rates` }, 'rates'],
+    ['component', { componentRef: 'ledger:close' }, 'component/ledger/close'],
+    ['doc', { doc: 'finance_guide' }, 'docs/finance_guide'],
+  ])('a %s entry: one row for each area, one selected at a time, each opening in its own', (type, target, page) => {
+    const shared = { id: 'nav_shared', type, label: 'Shared', ...target };
+    // One object in both, as a host that builds its app in code may write it.
+    const app = { ...ERP, areas: [area('sales', 'Sales', shared), area('finance', 'Finance', shared)] };
+    for (const [path, sidebarArea] of [['Sales › Shared', 'sales'], ['Finance › Shared', 'finance']]) {
+      mount(app, 'shared', { asBuilt: true });
+      expect(paths()).toEqual(['Sales › Shared', 'Finance › Shared']);
+      expect(document.querySelectorAll('[cmdk-item][aria-selected="true"]')).toHaveLength(1);
+      fireEvent.click(row(path));
+      expect(where()).toEqual({ pathname: expect.stringMatching(new RegExp(`${page}$`)), state: { sidebarArea } });
+      cleanup();
+    }
+  });
+
+  it('picked on its own page it turns the sidebar alone: Back does not come to the page again', () => {
+    mount(ERP, 'orders', { at: `/apps/${ERP._packageId}/sales_order` });
+    fireEvent.click(row('Sales › Orders'));
+    expect(where().state).toEqual({ sidebarArea: 'sales' });
+    expect(screen.getByTestId('where')).toHaveAttribute('data-how', 'REPLACE');
+    cleanup();
+    // CONTROL: from another page the pick is a step Back returns from.
+    mount(ERP, 'orders');
+    fireEvent.click(row('Sales › Orders'));
+    expect(screen.getByTestId('where')).toHaveAttribute('data-how', 'PUSH');
+  });
+
+  it('an object in two groups of one menu: one row selected at a time', () => {
+    const group = (id: string) => ({ id, type: 'group', label: id, children: [entry(`${id}_customers`, 'customer', 'Customers')] });
+    mount({ ...ERP, areas: undefined, navigation: [group('North'), group('South')] }, 'customers');
+    expect(paths()).toEqual(['North › Customers', 'South › Customers']);
+    expect(document.querySelectorAll('[cmdk-item][aria-selected="true"]')).toHaveLength(1);
   });
 
   it('an app without areas says nothing of one', () => {
@@ -315,7 +359,7 @@ describe('objectstack#46479 — the report index reads the areas as the palette 
     expect(appShippedReports([foreign, { name: 'elsewhere', _packageId: 'com.example.ledger' }], ERP)).toEqual([foreign]);
   });
 
-  it('orders its sections by the objects of `navigation`, then of each area', () => {
-    expect(navigationObjectOrder(MIXED)).toEqual(['ticket', 'sales_order', 'customer', 'margin', 'invoice', 'payroll', 'contract', 'leave']);
+  it('orders its sections by the objects of each area, then of `navigation`', () => {
+    expect(navigationObjectOrder(MIXED)).toEqual(['sales_order', 'customer', 'margin', 'invoice', 'payroll', 'contract', 'leave', 'ticket']);
   });
 });

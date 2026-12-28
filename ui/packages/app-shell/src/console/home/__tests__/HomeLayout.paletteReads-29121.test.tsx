@@ -179,4 +179,30 @@ describe('Home’s command palette reads no object until it opens (objectstack#2
     await settle();
     expect(metaReads(calls)).toEqual(['object/sys_queue']);
   });
+
+  // objectstack#46479: an app that keeps its entries in areas; one object is in two of them.
+  const areas = (...names: string[][]) =>
+    names.map((objects, n) => ({
+      id: `area_${n}`,
+      label: `Area ${n}`,
+      navigation: objects.map((objectName) => ({ id: `n_${objectName}`, type: 'object', objectName })),
+    }));
+
+  it('an app whose entries are all in areas reads their objects, one of another package by name', async () => {
+    state.apps = [{ name: 'crm', label: 'CRM', _packageId: 'app.crm', areas: areas(['crm_account', 'sys_user'], ['sys_user']) }];
+    const calls = renderHome('/home?palette=1');
+    const probe = await screen.findByTestId('palette-probe');
+    await waitFor(() => expect(probe).toHaveAttribute('data-objects', 'crm_account,crm_contact,sys_user'));
+    expect(metaReads(calls)).toEqual(['object?package=app.crm', 'object/sys_user']);
+  });
+
+  it('bound to no package, it reads the objects of its areas and of its navigation, each once', async () => {
+    state.apps = [
+      { name: 'ops', label: 'Ops', navigation: [{ id: 'q', type: 'object', objectName: 'sys_queue' }], areas: areas(['sys_user'], ['sys_user']) },
+    ];
+    const calls = renderHome('/home?palette=1');
+    const probe = await screen.findByTestId('palette-probe');
+    await waitFor(() => expect(probe).toHaveAttribute('data-objects', 'sys_queue,sys_user'));
+    expect([...metaReads(calls)].sort()).toEqual(['object/sys_queue', 'object/sys_user']);
+  });
 });

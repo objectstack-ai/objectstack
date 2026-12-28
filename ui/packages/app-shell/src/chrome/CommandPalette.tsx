@@ -70,6 +70,7 @@ import { navigationNames } from '../console/appObjectScope.js';
 import { getIcon } from '../utils/getIcon.js';
 import { AppMark } from '../layout/AppMark.js';
 import { areasOnAppAddress, hasAreas, visibleAppAreas } from '../layout/appAreas.js';
+import { pageAddress } from '../layout/areaPages.js';
 import { useAreaLabel } from '../layout/MenuAppAreas.js';
 import { SIDEBAR_AREA_STATE } from '../layout/sidebarAreaElection.js';
 import { useRecentItems } from '../context/RecentItemsProvider.js';
@@ -402,8 +403,13 @@ function CommandPaletteBody(
   // the page holds unsaved edits (objectui#13253): it navigates from a
   // palette item, which no page's link guard sees. Cancel keeps the page and
   // its edits; OK, or a clean page, goes at once.
-  const leaveTo = (to: string, state?: object) =>
-    runCommand(() => confirmUnsavedLeave(() => (state ? navigate(to, { state }) : navigate(to))));
+  // An entry of an area names it in `state` (`navAreaState`); picked on its own
+  // page it only turns the sidebar to that area, so no second history entry of
+  // the page is made, as pressing the area makes none.
+  const leaveTo = (to: string, state?: object) => {
+    const replace = to === pageAddress(location);
+    runCommand(() => confirmUnsavedLeave(() => (state ? navigate(to, { state, replace }) : navigate(to))));
+  };
   // objectstack#39038 — a navigation entry opens where its sidebar row's link
   // does (`resolveHref`): a `_blank` address in a new tab, leaving this page
   // as it is; an address with a scheme by a document load, which the router
@@ -452,7 +458,8 @@ function CommandPaletteBody(
       ? flattenNavigationWithGroups(navEntriesShownToMember(activeApp?.navigation || [], gates))
       : shownAreas.flatMap((area) =>
           flattenNavigationWithGroups(navEntriesShownToMember(area.navigation, gates)).map((leaf) =>
-            hasAreas(shownAreas) ? { ...leaf, area } : leaf,
+            // A copy of the entry: a host may put one entry object in two areas.
+            hasAreas(shownAreas) ? { ...leaf, item: { ...leaf.item }, area } : leaf,
           ),
         );
   const navItems = navLeaves.map((leaf) => leaf.item);
@@ -470,8 +477,9 @@ function CommandPaletteBody(
     const area = navLeafOf.get(item)?.area;
     return area ? `${area.id}/${item.id}` : item.id;
   };
-  /** A row's cmdk value: the rows of one page in two areas need two. */
-  const navRowValue = (item: NavigationItem, value: string): string => (navLeafOf.get(item)?.area ? `${value} ${navRowId(item)}` : value);
+  /** A row's cmdk value: the rows of one page, in two areas or two groups, need two. */
+  const navRowValue = (item: NavigationItem, value: string): string =>
+    navPath(item).length > 0 ? `${value} ${navRowId(item)}` : value;
   /** What tells the sidebar which area the entry was picked in, as pressing that area does. */
   const navAreaState = (item: NavigationItem): object | undefined => {
     const area = navLeafOf.get(item)?.area;
