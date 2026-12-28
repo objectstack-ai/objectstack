@@ -549,7 +549,9 @@ const pt = {
         harmless: "{{subject}}: este ajuste não tem mais nenhum efeito.",
         lost: "{{subject}}: esta restrição não vale mais na nova versão. Defina-a novamente.",
         renamed: "O aplicativo renomeou o cargo para “{{name}}”.",
-        unreadable: "{{subject}}: não é possível ler este ajuste ({{reason}}); por isso, ele não se aplica. Exclua-o e defina-o novamente.",
+        unreadableSet: "{{subject}}: não é possível aplicar este ajuste; por isso, o conjunto não concede nada até que o ajuste seja excluído ou reparado ({{reason}}).",
+        unreadablePosition: "{{subject}}: não é possível aplicar este ajuste; por isso, o cargo não concede nenhum conjunto de permissões até que o ajuste seja excluído ou reparado ({{reason}}).",
+        unreadableObject: "{{subject}}: não é possível aplicar esta configuração; por isso, cada registro só é visível para o proprietário até que a configuração seja excluída ou reparada ({{reason}}).",
         vendorAdded: "O aplicativo adicionou o conjunto de permissões “{{set}}” a “{{position}}”; ele já está em vigor.",
       },
       action: {
