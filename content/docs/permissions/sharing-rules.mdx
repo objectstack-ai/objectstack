@@ -594,8 +594,9 @@ sharedWith: { type: 'position', value: 'finance_manager', withinRecordCompany: t
 ```
 
 A post covers a company when it is in that company, in one of its departments, or
-above it. Take a group with the companies **East** and **South** below it, and a
-finance manager at each of the three:
+above it. A post in a company nested below it does not cover it. Take a group with
+the companies **East** and **South** below it, and a finance manager at each of the
+three:
 
 | The record's company | Manager at East | Manager at South | Manager of the group |
 |:--|:--|:--|:--|
