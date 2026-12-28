@@ -103,6 +103,7 @@ import { useShellPageActionsSlot, useShellSidebarExpandSlot } from '../layout/sh
 import { DesignModeHeaderPins, useObjectPins } from '../layout/DesignModeHeaderPins.js';
 import { headerReadsPins } from '../layout/designModeHeaderPinsModel.js';
 import { useDesignModeActive } from '../layout/designMode.js';
+import { DesignModeRecords, designModeRecordSource, useDesignModeRecordRefusal } from './designModeRecords.js';
 import { recycleBinRefusalLabelsOf, recycleBinRestoreOf } from '../utils/recycleBinRestore.js';
 import { launchConsoleFlow, withAnnouncedUpdateDroppedFields } from '../utils/flowLaunch.js';
 import type { TranslateFn } from '@object-ui/i18n';
@@ -648,8 +649,23 @@ function claimCitedSectionOpen(target: string, opened: string): boolean {
   return true;
 }
 
-export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverride, recordIdOverride, embedded }: RecordDetailViewProps) {
+/** The record header's own entries that change a record, or open what does. */
+const RECORD_WRITING_SYSTEM_ACTIONS: ReadonlySet<string> = new Set([
+  'sys_claim',
+  'sys_record_edit_save',
+  'sys_edit',
+  'sys_duplicate',
+  'sys_change_owner',
+  'sys_move_company',
+  'sys_delete',
+]);
 
+export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, objectNameOverride, recordIdOverride, embedded }: RecordDetailViewProps) {
+  // objectstack#46438 — in the app's Design mode the record is read and never
+  // written, on its page, in a drawer and in a pane alike: everything below
+  // writes through this source, and no field opens for a value it would refuse.
+  const designModeRefusal = useDesignModeRecordRefusal();
+  const dataSource = designModeRecordSource(hostDataSource, designModeRefusal);
   const params = useParams<{
     appName?: string;
     objectName?: string;
@@ -4727,7 +4743,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     toast.error(t('actions.recordStillLoading', { defaultValue: 'This record is still loading. Try again in a moment.' }));
     return undefined;
   };
-  const synthSystemActions: ActionDef[] = (() => {
+  const offeredSystemActions: ActionDef[] = (() => {
     const objectAffordances = resolveRecordHeaderActionGates(objectDef, perms);
     // Object-level gate AND the record-level verdict (objectstack#3821) AND the
     // object's per-record `userActions` predicate (objectui#4213 — see the
@@ -5181,6 +5197,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     }
     return items;
   })();
+  // objectstack#46438 — in the app's Design mode the entries that change a
+  // record stay drawn, off, with the reason: Edit's reason is also why no
+  // field on the page opens. Share, the full page and a copied id write nothing.
+  const synthSystemActions = designModeRefusal === null
+    ? offeredSystemActions
+    : offeredSystemActions.map((action) => (RECORD_WRITING_SYSTEM_ACTIONS.has(String(action.name))
+      ? { ...action, disabled: true, disabledReason: designModeRefusal }
+      : action));
   // objectstack#40011 — a row the page cannot edit in place (a credential or a
   // container) offers "Edit in form": the record form the header's Edit opens,
   // at that field. Offered exactly while that Edit is offered and pressable,
@@ -5779,6 +5803,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // answer. Mounted on every record page with no object named otherwise, so
     // the tree keeps its shape and the page's blocks are not remounted when
     // the read lands or is read again.
+    <DesignModeRecords refusal={designModeRefusal}>
     <ServerReadScope objects={serverReadsRecord && objectName ? [objectName] : NO_SERVER_READ_OBJECTS}>
     {/* objectstack#35892 — a related tab draws the list page's condition row. */}
     <RelatedListConditionsSlotContext.Provider value={renderRelatedListConditions}>
@@ -5875,6 +5900,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             && editVisible
             && !editDisabledByPredicate
             && !editLockedByState
+            && designModeRefusal === null
           }
           // ADR-0162 — a record both closed and held reads as closed: the band
           // keeps the approval's status, and the closed chip names the lock.
@@ -6395,6 +6421,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     </RecordHeaderBarContext.Provider>
     </RelatedListConditionsSlotContext.Provider>
     </ServerReadScope>
+    </DesignModeRecords>
   );
   // A drawer draws this view embedded and is its own host. A page is the host
   // of the drawer its related rows and lookups open over it
@@ -6433,7 +6460,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       pageTitle={recordTitle}
       renderRecord={(level) => (
         <RecordDetailView
-          dataSource={dataSource}
+          dataSource={hostDataSource}
           objects={objects}
           onEdit={onEdit}
           objectNameOverride={level.objectName}

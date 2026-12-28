@@ -183,6 +183,7 @@ const pt = {
     serverFault: 'A ação não foi concluída por causa de um erro no servidor. Tente novamente. Se continuar falhando, fale com o administrador.',
     recordStillLoading: 'Este registro ainda está carregando. Tente novamente em instantes.',
     notRunInPreview: 'As ações são executadas apenas na página real, não nesta pré-visualização.',
+    notRunInDesignMode: 'Esta ação não é executada no modo de design.',
     serviceUnavailable: 'Esta ação precisa de um serviço que não está disponível neste sistema. Entre em contato com o administrador.',
     printInBrowser: 'A impressão em arquivo não está configurada aqui, por isso esta página foi aberta: imprima-a pelo navegador.',
     selectExactlyOneRow: 'Esta ação é executada em um único registro — selecione exatamente uma linha.',

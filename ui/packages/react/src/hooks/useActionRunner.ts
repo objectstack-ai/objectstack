@@ -20,6 +20,7 @@ import {
   type ResultDialogHandler,
 } from '@object-ui/core';
 import { usePreviewMode } from '../context/previewModeFlag.js';
+import { useDesignModeHold } from '../context/designModeHold.js';
 import { useActionRunnerDisplayLocale, useActionRunnerTenantCurrency, useActionRunnerTranslator } from '../context/actionRunnerTranslator.js';
 
 export interface UseActionRunnerOptions {
@@ -94,6 +95,7 @@ export function useActionRunner(
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(context), previewing]);
+  useDesignModeHold(runner);
 
   const execute = useCallback(
     async (action: ActionDef): Promise<ActionResult> => {

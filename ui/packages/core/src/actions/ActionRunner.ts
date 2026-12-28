@@ -732,6 +732,9 @@ export type ToastHandler = (message: string, options?: {
  *   objectstack#44494, `readsPendingRecord`).
  * - `notRunInPreview` — the refusal of every action on a design or preview
  *   surface (objectstack#46307, {@link ActionRunner.holdForPreview}).
+ * - `notRunInDesignMode` — the refusal of an action that does more than open
+ *   an address while the app is in Design mode (objectstack#46438,
+ *   {@link ActionRunner.holdForDesignMode}).
  *
  * The translator is also asked for one text this table does not hold: a
  * handler's early refusal that names an `errorKey` (`ActionRunnerHandler`'s
@@ -771,6 +774,10 @@ const RUNNER_TEXT = {
   notRunInPreview: {
     key: 'actions.notRunInPreview',
     defaultValue: 'Actions run only on the real page, not in this preview.',
+  },
+  notRunInDesignMode: {
+    key: 'actions.notRunInDesignMode',
+    defaultValue: 'This action doesn’t run in Design mode.',
   },
 } as const;
 
@@ -1687,6 +1694,22 @@ function runsPastDataSource(action: ActionDef, actionType: string): boolean {
     || !!(action.api || action.endpoint);
 }
 
+/** The action types that open an address and do nothing else. */
+const NAVIGATING_ACTION_TYPES: ReadonlySet<string> = new Set(['url', 'navigation']);
+
+/**
+ * Does dispatching this action only take the person to an address? What a
+ * runner held in Design mode still does (objectstack#46438). A list of what is
+ * known to navigate, never of what writes: a dialog, a form or a type a host
+ * registered under a name of its own is held until it is known to do no more.
+ */
+function onlyNavigates(action: ActionDef, actionType: string): boolean {
+  if (isUpdateOperationAction(action)) return false;
+  return NAVIGATING_ACTION_TYPES.has(actionType)
+    // The runner's own fallback for a def with no type (`dispatchByType`).
+    || (!action.type && !action.actionType && !!action.navigate);
+}
+
 export class ActionRunner {
   private handlers = new Map<string, ActionRunnerHandler>();
   private scripts = new Map<string, ActionRunnerHandler>();
@@ -1703,6 +1726,8 @@ export class ActionRunner {
   private tenantCurrency: (() => string | undefined) | null;
   /** Nothing handed to this runner runs — see {@link ActionRunner.holdForPreview}. */
   private previewHeld = false;
+  /** Only what navigates runs — see {@link ActionRunner.holdForDesignMode}. */
+  private designModeHeld = false;
   /** Who {@link ActionRunner.subscribeContext} tells of a context change. */
   private readonly contextListeners = new Set<() => void>();
 
@@ -1821,6 +1846,21 @@ export class ActionRunner {
     const held = this.scopedTo({});
     held.holdForPreview();
     return held;
+  }
+
+  /**
+   * Hold this runner while the app is in Design mode, or let it go again
+   * (objectstack#46438). An action that opens an address (`url`, `navigation`)
+   * runs as before, so a person designing the app still moves through it; any
+   * other asks nothing, opens nothing and sends nothing, and the person is told
+   * that it does not run in Design mode.
+   *
+   * Unlike {@link ActionRunner.holdForPreview} it ends: the mode is turned on
+   * and off over a page that stays, so the page keeps its runner and what its
+   * blocks wrote onto the runner's context.
+   */
+  holdForDesignMode(held: boolean): void {
+    this.designModeHeld = held;
   }
 
   /**
@@ -1952,7 +1992,8 @@ export class ActionRunner {
    */
   async execute(action: ActionDef, callContext?: Partial<ActionContext>): Promise<ActionResult> {
     if (callContext) return this.scopedTo(callContext).execute(action);
-    if (this.previewHeld) return this.refuseInPreview();
+    if (this.previewHeld) return this.refuseHeld(RUNNER_TEXT.notRunInPreview);
+    if (this.heldInDesignMode(action)) return this.refuseHeld(RUNNER_TEXT.notRunInDesignMode);
     try {
       // `ActionDef` accepts any key of any type, so a typo (`targt`) and a
       // retired key (`execute`) both reach here having type-checked. Neither
@@ -2278,7 +2319,9 @@ export class ActionRunner {
     }
 
     // One sentence for the chain, not one per action in it.
-    if (this.previewHeld) return this.refuseInPreview();
+    if (this.previewHeld) return this.refuseHeld(RUNNER_TEXT.notRunInPreview);
+    // Held whole, or the page would leave with half of the chain done.
+    if (actions.some((action) => this.heldInDesignMode(action))) return this.refuseHeld(RUNNER_TEXT.notRunInDesignMode);
 
     if (mode === 'parallel') {
       const results = await Promise.allSettled(
@@ -2314,17 +2357,22 @@ export class ActionRunner {
   }
 
   /**
-   * What a held runner answers to every dispatch. A caller that shows the
+   * What a held runner answers to a dispatch it does not run. A caller that shows the
    * outcome itself (`reportsRefusal`, `reportsSuccess`: a bulk run's result
    * panel, one dispatch per record) reads the sentence off `error` and gets no
    * toast. An action's own `toast.showOnError: false` does not silence it: that
    * is about the action's failures, and this action never ran.
    */
-  private refuseInPreview(): ActionResult {
-    const error = this.runnerText(RUNNER_TEXT.notRunInPreview);
+  private refuseHeld(text: RunnerText): ActionResult {
+    const error = this.runnerText(text);
     const callerShowsIt = this.context.reportsRefusal === true || this.context.reportsSuccess === true;
     if (!callerShowsIt) this.toastHandler?.(error, { type: 'info' });
     return { success: false, error };
+  }
+
+  /** Whether Design mode holds this action ({@link ActionRunner.holdForDesignMode}). */
+  private heldInDesignMode(action: ActionDef): boolean {
+    return this.designModeHeld && !onlyNavigates(action, resolveDispatchType(action, (name) => this.handlers.has(name)));
   }
 
   /**
@@ -3946,6 +3994,7 @@ export class ActionRunner {
     scoped.displayLocale = this.displayLocale;
     scoped.tenantCurrency = this.tenantCurrency;
     scoped.previewHeld = this.previewHeld;
+    scoped.designModeHeld = this.designModeHeld;
     return scoped;
   }
 

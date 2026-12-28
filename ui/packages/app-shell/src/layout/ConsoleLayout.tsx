@@ -12,6 +12,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AppShell } from '@object-ui/layout';
 import { cn } from '@object-ui/components';
+import { DesignModeActions } from '@object-ui/react';
 import { resolveAffordance } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -362,6 +363,8 @@ export function ConsoleLayout({
         its column into it). */}
     <SidebarDocsNavSlotProvider>
     <DesignModeProvider value={designMode}>
+    {/* objectstack#46438 — nor does an action change a record under the mode. */}
+    <DesignModeActions active={designMode.active}>
     {/* objectstack#36820 — the row menus of every grid on the shell's pages
         preview a staged header arrangement, as the header does. */}
     <DesignModeStagedPinsBridge changes={designMode.changes}>
@@ -500,6 +503,7 @@ export function ConsoleLayout({
       {chatDock.sheet}
     </AppShell>
     </DesignModeStagedPinsBridge>
+    </DesignModeActions>
     </DesignModeProvider>
     </SidebarDocsNavSlotProvider>
     </PhonePageBarProvider>
