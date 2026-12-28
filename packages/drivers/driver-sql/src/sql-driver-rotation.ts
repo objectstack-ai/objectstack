@@ -44,6 +44,7 @@ import {
   AUDIT_TIMESTAMP_COLUMNS, MYSQL_DATETIME_PRECISION, NUMERIC_SCALAR_TYPES, declaredValueShapes,
   declaresColumnNotNull, isDeferredDdlLockWaitRefusal, isMultiValuedColumn, isNowDefaultValue,
 } from './sql-driver-top-level.js';
+import { OBJECT_LOCK_TABLE, ensureObjectLockTable, mysqlGivesObjectLocks } from './sql-driver-object-lock-mysql.js';
 import { withVarcharWidths } from './sql-driver-value-refusal.js';
 import type { IntrospectedColumn, SqlDriver } from './sql-driver.js';
 import { isInstantColumnType } from './date-on-instant-column.js';
@@ -813,6 +814,12 @@ export class RotationFacet {
     );
     if (usesAutoNumber && !this.deferredDdl) {
       await this.ensureSequencesTable();
+    }
+    // [#45965] MySQL's table of object locks, now for the same reason. Only what asks for the lock needs it, so a failure stops no start.
+    if (this.isMysql && !this.deferredDdl && mysqlGivesObjectLocks(this.knex)) {
+      await ensureObjectLockTable(this.knex).catch((error: unknown) => {
+        this.logger.warn(`[driver-sql] The table ${OBJECT_LOCK_TABLE} is not ready: what takes the lock of an object fails until it is.`, { error: String(error) });
+      });
     }
   }
 
