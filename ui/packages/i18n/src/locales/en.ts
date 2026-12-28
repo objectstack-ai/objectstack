@@ -638,6 +638,7 @@ const en = {
       limitReached: "This month's online previews are used up. Please download the file.",
       viewOnlyCannotShow: 'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
       viewOnlyBusy: 'The preview service is busy. Try again in a moment.',
+      viewOnlyLimitReached: "This month's online previews are used up.",
       viewOnlySheets: 'Showing the first {{limit}} rows of each sheet.',
       retry: 'Try again',
       print: 'Print',

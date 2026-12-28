@@ -403,6 +403,7 @@ const de = {
       limitReached: "Die Online-Vorschauen für diesen Monat sind aufgebraucht. Bitte laden Sie die Datei herunter.",
       viewOnlyCannotShow: "Diese Datei kann hier nicht angezeigt werden, und Sie dürfen sie nicht herunterladen. Wenden Sie sich an jemanden, der diesen Datensatz bearbeiten darf.",
       viewOnlyBusy: "Der Vorschaudienst ist ausgelastet. Versuchen Sie es gleich noch einmal.",
+      viewOnlyLimitReached: "Die Online-Vorschauen für diesen Monat sind aufgebraucht.",
       viewOnlySheets: "Es werden die ersten {{limit}} Zeilen jedes Blatts angezeigt.",
       retry: "Erneut versuchen",
       print: "Drucken",

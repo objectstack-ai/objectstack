@@ -212,6 +212,7 @@ const DEFAULT_COPY: Record<string, string> = {
   'fields.filePreview.viewOnlyCannotShow':
     'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
   'fields.filePreview.viewOnlyBusy': 'The preview service is busy. Try again in a moment.',
+  'fields.filePreview.viewOnlyLimitReached': "This month's online previews are used up.",
   'fields.filePreview.viewOnlySheets': 'Showing the first {{limit}} rows of each sheet.',
   'fields.filePreview.retry': 'Try again',
   'fields.filePreview.print': 'Print',
@@ -956,7 +957,12 @@ export function FilePreviewDialog({
   } else if (doorRefusal === 'passwordProtected') {
     body = notice(<Lock className="size-10" aria-hidden="true" />, t('fields.filePreview.passwordProtected'), 'password-protected', downloadButton);
   } else if (doorRefusal === 'limitReached') {
-    body = notice(<FileX className="size-10" aria-hidden="true" />, t('fields.filePreview.limitReached'), 'limit-reached', downloadButton);
+    body = notice(
+      <FileX className="size-10" aria-hidden="true" />,
+      t(access === 'view' ? 'fields.filePreview.viewOnlyLimitReached' : 'fields.filePreview.limitReached'),
+      'limit-reached',
+      access === 'view' ? null : downloadButton,
+    );
   } else if (doorRefusal === 'converterBusy') {
     body = notice(
       <AlertTriangle className="size-10" aria-hidden="true" />,

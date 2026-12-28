@@ -412,6 +412,7 @@ const es = {
       limitReached: "Se han agotado las vistas previas en línea de este mes. Descarga el archivo.",
       viewOnlyCannotShow: "Este archivo no se puede mostrar aquí y no tiene permiso para descargarlo. Pídaselo a alguien que pueda editar este registro.",
       viewOnlyBusy: "El servicio de vista previa está ocupado. Inténtelo de nuevo en un momento.",
+      viewOnlyLimitReached: "Se han agotado las vistas previas en línea de este mes.",
       viewOnlySheets: "Se muestran las primeras {{limit}} filas de cada hoja.",
       retry: "Reintentar",
       print: "Imprimir",

@@ -407,6 +407,7 @@ const pt = {
       limitReached: "As pré-visualizações on-line deste mês se esgotaram. Baixe o arquivo.",
       viewOnlyCannotShow: "Este arquivo não pode ser exibido aqui, e você não tem permissão para baixá-lo. Peça a alguém que possa editar este registro.",
       viewOnlyBusy: "O serviço de visualização está ocupado. Tente novamente em instantes.",
+      viewOnlyLimitReached: "As pré-visualizações on-line deste mês se esgotaram.",
       viewOnlySheets: "Exibindo as primeiras {{limit}} linhas de cada planilha.",
       retry: "Tentar novamente",
       print: "Imprimir",

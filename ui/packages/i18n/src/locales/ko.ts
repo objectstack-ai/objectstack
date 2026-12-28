@@ -403,6 +403,7 @@ const ko = {
       limitReached: "이번 달 온라인 미리보기 횟수를 모두 사용했습니다. 파일을 다운로드하세요.",
       viewOnlyCannotShow: "이 파일은 여기에서 표시할 수 없으며 다운로드할 권한도 없습니다. 이 레코드를 편집할 수 있는 사람에게 문의하세요.",
       viewOnlyBusy: "미리보기 서비스가 사용 중입니다. 잠시 후 다시 시도하세요.",
+      viewOnlyLimitReached: "이번 달 온라인 미리보기 횟수를 모두 사용했습니다.",
       viewOnlySheets: "각 시트의 처음 {{limit}}개 행을 표시합니다.",
       retry: "다시 시도",
       print: "인쇄",

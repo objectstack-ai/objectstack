@@ -441,6 +441,7 @@ const zhHant = {
       limitReached: '本月的線上預覽次數已用完，請下載檢視。',
       viewOnlyCannotShow: '這個檔案不能線上檢視，你也沒有下載權限。如有需要，請聯絡能修改這條記錄的人。',
       viewOnlyBusy: '預覽服務繁忙，請稍後重試。',
+      viewOnlyLimitReached: '本月的線上預覽次數已用完。',
       viewOnlySheets: '僅顯示每個工作表的前 {{limit}} 行。',
       retry: '重試',
       print: '列印',

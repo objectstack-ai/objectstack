@@ -407,6 +407,7 @@ const fr = {
       limitReached: "Les aperçus en ligne de ce mois sont épuisés. Veuillez télécharger le fichier.",
       viewOnlyCannotShow: "Ce fichier ne peut pas être affiché ici et vous n'êtes pas autorisé à le télécharger. Adressez-vous à une personne qui peut modifier cet enregistrement.",
       viewOnlyBusy: "Le service d'aperçu est occupé. Réessayez dans un instant.",
+      viewOnlyLimitReached: "Les aperçus en ligne de ce mois sont épuisés.",
       viewOnlySheets: "Affichage des {{limit}} premières lignes de chaque feuille.",
       retry: "Réessayer",
       print: "Imprimer",
