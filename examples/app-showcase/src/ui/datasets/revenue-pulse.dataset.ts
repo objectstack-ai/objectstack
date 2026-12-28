@@ -80,6 +80,48 @@ export const ShowcaseInvoiceDataset = defineDataset({
   ],
 });
 
+/**
+ * Invoice line analytics — what was sold, over showcase_invoice_line. Quantities
+ * only: a line's amount is in its invoice's currency, so a sum of amounts would
+ * add euros to yen (see `total_home_sum` above). `category` and `account` read
+ * through a relationship, which `include` declares.
+ */
+export const ShowcaseInvoiceLineDataset = defineDataset({
+  name: 'showcase_invoice_line_metrics',
+  label: 'Invoice Line Metrics',
+  object: 'showcase_invoice_line',
+  include: ['product', 'invoice'],
+  dimensions: [
+    {
+      name: 'product', label: 'Product', field: 'product', type: 'lookup',
+      description: 'The product on the invoice line; results show the product name.',
+      synonyms: ['item', 'article', '产品', '商品'],
+    },
+    {
+      name: 'category', label: 'Category', field: 'product.category', type: 'lookup',
+      description: 'The category the product belongs to, exactly as entered on the product.',
+      synonyms: ['product category', 'product group', '产品分类'],
+    },
+    {
+      name: 'account', label: 'Account', field: 'invoice.account', type: 'lookup',
+      description: 'The customer company the invoice of the line is billed to; results show the account name.',
+      synonyms: ['customer', 'client', '客户'],
+    },
+  ],
+  measures: [
+    {
+      name: 'quantity', label: 'Quantity', aggregate: 'sum', field: 'quantity', format: '0,0',
+      description: 'The sum of the quantities on the invoice lines, on invoices at every status.',
+      synonyms: ['quantity sold', 'units sold', '数量', '销售数量'],
+    },
+    {
+      name: 'line_count', label: 'Lines', aggregate: 'count',
+      description: 'How many invoice lines there are, on invoices at every status.',
+      synonyms: ['number of lines', '行数', '发票行数'],
+    },
+  ],
+});
+
 /** Account analytics — counts / revenue by industry / region over showcase_account. */
 export const ShowcaseAccountDataset = defineDataset({
   name: 'showcase_account_metrics',

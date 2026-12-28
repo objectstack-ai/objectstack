@@ -326,7 +326,8 @@ export const COVERAGE = {
   },
   relationships: {
     coveredBy: [
-      'lookup → project.account, category.parent (self-referencing tree)',
+      'lookup → project.account, business_unit.parent (self-referencing)',
+      'tree → category.parent',
       'master_detail → task.project, project_membership.{team,project}',
       'many-to-many → showcase_project_membership junction',
     ],

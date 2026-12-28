@@ -27,6 +27,7 @@ export const Product = ObjectSchema.create({
     name: Field.text({ label: 'Name', required: true, searchable: true, maxLength: 120, group: 'product' }),
     sku: Field.text({ label: 'SKU', searchable: true, maxLength: 40, group: 'product' }),
     description: Field.text({ label: 'Description', maxLength: 200, group: 'product' }),
+    category: Field.lookup('showcase_category', { label: 'Category', group: 'product' }),
     unit_price: Field.currency({ label: 'Unit Price', min: 0, group: 'pricing' }),
     active: Field.boolean({ label: 'Active', defaultValue: true, group: 'product' }),
   },
