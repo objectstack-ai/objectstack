@@ -20,6 +20,11 @@
  * organization reads as one with no company. With no holder at any level the
  * position is one nobody holds.
  *
+ * A level ends the climb with a holder whose assignment is current
+ * (`isGrantActive`, `@objectstack/core`). Holders there whose assignment has
+ * ended, or has not begun, are asked beside them. Where no level has a current
+ * holder, the first level with any answers.
+ *
  * With fewer than two counted companies there are no levels, and every holder in
  * the organization is asked: {@link ApproverCompanyLevels.of} answers nothing.
  *
@@ -37,8 +42,8 @@
  *
  * ## What is not read
  *
- * Whether a unit is switched off, and the dates of an assignment: this is an
- * addressing read, which keeps its lapsed holders
+ * Whether a unit is switched off. A lapsed assignment is not dropped, only
+ * ranked: this is an addressing read, which keeps its lapsed holders
  * (`ApproverHolders.expandPositionUsers`). A membership counts within its dates.
  *
  * ## The count
@@ -98,6 +103,8 @@ export function subjectOfRequest(raw: { object_name?: unknown; record_id?: unkno
 export interface HeldPlace {
   readonly user: string;
   readonly unit: string;
+  /** The assignment is inside its dates; a membership tier, which has none, always is. */
+  readonly current: boolean;
 }
 
 /** `items` in reads of at most {@link IN_CHUNK} ids. */
@@ -187,14 +194,17 @@ export class ApproverCompanyLevels {
 
   /**
    * The people of `places` who stand at the nearest level of a record of
-   * `company` that any of them stands at. Empty when none stands at a level.
+   * `company` that a current holder stands at, or else that any of them stands
+   * at. Empty when none stands at a level.
    */
   async nearest(places: readonly HeldPlace[], company: string | null): Promise<ReadonlySet<string>> {
     const above = await this.companiesFrom(company);
     const owning = await resolveOwningCompanies(places.map(({ unit }) => unit), this.units);
+    let lapsed: readonly HeldPlace[] = [];
     for (const level of above) {
       const holders = places.filter(({ unit }) => owning.get(unit) === level);
-      if (holders.length) return new Set(holders.map(({ user }) => user));
+      if (holders.some(({ current }) => current)) return new Set(holders.map(({ user }) => user));
+      if (!lapsed.length) lapsed = holders;
     }
     // The last level: the units with no company above them, under the group's top.
     const outside = [...new Set(places.map(({ unit }) => unit))].filter((unit) => owning.get(unit) === null);
@@ -203,14 +213,15 @@ export class ApproverCompanyLevels {
       const under = await resolveOwningCompanies(outside, this.units.under(top));
       for (const [unit, answer] of under) if (answer === top) head.add(unit);
     }
-    return new Set(places.filter(({ unit }) => head.has(unit)).map(({ user }) => user));
+    const last = places.filter(({ unit }) => head.has(unit));
+    return new Set((lapsed.length && !last.some(({ current }) => current) ? lapsed : last).map(({ user }) => user));
   }
 
-  /** The units each of `users` is a member of now, as places. */
-  async memberPlaces(users: readonly string[]): Promise<HeldPlace[]> {
+  /** The units each of `users` is a member of now, as places; the value of each is whether their post is current. */
+  async memberPlaces(users: ReadonlyMap<string, boolean>): Promise<HeldPlace[]> {
     const nowMs = Date.now();
     const places: HeldPlace[] = [];
-    for (const chunk of chunksOf([...new Set(users)])) {
+    for (const chunk of chunksOf([...users.keys()])) {
       const rows = await this.readRows(
         MEMBER, { user_id: { $in: chunk }, organization_id: this.organizationId },
         ['user_id', 'business_unit_id', ...UNIT_MEMBERSHIP_DATE_COLUMNS],
@@ -218,7 +229,8 @@ export class ApproverCompanyLevels {
       );
       for (const row of rows ?? []) {
         if (!row.user_id || !row.business_unit_id || !isUnitMembershipActive(row, nowMs)) continue;
-        places.push({ user: String(row.user_id), unit: String(row.business_unit_id) });
+        const user = String(row.user_id);
+        places.push({ user, unit: String(row.business_unit_id), current: users.get(user) === true });
       }
     }
     return places;

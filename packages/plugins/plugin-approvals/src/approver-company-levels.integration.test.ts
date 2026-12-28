@@ -69,10 +69,10 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
     objectDef('sys_user', ['name', 'email']),
     { ...objectDef('sys_organization', ['name', 'slug', 'parent_organization_id']), systemFields: { tenant: false } },
     objectDef('sys_member', ['user_id', 'organization_id', 'role', 'valid_until']),
-    objectDef('sys_user_position', ['user_id', 'position', 'organization_id', 'business_unit_id']),
+    objectDef('sys_user_position', ['user_id', 'position', 'organization_id', 'business_unit_id', 'valid_from', 'valid_until']),
     objectDef('sys_user_permission_set', ['user_id', 'permission_set', 'organization_id']),
     objectDef('sys_notification', ['topic', 'source_object', 'source_id']),
-    objectDef('crm_deal', ['title']),
+    objectDef('crm_deal', ['title', 'owner']),
     SysBusinessUnit, SysBusinessUnitMember, ...(await packageObjects()),
   ]) engine.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
   await engine.syncSchemas();
@@ -99,18 +99,20 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
   for (const user of ['u_sub', 'u_hand', 'u_named']) await person(user);
   await person('u_boss', 'owner');
   await insert('sys_user_permission_set', { user_id: 'u_boss', permission_set: 'organization_admin' });
-  const post = async (position: string, user: string, at: string | null) => {
+  const post = async (position: string, user: string, at: string | null, dates: Record<string, string> = {}) => {
     await person(user);
-    await insert('sys_user_position', { user_id: user, position, business_unit_id: at });
+    await insert('sys_user_position', { user_id: user, position, business_unit_id: at, ...dates });
   };
+  const leave = (position: string, user: string) => engine.delete('sys_user_position', { where: { user_id: user, position }, multi: true, ...SYS } as any);
   for (const [position, held] of Object.entries(posts)) for (const [user, at] of held) await post(position, user, at);
 
   const tenancy = { posture: 'group' };
   const errors: any[] = [];
+  const warns: any[] = [];
   const emits: any[] = [];
   const svc = new ApprovalService({
     engine: engine as any, tenancyPosture: () => tenancy.posture,
-    logger: { info() {}, warn() {}, debug() {}, error: (...args: any[]) => { errors.push(args); } } as any,
+    logger: { info() {}, debug() {}, warn: (...args: any[]) => { warns.push(args); }, error: (...args: any[]) => { errors.push(args); } } as any,
   });
   svc.attachMessaging({ emit: async (event: any) => { emits.push(event); } } as any);
   const deal = async (id: string, company: string | null) => {
@@ -136,7 +138,7 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
   const actions = (id: string, action: string): Promise<any[]> =>
     engine.find('sys_approval_action', { where: { request_id: id, action }, ...SYS });
   const seen = async (ctx: any) => (await svc.listRequests({ status: 'pending' }, ctx)).map((r) => r.id).sort();
-  return { engine, svc, insert, unit, post, deal, open, stored, actions, seen, errors, emits, tenancy, lookUp: positionStepSourceOf(svc) };
+  return { engine, svc, insert, unit, post, leave, deal, open, stored, actions, seen, errors, warns, emits, tenancy, lookUp: positionStepSourceOf(svc) };
 }
 type Rig = Awaited<ReturnType<typeof boot>>;
 
@@ -188,6 +190,35 @@ describe('whom a position leads to, by the company of the record', () => {
     expect(await slates(rig, 'free', ['coA', 'coB1', 'coB', null])).toEqual({
       coA: ['f_two', 't_a'], coB1: ['f_two'], coB: ['u_boss'], null: ['u_boss'],
     });
+  });
+
+  it('⭐ an assignment that has ended, or not begun, ends the climb only where no level has a current one', async () => {
+    const rig = await boot(GROUP, { mgr: [['m_top', 'grp']], beside: [['s_now', 'coB'], ['s_top', 'grp']] });
+    const ended = { valid_until: '2020-01-01T00:00:00.000Z' };
+    const later = { valid_from: '2999-01-01T00:00:00.000Z' };
+    await rig.post('mgr', 'm_was', 'deptB1', ended);
+    await rig.post('mgr', 'm_will', 'coB', later);
+    // Beside a current holder of the same level they are asked, as everywhere.
+    await rig.post('beside', 's_was', 'coB', ended);
+    // Everywhere lapsed: the first level with one, so a step that asks somebody today still does.
+    await rig.post('past', 'p_b', 'coB', ended);
+    await rig.post('past', 'p_top', 'grp', ended);
+    // A post without a unit, by its own dates; a membership tier has none.
+    await rig.post('free', 'f_was', null, ended);
+    await rig.insert('sys_business_unit_member', { user_id: 'f_was', business_unit_id: 'coB1' });
+    await rig.engine.insert('sys_user', { id: 't_b', name: 't_b', email: 't_b@example.com', organization_id: ORG }, SYS);
+    await rig.insert('sys_member', { user_id: 't_b', role: 'free' });
+    await rig.insert('sys_business_unit_member', { user_id: 't_b', business_unit_id: 'coB' });
+    expect(await slates(rig, 'mgr', ['coB1', 'coB', null])).toEqual({ coB1: ['m_top'], coB: ['m_top'], null: ['m_top'] });
+    expect(await slates(rig, 'beside', ['coB1'])).toEqual({ coB1: ['s_now', 's_was'] });
+    expect(await slates(rig, 'past', ['coB1', 'coA'])).toEqual({ coB1: ['p_b'], coA: ['p_top'] });
+    expect(await slates(rig, 'free', ['coB1'])).toEqual({ coB1: ['t_b'] });
+
+    // The door at a slot that names the position answers the same.
+    const request = await rig.open('door', 'coB1', POSITION('beside'));
+    await rig.svc.reassign(request.id, { to: 'position:mgr' } as any, as('s_now', ['beside']));
+    expect(await rig.seen(as('m_was', ['mgr']))).toEqual([]);
+    expect(await rig.seen(as('m_top', ['mgr']))).toEqual([request.id]);
   });
 
   it('with one counted company, and with none, every holder is asked, for one more read', async () => {
@@ -306,6 +337,17 @@ describe('the steps pending when the second company starts to count', () => {
     expect((await moved.stored(second.id)).slate).toEqual(['m_b']);
   });
 
+  it('a unit that changes its organization has both looked up, the one it left and the one it entered', async () => {
+    const rig = await boot(ONE.filter(([id]) => id !== 'coA' && id !== 'deptA'), { mgr: [['m_a', 'grp'], ['m_b', 'coB']] });
+    await rig.insert('sys_business_unit', { id: 'coX', name: 'coX', kind: 'company', active: true, organization_id: 'org_g' });
+    const asked: unknown[] = [];
+    bindCompanyStructureHook(rig.engine as any, (organization) => { asked.push(organization); return rig.lookUp(organization); });
+    const request = await rig.open('d1', 'coB', POSITION('mgr'));
+    await rig.engine.update('sys_business_unit', { id: 'coX', organization_id: ORG }, SYS);
+    expect(asked.sort()).toEqual([ORG, 'org_g']);
+    expect((await rig.stored(request.id)).slate).toEqual(['m_b']);
+  });
+
   it('a unit renamed, or a department added, reads no pending request', async () => {
     const rig = await withHook(ONE, both);
     await rig.open('d1', 'coB', POSITION('mgr'));
@@ -327,6 +369,28 @@ describe('the steps pending when the second company starts to count', () => {
     expect(now.cfg.__approversByCompany).toBe(true);
     for (const [user, status] of [['m_a3', 'pending'], ['m_b', 'pending'], ['u_hand', 'approved']]) {
       expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as(user!))).request.status, user).toBe(status);
+    }
+  });
+
+  it('⭐ whoever handed their slot on is not asked again: the slot counts for them with the person who got it', async () => {
+    const rig = await withHook(ONE, { ...both, cfo: [['m_b', 'coB'], ['c_a', 'deptA']] });
+    const open = (id: string, approvers: any[], behavior = 'unanimous') => rig.open(id, 'coB', approvers, { behavior });
+    const handed = await open('d1', POSITION('mgr'));
+    const first = await open('d2', POSITION('mgr'), 'first_response');
+    // Their slot in one group handed on; the other group leads to them as well.
+    const groups = await open('d3', [...POSITION('mgr', 'line'), ...POSITION('cfo', 'money')], 'per_group');
+    // The person who got it has approved: nobody else is left, so they are asked once more.
+    const done = await open('d4', POSITION('mgr'));
+    for (const { id } of [handed, first, done]) await rig.svc.reassign(id, { to: 'u_hand' } as any, as('m_b'));
+    await rig.svc.decide(done.id, { decision: 'approve' } as any, as('u_hand'));
+    await rig.svc.reassign(groups.id, { to: 'u_named' } as any, as('m_a'));
+    await makeSecond(rig);
+    for (const { id } of [handed, first]) expect((await rig.stored(id)).slate).toEqual(['u_hand']);
+    expect((await rig.stored(handed.id)).cfg.__approverGroups).toEqual({ u_hand: ['#0'] });
+    expect((await rig.stored(groups.id)).slate).toEqual(['m_b', 'u_named']);
+    expect((await rig.stored(done.id)).slate).toEqual(['u_hand']);
+    for (const { id } of [handed, first, done]) {
+      expect((await rig.svc.decide(id, { decision: 'approve' } as any, as('u_hand'))).request.status).toBe('approved');
     }
   });
 
@@ -378,6 +442,76 @@ describe('the steps pending when the second company starts to count', () => {
     expect((await rig.stored(fallback.id)).slate).toEqual(['m_b']);
     expect((await rig.stored(escalated.id)).slate).toEqual(['v_b']);
     expect((await rig.svc.decide(escalated.id, { decision: 'approve' } as any, as('v_b'))).request.status).toBe('approved');
+  });
+
+  it('⭐ a slot of an escalation, or of positions alone, is looked up though its person has left the position', async () => {
+    const rig = await withHook(ONE, { ...both, vp: [['v_a', 'deptA'], ['v_b', 'coB'], ['v_c', 'coB']] });
+    const VPS = [{ type: 'expression', value: "['vp']", resolveAs: 'position' }];
+    const escalation = { action: 'reassign', escalateTo: 'vp', timeoutHours: 1 };
+    const escalated = await rig.open('d1', 'coB', POSITION('mgr'), { behavior: 'unanimous', escalation });
+    await (rig.svc as any).escalateRequest(await rig.stored(escalated.id), escalation);
+    const steps = [
+      escalated,
+      await rig.open('d2', 'coB', VPS, { behavior: 'unanimous' }),
+      await rig.open('d3', 'coB', VPS),
+      // Counted by group: the group says which entry asked, beside another one.
+      await rig.open('d4', 'coB', [...VPS, { type: 'field', value: 'owner' }], { behavior: 'unanimous' }),
+    ];
+    for (const { id } of steps) expect((await rig.stored(id)).slate).toEqual(['v_a', 'v_b', 'v_c']);
+    // An escalation that found nobody to hand to moved nothing: its step's own approvers are looked up.
+    const kept = await rig.open('d5', 'coB', POSITION('mgr'), { escalation: { ...escalation, escalateTo: 'nobody' } });
+    await (rig.svc as any).escalateRequest(await rig.stored(kept.id), { ...escalation, escalateTo: 'nobody' });
+    // One that names a person asks that person.
+    const named = await rig.open('d6', 'coB', POSITION('mgr'), { escalation: { ...escalation, escalateTo: 'm_a' } });
+    await (rig.svc as any).escalateRequest(await rig.stored(named.id), { ...escalation, escalateTo: 'm_a' });
+
+    await rig.leave('vp', 'v_c');
+    rig.warns.length = 0;
+    await makeSecond(rig);
+    for (const { id } of steps) {
+      expect(await rig.stored(id)).toMatchObject({ slate: ['v_b'], cfg: { __approversByCompany: true } });
+      expect(await rig.seen(as('v_a'))).toEqual([]);
+      expect((await rig.svc.decide(id, { decision: 'approve' } as any, as('v_b'))).request.status).toBe('approved');
+    }
+    expect((await rig.stored(kept.id)).slate).toEqual(['m_b']);
+    expect((await rig.stored(named.id)).slate).toEqual(['m_a']);
+    expect(rig.warns).toEqual([]);
+  });
+
+  it('⭐ a slot it cannot place is kept, said at warn, and looked up again until it can be', async () => {
+    const rig = await withHook(ONE, { mgr: [['m_a', 'deptA'], ['m_b', 'coB'], ['m_c', 'deptA']] });
+    // The first to answer decides, so no groups are stored: an expression's slot does not say which entry asked.
+    const request = await rig.open('d1', 'coB', [{ type: 'expression', value: "['mgr']", resolveAs: 'position' }, { type: 'user', value: 'u_named' }]);
+    await rig.leave('mgr', 'm_c');
+    await makeSecond(rig);
+    const first = await rig.stored(request.id);
+    expect(first.slate).toEqual(['m_b', 'm_c', 'u_named']);
+    expect(first.cfg.__approversByCompany).toBeUndefined();
+    const said = () => rig.warns.filter(([, meta]) => meta?.request === request.id).map(([, meta]) => meta.approvers);
+    expect(said()).toEqual([['m_c']]);
+    expect(await rig.lookUp()).toEqual({ resolved: 0, changed: 0, failed: 1 });
+    expect(said()).toHaveLength(2);
+    await rig.post('mgr', 'm_c', 'deptA');
+    expect(await rig.lookUp()).toEqual({ resolved: 1, changed: 1, failed: 0 });
+    expect(await rig.stored(request.id)).toMatchObject({ slate: ['m_b', 'u_named'], cfg: { __approversByCompany: true } });
+  });
+
+  it('⭐ at start: the plugin looks them up when the kernel is ready, not before', async () => {
+    const rig = await boot(ONE, both);
+    const request = await rig.open('d1', 'coB', POSITION('mgr'));
+    await makeSecond(rig);
+    const ready: Array<() => Promise<void> | void> = [];
+    await new ApprovalsServicePlugin({ disableAutoHooks: true }).start({
+      hook: (name: string, run: () => Promise<void>) => { if (name === 'kernel:ready') ready.push(run); },
+      getService: (name: string) => {
+        if (name === 'objectql') return rig.engine;
+        throw new Error(`no service '${name}'`);
+      },
+      registerService() {}, logger: { info() {}, warn() {}, error() {}, debug() {} },
+    } as any);
+    expect((await rig.stored(request.id)).slate).toEqual(['m_a', 'm_b']);
+    for (const run of ready) await run();
+    expect((await rig.stored(request.id)).slate).toEqual(['m_b']);
   });
 
   it('at start: once for an organization that has several companies already', async () => {

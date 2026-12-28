@@ -245,7 +245,7 @@ import {
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApprovalSubject } from './approval-service/approver-company-levels.js';
-import { reresolvePositionSteps, type PositionStepSource } from './approval-service/approver-reresolution.js';
+import { ESCALATION_NOT_APPLIED, reresolvePositionSteps, type PositionStepSource } from './approval-service/approver-reresolution.js';
 import { linkMayDecideFor, personOfLinkSlot } from './approval-service/action-link-slot.js';
 import { approvalOrgScope, type ApprovalOrgScope } from './approval-service/organization-scope.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
@@ -8738,11 +8738,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'escalate',
       actor_id: null,
       comment: `${action}${escalateTo ? ` → ${escalateTo}` : ''}`
-        + (unresolved !== undefined ? ` — not applied: ${unresolved} The pending approvers were kept and notified.` : '')
+        + (unresolved !== undefined ? `${ESCALATION_NOT_APPLIED}${unresolved} The pending approvers were kept and notified.` : '')
         + (submitterLeftOff
           ? escalatees.length
             ? " — the request's submitter was left off the new slate: the step sets excludeSubmitter."
-            : " — not applied: the target is the request's submitter, whom the step's excludeSubmitter keeps off "
+            : `${ESCALATION_NOT_APPLIED}the target is the request's submitter, whom the step's excludeSubmitter keeps off `
               + 'the slate. The pending approvers were kept and notified.'
           : ''),
       created_at: now,

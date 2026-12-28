@@ -15,7 +15,8 @@
 // service's declaration stays the only one.
 
 import {
-  hasPlatformAdminStanding, isUnitMembershipActive, readPrincipalRowsTogether, resolveUserAuthzGrants, UNIT_MEMBERSHIP_DATE_COLUMNS,
+  hasPlatformAdminStanding, isGrantActive, isUnitMembershipActive, readPrincipalRowsTogether, resolveUserAuthzGrants,
+  UNIT_MEMBERSHIP_DATE_COLUMNS,
 } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -508,7 +509,9 @@ export class ApproverHolders {
    * [ADR-0117 D6, the note of 2026-12-27] `subject` is the record the approval
    * is about. In an organization with two or more counted companies the holders
    * are then those at the nearest level of that record's company
-   * (`approver-company-levels.ts`), and nobody when none stands at a level. With
+   * (`approver-company-levels.ts`), and nobody when none stands at a level. The
+   * dates are read there to rank the levels: a level of lapsed holders alone does
+   * not close the ones above it, and no holder is dropped for a date. With
    * fewer, the answer is every holder, for one read of the companies, which the
    * other positions of the same slate share. Every
    * caller that asks about one record names it. A slate looked up in ANOTHER
@@ -572,24 +575,28 @@ export class ApproverHolders {
     levels: ApproverCompanyLevels, positionName: string, organizationId: string, memberOf: string | null | undefined, company: string | null,
   ): Promise<string[]> {
     const assignments = await this.readRowsToCompletion(
-      'sys_user_position', { position: positionName, organization_id: organizationId }, ['user_id', 'business_unit_id'],
+      'sys_user_position', { position: positionName, organization_id: organizationId },
+      ['user_id', 'business_unit_id', 'valid_from', 'valid_until'],
       `the assignments of position '${positionName}' in organization '${organizationId}'`, HOLDER_PAGE_ROWS,
     );
     const places: HeldPlace[] = [];
-    const withoutUnit = new Set<string>();
+    /** Who holds it without a unit, and whether one of those posts is current. */
+    const withoutUnit = new Map<string, boolean>();
     const assigned = new Set<string>();
+    const nowMs = Date.now();
     for (const row of assignments ?? []) {
       const user = String(row.user_id ?? '');
       if (!user) continue;
       assigned.add(user);
-      if (row.business_unit_id) places.push({ user, unit: String(row.business_unit_id) });
-      else withoutUnit.add(user);
+      const current = isGrantActive(row, nowMs);
+      if (row.business_unit_id) places.push({ user, unit: String(row.business_unit_id), current });
+      else withoutUnit.set(user, current || withoutUnit.get(user) === true);
     }
     // Who is no member of the organization fills no level.
     const users = new Set(await this.currentMembersAmong([...assigned], memberOf, `position '${positionName}'`));
     const tier = await this.expandMembershipTierUsers(positionName, organizationId);
-    for (const user of tier) { users.add(user); withoutUnit.add(user); }
-    places.push(...await levels.memberPlaces([...withoutUnit].filter((user) => users.has(user))));
+    for (const user of tier) { users.add(user); withoutUnit.set(user, true); }
+    places.push(...await levels.memberPlaces(new Map([...withoutUnit].filter(([user]) => users.has(user)))));
     const nearest = await levels.nearest(places.filter(({ user }) => users.has(user)), company);
     return [...users].filter((user) => nearest.has(user));
   }
