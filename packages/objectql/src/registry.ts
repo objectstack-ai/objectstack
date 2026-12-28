@@ -5351,7 +5351,7 @@ export class SchemaRegistry {
    */
   updatePackageManifest(
     id: string,
-    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> },
+    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean },
   ): InstalledPackage | undefined {
     // [#33949 codemod] The body moved to `registry-packages.ts` (see `PackagesHost`).
     return PackagesFacet.updatePackageManifest.call(packagesHost.of(this), id, patch);

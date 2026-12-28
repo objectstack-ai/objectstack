@@ -51,6 +51,8 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest';
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -225,6 +227,21 @@ describe('[#24670] PATCH /packages/:id — `dependencies` on the protocol branch
     const read = await restarted.call('GET', `/${OWN}`);
     expect(read.status).toBe(200);
     expect(read.body?.data?.manifest?.dependencies, 'served after a restart').toEqual(row);
+  }, 60_000);
+
+  it('[ADR-0171 D6.6] `syncable` travels the same way: stored in sys_packages and served after a restart', async () => {
+    const dir = newDir();
+    const first = await boot(dir);
+    await first.install(OWN);
+
+    const patched = await first.call('PATCH', `/${OWN}`, { syncable: true });
+
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+    expect((await first.storedManifest(OWN))?.syncable, 'the sys_packages row').toBe(true);
+
+    await first.destroy();
+    const restarted = await boot(dir);
+    expect((await restarted.call('GET', `/${OWN}`)).body?.data?.manifest?.syncable, 'served after a restart').toBe(true);
   }, 60_000);
 
   it('(b) a malformed row is refused 400 VALIDATION_ERROR, and neither the registry nor sys_packages moves', async () => {

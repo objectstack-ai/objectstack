@@ -51,6 +51,13 @@
       "evidenceScope": "in-repo",
       "note": "ADR-0131 D6, landed with its reader so there was never a declared-but-unenforced window (the stage-0 ACCEPT's Q8 on the D6 execution card): the key and the install door's mode arrived in one change, after the copy-once import verb (`importUnmanagedPackage`) it calls. Spelled `managed` / `unmanaged` by the maintainer's ruling B on that card. Optional with NO parse-time default (Q9): absence survives a parse and `resolveInstallModes` (kernel/manifest.zod.ts) is the one reader of what it means. Enforced at both ends: at authoring by `defineStack`, at install by the door — and the door's `unmanaged` branch refuses a deployment whose REQUESTED tenancy posture walls organizations (Q2) through the import verb's own refusal. The key-classification table both refusals read is `UNMANAGED_INSTALL_KEY_DISPOSITIONS` (kernel/unmanaged-install.ts), held total against this schema by its test."
     },
+    "syncable": {
+      "status": "live",
+      "evidence": "packages/spec/src/stack.zod.ts#refuseSyncablePackageInStack (the stack schema, so `defineStack`, `os validate`, `os build` and the artifact reader: a stack or a `packages[]` entry whose manifest declares `syncable: true` is refused STACK_SCHEMA_INVALID); packages/runtime/src/domains/packages.ts#handlePackagesRequest (`if (typeof src.syncable === 'boolean') patch.syncable = src.syncable` — `PATCH /packages/:id` stores it on an existing package)",
+      "verifiedAt": "2026-12-28",
+      "evidenceScope": "in-repo",
+      "note": "ADR-0171 D1 and D3. The refusal landed with the key, so a package that declares it never boots as code. Its other readers, the commands `os pull` and `os push`, are the next two changes of the same card. A server decides nothing by the key: it stores it and serves it. Optional with no parse-time default, so no stored manifest changes."
+    },
     "name": {
       "status": "live",
       "evidence": "packages/objectql/src/engine-registration.ts#registerApp (`const id = manifest.id || manifest.name` — the package-id fallback when `id` is absent; the same function then registers manifest-as-app under it: `if (manifest.name && manifest.navigation && !manifest.apps?.length)`); packages/cli/src/commands/plugin/publish.ts#PluginPublish (`flags['display-name'] ?? manifest.name ?? id` — the marketplace display name)",

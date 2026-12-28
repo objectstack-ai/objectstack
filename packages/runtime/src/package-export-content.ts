@@ -335,6 +335,10 @@ const MANIFEST_KEY_ROUTES: Readonly<Record<string, PackageExportKeyRoute>> = {
     // mail, SMS and push blocks describe accounts, and `devLogins` holds
     // passwords: ⛔ none of them is ever written.
     requires: DEPLOYMENT,
+    // [ADR-0171 D1] How this environment's own copy is worked on, by `os pull`
+    // and `os push`. A managed install that kept it would register as code a
+    // package that says it is never code.
+    syncable: DEPLOYMENT,
     datasourceMapping: DEPLOYMENT,
     api: DEPLOYMENT,
     server: DEPLOYMENT,
