@@ -129,6 +129,18 @@ describe('RequiredFieldsDialog in place (objectstack#35956)', () => {
       expect(dialog.querySelector('[data-required-fields-refusal]')).toHaveTextContent('The record was changed by someone else'));
   });
 
+  it('a crash the server withheld reads the shared sentence at the foot (objectstack#46557)', async () => {
+    const dialog = renderDialog(vi.fn().mockRejectedValueOnce(
+      Object.assign(new Error('Internal server error'), { httpStatus: 500, code: 'INTERNAL_ERROR' }),
+    ));
+    fireEvent.change(textboxOf(dialog, 'win_reason'), { target: { value: 'better fit' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(dialog.querySelector('[data-required-fields-refusal]')).not.toBeNull());
+    const foot = dialog.querySelector('[data-required-fields-refusal]') as HTMLElement;
+    expect(foot).toHaveTextContent('because of an error on the server');
+    expect(foot).not.toHaveTextContent('Internal server error');
+  });
+
   it('Cancel hands back to the host and submits nothing', () => {
     const onSubmit = vi.fn();
     const onCancel = vi.fn();

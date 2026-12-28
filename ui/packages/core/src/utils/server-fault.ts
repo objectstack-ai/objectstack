@@ -18,6 +18,20 @@ export const SERVER_FAULT = {
   defaultValue: 'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
 } as const;
 
+/**
+ * What a person reads when the withheld error is a commit whose answer was lost
+ * ({@link OUTCOME_UNKNOWN}): the write may be stored, so "did not finish, try
+ * again" would be wrong. The sentence `saveOutcomeMessage` (`@object-ui/react`)
+ * reads the same code as.
+ */
+const OUTCOME_UNKNOWN_SENTENCE = {
+  key: 'form.saveOutcome.unconfirmedList',
+  defaultValue:
+    'The connection was lost, so it is not known whether this was saved. Check the list before you try again.',
+} as const;
+
+const OUTCOME_UNKNOWN = 'ERR_TRANSACTION_OUTCOME_UNKNOWN';
+
 /** The fixed phrases the server answers in place of a crash it withholds, by the code it usually names. */
 export const WITHHELD_FAULT_PHRASES: ReadonlyMap<string, string> = new Map([
   ['INTERNAL_ERROR', 'Internal server error'],
@@ -39,6 +53,13 @@ function bodyInMessage(message: string): unknown {
   }
 }
 
+/** The code a response body carries, flat or enveloped. */
+function codeOf(body: unknown): unknown {
+  if (!body || typeof body !== 'object') return undefined;
+  const { error, code } = body as { error?: unknown; code?: unknown };
+  return code ?? (error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined);
+}
+
 /** Whether a response body, flat or enveloped, says only the fixed phrase. */
 function bodySaysOnlyPhrase(body: unknown): boolean {
   if (!body || typeof body !== 'object') return false;
@@ -54,7 +75,9 @@ function bodySaysOnlyPhrase(body: unknown): boolean {
  * The data door withholds a crash behind one fixed English phrase
  * (`Internal server error`), which tells the person nothing in any language.
  * The PHRASE decides, not the code: the door sends it beside several codes,
- * and the same codes also carry real sentences, which are kept. A sentence the
+ * and the same codes also carry real sentences, which are kept. One code picks
+ * another sentence: a commit whose answer was lost may be stored, so it says to
+ * check before trying again. A sentence the
  * server marked for the person ({@link declaredUserMessage}) is kept too, so a
  * caller may ask this before or after that reader.
  */
@@ -67,6 +90,9 @@ export function serverFaultMessage(
   const status = [e.httpStatus, e.status, e.statusCode].find((s) => typeof s === 'number') as number | undefined;
   if (status !== undefined && status < 500) return null;
   const message = typeof e.message === 'string' ? e.message : '';
-  const withheld = isPhrase(message) || bodySaysOnlyPhrase(e.details) || bodySaysOnlyPhrase(bodyInMessage(message));
-  return withheld ? t(SERVER_FAULT.key, { defaultValue: SERVER_FAULT.defaultValue }) : null;
+  const tail = bodyInMessage(message);
+  if (!isPhrase(message) && !bodySaysOnlyPhrase(e.details) && !bodySaysOnlyPhrase(tail)) return null;
+  const outcomeUnknown = [e.code, codeOf(e.details), codeOf(tail)].includes(OUTCOME_UNKNOWN);
+  const { key, defaultValue } = outcomeUnknown ? OUTCOME_UNKNOWN_SENTENCE : SERVER_FAULT;
+  return t(key, { defaultValue });
 }

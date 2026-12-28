@@ -44,6 +44,15 @@ describe('serverFaultMessage — a write the server crashed on (objectstack#4655
     expect(serverFaultMessage(err, t)).toBeNull();
   });
 
+  it.each([
+    ['on the error', crash(PHRASE, 'ERR_TRANSACTION_OUTCOME_UNKNOWN')],
+    ['in an enveloped body', Object.assign(new Error('HTTP 500'), { status: 500, details: { error: { code: 'ERR_TRANSACTION_OUTCOME_UNKNOWN', message: PHRASE } } })],
+    ['at the end of the message', new Error(`HTTP 500 — {"error":"${PHRASE}","code":"ERR_TRANSACTION_OUTCOME_UNKNOWN"}`)],
+  ])('a commit whose answer was lost, named %s, says to check first: it may be stored', (_name, err) => {
+    expect(serverFaultMessage(err, t)).toMatch(/not known whether this was saved/);
+    expect(t).toHaveBeenLastCalledWith('form.saveOutcome.unconfirmedList', expect.anything());
+  });
+
   it('is the sentence a crashed action reads', () => {
     const outcome = interpretActionResponse({ ok: false, status: 500 }, { success: false, error: { code: 'INTERNAL_ERROR', message: PHRASE } }, 'Action');
     expect(outcome).toMatchObject({ error: serverFaultMessage(crash(), t), errorKey: 'actions.serverFault' });

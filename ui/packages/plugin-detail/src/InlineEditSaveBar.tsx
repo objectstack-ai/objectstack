@@ -276,7 +276,8 @@ function refusalSentence(err: unknown): string {
  */
 function attributeInlineRefusal(
   err: unknown,
-  inFlightField?: string,
+  inFlightField: string | undefined,
+  t: Parameters<typeof serverFaultMessage>[1],
 ): WriteFieldError[] | null {
   const fromEnvelope = extractFieldErrors(err);
   if (fromEnvelope) return fromEnvelope;
@@ -284,7 +285,8 @@ function attributeInlineRefusal(
   // Field-scoped by the call shape, but the envelope carried no per-field text
   // — fall back to the envelope's top-level reason rather than marking an input
   // with no reason next to it (the rule `form.tsx` applies to the same case).
-  const message = declaredUserMessage(err) ?? (extractWriteErrorMessage(err) || cleanError(err));
+  // A crash the server withheld has no reason of its own: the shared sentence.
+  const message = declaredUserMessage(err) ?? serverFaultMessage(err, t) ?? (extractWriteErrorMessage(err) || cleanError(err));
   return [{ field: inFlightField, message }];
 }
 
@@ -554,15 +556,17 @@ export const InlineEditSaveBar: React.FC<InlineEditSaveBarProps> = ({
         return;
       }
       // A crash the server withheld is about no field either, and its fixed
-      // English phrase says nothing (objectstack#46557).
-      const fault = serverFaultMessage(err, t);
+      // English phrase says nothing (objectstack#46557). Not said once a write of
+      // this save has landed: a crashed re-read is no unfinished save, and in the
+      // callback mode the line names the field whose write crashed.
+      const fault = partlyWritten ? null : serverFaultMessage(err, t);
       if (fault) {
         setRecordRefusal(null);
         inline.setFieldErrors(null);
         inline.setError(fault);
         return;
       }
-      const attributed = attributeInlineRefusal(err, inFlightField);
+      const attributed = attributeInlineRefusal(err, inFlightField, t);
       if (!attributed) {
         setRecordRefusal(null);
         inline.setFieldErrors(null);

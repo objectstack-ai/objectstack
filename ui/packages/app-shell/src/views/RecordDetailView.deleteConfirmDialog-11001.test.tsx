@@ -351,6 +351,21 @@ describe('record page Delete refused stays on screen (objectstack#46108)', () =>
     expect(toast.dismiss).toHaveBeenCalledWith('refusal-1');
     expect(toast.error).toHaveBeenCalledTimes(1);
   });
+
+  it('a crash the server withheld reads the shared sentence, not the fixed phrase (objectstack#46557)', async () => {
+    const dataSource = makeDataSource();
+    dataSource.delete = vi.fn().mockRejectedValue(
+      Object.assign(new Error('Internal server error'), { httpStatus: 500, code: 'INTERNAL_ERROR' }),
+    );
+    await mountRecordPage('en', dataSource);
+
+    await confirmDelete();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining('because of an error on the server'),
+      { duration: Infinity },
+    ));
+    expect(currentPath()).toBe(START_PATH);
+  });
 });
 
 describe('record page Delete names the record in zh too (objectui#11695)', () => {
