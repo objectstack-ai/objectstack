@@ -219,6 +219,8 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     await ql.insert('sys_queue', { name: OTHER_QUEUE, label: 'Billing', organization_id: ORG }, SYS);
     for (const id of COMPANIES) {
       await ql.insert('sys_business_unit', { id, name: id, kind: 'company', active: true, organization_id: ORG }, SYS);
+      // [#46272] A plain mover belongs to both companies, so the transfer grant is what is judged.
+      for (const userId of [EDITOR, QUEUER]) await ql.insert('sys_business_unit_member', { user_id: userId, business_unit_id: id }, SYS);
     }
     for (const recipient of [QUEUER, MODIFY_ALL]) {
       await ql.insert('sys_queue_member', { queue: QUEUE, recipient_type: 'user', recipient_id: recipient, organization_id: ORG }, SYS);

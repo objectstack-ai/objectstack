@@ -351,13 +351,17 @@ describe('[#46270] own company in the default visibility', () => {
       expect(await givesAway('amy', object), `${object}, by a colleague it is shared with for editing`).toBe(true);
       await ql.delete('sys_record_share', { where: { object_name: object, record_id: recordId, recipient_id: id.amy }, multi: true, ...SYS });
 
-      // Another company asks for the same grant, and is refused the same way.
+      // Another company asks for the same grant, and is refused the same way. A move needs both companies to be the
+      // person's (#46272), so here both belong to South as well: what stops the colleague is that own company opens no move.
       const move = async (person: string) => {
         const answer = await call(person, 'POST', `/data/${object}/move-company`, { ids: [recordId], companyId: 'ocd_south' });
         return [answer.json?.updated, answer.json?.failures?.[0]?.code, (await stored(object, recordId)).owning_company_id];
       };
+      const also = await Promise.all(['amy', 'ann'].map((person) =>
+        ql.insert('sys_business_unit_member', { user_id: id[person], business_unit_id: 'ocd_south', is_primary: false, organization_id: organization }, SYS)));
       expect(await move('amy')).toEqual([0, 'PERMISSION_DENIED', 'ocd_east']);
       expect(await move('ann')).toEqual([1, undefined, 'ocd_south']);
+      for (const member of also) await ql.delete('sys_business_unit_member', { where: { id: member.id }, ...SYS });
       await put(object, {});
       // And so does a queue, at the endpoint that changes the owner and in a plain update.
       const enqueue = async (person: string, path: string, method: string) => {
