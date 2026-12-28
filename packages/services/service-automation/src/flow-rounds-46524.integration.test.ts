@@ -169,7 +169,11 @@ describe('what acts on the run reads it as it is stored then', () => {
         await withRequestGrantRows(async () => {
             expect((await rig.door(runId)).title).toBe('first');
             await rig.elsewhere.remove(runId);
+            rig.calls.length = 0;
             expect(await rig.engine.resume(runId, {})).toMatchObject({ success: false });
+            // It read that the pause is gone, so it had none to claim.
+            expect(rig.calls).toContain('find');
+            expect(rig.calls).not.toContain('delete');
         });
         expect((await rig.rows()).filter((row) => row.status === 'completed')).toEqual([]);
     });
