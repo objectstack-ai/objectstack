@@ -657,9 +657,9 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
 
                 it.each([
                     "parent.title == 'x'", "parent['title'] == 'secret_score'", 'parent != null && parent.title != null', 'null != record && record.rate > 0',
-                    'record.note != null || parent.?title.orValue("") == "record"', 'record["rate"] > 0 && previous.rate > 0', 'true ? record.rate > 0 : false', 'record.rate > 0 // not the secret_score',
+                    'record.note != null || parent.?title.orValue("") == "record"', 'record["rate"] > 0 && previous.rate > 0', 'true ? record.rate > 0 : false', 'record.rate > 0 // not the secret_score', 'record.rate > 0 // Set on the record. Then fixed, as in the parent. Ask.',
                 ])('keeps %s, whose fields the reader sees', (source) => {
-                    const column = { name: 'note', [key]: { dialect: 'cel', source, meta: { rationale: "It's about the record, as the record's owner asked" } } };
+                    const column = { name: 'note', [key]: { dialect: 'cel', source, meta: { rationale: "It's locked for the record. Ask the record's owner, or that of the parent. Then wait." } } };
                     const document = { name: 'thing', fields: fieldsWith({}), fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'task', formColumns: [column] }] };
                     expect((maskWithChild(document, ['note', 'rate']).document as any).fieldGroups[0].formColumns).toEqual([column]);
                 });

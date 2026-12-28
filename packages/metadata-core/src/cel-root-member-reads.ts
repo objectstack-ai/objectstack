@@ -113,9 +113,10 @@ export function celRootMemberReads(source: string, roots: ReadonlySet<string>): 
 /**
  * The members of `roots` that prose names (`Locked while record.x is set`): a
  * description, or the comments and quoted strings of a source, which
- * {@link celRootMemberReads} passes over. The word `record` on its own names
- * none.
+ * {@link celRootMemberReads} passes over. Prose is no CEL: only the root, a dot
+ * and the name without a blank name a field, so `Locked for the record. Ask
+ * the owner.` names none.
  */
 export function proseRootMemberReads(text: string, roots: ReadonlySet<string>): string[] {
-    return celRootMemberReads(text.replace(/["'\\/]/g, ' '), roots).filter((name) => name !== UNNAMED_MEMBER);
+    return [...roots].flatMap((root) => [...text.matchAll(new RegExp(`\\b${root}\\.([A-Za-z_]\\w*)`, 'g'))].map((match) => match[1]!));
 }
