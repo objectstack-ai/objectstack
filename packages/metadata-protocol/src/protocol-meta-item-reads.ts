@@ -82,6 +82,8 @@ import {
 } from './protocol-package-bindings.js';
 import type { ServedOverrideRow } from './served-override.js';
 import { withServedRowChangedAt } from './served-row-changed-at.js';
+import { countedRowsOf } from './protocol-read-beside-disabled-rows.js';
+import { servedInPlaceOfDisabledRow } from './protocol-slot-beside-disabled-rows.js';
 import { type ServedStoredRow, withServedStoredRow } from './served-stored-row.js';
 import { canonicalIsoInstant, holdsEnvironmentOwnAction } from './sys-metadata-repository.js';
 
@@ -1129,13 +1131,19 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             activeRows = [];
         }
     }
+    // [ADR-0150 D3] …less the rows hidden with a disabled package, where the
+    // read names no package ({@link countedRowsOf}): its content and its
+    // `version` come from the rows that count. The lock below keeps them all.
+    const countedRows = activeRows === undefined || request.packageId
+        ? activeRows
+        : countedRowsOf(host.engine, request.type, request.name, member, activeRows);
     // The package-less binding ({@link packagelessReadAddress}'s), selected
     // from those rows; the `version` below ({@link readVersionToken})
     // takes the same binding instead of reading it again, [#43523] over the
     // enabled packages, as the save does ({@link packagelessSaveBinding}).
     const packagelessRows = readState === 'active' && !request.packageId
         ? await host.packagelessAddress(
-            pluralToSingular(request.type), request.name, member, 'active', activeRows,
+            pluralToSingular(request.type), request.name, member, 'active', countedRows,
         )
         : undefined;
     // [#33904, ADR-0150 D4, ruling 6942962369] …except that the
@@ -1147,7 +1155,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // [#34348] …and so is the environment's own package-unbound row of a name
     // two or more enabled packages ship, as the item face judged it.
     const environmentAction = packagelessRows !== undefined
-        && (opts.environmentRow === true || holdsEnvironmentOwnAction(request.type, activeRows ?? []));
+        && (opts.environmentRow === true || holdsEnvironmentOwnAction(request.type, countedRows ?? []));
     const packagelessAddressed = environmentAction ? { ...packagelessRows, packageId: null } : packagelessRows;
     const packagelessBinding = packagelessRows === undefined || environmentAction
         ? packagelessAddressed?.packageId
@@ -1306,14 +1314,14 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 : contentPackageId !== undefined ? { packageId: contentPackageId } : {}),
             ...memberOption(member),
             ...(readState === 'active' ? { servedOverride: true } : {}),
-        }, activeRows);
+        }, countedRows);
         let record = served?.row;
         // [#28802, #28390 ruling A] A member of a bundle the address's
         // package ships and does not ship at that member: the pair's own
         // added member is the address's, served from the pair's row under
         // the pair's binding (a dependent's member never is).
         if (!record && readState === 'active' && wantedMember !== undefined && typeof contentPackageId === 'string') {
-            record = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember, activeRows);
+            record = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember, countedRows);
         }
         // [#23715] Two or more packages and no package-unbound draft: no
         // row stands at the address the save naming none resolves, and
@@ -1648,6 +1656,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 const alt = otherCollectionSpelling(request.type);
                 if (alt) item = host.engine.registry.getItem(alt, request.name, request.packageId, member);
             }
+            // [ADR-0150 D3] …and beside an enabled package that ships the name,
+            // a disabled package's stored row in the bare slot answers nothing:
+            // the read answers what it answers without that row.
+            item = servedInPlaceOfDisabledRow(host, request, item, activeRows ?? []);
         }
         // [#22877] A registry that does not narrow by member (a host
         // double, an older registry) can answer another member of the
