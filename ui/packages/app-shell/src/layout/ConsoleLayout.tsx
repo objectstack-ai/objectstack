@@ -28,6 +28,7 @@ import { usePreviewDrafts } from '../preview/PreviewModeContext.js';
 import { ConsoleNotificationBanners } from './ConsoleNotificationBanners.js';
 import { UnifiedSidebar } from './UnifiedSidebar.js';
 import { PhoneAppNavBar } from './PhoneAppNavBar.js';
+import { isWorkbenchApp } from '../console/workbenchApp.js';
 import { useRecordPhoneHomeReturn } from './phoneHomeReturn.js';
 import { isPhoneTabRoute, phoneTabOf } from './phoneTabs.js';
 import { PhoneAppHomeSlotProvider } from './PhoneAppHome.js';
@@ -261,7 +262,10 @@ export function ConsoleLayout({
   // carries the docs' navigation in the menu's place. A phone keeps what it
   // had: no sidebar, the app bar, and the column in the page.
   const docsPage = isAppDocsPath(location.pathname);
-  const phoneDocsPage = phone && docsPage;
+  // objectstack#46639 — nor does a phone mount it on the workbench's pages: the
+  // home draws the workbench's menu itself, and the sidebar is a drawer there
+  // that a swipe from the edge would open over it.
+  const noSidebar = phone && (docsPage || isWorkbenchApp(activeApp));
   // objectstack#35881 — the app this person last had open, where a phone
   // lands after sign-in. Recorded at every width: it is the person's last app.
   const { rememberApp } = useLastApp();
@@ -374,7 +378,7 @@ export function ConsoleLayout({
     <DesignModeStagedPinsBridge changes={designMode.changes}>
     <AppShell
       sidebar={
-        phoneDocsPage ? undefined : (
+        noSidebar ? undefined : (
          <UnifiedSidebar
            activeAppName={activeAppName}
            onAppChange={onAppChange}
@@ -441,7 +445,7 @@ export function ConsoleLayout({
         {/* objectstack#36111 — the pages under the shell draw its top-right
             button group; objectstack#36112 — and the sidebar's expand button
             at their headers' left edge while it is collapsed. */}
-        <ShellPageActionsScope sidebarExpand={!phoneDocsPage}>
+        <ShellPageActionsScope sidebarExpand={!noSidebar}>
         {/* ADR-0037: unmistakable watermark while rendering the draft overlay
             (?preview=draft) — with one-click exit and one-click Publish. */}
         {/* objectui#12463 — the banners sit in one non-shrinking box, so in

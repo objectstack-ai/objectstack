@@ -85,13 +85,13 @@ function RecordPageStub() {
   );
 }
 
-function mountAt(path: string, width: number, page: React.ReactNode = <RecordPageStub />) {
+function mountAt(path: string, width: number, page: React.ReactNode = <RecordPageStub />, app: typeof APP & { _packageId?: string } = APP) {
   setWidth(width);
   return render(
     <I18nProvider instance={createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false })} persistLanguage={false}>
       <MemoryRouter initialEntries={[path]}>
         <NavigationProvider>
-          <ConsoleLayout activeAppName="crm" activeApp={APP} onAppChange={vi.fn()} objects={[]}>
+          <ConsoleLayout activeAppName={app.name} activeApp={app} onAppChange={vi.fn()} objects={[]}>
             {page}
           </ConsoleLayout>
         </NavigationProvider>
@@ -178,6 +178,27 @@ describe('the layout records the way back to the home (objectstack#46639)', () =
     mountAt('/apps/crm', 390, <Page />);
     fireEvent.click(screen.getByRole('button', { name: /^back:/ }));
     expect(screen.getByRole('button', { name: 'back: app menu' })).toBeInTheDocument();
+  });
+});
+
+describe('a phone has no drawer on the workbench\'s pages, whose home is its menu (objectstack#46639)', () => {
+  const WORKBENCH = { ...APP, name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench' };
+  const ROOT = '/apps/com.objectstack.workbench';
+  const drawer = () => screen.queryByTestId('sidebar-stub');
+
+  it('the home, its lower pages and its bar pages mount none; an app keeps its own', () => {
+    for (const path of [`${ROOT}/component/workbench/home`, `${ROOT}/component/workbench/people`, `${ROOT}/sys_task`, `${ROOT}/system/approvals`]) {
+      mountAt(path, 390, undefined, WORKBENCH);
+      expect(drawer(), path).toBeNull();
+      cleanup();
+    }
+    mountAt('/apps/crm/crm_lead', 390);
+    expect(drawer()).not.toBeNull();
+  });
+
+  it('CONTROL — from 768 px up the workbench keeps its sidebar', () => {
+    mountAt(`${ROOT}/component/workbench/home`, 768, undefined, WORKBENCH);
+    expect(drawer()).not.toBeNull();
   });
 });
 
