@@ -135,11 +135,13 @@ export const SysOrganization = ObjectSchema.create({
         { field: 'slug', required: true, defaultFromRow: true },
         { field: 'logo', defaultFromRow: true },
       ],
-      // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
+      // ADR-0011 identity-actions note, bucket E: exposed, with the
+      // confirmation that bucket leaves to the author (maintainer ruling).
       ai: {
         exposed: true,
         description:
           'Edit this organization\'s name, slug and logo (the record). Changing the slug changes the addresses that name the organization; use rename_organization to change only the name or logo.',
+        requiresConfirmation: true,
       },
     },
     {
@@ -248,11 +250,13 @@ export const SysOrganization = ObjectSchema.create({
         // narrowed by the console to what this caller may delegate (#39629).
         ...INVITE_PLACEMENT_PARAMS,
       ],
-      // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
+      // ADR-0011 identity-actions note, bucket E: exposed, with the
+      // confirmation that bucket leaves to the author (maintainer ruling).
       ai: {
         exposed: true,
         description:
           'Invite a person by email address to join this organization (the record) with a role (params: email, role). They join when they accept the invitation. The role options are only the roles the caller may grant.' + ' ' + INVITE_PLACEMENT_AI_CLAUSE,
+        requiresConfirmation: true,
       },
     },
     {
@@ -338,11 +342,13 @@ export const SysOrganization = ObjectSchema.create({
         { field: 'name', required: true, defaultFromRow: true },
         { field: 'logo', defaultFromRow: true },
       ],
-      // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
+      // ADR-0011 identity-actions note, bucket E: exposed, with the
+      // confirmation that bucket leaves to the author (maintainer ruling).
       ai: {
         exposed: true,
         description:
           'Rename this organization or change its logo (the record; params: name, optionally logo). The slug stays as it is.',
+        requiresConfirmation: true,
       },
     },
   ],

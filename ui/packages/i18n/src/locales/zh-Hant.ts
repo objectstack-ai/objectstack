@@ -2119,6 +2119,9 @@ const zhHant = {
     leaveConfirm: '不儲存就離開嗎？未儲存的修改將會丟失。',
   },
   dashboard: {
+    // objectstack#46447 — why a total has no number.
+    notAddedUnit: '單位不同，不合計',
+    notAddedCurrency: '幣種不同，不合計',
     total: '總計',
     noDataSourceFor: '沒有可用的資料來源：',
     drillTooMany: '與該值關聯的記錄過多，無法在此列出。請縮小儀表盤篩選範圍後重試。',
