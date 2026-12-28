@@ -19,14 +19,34 @@
  */
 export const UNNAMED_MEMBER = '';
 
-/** One token: a comment or blank (dropped), a quoted string, an identifier, a number, or one character. */
+/** One token: a quoted string, an identifier, a number, or one character. */
 const TOKEN = new RegExp([
-    /\/\/[^\n]*|\s+/,
     /[bBrR]?(?:"""(?:\\[\s\S]|(?!""")[^\\])*"""|'''(?:\\[\s\S]|(?!''')[^\\])*'''|"(?:\\[\s\S]|[^\\"\r\n])*"|'(?:\\[\s\S]|[^\\'\r\n])*')/,
     /[A-Za-z_][A-Za-z0-9_]*/,
     /\d+/,
     /[\s\S]/,
-].map((part) => part.source).join('|'), 'g');
+].map((part) => part.source).join('|'), 'y');
+
+/**
+ * The tokens of `source`, without its blanks and its CEL comments. A comment
+ * is looked for only between tokens, so `//` in a quoted string opens none.
+ */
+function tokenize(source: string): string[] {
+    const tokens: string[] = [];
+    let at = 0;
+    while (at < source.length) {
+        if (source.startsWith('//', at)) {
+            const end = source.indexOf('\n', at);
+            at = end === -1 ? source.length : end;
+            continue;
+        }
+        TOKEN.lastIndex = at;
+        const token = TOKEN.exec(source)![0];
+        if (token.trim() !== '') tokens.push(token);
+        at += token.length;
+    }
+    return tokens;
+}
 
 const isIdentifier = (token: string | undefined): token is string => token !== undefined && /^[A-Za-z_]\w*$/.test(token);
 
@@ -66,7 +86,7 @@ function comparedWithNull(tokens: readonly string[], index: number): boolean {
  * (`vars.record`), is not a use of the root.
  */
 export function celRootMemberReads(source: string, roots: ReadonlySet<string>): string[] {
-    const tokens = (source.match(TOKEN) ?? []).filter((token) => !/^(?:\/\/|\s)/.test(token));
+    const tokens = tokenize(source);
     const reads: string[] = [];
     tokens.forEach((token, index) => {
         if (!roots.has(token)) return;

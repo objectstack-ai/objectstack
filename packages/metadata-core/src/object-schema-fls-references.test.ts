@@ -626,7 +626,7 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
         describe('a served predicate that reads a field the reader may not see is left out, whichever way it is written', () => {
             /** Every way `os validate` accepts a read of a field of the root `$`. */
             const spellings = [
-                '$.secret_score > 0', '$ . secret_score > 0', '$ // the root\n.secret_score > 0', '$.?secret_score.orValue(0) > 0',
+                '$.secret_score > 0', '$ . secret_score > 0', '$ // the root\n.secret_score > 0', "'//' == '' || $.secret_score > 0", "true // '''\n && $.secret_score > 0 // '''", '$.?secret_score.orValue(0) > 0',
                 "$['secret_score'] > 0", '$["secret_score"] > 0', "$ [ 'secret_score' ] > 0", "$[?'secret_score'].orValue(0) > 0",
                 "$['''secret_score'''] > 0", '$["""secret_score"""] > 0', "$[r'secret_score'] > 0", "$['\\x73ecret_score'] > 0",
                 "$['secret_' + 'score'] > 0", 'has($.secret_score)', '($).secret_score > 0', '[$][0].secret_score > 0',
@@ -655,7 +655,7 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
 
                 it.each([
                     "parent.title == 'x'", "parent['title'] == 'secret_score'", 'parent != null && parent.title != null', 'null != record && record.rate > 0',
-                    'record.note != null || parent.?title.orValue("") == "record"', 'record["rate"] > 0 && previous.rate > 0', 'true ? record.rate > 0 : false',
+                    'record.note != null || parent.?title.orValue("") == "record"', 'record["rate"] > 0 && previous.rate > 0', 'true ? record.rate > 0 : false', 'record.rate > 0 // not parent.secret_score',
                 ])('keeps %s, whose fields the reader sees', (source) => {
                     const column = { name: 'note', [key]: { dialect: 'cel', source, meta: { rationale: "It's about the record, as the record's owner asked" } } };
                     const document = { name: 'thing', fields: fieldsWith({}), fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'task', formColumns: [column] }] };
