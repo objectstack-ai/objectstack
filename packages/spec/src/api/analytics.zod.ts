@@ -269,6 +269,22 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'compared dimension, when grouped, has a granularity. Absent on a cube query answer '
       + 'and on a draft-preview answer.',
     ),
+    balanceDrillRanges: z.array(z.record(z.string(), z.record(z.string(), z.object({
+      field: z.string().describe('The date dimension\'s own `field`'),
+      lt: z.string().optional().describe('Exclusive upper bound; left out for a period with no end, whose balance reads each record that has a date'),
+    })))).optional().describe(
+      'Drill-through sidecar for balance measures (a dataset measure with `balance`), aligned to '
+      + '`rows` by index: each balance column, its `__compare` column included, to the date '
+      + 'dimension name and the range that number read, which has no lower bound. A drill on such '
+      + 'a number lists these ranges in place of the row\'s `drillRanges` on that field, of the '
+      + 'date window sent as `timeDimensions` and of the bounds `runtimeFilter` puts on `field`, '
+      + 'AND the equality dimensions AND the measure\'s `drillScopes` entry AND the rest of '
+      + '`runtimeFilter`. An empty map means no period was chosen: every record of the row. A '
+      + 'column left out of the map offers no drill, and its measure has no `drillScopes` entry: nothing lies before a period with no start, '
+      + 'the period starts after a bound (`$gt`) or ends at an instant, or its date is on a related record. Set only on a dataset '
+      + 'answer that has rows and selects a balance measure; absent on a cube query answer and on '
+      + 'a draft-preview answer.',
+    ),
     drillScopes: z.record(z.string(), FilterConditionSchema).optional().describe(
       'Drill-through sidecar per measure: each selected measure name to the list filter, on '
       + 'the answer\'s `object`, that selects the records that measure aggregates: the '
@@ -278,8 +294,11 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'none of these applies. A drill lists the clicked bucket (`dimensionFields` / '
       + '`drillRawRows` / `drillRawTotals`, `drillRanges`) AND the widget\'s own filter AND '
       + 'this scope. A measure is left out when no list filter on `object` selects its records '
-      + '(a derived measure; a scope that names a relationship path such as `account.region`, '
-      + 'as a key or as a `$field` reference), and a measure left out offers no drill. Keyed '
+      + '(a derived measure; a relationship path under `$not`, in a comparison with a `$field` '
+      + 'reference, under `$or` beside a branch that does not need the same related record, or through '
+      + 'a relationship that holds several records), and a measure left out offers no drill. Every other relationship path, such as '
+      + '`account.region`, is answered as a nested condition, `{ "account": { "region": … } }`, '
+      + 'the form a record list serves. Keyed '
       + 'by measure name: a `__compare` column has no entry (see `compareDrillRanges`). Set on '
       + 'every dataset answer (`POST /analytics/dataset/query`) that has rows; absent on a cube '
       + 'query answer and on a draft-preview answer.',

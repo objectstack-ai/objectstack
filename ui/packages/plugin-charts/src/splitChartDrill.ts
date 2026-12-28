@@ -22,7 +22,9 @@
 import {
   findChartSeriesRow,
   resolveDatasetDrillFilter,
+  sharedBalanceRanges,
   type ChartSegmentClickEvent,
+  type DatasetBalanceRanges,
   type DatasetDrillRange,
   type DrillEvent,
 } from '@object-ui/core';
@@ -35,6 +37,8 @@ export interface DatasetDrillAnswer {
   drillRanges?: Array<Record<string, DatasetDrillRange>>;
   /** Each measure's own list filter. A measure left out has no record list. */
   drillScopes?: Record<string, Record<string, unknown>>;
+  /** The ranges behind each balance measure's numbers (objectstack#46444). */
+  balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>;
 }
 
 /** The rows a dataset chart was built from, and what it was built with. */
@@ -87,6 +91,9 @@ const fieldOf = (dim: string, answer: DatasetDrillAnswer | undefined): string | 
  * The drill event of a clicked mark, and the filter for its records unless the
  * author wrote one.
  *
+ * `balance` is the clicked balance measure's own range, for a filter that joins
+ * the list later: its bounds on that date are the period, which the range replaces.
+ *
  * The event states the stored `category`, and on a split chart the stored
  * `series`, which an authored filter reads, beside the `categoryLabel` and
  * `seriesLabel` a title shows. A date group's stored value is its bucket key
@@ -99,7 +106,7 @@ export async function drillDatasetMark(
   ev: ChartSegmentClickEvent,
   chart: DatasetChart,
   target: DatasetDrillTarget,
-): Promise<{ event: DrillEvent; filter?: Record<string, unknown> } | undefined> {
+): Promise<{ event: DrillEvent; filter?: Record<string, unknown>; balance?: DatasetBalanceRanges } | undefined> {
   const { rows, bucketRows, answer } = chart;
   const values = chart.values.filter(Boolean);
   const allDimensions = chart.dimensions.filter(Boolean);
@@ -137,6 +144,11 @@ export async function drillDatasetMark(
   const scope = measure === undefined ? undefined : answer?.drillScopes?.[measure];
   if (!scope) return refuse(`no record list matches the clicked measure${measure ? ` "${measure}"` : ''}.`);
 
+  // A balance reads past the start of the chart's period: its own range takes
+  // the period's place here, and `ObjectChart` takes the period out of the
+  // chart's filter, which joins this list after this.
+  const balance = sharedBalanceRanges(answer?.balanceDrillRanges, index, [measure!]) ?? undefined;
+
   const ranges = Object.fromEntries(
     Object.entries(answer?.drillRanges?.[index] ?? {}).filter(([dim]) => dimensions.includes(dim)),
   );
@@ -158,10 +170,10 @@ export async function drillDatasetMark(
       drillDims,
       dimensionFields,
       runtimeFilter: scope,
-      rawRanges: ranges,
+      rawRanges: { ...ranges, ...balance },
       dataSource: target.dataSource,
     });
-    if (resolution.status === 'resolved') return { event, filter: resolution.filter };
+    if (resolution.status === 'resolved') return { event, filter: resolution.filter, ...(balance ? { balance } : {}) };
     return refuse(`the clicked mark cannot be listed: ${JSON.stringify(resolution)}`);
   } catch (error) {
     console.warn('[ObjectChart] drill-down could not resolve the clicked mark:', error);

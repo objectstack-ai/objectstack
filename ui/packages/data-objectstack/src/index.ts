@@ -8598,6 +8598,12 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
      */
     compareDrillRanges?: Array<Record<string, DatasetDrillRange>>;
     /**
+     * The ranges behind the numbers of balance measures (objectstack#46444):
+     * per row, each balance column to the range it read, which has no lower
+     * bound. A drill on one lists by these in place of the period.
+     */
+    balanceDrillRanges?: AnalyticsResult['balanceDrillRanges'];
+    /**
      * The per-MEASURE drill scope (objectstack-ai/objectstack#30526): measure
      * NAME → the list filter that selects the records that measure aggregates
      * (the dataset's own `filter` AND the measure's own `filter` AND the
@@ -8670,6 +8676,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     const drillRanges = Array.isArray((data as any)?.drillRanges) ? (data as any).drillRanges : undefined;
     // objectstack#45463 — the same ranges for the `<measure>__compare` numbers.
     const compareDrillRanges = Array.isArray((data as any)?.compareDrillRanges) ? (data as any).compareDrillRanges : undefined;
+    // objectstack#46444 — the ranges behind a balance measure's numbers.
+    const balanceDrillRanges = Array.isArray((data as any)?.balanceDrillRanges) ? (data as any).balanceDrillRanges : undefined;
     // objectstack-ai/objectstack#30526 — the measure drill scope. Hand-picked
     // like every key above, so it is named here or it never reaches a drill:
     // the fourth key of this family, after objectui#3613, #3752 and #3813.
@@ -8678,7 +8686,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       ? (rawScopes as NonNullable<AnalyticsResult['drillScopes']>)
       : undefined;
     const totals = Array.isArray((data as any)?.totals) ? (data as any).totals : undefined;
-    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, drillScopes, totals };
+    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, balanceDrillRanges, drillScopes, totals };
   }
 
   /**
@@ -9449,5 +9457,5 @@ export type {
 // fetch logic, so it lives in this package. It implements `@object-ui/types`'s
 // `UploadAdapter`, which `UploadProvider` from `@object-ui/fields` makes
 // ambient for the file, image and avatar widgets.
-export { createObjectStackUploadAdapter } from './upload-adapter';
-export type { ObjectStackUploadAdapterOptions } from './upload-adapter';
+export { completeAttachmentVersion, createObjectStackUploadAdapter } from './upload-adapter';
+export type { CompletedAttachment, NewAttachmentVersion, ObjectStackUploadAdapterOptions } from './upload-adapter';

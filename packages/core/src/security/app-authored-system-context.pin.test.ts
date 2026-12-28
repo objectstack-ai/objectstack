@@ -171,7 +171,7 @@ const HAND_WRITTEN: Rows = {
   'packages/runtime/src/domains/activation-gate.ts': [1, 'the activation row a door writes for its caller'],
   'packages/runtime/src/domains/keys.ts': [3, "the key door's own rows"],
   'packages/runtime/src/domains/mcp-package-docs.ts': [1, "a read of the caller's user row"],
-  'packages/runtime/src/domains/share-links.ts': [1, "the share-link door's own rows"],
+  'packages/runtime/src/domains/share-links.ts': [2, "the share-link door's own rows"],
   'packages/runtime/src/form-type-switch-boot-guard.ts': [2, 'boot reads of stored metadata'],
   'packages/runtime/src/job-execution-context.ts': [1, "the declared shape of a job's context (a type, built by the constructor)"],
   'packages/runtime/src/organization-ownership-boot-guard.ts': [2, 'boot reads of tenancy facts'],

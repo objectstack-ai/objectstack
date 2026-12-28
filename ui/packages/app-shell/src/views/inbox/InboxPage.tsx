@@ -20,7 +20,9 @@
  *
  * Selecting a notification marks it read («看过自动标已读»). A decision taken
  * in the right pane moves the selection to the next request («处理完自动选下一
- * 条»). J / K move through the list.
+ * 条»). J / K move through the list. While the app is in Design mode no read is
+ * written: a row opens and stays unread, and «Mark all read» says why
+ * (objectstack#46474).
  *
  * @module
  */
@@ -50,6 +52,8 @@ import { ActivityObjectLabel } from '../../layout/ActivityObjectLabel.js';
 import { ActivityChangeText, ActivityLineText } from '../../layout/activityLineText.js';
 import { confirmUnsavedLeave } from '../../chrome/unsavedEdits.js';
 import { useShellPageActionsSlot } from '../../layout/shellPageActionsSlot.js';
+import { useDesignModeActive } from '../../layout/designMode.js';
+import { useHeldInDesignMode } from '../designModeRecords.js';
 import {
   INBOX_ITEM_PARAM,
   INBOX_PAGE_TABS,
@@ -100,6 +104,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
   const selectedId = searchParams.get(INBOX_ITEM_PARAM);
   const appSegment = resolveHostAppSegment(apps, appName);
 
+  const designing = useDesignModeActive();
   const bell = useInboxBell();
   const activity = useSharedActivityFeed({ enabled: true });
   const approvals = useInboxPageApprovals(bell.pendingApprovalsCount);
@@ -154,7 +159,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
   const markNotificationsRead = useCallback(
     (rows: readonly InboxNotification[]) => {
       const unread = rows.filter((n) => !n.is_read);
-      if (unread.length === 0) return;
+      if (designing || unread.length === 0) return;
       const ids = unread.map((n) => n.id);
       setReadHere((prev) => new Set([...prev, ...ids]));
       const inWindow = new Set(bell.notifications.map((n) => n.id));
@@ -170,9 +175,9 @@ export function InboxPage({ dataSource }: InboxPageProps) {
       // The sidebar's bell reads the same feed: re-read it once the receipts land.
       void Promise.all(writes).then(refreshSharedInbox, refreshSharedInbox);
     },
-    [bell],
+    [bell, designing],
   );
-  const markAllRead = useCallback(() => {
+  const markAllRead = useHeldInDesignMode(useCallback(() => {
     const unread = allNotifications.filter((n) => !n.is_read);
     if (unread.length === 0) return;
     setReadHere((prev) => new Set([...prev, ...unread.map((n) => n.id)]));
@@ -184,7 +189,7 @@ export function InboxPage({ dataSource }: InboxPageProps) {
       ? bell.markAllRead()
       : postInboxReadReceipts('read/all');
     void write.then(refreshSharedInbox, refreshSharedInbox);
-  }, [allNotifications, bell, earlier.rows]);
+  }, [allNotifications, bell, earlier.rows]));
 
   // ── The current tab's rows, as ids in list order ─────────────────────────
   const approvalRows = approvals.requests;

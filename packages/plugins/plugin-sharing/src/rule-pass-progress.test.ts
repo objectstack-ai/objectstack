@@ -753,6 +753,20 @@ describe('the row', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it('ensure adds the missing rows in one write, and one by one when another process added one of them', async () => {
+    const { engine, rows } = await table();
+    const insert = vi.spyOn(engine, 'insert');
+    const passes = new RulePassProgress(engine);
+    const added = async (rules: string[]) => {
+      insert.mockClear();
+      await passes.ensure(rules, new Map());
+      return insert.mock.calls.map(([, data]) => (Array.isArray(data) ? data.length : 1));
+    };
+    expect(await added(['a', 'b', 'c'])).toEqual([3]);
+    expect(await added(['c', 'd', 'e'])).toEqual([3, 1, 1, 1]);
+    expect((await rows()).map((row) => row.rule).sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
   it('orders a boot: owed first, then never finished, then finished longest ago', () => {
     const row = (rule: string, owed: boolean, finishedAt: number | null) => [rule, { rule, owed, finishedAt }] as const;
     const rows = new Map([row('new', false, 30), row('old', false, 10), row('owed', true, 40)]);

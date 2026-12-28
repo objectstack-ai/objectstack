@@ -357,6 +357,16 @@ describe('audit writers — operational plumbing is excluded (#5193, ADR-0057 D5
     expect(created).toEqual([]);
   });
 
+  it('writes NO audit/activity row for the version a declared sharing rule had its grants built for', async () => {
+    const { engine, fire, created } = makeEngine({ ...SCHEMA, sys_sharing_rule_backfill: ['id', 'rule', 'version'] });
+    installAuditWriters(engine as any, 'test.audit');
+    const row = { id: 'b1', rule: 'crm_leads', version: 'v1' };
+    const at = { object: 'sys_sharing_rule_backfill', session: { isSystem: true } };
+    await fire('afterInsert', { ...at, input: row, result: row });
+    await fire('afterDelete', { ...at, input: { id: 'b1' }, previous: row, result: { id: 'b1' } });
+    expect(created).toEqual([]);
+  });
+
   it("writes NO audit/activity row for a knowledge source's sync-state writes, while the same writes on a business object do (ADR-0161)", async () => {
     // The knowledge service's writes to one source's row, in order: the row
     // at boot, a build's start, its progress, its end, a counted failure, a

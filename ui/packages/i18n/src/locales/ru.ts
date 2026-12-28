@@ -1832,6 +1832,14 @@ const ru = {
     cancelAttachmentUpload: "Отменить загрузку {{name}}",
     removeFailedUpload: "Убрать",
     attachmentTooLarge: "Размер файла превышает допустимый предел.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "Версия {{version}}",
+    attachmentVersionOpen: "{{name}}, версия {{version}}: показать историю версий",
+    uploadAttachmentVersion: "Загрузить новую версию",
+    attachmentVersionHistory: "История версий",
+    attachmentVersionNow: "{{name}}: теперь версия {{version}}",
+    attachmentNewVersionOf: "Новая версия файла {{name}}",
+    attachmentVersionChanged: "Это вложение только что обновили",
     discussion: "Обсуждение",
     showDiscussion: "Показать обсуждение ({{count}})",
     hideDiscussion: "Скрыть обсуждение",
@@ -4278,6 +4286,7 @@ const ru = {
     },
     saveFailed: 'Некоторые изменения не сохранены: {{reason}}',
     editorOpen: 'Сохраните или отмените изменения дашборда или отчёта, прежде чем входить в режим дизайна.',
+    nothingChangedHere: 'В режиме дизайна здесь ничего нельзя изменить.',
     menu: {
       title: 'Меню',
       addItem: 'Добавить пункт меню',

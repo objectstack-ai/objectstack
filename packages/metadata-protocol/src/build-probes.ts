@@ -448,6 +448,16 @@ function everyMeasureZero(rows: unknown[], measures: readonly string[]): boolean
 }
 
 /**
+ * Every named measure is the balance at the start of the reader's period. The
+ * probe asks with no period, and nothing lies before its start: a zero there is
+ * the right answer, and says nothing about the card.
+ */
+function onlyOpeningBalances(dataset: Rec, measures: readonly string[]): boolean {
+    const declared = asArr(dataset.measures).map(asRec);
+    return measures.every((name) => asRec(declared.find((m) => m?.name === name)?.balance)?.at === 'start');
+}
+
+/**
  * Run the L3 runtime probes over a just-published artifact set:
  *
  *  • per published `seed` — its target object must have rows now
@@ -1163,7 +1173,7 @@ export async function runBuildProbes(opts: RunBuildProbesOptions): Promise<Build
                             object: await labelOf('object', objectName),
                         }),
                     });
-                } else if (everyMeasureZero(rows, selection.measures)) {
+                } else if (everyMeasureZero(rows, selection.measures) && !onlyOpeningBalances(dataset, selection.measures)) {
                     // [#35146] The query ran and every measure it answered
                     // reads zero or nothing (a dataset filter matching
                     // nothing, a measure over a column no row fills), so the

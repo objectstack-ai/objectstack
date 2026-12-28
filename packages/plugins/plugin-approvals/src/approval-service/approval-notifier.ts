@@ -416,6 +416,12 @@ export class ApprovalNotifier {
    * not sent writes nothing there. A messaging service without that door, or
    * a store with no notification events, leaves the bell as it was.
    *
+   * `submitter` is the person who submitted the request, handed when a
+   * colleague took it back (#46496, the step's `recallBy: 'record_editors'`):
+   * they are told by the same topic with a sentence of their own, ⛔ whatever
+   * the step's `outcomeNotice` says, which is about a decision. Where they were
+   * an approver as well they get that sentence alone.
+   *
    * A recall from the revise window has no pending slate (the send-back
    * emptied it), so it tells no one. Best-effort like every `notify()`: the
    * recall is durable before this runs, so nothing here can fail it.
@@ -427,10 +433,12 @@ export class ApprovalNotifier {
     },
     slate: readonly string[],
     context: ExecutionContext,
+    submitter?: string,
   ): Promise<void> {
     const actor = recordedActor(context);
     const approvers = [...new Set(slate.filter((a) => a && !a.includes(':') && a !== actor))];
-    if (!approvers.length) return;
+    const told = submitter && submitter !== actor ? submitter : undefined;
+    if (!approvers.length && !told) return;
     let person: string | undefined;
     if (actor) {
       try {
@@ -439,21 +447,23 @@ export class ApprovalNotifier {
         person = actor;
       }
     }
-    for (const approver of approvers) {
+    for (const receiver of new Set(told ? [told, ...approvers] : approvers)) {
       await this.notify({
         topic: 'approval.recalled',
         organizationId: request.organization_id,
-        audience: [approver],
+        audience: [receiver],
         actorContext: context,
         source: { object: 'sys_approval_request', id: request.id },
-        dedupKey: `approval-recalled-${request.id}-${approver}`,
+        dedupKey: `approval-recalled-${request.id}-${receiver}`,
         about: { object: request.object_name, recordId: request.record_id },
         text: (subject) => approvalNotificationText(person
-          ? { title: 'approvalRecalledTitle', body: 'approvalRecalledBody', params: { ...subject, person } }
+          ? receiver === told
+            ? { title: 'approvalRecalledTitle', body: 'approvalRecalledForSubmitterBody', params: { ...subject, person } }
+            : { title: 'approvalRecalledTitle', body: 'approvalRecalledBody', params: { ...subject, person } }
           : { title: 'approvalRecalledTitle', body: 'approvalRecalledNoActorBody', params: subject }),
       });
     }
-    await this.markActNoticesRead(request.id, approvers);
+    if (approvers.length) await this.markActNoticesRead(request.id, approvers);
   }
 
   /**

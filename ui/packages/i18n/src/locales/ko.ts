@@ -1648,6 +1648,14 @@ const ko = {
     cancelAttachmentUpload: "{{name}} 업로드 취소",
     removeFailedUpload: "제거",
     attachmentTooLarge: "이 파일은 크기 제한을 초과합니다.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "버전 {{version}}",
+    attachmentVersionOpen: "{{name}}의 버전 {{version}}: 버전 기록 보기",
+    uploadAttachmentVersion: "새 버전 업로드",
+    attachmentVersionHistory: "버전 기록",
+    attachmentVersionNow: "{{name}}: 이제 버전 {{version}}입니다",
+    attachmentNewVersionOf: "{{name}}의 새 버전",
+    attachmentVersionChanged: "방금 다른 사람이 이 첨부파일을 업데이트했습니다",
     discussion: "토론",
     showDiscussion: "토론 보기 ({{count}})",
     hideDiscussion: "토론 숨기기",
@@ -4071,6 +4079,7 @@ const ko = {
     },
     saveFailed: '일부 변경 사항이 저장되지 않았습니다: {{reason}}',
     editorOpen: '디자인 모드로 들어가기 전에 대시보드나 보고서의 변경 사항을 저장하거나 취소하세요.',
+    nothingChangedHere: '디자인 모드에서는 여기서 아무것도 변경할 수 없습니다.',
     menu: {
       title: '메뉴',
       addItem: '메뉴 항목 추가',

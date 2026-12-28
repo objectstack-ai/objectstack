@@ -24,8 +24,9 @@ const en = {
     sourcesUsed_one: 'Used {{count}} source',
     sourcesUsed_other: 'Used {{count}} sources',
     parameters: 'Parameters',
-    // Over a chat block in a preview of its page, where it sends nothing.
+    // Over a chat block in a preview of its page or in the app's Design mode, where it sends nothing.
     notSentInPreview: 'Messages are sent only on the real page, not in this preview.',
+    notSentInDesignMode: 'Messages aren’t sent in Design mode.',
     decision: {
       // The line a person's decision on a waiting action draws. `{{reason}}`
       // is what they typed; `{{status}}` an HTTP status or the server's word.
@@ -69,6 +70,39 @@ const en = {
     consentRequired: 'Please accept the privacy policy to continue.',
     rateLimited: 'Please take a moment to review your answers before submitting.',
     submitFailed: 'Failed to submit form. Please try again.',
+  },
+  attachmentVersions: {
+    nowVersion: '{{name}}, now version {{version}}',
+    changeFile: 'Choose another file',
+    note: 'What changed',
+    noteOptional: '(optional)',
+    uploadHint: 'This becomes version {{next}}. Version {{version}} is kept, and you can restore it at any time.',
+    current: 'Current',
+    noNote: 'No note',
+    version: 'Version',
+    uploader: 'Uploaded by',
+    time: 'Time',
+    size: 'Size',
+    download: 'Download version {{version}}',
+    restore: 'Restore',
+    restoreLabel: 'Restore version {{version}}',
+    restoreTitle: 'Restore version {{version}}?',
+    restoreConfirm: 'The content of version {{version}} becomes the new version {{next}}, which is what people see when they open the attachment. Version {{current}} stays in the history.',
+    restoredNote: 'Restored from version {{version}}',
+    limit: 'Up to 100 versions are kept. After that, the oldest are removed first.',
+    loadFailed: 'The version history could not be loaded.',
+    moved: 'Someone updated this attachment first, so nothing was restored. The list now shows the latest versions.',
+    changedBy: 'While you were uploading, {{name}} added version {{version}} ({{time}}). Your file is uploaded but not in use yet.',
+    changedAt: 'While you were uploading, version {{version}} was added ({{time}}). Your file is uploaded but not in use yet.',
+    view: 'View version {{version}}',
+    uploadAs: 'Upload as version {{version}}',
+    keepBoth: 'Keep both',
+    keepBothHint: 'Saved as a separate attachment',
+    asVersion: 'Upload as a new version',
+    asVersionHint: 'Becomes version {{version}}; the old version is kept',
+    sameName: '{{count}} files have the same name as an attachment',
+    sameName_one: '{{count}} file has the same name as an attachment',
+    sameName_other: '{{count}} files have the same name as an attachment',
   },
 };
 

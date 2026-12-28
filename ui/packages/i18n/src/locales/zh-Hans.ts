@@ -1879,6 +1879,14 @@ const zh = {
     cancelAttachmentUpload: '取消上传 {{name}}',
     removeFailedUpload: '移除',
     attachmentTooLarge: '文件超出大小限制。',
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: '版本 {{version}}',
+    attachmentVersionOpen: '{{name}} 的版本 {{version}}，查看版本历史',
+    uploadAttachmentVersion: '上传新版本',
+    attachmentVersionHistory: '版本历史',
+    attachmentVersionNow: '{{name}} 现在是版本 {{version}}',
+    attachmentNewVersionOf: '{{name}} 的新版本',
+    attachmentVersionChanged: '有人刚更新了这个附件',
     // Diff
     // Discussion
     discussion: '讨论',
@@ -4212,6 +4220,7 @@ const zh = {
     },
     saveFailed: '部分改动没有保存：{{reason}}',
     editorOpen: '请先保存或取消仪表盘、报表的修改，再进入设计模式。',
+    nothingChangedHere: '设计模式下不能在这里做任何更改。',
     menu: {
       title: '菜单',
       addItem: '添加菜单项',

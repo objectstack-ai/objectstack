@@ -51,7 +51,7 @@ export default class Pull extends Command {
     }
   }
 
-  /** Resolves false when something of the server is not in the files yet. */
+  /** Resolves false when something of the server is not in the files yet; a run that somebody answered no to resolves true. */
   private async pull(session: SyncSession, flags: { yes: boolean; replace: boolean }): Promise<boolean> {
     const { id, server, folder } = session;
     printStep(`Reading '${id}' from ${server.url}`);

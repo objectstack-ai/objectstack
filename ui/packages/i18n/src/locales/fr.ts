@@ -1690,6 +1690,14 @@ const fr = {
     cancelAttachmentUpload: "Annuler le téléversement de {{name}}",
     removeFailedUpload: "Retirer",
     attachmentTooLarge: "Ce fichier dépasse la taille maximale autorisée.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "Version {{version}}",
+    attachmentVersionOpen: "Version {{version}} de {{name}} : afficher l'historique des versions",
+    uploadAttachmentVersion: "Téléverser une nouvelle version",
+    attachmentVersionHistory: "Historique des versions",
+    attachmentVersionNow: "{{name}} est maintenant en version {{version}}",
+    attachmentNewVersionOf: "Nouvelle version de {{name}}",
+    attachmentVersionChanged: "Quelqu'un vient de mettre à jour cette pièce jointe",
     discussion: "Discussion",
     showDiscussion: "Afficher la discussion ({{count}})",
     hideDiscussion: "Masquer la discussion",
@@ -4168,6 +4176,7 @@ const fr = {
     },
     saveFailed: 'Certaines modifications n’ont pas été enregistrées : {{reason}}',
     editorOpen: 'Enregistrez ou abandonnez vos modifications du tableau de bord ou du rapport avant de passer en mode conception.',
+    nothingChangedHere: 'Rien ne peut être modifié ici en mode Conception.',
     menu: {
       title: 'Menu',
       addItem: 'Ajouter un élément de menu',

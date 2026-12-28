@@ -1734,6 +1734,14 @@ const ja = {
     cancelAttachmentUpload: "{{name}} のアップロードをキャンセル",
     removeFailedUpload: "削除",
     attachmentTooLarge: "このファイルはサイズの上限を超えています。",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "バージョン {{version}}",
+    attachmentVersionOpen: "{{name}} のバージョン {{version}}：バージョン履歴を表示",
+    uploadAttachmentVersion: "新しいバージョンをアップロード",
+    attachmentVersionHistory: "バージョン履歴",
+    attachmentVersionNow: "{{name}} はバージョン {{version}} になりました",
+    attachmentNewVersionOf: "{{name}} の新しいバージョン",
+    attachmentVersionChanged: "この添付ファイルはたった今更新されました",
     discussion: "ディスカッション",
     showDiscussion: "ディスカッションを表示 ({{count}})",
     hideDiscussion: "ディスカッションを非表示",
@@ -4073,6 +4081,7 @@ const ja = {
     },
     saveFailed: '一部の変更が保存されませんでした：{{reason}}',
     editorOpen: 'デザインモードに入る前に、ダッシュボードまたはレポートの変更を保存するか破棄してください。',
+    nothingChangedHere: 'デザインモードではここで変更を行うことはできません。',
     menu: {
       title: 'メニュー',
       addItem: 'メニュー項目を追加',

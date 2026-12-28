@@ -1801,6 +1801,14 @@ const ar = {
     cancelAttachmentUpload: "إلغاء رفع {{name}}",
     removeFailedUpload: "إزالة",
     attachmentTooLarge: "يتجاوز هذا الملف الحد الأقصى للحجم.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "الإصدار {{version}}",
+    attachmentVersionOpen: "الإصدار {{version}} من {{name}}: عرض سجل الإصدارات",
+    uploadAttachmentVersion: "رفع إصدار جديد",
+    attachmentVersionHistory: "سجل الإصدارات",
+    attachmentVersionNow: "أصبح {{name}} الآن الإصدار {{version}}",
+    attachmentNewVersionOf: "إصدار جديد من {{name}}",
+    attachmentVersionChanged: "تم تحديث هذا المرفق للتو",
     discussion: "المناقشة",
     showDiscussion: "إظهار المناقشة ({{count}})",
     hideDiscussion: "إخفاء المناقشة",
@@ -4470,6 +4478,7 @@ const ar = {
     },
     saveFailed: 'لم يتم حفظ بعض التغييرات: {{reason}}',
     editorOpen: 'احفظ تغييرات لوحة القيادة أو التقرير أو تجاهلها قبل الدخول إلى وضع التصميم.',
+    nothingChangedHere: 'لا يمكن تغيير أي شيء هنا في وضع التصميم.',
     menu: {
       title: 'القائمة',
       addItem: 'إضافة عنصر قائمة',

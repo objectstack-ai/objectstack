@@ -1879,6 +1879,14 @@ const zhHant = {
     cancelAttachmentUpload: '取消上傳 {{name}}',
     removeFailedUpload: '移除',
     attachmentTooLarge: '檔案超出大小限制。',
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: '版本 {{version}}',
+    attachmentVersionOpen: '{{name}} 的版本 {{version}}，檢視版本歷史',
+    uploadAttachmentVersion: '上傳新版本',
+    attachmentVersionHistory: '版本歷史',
+    attachmentVersionNow: '{{name}} 現在是版本 {{version}}',
+    attachmentNewVersionOf: '{{name}} 的新版本',
+    attachmentVersionChanged: '有人剛更新了這個附件',
     // Diff
     // Discussion
     discussion: '討論',
@@ -4212,6 +4220,7 @@ const zhHant = {
     },
     saveFailed: '部分改動沒有儲存：{{reason}}',
     editorOpen: '請先儲存或取消儀表盤、報表的修改，再進入設計模式。',
+    nothingChangedHere: '設計模式下不能在這裡做任何更改。',
     menu: {
       title: '選單',
       addItem: '新增選單項',

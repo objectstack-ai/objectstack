@@ -1648,6 +1648,14 @@ const de = {
     cancelAttachmentUpload: "Hochladen von {{name}} abbrechen",
     removeFailedUpload: "Entfernen",
     attachmentTooLarge: "Diese Datei überschreitet die Größenbeschränkung.",
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: "Version {{version}}",
+    attachmentVersionOpen: "Version {{version}} von {{name}}: Versionsverlauf anzeigen",
+    uploadAttachmentVersion: "Neue Version hochladen",
+    attachmentVersionHistory: "Versionsverlauf",
+    attachmentVersionNow: "{{name}} ist jetzt Version {{version}}",
+    attachmentNewVersionOf: "Neue Version von {{name}}",
+    attachmentVersionChanged: "Dieser Anhang wurde gerade aktualisiert",
     discussion: "Diskussion",
     showDiscussion: "Diskussion anzeigen ({{count}})",
     hideDiscussion: "Diskussion ausblenden",
@@ -4071,6 +4079,7 @@ const de = {
     },
     saveFailed: 'Einige Änderungen wurden nicht gespeichert: {{reason}}',
     editorOpen: 'Speichern oder verwerfen Sie zuerst Ihre Änderungen am Dashboard oder Bericht, dann wechseln Sie in den Designmodus.',
+    nothingChangedHere: 'Im Designmodus lässt sich hier nichts ändern.',
     menu: {
       title: 'Menü',
       addItem: 'Menüeintrag hinzufügen',
