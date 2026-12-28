@@ -45,6 +45,7 @@ import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
+import { pgZoneNamesRead, readPgZoneNames } from './pg-zone-names.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link AggregationFacet} read — every one of
@@ -106,6 +107,9 @@ export class AggregationFacet {
     if (bucketZone !== undefined) {
       if (!this.isPostgres) refuseZonedDateBucket(bucketZone, 'dialect', `dialect '${(this.config as any).client}'`);
       if (resolvedAreaZone(bucketZone) !== bucketZone) refuseZonedDateBucket(bucketZone, 'unresolved', 'driver-sql');
+      // [#46605] The statement binds the name the server knows the zone by:
+      // `connect()` read the names, or this first zoned bucket does.
+      if (!pgZoneNamesRead(this.knex)) await readPgZoneNames(this.knex, options?.transaction as Knex.Transaction | undefined);
     }
     // [#33698] The per-measure `filter`s that carry a condition (`{}` is the
     // vacuous filter, same convention as `where` / `having`): each compiles

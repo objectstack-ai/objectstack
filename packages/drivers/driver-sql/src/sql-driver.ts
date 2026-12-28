@@ -199,6 +199,7 @@ import { emitBalancedGroup } from './sql-driver-balanced-group.js';
 // [#25521 cut 20] Date bucketing (`buildDateBucketExpr`); the method of the same name below hands the body what
 // it reads (`DateBucketHost`).
 import { buildDateBucketExpr } from './sql-driver-date-bucket.js';
+import { pgZoneName } from './pg-zone-names.js';
 // [#25521 cut 21] The presumed-timestamp update; the two methods of the same names below hand the bodies what
 // they read (`PresumedTimestampHost`).
 import { resolveUpdatedAtColumnPresence, updateWithPresumedTimestamp } from './sql-driver-presumed-timestamp.js';
@@ -1231,7 +1232,8 @@ export class SqlDriver implements IDataDriver {
    * `timezone`, when given, is the resolved IANA area/location name the engine
    * sends on a driver that declares `supports.zonedDateBucketing`. Only the
    * PostgreSQL arm reads it (`(col)::timestamptz AT TIME ZONE ?`); every other
-   * dialect answers `null` for it, never a UTC bucket under a zone's name. A
+   * dialect answers `null` for it, never a UTC bucket under a zone's name. It is
+   * bound under the name the server knows that zone by (`pg-zone-names.ts`). A
    * `Field.date` ignores it: a calendar day is never zone-shifted.
    *
    * `table` is the coercion key of the object being aggregated (what
@@ -1287,7 +1289,9 @@ export class SqlDriver implements IDataDriver {
       sqliteTemporalArg: (...a) => this.sqliteTemporalArg(...a),
       temporalFieldKind: (...a) => this.temporalFieldKind(...a),
     };
-    return buildDateBucketExpr.call(host, field, granularity, table, column, timezone);
+    // [#46605] Bound under the name THIS server knows the zone by.
+    const zone = timezone === undefined ? undefined : pgZoneName(this.knex, timezone);
+    return buildDateBucketExpr.call(host, field, granularity, table, column, zone);
   }
 
   /**
@@ -9786,6 +9790,7 @@ export class SqlDriver implements IDataDriver {
       get config() { return driver.config; },
       get declaredJournalMode() { return driver.declaredJournalMode; },
       ensureDatabaseExists: (...a) => driver.ensureDatabaseExists(...a),
+      get isPostgres() { return driver.isPostgres; },
       get isSqlite() { return driver.isSqlite; },
       get knex() { return driver.knex; },
       get logger() { return driver.logger; },

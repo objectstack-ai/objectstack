@@ -38,6 +38,7 @@
  */
 
 import { readMysqlServer } from './mysql-server-identity.js';
+import { readPgZoneNames } from './pg-zone-names.js';
 import { SqliteDatabaseFileError } from './sqlite-database-file.js';
 import type { SqliteJournalMode } from './sql-driver-top-level.js';
 import { SqlDriverStatics as SqlDriver } from './sql-driver.js';
@@ -56,6 +57,7 @@ export interface LifecycleHost {
   readonly config: SqlDriverClass['config'];
   readonly declaredJournalMode: SqlDriverClass['declaredJournalMode'];
   ensureDatabaseExists: SqlDriverClass['ensureDatabaseExists'];
+  readonly isPostgres: SqlDriverClass['isPostgres'];
   readonly isSqlite: SqlDriverClass['isSqlite'];
   readonly knex: SqlDriverClass['knex'];
   readonly logger: SqlDriverClass['logger'];
@@ -69,13 +71,15 @@ export interface LifecycleHost {
 /** The bodies of the "Lifecycle" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class LifecycleFacet {
   /** The body of `SqlDriver#connect`; the method's docblock there is its contract. */
-  static async connect(this: Pick<LifecycleHost, 'applyAutoVacuumIncremental' | 'applySqliteJournalMode' | 'ensureDatabaseExists' | 'isSqlite' | 'knex' | 'releaseRefusedSqliteConnection'>): Promise<void> {
+  static async connect(this: Pick<LifecycleHost, 'applyAutoVacuumIncremental' | 'applySqliteJournalMode' | 'ensureDatabaseExists' | 'isPostgres' | 'isSqlite' | 'knex' | 'releaseRefusedSqliteConnection'>): Promise<void> {
     try {
       // Ensure the database directory exists before any query can trigger
       // better-sqlite3 to open the file (e.g. loadMetaFromDb on startup).
       await this.ensureDatabaseExists();
       // [#45965] Which server it is decides what the driver declares (`supports.skipLockedRows`, `serverProduct`).
       if (this.knex.client.dialect === 'mysql') await readMysqlServer(this.knex);
+      // [#46605] Which names the server knows time zones by: a zoned date bucket binds one of them.
+      if (this.isPostgres) await readPgZoneNames(this.knex);
 
       if (this.isSqlite) {
         // Both pragmas below are persistent properties of the FILE, so one
