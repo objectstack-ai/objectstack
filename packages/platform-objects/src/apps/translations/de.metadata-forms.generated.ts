@@ -3868,6 +3868,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Saldo",
         helpText: "Liest alles vor dem gewählten Zeitraum oder bis zu dessen letztem Tag, statt nur das innerhalb des Zeitraums. Für Summen und Anzahlen, etwa den Bestand am Monatsanfang und Monatsende."
       },
+      "measures.reverseSign": {
+        label: "Umgekehrtes Vorzeichen",
+        helpText: "Zeigt die Summe mit umgekehrtem Vorzeichen, etwa verkaufte Waren, die als negative Werte gespeichert sind. Nur für Summen."
+      },
       "measures.synonyms": {
         label: "Synonyme",
         helpText: "Wörter, mit denen Personen diese Kennzahl in einer Frage bezeichnen (z. B. Umsatz, Erlös, revenue), durch Kommas getrennt; gemischte Sprachen sind erlaubt. Von den Dataset-KI-Werkzeugen abgeglichen, nie angezeigt. Höchstens 20, jedes höchstens 60 Zeichen; ein Wort darf in diesem Dataset nur einem Element entsprechen"

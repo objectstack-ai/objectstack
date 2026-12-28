@@ -3868,6 +3868,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Solde",
         helpText: "Lit tout ce qui précède la période choisie, ou jusqu’à son dernier jour, au lieu de ce qui s’y trouve. Pour les sommes et les nombres, comme un stock en début et en fin de mois."
       },
+      "measures.reverseSign": {
+        label: "Signe opposé",
+        helpText: "Affiche la somme avec le signe opposé, par exemple les marchandises vendues enregistrées en négatif. Pour les sommes uniquement."
+      },
       "measures.synonyms": {
         label: "Synonymes",
         helpText: "Mots que l’on emploie pour cette mesure dans une question (ex. chiffre d’affaires, ventes, revenue), séparés par des virgules ; plusieurs langues peuvent se mélanger. Rapprochés par les outils d’IA du jeu de données, jamais affichés. 20 au plus, 60 caractères au plus chacun ; un mot ne peut désigner qu’un seul membre de ce jeu de données"

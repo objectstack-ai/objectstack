@@ -229,6 +229,7 @@
     "ai/DatasetToolCatalogMeasure:label",
     "ai/DatasetToolCatalogMeasure:name",
     "ai/DatasetToolCatalogMeasure:polarity",
+    "ai/DatasetToolCatalogMeasure:reverseSign",
     "ai/DatasetToolCatalogMeasure:synonyms",
     "ai/DraftReviewItem:label",
     "ai/DraftReviewItem:name",

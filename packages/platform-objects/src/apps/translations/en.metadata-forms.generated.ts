@@ -3868,6 +3868,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Balance",
         helpText: "Read everything before the chosen period, or through its last day, instead of what falls within it. For sums and counts, such as a stock at the start and end of a month."
       },
+      "measures.reverseSign": {
+        label: "Opposite Sign",
+        helpText: "Show the sum with the opposite sign, such as goods sold that are stored below zero. For sums only."
+      },
       "measures.synonyms": {
         label: "Synonyms",
         helpText: "Words people use for this measure in a question (e.g. revenue, sales, turnover), comma-separated; mixed languages are fine. Matched by the dataset AI tools, never shown. At most 20, each at most 60 characters; a word may answer to only one member of this dataset"
