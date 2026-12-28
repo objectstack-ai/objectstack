@@ -284,6 +284,20 @@ describe('useRoutedOptionLabels (objectstack#39470)', () => {
     expect(result.current).toBeNull();
   });
 
+  it('the page’s buffer answers the labels as saved, a field’s and an option’s, and none it does not hold (objectstack#46634)', () => {
+    const readLocales = async () => null;
+    const { result } = renderHook(
+      () => useFieldDisplayTranslationBuffer({
+        active: true, label: 'Opportunity', order: 2, pairFor: async () => 'com.hotcrm.custom',
+        client: { layered: vi.fn(), save: vi.fn(), publish: vi.fn(), reset: vi.fn() }, locale: 'en', readLocales, savedFields: OBJECT.fields,
+      }),
+      { wrapper: wrapperFor(null) },
+    );
+    const saved = result.current.sink.savedLabel!;
+    expect([saved('lead_source'), saved('lead_source', 'web'), saved('lead_source', 'gone'), saved('gone')])
+      .toEqual(['Lead Source', 'Web', undefined, undefined]);
+  });
+
   it('is not routed without a host buffer', () => {
     const { result } = renderHook(
       () => useRoutedOptionLabels({ active: true, objectName: 'crm_opportunity', fieldName: 'lead_source', rows: ROWS }),

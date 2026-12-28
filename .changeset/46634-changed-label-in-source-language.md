@@ -12,6 +12,8 @@ Metadata-protocol: none
 
 A field renamed in Studio on an installed package's object was saved and served, but lists, forms and record pages kept showing the package's own translation wherever the package translates the deployment's source language too. The changed name now shows there, as do a changed option, object name, plural and description. In every other language the package's translation stays until somebody changes the name in that language.
 
+The same goes for a label that a package patches on another package's object (`fieldPatches`) without a translation of its own: readers of the source language now see it instead of the owner's translation.
+
 On Users and Organizations a changed name is the field's own text whatever language it is typed in, so readers of the source language now see it as typed.
 
 In Studio, a new name typed letter by letter in the source language is saved whole. Before, the first letter became the name and the rest a translation.

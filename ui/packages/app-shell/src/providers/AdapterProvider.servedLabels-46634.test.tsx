@@ -12,20 +12,23 @@
  * lookups. The wire itself, from a real adapter read to a rendered label.
  */
 
-import { describe, it, expect, afterEach } from 'vitest';
+import * as React from 'react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { createI18n, I18nProvider, useObjectLabel, withSourceLanguage } from '@object-ui/i18n';
+import { subscribeMetadataRefresh } from '../assistant/assistantBus';
+import { useFieldDisplayTranslationBuffer } from '../views/metadata-admin/inspectors/fieldDisplayTranslation';
 import { AdapterProvider } from './AdapterProvider';
 
-const SHIPPED: Record<string, string> = { en: 'Email', 'zh-CN': '邮箱' };
+const SHIPPED: Record<string, string> = { en: 'Email', 'zh-CN': '邮箱', 'zh-Hans': '邮箱' };
 
 function EmailLabel() {
   return <span data-testid="label">{useObjectLabel().fieldLabel('contact', 'email', 'fallback')}</span>;
 }
 
-/** A page in `language` of a deployment written in English, over an adapter whose server serves `label()`. */
-async function page(language: string, label: () => string) {
+/** A page in `language` of a deployment written in `source`, over an adapter whose server serves `label()`. */
+async function page(language: string, label: () => string, source = 'en', children?: React.ReactNode) {
   document.documentElement.lang = language;
   const fetch = async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -39,12 +42,13 @@ async function page(language: string, label: () => string) {
   const instance = createI18n({
     defaultLanguage: language,
     detectBrowserLanguage: false,
-    resources: { [language]: withSourceLanguage(bundle, 'en') },
+    resources: { [language]: withSourceLanguage(bundle, source) },
   });
   const view = render(
     <I18nProvider instance={instance}>
       <AdapterProvider adapter={adapter}>
         <EmailLabel />
+        {children}
       </AdapterProvider>
     </I18nProvider>,
   );
@@ -76,5 +80,39 @@ describe('AdapterProvider hands served definitions to the label lookups (objects
     const { read } = await page('zh-CN', () => 'Work email');
     await read();
     expect(shown()).toBe('邮箱');
+  });
+
+  // Studio stores these edits as the language's translation, while the reader is
+  // one of the source language: the served text decides what they see.
+  it.each([
+    ['a Chinese source under another spelling', 'zh-Hans', 'zh-CN', '邮箱', '工作邮箱'],
+    ['a Chinese source over an English own label', 'zh-CN', 'zh-CN', 'Email', '工作邮箱'],
+    ['an English source whose package words differ from the own label', 'en', 'en', 'E-mail address', 'Work email'],
+  ])('shows a name Studio saved as a translation at once: %s', async (_case, language, source, own, typed) => {
+    let served = own;
+    const client = {
+      layered: vi.fn().mockResolvedValue({ effective: null, code: null, overlay: null }),
+      save: vi.fn().mockResolvedValue({ draftVersion: 'd1' }),
+      // What the server serves in this language once the pair's translation is live.
+      publish: vi.fn(async () => { served = typed; return {}; }),
+      reset: vi.fn().mockResolvedValue({}),
+    };
+    const readLocales = async () => ({ codes: ['en', 'zh-CN'], defaultLocale: source, sourceLocale: source });
+    const pairFor = async () => 'crm.custom';
+    let buffer!: ReturnType<typeof useFieldDisplayTranslationBuffer>;
+    const Studio = () => {
+      buffer = useFieldDisplayTranslationBuffer({ active: true, label: 'Contact', order: 2, pairFor, client, locale: 'en', readLocales });
+      return null;
+    };
+    const { adapter, read } = await page(language, () => served, source, <Studio />);
+    // The console's metadata provider drops the adapter's reads on this pulse.
+    const unsubscribe = subscribeMetadataRefresh(() => adapter.clearCache());
+    await read();
+    await vi.waitFor(() => expect(buffer.sink.language).not.toBeNull());
+    act(() => buffer.sink.stage('contact', 'email', { label: typed }));
+    await act(async () => { expect(await buffer.save()).toEqual({ kind: 'saved' }); });
+    unsubscribe();
+    expect(client.publish).toHaveBeenCalledWith('translation', expect.any(String), expect.anything());
+    expect(shown()).toBe(typed);
   });
 });

@@ -38,6 +38,7 @@
  */
 
 import * as React from 'react';
+import { useAdapter } from '@object-ui/react';
 import { useObjectTranslation, useReloadAppTranslations, useSafeFieldLabel } from '@object-ui/i18n';
 import { emitMetadataRefresh } from '../../../assistant/assistantBus.js';
 import {
@@ -199,6 +200,7 @@ export function useFieldDisplayTranslationBuffer(options: {
   const readLocales = options.readLocales ?? fetchDeploymentLocales;
   const { i18n } = useObjectTranslation();
   const reloadAppTranslations = useReloadAppTranslations();
+  const adapter = useAdapter();
   const session = typeof i18n?.language === 'string' ? i18n.language : '';
   // The language is read for the session language it was asked for: a switch
   // reads none until its own answer is in. Unlike the menu, a deployment
@@ -266,11 +268,14 @@ export function useFieldDisplayTranslationBuffer(options: {
       // Under a text taken off, the package's own may show again: only the server knows it.
       if (dropped) await reloadAppTranslations(session);
       emitMetadataRefresh();
+      // A reader of the source language sees the served text (objectstack#46634),
+      // which is still the one read before this save.
+      await Promise.all(Object.keys(held).map((objectName) => adapter?.getObjectSchema(objectName).catch(() => undefined)));
       return { kind: 'saved' };
     } catch (err) {
       return { kind: 'refused', reason: err instanceof Error ? err.message : String(err) };
     }
-  }, [language, pairFor, client, locale, i18n, session, reloadAppTranslations]);
+  }, [language, pairFor, client, locale, i18n, session, reloadAppTranslations, adapter]);
   const cancel = React.useCallback(() => setPending({}), []);
   useStudioSaveEntry(active ? { label, order, dirty, held: null, save, cancel } : null);
   const saved = React.useMemo(() => readFields(savedFields).entries, [savedFields]);

@@ -5091,9 +5091,10 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
-   * The language a metadata request sent now asks in: the client's own locale
-   * when one is set, else `<html lang>`, which the host's authenticated fetch
-   * states as `Accept-Language`.
+   * The language a metadata request sent now asks in: `<html lang>`, which the
+   * host's authenticated fetch states as `Accept-Language`. A client given a
+   * locale of its own (the console gives it none) asks in that one, except in
+   * the by-name object read, which does not go through the client.
    */
   private requestLanguage(): string {
     return this.client.getLocale() ?? (typeof document === 'undefined' ? '' : document.documentElement.lang);
@@ -6762,8 +6763,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * {@link loadAppBundle}).
    */
   private async fetchObjectSchemaFresh(objectName: string): Promise<unknown> {
-    const language = this.requestLanguage();
     const bundled = await this.appBundles.read('object', objectName);
+    // After that wait: the request below goes out in the language of now.
+    const language = this.requestLanguage();
     const body: any = bundled ? structuredClone(bundled.envelope) : await this.requestObjectSchema(objectName);
     // Unwrap defensively across server/SDK response shapes: the standard
     // `{ success, data }` envelope, an `{ item }` wrapper, or the bare item.

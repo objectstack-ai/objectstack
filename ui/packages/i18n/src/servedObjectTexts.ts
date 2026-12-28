@@ -70,12 +70,16 @@ export function withSourceLanguage(
   return sourceLanguage ? { ...resources, [SOURCE_LANGUAGE_KEY]: sourceLanguage } : resources;
 }
 
-/** One language: the same tag, two spellings of one platform language, or the same base where either names no region. */
+/**
+ * One language: the same tag, two spellings of one platform language, or, where
+ * the platform does not know one of them, the same base with a region missing.
+ * `zh` and `zh-Hant` share a base and are two platform languages.
+ */
 function isSameLanguage(a: string, b: string): boolean {
   const [left, right] = [a, b].map((code) => code.trim().toLowerCase().replace(/_/g, '-'));
   if (left === right) return true;
-  const tag = platformLocaleTagOf(a);
-  if (tag !== undefined && tag === platformLocaleTagOf(b)) return true;
+  const [tagLeft, tagRight] = [platformLocaleTagOf(a), platformLocaleTagOf(b)];
+  if (tagLeft !== undefined && tagRight !== undefined) return tagLeft === tagRight;
   const [baseLeft, ...regionLeft] = left.split('-');
   const [baseRight, ...regionRight] = right.split('-');
   return baseLeft === baseRight && (regionLeft.length === 0 || regionRight.length === 0);

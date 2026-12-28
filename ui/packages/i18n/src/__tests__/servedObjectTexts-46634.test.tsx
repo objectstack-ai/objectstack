@@ -21,7 +21,7 @@ import { act, cleanup, render, renderHook, screen } from '@testing-library/react
 import { createI18n } from '../i18n';
 import { I18nProvider } from '../provider';
 import { useObjectLabel } from '../useObjectLabel';
-import { recordServedObjects, withSourceLanguage } from '../servedObjectTexts';
+import { readsSourceText, recordServedObjects, withSourceLanguage } from '../servedObjectTexts';
 import { transformSpecTranslations } from '../utils/spec-translations';
 
 const EN = {
@@ -111,6 +111,30 @@ describe('objectstack#46634 — the changed label, per language', () => {
     expect(textsOf(result.current)).toEqual(expected);
   });
 
+  it.each([
+    // One platform language in two spellings.
+    ['zh-Hans', 'zh-CN', true],
+    ['zh-CN', 'zh', true],
+    ['en-US', 'en', true],
+    // Traditional Chinese shares the base `zh` and is a language of its own.
+    ['zh-Hant', 'zh', false],
+    ['zh-TW', 'zh', false],
+    ['zh', 'zh-Hant', false],
+    ['zh-Hant', 'zh-CN', false],
+    // A tag the platform has no language for: its base decides when one of the two names no region.
+    ['en-GB', 'en', true],
+    ['pt', 'pt-PT', true],
+    ['th-TH', 'th', true],
+    ['en-GB', 'en-US', false],
+    ['pt-PT', 'pt-BR', false],
+    ['de', 'en', false],
+  ])('a reader in %s of a deployment written in %s reads the source text: %s', (language, source, expected) => {
+    const instance = createI18n({
+      defaultLanguage: language, detectBrowserLanguage: false, resources: { [language]: withSourceLanguage({ app: {} }, source) },
+    });
+    expect(readsSourceText(instance, language)).toBe(expected);
+  });
+
   it('a text the bundle does not translate is the caller\'s fallback, so an empty one still asks whether it does', () => {
     const { instance, wrapper } = setup('en', 'en');
     recordServedObjects(instance, 'en', [{ name: 'sys_team', label: 'Team', fields: { name: { label: 'Name' } } }]);
@@ -158,6 +182,18 @@ describe('objectstack#46634 — what is already on screen', () => {
     expect(shown()).toBe('Mail');
     act(() => recordServedObjects(instance, 'en', [SERVED.en]));
     expect(shown()).toBe('Email');
+  });
+
+  it('follows a change of an object whose bundle leaves the package prefix off its name', () => {
+    const { instance, wrapper: Wrapper } = setup('en', 'en');
+    const Label = () => {
+      const { fieldLabel } = useObjectLabel();
+      return <b data-testid="label">{React.useMemo(() => fieldLabel('crm__sys_user', 'email', 'fallback'), [fieldLabel])}</b>;
+    };
+    render(<Wrapper><Label /></Wrapper>);
+    expect(screen.getByTestId('label').textContent).toBe('Email');
+    act(() => recordServedObjects(instance, 'en', [{ ...CHANGED.en, name: 'crm__sys_user' }]));
+    expect(screen.getByTestId('label').textContent).toBe('Work email');
   });
 
   it('shows the changed label when the bundle lands after the object', () => {

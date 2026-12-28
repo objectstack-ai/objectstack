@@ -108,6 +108,27 @@ describe('ObjectStackAdapter.onObjectsServed (objectstack#46634)', () => {
     expect(events.map((event) => event.language)).toEqual(['en']);
   });
 
+  it('names the language of the request, not the one before a wait for an app bundle', async () => {
+    let land: (response: Response) => void = () => {};
+    const page = { documentElement: { lang: 'en' } };
+    vi.stubGlobal('document', page);
+    const { ds, asked, events } = await adapterOver((path) =>
+      path.includes('/meta/object/')
+        ? json({ type: 'object', name: 'contact', item: CONTACT })
+        : new Promise<Response>((resolve) => { land = resolve; }));
+    const bundle = ds.loadAppBundle('crm').catch(() => undefined);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    const read = ds.getObjectSchema('contact');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked).toHaveLength(1);
+    page.documentElement.lang = 'zh-CN';
+    land(new Response('{}', { status: 404 }));
+    await read;
+    await bundle;
+    expect(asked).toHaveLength(2);
+    expect(events.map((event) => event.language)).toEqual(['zh-CN']);
+  });
+
   it('a listener that throws harms neither the read nor the other listeners', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { ds, events } = await adapterOver(() => json({ type: 'object', name: 'contact', item: CONTACT }));
