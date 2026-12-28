@@ -26,7 +26,7 @@ import {
 import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/data';
 
 /** The one root the grid binds for the predicate. */
-export const GRID_COLUMN_VISIBLE_WHEN_ROOT = 'parent';
+const HEADER_ROOT = 'parent';
 
 /** The object the field group sits on: the lines' header. */
 export interface GridColumnHeader {
@@ -49,17 +49,17 @@ export function gridColumnVisibleWhenIssue(source: string, header: GridColumnHea
   if (line) {
     return (
       `\`visibleWhen\` of a grid column reads \`${line}\`, but the question is asked once for the whole ` +
-      `table, not for each line, and binds only \`${GRID_COLUMN_VISIBLE_WHEN_ROOT}\`, the header record. ${CONSEQUENCE} ` +
+      `table, not for each line, and binds only \`${HEADER_ROOT}\`, the header record. ${CONSEQUENCE} ` +
       `Read a header field (\`parent.<field>\`), or, for a rule about one line, declare \`readonlyWhen\` or ` +
-      `\`requiredWhen\` on the column: those are asked for each cell and read both.`
+      `\`requiredWhen\` on the column: those are asked for each cell and read \`record\` too.`
     );
   }
 
-  const elsewhere = SCOPE_ROOTS.find((root) => root !== GRID_COLUMN_VISIBLE_WHEN_ROOT && read.roots.includes(root));
+  const elsewhere = SCOPE_ROOTS.find((root) => root !== HEADER_ROOT && read.roots.includes(root));
   if (elsewhere) {
     return (
       `\`visibleWhen\` of a grid column reads \`${elsewhere}\`, but it binds only ` +
-      `\`${GRID_COLUMN_VISIBLE_WHEN_ROOT}\`, the header record. ${CONSEQUENCE} Read a header field ` +
+      `\`${HEADER_ROOT}\`, the header record. ${CONSEQUENCE} Read a header field ` +
       `(\`parent.<field>\`) instead.`
     );
   }
@@ -72,7 +72,7 @@ export function gridColumnVisibleWhenIssue(source: string, header: GridColumnHea
     );
   }
 
-  const analysis = analyzeRelationshipTraversals(source, GRID_COLUMN_VISIBLE_WHEN_ROOT);
+  const analysis = analyzeRelationshipTraversals(source, HEADER_ROOT);
   if (!analysis || !header.fields?.length) return null;
   const known = new Set(header.fields);
   const unknown = [...analysis.bareFields, ...analysis.traversals.keys()].find((field) => !known.has(field));

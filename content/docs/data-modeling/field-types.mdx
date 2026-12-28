@@ -660,9 +660,9 @@ which is the grid) the parent's form edits the children as rows of a table:
   `parent`: with `{ name: 'shelf', visibleWhen: 'parent.has_shelves == true' }` the grid has the column
   only while it is TRUE, and it follows the header as it is edited. It is asked once for the whole table, so
   `os validate` refuses a read of `record`; a rule about one line is the column's `readonlyWhen` or
-  `requiredWhen`. A line that holds a value keeps the column in view, and nothing is cleared. While the column
-  is away its cells are not flagged as required, and the server still applies the child field's own
-  rules. The column shows while the header loads, or when the predicate cannot be evaluated. The header holds
+  `requiredWhen`. A line that holds a value keeps the column in view, and nothing is cleared; a
+  value the grid works out itself (`expr`) does not keep its column. While the column is away its cells are not
+  flagged as required, and the server still applies the child field's own rules. The column shows while the header loads, or when the predicate cannot be evaluated. The header holds
   only the id of a record it looks up, so `parent.warehouse.has_shelves` is refused: keep the value in a
   header field, filled by the lookup's `lookupAutofill`. `defaultHidden` is a different key: it starts a
   column that is there in the column chooser. The child field's own `visibleWhen` is not read by the grid.

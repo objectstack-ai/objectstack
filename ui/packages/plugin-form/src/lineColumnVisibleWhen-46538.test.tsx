@@ -48,7 +48,7 @@ const ITEMS: Row[] = [{ id: 'i1', name: 'Bolt M8', shelf: 'A-01' }];
 const SCHEMAS: Record<string, unknown> = { receipt: HEADER, receipt_line: LINE, item: ITEM };
 const COLUMNS = [
   { name: 'item' },
-  { name: 'qty' },
+  { name: 'qty', readonlyWhen: { dialect: 'cel', source: 'parent.has_shelves == true' } },
   { name: 'shelf', visibleWhen: { dialect: 'cel', source: 'parent.has_shelves == true' } },
 ];
 
@@ -177,5 +177,16 @@ describe.each(BODIES)('%s', (_name, body) => {
     onRecordPage({ id: 'r1', title: 'R-1', has_shelves: held }, [stored()], staged, body);
     await screen.findByDisplayValue('3');
     await waitFor(() => expect(headers().includes('Shelf')).toBe(shown));
+  });
+
+  it.each([
+    ['stored TRUE', true, undefined, true],
+    ['stored FALSE, changed to TRUE and not saved', false, true, true],
+    ['stored TRUE, changed to FALSE and not saved', true, false, false],
+  ])('a cell\'s readonlyWhen reads the same header: %s', async (_case, held, staged, holds) => {
+    onRecordPage({ id: 'r1', title: 'R-1', has_shelves: held }, [stored(), stored({ id: 'l2', qty: null })], staged, body);
+    await waitFor(() => expect(headers()).toContain('Item'));
+    // The rule holds: a stored line's quantity is text. It does not: both are inputs.
+    await waitFor(() => expect(screen.queryAllByLabelText('Qty').filter((el) => el instanceof HTMLInputElement && !el.readOnly && !el.disabled)).toHaveLength(holds ? 0 : 2));
   });
 });
