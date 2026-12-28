@@ -53,6 +53,8 @@ import { t } from './i18n';
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 // Only `useMetadataLocale` is replaced — the `t` resolver and both string
 // tables stay real, so §8 asserts against the strings the product ships.
@@ -63,6 +65,8 @@ vi.mock('./i18n', async (importOriginal) => ({
 
 /** The generic sentence the 5xx prose withhold substitutes (`INTERNAL_ERROR_MESSAGE`). */
 const GENERIC = 'Internal server error';
+/** The create door's sentence for an id a package already holds. */
+const EXISTS = "Package 'com.acme.new' already exists";
 /** A producer's marked text: what `userMessage` carries, written for the person. */
 const MARKED = 'Publishing is temporarily unavailable. Nothing was changed.';
 /** An ordinary unmarked refusal on this surface — a version rule, stated by the door. */
@@ -260,9 +264,16 @@ describe('PackageFormDialog — the status-driven arms in front of the banner (#
    * mark" from being implemented as "read the mark INSTEAD", which would have
    * blanked the localized posture on every real 409 and 403 this dialog serves.
    */
-  it('§8b an UNMARKED 409 still shows the localized "already exists" copy', async () => {
-    expect(await bannerFor(409, envelope({ code: 'RESOURCE_CONFLICT', message: GENERIC }))).toBe(
+  it('§8b an UNMARKED 409 for an id that exists still shows the localized "already exists" copy', async () => {
+    expect(await bannerFor(409, envelope({ code: 'RESOURCE_CONFLICT', message: EXISTS }))).toBe(
       t('engine.packages.create.exists', 'en-US'),
+    );
+  });
+
+  // objectstack#46631 — `409` alone says no such thing: any other conflict reads as the server words it.
+  it('§8b an UNMARKED 409 that says anything else shows the server\'s own reason', async () => {
+    expect(await bannerFor(409, envelope({ code: 'RESOURCE_CONFLICT', message: 'Nothing was changed.' }))).toBe(
+      'Nothing was changed. (RESOURCE_CONFLICT)',
     );
   });
 
@@ -285,7 +296,7 @@ describe('PackageFormDialog — the status-driven arms in front of the banner (#
   });
 
   it('§8c an empty-string mark is not a mark either — the 409 arm keeps the localized copy', async () => {
-    expect(await bannerFor(409, envelope({ code: 'RESOURCE_CONFLICT', message: GENERIC, userMessage: '' }))).toBe(
+    expect(await bannerFor(409, envelope({ code: 'RESOURCE_CONFLICT', message: EXISTS, userMessage: '' }))).toBe(
       t('engine.packages.create.exists', 'en-US'),
     );
   });

@@ -9,7 +9,8 @@
  * created on one surface was rejected by another.
  *
  * Modes:
- *   • create → POST /api/v1/packages { manifest }         (409 on duplicate id)
+ *   • create → POST /api/v1/packages { manifest }         (409 on duplicate id;
+ *              any other refusal shows the server's own reason)
  *   • edit   → PATCH /api/v1/packages/:id { name, description, version,
  *              dependencies? } — `dependencies` only when the author changed
  *              it (objectui#13121); the door persists those four keys and
@@ -873,7 +874,11 @@ export function PackageFormDialog({
       // and a diagnostic that happens to read the same are one value by then.
       // Hence `readEnvelopeUserMessage` at the throw site and this read here.
       const marked: boolean = typeof e?.userMessage === 'string' && e.userMessage !== '';
-      if (e?.status === 409 || /already exists/i.test(msg)) {
+      // objectstack#46631 — "already exists" is said only where the server says
+      // it: a create, whose id a package holds. A `409` is any state the request
+      // cannot change (a manifest the platform keeps fixed), and those reach
+      // the last arm, which shows the server's own reason.
+      if (createMode && /already exists/i.test(msg)) {
         setError(marked ? msg : t('engine.packages.create.exists', locale));
       } else if (e?.status === 403 || /manage_metadata/i.test(msg)) {
         // objectstack#8270 — for an UNMARKED body this arm still answers
@@ -889,7 +894,7 @@ export function PackageFormDialog({
         // retry. What changes is only the case objectstack-ai/objectstack#8270 never saw: a body a
         // producer deliberately marked for the end user.
         //
-        // Probed the same way as the 409 arm above — the status when the
+        // Probed by the status or the message — the status when the
         // transport reports one, the message when it does not.
         setError(marked ? msg : t('engine.packages.noCapability', locale));
       } else {

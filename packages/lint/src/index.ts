@@ -1686,6 +1686,7 @@ export type { UserTextEntry, UserTextParams } from './finding-user-text.js';
 // `runtime.ts`'s header carries the measurement and what the narrowing buys.
 export {
   buildRuntimeWriteSnapshots,
+  EXTENSION_FIELD_TARGET_CLOSURE_JUDGED,
   narrowObjectsToPackageClosure,
   resolvePackageClosure,
   runRuntimeAuthoringRules,

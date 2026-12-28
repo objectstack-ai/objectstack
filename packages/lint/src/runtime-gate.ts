@@ -716,6 +716,24 @@ export function datasetBoundObjectNames(
   return objects;
 }
 
+/**
+ * [#46631] Whether the publish gate judges the TARGET of a field an
+ * `object_extension` adds (a lookup's `reference`, a roll-up's
+ * `summaryOperations.object`) against the written package's closure.
+ *
+ * It does not, for any package: `validateObjectReferences` does not walk
+ * `objectExtensions[].fields`, so an extension field pointing at an object of
+ * a package nobody declared publishes. Only the EXTENDED object is held to the
+ * closure, by the `object_extension` item gate.
+ *
+ * ⚠️ This mirrors what the gate does today. It is not a rule of its own and
+ * decides nothing here. `runtime-gate.package-closure.test.ts` runs the real
+ * gate and goes red when the two part: whoever makes the gate judge these
+ * targets (#46695) sets this to `true` in the same change, and Studio's object
+ * picker, its one reader, narrows with it.
+ */
+export const EXTENSION_FIELD_TARGET_CLOSURE_JUDGED: boolean = false;
+
 /** Every name in an object collection, narrowed or not. */
 function objectNamesOf(objects: readonly unknown[] | undefined): ReadonlySet<string> {
   const names = (objects ?? []).map((entry) => (entry as AnyRec | null | undefined)?.name);
