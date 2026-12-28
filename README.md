@@ -25,7 +25,8 @@ turns it into the app. Permissions, approvals and the audit trail are enforced b
 Tell Claude Code, Cursor or another coding agent:
 
 ```text
-Build me an equipment loan tracker with ObjectStack. Start with: npm create objectstack@latest
+Build me an equipment loan tracker with ObjectStack.
+Start with: npm create objectstack@latest
 ```
 
 Swap in what your business needs. Something not right? Say so, and the agent changes it. You need Node.js 22 or later.
@@ -70,7 +71,7 @@ Not trying it today? [Star the repo](https://github.com/objectstack-ai/objectsta
 
 ## Built with ObjectStack
 
-Two complete applications, open source, each one a set of definitions you can read and change:
+Two open-source applications, each one a set of definitions you can read and change:
 
 | | |
 | :--- | :--- |
