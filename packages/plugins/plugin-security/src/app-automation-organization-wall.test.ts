@@ -530,6 +530,8 @@ describe('an app-authored elevation is judged by its caller’s organization wal
         const opCtx: any = { object: 'task', operation, context: member(), data: { id: 't_1', name: 'x' }, ast: { object: 'task' } };
         await applyAppAutomationOrganizationWall(opCtx, deps);
         expect(typeof opCtx.postHookWriteImageCheck?.evaluate).toBe('function');
+        // A predicate update has asked once already, for its event; the seam asks nothing more.
+        deps.callerLayer0.mockClear();
         await opCtx.postHookWriteImageCheck.evaluate([{ id: 't_1', organization_id: 'org_a' }]);
         expect(deps.callerLayer0).not.toHaveBeenCalled();
       }
@@ -776,6 +778,116 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       expect(carriesDoorFacts({ accessible_org_ids: ['org_a'], posture: 'PLATFORM_ADMIN' })).toBe(false);
       expect(carriesDoorFacts({ accessible_org_ids: ['org_a'] })).toBe(false);
       expect(carriesDoorFacts({ permissions: [] })).toBe(false);
+    });
+  });
+
+  describe('a bulk write records the organization the engine already holds it to, for its event', () => {
+    const bulk = (operation: string, context: unknown, extra: Record<string, unknown> = {}): any => ({
+      object: 'task', operation, context, ...(operation === 'update' ? { data: { stage: 'done' } } : {}), ast: { object: 'task', where: { a: 1 } }, ...extra,
+    });
+    const scheduled = (extra: Record<string, unknown> = {}) =>
+      markFlowWriteReferenceCheck({ isSystem: true, actor: 'svc:flow:sweep', positions: [], permissions: [], flowRunId: 'run_s', tenantId: 'org_a', ...extra } as Record<string, unknown>);
+
+    for (const [kind, context] of [['an action body', actionBody], ['a system hook', systemHook], ['a system flow', systemFlow]] as const) {
+      it(`${kind} of an ordinary caller: the verdict is recorded and the predicate is left as it came`, async () => {
+        for (const verdict of [ORG_A, UNION]) {
+          for (const operation of ['update', 'delete']) {
+            const deps = depsFor(verdict);
+            const opCtx = bulk(operation, context({ tenantId: 'org_a' }));
+            await applyAppAutomationOrganizationWall(opCtx, deps);
+            expect(opCtx.tenantLayer0Verdict).toEqual(verdict);
+            expect(opCtx.ast.where).toEqual({ a: 1 });
+            expect(deps.completeCaller).not.toHaveBeenCalled();
+          }
+        }
+      });
+    }
+
+    it('it is asked over the facts the engine scopes by, with no exemption to grant', async () => {
+      const deps = depsFor(UNION);
+      await applyAppAutomationOrganizationWall(bulk('update', systemFlow({ tenantId: 'org_a', accessible_org_ids: ['org_a', 'org_b'] })), deps);
+      expect(vi.mocked(deps.callerLayer0).mock.calls).toEqual([
+        [{ tenantId: 'org_a', accessible_org_ids: ['org_a', 'org_b'], positions: [], permissions: [], posture: 'MEMBER' }, 'task', 'update'],
+      ]);
+    });
+
+    it('a verdict that names no organization records nothing, so the driver scope stays as it was, and refuses nothing', async () => {
+      for (const verdict of [NONE, DENY]) {
+        for (const context of [systemFlow({ tenantId: 'org_a' }), scheduled()]) {
+          for (const operation of ['update', 'delete']) {
+            const opCtx = bulk(operation, context);
+            await applyAppAutomationOrganizationWall(opCtx, depsFor(verdict));
+            expect(opCtx.tenantLayer0Verdict).toBeUndefined();
+            expect(opCtx.ast.where).toEqual({ a: 1 });
+          }
+        }
+      }
+    });
+
+    it('a by-id write, an insert, a read and a purge ask nothing', async () => {
+      const deps = depsFor(ORG_A);
+      for (const context of [systemFlow({ tenantId: 'org_a' }), scheduled()]) {
+        for (const opCtx of [
+          bulk('update', context, { ast: undefined, data: { id: 't_1', stage: 'done' } }),
+          bulk('insert', context, { ast: undefined, data: { stage: 'done' } }),
+          bulk('find', context),
+          bulk('purge', context),
+        ]) {
+          await applyAppAutomationOrganizationWall(opCtx, deps);
+          expect(opCtx.tenantLayer0Verdict).toBeUndefined();
+        }
+      }
+      expect(deps.callerLayer0).not.toHaveBeenCalled();
+    });
+
+    it('a delegator who narrows nothing leaves the caller’s own organization recorded', async () => {
+      const deps = depsFor(ORG_A, { delegatorLayer0: vi.fn(async (): Promise<CallerLayer0Answer> => ({ layer0: filterOf(ORG_A), tenantLayer0Verdict: ORG_A })) });
+      const opCtx = bulk('update', actionBody({ tenantId: 'org_a', onBehalfOf: { userId: 'u_delegator' } }));
+      await applyAppAutomationOrganizationWall(opCtx, deps);
+      expect(opCtx.tenantLayer0Verdict).toEqual(ORG_A);
+      expect(opCtx.ast.where).toEqual({ a: 1 });
+    });
+
+    it('a scheduled run that declares an organization is recorded with that one and no other, `group` included', async () => {
+      // `group` answers with the set the context carries; a schedule carries none, and is scoped by equality.
+      for (const verdict of [ORG_A, { kind: 'organizations', organizationIds: ['org_a'] } as TenantLayer0Verdict]) {
+        for (const operation of ['update', 'delete']) {
+          const deps = depsFor(verdict);
+          const opCtx = bulk(operation, scheduled());
+          await applyAppAutomationOrganizationWall(opCtx, deps);
+          expect(vi.mocked(deps.callerLayer0).mock.calls[0]?.[0]).toMatchObject({ tenantId: 'org_a', accessible_org_ids: ['org_a'] });
+          expect(opCtx.tenantLayer0Verdict).toEqual(ORG_A);
+          expect(opCtx.ast.where).toEqual({ a: 1 });
+        }
+      }
+    });
+
+    it('a scheduled run records nothing where its organization would not be the rows’', async () => {
+      const federated = depsFor(ORG_A, { isFederated: vi.fn(() => true) });
+      const onExternal = bulk('update', scheduled());
+      await applyAppAutomationOrganizationWall(onExternal, federated);
+      expect(onExternal.tenantLayer0Verdict).toBeUndefined();
+      for (const extra of [
+        { data: { organization_id: 'org_b' } },
+        { data: { organization_id: null } },
+        { options: { tenantId: 'org_b' } },
+        { options: { tenantId: null } },
+        { context: scheduled({ tenantId: undefined }) },
+      ]) {
+        const deps = depsFor(ORG_A);
+        const opCtx = bulk('update', scheduled(), extra);
+        await applyAppAutomationOrganizationWall(opCtx, deps);
+        expect(opCtx.tenantLayer0Verdict).toBeUndefined();
+        expect(deps.callerLayer0).not.toHaveBeenCalled();
+      }
+    });
+
+    it('a scheduled run whose option bag a before-hook widens loses the record, and the bag passes as it came', async () => {
+      const opCtx = bulk('update', scheduled());
+      await applyAppAutomationOrganizationWall(opCtx, depsFor(ORG_A));
+      expect(opCtx.tenantLayer0Verdict).toEqual(ORG_A);
+      expect(opCtx.driverTenantScopeCheck.judge({ tenantId: 'org_b', tenantIds: undefined })).toEqual({ tenantId: 'org_b', tenantIds: undefined });
+      expect(opCtx.tenantLayer0Verdict).toBeUndefined();
     });
   });
 

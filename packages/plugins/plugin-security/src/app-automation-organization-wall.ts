@@ -129,6 +129,21 @@
  * as the guest entry in every segment, with the guest's own organization
  * facts, and so is a run a write of its decided segment starts: the decider
  * is the attribution user, and never widens the boundary.
+ *
+ * ## The organization a bulk write's event names
+ *
+ * A predicate update or delete is announced by one event, whose organization
+ * is read off the verdict recorded on the operation and nothing else. Two
+ * elevations are held to an organization by the engine's own driver scope and
+ * are not judged here: an ordinary caller's (an active organization and a
+ * membership set, below the platform operator's rung), and a flow run's that
+ * runs for no caller and carries an organization (a schedule that declares
+ * one). For those two the verdict of that scope is recorded, and only where it
+ * names an organization ({@link recordBoundOrganization}): nothing is composed
+ * onto the predicate and nothing is refused, so the rows the write reaches are
+ * the ones it reached. A job's operation, a write that names or empties the
+ * organization in a run with no caller, and a federated object there record
+ * nothing.
  */
 
 import { isOutsideEveryOrganization, isRunCallerGuest, POSTURE_LADDER, rlsOperationForVerb, runCallerOf } from '@objectstack/core';
@@ -630,6 +645,85 @@ function payloadRows(data: unknown): Record<string, unknown>[] {
   return rows.filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && !Array.isArray(r));
 }
 
+/** The operation members {@link recordBoundOrganization} reads and writes. */
+interface BoundWriteOperation {
+  context?: unknown;
+  ast?: { where?: unknown } | null;
+  tenantLayer0Verdict?: unknown;
+}
+
+/** The operations announced by one event for the whole batch when they carry a predicate. */
+const BULK_EVENT_OPERATIONS: ReadonlySet<string> = new Set(['update', 'delete']);
+
+/**
+ * Record, on a predicate update or delete that this module does not judge, the
+ * verdict the engine's driver scope already holds it to, so its event names
+ * that organization. Answers whether one was recorded.
+ *
+ * The verdict is the one ladder's, over the facts the engine projects its
+ * scope from: the context's active organization and its membership set. No
+ * exemption is asked for, because the engine grants none, so no grants are
+ * resolved and no permission set is loaded.
+ *
+ * Only a verdict that names organizations is recorded. `none` would lift the
+ * driver scope that holds the write today, and a `deny` belongs to a judgement
+ * this operation did not ask for. A context that carries no membership set is
+ * scoped to its active organization by equality, and is recorded so.
+ */
+async function recordBoundOrganization(
+  opCtx: BoundWriteOperation,
+  deps: AppAutomationWallDeps,
+  object: string,
+  operation: string,
+): Promise<boolean> {
+  if (!opCtx.ast || !BULK_EVENT_OPERATIONS.has(operation)) return false;
+  const context = opCtx.context as Record<string, unknown>;
+  if (!carriesActiveOrganization(context)) return false;
+  const tenantId = String(context.tenantId);
+  const set = context.accessible_org_ids;
+  const carriesSet = Array.isArray(set) && set.length > 0;
+  const { tenantLayer0Verdict: verdict } = await deps.callerLayer0(
+    { tenantId, accessible_org_ids: carriesSet ? set.map(String) : [tenantId], positions: [], permissions: [], posture: 'MEMBER' },
+    object,
+    operation,
+  );
+  if (verdict.kind !== 'organization' && verdict.kind !== 'organizations') return false;
+  opCtx.tenantLayer0Verdict = carriesSet ? verdict : { kind: 'organization', organizationId: tenantId };
+  return true;
+}
+
+/**
+ * {@link recordBoundOrganization} for a flow run that runs for no caller. Such
+ * a run is not judged, so what would make the recorded organization untrue is
+ * left out here: a federated object, which the engine hands no driver scope,
+ * and a write whose own data or option bag asks for another organization. A
+ * bag a before-hook widens later withdraws the record, and passes as it came.
+ */
+async function recordCallerlessRunOrganization(
+  opCtx: BoundWriteOperation & {
+    data?: unknown;
+    options?: unknown;
+    driverTenantScopeCheck?: {
+      judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown };
+    };
+  },
+  deps: AppAutomationWallDeps,
+  object: string,
+  operation: string,
+): Promise<void> {
+  if (elevationSource(opCtx.context as { isSystem?: unknown; flowRunId?: unknown }) !== 'flow') return;
+  if (deps.isFederated(object) || bagTenantAsk(opCtx.options) !== undefined) return;
+  if (payloadRows(opCtx.data).some((row) => namesOrganization(row) || emptiesOrganization(row))) return;
+  if (!(await recordBoundOrganization(opCtx, deps, object, operation))) return;
+  // The engine asks the check only for keys beyond the scope it projects.
+  opCtx.driverTenantScopeCheck ??= {
+    judge: (asked) => {
+      opCtx.tenantLayer0Verdict = undefined;
+      return asked;
+    },
+  };
+}
+
 /**
  * Hold an app-authored elevation's operation to its caller's organization
  * wall. Returns for every operation the wall admits, having composed the
@@ -658,10 +752,13 @@ export async function applyAppAutomationOrganizationWall(
   deps: AppAutomationWallDeps,
 ): Promise<void> {
   const caller = appAutomationWallCaller(opCtx?.context);
-  if (!caller) return;
-  const object = typeof opCtx.object === 'string' ? opCtx.object : '';
-  const operation = typeof opCtx.operation === 'string' ? opCtx.operation : '';
+  const object = typeof opCtx?.object === 'string' ? opCtx.object : '';
+  const operation = typeof opCtx?.operation === 'string' ? opCtx.operation : '';
   if (!object || !operation) return;
+  if (!caller) {
+    await recordCallerlessRunOrganization(opCtx, deps, object, operation);
+    return;
+  }
   const verb = rlsOperationForVerb(operation);
   const isWrite = WRITE_CLASS.has(verb);
   const rows = isWrite && verb !== REMOVAL ? payloadRows(opCtx.data) : [];
@@ -793,7 +890,10 @@ export async function applyAppAutomationOrganizationWall(
   const alwaysAsked = deps.isFederated(object) || caller.decided === true || touchesOrganization || bagAsk !== undefined;
   // [ADR-0090 D10] A caller acting on behalf of a delegator is asked too: the
   // engine projects the caller's wall alone, never the delegator's.
-  if (!alwaysAsked && !delegated && !callerMayLackOrganization(caller.callerContext)) return;
+  if (!alwaysAsked && !delegated && !callerMayLackOrganization(caller.callerContext)) {
+    await recordBoundOrganization(opCtx, deps, object, operation);
+    return;
+  }
 
   // …and the question asked again: a resolved active membership may answer it.
   const judgedNow = await judge();
@@ -803,7 +903,10 @@ export async function applyAppAutomationOrganizationWall(
   if (delegated) recordJudged(judgedNow);
   // A delegator who narrows nothing leaves the caller's own answer standing,
   // and the engine's projection of it.
-  if (!alwaysAsked && !judgedNow.narrowed && !callerMayLackOrganization(callerContext)) return;
+  if (!alwaysAsked && !judgedNow.narrowed && !callerMayLackOrganization(callerContext)) {
+    await recordBoundOrganization(opCtx, deps, object, operation);
+    return;
+  }
 
   const { tenantLayer0Verdict, crossedByPlatformAdmin } = answer;
   // A deny verdict's projection is the deny sentinel, never "no wall".
