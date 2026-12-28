@@ -608,26 +608,34 @@ export class ObjectStoreSuspendedRunStore
     return 'updated';
   }
 
+  /** Run `write` between {@link beginWrite} and its end. */
+  private async changing<T>(write: () => Promise<T>): Promise<T> {
+    const ended = this.beginWrite();
+    try {
+      return await write();
+    } finally {
+      ended();
+    }
+  }
+
   /**
-   * Run `write`, a write of run rows, and end what every door of the process
-   * holds, whoever's request it is: another one may be taking the run on right
+   * A write of run rows starts: end what every door of the process holds, whoever's request it is: another one may be taking the run on right
    * now. ⛔ Not the writing request's alone: a door answered the old pause after
    * that would read as "the store holds it", and the engine would then drop a
    * run whose next pause it could only keep in memory (`loadSuspendedRunStrict`).
    *
    * A write counts from its start until the unit of work it ran in has ended:
-   * a read beside it may still be answered the row from before.
+   * a read beside it may still be answered the row from before. Call the answer
+   * when its statement has returned, whichever way.
    */
-  private async changing<T>(write: () => Promise<T>): Promise<T> {
+  private beginWrite(): () => void {
     this.changes += 1;
     this.writing += 1;
     const settled = () => { this.changes += 1; this.writing -= 1; };
-    try {
-      return await write();
-    } finally {
+    return () => {
       if (typeof this.engine.runWhenOpenUnitSettles === 'function') this.engine.runWhenOpenUnitSettles(settled);
       else settled();
-    }
+    };
   }
 
   /** Rows of `runId` are about to be written past {@link write}: nothing known of them stands. */
@@ -655,7 +663,7 @@ export class ObjectStoreSuspendedRunStore
     }
   }
 
-  /** {@link StoredRunHints.endDoorReads}. A write of this store ends every door's by itself ({@link changing}). @internal */
+  /** {@link StoredRunHints.endDoorReads}. A write of this store ends every door's by itself ({@link beginWrite}). @internal */
   endDoorReads(): void {
     const request = currentInboundRequest();
     if (request) this.doorReads.set(request, {});
@@ -724,7 +732,12 @@ export class ObjectStoreSuspendedRunStore
       );
       return;
     }
-    await this.changing(() => this.engine.delete!(TABLE, { where: { id: runId }, context: SYSTEM_CTX }));
+    const ended = this.beginWrite();
+    try {
+      await this.engine.delete(TABLE, { where: { id: runId }, context: SYSTEM_CTX });
+    } finally {
+      ended();
+    }
   }
 
   /**
@@ -859,7 +872,13 @@ export class ObjectStoreSuspendedRunStore
     }
     const where: Record<string, unknown> = { id: runId, node_id: parkedAt.nodeId };
     if (parkedAt.correlation !== undefined) where.correlation = parkedAt.correlation;
-    const affected = await this.changing(() => this.engine.delete!(TABLE, { where, multi: true, context: SYSTEM_CTX }));
+    const ended = this.beginWrite();
+    let affected: unknown;
+    try {
+      affected = await this.engine.delete(TABLE, { where, multi: true, context: SYSTEM_CTX });
+    } finally {
+      ended();
+    }
     if (typeof affected !== 'number') {
       // ⛔ NOT `'unsupported'`, and this is the whole of #15832. The
       // compare-and-set is COMMITTED; its verdict is unreadable and
@@ -1280,8 +1299,9 @@ export class ObjectStoreSuspendedRunStore
       .sort((a, b) => String(b.started_at ?? '').localeCompare(String(a.started_at ?? '')))
       .slice(max, max + OVERFLOW_PRUNE_BATCH);
     for (const row of overflow) {
+      const ended = this.beginWrite();
       try {
-        await this.changing(() => this.engine.delete!(TABLE, { where: { id: row.id }, context: SYSTEM_CTX }));
+        await this.engine.delete(TABLE, { where: { id: row.id }, context: SYSTEM_CTX });
       } catch (err) {
         // [#38303] A prune elsewhere (another process over the same table;
         // within this store the prunes of a flow are serialised above) can
@@ -1291,6 +1311,8 @@ export class ObjectStoreSuspendedRunStore
         // is real and propagates to the caller's warn.
         if ((err as { code?: unknown } | null)?.code === 'RECORD_NOT_FOUND') continue;
         throw err;
+      } finally {
+        ended();
       }
     }
     if (overflow.length > 0) {
