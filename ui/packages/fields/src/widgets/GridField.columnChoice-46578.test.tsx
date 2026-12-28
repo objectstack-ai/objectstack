@@ -12,7 +12,7 @@
  */
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PrintPageProvider } from '@object-ui/react';
 import { GridFieldWidget } from './grid-field/GridFieldWidget';
 
@@ -91,6 +91,31 @@ describe('the column chooser of a line grid', () => {
     cleanup();
     open({ linesOf });
     expect(headers()).toEqual(['Item']);
+  });
+
+  it('follows the same lines in another tab, so the next choice there or here keeps both', () => {
+    open();
+    choose('Lot');
+    const tell = (key: string | null, value: string | null) => {
+      if (key && value) localStorage.setItem(key, value);
+      act(() => void window.dispatchEvent(new StorageEvent('storage', { key })));
+    };
+    tell('grid-columns-transfer-lines:transfer_line.transfer', '{"shown":["bin"]}');
+    expect(headers()).toEqual(['Item', 'Lot']);
+    tell(KEY, '{"shown":["lot","bin"]}');
+    expect(headers()).toEqual(['Item', 'Bin', 'Lot']);
+    choose('Lot');
+    expect(localStorage.getItem(KEY)).toBe('{"shown":["bin"]}');
+    localStorage.clear();
+    tell(null, null);
+    expect(headers()).toEqual(['Item']);
+  });
+
+  it.each(['parentObject', 'childObject', 'relationshipField'])('stores nothing for lines whose %s is not known', (part) => {
+    open({ linesOf: { ...RECEIPT_LINES, [part]: undefined } });
+    choose('Bin');
+    expect(headers()).toEqual(['Item', 'Bin']);
+    expect(localStorage.length).toBe(0);
   });
 
   it('forgets when it closes where nothing names its lines', () => {

@@ -72,9 +72,15 @@ export function useShownColumns(of: LineGridOf | undefined): [ReadonlySet<string
     const listener: Listener = (changed, shown) => {
       if (changed === key) setState({ key, shown });
     };
+    // The same lines in another tab; `null` when that tab cleared the store.
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === key || e.key === null) setState({ key, shown: readShown(key) });
+    };
     listeners.add(listener);
+    window.addEventListener('storage', onStorage);
     return () => {
       listeners.delete(listener);
+      window.removeEventListener('storage', onStorage);
     };
   }, [key]);
 
