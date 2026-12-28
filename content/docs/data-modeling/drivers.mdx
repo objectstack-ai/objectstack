@@ -1177,8 +1177,24 @@ export default defineStack({
 OS_DATASOURCE_CRM_PRIMARY_PASSWORD='…' os dev
 ```
 
-`OS_DATABASE_URL` and `--database` still win over the declared default. The URL
-they name carries its own password, so the variable is not read for it.
+`OS_DATABASE_URL`, `--database` and `--database-url` still win over the declared
+default. The URL they name carries its own password, so the variable is not read
+for it.
+
+The URL replaces the **default** only, for every command: `os dev`, `os start`,
+`os serve` and each `os migrate` command.
+
+- Every object the `default: true` rule covers, platform objects included, is
+  created, read, written and migrated in the database the URL names. The boot
+  logs one warning that names the datasource it replaced. Records already in
+  that datasource are not moved.
+- An object placed by name stays where it is: by its own `datasource`, or by a
+  rule with `namespace`, `package` or `objectPattern`.
+- When the rules place **every** object by name in other databases
+  (`objectPattern: '*'`), the URL would hold nothing. The command stops before it
+  writes, and says so.
+
+To work on the declared datasource, name no database.
 
 Then in your object definition:
 
