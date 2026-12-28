@@ -3498,12 +3498,15 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   // grant, each intersected with the object's effective API operations. The sentence
   // is the submit-time refusal's own (`refusalText`), so the two read alike.
   // Internal mode only: `/f/:slug` is anonymous and has no grants to read.
+  // Each row is named in its own call: the write census of
+  // `affordanceGrantMap-12082.test.tsx` reads the names.
+  const grantAsk = { objectName: loaded.object, perms };
   if (
     mode === 'internal' &&
-    !resolveAffordance(isCreateForm ? 'createFormFields' : 'editFormFields', {
-      objectName: loaded.object,
-      perms,
-    }).allowed
+    !(isCreateForm
+      ? resolveAffordance('createFormFields', grantAsk)
+      : resolveAffordance('editFormFields', grantAsk)
+    ).allowed
   ) {
     return (
       <div className="mx-auto max-w-2xl p-6">
