@@ -47,7 +47,7 @@ import { atFixedReadLeafDoor, passFixedReadLeaves } from './fixed-read-leaf-seam
 import { retiredSecretSlots, secretFieldsWritten } from './engine-secret-internal-fields.js';
 import type { PendingSecretRow, SecretHandleSlot } from './engine-secret-internal-fields.js';
 import { sealedSecretsNamedBy, secretKeysHoldingCallerValues, suppliedOverSealedSecrets } from './engine-update-sealed-secrets.js';
-import { referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
+import { NamedReferenceReads, referencesBesideStoredMembers, referencesCheckedBeforeRules, type WriteOfReferences } from './engine-referential-integrity.js';
 import { assertOwningCompanyOnUpdate, carriesOwningCompany } from './owning-company-stamp.js';
 import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
 import { asksToMoveOwningCompany, recordNotFoundError } from '@objectstack/core';
@@ -706,10 +706,22 @@ export class UpdateFacet {
        // and how their expressions are served — the write's own permission
        // resolution and the read path's one hop, under this write's context.
        const storedExpressionPlan = planStoredExpressions(updateSchema);
+       // [#46116] A link this update sets counts for its computed fields only
+       // when the writer may read the linked record (`NamedReferenceReads`):
+       // the payload, the caller's values and the stored rows are the ones
+       // the reference check below is handed, read when a pass computes.
+       const namedReferences = new NamedReferenceReads({ find: (...a) => this.facade.find(...a), logger: this.logger }, updateSchema, opCtx.context);
+       const writtenNow = (): WriteOfReferences => ({
+         data: hookContext.input.data as Record<string, unknown>, supplied: opCtx.data as Record<string, unknown>,
+         storedRows: isByIdWrite ? async () => [priorRecord] : () => readPriorRows(),
+       });
        const storedExpressionServing: StoredExpressionServing = {
          permissionsFor: (plan, records) => this.resolveFormulaPermissions(object, plan, records, opCtx.context, permissionResolution),
          onFault: this.formulaFaultSink(object),
-         relatedFor: (plan, records) => this.resolveFormulaRelated(updateSchema, plan, records, opCtx.context),
+         relatedFor: async (plan, records) => {
+           const write = writtenNow();
+           return this.resolveFormulaRelated(updateSchema, plan, await namedReferences.over(plan, records, () => write), opCtx.context);
+         },
          optionLabelsFor: (plan) => declaredOptionLabels(updateSchema, plan),
          workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
          // [#46052] Every row this write computes over is the driver's own read, by id or by predicate.

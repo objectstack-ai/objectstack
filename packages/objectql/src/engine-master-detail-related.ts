@@ -45,7 +45,7 @@
  *
  * That import is a run-time module cycle (`engine.ts` imports this module,
  * this module imports `engine.ts`). Nothing here runs at module evaluation,
- * only declarations (the two constants beside `resolveOneHopRelated` read no
+ * only declarations (the constant beside `resolveOneHopRelated` reads no
  * import), and `engine.ts` imports this module after every module
  * this one imports, so the engine's evaluation order is what it was. The
  * published build bundles both files into one, where the cycle does not
@@ -69,6 +69,8 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { postureEnforcesWall } from '@objectstack/spec/security';
 import { resolveTenantFieldName, carriesOrganization } from './tenancy/system-write-organization.js';
 import { collectPredicateRelationships, referentialClearBinding } from './validation/rule-validator.js';
+// [#46116] Which links a stored computed field reads as they stand: the reference check's own answer.
+import { referencesReadAsMissing, storedHopReadsLinkAsItStands } from './engine-referential-integrity.js';
 // [#19911] The settlement's question "does judging the FK's own lock need the
 // header it names?" — asked of the same root reader the strips use.
 import { readonlyWhenFkJudgementReadsParent } from './validation/rule-validator.js';
@@ -619,22 +621,6 @@ export function markStoredExpressionHops<T extends object>(wanted: T): T {
 }
 
 /**
- * [#46116] The reference types a write that is not a system write may set only
- * to a row its writer's own read returns: the write's reference check answers
- * `reference_not_found` for any other row (`assertReferencesResolve`,
- * #29029). A stored computed field's hop through one of them reads the row as
- * it stands; through a reference of any OTHER type its rows are the ones the
- * writer's own read returns ({@link resolveOneHopRelated}).
- *
- * ⛔ The bound is the complement, never a list of its own: a reference type
- * this set does not name is bounded, so a type added later is bounded until
- * it is named here. The reference check keeps its own set, private to its
- * module; `stored-expression-linked-record-rights-46116.test.ts` holds the
- * two together, over every reference type.
- */
-const WRITER_READ_REFERENCE_TYPES: ReadonlySet<string> = new Set(['master_detail', 'lookup', 'user']);
-
-/**
  * [#24197] Resolve the related rows a page of `rows` reads ONE hop through a
  * reference field — the one loader behind every seam that serves a hop:
  * validation predicates ({@link resolvePredicateRelated}, `authority:
@@ -670,13 +656,15 @@ const WRITER_READ_REFERENCE_TYPES: ReadonlySet<string> = new Set(['master_detail
  *    platform's rights — `isSystem: true` on the write's own context, so the
  *    transaction, the organization and the time zone stay the write's. A
  *    field the writer may not read is read all the same. Which ROWS the read
- *    may return follows the reference: a `master_detail`, `lookup` or `user`
- *    value is one the write's reference check already holds to the writer's
- *    own read, so its row is read as it stands. A reference of any other type
- *    ({@link WRITER_READ_REFERENCE_TYPES}; `tree` today) is not held that
- *    way, so its rows are the ones the WRITER's own read returns, asked by
- *    `id` alone, and a row that read does not return is `unresolved`, as a
- *    row that exists nowhere is. A system write asks no door.
+ *    may return follows the link. A link that already stands is read as it
+ *    stands. A link the write itself sets counts only when its writer may
+ *    read the linked record: the write says which records its writer's own
+ *    read does not return (`NamedReferenceReads`, the reference check's own
+ *    answer), and each is `unresolved` for that row, as a row that exists
+ *    nowhere is. Through a reference type that was not always held to the
+ *    writer's own read (`storedHopReadsLinkAsItStands`; `tree` today) the
+ *    rows are the ones the WRITER's own read returns, asked by `id` alone,
+ *    whether the link stands or is set. A system write asks no door.
  */
 export async function resolveOneHopRelated(
   this: Pick<MasterDetailRelatedHost, 'resolveEnginePosture' | '_registry' | 'find' | 'masterDetailHeadersCallerReads' | 'formulaHopReads' | 'logger'>,
@@ -692,8 +680,8 @@ export async function resolveOneHopRelated(
   // posture: such a caller with no `tenantId` cannot be scoped here, so it reads nothing.
   // [#24197] A formula's read applies the wall itself (it IS the reader's own
   // `find`), so it computes no bound of its own. [#46116] A stored computed
-  // field's read is the platform's; its one bound is the writer's own read of
-  // the rows, below, for a reference the write's reference check does not hold.
+  // field's read is the platform's; its bounds are the writer's own read of
+  // the rows, below, and the records the write says its writer may not read.
   const caller = context as ExecutionContext | undefined;
   const bound = authority === 'predicate' && !caller?.isSystem;
   const stored = authority === 'caller' && storedExpressionHops.has(wanted);
@@ -762,6 +750,8 @@ export async function resolveOneHopRelated(
       // A multi-value reference cannot be ONE hop: `record.fk.field` on a list
       // names no single related record, so it is never hydrated.
       if (value == null || Array.isArray(value) || typeof value === 'object') continue;
+      // [#46116] A record this row's write names and its writer's read does not return is not read for it.
+      if (stored && referencesReadAsMissing(row)?.get(fk)?.has(String(value))) continue;
       ids.add(String(value));
     }
     if (ids.size === 0 || readsNothing) { resolved.set(fk, { object: target, byId: new Map() }); continue; }
@@ -808,7 +798,7 @@ export async function resolveOneHopRelated(
         readSet = ownRead;
       } else if (
         (bound && referenceType === 'master_detail')
-        || (stored && !WRITER_READ_REFERENCE_TYPES.has(referenceType as string))
+        || (stored && !storedHopReadsLinkAsItStands(referenceType))
       ) {
         // [#22892] Through a master-detail FK the related row is the detail's
         // HEADER, and ruling A on #22519 holds here as on the write's own
@@ -819,10 +809,10 @@ export async function resolveOneHopRelated(
         // header, so every header is missing.
         //
         // [#46116] The same door, and the same answer, for a stored computed
-        // field's hop through a reference the write's reference check does
-        // not hold to the writer's own read (see the docblock). It asks for
-        // `id` alone: which fields the writer may read is not its question.
-        // A system write has no door to ask, so every id is read.
+        // field's hop through a reference type that was not always held to
+        // the writer's own read (see the docblock). It asks for `id` alone:
+        // which fields the writer may read is not its question. A system
+        // write has no door to ask, so every id is read.
         readSet = await this.masterDetailHeadersCallerReads(target, [...ids], caller);
         if (readSet.size === 0) { resolved.set(fk, { object: target, byId: new Map() }); continue; }
       }
@@ -880,7 +870,10 @@ export async function resolveOneHopRelated(
         binding[fk] = { object: entry.object, unavailable: 'no-reference' };
         continue;
       }
-      const found = entry.byId.get(String(value));
+      // [#46116] …and is `unresolved` for it, whichever other row of the page reads the same record.
+      const found = stored && referencesReadAsMissing(row)?.get(fk)?.has(String(value))
+        ? undefined
+        : entry.byId.get(String(value));
       binding[fk] = found
         ? { object: entry.object, row: found }
         : { object: entry.object, unavailable: entry.ownRead ? 'unreadable' : 'unresolved' };

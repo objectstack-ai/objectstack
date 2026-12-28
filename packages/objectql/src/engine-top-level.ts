@@ -3528,7 +3528,12 @@ function autonumberFieldNames(schema: any): Set<string> {
 interface StoredExpressionServing {
   permissionsFor: (plan: FormulaPlanEntry[], records: readonly unknown[]) => Promise<EvalPermissions | undefined>;
   onFault?: FormulaFaultSink;
-  relatedFor?: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>) => Promise<FormulaRelated | undefined>;
+  /**
+   * The hops of `records`, the copies the plan is computed on. [#46116]
+   * `images[k]` is the image `records[k]` was copied from: the write's own
+   * row, by which an insert tells which of its rows a record is.
+   */
+  relatedFor?: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>, images: ReadonlyArray<Record<string, unknown>>) => Promise<FormulaRelated | undefined>;
   /**
    * [#26608] The option labels `label()` reads — always the DECLARED ones
    * ({@link declaredOptionLabels}): a stored value is computed once and read by
@@ -3578,7 +3583,7 @@ async function computeStoredExpressions(
   const scratch = images.map((image) => materializeDeclaredFields({ ...image }, serving.blanks));
   applyFormulaPlan(
     plan, scratch, execCtx, await serving.permissionsFor(plan, scratch), serving.onFault,
-    await serving.relatedFor?.(plan, scratch), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),
+    await serving.relatedFor?.(plan, scratch, images), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),
   );
   return scratch.map((row) => {
     const values: Record<string, unknown> = {};
