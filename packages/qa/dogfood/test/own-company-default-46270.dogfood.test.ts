@@ -453,3 +453,50 @@ describe('[#46270] own company in the default visibility', () => {
     expect(await (await save({ sharingModel: 'company_read' })).text()).not.toContain('writes no company');
   }, 60_000);
 });
+
+describe('[#46270] a change of owner on a store that leaves out a column nobody wrote', () => {
+  it('an empty owner or queue sent back is no change, another person\'s id is, and so is an owner the caller does not read', async () => {
+    const stack = await bootStack(app as unknown as Parameters<typeof bootStack>[0], {
+      databaseDriver: 'memory',
+      security: new SecurityPlugin({
+        defaultPermissionSets: [...securityDefaultPermissionSets, baseline, TRANSFER, OWNER_HIDDEN], fallbackPermissionSet: baseline.name,
+      }),
+      extraPlugins: [anyNumberOfCompanies],
+    });
+    try {
+      const ql: any = await stack.kernel.getServiceAsync('objectql');
+      const own = { organization_id: await (await stack.kernel.getServiceAsync<{ defaultOrgId(): Promise<string | null> }>('tenancy')).defaultOrgId() };
+      const driver = ql.getDriverForObject(CUSTOMER);
+      for (const unit of ['ocd_east', 'ocd_south']) await driver.create('sys_business_unit', { id: unit, name: unit, kind: 'company', active: true, ...own });
+      for (const user_id of ['ann', 'amy', 'eve']) await driver.create('sys_business_unit_member', { user_id, business_unit_id: 'ocd_east', is_primary: true, ...own });
+      await driver.create(CUSTOMER, { id: 'owned', name: 'owned', owner_id: 'ann', owning_company_id: 'ocd_east', ...own });
+      await driver.create(CUSTOMER, { id: 'nobody', name: 'nobody', owning_company_id: 'ocd_east', ...own });
+      const row = (recordId: string) => driver.findOne(CUSTOMER, { where: { id: recordId } });
+      expect([Object.keys(await row('owned')).includes('queue'), Object.keys(await row('nobody')).includes('owner_id')], 'the premise: the columns are left out').toEqual([false, false]);
+
+      // This driver refuses a write that names an organization, as a request of a signed-in person does: the engine is asked without one.
+      const GRANT: Record<string, string> = { amy: TRANSFER.name, eve: OWNER_HIDDEN.name };
+      let mark = 0;
+      const saves = async (person: string, recordId: string, more: Record<string, unknown>) => {
+        const [before, note] = [(await row(recordId)).owner_id ?? null, `form ${++mark}`];
+        const context = { userId: person, positions: [], permissions: [baseline.name, GRANT[person]!] };
+        const refusal = await ql.update(CUSTOMER, { id: recordId, ...more, note }, { context }).then(() => null, (e: any) => (['PERMISSION_DENIED', 'FORBIDDEN'].includes(e.code) ? 'refused' : String(e)));
+        const after = await row(recordId);
+        expect([refusal, after.owner_id || null], `${person} sends ${JSON.stringify(more)} for ${recordId}`).toEqual([after.note === note ? null : 'refused', before]);
+        return after.note === note;
+      };
+      for (const empty of [null, '']) {
+        expect(await saves('amy', 'owned', { queue: empty })).toBe(true);
+        expect(await saves('amy', 'owned', { owner_id: 'ann', queue: empty })).toBe(true);
+        expect(await saves('amy', 'nobody', { owner_id: empty })).toBe(true);
+        expect(await saves('amy', 'owned', { owner_id: empty })).toBe(false);
+        expect(await saves('eve', 'owned', { owner_id: empty })).toBe(false);
+      }
+      for (const recordId of ['owned', 'nobody']) expect(await saves('amy', recordId, { owner_id: 'eve' })).toBe(false);
+      expect(await saves('eve', 'owned', { owner_id: 'ann' })).toBe(false);
+      expect(await saves('eve', 'owned', {}), 'CONTROL: they may change the rest of it').toBe(true);
+    } finally {
+      await stack.stop();
+    }
+  }, 240_000);
+});

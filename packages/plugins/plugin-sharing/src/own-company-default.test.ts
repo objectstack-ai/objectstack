@@ -197,6 +197,10 @@ describe('[ADR-0168 D3.1] own company as record sharing applies it', () => {
     expect(await svc.canEdit('oc_both', 'elsewhere', context)).toBe(true);
     expect((await answers('oc_both', context, svc)).change).toEqual(union(ownedBy('ann'), inCompanies('east', 'group')));
     expect(await svc.canEdit('oc_both', 'elsewhere', as('ann', { accessible_org_ids: [ORG] }))).toBe(false);
+    // A change of owner is judged the same way: open in the organization of one company, the owner's in the other.
+    const transfer = withOwnCompanyDefaultWithheldFromTransfer(context);
+    expect(await svc.canEdit('oc_both', 'elsewhere', transfer)).toBe(true);
+    expect((await answers('oc_both', transfer, svc)).change).toEqual(ownedBy('ann'));
   });
 
   it('units that cannot be read add nothing, and the log says so', async () => {
