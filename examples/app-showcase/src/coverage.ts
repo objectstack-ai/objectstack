@@ -173,7 +173,7 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
     status: 'demonstrated',
     files: ['src/security/permission-sets.ts'],
     notes:
-      'Full ADR-0090 authoring surface: CRUD+FLS+RLS, scope depth (own/org read-write asymmetry; hierarchy depths are enterprise hierarchy-security), VAMA, system permissions, the isDefault everyone-suggestion (D5), guest-safe capability (D9), and adminScope delegated administration (D12). Snapshot-gated by access-matrix.json (D6). tabPermissions is not demoable in a single-app package (ADR-0019 D3).',
+      'Full ADR-0090 authoring surface: CRUD+FLS+RLS, scope depth (own/org read-write asymmetry), VAMA, system permissions, the isDefault everyone-suggestion (D5), guest-safe capability (D9), and adminScope delegated administration (D12). Snapshot-gated by access-matrix.json (D6). tabPermissions is not demoable in a single-app package (ADR-0019 D3).',
   },
   position: {
     status: 'demonstrated',
@@ -326,7 +326,8 @@ export const COVERAGE = {
   },
   relationships: {
     coveredBy: [
-      'lookup → project.account, category.parent (self-referencing tree)',
+      'lookup → project.account, business_unit.parent (self-referencing)',
+      'tree → category.parent',
       'master_detail → task.project, project_membership.{team,project}',
       'many-to-many → showcase_project_membership junction',
     ],

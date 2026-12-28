@@ -240,7 +240,7 @@ export const RECORD_REACH_NOT_COVERED: readonly string[] = [
   'A membership outside its dates does not count either for a sharing rule, a queue or an approval step that names the unit or one above it, or for whom a delegated administrator may give a position or a permission set. The list counts these memberships and does not name who loses what by it: look at the memberships that have ended or not begun, and correct a date that is wrong before the upgrade.',
   'An object whose access follows its parent record is not listed: its parent is.',
   'A person\'s own requests are compared. An agent or a connected app acting for them reaches at most what they do.',
-  'A request made with no active organization is not compared: an assignment applies in its own organization.',
+  'A request made with no active organization is not compared by itself. On a deployment with one organization the people are compared under that organization; on any other an assignment applies in its own organization.',
   'Default permission sets a walled deployment names in its own configuration (acceptedDefaultPermissionSets) are not read.',
 ];
 

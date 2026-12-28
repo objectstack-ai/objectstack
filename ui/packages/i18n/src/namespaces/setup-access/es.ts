@@ -100,7 +100,6 @@ const es = {
         colFrom: "Procede de",
         scope: {
           default: "Valor del objeto",
-          levelHint: "Los ámbitos «{{scopeUnit}}» y «{{scopeUnitAndBelow}}» necesitan la jerarquía de la edición empresarial; la edición de código abierto aplica «{{scopeOwn}}» en su lugar.",
         },
         viaEveryone: "{{set}} (todos)",
         rulesNote: "Las reglas de ámbito de registros de cada conjunto de permisos amplían aún más el ámbito; las reglas se combinan con OR.",

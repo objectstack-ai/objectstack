@@ -155,7 +155,7 @@ All routes are mounted at `/api/v1/storage` (configurable via `basePath`).
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/upload/presigned` | Get presigned upload URL |
-| POST | `/upload/complete` | Mark upload as committed; with `attachTo: { parentObject, parentId }`, attach the caller's own pending upload to that record as the caller, in the same unit |
+| POST | `/upload/complete` | Mark upload as committed; with `attachTo: { parentObject, parentId }`, attach the caller's own pending upload to that record as the caller, in the same unit; with `newVersionOf: { attachmentId, note?, expectedFileId? }`, make it the next version of that attachment |
 | POST | `/upload/chunked` | Initiate chunked upload |
 | PUT | `/upload/chunked/:uploadId/chunk/:chunkIndex` | Upload a chunk |
 | POST | `/upload/chunked/:uploadId/complete` | Complete chunked upload |
@@ -166,6 +166,15 @@ All routes are mounted at `/api/v1/storage` (configurable via `basePath`).
 | GET | `/files/:fileId/preview` | 302 to the same PDF preview (a browser link); `409 PREVIEW_GENERATING` while it is being generated |
 | PUT | `/_local/raw/:token` | Local raw upload (presigned) |
 | GET | `/_local/raw/:token` | Local raw download (presigned) |
+
+The attachment's own doors are at `/api/v1/attachments`, whatever `basePath` is:
+
+| Method | Path | Description |
+|--------|------|-------------|
+| DELETE | `/:id` | The uploader removes their attachment |
+| PATCH | `/:id` | Rename an attachment |
+| GET | `/:id/versions` | List the versions of an attachment, newest first |
+| POST | `/:id/versions/:number/restore` | Make an old version the current one again |
 
 ### Office preview (optional converter)
 

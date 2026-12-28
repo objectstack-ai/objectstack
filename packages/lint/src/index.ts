@@ -1013,6 +1013,16 @@ export {
 } from './validate-report-date-range.js';
 export type { ReportDateRangeFinding } from './validate-report-date-range.js';
 
+// [#46446] The dimensions a report's `userFilters` gives its reader, resolved
+// against the same dataset: each one declared, and over a field that points to
+// records.
+export {
+  validateReportUserFilters,
+  REPORT_USER_FILTER_DIMENSION_UNKNOWN,
+  REPORT_USER_FILTER_DIMENSION_NOT_REFERENCE,
+} from './validate-report-user-filters.js';
+export type { ReportUserFilterFinding } from './validate-report-user-filters.js';
+
 // [#29900] A report's `runtimeFilter` keys resolved on its dataset's object
 // graph, by the dashboard twin's own judgement (`widget-filter-field-unknown`).
 export {

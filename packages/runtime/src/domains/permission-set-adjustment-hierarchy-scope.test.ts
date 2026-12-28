@@ -5,13 +5,13 @@
  * hierarchy depth this runtime cannot enforce, and discovery says which
  * runtime that is.
  *
- * The business case: an administrator of the open edition adjusts the CRM's
- * sales set so its holders read their business unit's accounts (`unit`). No
- * hierarchy resolver is mounted, so that grant would be enforced owner-only —
+ * The business case: an administrator adjusts the CRM's sales set so its
+ * holders read their business unit's accounts (`unit`). On a runtime where no
+ * hierarchy resolver is mounted, that grant would be enforced owner-only —
  * the holders would see LESS than the administrator believes they were given.
  * The door refuses it with the publish gate's sentence and stores nothing,
- * on a save and a dry run alike. With a resolver mounted (the enterprise
- * capability; a stand-in here) the same request saves.
+ * on a save and a dry run alike. With a resolver mounted (record
+ * sharing brings one; a stand-in here) the same request saves.
  *
  * Only the derived difference is judged: a depth the app's own set ships, and
  * the request leaves as it is, is not the request's, so it is not refused.

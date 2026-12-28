@@ -128,10 +128,10 @@ export interface EngineSchemaRegistryView {
     enablePackage(id: string): unknown;
     /** Flip a package to disabled; `undefined` when no package had that id. */
     disablePackage(id: string): unknown;
-    /** Merge the human-editable manifest fields (name / description / version) — a metadata edit, not a reinstall. */
+    /** Merge the human-editable manifest fields (name / description / version / dependencies) and the `syncable` mark — a metadata edit, not a reinstall. */
     updatePackageManifest(
         id: string,
-        patch: { name?: string; description?: string; version?: string },
+        patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean },
     ): unknown;
 }
 

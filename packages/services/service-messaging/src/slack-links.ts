@@ -225,7 +225,7 @@ export class SlackLinkStore {
      * row records; a token for another workspace than the one installed is
      * refused, since every link names a user of the installed one.
      */
-    async install(organizationId: string, token: string, actor: string): Promise<SlackAccount> {
+    async install(organizationId: string, token: string, actor: string, beforeWrite?: () => Promise<void>): Promise<SlackAccount> {
         const answer = await callWith(this.slack(), token)('auth.test');
         const teamId = str(answer.body.team_id);
         if (!answer.ok || !teamId) {
@@ -245,6 +245,7 @@ export class SlackLinkStore {
                 `This token belongs to another Slack workspace than the one installed (${existing.displayName}). ` +
                 'Remove the install first, which removes every link to it. Nothing was saved.');
         }
+        await beforeWrite?.();
         if (existing) {
             await data.update(CHANNEL_ACCOUNT_OBJECT, values, { where: { id: existing.id }, ...by(actor, organizationId) } as never);
         } else {
@@ -343,7 +344,7 @@ export class SlackLinkStore {
      * `proposed` state and that email's digest, and a write that matches no
      * row is refused the same way.
      */
-    async confirm(organizationId: string, userId: string): Promise<SlackLink> {
+    async confirm(organizationId: string, userId: string, beforeWrite?: () => Promise<void>): Promise<SlackLink> {
         const link = await this.linkOf(organizationId, userId);
         if (!link) {
             throw new SlackLinkError(404, 'RESOURCE_NOT_FOUND',
@@ -359,6 +360,7 @@ export class SlackLinkStore {
         if (!answer.ok && answer.error !== 'users_not_found') throw await this.slackFault(account, answer);
         const found = answer.ok ? await this.linkableUser(account, answer) : undefined;
         if (!found) throw outdated();
+        await beforeWrite?.();
         // A predicate write (`multi: true`), so every `where` key is evaluated
         // and the answer is the count of rows it changed: at most this one.
         const written = await this.data().update(CHANNEL_USER_LINK_OBJECT, {

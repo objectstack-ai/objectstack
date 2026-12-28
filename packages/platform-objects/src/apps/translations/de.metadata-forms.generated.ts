@@ -3501,6 +3501,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Drilldown",
         helpText: "Auf eine aggregierte Zeile/Zelle klicken, um die zugrunde liegenden Datensätze zu öffnen"
       },
+      userFilters: {
+        label: "Filter für Leser",
+        helpText: "Wonach sich dieser Bericht beim Lesen filtern lässt. Die Auswahl wird nicht gespeichert."
+      },
+      "userFilters.dimensions": {
+        label: "Filtern nach",
+        helpText: "Gruppierungen der Datenquelle, die auf Datensätze verweisen, etwa ein Lager oder eine Artikelgruppe. Eine Gruppe schließt auch die Gruppen darunter ein."
+      },
       blocks: {
         label: "Blöcke",
         helpText: "An Datasets gebundene Unterberichte (nur verbundener Bericht)"
@@ -3855,6 +3863,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "measures.duration": {
         label: "Dauer",
         helpText: "Misst die Zeit zwischen zwei Datum-Uhrzeit-Feldern jedes Datensatzes."
+      },
+      "measures.balance": {
+        label: "Saldo",
+        helpText: "Liest alles vor dem gewählten Zeitraum oder bis zu dessen letztem Tag, statt nur das innerhalb des Zeitraums. Für Summen und Anzahlen, etwa den Bestand am Monatsanfang und Monatsende."
       },
       "measures.synonyms": {
         label: "Synonyme",

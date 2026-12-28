@@ -11,7 +11,9 @@
  * - in the Studio (its dataset-authoring context present) the report preview
  *   and the dashboard preview send `previewDrafts: true` and draw the rows;
  * - outside it (Setup's editors) the same previews send no flag;
- * - the draft source is the adapter for every other member, one per adapter.
+ * - the draft source is the adapter for every other member, one per adapter;
+ * - the definition a report's `userFilters` pickers read comes from the same
+ *   world as its queries (objectstack#46446).
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -23,12 +25,15 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 // (ui/AGENTS.md, flaky-test discipline). Specifiers identical to the previews'.
 import '@object-ui/plugin-report';
 import '@object-ui/plugin-dashboard';
-// The object picker under the dataset form loads the linter and the formula
-// engine lazily: pay both loads while the file is collected, never inside a
-// case's timeout (`check:test-source-alias`).
+// The object picker under the dataset form loads the linter, the formula engine
+// and the metadata core lazily: pay these loads while the file is collected,
+// never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/lint';
 import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import { SchemaRendererProvider } from '@object-ui/react';
 import { clearSharedDiscoveryCache } from '../../../../../data-objectstack/src/sharedDiscovery';
 import { StudioDatasetAuthoringContext } from '../../studio-design/datasetCreate';
 
@@ -40,7 +45,7 @@ vi.mock('../../../providers/AdapterProvider', async (importOriginal) => {
 
 import { ReportPreview } from './ReportPreview';
 import { DashboardPreview } from './DashboardPreview';
-import { datasetDraftsSource } from './canvasDataSource';
+import { datasetDraftsFetch, datasetDraftsSource } from './canvasDataSource';
 
 /** The dataset-query bodies the adapter posted. */
 let posted: Array<Record<string, unknown>> = [];
@@ -161,6 +166,60 @@ describe('datasetDraftsSource', () => {
     void source.queryDataset('draft_sales', { measures: ['revenue'] }, { limit: 5 } as never);
     expect(calls).toEqual([
       { self: adapter, args: ['draft_sales', { measures: ['revenue'] }, { limit: 5, previewDrafts: true }] },
+    ]);
+  });
+});
+
+describe('the report preview reads its reader filters in the world of its queries (objectstack#46446)', () => {
+  const urls: string[] = [];
+  /** `region` is a dimension of the draft only. */
+  const apiFetch = async (input: RequestInfo | URL) => {
+    const url = String(input);
+    urls.push(url);
+    const dimensions = url.includes('preview=draft') ? [{ name: 'region', field: 'region' }] : [];
+    return new Response(JSON.stringify({ item: { name: 'draft_sales', object: 'sale', dimensions } }), { status: 200 });
+  };
+  const dataSource = {
+    getObjectSchema: async (name: string) => (name === 'sale'
+      ? { name, fields: { region: { type: 'lookup', reference: 'region', label: 'Region' } } }
+      : { name, fields: { name: { type: 'text' } } }),
+    find: async () => ({ data: [] }),
+  };
+  const filtered = { ...report, userFilters: { dimensions: ['region'] } };
+  const renderFiltered = (studio: boolean) => {
+    urls.length = 0;
+    const preview = (
+      <SchemaRendererProvider dataSource={dataSource as never} apiFetch={apiFetch}>
+        <ReportPreview type="report" name="by_region" draft={filtered} locale="en-US" />
+      </SchemaRendererProvider>
+    );
+    return render(studio ? inStudio({ children: preview }) : preview);
+  };
+
+  it('in the Studio a dimension that is still a draft draws its picker', async () => {
+    renderFiltered(true);
+    expect(await screen.findByTestId('report-user-filter-region')).toBeInTheDocument();
+    expect(urls.filter((u) => u.includes('/meta/dataset/')).every((u) => u.endsWith('?preview=draft'))).toBe(true);
+  });
+
+  it('outside it the published definition is read, as before', async () => {
+    renderFiltered(false);
+    await waitFor(() => expect(urls.some((u) => u.includes('/meta/dataset/draft_sales'))).toBe(true));
+    expect(urls.some((u) => u.includes('preview=draft'))).toBe(false);
+  });
+
+  it('asks for the draft where a dataset definition is read, and nowhere else', async () => {
+    urls.length = 0;
+    const draftsFetch = datasetDraftsFetch(apiFetch);
+    await draftsFetch('/api/v1/meta/dataset/draft_sales');
+    await draftsFetch('/api/v1/meta/dataset/draft_sales?callerPackage=crm');
+    await draftsFetch('/api/v1/meta/object/sale');
+    await draftsFetch('/api/v1/data/region?top=50');
+    expect(urls).toEqual([
+      '/api/v1/meta/dataset/draft_sales?preview=draft',
+      '/api/v1/meta/dataset/draft_sales?callerPackage=crm&preview=draft',
+      '/api/v1/meta/object/sale',
+      '/api/v1/data/region?top=50',
     ]);
   });
 });

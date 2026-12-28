@@ -42,7 +42,7 @@ import type { IHttpServer, IHttpRequest, IHttpResponse, RouteHandler } from '@ob
 // with, so this family's 401 is the dispatcher twin's byte for byte.
 import {
   shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
-  resolveFoundUserSecurityContext,
+  resolveFoundUserSecurityContext, keepWhileSessionHolds, type AdmittingSessionAsk,
 } from '@objectstack/core';
 // The declared envelope is written in ONE place for the whole platform (#3973).
 // [#23174] The door's catch-all fault answers through `sendServerFault`: the
@@ -100,6 +100,13 @@ export interface ShareLinkRoutesOptions {
    * themselves, via {@link refuseAnonymous}.
    */
   contextFromRequest?: (req: IHttpRequest) => ExecutionContext | Promise<ExecutionContext>;
+  /**
+   * Does the session that admitted this caller still hold in the store? Asked
+   * once a link is written, which outlives the request; a link whose session
+   * does not hold is revoked and never answered. `undefined` for a caller no
+   * session admitted (an API key).
+   */
+  sessionHolds?: (req: IHttpRequest, context: ExecutionContext) => AdmittingSessionAsk | undefined;
   /**
    * The deployment's i18n service, resolved per request (the i18n plugin may
    * register after this one). The resolve answer's `link.object_label` is
@@ -437,6 +444,7 @@ export function registerShareLinkRoutes(
         },
         ctx,
       );
+      await keepWhileSessionHolds(opts.sessionHolds?.(req, ctx), () => service.revokeLink(link.id, { isSystem: true }));
       // Echo the token in the create response only — the listing
       // endpoint also returns it (admins need to copy/recreate URLs),
       // but downstream API consumers typically derive the public URL

@@ -155,6 +155,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "수신자",
         help: "접근 권한을 받는 특정 사용자, 팀, 사업부, 직위 또는 대기열입니다. 수신자 유형이 \"필드\"이면 공유할 사용자가 담긴 레코드 필드의 이름입니다."
       },
+      recipient_expand_as: {
+        label: "사업부 범위",
+        help: "각 레코드를 해당 레코드의 필드에 지정된 사업부와 공유하는 규칙에서 하위 사업부를 포함할지 여부입니다. 아직 사용할 수 없습니다."
+      },
       access_level: {
         label: "접근 수준",
         help: "수신자가 조건에 맞는 레코드로 할 수 있는 일 — 읽기, 또는 읽기 및 편집입니다.",

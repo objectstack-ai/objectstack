@@ -105,9 +105,11 @@ import {
   measureCellCurrency,
   formatDimensionValue,
   buildDatasetFieldHelpers,
+  balanceDrillPeriod,
   buildDatasetDrillFilter,
   datasetDrillHasRelationshipPath,
   resolveDatasetDrillFilter,
+  sharedBalanceRanges,
   nestWidgetFilterPaths,
   FilterOperatorError,
   relabelDimensions,
@@ -152,6 +154,8 @@ import {
   comparePeriodLabelKey,
   COMPARE_PERIOD_LABELS,
   type DatasetResultField,
+  type DatasetBalanceRange,
+  type DatasetBalanceRanges,
   type DatasetDrillRange,
 } from '@object-ui/core';
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useDisplayLocale, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
@@ -186,6 +190,7 @@ import {
   type ReportPeriod,
   type ReportTimeWindow,
 } from './ReportDateRange';
+import { ReportUserFilterControls, useReportUserFilters } from './ReportUserFilters';
 
 type Row = Record<string, unknown>;
 
@@ -215,6 +220,8 @@ interface DatasetCapableSource {
     /** The totals' stored dimension values: `[i][j]` aligns to `totals[i].rows[j]`. */
     drillRawTotals?: Row[][];
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
+    /** The ranges behind each balance measure's numbers (objectstack#46444). */
+    balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>;
     /** Per measure, the list filter that selects its records (see `measureDrillScope.ts`). */
     drillScopes?: Record<string, Record<string, unknown>>;
     totals?: DatasetResultTotals[];
@@ -302,6 +309,13 @@ interface DatasetReportLike {
    * container by the spec, and not read there.
    */
   dateRange?: unknown;
+  /**
+   * The filters the report gives its reader (`ReportSchema.userFilters`): one
+   * record picker per named dataset dimension, joined to every query — see
+   * `ReportUserFilters.tsx`. Refused on a `joined` container by the spec, and
+   * not read there.
+   */
+  userFilters?: unknown;
   label?: unknown;
   description?: unknown;
   blocks?: DatasetReportLike[];
@@ -761,6 +775,8 @@ function useDatasetRows(
     /** The totals' stored dimension values: `[i][j]` aligns to `totals[i].rows[j]`. */
     drillRawTotals?: Row[][];
     drillRanges?: Array<Record<string, DatasetDrillRange>>;
+    /** The ranges behind each balance measure's numbers (objectstack#46444). */
+    balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>>;
     drillScopes?: unknown;
     totals?: DatasetResultTotals[];
     error?: string;
@@ -886,6 +902,7 @@ function useDatasetRows(
             drillRawRows: Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined,
             drillRawTotals: Array.isArray(res?.drillRawTotals) ? res.drillRawTotals : undefined,
             drillRanges: Array.isArray(res?.drillRanges) ? res.drillRanges : undefined,
+            balanceDrillRanges: Array.isArray(res?.balanceDrillRanges) ? res.balanceDrillRanges : undefined,
             drillScopes: res?.drillScopes,
             totals: Array.isArray(res?.totals) ? res.totals : undefined,
             signature,
@@ -964,7 +981,7 @@ function drillFilterOrRefusal(
   drillDims: string[],
   dimensionFields: Record<string, string>,
   runtimeFilter: unknown,
-  rawRanges: Record<string, DatasetDrillRange> | undefined,
+  rawRanges: Record<string, DatasetDrillRange | DatasetBalanceRange> | undefined,
 ): Record<string, unknown> | null {
   try {
     // objectstack-ai/objectstack#30615 — the clicked measure's scope joins the
@@ -1000,7 +1017,7 @@ function resolveRelationshipDrill(
   drillDims: string[],
   dimensionFields: Record<string, string>,
   runtimeFilter: unknown,
-  rawRanges: Record<string, DatasetDrillRange> | undefined,
+  rawRanges: Record<string, DatasetDrillRange | DatasetBalanceRange> | undefined,
   dataSource: unknown,
   emit: (objectFilter: Record<string, unknown>) => void,
   unavailable: () => void,
@@ -1048,13 +1065,15 @@ function emitBucketDrill({
   groupKey,
   drillDims,
   rawRow,
-  rowRanges,
+  rowRanges: periodRanges,
   scope,
-  runtimeFilter,
+  runtimeFilter: reportFilter,
+  measures,
+  index,
   dataSource,
   onDrill,
 }: {
-  state: { object?: string; dimensionFields?: Record<string, string> };
+  state: { object?: string; dimensionFields?: Record<string, string>; balanceDrillRanges?: Array<Record<string, DatasetBalanceRanges>> };
   dataset: string;
   groupKey: Record<string, unknown>;
   drillDims: string[];
@@ -1062,9 +1081,19 @@ function emitBucketDrill({
   rowRanges: Record<string, DatasetDrillRange> | undefined;
   scope: MeasureDrillScope;
   runtimeFilter: Record<string, unknown> | undefined;
+  /** The measures the click stands for, on row `index` of the answer. */
+  measures: readonly string[];
+  index: number;
   dataSource: unknown;
   onDrill: (args: DatasetDrillArgs) => void;
 }): void {
+  // objectstack#46444 — a balance reads past the start of the report's period,
+  // so it lists by its own range in place of the period, wherever that is stated.
+  const balance = sharedBalanceRanges(state.balanceDrillRanges, index, measures);
+  if (balance === undefined) return;
+  const period = balanceDrillPeriod(balance, periodRanges, reportFilter);
+  const rowRanges = period.ranges;
+  const runtimeFilter = period.runtimeFilter as Record<string, unknown> | undefined;
   const hasRange = !!rowRanges && Object.keys(rowRanges).length > 0;
   const fields = Array.from(new Set([
     // A relationship path shows its lookup field: the list draws no dotted column.
@@ -1298,11 +1327,13 @@ function DatasetReportTable({
   // offers no drill, and an answer with no `drillScopes` at all gives none.
   // A line holds every measure, so the LINE drills only when they all share
   // one scope; otherwise each measure CELL that has an entry drills on its own
-  // and the line itself does not. An answer with no `object` (an older server)
+  // and the line itself does not. One list also takes one period: an opening
+  // beside a closing balance has two (objectstack#46444). An answer with no `object` (an older server)
   // keeps the host's own fallback drill, unchanged.
   const scopeFor = (measures: readonly string[]): MeasureDrillScope | undefined =>
     state.object ? sharedMeasureDrillScope(state.drillScopes, measures) : {};
-  const lineDrills = canDrill && scopeFor(values) !== undefined;
+  const lineDrills = canDrill && scopeFor(values) !== undefined
+    && sharedBalanceRanges(state.balanceDrillRanges, 0, values) !== undefined;
   const cellDrills = (measure: string) =>
     canDrill && !lineDrills && !!state.object && measureDrillScope(state.drillScopes, measure) !== undefined;
   // Dims the server can map to object fields → raw-value (drill-correct) filter.
@@ -1333,7 +1364,7 @@ function DatasetReportTable({
     const rowRanges = members
       ? spanDrillRanges(members.map((i) => state.drillRanges?.[i]))
       : state.drillRanges?.[index];
-    emitBucketDrill({ state, dataset, groupKey, drillDims, rawRow: state.drillRawRows?.[index], rowRanges, scope, runtimeFilter, dataSource, onDrill: onDrill! });
+    emitBucketDrill({ state, dataset, groupKey, drillDims, rawRow: state.drillRawRows?.[index], rowRanges, scope, runtimeFilter, measures, index, dataSource, onDrill: onDrill! });
   };
 
   // objectui#7534 — resolve a BUILT-IN default measure's caption through the
@@ -2233,6 +2264,8 @@ function DatasetReportChart({
         rowRanges: state.drillRanges?.[index],
         scope: markScope,
         runtimeFilter,
+        measures: [yAxis],
+        index,
         dataSource,
         onDrill,
       });
@@ -2782,6 +2815,8 @@ function DatasetMatrixTable({
       rowRanges: state.drillRanges?.[index],
       scope,
       runtimeFilter,
+      measures: [measure],
+      index,
       dataSource,
       onDrill: onDrill!,
     });
@@ -3003,7 +3038,18 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
     period && dateDimension.status === 'ready' && dateDimension.field
       ? reportOpenEndedFilter(dateDimension.field, period)
       : undefined;
-  const scopeFilter = mergeFilters(outerFilter, periodFilter);
+  // The filters the report gives its reader (`userFilters`, objectstack#46446)
+  // join in the same place, for the same reason. A `joined` container has none.
+  const userFilters = useReportUserFilters({
+    name: String(report.name ?? ''),
+    dataset: String(report.dataset ?? ''),
+    declared: presentation === 'joined' ? undefined : report.userFilters,
+    callerPackage: reportPackageId,
+  });
+  const scopeFilter = mergeFilters(
+    mergeFilters(outerFilter, periodFilter),
+    userFilters.scope.status === 'ready' ? userFilters.scope.filter : undefined,
+  );
   // 「Compare with previous period」 (objectstack#36645) — the viewer's, like
   // the period itself, and keyed on the same declaration.
   const [comparePicked, setComparePicked] = React.useState<{ key: string; on: boolean } | null>(null);
@@ -3166,6 +3212,12 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
   // is known would show every period under a chip naming one.
   const periodPending = !!dateRangeDecl && dateDimension.status === 'loading';
   const periodError = dateDimension.status === 'error' ? dateDimension.message : undefined;
+  // The same for a choice in a tree whose records are still being read, are too
+  // many, or cannot be read: numbers under it would be the wrong ones.
+  const scopePending = periodPending || userFilters.scope.status === 'loading';
+  const scopeError: { message?: string; forbidden?: boolean; refusal?: string } | undefined = periodError
+    ? { message: periodError }
+    : userFilters.scope.status === 'error' ? userFilters.scope : undefined;
 
   // The chart precedes the grouped / flat table, and follows the cross-tab:
   // the ruling on objectstack-ai/objectstack#20293 draws a matrix's chart
@@ -3205,9 +3257,10 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
         ) : null}
         <ReportExportControl exportOptions={report.exportOptions} label={report.label} name={report.name} snapshot={tableSnapshot} dataSource={dataSource} />
       </div>
-      {periodError ? (
-        <FetchStates status="error" error={periodError} />
-      ) : periodPending ? (
+      <ReportUserFilterControls controls={userFilters.controls} choose={userFilters.choose} />
+      {scopeError ? (
+        <FetchStates status="error" error={scopeError.message} forbidden={scopeError.forbidden} refusal={scopeError.refusal} />
+      ) : scopePending ? (
         <FetchStates status="loading" />
       ) : (
         <>

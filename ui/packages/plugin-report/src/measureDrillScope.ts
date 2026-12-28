@@ -15,7 +15,7 @@
  * `drillScopes`: per selected measure, the list filter on the answer's
  * `object` that selects the records that measure aggregates (`{}` = nothing
  * beyond the bucket and the report scope). A measure with NO entry — a derived
- * measure, or a scope that names a relationship path — has no record list that
+ * measure, or a scope no list filter can say — has no record list that
  * matches its number, and so offers no drill: "A tile whose dataset filter
  * cannot be expressed as a list filter offers no click, rather than a list
  * that does not match the number." (the ruling this card carries, #30080

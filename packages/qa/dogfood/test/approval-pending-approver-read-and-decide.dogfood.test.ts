@@ -141,7 +141,7 @@ const member = PermissionSetSchema.parse({
 });
 
 /** One person, one record, and what of theirs is on it. */
-interface Scene { rec: string; node: string; line: string; comment: string; reaction: string; file: string; attached: string; note: string; loose: string; ownComment: string; removed: string; renamed: string }
+interface Scene { rec: string; node: string; line: string; comment: string; reaction: string; file: string; attached: string; note: string; loose: string; ownComment: string; removed: string; renamed: string; ownFile: string }
 interface Answer { status: number; code: string; json: any; raw: string }
 
 describe('a step waiting on a person opens the read of the record and the decision, and no other door that takes a record they can read', () => {
@@ -204,6 +204,7 @@ describe('a step waiting on a person opens the read of the record and the decisi
       ownComment: await comment(me, 'mine'),
       removed: await attach(await upload('approver'), me),
       renamed: await attach(await upload('approver'), me),
+      ownFile: await attach(await upload('approver'), me),
     };
   };
 
@@ -339,6 +340,23 @@ describe('a step waiting on a person opens the read of the record and the decisi
       const answer = await ask(scenes[key]);
       expect(answer.status, `${key}: ${answer.raw}`).toBeLessThan(300);
       expect(await footprint(scenes[key]), `${key}: it ran or landed`).not.toEqual(before);
+    }
+  });
+
+  it('a version of a file on it is neither uploaded nor restored, their own file included', async () => {
+    for (const [key, refused] of [['plain', NOT_FOUND], ['review', '403 ATTACHMENT_PARENT_ACCESS']] as const) {
+      const s = scenes[key];
+      const before = await footprint(s);
+      for (const attachmentId of [s.attached, s.ownFile]) {
+        const { data } = (await approver('POST', '/storage/upload/presigned', { filename: 'v2.txt', mimeType: 'text/plain', size: 5, scope: 'attachments' })).json;
+        const put = await stack.raw(String(data.uploadUrl).replace(/^https?:\/\/[^/]+/, ''), { method: 'PUT', headers: data.headers ?? { 'content-type': 'text/plain' }, body: 'hello' });
+        expect(put.status).toBeLessThan(300);
+        const uploaded = await approver('POST', '/storage/upload/complete', { fileId: data.fileId, newVersionOf: { attachmentId } });
+        expect(`${uploaded.status} ${uploaded.code}`, `${key}: ${uploaded.raw}`).toBe(refused);
+        const restored = await approver('POST', `/attachments/${attachmentId}/versions/1/restore`, {});
+        expect(`${restored.status} ${restored.code}`, `${key}: ${restored.raw}`).toBe(refused);
+      }
+      expect(await footprint(s), `${key}: nothing landed`).toEqual(before);
     }
   });
 

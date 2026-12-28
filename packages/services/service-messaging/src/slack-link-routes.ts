@@ -9,6 +9,9 @@ import {
     isAuthzStoreUnavailableError,
     resolveOfferedLocale,
     shouldDenyAnonymous,
+    isAdmittingSessionEndedError,
+    type AdmittingSessionAsk,
+    type RequestAdmission,
 } from '@objectstack/core';
 import type { ErrorCode } from '@objectstack/spec/api';
 import type { IHttpRequest, IHttpResponse, IHttpServer } from '@objectstack/spec/contracts';
@@ -70,13 +73,20 @@ const ACCOUNT_BODY_KEYS = ['token'];
 const TOKEN_MAX = 512;
 
 export interface SlackLinkRoutesDeps {
-    resolveCaller(req: IHttpRequest): Promise<ExecutionContext | undefined>;
+    resolveCaller(req: IHttpRequest, onAdmission?: (admission: RequestAdmission) => void): Promise<ExecutionContext | undefined>;
+    /**
+     * Does the session that admitted `userId` still hold in the store? Asked
+     * right before a link is confirmed or an install saved: both outlive the
+     * request. Never asked for a caller an API key admitted.
+     */
+    sessionHolds?(req: IHttpRequest, userId: string): AdmittingSessionAsk;
     getStore(): SlackLinkStore;
 }
 
 interface Caller {
     readonly userId: string;
     readonly organizationId: string;
+    readonly sessionHolds?: AdmittingSessionAsk;
 }
 
 type Handler = (req: IHttpRequest, caller: Caller, store: SlackLinkStore) => Promise<unknown>;
@@ -95,7 +105,7 @@ export function registerSlackLinkRoutes(http: IHttpServer, deps: SlackLinkRoutes
         return { link: link ? ownLinkView(link) : null };
     }));
     http.post(`${SLACK_LINK_ROUTE}/confirm`, person('POST', `${SLACK_LINK_ROUTE}/confirm`, async (_req, c, store) => (
-        { link: ownLinkView(await store.confirm(c.organizationId, c.userId)) }
+        { link: ownLinkView(await store.confirm(c.organizationId, c.userId, c.sessionHolds)) }
     )));
     http.delete(SLACK_LINK_ROUTE, person('DELETE', SLACK_LINK_ROUTE, async (_req, c, store) => (
         { removed: await store.removeOwn(c.organizationId, c.userId) }
@@ -106,7 +116,7 @@ export function registerSlackLinkRoutes(http: IHttpServer, deps: SlackLinkRoutes
         return { account: account ? accountView(account) : null };
     }));
     http.put(SLACK_ACCOUNT_ROUTE, admin('PUT', SLACK_ACCOUNT_ROUTE, async (req, c, store) => (
-        { account: accountView(await store.install(c.organizationId, parseToken(req.body), c.userId)) }
+        { account: accountView(await store.install(c.organizationId, parseToken(req.body), c.userId, c.sessionHolds)) }
     )));
     http.delete(SLACK_ACCOUNT_ROUTE, admin('DELETE', SLACK_ACCOUNT_ROUTE, async (_req, c, store) => (
         { removed: await store.uninstall(c.organizationId, c.userId) }
@@ -125,8 +135,9 @@ export function registerSlackLinkRoutes(http: IHttpServer, deps: SlackLinkRoutes
 function door(deps: SlackLinkRoutesDeps, method: string, path: string, admin: boolean, run: Handler) {
     return async (req: IHttpRequest, res: IHttpResponse): Promise<void> => {
         let context: ExecutionContext | undefined;
+        let credential: RequestAdmission['credential'] | undefined;
         try {
-            context = await deps.resolveCaller(req);
+            context = await deps.resolveCaller(req, (admission) => { credential = admission.credential; });
         } catch (err) {
             if (isAuthzStoreUnavailableError(err) || isApiKeyLifecycleRefusalError(err)) {
                 sendError(res, err.status, err.code, err.message);
@@ -163,8 +174,13 @@ function door(deps: SlackLinkRoutesDeps, method: string, path: string, admin: bo
             return;
         }
         try {
-            sendOk(res, await run(req, { userId: context.userId, organizationId }, deps.getStore()));
+            const sessionHolds = credential === 'session' ? deps.sessionHolds?.(req, context.userId) : undefined;
+            sendOk(res, await run(req, { userId: context.userId, organizationId, sessionHolds }, deps.getStore()));
         } catch (err) {
+            if (isAdmittingSessionEndedError(err) || isAuthzStoreUnavailableError(err)) {
+                sendError(res, err.status, err.code, err.message);
+                return;
+            }
             if (err instanceof SlackLinkError) {
                 sendError(res, err.status, err.code as ErrorCode, err.message,
                     err.messageId ? { userMessage: inCallerLanguage(err.messageId, context.locale) } : undefined);

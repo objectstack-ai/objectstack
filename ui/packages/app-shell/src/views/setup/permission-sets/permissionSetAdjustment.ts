@@ -407,13 +407,13 @@ export function appNamesTab(app: SetDefinition, tab: string): boolean {
 
 /**
  * The record depths a scope select offers in an adjustment (risk R12). Without
- * the enterprise hierarchy resolver the hierarchy depths (本人及下属 / 本部门 /
+ * a hierarchy resolver the hierarchy depths (本人及下属 / 本部门 /
  * 本部门及下级) are evaluated as owner-only, and the adjustment door refuses
  * them. Discovery's `capabilities.hierarchyScopes` says whether this
  * deployment mounts it (`useHierarchyScopesEnforced`, the object tab's read).
  * `hierarchyEnforced: true` lists every depth. Otherwise — the key `false`,
  * absent or unreadable, or not yet answered — the select offers only the
- * depths every build enforces, and keeps the depth already in force so a
+ * depths that need no resolver, and keeps the depth already in force so a
  * save never rewrites it silently. ⛔ Never offer a hierarchy depth the
  * server has not said is enforced, unless it is already the cell's value.
  */

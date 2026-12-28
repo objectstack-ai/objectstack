@@ -4644,7 +4644,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         }
 
         // PATCH /packages/:id → edit the manifest (name / description /
-        // version / dependencies). A partial patch: only the fields present
+        // version / dependencies / syncable). A partial patch: only the fields present
         // are changed; lifecycle state (enabled / status / installedAt) is
         // preserved. `id` / `scope` / `type` are identity/structure and are
         // NOT editable here. Body accepts the fields flat or under a
@@ -4691,10 +4691,13 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 description?: string;
                 version?: string;
                 dependencies?: Record<string, string>;
+                syncable?: boolean;
             } = {};
             if (typeof src.name === 'string') patch.name = src.name.trim();
             if (typeof src.description === 'string') patch.description = src.description;
             if (typeof src.version === 'string') patch.version = src.version.trim();
+            // [ADR-0171 D6.6] Stored and served back; this server decides nothing by it.
+            if (typeof src.syncable === 'boolean') patch.syncable = src.syncable;
 
             if (patch.name !== undefined && patch.name === '') {
                 return { handled: true, response: deps.error('name must not be empty', 400) };
@@ -4741,9 +4744,9 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             }
             if (
                 patch.name === undefined && patch.description === undefined
-                && patch.version === undefined && patch.dependencies === undefined
+                && patch.version === undefined && patch.dependencies === undefined && patch.syncable === undefined
             ) {
-                return { handled: true, response: deps.error('Body { name?, description?, version?, dependencies? } — nothing to update', 400) };
+                return { handled: true, response: deps.error('Body { name?, description?, version?, dependencies?, syncable? } — nothing to update', 400) };
             }
 
             const protocol = await resolveProtocol(deps, _context);

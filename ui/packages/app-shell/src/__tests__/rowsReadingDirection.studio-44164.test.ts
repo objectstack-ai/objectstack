@@ -79,7 +79,7 @@ describe('the rows of Studio and the metadata admin read with the page (objectst
   // gap stands between the two.
   it.each([
     ['views/metadata-admin/LooseMoveDialog.tsx', 2],
-    ['views/metadata-admin/PermissionMatrixEditor.tsx', 2],
+    ['views/metadata-admin/PermissionMatrixEditor.tsx', 1],
     ['views/metadata-admin/inspectors/ConditionBuilder.tsx', 1],
     ['views/metadata-admin/widgets.tsx', 5],
   ])('%s: %i notes in a line of text are runs of their own', (file, count) => {

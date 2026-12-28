@@ -226,3 +226,67 @@ describe('POST /storage/upload/complete with attachTo — the attach verb at the
     expect(attacher).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /storage/upload/complete with newVersionOf — the next version of an attachment', () => {
+  const NEW_VERSION_OF = { attachmentId: 'att_1' };
+  beforeEach(() => { attacher.mockImplementation(async () => ({ attachmentId: 'att_1', versionNumber: 3 })); });
+
+  it('hands the upload and the attachment to the attacher, and answers the version number', async () => {
+    const fileId = await seedUpload();
+    const newVersionOf = { ...NEW_VERSION_OF, note: 'signed copy', expectedFileId: 'file_2' };
+    const res = await complete('alice', { fileId, eTag: 'etag-1', newVersionOf });
+    expect(res._status, JSON.stringify(res._json)).toBe(200);
+    expect(attacher.mock.calls.map(([, upload]) => upload)).toEqual([{ fileId, ...newVersionOf, eTag: 'etag-1' }]);
+    expect(res._json).toMatchObject({ success: true, data: { fileId, attachmentId: 'att_1', versionNumber: 3 } });
+  });
+
+  it('control: attachTo answers no version number', async () => {
+    attacher.mockImplementation(async () => ({ attachmentId: 'att_1' }));
+    const res = await complete('alice', { fileId: await seedUpload(), attachTo: ATTACH_TO });
+    expect(res._json.data).not.toHaveProperty('versionNumber');
+  });
+
+  it.each([
+    ['null', null],
+    ['a string', 'att_1'],
+    ['an array', ['att_1']],
+    ['no attachmentId', {}],
+    ['an empty attachmentId', { attachmentId: '' }],
+    ['a note that is not a string', { ...NEW_VERSION_OF, note: 1 }],
+    ['a note over the limit', { ...NEW_VERSION_OF, note: 'x'.repeat(1025) }],
+    ['an empty expectedFileId', { ...NEW_VERSION_OF, expectedFileId: '' }],
+    ['an unknown field', { ...NEW_VERSION_OF, versionNumber: 9 }],
+  ])('control: newVersionOf that is %s is refused INVALID_REQUEST / 400 before the attacher is asked', async (_what, newVersionOf) => {
+    const fileId = await seedUpload();
+    const res = await complete('alice', { fileId, newVersionOf });
+    expect(res._status).toBe(400);
+    expect(res._json).toMatchObject({ success: false, error: { code: 'INVALID_REQUEST' } });
+    expect(attacher).not.toHaveBeenCalled();
+    expect((await store.getFile(fileId))?.status).toBe('pending');
+  });
+
+  it('control: attachTo and newVersionOf together are refused INVALID_REQUEST / 400', async () => {
+    const res = await complete('alice', { fileId: await seedUpload(), attachTo: ATTACH_TO, newVersionOf: NEW_VERSION_OF });
+    expect(res._status).toBe(400);
+    expect(res._json.error).toMatchObject({ code: 'INVALID_REQUEST' });
+    expect(attacher).not.toHaveBeenCalled();
+  });
+
+  it('relays the declared 409 with its code', async () => {
+    attacher.mockImplementation(async () => {
+      throw Object.assign(new Error('The attachment changed'), { code: 'ATTACHMENT_VERSION_CHANGED', status: 409 });
+    });
+    const res = await complete('alice', { fileId: await seedUpload(), newVersionOf: NEW_VERSION_OF });
+    expect(res._status).toBe(409);
+    expect(res._json.error).toMatchObject({ code: 'ATTACHMENT_VERSION_CHANGED', message: 'The attachment changed' });
+  });
+
+  it('a mount with no attacher bound refuses it NOT_IMPLEMENTED / 501 and commits nothing', async () => {
+    mount(undefined);
+    const fileId = await seedUpload();
+    const res = await complete('alice', { fileId, newVersionOf: NEW_VERSION_OF });
+    expect(res._status).toBe(501);
+    expect(res._json.error).toMatchObject({ code: 'NOT_IMPLEMENTED' });
+    expect((await store.getFile(fileId))?.status).toBe('pending');
+  });
+});

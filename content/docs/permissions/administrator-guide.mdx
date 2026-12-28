@@ -123,8 +123,9 @@ stay unless you tick them, and what belongs to another company always stays. The
 record's history then says who moved it, when, and from which company to which. A
 move changes only the company, and the owner stays. Who has the record scope
 **Own company** then reaches the record by its new company; for everybody else
-nothing changes. A record that cannot move is listed with the reason, and the others go
-on. The top unit of a group is no target.
+nothing changes. Once you choose the company, the dialog names the records that cannot
+go because that company already has their number. A record that cannot move is listed
+with the reason, and the others go on. The top unit of a group is no target.
 
 **Changing the tree asks first.** Another kind or another parent of a unit can
 change which company people belong to. Before you save one in a form, in a list or
@@ -172,7 +173,7 @@ Three similarly-named things, three different jobs — don't mix them up:
 
 | Object | Job |
 |:--|:--|
-| **Business unit** (`sys_business_unit`) | The hierarchy. Drives visibility depth (`unit`, `unit_and_below`; enforced by the enterprise edition, owner-only on the Community edition) and delegated-admin boundaries |
+| **Business unit** (`sys_business_unit`) | The hierarchy. Drives visibility depth (`unit`, `unit_and_below`) and delegated-admin boundaries |
 | **Team** (`sys_team`) | Flat collaboration group. Teams *receive* sharing; they never carry capability |
 | **Organization** (`sys_organization`) | The tenant itself — your company's account, not a node inside it |
 
@@ -184,8 +185,7 @@ still do what those allow until the assignment ends. To end that too, set
 **Valid Until** on the assignment or remove it. People above the unit whose
 visibility depth reaches down still see the records of its members and of the
 units below it.
-As everywhere, that depth is answered by the enterprise edition's hierarchy
-resolver; on the Community edition it stays owner-only. A delegated administrator gives
+A delegated administrator gives
 nothing in it or through it to the units below, and can still remove what was
 given there
 ([details](/docs/permissions/delegated-administration#a-unit-that-is-switched-off)).
@@ -258,7 +258,8 @@ person's primary unit.
 
 | When a date passes | What follows |
 |:--|:--|
-| Depth-based visibility (answered by the enterprise edition's hierarchy resolver), queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
+| Queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
+| Depth-based visibility (who a person sees through their unit, the units below it or their reports) | Within about a minute |
 | The records a sharing rule shares with the unit, where [the unit gets one grant](/docs/permissions/sharing-rules#a-business-unit-gets-one-grant) (PostgreSQL and SQLite) | At once |
 | Those records on another database, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
 

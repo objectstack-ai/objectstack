@@ -954,6 +954,11 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // producer reads of `analytics.query`. A real input, so a changed call
       // count re-runs this suite.
       'packages/rest/src/analytics-nested-relation-filter.test.ts',
+      // [#46507] Its neighbour, declared by name for the same reason: the ledger
+      // carries a NOT_SDK row for `@objectstack/rest`'s pin for a stored metadata
+      // table reached through a reference field, which calls `analytics.query(`
+      // once on the real AnalyticsService (receiver `service`).
+      'packages/rest/src/analytics-stored-metadata-relation-filter.test.ts',
       // [#20897] Declared by name for the same reason: the census LEDGER
       // carries a row for driver-memory's `$exists` refusal suite, which calls
       // `analytics.query(` on its own `MemoryAnalyticsService` (receiver

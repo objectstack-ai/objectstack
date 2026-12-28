@@ -3713,6 +3713,9 @@ importers:
       '@objectstack/core':
         specifier: workspace:*
         version: link:../../core
+      '@objectstack/objectql':
+        specifier: workspace:*
+        version: link:../../objectql
       '@objectstack/platform-objects':
         specifier: workspace:*
         version: link:../../platform-objects
@@ -3723,9 +3726,6 @@ importers:
         specifier: workspace:*
         version: link:../../types
     devDependencies:
-      '@objectstack/objectql':
-        specifier: workspace:*
-        version: link:../../objectql
       '@objectstack/service-cluster':
         specifier: workspace:*
         version: link:../service-cluster

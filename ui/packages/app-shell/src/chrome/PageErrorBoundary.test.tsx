@@ -5,15 +5,16 @@
  * address once by itself. Pinned: one reload for one chunk at one address, then
  * the fallback; no reload while the server is not answering, for another error,
  * or where sessionStorage keeps nothing; a part with its own boundary is left
- * alone.
+ * alone. And (objectstack#46520) opening another path clears the fallback.
  *
  * The fallback renders its translation keys here (no i18n provider), so the
  * buttons are found by key.
  */
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { Suspense, lazy } from 'react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { Suspense, lazy, useEffect, type ComponentType } from 'react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { ErrorBoundary } from './ErrorBoundary.js';
 import { PAGE_CHUNK_RELOADS_KEY, PageErrorBoundary } from './PageErrorBoundary.js';
 
@@ -63,6 +64,7 @@ function openPage(error: Error) {
         <Page />
       </Suspense>
     </PageErrorBoundary>,
+    { wrapper: MemoryRouter },
   );
 }
 
@@ -137,9 +139,110 @@ describe('PageErrorBoundary — a page chunk that is gone (objectstack#45816)', 
           </Suspense>
         </ErrorBoundary>
       </PageErrorBoundary>,
+      { wrapper: MemoryRouter },
     );
     expect(await screen.findByRole('button', { name: REFRESH })).toBeTruthy();
     expect(screen.getByText('the page')).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('PageErrorBoundary — opening another page (objectstack#46520)', () => {
+  let go: (to: string) => void;
+  const mounted = vi.fn();
+  let brokenIsFixed = false;
+
+  function Menu() {
+    const navigate = useNavigate();
+    go = (to) => act(() => void navigate(to));
+    return <nav>menu</nav>;
+  }
+  function Broken() {
+    if (!brokenIsFixed) throw new Error('reports exploded');
+    return <p>reports</p>;
+  }
+  function Tasks() {
+    useEffect(() => void mounted(), []);
+    return <p>tasks</p>;
+  }
+  function AlsoBroken(): never {
+    throw new Error('calendar exploded');
+  }
+
+  function openConsole(at: string, Gone: ComponentType = Tasks) {
+    render(
+      <MemoryRouter initialEntries={[at]}>
+        <Menu />
+        <PageErrorBoundary loading={<div data-testid="loading" />}>
+          <Suspense fallback={null}>
+            <Routes>
+              <Route path="/reports" element={<Broken />} />
+              <Route path="/tasks/*" element={<Tasks />} />
+              <Route path="/calendar" element={<AlsoBroken />} />
+              <Route path="/gone" element={<Gone />} />
+            </Routes>
+          </Suspense>
+        </PageErrorBoundary>
+      </MemoryRouter>,
+    );
+  }
+
+  beforeEach(() => {
+    mounted.mockReset();
+    brokenIsFixed = false;
+  });
+
+  it('draws the page opened next, and the box again on the page that failed', () => {
+    openConsole('/reports');
+    expect(screen.getByText('reports exploded')).toBeTruthy();
+
+    go('/tasks');
+    expect(screen.getByText('tasks')).toBeTruthy();
+    expect(screen.queryByText('reports exploded')).toBeNull();
+
+    go('/reports');
+    expect(screen.getByText('reports exploded')).toBeTruthy();
+  });
+
+  it("shows the next page's own error, not the first one's", () => {
+    openConsole('/reports');
+    go('/calendar');
+    expect(screen.getByText('calendar exploded')).toBeTruthy();
+    expect(screen.queryByText('reports exploded')).toBeNull();
+  });
+
+  it('keeps the box when only the query changes', () => {
+    openConsole('/reports');
+    brokenIsFixed = true;
+    go('/reports?tab=2');
+    expect(screen.getByText('reports exploded')).toBeTruthy();
+  });
+
+  it('does not mount a working page again when the path changes', () => {
+    openConsole('/tasks');
+    go('/tasks/1');
+    expect(mounted).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the box of a missing chunk too', async () => {
+    server.mockResolvedValue({ ok: false });
+    openConsole('/gone', lazy(() => Promise.reject(chunkError('ObjectView-old'))));
+    expect(await screen.findByRole('button', { name: REFRESH })).toBeTruthy();
+    go('/tasks');
+    expect(screen.getByText('tasks')).toBeTruthy();
+  });
+
+  it('does not reload the next page when the person moved on before the server answered', async () => {
+    let answer: (value: { ok: boolean }) => void = () => {};
+    server.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    openConsole('/gone', lazy(() => Promise.reject(chunkError('ObjectView-old'))));
+    expect(await screen.findByTestId('loading')).toBeTruthy();
+
+    go('/tasks');
+    expect(screen.getByText('tasks')).toBeTruthy();
+    await act(async () => answer({ ok: true }));
+    expect(reload).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(PAGE_CHUNK_RELOADS_KEY)).toBeNull();
+    expect(screen.getByText('tasks')).toBeTruthy();
   });
 });

@@ -18,6 +18,26 @@
 import type { API, UploadAdapter, UploadOptions } from '@object-ui/types';
 import { TRANSIENT_STATUS } from '@object-ui/types';
 
+/** Which attachment an upload is the next version of (the completion's `newVersionOf`). */
+export interface NewAttachmentVersion {
+  attachmentId: string;
+  /** What changed in this version, kept with it. */
+  note?: string;
+  /**
+   * The file the user last saw as the attachment's current one. When the
+   * attachment names another by now, the server refuses with
+   * `409 ATTACHMENT_VERSION_CHANGED` and nothing is replaced unseen.
+   */
+  expectedFileId?: string;
+}
+
+/** What a completed upload was attached as. */
+export interface CompletedAttachment {
+  attachmentId?: string;
+  /** With `newVersionOf`: the number of the version the upload became. */
+  versionNumber?: number;
+}
+
 export interface ObjectStackUploadAdapterOptions {
   /**
    * Server base URL (e.g. `https://api.example.com`). Defaults to the
@@ -58,6 +78,16 @@ export interface ObjectStackUploadAdapterOptions {
    * unattached.
    */
   attachTo?: { parentObject: string; parentId: string };
+  /**
+   * Make every upload from this adapter the next version of this attachment, in
+   * the call that completes it. The attachment keeps its row and names the new
+   * file; the file it named stays as an earlier version. The result's
+   * `meta.attachmentId` and `meta.versionNumber` say what the upload became.
+   * Never together with `attachTo`, which the server refuses. A refusal carries
+   * the upload's `fileId`: the file stays pending, so
+   * `completeAttachmentVersion` can complete it later without sending it again.
+   */
+  newVersionOf?: NewAttachmentVersion;
   /** Override `fetch` (tests, ServiceWorker queues). */
   fetchImpl?: typeof fetch;
   /**
@@ -69,6 +99,11 @@ export interface ObjectStackUploadAdapterOptions {
   credentials?: RequestCredentials;
 }
 
+const DEFAULT_BASE_PATH = '/api/v1/storage';
+
+const absoluteUrl = (baseUrl: string | undefined, segment: string): string =>
+  /^https?:/i.test(segment) ? segment : `${(baseUrl ?? '').replace(/\/$/, '')}${segment}`;
+
 /**
  * ObjectStack presigned-upload adapter — the canonical browser-side
  * client for `@objectstack/service-storage`.
@@ -78,7 +113,9 @@ export interface ObjectStackUploadAdapterOptions {
  *   2. PUT  `uploadUrl`           → uploads the raw bytes (HMAC token)
  *   3. POST `/upload/complete`    → marks the file ready and registers
  *                                   the `sys_file` record — and, with
- *                                   `attachTo`, attaches it to that record
+ *                                   `attachTo`, attaches it to that record,
+ *                                   or with `newVersionOf` makes it the next
+ *                                   version of that attachment
  *
  * Falls back to a canonical (non-signed) download URL so the returned
  * `UploadResult.url` is stable across signed-URL expiry — components
@@ -89,12 +126,10 @@ export function createObjectStackUploadAdapter(
   opts: ObjectStackUploadAdapterOptions = {},
 ): UploadAdapter {
   const fetchFn = opts.fetchImpl ?? fetch;
-  const base = (opts.baseUrl ?? '').replace(/\/$/, '');
-  const path = opts.basePath ?? '/api/v1/storage';
+  const path = opts.basePath ?? DEFAULT_BASE_PATH;
   const credentials = opts.credentials ?? 'include';
 
-  const apiUrl = (segment: string) =>
-    /^https?:/i.test(segment) ? segment : `${base}${segment}`;
+  const apiUrl = (segment: string) => absoluteUrl(opts.baseUrl, segment);
 
   return {
     name: 'objectstack-presigned',
@@ -147,26 +182,7 @@ export function createObjectStackUploadAdapter(
       });
 
       // 3) Mark the upload complete so the server registers sys_file
-      const completeRes = await fetchFn(apiUrl(`${path}/upload/complete`), {
-        method: 'POST',
-        credentials,
-        headers: { 'Content-Type': 'application/json' },
-        signal: options.signal,
-        body: JSON.stringify(opts.attachTo ? { fileId, attachTo: opts.attachTo } : { fileId }),
-      });
-      if (!completeRes.ok) {
-        const text = await completeRes.text().catch(() => '');
-        // The server's refusal code and status ride on the error, so a caller
-        // maps a refused attach (`ATTACHMENT_PARENT_ACCESS`, `FILES_DISABLED`,
-        // `PERMISSION_DENIED`…) without parsing the message.
-        throw refusalOf(
-          `Upload completion failed (${completeRes.status}): ${text || completeRes.statusText}`,
-          completeRes.status,
-          text,
-        );
-      }
-      const completeBody = opts.attachTo ? await completeRes.json().catch(() => null) : null;
-      const attachmentId = (completeBody?.data ?? completeBody)?.attachmentId as string | undefined;
+      const { attachmentId, versionNumber } = await completeUpload(opts, fileId, options.signal);
 
       // Use the canonical (stable) download endpoint as the field value
       // so a saved record keeps working past signed-URL expiry. This
@@ -179,10 +195,53 @@ export function createObjectStackUploadAdapter(
         name,
         size: file.size,
         mimeType,
-        meta: { fileId, scope: opts.scope, ...(attachmentId ? { attachmentId } : {}) },
+        meta: { fileId, scope: opts.scope, ...(attachmentId ? { attachmentId } : {}), ...(versionNumber ? { versionNumber } : {}) },
       };
     },
   };
+}
+
+/**
+ * Complete an upload whose bytes the server already holds as the next version of
+ * an attachment: what is left to do after a refused `newVersionOf` completion.
+ */
+export async function completeAttachmentVersion(
+  opts: Pick<ObjectStackUploadAdapterOptions, 'baseUrl' | 'basePath' | 'fetchImpl' | 'credentials'>,
+  fileId: string,
+  newVersionOf: NewAttachmentVersion,
+): Promise<CompletedAttachment> {
+  return completeUpload({ ...opts, newVersionOf }, fileId);
+}
+
+/** The completion call. A refusal carries the pending upload's `fileId` beside its status and code. */
+async function completeUpload(
+  opts: ObjectStackUploadAdapterOptions,
+  fileId: string,
+  signal?: AbortSignal,
+): Promise<CompletedAttachment> {
+  const { attachTo, newVersionOf } = opts;
+  const url = `${opts.basePath ?? DEFAULT_BASE_PATH}/upload/complete`;
+  const res = await (opts.fetchImpl ?? fetch)(absoluteUrl(opts.baseUrl, url), {
+    method: 'POST',
+    credentials: opts.credentials ?? 'include',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({ fileId, ...(attachTo ? { attachTo } : {}), ...(newVersionOf ? { newVersionOf } : {}) }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    // The server's refusal code and status ride on the error, so a caller
+    // maps a refused attach (`ATTACHMENT_PARENT_ACCESS`, `FILES_DISABLED`,
+    // `PERMISSION_DENIED`…) without parsing the message.
+    throw Object.assign(
+      refusalOf(`Upload completion failed (${res.status}): ${text || res.statusText}`, res.status, text),
+      { fileId },
+    );
+  }
+  if (!attachTo && !newVersionOf) return {};
+  const body = await res.json().catch(() => null);
+  const { attachmentId, versionNumber } = (body?.data ?? body ?? {}) as CompletedAttachment;
+  return { attachmentId, versionNumber };
 }
 
 /**

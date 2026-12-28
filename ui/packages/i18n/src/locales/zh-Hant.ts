@@ -1879,6 +1879,14 @@ const zhHant = {
     cancelAttachmentUpload: '取消上傳 {{name}}',
     removeFailedUpload: '移除',
     attachmentTooLarge: '檔案超出大小限制。',
+    // Versions of an attachment (objectstack#46526)
+    attachmentVersion: '版本 {{version}}',
+    attachmentVersionOpen: '{{name}} 的版本 {{version}}，檢視版本歷史',
+    uploadAttachmentVersion: '上傳新版本',
+    attachmentVersionHistory: '版本歷史',
+    attachmentVersionNow: '{{name}} 現在是版本 {{version}}',
+    attachmentNewVersionOf: '{{name}} 的新版本',
+    attachmentVersionChanged: '有人剛更新了這個附件',
     // Diff
     // Discussion
     discussion: '討論',
@@ -2015,6 +2023,13 @@ const zhHant = {
       datasetUnreadable: '該報表的時間範圍未指定維度，且無法讀取資料集“{{dataset}}”以確定其日期維度（{{reason}}）。',
       noSingleDateDimension: '該報表的時間範圍未指定維度，而資料集“{{dataset}}”聲明瞭 {{total}} 個日期維度（{{found}}），這裡需要恰好一個。請在報表的 dateRange.dimension 中指定日期維度。',
       dimensionWithoutField: '資料集“{{dataset}}”的日期維度“{{dimension}}”沒有對應的欄位，報表無法按這段時間篩選。',
+    },
+    userFilters: {
+      label: '報表篩選',
+      covers: '選中一項就包含它下面的所有層級，並且只統計你能開啟的記錄。',
+      coversChosen: '選中後只統計選中的記錄，不包含它們下面的層級。',
+      tooLarge: '“{{label}}”中的選擇連同下級超過 {{limit}} 條記錄。請選擇更下面的一級再檢視數字。',
+      belowUnreadable: '讀取不到“{{label}}”中所選項的下級，因此不顯示數字（{{reason}}）。',
     },
     aggregate: {
       count: '計數',
@@ -3236,6 +3251,16 @@ const zhHant = {
       detailNone_one: '{{count}} 條沒有歸屬公司，不會變。',
       detailNone_other: '{{count}} 條沒有歸屬公司，不會變。',
       detailsStay: '不勾選，明細就留在原來的公司，以後也能再轉。',
+      duplicates: '{{count}} 條轉不過去：{{company}}已經有相同的編號。',
+      duplicates_one: '{{count}} 條轉不過去：{{company}}已經有相同的編號。',
+      duplicates_other: '{{count}} 條轉不過去：{{company}}已經有相同的編號。',
+      duplicatesUnread: '沒能和{{company}}的編號核對，仍然可以轉。',
+      detailDuplicates: '{{count}} 條不能一起轉：{{company}}已經有相同的編號。',
+      detailDuplicates_one: '{{count}} 條不能一起轉：{{company}}已經有相同的編號。',
+      detailDuplicates_other: '{{count}} 條不能一起轉：{{company}}已經有相同的編號。',
+      detailUnchecked: '{{count}} 條沒有提前核對，轉的時候會核對。',
+      detailUnchecked_one: '{{count}} 條沒有提前核對，轉的時候會核對。',
+      detailUnchecked_other: '{{count}} 條沒有提前核對，轉的時候會核對。',
       refused: '沒有轉成：{{message}}',
       changed: '已轉到{{company}}',
       submit: '轉',
@@ -4195,6 +4220,7 @@ const zhHant = {
     },
     saveFailed: '部分改動沒有儲存：{{reason}}',
     editorOpen: '請先儲存或取消儀表盤、報表的修改，再進入設計模式。',
+    nothingChangedHere: '設計模式下不能在這裡做任何更改。',
     menu: {
       title: '選單',
       addItem: '新增選單項',

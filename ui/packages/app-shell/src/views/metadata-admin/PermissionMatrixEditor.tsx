@@ -133,7 +133,6 @@ import {
   mergePermissionSlice,
   scopePermissionSet,
   OBJECT_ACCESS_SCOPES,
-  isHierarchyScope,
   applyFieldBulk,
   fieldRuleCell,
   fieldRuleSeed,
@@ -402,9 +401,7 @@ const SCOPE_OUTSIDE = 'outside';
 /**
  * objectstack#26187 — one row's read or write scope, drawn with the shared
  * `Select` the facet pickers use (objectui#11865). Lists "Not set" and the
- * spec's five values; the three hierarchy values say they need the enterprise
- * resolver and stay selectable (the open runtime resolves them to the owner
- * alone). A stored value outside the spec's list is shown as stored, and
+ * spec's values. A stored value outside the spec's list is shown as stored, and
  * picking it writes nothing. Disabled where the row is read-only or a
  * super-user bit already decides this axis ({@link scopeLockKey}), with the
  * reason as the trigger's title.
@@ -430,9 +427,8 @@ function ScopePicker({
   const value: string | undefined = perm[axis.axis];
   const known = value === undefined || (OBJECT_ACCESS_SCOPES as readonly string[]).includes(value);
   const label = (v: string | undefined) => (v === undefined ? t('perm.scope.unset') : t(`perm.scope.value.${v}`));
-  const hint = t('perm.scope.hierarchyHint');
   const lock = scopeLockKey(perm, axis.axis);
-  const title = lock ? t(lock) : isHierarchyScope(value) ? `${t(axis.tipKey)} (${hint})` : t(axis.tipKey);
+  const title = lock ? t(lock) : t(axis.tipKey);
   return (
     <PermissionLockReasonControl className="flex w-full">
       {(describedBy) => (
@@ -455,16 +451,14 @@ function ScopePicker({
               inherited && 'border-dashed border-muted-foreground/60 text-muted-foreground',
             )}
           >
-            {/* The trigger shows the bare label; the hint lives on the items. */}
             <SelectValue>{known ? label(value) : value}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             {!known && <SelectItem value={SCOPE_OUTSIDE}>{value}</SelectItem>}
             <SelectItem value={SCOPE_UNSET}>{label(undefined)}</SelectItem>
             {OBJECT_ACCESS_SCOPES.map((s) => (
-              <SelectItem key={s} value={s} title={isHierarchyScope(s) ? hint : undefined}>
+              <SelectItem key={s} value={s}>
                 {label(s)}
-                {isHierarchyScope(s) && <span className="ms-1.5 [unicode-bidi:isolate] text-[11px] text-muted-foreground">· {hint}</span>}
               </SelectItem>
             ))}
           </SelectContent>

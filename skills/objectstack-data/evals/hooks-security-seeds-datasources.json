@@ -14,10 +14,10 @@
     {
       "id": 2,
       "prompt": "Sales reps see only their own leads, sales managers their unit and everything below it; every signed-in user reads the `product` catalog.",
-      "expected_output": "`lead` is `sharingModel: 'private'`; the rep grant carries `readScope: 'own'`, the manager grant `readScope: 'unit_and_below'` (`@objectstack/security-enterprise` + `requires: ['hierarchy-security']`, else fails closed to `own`); `product` is `sharingModel: 'public_read'`.",
+      "expected_output": "`lead` is `sharingModel: 'private'`; the rep grant carries `readScope: 'own'`, the manager grant `readScope: 'unit_and_below'`, and the stack declares no capability for it; `product` is `sharingModel: 'public_read'`.",
       "files": [],
       "assertions": {
-        "must_contain": ["sharingModel: 'private'", "readScope", "unit_and_below", "public_read", "hierarchy-security"],
+        "must_contain": ["sharingModel: 'private'", "readScope", "unit_and_below", "public_read"],
         "must_not_contain": ["permissions: {"]
       }
     },

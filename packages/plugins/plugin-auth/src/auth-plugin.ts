@@ -7,7 +7,11 @@ import {
   PluginContext,
   IHttpServer,
   isCloudManaged,
+  storedSessionReadInput,
+  admittingSessionAsk,
+  isAdmittingSessionEndedError,
   resolveRequestExecutionContext,
+  AuthzStoreUnavailableError,
   isAuthzStoreUnavailableError,
   isApiKeyLifecycleRefusalError,
   AUTHZ_STORE_UNAVAILABLE_CODE,
@@ -4610,7 +4614,7 @@ export class AuthPlugin implements Plugin {
         // ObjectStack `/admin/*` mount; see platform-admin-gate.ts.
         const authApi = await this.authManager!.getApi();
         // [#24222] Read as `AuthSessionApi` declares the answer (see `SessionRead`).
-        const session: SessionRead | null = await authApi.getSession(inProcessSessionReadInput(c.req.raw.headers));
+        const session: SessionRead | null = await authApi.getSession(storedSessionReadInput(c.req.raw.headers));
         const verdict = judgePlatformAdmin(session);
         if (!verdict.ok) return c.json(verdict.refusal.body, verdict.refusal.status);
 
@@ -4665,16 +4669,42 @@ export class AuthPlugin implements Plugin {
       }
     });
 
+    // A mount that hands out something that outlives the request (a key, a
+    // bearer, a password) asks whether the admitting session still holds in
+    // the store, and answers a refusal of that question here.
+    const sessionHoldsOf = (c: any, userId: string) =>
+      admittingSessionAsk({ authService: this.authManager as unknown as RequestAuthService, headers: c.req.raw.headers, userId });
+    const refusedHandOut = (c: any, error: unknown): Response | undefined => {
+      if (isAdmittingSessionEndedError(error)) {
+        return c.json({ success: false, error: { code: error.code, message: error.message } }, error.status);
+      }
+      if (isAuthzStoreUnavailableError(error)) {
+        return c.json(
+          { success: false, error: { code: AUTHZ_STORE_UNAVAILABLE_CODE, message: AUTHZ_STORE_UNAVAILABLE_MESSAGE } },
+          AUTHZ_STORE_UNAVAILABLE_STATUS,
+        );
+      }
+      return undefined;
+    };
+
     // ── ADR-0068 D2/D4 — the ONE platform-admin gate helper for every raw
     // `/admin/*` mount below (see platform-admin-gate.ts for the judge and
     // its unit-tested posture matrix). Returns the admitted actor, or the
     // refusal Response to hand straight back. Hoisted here (#9653) so the
     // four `/admin/sso/*` bridges and the #2766 admin-user block share one
     // spelling instead of accreting per-mount copies.
+    // The gate reads the session row itself: what these mounts write (a
+    // password, a bearer, an account) outlives the request. A read that fails
+    // is the store's outage, `503`, never an answer.
     const gateAdmin = async (c: any): Promise<PlatformAdminActor | Response> => {
       const authApi = await this.authManager!.getApi();
       // [#24222] Read as `AuthSessionApi` declares the answer (see `SessionRead`), not through `any`.
-      const session: SessionRead | null = await authApi.getSession(inProcessSessionReadInput(c.req.raw.headers));
+      let session: SessionRead | null;
+      try {
+        session = await authApi.getSession(storedSessionReadInput(c.req.raw.headers));
+      } catch (cause) {
+        return refusedHandOut(c, new AuthzStoreUnavailableError('sys_session', cause))!;
+      }
       const verdict = judgePlatformAdmin(session);
       if (!verdict.ok) return c.json(verdict.refusal.body, verdict.refusal.status);
       // An impersonation session names the administrator at the keyboard; the
@@ -4774,7 +4804,7 @@ export class AuthPlugin implements Plugin {
         // Platform-admin gate (ADR-0068 D2) — see platform-admin-gate.ts.
         const authApi = await this.authManager!.getApi();
         // [#24222] Read as `AuthSessionApi` declares the answer (see `SessionRead`).
-        const session: SessionRead | null = await authApi.getSession(inProcessSessionReadInput(c.req.raw.headers));
+        const session: SessionRead | null = await authApi.getSession(storedSessionReadInput(c.req.raw.headers));
         const verdict = judgePlatformAdmin(session);
         if (!verdict.ok) return c.json(verdict.refusal.body, verdict.refusal.status);
 
@@ -4874,7 +4904,14 @@ export class AuthPlugin implements Plugin {
       c: any,
     ): Promise<import('./service-account-doors.js').ServiceAccountCaller | Response> => {
       const authApi = await this.authManager!.getApi();
-      const session: SessionRead | null = await authApi.getSession(inProcessSessionReadInput(c.req.raw.headers));
+      // The stored session row, as `gateAdmin` reads it: these doors hand out a
+      // key, or put a stopped key or account back in force.
+      let session: SessionRead | null;
+      try {
+        session = await authApi.getSession(storedSessionReadInput(c.req.raw.headers));
+      } catch (cause) {
+        return refusedHandOut(c, new AuthzStoreUnavailableError('sys_session', cause))!;
+      }
       const user = session?.user;
       if (!user?.id) {
         return c.json({ success: false, error: { code: 'UNAUTHENTICATED', message: 'Sign in first' } }, 401);
@@ -4919,17 +4956,13 @@ export class AuthPlugin implements Plugin {
       try {
         const caller = await serviceAccountCaller(c);
         if (caller instanceof Response) return caller;
-        const { status, body } = await runAttributedToUser(caller, () => run(serviceAccountDeps(), caller, c.req.raw));
+        const { status, body } = await runAttributedToUser(caller, () => run({ ...serviceAccountDeps(), sessionHolds: sessionHoldsOf(c, caller.id) }, caller, c.req.raw));
         return c.json(body, status as any);
       } catch (error) {
         // An unreadable membership or policy is an outage, never a caller
         // without standing: answered 503 in the shared seam's words.
-        if (isAuthzStoreUnavailableError(error)) {
-          return c.json(
-            { success: false, error: { code: AUTHZ_STORE_UNAVAILABLE_CODE, message: AUTHZ_STORE_UNAVAILABLE_MESSAGE } },
-            AUTHZ_STORE_UNAVAILABLE_STATUS,
-          );
-        }
+        const refused = refusedHandOut(c, error);
+        if (refused) return refused;
         const err = error instanceof Error ? error : new Error(String(error));
         ctx.logger.error(`[AuthPlugin] service-account/${path} failed`, err);
         return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: 'The request could not be completed.' } }, 500);
@@ -5105,9 +5138,12 @@ export class AuthPlugin implements Plugin {
           const actor = await gateAdmin(c);
           if (actor instanceof Response) return actor;
           const { runMintScimCredential } = await import('./scim-connection-admin.js');
-          const { status, body, headers } = await runMintScimCredential(scimCredentialDeps(actor), actor, c.req.raw);
+          const { status, body, headers } = await runMintScimCredential(
+            { ...scimCredentialDeps(actor), sessionHolds: sessionHoldsOf(c, actor.id) }, actor, c.req.raw);
           return c.json(body, status as any, headers);
         } catch (error) {
+          const refused = refusedHandOut(c, error);
+          if (refused) return refused;
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/scim/mint-credential failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
@@ -5279,6 +5315,7 @@ export class AuthPlugin implements Plugin {
             runAdminCreateUser(
               {
                 ...adminUserDeps(),
+                sessionHolds: sessionHoldsOf(c, actor.id),
                 createGrant: createGrantFor(c),
                 // ADR-0093 D3 amendment — multi-org create-user joins the
                 // administrator's own current organization, read from the
@@ -5318,6 +5355,8 @@ export class AuthPlugin implements Plugin {
           );
           return c.json(body, status as any);
         } catch (error) {
+          const refused = refusedHandOut(c, error);
+          if (refused) return refused;
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/create-user failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
@@ -5583,9 +5622,12 @@ export class AuthPlugin implements Plugin {
           const actor = await gateAdmin(c);
           if (actor instanceof Response) return actor;
           const { runAdminSetUserPassword } = await import('./admin-user-endpoints.js');
-          const { status, body } = await runAdminSetUserPassword(adminUserDeps(), c.req.raw, actor);
+          const { status, body } = await runAdminSetUserPassword(
+            { ...adminUserDeps(), sessionHolds: sessionHoldsOf(c, actor.id) }, c.req.raw, actor);
           return c.json(body, status as any);
         } catch (error) {
+          const refused = refusedHandOut(c, error);
+          if (refused) return refused;
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/set-user-password failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
@@ -5639,6 +5681,7 @@ export class AuthPlugin implements Plugin {
               sendInviteSms: (phone: string) => this.authManager!.sendPhoneInviteSms(phone),
               consoleResetPasswordUrl: () => this.authManager!.getConsoleUrl('/reset-password'),
               noteMustChangePasswordIssued: () => this.authManager!.noteMustChangePasswordIssued(),
+              sessionHolds: sessionHoldsOf(c, actor.id),
               createGrant: createGrantFor(c),
               // ADR-0093 D3 amendment (ruling on #34535) — in multi-org mode each
               // imported row joins the administrator's current organization, read
@@ -5659,6 +5702,8 @@ export class AuthPlugin implements Plugin {
           );
           return c.json(body, status as any);
         } catch (error) {
+          const refused = refusedHandOut(c, error);
+          if (refused) return refused;
           const err = error instanceof Error ? error : new Error(String(error));
           ctx.logger.error('[AuthPlugin] admin/import-users failed', err);
           return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);

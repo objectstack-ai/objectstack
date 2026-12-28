@@ -3501,6 +3501,14 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Drilldown",
         helpText: "Click a summarized row or cell to open the records behind it."
       },
+      userFilters: {
+        label: "Reader Filters",
+        helpText: "What people can filter this report by when they read it. Nothing they choose is saved."
+      },
+      "userFilters.dimensions": {
+        label: "Filter By",
+        helpText: "Groupings of the data source that point to records, such as a warehouse or an item group. A group also covers the groups below it."
+      },
       blocks: {
         label: "Blocks",
         helpText: "Sub-reports, each with its own data source (joined reports only)."
@@ -3855,6 +3863,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "measures.duration": {
         label: "Duration",
         helpText: "Measure the time between two date-time fields of each record."
+      },
+      "measures.balance": {
+        label: "Balance",
+        helpText: "Read everything before the chosen period, or through its last day, instead of what falls within it. For sums and counts, such as a stock at the start and end of a month."
       },
       "measures.synonyms": {
         label: "Synonyms",

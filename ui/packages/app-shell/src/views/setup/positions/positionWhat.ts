@@ -55,11 +55,6 @@ export function scopeCopyKey(scope: Scope): PositionsCopyKey {
   }
 }
 
-/** Whether a depth needs the enterprise hierarchy resolver (the open-source edition reads it as own). */
-export function isLevelScope(scope: Scope): boolean {
-  return scope === 'unit' || scope === 'unit_and_below';
-}
-
 /** The status the client stamps on a refused call (`httpStatus`, from `res.status`). */
 export function httpStatusOf(err: unknown): number | undefined {
   const status = (err as { httpStatus?: unknown } | null | undefined)?.httpStatus;

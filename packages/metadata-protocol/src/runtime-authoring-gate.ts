@@ -644,15 +644,14 @@ export function findFlowCycleGaps(args: { type: string; name: string; body: unkn
  *
  * ## The defect this closes
  *
- * `own_and_reports` / `unit` / `unit_and_below` are enforced only by the
- * enterprise hierarchy resolver (the `hierarchy-scope-resolver` service that
- * `@objectstack/security-enterprise` registers, capability `hierarchy-security`,
- * ADR-0057). Without it the open sharing service fails closed to owner-only. So
+ * `own_and_reports` / `unit` / `unit_and_below` are enforced only through a
+ * hierarchy resolver (the `hierarchy-scope-resolver` service, ADR-0057), which
+ * `@objectstack/plugin-sharing` brings. A runtime without one enforces them as
+ * owner-only. So
  * a permission set granting one of them on such a runtime is metadata that says
  * one thing while the runtime does another — the inert declaration ADR-0078
- * forbids and ADR-0049 calls worse than absent. `defineStack` already refuses
- * the same grant at authoring time (`STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED`);
- * a runtime save accepted it with no word.
+ * forbids and ADR-0049 calls worse than absent. A runtime save accepted it
+ * with no word.
  *
  * ## Why it is gate-local, and why a draft hears it too
  *
@@ -663,11 +662,11 @@ export function findFlowCycleGaps(args: { type: string; name: string; body: unkn
  * refusal waits for the publish, the verb that would make the grant live.
  *
  * The scope list and the opening sentence are `@objectstack/spec`'s
- * {@link findHierarchyScopeGrants}, the ones `defineStack` reads.
+ * {@link findHierarchyScopeGrants}, the ones the adjustment door reads too.
  */
 export const HIERARCHY_SCOPE_CAPABILITY_REQUIRED = 'hierarchy-scope-capability-required';
 
-/** The kernel service the enterprise hierarchy resolver registers under (ADR-0057). */
+/** The kernel service a hierarchy resolver registers under (ADR-0057). */
 export const HIERARCHY_SCOPE_RESOLVER_SERVICE = 'hierarchy-scope-resolver' as const;
 
 /**
@@ -679,9 +678,8 @@ export const HIERARCHY_SCOPE_RESOLVER_SERVICE = 'hierarchy-scope-resolver' as co
  * each appending its own remedy.
  */
 export function hierarchyScopeUnenforcedSentence(finding: string): string {
-    return `${finding}. No hierarchy resolver is mounted on this runtime: hierarchy scopes require the ` +
-        `enterprise capability \`hierarchy-security\` (@objectstack/security-enterprise), so this grant ` +
-        `would be enforced as 'own' (owner-only).`;
+    return `${finding}. No hierarchy resolver is mounted on this runtime (@objectstack/plugin-sharing ` +
+        `brings one), so this grant would be enforced as 'own' (owner-only).`;
 }
 
 /**
@@ -696,8 +694,7 @@ export function hierarchyScopeUnenforcedSentence(finding: string): string {
  * there the object is named by API name.
  *
  * PURE — resolver presence arrives as an argument. Absent (a host with no
- * service registry, such as the CLI) nothing is judged: `defineStack` is that
- * host's door.
+ * service registry, such as the CLI) nothing is judged.
  */
 export function findHierarchyScopeCapabilityGaps(args: {
     /** Singular metadata type of the item being written. */
@@ -725,8 +722,8 @@ export function findHierarchyScopeCapabilityGaps(args: {
         path: `permissions.${setName}.objects.${g.object}.${g.key}`,
         message: hierarchyScopeUnenforcedSentence(g.finding),
         hint:
-            `Set ${g.key} to 'own' or 'org', or publish this permission set on a runtime that mounts the ` +
-            `enterprise hierarchy resolver (\`hierarchy-security\`).`,
+            `Set ${g.key} to 'own' or 'org', or publish this permission set on a runtime that mounts a ` +
+            `hierarchy resolver (@objectstack/plugin-sharing).`,
         userMessage: hierarchyScopeUserMessage({
             permissionSet: labelOf(body, setName),
             object: labelOf(args.objects?.find((o) => isRec(o) && o.name === g.object), g.object),

@@ -61,6 +61,7 @@ import {
     narrowStoredMetadataSearch,
     normalizeSortNodes,
     pageWindowValue,
+    storedMetadataRelationEvaluateRefusal,
     unusableFilterError,
 } from './protocol-list-query-params.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -613,6 +614,17 @@ export class ProtocolDataCrudFacet {
             sortFields,
         });
         if (hashEvaluateRefusal) throw hashEvaluateRefusal;
+        // The same refusals for a read of ANOTHER object that reaches a family
+        // table through a reference field: the engine runs a condition beneath
+        // a lookup on the related object, so it evaluates the family's columns
+        // as a filter of the table itself does. Judged at the sites the
+        // internal-field refusal below judges, by the same walk.
+        const relationEvaluateRefusal = storedMetadataRelationEvaluateRefusal(
+            request.object,
+            options,
+            (object) => resolveQueryFields.call({ engine: host.engine }, object)?.fields,
+        );
+        if (relationEvaluateRefusal) throw relationEvaluateRefusal;
 
         // [#22646] A field declared `internal: true` is withheld from every
         // generic exit (#21197) — the engine omits it from every row. The

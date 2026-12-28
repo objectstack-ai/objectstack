@@ -100,7 +100,6 @@ const fr = {
         colFrom: "Provenance",
         scope: {
           default: "Valeur de l’objet",
-          levelHint: "Les portées « {{scopeUnit}} » et « {{scopeUnitAndBelow}} » nécessitent la hiérarchie de l’édition entreprise ; l’édition open source applique « {{scopeOwn}} » à la place.",
         },
         viaEveryone: "{{set}} (tous)",
         rulesNote: "Les règles de portée de chaque ensemble d’autorisations élargissent encore la portée des enregistrements ; elles se combinent par OU.",

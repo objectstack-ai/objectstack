@@ -51,7 +51,11 @@
  *     (`file_id` → `parent_object` / `parent_id`). Deliberately MANY: one file
  *     may be attached to many records. An old version of an attachment is held
  *     through its `sys_attachment_version` row, and its subject is the parent of
- *     that attachment.
+ *     that attachment. A version row whose attachment is gone names no parent,
+ *     so it is no holder here and the file stays NULL. `os migrate
+ *     organization-ownership` differs on purpose: it reads the organization a
+ *     version row carries itself, so a stamped row answers there without its
+ *     attachment.
  *
  * Every named holder is resolved, and the row is stamped **only when every one
  * of them answered and they all answered the SAME organization**. Two holders

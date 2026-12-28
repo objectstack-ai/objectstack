@@ -3501,6 +3501,14 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "التعمق",
         helpText: "انقر على صف/خلية مجمَّعة لفتح السجلات الكامنة"
       },
+      userFilters: {
+        label: "عوامل تصفية القارئ",
+        helpText: "ما يمكن للقرّاء تصفية هذا التقرير حسبه. لا يُحفظ ما يختارونه."
+      },
+      "userFilters.dimensions": {
+        label: "التصفية حسب",
+        helpText: "تجميعات مصدر البيانات التي تشير إلى سجلات، مثل مستودع أو مجموعة أصناف. تشمل المجموعة أيضًا المجموعات التي تحتها."
+      },
       blocks: {
         label: "الكتل",
         helpText: "تقارير فرعية مرتبطة بمجموعات بيانات (للتقرير المدمج فقط)"
@@ -3855,6 +3863,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "measures.duration": {
         label: "المدة",
         helpText: "يقيس الوقت بين حقلي تاريخ ووقت في كل سجل."
+      },
+      "measures.balance": {
+        label: "الرصيد",
+        helpText: "يحسب كل ما قبل الفترة المختارة، أو حتى آخر يوم فيها، بدلاً مما يقع داخلها فقط. للمجاميع والأعداد، مثل المخزون في بداية الشهر ونهايته."
       },
       "measures.synonyms": {
         label: "المرادفات",

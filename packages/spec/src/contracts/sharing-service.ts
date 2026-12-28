@@ -508,7 +508,7 @@ export interface ISharingService {
    * extension — a hierarchy manager whose effective WRITE scope (`unit` /
    * `unit_and_below` / `own_and_reports`, from
    * `ISecurityService.resolveWriteScope`) covers the record's owner through the
-   * enterprise hierarchy resolver. **Fails closed**: no security service →
+   * hierarchy resolver. **Fails closed**: no security service →
    * owner-only; no hierarchy resolver → owner + Modify-All; unknown record /
    * principal-less context → `false`.
    *
@@ -1054,11 +1054,11 @@ export interface HierarchyScopeContext {
 }
 
 /**
- * Pluggable resolver for {@link HierarchyScope}s. The OPEN edition ships no
- * implementation; the ENTERPRISE package `@objectstack/security-enterprise`
- * registers one under the `hierarchy-scope-resolver` kernel service. When
- * absent, the sharing layer fails CLOSED to owner-only (a hierarchy scope never
- * widens without the resolver).
+ * Pluggable resolver for {@link HierarchyScope}s, registered under the
+ * `hierarchy-scope-resolver` kernel service. `@objectstack/plugin-sharing`
+ * registers the platform's own while the name is free; one that a distribution
+ * registers itself wins. When absent, the sharing layer fails CLOSED to
+ * owner-only (a hierarchy scope never widens without the resolver).
  *
  * [ADR-0090 Addendum — assignment-level BU anchor] When resolving `unit` /
  * `unit_and_below`, an implementation MUST prefer the caller's ANCHORED

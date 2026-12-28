@@ -48,9 +48,6 @@ Visibility depth comes from two dedicated structures:
 - the **manager chain** (`sys_user.manager_id`) — consumed by
   `own_and_reports`.
 
-The depth grants (`own_and_reports`, `unit`, `unit_and_below`) are enforced by
-the enterprise edition only; on the Community edition they behave as owner-only.
-
 **There is no implicit "managers see subordinates' records" grant.** Upward
 visibility is always an explicit opt-in: a sharing rule targeting a position
 or BU subtree, or a scope-depth grant on the permission set. See
@@ -96,8 +93,6 @@ read post by post, and what the posts bring adds up:
   removed. Whoever reaches down from a unit above it still reaches its people and
   the units below it. A membership outside its dates counts nowhere else either
   ([what follows when a date passes](/docs/permissions/administrator-guide#a-membership-counts-within-its-dates)).
-  For record depth the enterprise edition's hierarchy resolver applies this, as it
-  answers every `unit` depth.
 - **`own_and_reports` follows the manager chain** (`sys_user.manager_id`),
   whatever the unit. It stands beside the unit depth another post brings.
 - **`company` applies in the companies the post covers**: the company of its unit

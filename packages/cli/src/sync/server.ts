@@ -1,0 +1,187 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0171 D5, D6] What the two sync commands ask of a server, over the doors
+ * it already has.
+ *
+ * An item is read through `/layers`, the read an editor starts from: `overlay`
+ * is the item as it was saved, untranslated and without the columns and
+ * defaults a served read adds, and `overlayVersion` is what a save's
+ * `If-Match` answers to.
+ */
+
+import { ASSEMBLED_VIEW_ITEMS_KEY } from '@objectstack/spec/ui';
+import { SYNCED_FOLDERS, type SyncedType } from './source-file.js';
+import { itemKey, type StoredItem, type StoredItems } from './documents.js';
+
+/** A request the server refused, or that never got an answer (`status` 0). */
+export class SyncRequestError extends Error {
+  constructor(readonly status: number, readonly code: string | undefined, message: string, readonly issues: readonly string[] = []) {
+    super(message);
+  }
+}
+
+export interface ServerDraft {
+  type: string;
+  name: string;
+}
+
+export interface ServedPackage {
+  manifest: Record<string, unknown>;
+  items: StoredItems;
+  drafts: ServerDraft[];
+  /** What the package holds beside the synced types, in words. */
+  others: string[];
+  /** What the package holds and the server does not show to the caller, in words. */
+  hidden: string[];
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** At most this many reads at once. */
+const READS = 6;
+
+/** The keys of a package export that describe the package rather than list items. */
+const EXPORT_IDENTITY = new Set(['id', 'name', 'version', 'namespace', 'type', 'scope', 'description', 'dependencies', 'engines', 'leftOut', 'withheldMaps', 'syncable']);
+
+export class SyncServer {
+  constructor(readonly url: string, private readonly token: string, private readonly fetchImpl: typeof fetch = fetch) {}
+
+  /** One request. Resolves with the answer's `data` when it is wrapped in one; throws {@link SyncRequestError}. */
+  async request(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Record<string, unknown>> {
+    let res: Response;
+    let text: string;
+    try {
+      res = await this.fetchImpl(`${this.url}/api/v1${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${this.token}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      text = await res.text();
+    } catch (error) {
+      const cause = (error as { cause?: { message?: string; code?: string } }).cause;
+      throw new SyncRequestError(0, undefined, `No answer from ${this.url} (${cause?.code ?? cause?.message ?? (error as Error).message}).`);
+    }
+    let json: unknown;
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      throw new SyncRequestError(res.status, undefined, `${this.url} answered ${res.status} with something that is not JSON. Is it an ObjectStack server?`);
+    }
+    const answer = isRecord(json) ? json : {};
+    if (!res.ok) {
+      const error = isRecord(answer.error) ? answer.error : answer;
+      const code = typeof error.code === 'string' ? error.code : undefined;
+      const said = typeof error.message === 'string' ? error.message : typeof answer.error === 'string' ? answer.error : 'no reason given';
+      throw new SyncRequestError(res.status, code, `${said} (${[res.status, code].filter(Boolean).join(' ')})`, issueLines(answer.issues ?? error.issues));
+    }
+    return isRecord(answer.data) ? answer.data : answer;
+  }
+
+  /** The package as the server records it, or null when it holds none of that id. */
+  async package(id: string): Promise<{ manifest: Record<string, unknown>; writable: boolean } | null> {
+    try {
+      const { manifest, writable } = await this.request('GET', `/packages/${encodeURIComponent(id)}`);
+      return { manifest: isRecord(manifest) ? manifest : {}, writable: writable === true };
+    } catch (error) {
+      if (error instanceof SyncRequestError && error.status === 404 && error.code === 'RESOURCE_NOT_FOUND') return null;
+      throw error;
+    }
+  }
+
+  /** The names of the package's items of one type. */
+  private async names(id: string, type: SyncedType): Promise<string[]> {
+    const { items } = await this.request('GET', `/meta/${type}?package=${encodeURIComponent(id)}`);
+    return (Array.isArray(items) ? items : [])
+      .filter((item): item is Record<string, unknown> => isRecord(item) && item._packageId === id)
+      .map((item) => String(item.name));
+  }
+
+  /** One item as it was saved, or null when nothing of the package is published under the name. */
+  async item(id: string, type: SyncedType, name: string): Promise<StoredItem | null> {
+    const { overlay, overlayVersion } = await this.request('GET', `/meta/${type}/${encodeURIComponent(name)}/layers?package=${encodeURIComponent(id)}`);
+    if (!isRecord(overlay)) return null;
+    const body = Object.fromEntries(Object.entries(overlay).filter(([key]) => !key.startsWith('_')));
+    return { type, name, body, version: typeof overlayVersion === 'string' ? overlayVersion : null };
+  }
+
+  /** A pending draft as it was saved, with the version a discard of it answers to. */
+  async draft(id: string, type: string, name: string): Promise<{ body: unknown; version: string | null }> {
+    const { draft } = await this.request('GET', `/meta/${type}/${encodeURIComponent(name)}/layers?package=${encodeURIComponent(id)}`);
+    return { body: draft, version: await this.draftVersion(id, type, name) };
+  }
+
+  async draftVersion(id: string, type: string, name: string): Promise<string | null> {
+    const { version } = await this.request('GET', `/meta/${type}/${encodeURIComponent(name)}?package=${encodeURIComponent(id)}&state=draft`);
+    return typeof version === 'string' ? version : null;
+  }
+
+  async drafts(id: string): Promise<ServerDraft[]> {
+    const { drafts } = await this.request('GET', `/meta/_drafts?package=${encodeURIComponent(id)}`);
+    return (Array.isArray(drafts) ? drafts : []).filter(isRecord).map((d) => ({ type: String(d.type), name: String(d.name) }));
+  }
+
+  /** The published items of the synced types. */
+  async items(id: string): Promise<StoredItems> {
+    const wanted: Array<{ type: SyncedType; name: string }> = [];
+    for (const { type } of SYNCED_FOLDERS) for (const name of await this.names(id, type)) wanted.push({ type, name });
+    const read: Array<StoredItem | null> = [];
+    for (let i = 0; i < wanted.length; i += READS) {
+      read.push(...await Promise.all(wanted.slice(i, i + READS).map(({ type, name }) => this.item(id, type, name))));
+    }
+    return new Map(read.filter((item): item is StoredItem => item !== null).map((item) => [itemKey(item), item]));
+  }
+
+  /**
+   * Whether the server answers that the caller may not change metadata. To such
+   * a caller it serves a menu without the entries they may not open, which
+   * would read as entries somebody deleted.
+   */
+  async readsOnly(): Promise<boolean> {
+    try {
+      const { systemPermissions } = await this.request('GET', '/auth/me/permissions');
+      return Array.isArray(systemPermissions) && !systemPermissions.includes('manage_metadata');
+    } catch (error) {
+      if (error instanceof SyncRequestError && error.status === 404) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * Everything a sync compares. The manifest is the one `package` answered. A
+   * list leaves out what the caller may not see as it leaves out what is gone;
+   * the package's export is the door that tells the two apart.
+   */
+  async read(id: string, manifest: Record<string, unknown>): Promise<ServedPackage> {
+    const items = await this.items(id);
+    const drafts = await this.drafts(id);
+    const content = await this.request('GET', `/packages/${encodeURIComponent(id)}/export`);
+    const synced = new Set<string>([...SYNCED_FOLDERS.map((f) => f.folder), ASSEMBLED_VIEW_ITEMS_KEY]);
+    const others = Object.entries(content)
+      .filter(([key, value]) => !synced.has(key) && !EXPORT_IDENTITY.has(key) && (Array.isArray(value) ? value.length > 0 : isRecord(value) && Object.keys(value).length > 0))
+      .map(([key, value]) => (Array.isArray(value) ? `${value.length} ${key}` : key));
+    // An app that needs a service the server lacks is in the export and in no list.
+    const hidden = (Array.isArray(content.apps) ? content.apps : [])
+      .filter((app): app is Record<string, unknown> => isRecord(app) && !items.has(itemKey({ type: 'app', name: String(app.name) })))
+      .map((app) => `app '${String(app.name)}'${typeof app.requiresService === 'string' ? `, which needs the service '${app.requiresService}'` : ''}`);
+    for (const left of (Array.isArray(content.leftOut) ? content.leftOut : []).filter(isRecord)) {
+      if (left.type === 'syncable') continue;
+      const what = `${String(left.count ?? '')} ${String(left.type)}`.trim();
+      if (left.reason === 'not_readable') hidden.push(what);
+      else others.push(what);
+    }
+    return { manifest, items, drafts, others, hidden };
+  }
+}
+
+/** What a refusal says is wrong, an entry each: its message, and its hint where it has one. */
+export function issueLines(issues: unknown): string[] {
+  return (Array.isArray(issues) ? issues : []).filter(isRecord).filter((i) => typeof i.message === 'string')
+    .map((i) => `${String(i.message)}${typeof i.hint === 'string' ? ` ${i.hint}.`.replace(/\.\.$/, '.') : ''}`);
+}
+
+/** Whether an address is this machine: a write there asks nobody. */
+export function isLoopbackAddress(server: string): boolean {
+  const host = new URL(server).hostname.replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127(\.\d+){3}$/.test(host);
+}
