@@ -70,8 +70,9 @@ export function previewWithServedText(
  * (several datasets, one per block) and a pre-dataset report (`objectName`,
  * `dataSource` or inline `data`) keep the report inspector panel, which edits
  * every shape the spec allows; so does a dataset report the builder has no
- * setting for (a cross-tab, several values, or a saved filter its 「+ Filter」
- * cannot hold — an `$or`, a nested group, an operator it does not offer).
+ * setting for (a cross-tab, several values, reader filters, or a saved filter
+ * its 「+ Filter」 cannot hold — an `$or`, a nested group, an operator it does
+ * not offer).
  * A saved filter it CAN hold opens in the builder (objectstack#36645).
  */
 export function opensInBuilder(report: Record<string, unknown> | null | undefined): boolean {
@@ -79,13 +80,15 @@ export function opensInBuilder(report: Record<string, unknown> | null | undefine
   if (report.type === 'joined') return false;
   if (report.objectName !== undefined || report.dataSource !== undefined || report.data !== undefined) return false;
   // Shapes the builder has no setting for keep the panel, which edits them: a
-  // cross-tab (`columns`), several values, and a saved filter (`runtimeFilter`)
+  // cross-tab (`columns`), several values, the filters its reader gets
+  // (`userFilters`, objectstack#46446), and a saved filter (`runtimeFilter`)
   // the builder's filter cannot hold. The question is the filter editor's own
   // read-back (`conditionToGroup`), asked without the field list: its shape
   // alone decides here, and an operator the field's type does not offer is
   // kept as saved in the builder, not rewritten (objectstack#36645).
   const filled = (v: unknown) => Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null;
   if (filled(report.columns)) return false;
+  if (filled((report.userFilters as { dimensions?: unknown } | null | undefined)?.dimensions)) return false;
   if (filled(report.runtimeFilter) && !conditionToGroup(report.runtimeFilter as FilterCondition).representable) return false;
   if (Array.isArray(report.values) && report.values.length > 1) return false;
   return true;

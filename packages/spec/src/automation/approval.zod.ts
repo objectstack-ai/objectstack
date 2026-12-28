@@ -1127,6 +1127,43 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   ),
 
   /**
+   * [#46496] Who, beside an administrator, may take a waiting request of this
+   * step back (recall it): only the person who submitted it (`submitter`, the
+   * default), or also whoever may edit the record (`record_editors`), so that
+   * a colleague can release a record whose submitter is away.
+   *
+   * - **"May edit the record"** is the platform's own judgement of an update
+   *   of that record by that person, asked when they recall
+   *   (`ISecurityService.explain`, `allowed` and `record.visible` both true),
+   *   as attachments and comments ask it. The approval's own lock is no part
+   *   of it. It is about the record, not about each field or validation rule,
+   *   and on an object everyone may edit it is everyone.
+   * - **A person of the organization only**: an agent, a service principal, a
+   *   guest and an external member are not admitted by it.
+   * - **A pending request only.** A returned request stays with its submitter:
+   *   its record is not locked.
+   * - **What the colleague sees** before the recall is the request row, not its
+   *   snapshot, history, comments or files. That read is the object's own
+   *   switch, `enable.approvalsVisibleToReaders`.
+   * - **The record goes back** by {@link ApprovalNodeConfig}'s
+   *   `restorePriorValues`, also in fields the colleague may not write.
+   * - **Read from the request's opening snapshot**, as every setting of the
+   *   step is; anything but the literal `record_editors` there reads as
+   *   `submitter`.
+   *
+   * Read by `plugin-approvals` (`approval-service/record-editor-recall.ts`).
+   */
+  recallBy: z.enum(['submitter', 'record_editors']).default('submitter').describe(
+    'Who may take a waiting request back, beside an administrator, who always can. By default only the person who '
+    + 'submitted it. Choose the people who may edit the record when a colleague must be able to release it while that '
+    + 'person is away; on an object everyone may edit, that is everyone in the organization. Taking it back unlocks '
+    + 'the record and puts it back to its values before the save that started the approval, also in fields the '
+    + 'colleague may not change themselves, and the person who submitted it is told. It covers a waiting request '
+    + "only: one sent back for changes stays with its submitter. 'submitter' (default) is the submitter alone; "
+    + "'record_editors' adds everyone who may edit the record",
+  ),
+
+  /**
    * Field on the business object to mirror the request status onto
    * (`pending`/`approved`/`rejected`/`recalled`). Should be readonly on the
    * object. Omitted ⇒ status is exposed only via `sys_approval_request`.

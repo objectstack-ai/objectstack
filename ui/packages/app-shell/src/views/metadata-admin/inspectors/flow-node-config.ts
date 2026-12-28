@@ -1187,6 +1187,15 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
       defaultValue: 'platform',
       help: 'Choose this flow when it sends the submitter its own notice, so that they are not told twice. The platform does not check that the flow really sends something.',
     }),
+    // [#46496] `defaultValue` mirrors the spec's `.default('submitter')`.
+    cfg('recallBy', 'Who can recall the request', 'select', {
+      options: [
+        { value: 'submitter', label: 'The submitter (default)' },
+        { value: 'record_editors', label: 'The submitter and everyone who can edit the record' },
+      ],
+      defaultValue: 'submitter',
+      help: 'An administrator can always recall a pending request. Choose everyone who can edit the record when a colleague must be able to release it while the submitter is away. Recalling puts the record back to its values before the save that started the approval, and the submitter is told.',
+    }),
     cfg('approvalStatusField', 'Status field', 'reference', {
       ref: { kind: 'object-field', objectSource: '$trigger' },
       placeholder: 'approval_status',

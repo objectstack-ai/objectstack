@@ -13,7 +13,7 @@
  * `ObjectQLPlugin` installs (`packages/objectql/src/plugin.ts`).
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LiteKernel, ObjectKernel, resolveLocalizationContext } from '@objectstack/core';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { ObjectQL, applyDriverQueryInMemory } from '@objectstack/objectql';
@@ -22,7 +22,7 @@ import { SysExchangeRate, SysPlatformSetting, SysSecret, SysSetting } from '@obj
 import { SettingsServicePlugin } from './settings-service-plugin.js';
 import type { SettingsService } from './settings-service.js';
 import { localizationSettingsManifest } from './manifests/localization.manifest.js';
-import { CURRENCY_LOCK_COPY, EXCHANGE_RATE_OBJECT } from './localization-currency-lock.js';
+import { CURRENCY_LOCK_COPY, EXCHANGE_RATE_OBJECT, RECYCLE_BIN_OBJECT, currencyLockCopy } from './localization-currency-lock.js';
 import { SettingsValidationError } from './settings-service.types.js';
 import { HOME_CURRENCY_RECORD_NAMESPACE, homeCurrencyRecordKey } from './localization-currency-record.js';
 
@@ -47,8 +47,14 @@ const INVOICE = {
   },
 };
 
+/** The recycle bin's columns the record reads (ADR-0148). */
+const RECYCLE_BIN = {
+  name: RECYCLE_BIN_OBJECT,
+  fields: { object_name: { type: 'text' }, record_count: { type: 'number' }, organization_id: { type: 'text' } },
+};
+
 /** One database: a driver of plain Maps, read through the engine's own in-memory query reading. */
-function database(opts: { recorded?: Record<string, string>; rates?: Array<[string, number, (string | null)?]>; invoices?: boolean; organizations?: string[] } = {}) {
+function database(opts: { recorded?: Record<string, string>; rates?: Array<[string, number, (string | null)?]>; invoices?: boolean; organizations?: string[]; bin?: boolean; units?: boolean } = {}) {
   const store = new Map<string, Map<string, Row>>();
   const rowsOf = (o: string) => {
     let rows = store.get(o);
@@ -59,13 +65,16 @@ function database(opts: { recorded?: Record<string, string>; rates?: Array<[stri
     applyDriverQueryInMemory([...rowsOf(o).values()], { where: ast?.where, orderBy: ast?.orderBy, limit: ast?.limit, offset: ast?.offset });
   let n = 0;
   const dropped = new Set<string>();
+  /** Tables whose reads fail, as on a lost connection. */
+  const unreadable = new Set<string>();
   const live = (o: string) => {
     if (dropped.has(o)) throw new Error(`SQLITE_ERROR: no such table: ${o}`);
   };
   const driver: any = {
-    name: 'memory', version: '0.0.0', supports: {},
+    // `units: false`: a transport that opens no transaction, as the remote Turso one declares.
+    name: 'memory', version: '0.0.0', supports: opts.units === false ? { transactionsUnsupported: true } : {},
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
-    async find(o: string, ast: any) { return select(o, ast).map((r) => ({ ...r })); },
+    async find(o: string, ast: any) { if (unreadable.has(o)) throw new Error('connection reset'); return select(o, ast).map((r) => ({ ...r })); },
     async findOne(o: string, ast: any) { const [hit] = select(o, { ...ast, limit: 1 }); return hit ? { ...hit } : null; },
     async create(o: string, data: Row) { const id = (data.id as string) ?? `r_${++n}`; rowsOf(o).set(id, { ...data, id }); return { ...data, id }; },
     async update(o: string, id: string, data: Row) { const row = { ...rowsOf(o).get(id), ...data, id }; rowsOf(o).set(id, row); return { ...row }; },
@@ -101,7 +110,7 @@ function database(opts: { recorded?: Record<string, string>; rates?: Array<[stri
   const recordOf = (key = homeCurrencyRecordKey(null)) =>
     [...rowsOf('sys_platform_setting').values()].find((r) => r.namespace === HOME_CURRENCY_RECORD_NAMESPACE && r.key === key)?.value;
   const records = () => [...rowsOf('sys_platform_setting').values()].filter((r) => r.namespace === HOME_CURRENCY_RECORD_NAMESPACE).length;
-  return { driver, rowsOf, recordOf, records, invoices: opts.invoices ?? true, organizations: opts.organizations !== undefined };
+  return { driver, rowsOf, recordOf, records, unreadable, invoices: opts.invoices ?? true, organizations: opts.organizations !== undefined, bin: opts.bin === true };
 }
 type Db = ReturnType<typeof database>;
 
@@ -119,6 +128,7 @@ class EnginePlugin implements Plugin {
     for (const o of [SysSetting, SysPlatformSetting, SysSecret, SysExchangeRate]) this.engine.registry.registerObject(o as any, 'test');
     if (this.db.organizations) this.engine.registry.registerObject(SysOrganization as any, 'test');
     if (this.db.invoices) this.engine.registry.registerObject(INVOICE as any, 'test');
+    if (this.db.bin) this.engine.registry.registerObject(RECYCLE_BIN as any, 'test');
     this.engine.setHomeLocalizationResolver(async (organizationId) => {
       const settings = ctx.getService<SettingsService>('settings');
       const many = await settings.getMany('localization', ['currency', 'timezone'], organizationId !== undefined ? { tenantId: organizationId } : {});
@@ -182,9 +192,10 @@ async function boot(db: Db, env: Record<string, string>, opts: { writer?: boolea
   }
   if (opts.writer) await kernel.use(writer);
   if (opts.protocol) await kernel.use(opts.protocol);
-  await kernel.use(settingsPlugin(env));
+  const plugin = settingsPlugin(env);
+  await kernel.use(plugin);
   const settings = () => kernel.getService('settings') as SettingsService;
-  return { kernel, engine: engine.engine, writer, settings };
+  return { kernel, engine: engine.engine, writer, settings, plugin };
 }
 
 describe('the recorded home currency decides the conversion', () => {
@@ -316,6 +327,153 @@ async function expectLockedByRecord(b: Awaited<ReturnType<typeof boot>>, db: Db)
   expect(db.recordOf()).toBe('USD');
 }
 
+describe('a declaration alone records nothing (#46460, ruling record 8142681234)', () => {
+  const STORED = { id: 'inv_1', currency_code: 'USD', invoice_date: '2026-03-01', amount: 90, amount_home: 90, amount_rate: 1 };
+
+  it('a currency chosen while nothing is stored is not recorded by a restart, and still changes', async () => {
+    const db = database();
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    await b.settings().set('localization', 'currency', 'USD');
+    await b.kernel.shutdown();
+    const again = await boot(db, {});
+    await again.kernel.bootstrap();
+    expect(db.records()).toBe(0);
+    expect(await again.settings().get('localization', 'currency')).toMatchObject({ value: 'USD', locked: false });
+    expect(await again.settings().liveStatusOf('localization')).toBeUndefined();
+    await again.settings().set('localization', 'currency', 'CHF');
+    expect((await again.settings().get('localization', 'currency')).value).toBe('CHF');
+    await again.kernel.shutdown();
+  });
+
+  it('organizations that chose a currency and store nothing get no record at boot, each still free to change', async () => {
+    const db = database({ organizations: ['org_a', 'org_b', 'org_c'] });
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    await b.settings().set('localization', 'currency', 'USD', { tenantId: 'org_a' });
+    await b.settings().set('localization', 'currency', 'CNY', { tenantId: 'org_b' });
+    await b.kernel.shutdown();
+    const again = await boot(db, {});
+    await again.kernel.bootstrap();
+    expect(db.records()).toBe(0);
+    await again.settings().set('localization', 'currency', 'EUR', { tenantId: 'org_a' });
+    expect((await again.settings().get('localization', 'currency', { tenantId: 'org_b' })).value).toBe('CNY');
+    await again.kernel.shutdown();
+  });
+
+  it('a database that already stores a row records the code in force at boot, and a changed pin is then refused', async () => {
+    const db = database();
+    db.rowsOf('fx_invoice').set(STORED.id, STORED);
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+    const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    await expect(again.kernel.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+
+  it('a row with an empty amount is a stored row: the boot records for it', async () => {
+    const db = database();
+    db.rowsOf('fx_invoice').set('inv_empty', { id: 'inv_empty', currency_code: null, amount: null });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+  });
+
+  it('a row left in the recycle bin is a stored row: the boot records for it', async () => {
+    const db = database({ bin: true });
+    db.rowsOf(RECYCLE_BIN_OBJECT).set('bin_1', { id: 'bin_1', object_name: 'fx_invoice', record_count: 1, organization_id: null });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+  });
+
+  it('CONTROL: a recycle bin that holds only other objects records nothing', async () => {
+    const db = database({ bin: true });
+    db.rowsOf(RECYCLE_BIN_OBJECT).set('bin_1', { id: 'bin_1', object_name: 'notes_note', record_count: 4, organization_id: null });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    expect(db.records()).toBe(0);
+    await b.kernel.shutdown();
+  });
+
+  it('a stored row of no organization, in a database with organizations, records the deployment\'s currency at boot and no organization\'s', async () => {
+    const db = database({ organizations: ['org_a'] });
+    db.rowsOf('fx_invoice').set(STORED.id, STORED);
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    expect(db.recordOf('deployment')).toBe('USD');
+    expect(db.recordOf('organization:org_a')).toBeUndefined();
+    await b.kernel.shutdown();
+  });
+
+  it('a save that a record overtakes between the lock and its write is refused by the record, in the caller\'s language, and stores nothing', async () => {
+    const db = database();
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    await b.settings().set('localization', 'currency', 'USD');
+    // The lock asks the record, which answers none; another process then commits one before the save's row is written.
+    const record = (b.plugin as unknown as { homeCurrency: { recordedAfterWaiting(organizationId: string | null): Promise<string | undefined> } }).homeCurrency;
+    const waited = record.recordedAfterWaiting.bind(record);
+    record.recordedAfterWaiting = async (organizationId) => {
+      const answer = await waited(organizationId);
+      db.rowsOf('sys_platform_setting').set('rec_deployment', {
+        id: 'rec_deployment', namespace: HOME_CURRENCY_RECORD_NAMESPACE, key: 'deployment', value: 'USD', value_enc: null, encrypted: false, updated_by: null,
+      });
+      return answer;
+    };
+    const refused = await b.settings().setMany('localization', { currency: 'EUR' }, {}, { locale: 'zh-CN' }).then(() => undefined, (e: unknown) => e) as SettingsValidationError;
+    expect(refused).toBeInstanceOf(SettingsValidationError);
+    expect(refused.fields[0]).toMatchObject({ field: 'currency', message: currencyLockCopy('zh-CN').recorded('USD'), constraint: { lockedBy: 'recorded' } });
+    expect(currencyLockCopy('zh-CN').recorded('USD')).not.toBe(currencyLockCopy('en').recorded('USD'));
+    expect((await b.settings().getCascade('localization', 'currency')).value).toBe('USD');
+    await b.kernel.shutdown();
+  });
+
+  it('a table that cannot be read at boot gets no record, and a change is refused while it cannot be read', async () => {
+    const db = database();
+    db.rowsOf('fx_invoice').set(STORED.id, STORED);
+    db.unreadable.add('fx_invoice');
+    const pinned = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    const warned = vi.spyOn(pinned.kernel.logger, 'warn');
+    await pinned.kernel.bootstrap();
+    expect(db.records()).toBe(0);
+    // The operator is told which table, and what follows from it.
+    expect(warned.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('could not read fx_invoice'))).toEqual([
+      expect.stringMatching(/no home currency was recorded for it at this boot\. A change of the default currency stays refused while it cannot be read\.$/),
+    ]);
+    await pinned.kernel.shutdown();
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    await b.settings().set('localization', 'currency', 'USD');
+    const refused = async () => (await b.settings().set('localization', 'currency', 'EUR').then(() => undefined, (e: unknown) => e)) as SettingsValidationError;
+    expect((await refused()).fields[0].constraint).toEqual({ lockedBy: 'unread', objects: ['fx_invoice'] });
+    db.unreadable.clear();
+    expect((await refused()).fields[0].constraint).toMatchObject({ lockedBy: 'in_use', objects: ['fx_invoice'] });
+    expect((await b.settings().get('localization', 'currency')).value).toBe('USD');
+    await b.kernel.shutdown();
+  });
+
+  it('the first stored row records the currency in force, on a driver that opens no unit, and a change is refused from then', async () => {
+    const db = database({ units: false });
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    // No unit can cover the write, so no hook asks for one: the insert is the insert it was.
+    expect(b.engine.canRequireTransaction('fx_invoice')).toBe(false);
+    expect(b.engine.canRequireTransaction('sys_setting')).toBe(false);
+    await b.settings().set('localization', 'currency', 'USD');
+    await b.settings().set('localization', 'currency', 'CNY');
+    await b.engine.insert('fx_invoice', { currency_code: 'CNY', invoice_date: '2026-03-01', amount: 90 }, SYS);
+    await expect.poll(() => db.recordOf()).toBe('CNY');
+    const err = await b.settings().set('localization', 'currency', 'USD').then(() => undefined, (e: unknown) => e);
+    expect(err).toBeInstanceOf(SettingsValidationError);
+    expect((await b.settings().get('localization', 'currency'))).toMatchObject({ value: 'CNY', locked: true });
+    await b.kernel.shutdown();
+  });
+});
+
 describe('the lift', () => {
   it('deleting the last exchange rate drops the record; the next first use records the code in force then', async () => {
     const db = database({ invoices: false });
@@ -324,12 +482,25 @@ describe('the lift', () => {
     await b.settings().set('localization', 'currency', 'USD');
     const rate = await b.engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 150, effective_date: '2026-01-01' }, SYS) as Row;
     await expect.poll(() => db.recordOf()).toBe('USD');
-    await b.engine.delete(EXCHANGE_RATE_OBJECT, { where: { id: rate.id }, context: { isSystem: true } } as never);
+    // Every key has its record: the first-use hooks stand aside, and a rate is written with no unit.
+    const begun = vi.spyOn(db.driver, 'beginTransaction');
+    const inUnit = async (work: () => Promise<unknown>) => {
+      begun.mockClear();
+      await work();
+      return begun.mock.calls.length > 0;
+    };
+    let day = 1;
+    const more: Row[] = [];
+    const another = async () => void more.push(await b.engine.insert(EXCHANGE_RATE_OBJECT,
+      { currency: 'JPY', rate: 150, effective_date: `2026-02-${String(++day).padStart(2, '0')}` }, SYS) as Row);
+    await expect.poll(() => inUnit(another)).toBe(false);
+    for (const row of [rate, ...more]) await b.engine.delete(EXCHANGE_RATE_OBJECT, { where: { id: row.id }, context: { isSystem: true } } as never);
     await expect.poll(() => db.recordOf()).toBeUndefined();
     await b.settings().set('localization', 'currency', 'CNY');
     expect((await b.settings().get('localization', 'currency')).value).toBe('CNY');
-    await b.engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 20, effective_date: '2026-01-01' }, SYS);
-    await expect.poll(() => db.recordOf()).toBe('CNY');
+    // The record was dropped: the next first use has its unit back, and its record when the write answers.
+    expect(await inUnit(() => b.engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 20, effective_date: '2026-01-01' }, SYS))).toBe(true);
+    expect(db.recordOf()).toBe('CNY');
     await b.kernel.shutdown();
   });
 

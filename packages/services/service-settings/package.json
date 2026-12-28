@@ -27,12 +27,12 @@
   "dependencies": {
     "@noble/ciphers": "^2.4.0",
     "@objectstack/core": "workspace:*",
+    "@objectstack/objectql": "workspace:*",
     "@objectstack/platform-objects": "workspace:*",
     "@objectstack/spec": "workspace:*",
     "@objectstack/types": "workspace:*"
   },
   "devDependencies": {
-    "@objectstack/objectql": "workspace:*",
     "@objectstack/service-cluster": "workspace:*",
     "@types/node": "^26.6.5",
     "typescript": "^6.0.3",

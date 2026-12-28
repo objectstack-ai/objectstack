@@ -194,6 +194,9 @@ export interface DeclaredActionsBarProps {
    * - the submitter (`is_submitter`, no slot): the submitter's levers —
    *   resubmit, recall, remind, read off their routes — as buttons, then the
    *   same `⋯`;
+   * - a colleague who may take the request back because they may edit the
+   *   record (`can_recall_as_editor`, objectstack#46496): recall as the one
+   *   button, then the same `⋯`;
    * - an override-only administrator: the override levers behind their one
    *   marked menu, ahead of the group the rest of their levers make (the
    *   submitter's, when they raised the request; the record's row otherwise).
@@ -911,6 +914,15 @@ function isSubmitterViewer(record: unknown): boolean {
 }
 
 /**
+ * May this viewer take the request back because they may edit its record
+ * (objectstack#46496)? The server's `viewer.can_recall_as_editor`, strictly: a
+ * server that predates it says nothing, and the record keeps its own row.
+ */
+function isRecordEditorViewer(record: unknown): boolean {
+  return (record as { viewer?: { can_recall_as_editor?: unknown } } | null | undefined)?.viewer?.can_recall_as_editor === true;
+}
+
+/**
  * The status line that replaces the override levers for a viewer who holds no
  * approver slot (objectstack#25877): the request is pending, and who the step
  * waits on, by name.
@@ -1161,7 +1173,9 @@ const DeclaredActionsToolbar: React.FC<
         ? unfolded
             .filter((action) => SUBMITTER_LEAD_VERBS.includes(approvalRouteVerb(action) as ApprovalRouteVerb))
             .sort((a, b) => SUBMITTER_LEAD_VERBS.indexOf(approvalRouteVerb(a)!) - SUBMITTER_LEAD_VERBS.indexOf(approvalRouteVerb(b)!))
-        : [];
+        : isRecordEditorViewer(record)
+          ? unfolded.filter((action) => approvalRouteVerb(action) === 'recall')
+          : [];
   const headerOthers = headerLeads.length > 0 ? unfolded.filter((action) => !headerLeads.includes(action)) : [];
   const headerOthersDrawn = headerOthers.some((action) => !!action.name && drawnByName[action.name] === true);
 

@@ -14,7 +14,7 @@
  * The first two live in the dataset definition, which this package never
  * reads: the server hands them over per measure as the answer's `drillScopes`
  * entry, already lowered to a list filter on the answer's `object`. A measure
- * with no entry (a derived measure, or a scope naming a relationship path) has
+ * with no entry (a derived measure, or a scope no list filter can say) has
  * no list that selects its records.
  *
  * Invariant: a tile offers a click only when its list provably matches its
