@@ -223,6 +223,7 @@
     "ai/DatasetToolCatalogEntry:name",
     "ai/DatasetToolCatalogEntry:object",
     "ai/DatasetToolCatalogMeasure:aggregate",
+    "ai/DatasetToolCatalogMeasure:balance",
     "ai/DatasetToolCatalogMeasure:description",
     "ai/DatasetToolCatalogMeasure:format",
     "ai/DatasetToolCatalogMeasure:label",

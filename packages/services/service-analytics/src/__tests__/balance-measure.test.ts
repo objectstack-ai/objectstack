@@ -226,9 +226,21 @@ for (const { label, config } of CELLS) {
         ['a start only', where({ posted: { $gte: '2026-03-01' } }), { opening: { posted: { field: 'day', lt: '2026-03-01' } }, closing: { posted: { field: 'day' } } }],
         ['an end before the start', { ...march, ...where({ posted: { $lt: '2026-02-01' } }) },
           { opening: { posted: { field: 'day', lt: '2026-02-01' } }, closing: { posted: { field: 'day', lt: '2026-02-01' } } }],
+        // Before the later of the two: a record short of either one is before the period.
+        ['two starts', { ...march, ...where({ posted: { $gte: '2026-02-01' } }) },
+          { opening: { posted: { field: 'day', lt: '2026-03-01' } }, closing: { posted: { field: 'day', lt: '2026-04-01' } } }],
       ])('drills by what it read: %s', async (_name, period, expected) => {
-        const { balanceDrillRanges } = await ask({ measures: ['opening', 'closing'], ...period });
+        const { balanceDrillRanges, drillScopes } = await ask({ measures: ['opening', 'moved', 'closing'], ...period });
         expect(balanceDrillRanges).toEqual([expected]);
+        // A balance without a range is left out here too, or a host would list
+        // the records of the period under it.
+        expect(Object.keys(drillScopes!).sort()).toEqual(['moved', ...Object.keys(expected as object)].sort());
+      });
+
+      it('a start that is not in the period gives an opening with no range, and no scope', async () => {
+        const { balanceDrillRanges, drillScopes } = await ask({ measures: ['opening', 'closing'], ...where({ posted: { $gt: '2026-02-28' } }) });
+        expect(balanceDrillRanges).toEqual([{ closing: { posted: { field: 'day' } } }]);
+        expect(Object.keys(drillScopes!)).toEqual(['closing']);
       });
 
       it("the caller's own read rule holds for a balance", async () => {
@@ -246,6 +258,8 @@ for (const { label, config } of CELLS) {
         ['a period under $or', where({ $or: [{ posted: { $gte: '2026-03-01' } }, { item: 'nut' }] })],
         ['one single date', where({ posted: '2026-03-01' })],
         ['$ne', where({ posted: { $ne: '2026-03-01' } })],
+        ['a start in another field', where({ posted: { $gte: { $field: 'moment' } } })],
+        ['an end in another field', where({ posted: { $gte: '2026-03-01', $lte: { $field: 'moment' } } })],
       ])('refuses %s', async (_name, selection) => {
         await expect(ask({ measures: ['closing'], ...selection })).rejects.toMatchObject({ code: 'DATASET_INVALID', status: 400 });
       });

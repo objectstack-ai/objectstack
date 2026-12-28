@@ -296,7 +296,8 @@ measures: [
 - A click on a balance opens the records it read, not those of the period.
 - A balance cannot be split by its own date: a stock at the end of each month is
   not offered yet. Such a selection, and a condition on that date which is not a
-  plain bound (inside `$or` or `$not`, or a single day), is refused with
+  plain bound (inside `$or` or `$not`, a single day, or another field of the
+  record as the bound), is refused with
   `400 DATASET_INVALID` naming the measure.
 - Only a dataset query computes it. A query of the cube
   (`POST /analytics/query`) that names a balance measure is refused with

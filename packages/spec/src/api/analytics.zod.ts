@@ -281,7 +281,7 @@ export const AnalyticsResultResponseSchema = lazySchema(() => BaseResponseSchema
       + 'AND the equality dimensions AND the measure\'s `drillScopes` entry AND the rest of '
       + '`runtimeFilter`. An empty map means no period was chosen: every record of the row. A '
       + 'column left out of the map offers no drill, and its measure has no `drillScopes` entry: nothing lies before a period with no start, '
-      + 'the period ends at an instant, or its date is on a related record. Set only on a dataset '
+      + 'the period starts after a bound (`$gt`) or ends at an instant, or its date is on a related record. Set only on a dataset '
       + 'answer that has rows and selects a balance measure; absent on a cube query answer and on '
       + 'a draft-preview answer.',
     ),

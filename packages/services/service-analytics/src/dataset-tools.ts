@@ -667,6 +667,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
           label: text(m.label, locale, m.name),
           ...optional('description', text(m.description, locale)),
           ...(m.derived || !m.aggregate ? {} : { aggregate: m.aggregate }),
+          ...optional('balance', m.balance?.at),
           ...optional('format', typeof m.format === 'string' ? m.format : undefined),
           ...optional('polarity', m.polarity),
           ...(m.synonyms && m.synonyms.length > 0 ? { synonyms: [...m.synonyms] } : {}),

@@ -349,7 +349,8 @@ export interface AnalyticsResult {
      * A balance column is LEFT OUT of a row's map when no range states its
      * records, the measure is then left out of `drillScopes` too, and its
      * number offers no drill: nothing lies before a period with no
-     * start, the period ends at an instant, or its date is on a related record.
+     * start, the period starts after a bound (`$gt`) or ends at an instant, or
+     * its date is on a related record.
      * Set only on a `queryDataset` answer that has rows and selects a balance
      * measure; absent on a draft-preview answer.
      */

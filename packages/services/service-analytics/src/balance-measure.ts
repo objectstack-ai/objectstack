@@ -37,7 +37,8 @@
  * - The balance's date among the grid's columns: a balance per bucket is a
  *   running total, which this does not compute.
  * - A condition on that date which is not a bound of a period (`$or`, `$not`,
- *   `$ne`, a single value): no one start and end can be read from it.
+ *   `$ne`, a single value), or a bound by another field of the record
+ *   (`{ $field }`): no one start and end can be read from it.
  *
  * ## The cube door
  *
@@ -148,7 +149,18 @@ export function balanceQueryOf(
   }
 
   const read: BalanceRead = { at, dimension, lower: [], upper: [] };
-  const bound = (op: BalanceBound['op'], value: unknown) => { read[BOUND_SIDE[op]].push({ op, value }); };
+
+  const notAPeriod = (what: string) => datasetInvalidError(
+    `[dataset-executor] ${named} cannot read a period from ${what} on "${dimension}" in the filter. A balance is taken at `
+    + 'the start or the end of one period: filter that date by bounds alone ($gte, $gt, $lte, $lt or $between), not '
+    + 'inside $or or $not.',
+  );
+  const bound = (op: BalanceBound['op'], value: unknown) => {
+    // A record without a value in the named field is in no such period and not
+    // before it either, so start + period would not be the end.
+    if (isPlainObject(value)) throw notAPeriod(`a bound by another field (${op})`);
+    read[BOUND_SIDE[op]].push({ op, value });
+  };
 
   const otherEntries = entries.filter((t) => cubeMemberColumn(cube, t.dimension) !== column);
   for (const entry of entries) {
@@ -158,11 +170,6 @@ export function balanceQueryOf(
     bound('$lte', last);
   }
 
-  const notAPeriod = (what: string) => datasetInvalidError(
-    `[dataset-executor] ${named} cannot read a period from ${what} on "${dimension}" in the filter. A balance is taken at `
-    + 'the start or the end of one period: filter that date by bounds alone ($gte, $gt, $lte, $lt or $between), not '
-    + 'inside $or or $not.',
-  );
   /** `node` without the bounds of the period, which {@link bound} collects. */
   const withoutPeriod = (node: Record<string, unknown>): Record<string, unknown> => {
     const rest: Record<string, unknown> = {};

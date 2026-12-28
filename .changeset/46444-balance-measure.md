@@ -1,7 +1,9 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/service-analytics': minor
+'@objectstack/metadata-protocol': patch
 '@objectstack/platform-objects': patch
+'@objectstack/verify': patch
 '@object-ui/core': minor
 '@object-ui/data-objectstack': minor
 '@object-ui/plugin-dashboard': minor
@@ -34,6 +36,11 @@ row's `drillRanges` on that date.
 
 `POST /analytics/query` does not compute a balance and refuses one with
 `400 INVALID_FIELD`. A dataset without `balance` answers as before.
+
+`list_datasets` says which measures are a balance, and at which end. `os verify
+--dashboard-windows` leaves a balance out and says so, because it reads records
+outside the window on purpose. Publishing does not warn about a tile of opening
+balances that reads 0, since no period is chosen at that moment.
 
 Clause-②: yes (widening)
 Metadata-protocol: added
