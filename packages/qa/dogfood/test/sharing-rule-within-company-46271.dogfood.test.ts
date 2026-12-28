@@ -9,8 +9,10 @@
 //   │  └─ East sales (department): Anna
 //   └─ South (company): Bill
 //
-// All three hold one position. Zora works at East, holds no position and owns
-// every record, so whatever the three reach they reach by a rule.
+// All three hold one position. Zora works at East, belongs to South as well, holds
+// no position and owns every record, so whatever the three reach they reach by a
+// rule. The last case adds three people who belong to a company, and an object
+// whose default visibility says "own company" (#46270) beside such a rule.
 //
 // ⛔ It proves whom this rule shares with. It is no proof that the companies of a
 // group are kept apart: a record reaches people by other ways too.
@@ -29,9 +31,12 @@ const POSITION = 'wco_manager';
 const DEAL = 'wco_deal';
 const NOTE = 'wco_note';
 const OFFER = 'wco_offer';
+/** Own company reads, the owner changes: with no rule, and with a rule that shares within the company. */
+const STOCK = 'wco_stock';
+const SALE = 'wco_sale';
 
-const objects = [DEAL, NOTE, OFFER].map((name) => ObjectSchema.create({
-  name, label: name, pluralLabel: `${name}s`, sharingModel: 'private',
+const objects = [DEAL, NOTE, OFFER, STOCK, SALE].map((name) => ObjectSchema.create({
+  name, label: name, pluralLabel: `${name}s`, sharingModel: name === STOCK || name === SALE ? 'company_read' : 'private',
   fields: { name: Field.text({ label: 'Name', required: true }), stage: Field.text({ label: 'Stage' }) },
 }));
 const rule = (name: string, object: string, more: Record<string, unknown>) => ({
@@ -43,7 +48,10 @@ const app = defineStack({
   manifest: { id: 'com.dogfood.within-company', namespace: 'wco', version: '0.0.0', type: 'app', name: 'Within the company' },
   objects,
   positions: [{ name: POSITION, label: 'Sales manager' }],
-  sharingRules: [rule('wco_deals_within', DEAL, { withinRecordCompany: true }), rule('wco_notes_everyone', NOTE, {})],
+  sharingRules: [
+    rule('wco_deals_within', DEAL, { withinRecordCompany: true }), rule('wco_notes_everyone', NOTE, {}),
+    rule('wco_sales_within', SALE, { withinRecordCompany: true }),
+  ],
 });
 const baseline = PermissionSetSchema.parse({
   name: 'wco_baseline', label: 'Everybody',
@@ -126,9 +134,12 @@ describe('[#46271] a sharing rule within the record\'s company', () => {
     await unit('wco_east', 'division', 'wco_group');
     await unit('wco_east_sales', 'department', 'wco_east');
     await unit('wco_south', 'division', 'wco_group');
-    await ql.insert('sys_business_unit_member', {
-      user_id: userId.zora, business_unit_id: 'wco_east', is_primary: true, organization_id: organization,
-    }, SYS);
+    // Somebody names, and moves to, only a company they reach: Zora belongs to both.
+    for (const [at, primary] of [['wco_east', true], ['wco_south', false]] as const) {
+      await ql.insert('sys_business_unit_member', {
+        user_id: userId.zora, business_unit_id: at, is_primary: primary, organization_id: organization,
+      }, SYS);
+    }
     for (const [who, at] of [['anna', 'wco_east_sales'], ['bill', 'wco_south'], ['chen', 'wco_group']] as const) {
       await ql.insert('sys_user_position', {
         id: `wco_post_${who}`, user_id: userId[who], position: POSITION, business_unit_id: at, organization_id: organization,
@@ -251,5 +262,63 @@ describe('[#46271] a sharing rule within the record\'s company', () => {
     expect(await answers('wco_kept')).toEqual(refusals);
     expect(await stored('wco_kept')).toEqual(before);
     expect(await whoReaches(OFFER, eastern)).toEqual(['anna', 'chen']);
+  });
+
+  it('beside a default visibility that says own company, each opens what it opens alone and nothing more', async () => {
+    // Dana belongs to East and Emil to South, with no position. Fay belongs to South and holds the position at East.
+    const people: Record<string, string> = { anna: token.anna, bill: token.bill, chen: token.chen };
+    for (const [who, at] of [['dana', 'wco_east'], ['emil', 'wco_south'], ['fay', 'wco_south']] as const) {
+      const email = `wco-${who}@verify.test`;
+      people[who] = await stack.signUp(email);
+      const user_id = String((await ql.findOne('sys_user', { where: { email }, ...SYS })).id);
+      await ql.insert('sys_business_unit_member', { user_id, business_unit_id: at, is_primary: true, organization_id: organization }, SYS);
+      if (who === 'fay') {
+        await ql.insert('sys_user_position', { user_id, position: POSITION, business_unit_id: 'wco_east', organization_id: organization }, SYS);
+      }
+    }
+    type Right = 'read' | 'edit';
+    /** Who may read the record and who may edit it too, asked by list, by id and by an edit. Nobody else is in it. */
+    const rights = async (object: string, id: string): Promise<Record<string, Right>> => {
+      const answer: Record<string, Right> = {};
+      for (const [who, bearer] of Object.entries(people)) {
+        const list = await (await stack.apiAs(bearer, 'GET', `/data/${object}`)).json() as any;
+        const listed = ((list.records ?? list.data?.records ?? list.data) as Array<{ id: string }>).some((row) => row.id === id);
+        const opened = (await stack.apiAs(bearer, 'GET', `/data/${object}/${id}`)).status;
+        const edited = (await stack.apiAs(bearer, 'PATCH', `/data/${object}/${id}`, { name: `seen by ${who}` })).status;
+        expect([opened, edited === 200 || edited === 403 || edited === 404], `${who} on ${object}: edited ${edited}`)
+          .toEqual([listed ? 200 : 404, true]);
+        if (edited === 200) expect(listed, `${who} edits ${object} and does not see it`).toBe(true);
+        if (listed) answer[who] = edited === 200 ? 'edit' : 'read';
+      }
+      return answer;
+    };
+    /** The same record on the object with the default alone, with the rule alone and with both. */
+    const answers = async (ids: Record<string, string>) => ({
+      byDefault: await rights(STOCK, ids[STOCK]!), byRule: await rights(DEAL, ids[DEAL]!), both: await rights(SALE, ids[SALE]!),
+    });
+    const of = async (company: string) => {
+      const ids: Record<string, string> = {};
+      for (const object of [STOCK, DEAL, SALE]) ids[object] = await create(object, company);
+      return ids;
+    };
+    const EASTERN = {
+      byDefault: { dana: 'read' }, byRule: { anna: 'edit', chen: 'edit', fay: 'edit' },
+      both: { anna: 'edit', chen: 'edit', dana: 'read', fay: 'edit' },
+    };
+    const SOUTHERN = {
+      byDefault: { emil: 'read', fay: 'read' }, byRule: { bill: 'edit', chen: 'edit' },
+      both: { bill: 'edit', chen: 'edit', emil: 'read', fay: 'read' },
+    };
+    const eastern = await of('wco_east');
+    expect(await answers(eastern)).toEqual(EASTERN);
+    expect(await answers(await of('wco_south'))).toEqual(SOUTHERN);
+
+    // Both follow the record to the other company.
+    for (const [object, id] of Object.entries(eastern)) await move(object, id, 'wco_south');
+    expect(await answers(eastern)).toEqual(SOUTHERN);
+
+    // Marked with no company: the default opens nothing, the rule gives it to the top of the group.
+    for (const [object, id] of Object.entries(eastern)) await ql.update(object, { id, owning_company_id: null }, SYS);
+    expect(await answers(eastern)).toEqual({ byDefault: {}, byRule: { chen: 'edit' }, both: { chen: 'edit' } });
   });
 });

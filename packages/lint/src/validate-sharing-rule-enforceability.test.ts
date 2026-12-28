@@ -344,6 +344,20 @@ describe('a rule within the record\'s company needs records that have one', () =
     expect(ids(within({ ownership: 'org' }, { withinRecordCompany: false }))).toEqual([]);
     expect(ids({ ...within({ ownership: 'org' }), objects: [] })).toEqual([]);
   });
+
+  it('beside a default visibility: own company leaves the rule work to do, open to everybody leaves it none', () => {
+    const beside = (sharingModel: string, extra: Record<string, unknown> = {}) => {
+      const stack = within(extra);
+      Object.assign(stack.objects[0]!, { sharingModel });
+      return ids(stack);
+    };
+    // Own company opens the record to the company's members; the rule adds the holders, those above the company too.
+    for (const model of ['company_read', 'company_read_write', 'public_read_company_write']) expect(beside(model), model).toEqual([]);
+    // One finding each for two different faults, and both where both are there.
+    expect(beside('public_read_write')).toEqual([SHARING_RULE_OBJECT_NOT_SHAREABLE]);
+    expect(beside('company_read', { ownership: 'org' })).toEqual([SHARING_RULE_OBJECT_WITHOUT_COMPANY]);
+    expect(beside('public_read_write', { ownership: 'org' })).toEqual([SHARING_RULE_OBJECT_NOT_SHAREABLE, SHARING_RULE_OBJECT_WITHOUT_COMPANY]);
+  });
 });
 
 describe('validateSharingRuleEnforceability — an anchor no gate would consult goes RED', () => {
