@@ -331,7 +331,7 @@ describe('object-master-detail-form — dataSource: { object } (objectstack#7121
     // resolve, and the claim is what each read asks for.
     const distinct = () => [...new Set(adapter.find.mock.calls.map((call) => JSON.stringify(call)))];
     await waitFor(() =>
-      expect(distinct()).toEqual([JSON.stringify(['invoice_line', { $filter: { invoice: 'i1' }, $top: 500 }])]),
+      expect(distinct()).toEqual([JSON.stringify(['invoice_line', { $filter: { invoice: 'i1' }, $orderby: [{ field: 'id', order: 'asc' }], $top: 500 }])]),
     );
     expect(
       adapter.find.mock.calls.filter(([object]) => object === 'invoice'),

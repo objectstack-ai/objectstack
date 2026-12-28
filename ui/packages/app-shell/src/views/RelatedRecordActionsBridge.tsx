@@ -85,6 +85,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useHref, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  HostObjectsContext,
   RelatedRecordActionsProvider,
   notifyDataChanged,
   useAction,
@@ -174,7 +175,7 @@ export function appRecordPath(
 export interface RelatedRecordActionsBridgeProps {
   /** Current app segment used to build `/apps/:appName/...` routes. */
   appName?: string;
-  /** All object definitions (to resolve the child object + its actions). */
+  /** All object definitions (to resolve the child object + its actions). The blocks below read them too (`useListedObject`). */
   objects: any[];
   /** Data source for delete + action dispatch. */
   dataSource: any;
@@ -826,7 +827,11 @@ export function RelatedRecordActionsBridge({
 
   return (
     <>
-      <RelatedRecordActionsProvider value={serve ? serve(value) : value}>{children}</RelatedRecordActionsProvider>
+      <RelatedRecordActionsProvider value={serve ? serve(value) : value}>
+        {/* objectstack#46624 — the blocks of the page read a child's list views
+            off the same objects, on a page that leaves the registry unread. */}
+        <HostObjectsContext.Provider value={objects}>{children}</HostObjectsContext.Provider>
+      </RelatedRecordActionsProvider>
       {importTarget && (
         <RelatedListImportWizard
           target={importTarget}

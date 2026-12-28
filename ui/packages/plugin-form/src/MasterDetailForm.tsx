@@ -33,7 +33,7 @@
 import React, { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
-import { fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
+import { documentLineOrder, fieldReadOnlyByHand, relatedCreateVisible, resolveAffordance, type LineOrderEntry, type runBatchTransaction, type SchemaLike } from '@object-ui/core';
 import { computeRow, totalAwaitsSave, decimalSum, isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, openLinePicks, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LineFieldAccess, type LinePickHost, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, cn, toast, FormKeepsInputContext, FormLiveValuesContext, type ComputedDefaultsForm } from '@object-ui/components';
 import {
@@ -447,6 +447,8 @@ interface DetailEntry {
    * schema) or the child has no such field.
    */
   sortField?: string;
+  /** objectstack#46624 — the order the lines are read in: `deriveDetail`'s, like `sortField`. */
+  lineOrder?: LineOrderEntry[];
   /**
    * The child object's own definition of `config.amountField`, kept from the
    * schema the resolve effect loaded, so the document totals stack can read the
@@ -1880,6 +1882,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 config: { ...d, columns: derived.columns, amountField },
                 status: 'ready',
                 sortField: derived.sortField,
+                lineOrder: derived.lineOrder,
                 amountFieldDef: childFieldDef(childSchema, amountField),
                 columnsWith,
                 lookupAutofill: lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined),
@@ -1900,6 +1903,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
                 amountField,
               },
               sortField: derived.sortField,
+              lineOrder: derived.lineOrder,
               amountFieldDef: childFieldDef(childSchema, amountField),
               columnsWith,
               lookupAutofill: lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined),
@@ -2292,9 +2296,9 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
           // lines on one position, or none on any), so the same lines always
           // open in the same order. Unsorted, the grid drew the server's order
           // and its next renumber wrote that order over every line.
-          ...(entry.sortField
-            ? { $orderby: [{ field: entry.sortField, order: 'asc' as const }, { field: 'id', order: 'asc' as const }] }
-            : {}),
+          // objectstack#46624 — lines with no position field open in the order
+          // every other surface reads them in.
+          $orderby: entry.lineOrder ?? documentLineOrder(undefined),
           $top: 500,
         });
         rows = (res?.data ?? []) as Record<string, any>[];

@@ -231,7 +231,7 @@ describe('a master-detail edit opens its lines in stored order and writes only w
   });
 });
 
-describe('the line read orders by the line-position field the spec names, and by nothing when the child has none', () => {
+describe('the line read orders by the line-position field the spec names, and by the date of creation when the child has none', () => {
   /** The invoice line with its position field renamed, or dropped for number fields the spec does not name. */
   const lineSchemaWith = (sortFields: Record<string, unknown>) => ({
     name: 'inv_line',
@@ -257,14 +257,18 @@ describe('the line read orders by the line-position field the spec names, and by
     ]);
   });
 
-  it('a child with no sort-named field reads its lines unordered, in the server order, guessing no field', async () => {
+  it('a child with no sort-named field reads its lines in the order they were created in, guessing no field', async () => {
     const lines: Row[] = [
-      { id: 'l2', invoice: 'inv1', description: 'Widget A units', quantity: 4, order: 1, seq: 1 },
-      { id: 'l1', invoice: 'inv1', description: 'Consulting hours', quantity: 10, order: 0, seq: 0 },
+      { id: 'l2', invoice: 'inv1', description: 'Widget A units', quantity: 4, order: 1, seq: 1, created_at: '2026-01-01T08:00:00.000Z' },
+      { id: 'l1', invoice: 'inv1', description: 'Consulting hours', quantity: 10, order: 0, seq: 0, created_at: '2026-01-01T08:00:01.000Z' },
     ];
     const { container, ds } = renderForm(
       lines,
-      lineSchemaWith({ order: { type: 'number', label: 'Order' }, seq: { type: 'number', label: 'Seq' } }),
+      lineSchemaWith({
+        order: { type: 'number', label: 'Order' },
+        seq: { type: 'number', label: 'Seq' },
+        created_at: { type: 'datetime', label: 'Created At', system: true },
+      }),
     );
     await waitFor(() => {
       const ref = container.querySelector('input[name="ref"]') as HTMLInputElement | null;
@@ -275,6 +279,9 @@ describe('the line read orders by the line-position field the spec names, and by
     expect(drawn()).toEqual(['Widget A units', 'Consulting hours']);
     const reads = lineReads(ds);
     expect(reads.length).toBeGreaterThanOrEqual(1);
-    expect(reads.map((r) => r && '$orderby' in r)).toEqual(reads.map(() => false));
+    const created = [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }];
+    expect(reads.at(-1)?.$orderby).toEqual(created);
+    // No read leaves the order to the database.
+    expect(reads.every((r) => !!r?.$orderby)).toBe(true);
   });
 });

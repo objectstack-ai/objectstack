@@ -1907,7 +1907,7 @@ export const RecordRelatedListProps = strictObject({
       field: z.string(),
       order: z.enum(['asc', 'desc'])
     }))
-  ]).optional().describe('Sort order for related records'),
+  ]).optional().describe('Sort order for related records. Without it, the lines of the record (a master_detail child) come by the sort of the child\'s default list view, else by their position field, the one the line grid stamps, else in the order they were created in; any other child in record-id order'),
   limit: z.number().int().positive().default(5).describe('Number of records to display initially'),
   filter: z.array(ViewFilterElementSchema).optional().describe('Additional filter criteria for related records'),
   title: I18nLabelSchema.optional().describe('Custom title for the related list'),
@@ -2856,7 +2856,7 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
   filter: z.array(ViewFilterElementSchema).optional()
     .describe('Additional criteria for the child rows — the ViewFilterRule array form `[{ field, operator, value }, ...]`, AND-combined with the parent relationship condition, never substituted for it: it can only narrow this record\'s lines'),
   sort: z.array(SortItemSchema).optional()
-    .describe('Load order for the child rows — the SortItem array form `[{ field, order }, ...]` (renderer default: storage order)'),
+    .describe('Load order for the child rows — the SortItem array form `[{ field, order }, ...]` (renderer default: the sort of the child\'s default list view, else the lines\' position field, the one the line grid stamps, else the order they were created in)'),
   limit: z.number().int().positive().optional()
     .describe('Row cap for the child fetch (renderer default: 500). The grid has no pagination, so this is the window of rows that are editable and saved together'),
 }).refine(dependentRequired({ totalField: ['amountField'] }), totalFieldWithoutAmountFieldRefusal(
