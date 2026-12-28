@@ -38,15 +38,15 @@ export const ORG_AXIS_CROSS_ORG_BU_GRANT_EXPLANATION: RuleExplanation = {
       'sharing, `adminScope` delegation, depth scopes) resolves within one organization.',
     // The recipients and both opt-out spellings are held to the rule by its test.
     'A sharing rule whose `sharedWith` recipient is `business_unit` (that unit\'s members) or ' +
-      '`unit_and_subordinates` (that unit plus every descendant unit), on an object that opted out ' +
+      '`unit_and_subordinates` (that unit plus every descendant unit), or a `field` with one of these ' +
+      'words in `expandAs` (the unit a column on the record names), on an object that opted out ' +
       'of tenancy (`tenancy.enabled: false`, or `systemFields.tenant: false`), has no organization ' +
       'column to scope against: the grant reaches every organization\'s rows, the ' +
       'cross-organization business-unit tree the ADR rejected, arrived at by accident.',
     'The other recipients are the sanctioned way to share a platform-global object (ADR-0066): ' +
       '`user`, `team` and `position` expand flat, `field` reads the users a column on the record ' +
-      'itself names (with `expandAs`, the one business unit it names, and each grant then stays in that ' +
-      'unit\'s own organization), and a `queue` is a work-distribution list whose declared members are positions, ' +
-      'so none of them spans organizations by a business-unit tree here (a queue an organization staffs with a unit ' +
+      'itself names, and a `queue` is a work-distribution list whose declared members are positions, ' +
+      'so none of them walks a business-unit tree here (a queue an organization staffs with a unit ' +
       'resolves that unit through the same org-predicated resolver at runtime). A platform-global catalog everyone ' +
       'should read wants an organization-wide default of `public_read`, not a business-unit grant. ' +
       'An error: it mirrors a real enforcement property, the org-predicated business-unit resolver, ' +

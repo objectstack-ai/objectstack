@@ -19,11 +19,13 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { SharingRuleExpandAs } from '@objectstack/spec/security';
 
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 import { bindRuleReferenceGuard } from './rule-hooks.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import { SharingService } from './sharing-service.js';
+import { UNIT_WORDS } from './unit-rule-pass.js';
 
 const DEAL = 'os42847_deal';
 const TASK = 'os42847_task';
@@ -394,5 +396,11 @@ describe('[ADR-0172 D1, D4, D5] a rule that takes its business unit from the rec
     expect(await h.update('srule_unit', { label: 'Renamed', active: false })).toBeNull();
     expect(await h.update('srule_unit', { recipient_expand_as: 'unit_and_subordinates' })).toMatchObject(about('recipient_id', sentence));
     expect(await h.update('srule_unit', { recipient_type: 'business_unit', recipient_id: 'bu_a', recipient_expand_as: null })).toBeNull();
+  });
+});
+
+describe('the words of `expandAs`', () => {
+  it('are the same here and in the authoring schema', () => {
+    expect([...UNIT_WORDS].sort()).toEqual([...SharingRuleExpandAs.options].sort());
   });
 });

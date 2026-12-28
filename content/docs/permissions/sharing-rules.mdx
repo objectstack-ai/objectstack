@@ -495,7 +495,9 @@ people should move a record to another unit.
 **Which field.** A single-valued `lookup` or `master_detail` to
 `sys_business_unit` that the application declares on its own object. A field
 that holds several units, a column the platform adds, such as
-`owning_business_unit_id`, and a field of a platform object are refused.
+`owning_business_unit_id`, and a field of a platform object are refused. `os validate` also refuses the rule
+on an object that all organizations share (`tenancy.enabled: false`), as it does
+every rule for a business unit there.
 
 **Where it runs.** On PostgreSQL, MySQL 8.0.1 or later, and SQLite in a local
 file, for an object on the default datasource: the databases that store
@@ -529,11 +531,13 @@ registers in code and that sets it on an update which did not carry it must be
 registered with `requireTransaction: 'savepoint'`. Otherwise that update is
 refused, because its grant could not be saved with it.
 
-**What a save costs.** On an object that declares such a field, a create, and an
-update that carries the field, save the record and its grant in one transaction.
-Such a save waits while a rule on the object is being changed. Every other
-update is as before, and what it changes for the rule is settled right after the
-save.
+**What a save costs.** On an object that declares such a field, an update that
+carries the field saves the record and its grant in one transaction: both are
+stored, or neither. Such an update waits while a rule on the object is being
+changed. Every other save, a create included, is as before: the record is stored
+first and its grant right after, and a problem with the grant does not fail the
+save. The record can then miss its grant, or keep one that the rule no longer
+gives, until the platform has caught up, usually within minutes.
 
 ### Rule administration requires `manage_sharing` [#rule-administration-requires-manage_sharing-adr-0111-d6]
 
