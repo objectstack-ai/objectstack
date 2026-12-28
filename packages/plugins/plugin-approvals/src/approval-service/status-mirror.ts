@@ -29,6 +29,8 @@ export interface MirrorRequestRef {
   readonly request: any;
   readonly step?: string | null;
   readonly opening?: boolean;
+  /** The write is the outcome of the request's approval, which is over: no step's decision. */
+  readonly outcome?: true;
   /** The write lands only while the field still reads this value; where it reads another, the answer says `moved`. */
   readonly held?: {
     readonly value: unknown;
@@ -84,6 +86,9 @@ export const ABANDONED_KEY = ABANDONED_SNAPSHOT_KEY;
 export const FLOW_STOPPED_KEY = FLOW_STOPPED_SNAPSHOT_KEY;
 /** When an outcome was written that had waited for a newer approval. Without it the outcome was written as it was decided. */
 export const OUTCOME_WRITTEN_KEY = '__outcomeWritten';
+
+/** The approval of a request is over, and the last write its judgement tried on the status field was refused: only that write is still due. */
+export const OUTCOME_REFUSED_KEY = '__outcomeRefused';
 
 /** The snapshot key a decision leaves whose outcome was held back from the record: it is not written there yet. */
 export const OUTCOME_HELD_KEY = '__outcomeHeld';

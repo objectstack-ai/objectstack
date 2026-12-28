@@ -34,6 +34,7 @@ import { actionRendersAt } from '@object-ui/types';
 import { isSavedViewId } from '../utils/viewIdentity.js';
 import { warnSuppressedListNav } from '../utils/warnSuppressedListNav.js';
 import type { useObjectActions } from '../hooks/useObjectActions.js';
+import { DesignModeRecords, designModeRecordSource } from './designModeRecords.js';
 import { substituteFilterTokens } from './objectViewHelpers.js';
 import type { buildViewTabs } from './objectViewTabs.js';
 import {
@@ -143,6 +144,7 @@ export function useObjectViewListRenderer({
     fieldCreation,
     fieldEditing,
     stagedFields,
+    designModeRefusal,
 }: {
     objectName: string | undefined;
     t: ReturnType<typeof useObjectTranslation>['t'];
@@ -259,6 +261,8 @@ export function useObjectViewListRenderer({
     fieldEditing?: ListFieldEditing;
     /** objectstack#45521 — the fields created or edited and not saved yet: a created one is an empty column, never asked of the server. */
     stagedFields?: StagedFields;
+    /** objectstack#46419 — why no record is written from the list, while the app is in Design mode; else `null`. */
+    designModeRefusal: string | null;
 }) {
     // objectstack#35551 — the host hands fresh closures every render; the list
     // reads the latest through a ref, and re-renders only when one appears or goes.
@@ -400,7 +404,7 @@ export function useObjectViewListRenderer({
 
     const renderListView = useCallback(({ schema: listSchema, dataSource: rawDs, onEdit: editHandler, className, refreshKey: pluginRefreshKey }: any) => {
         const ownDs = previewDrafts && rawDs ? previewDataSource(rawDs) : rawDs;
-        const ds = ownDs ? stagedReads(ownDs) : ownDs;
+        const ds = designModeRecordSource(ownDs ? stagedReads(ownDs) : ownDs, designModeRefusal);
         // Combine local refreshKey with the plugin ObjectView's refreshKey for full propagation
         const combinedRefreshKey = refreshKey + (pluginRefreshKey || 0);
         // objectui#10035 — AGENTS.md #8's corollary: refresh data, don't
@@ -1187,10 +1191,17 @@ export function useObjectViewListRenderer({
 
         };
 
+        // objectstack#46419 — in Design mode no cell opens, and it says why
+        // where the view itself allows editing.
+        const editingHeld = designModeRefusal !== null && fullSchema.userActions?.editInline !== false && 'designMode';
+        const shownSchema: ListViewSchema = editingHeld
+            ? { ...fullSchema, userActions: { ...fullSchema.userActions, editInline: false } }
+            : fullSchema;
+
         const drawList = (dots: RowCommentDotHandoff) => (
             <ListView
                 key={identityKey}
-                schema={fullSchema}
+                schema={shownSchema}
                 // objectui#12949 — the view's own values under the user's
                 // preference, for the Display control's reset and count, and
                 // (objectstack#28948) the sort popover's reset.
@@ -1331,6 +1342,7 @@ export function useObjectViewListRenderer({
                 // objectstack#36015 — a lookup chip in the grid opens the record it
                 // names in the same side drawer.
                 openReferencedRecord={openReferencedRecord}
+                editingHeld={editingHeld}
                 // objectstack#33317 — a row that opens nothing (the view
                 // authored `navigation.mode: 'none'`, or a list-only object)
                 // draws no record link and no Open in its context menu.
@@ -1370,10 +1382,10 @@ export function useObjectViewListRenderer({
                 onRowsChange={handleListRowsChange}
                 label={(count: number) => t('kanban.cardFooter.comments', { count })}
             >
-                {drawList}
+                {(dots) => <DesignModeRecords refusal={designModeRefusal}>{drawList(dots)}</DesignModeRecords>}
             </RowCommentDots>
         );
-    }, [fieldCreation, fieldEditing, stagedReads, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [fieldCreation, fieldEditing, stagedReads, designModeRefusal, hasViewBarTrailing, exportGrantLink, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, handleToolbarFiltersChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, offersBulkMoveCompany, bulkMoveCompanyOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }

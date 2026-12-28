@@ -762,6 +762,34 @@ matches the rest of the condition; a plain read tells which. Do not add a
 - Only row locks are skipped. A lock on the whole table, such as a schema change
   takes, is still waited for.
 
+## A lock named by an object
+
+`driver.objectLockFor(object)` is for a plugin that must keep two kinds of writers
+in order where no row stands for both, such as a save and a change of the rule the
+save reads. It answers a function that takes the lock in an open transaction, or
+`undefined` where the database cannot keep the order:
+
+```typescript
+const lock = driver.objectLockFor?.('order');
+if (!lock) return; // Do not offer what depends on the order.
+const answer = await lock({ mode: 'shared', transaction: trx, waitMs: 10_000 });
+```
+
+| Database | What it does |
+|:---|:---|
+| PostgreSQL | Takes an advisory lock that ends with the transaction. Any number of transactions hold it `shared`, one holds it `exclusive`. |
+| SQLite, Turso in local mode | Needs no lock and sends nothing. The answer is `not-needed`. |
+| MySQL, SQL Server, Oracle, CockroachDB, Turso in remote or replica mode, MongoDB, in-memory | `undefined` |
+
+- The lock stops only those who ask for it. It locks no record and no table.
+- Read what the lock protects in a statement after the answer, and only when
+  `answer.isolationLevel` is `read_committed`: above it, that read still shows what
+  was there before the wait.
+- With `waitMs: 0` the answer is `not-had` where the lock is taken, or where somebody
+  waits for it. Any other wait that ends without the lock throws `LOCK_CONFLICT` (409).
+  PostgreSQL then takes no further statement until the transaction, or the savepoint
+  you asked in, is rolled back. Send the whole operation again.
+
 ## Transaction isolation
 
 A save that runs in a transaction locks its record and then reads other records.

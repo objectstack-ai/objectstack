@@ -553,6 +553,17 @@ describe('#16317 — the transcriptions in generate.ts are the driver\'s own', (
     expect(ts).not.toContain('table.unique(');
   });
 
+  it.each([
+    ['written by the platform', {}, 'the platform builds it at its first start'],
+    ['withheld', { ownership: 'org' }, "the platform writes no company on this object's records, so it builds no such index and the rule is not enforced"],
+    ['withheld on a synced object', { managedBy: 'synced' }, 'so it builds no such index and the rule is not enforced'],
+  ])('the note says what the platform does where the company is %s', (_what, declared, said) => {
+    const object = { name: 'c_probe', ...declared, fields: { f: { ...KEYED, unique: 'company' } } };
+    for (const text of [generateMigrationSql(configFor(object)), generateMigrationTs(configFor(object))]) {
+      expect(text.split('\n').find((line) => line.includes('NOT EMITTED: UNIQUE index'))).toContain(said);
+    }
+  });
+
   /**
    * The `__global__` sentinel retired with the ADR-0120 D3 expression key part
    * (ADR-0131 D1), and with it the NOT EMITTED note that printed it. What is

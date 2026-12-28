@@ -77,15 +77,17 @@ const NEAR_MISS = (spelled: string) =>
   ` ${spelled} is not accepted and is not an alias — the per-organization scope is spelled 'organization' (ADR-0120: "tenant" is overloaded across deployment topologies, and the platform spells the word out).`;
 
 /**
- * The field-surface message, pinned byte-for-byte as it shipped before the
- * split. This half of the repair is "change nothing": the hint is TRUE here and
- * is the common surface, so the fix must not cost it. A `toBe` rather than a
+ * The field-surface message, pinned byte-for-byte: the hint is TRUE here and is
+ * the common surface, so the split must not cost it. `'company'` joined both
+ * surfaces' vocabulary with the note of 2026-12-27 in ADR-0120, and nothing
+ * else in the sentence moved. A `toBe` rather than a
  * `toContain` on purpose — a later edit that "harmonises" the two messages back
  * together fails here, which is the regression this card is about.
  */
 const FIELD_MESSAGE =
   "Invalid unique scope 'nonsense_scope'. Allowed: true/false, 'organization' "
-  + '(one holder per organization — the explicit spelling of true), or \'global\' '
+  + '(one holder per organization — the explicit spelling of true), \'company\' '
+  + '(one holder per company, by the company the record itself names), or \'global\' '
   + '(one holder across the whole installation).';
 
 describe('unique scope rejection message — the two surfaces disagree about bare `true`', () => {
@@ -110,6 +112,7 @@ describe('unique scope rejection message — the two surfaces disagree about bar
     // equivalence to `true` that does not hold on this surface.
     expect(message).toContain('one holder per organization');
     expect(message).toContain('NULL-safe');
+    expect(message).toContain("'company' (one holder per company, by the company the record itself names)");
   });
 
   it('bare `true` on a DECLARED INDEX is refused with the protocol-18 prescription (ADR-0120 D5a)', () => {
@@ -172,6 +175,8 @@ describe('unique scope — the accept/reject line moves for bare `true` on a dec
     { label: 'false', value: false, field: true, index: true },
     { label: "'global'", value: 'global', field: true, index: true },
     { label: "'organization'", value: 'organization', field: true, index: true },
+    { label: "'company'", value: 'company', field: true, index: true },
+    { label: "'Company'", value: 'Company', field: false, index: false },
     { label: "'tenant'", value: 'tenant', field: false, index: false },
     { label: "'org'", value: 'org', field: false, index: false },
     { label: "'nonsense_scope'", value: 'nonsense_scope', field: false, index: false },

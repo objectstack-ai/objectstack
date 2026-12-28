@@ -55,6 +55,9 @@ async function collection(container: HTMLElement): Promise<HTMLElement> {
   });
 }
 
+/** Closes the open line without applying what was typed. */
+const dropLine = () => { fireEvent.click(screen.getByTestId('md-row-cancel')); };
+
 describe('MasterDetailForm — a group-placed collection sits at its group (objectstack#35889)', () => {
   it('simple form: between the sections of the groups around its group, inside the header form', async () => {
     const ds = makeDataSource(parentWith([HEADER_GROUP, LINES_GROUP, TOTALS_GROUP]));
@@ -150,7 +153,7 @@ describe('MasterDetailForm — a group-placed collection sits at its group (obje
     expect(submitted).not.toHaveBeenCalled();
   });
 
-  it('an expanded row editor opens in the slot beside its collection, a form of its own, with no nesting warning', async () => {
+  it('an expanded row editor opens over the document, a form of its own, with no nesting warning', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     const parent = parentWith([HEADER_GROUP, LINES_GROUP, TOTALS_GROUP]);
     const child = { name: 'po_line', fields: { qty: { type: 'number', label: 'Qty' }, note: { type: 'text', label: 'Note' }, po: { type: 'master_detail', label: 'PO', reference: 'po' } } };
@@ -172,12 +175,13 @@ describe('MasterDetailForm — a group-placed collection sits at its group (obje
     });
     fireEvent.click(expand);
     const editor = await waitFor(() => {
-      const el = container.querySelector('[data-testid="md-row-form"]') as HTMLElement | null;
+      const el = document.querySelector('[data-testid="md-row-form"]') as HTMLElement | null;
       if (!el || !el.querySelector('input')) throw new Error('editor not open');
       return el;
     });
     const header = container.querySelector('[data-form-section="__section_header"]')!.closest('form')!;
-    expect(editor.closest('[data-form-slot]')).toBe(container.querySelector('[data-form-slot]'));
+    // Over the document, not in the slot beside its collection (objectstack#46173).
+    expect(container.contains(editor)).toBe(false);
     for (const input of editor.querySelectorAll('input')) {
       expect((input as HTMLInputElement).form).not.toBe(header);
       expect(editor.contains((input as HTMLInputElement).form)).toBe(true);
@@ -308,7 +312,7 @@ describe('MasterDetailForm — a refused save marks the tab of the placed lines 
     fireEvent.click(screen.getByTestId('md-form-submit'));
     const marked = () => screen.getByTestId('form-tab:lines').getAttribute('data-error');
     await waitFor(() => expect(marked()).toBe('true'));
-    fireEvent.click(screen.getByTestId('md-row-form').querySelector('button')!);
+    dropLine();
     await waitFor(() => expect(marked()).toBeNull());
   });
 
@@ -321,14 +325,14 @@ describe('MasterDetailForm — a refused save marks the tab of the placed lines 
     await waitFor(() => expect(submit.disabled).toBe(false));
     fireEvent.click(container.querySelector('[data-testid="line-items-expand-0"]')!);
     const qty = await waitFor(() => {
-      const el = container.querySelector('[data-testid="md-row-form"] [data-field="qty"] input');
+      const el = document.querySelector('[data-testid="md-row-form"] [data-field="qty"] input');
       if (!el) throw new Error('line form not drawn');
       return el;
     });
     fireEvent.change(qty, { target: { value: '9' } });
     fireEvent.click(submit);
     await waitFor(() => expect(screen.queryByTestId('md-open-line-hold')).toBeTruthy());
-    fireEvent.click(screen.getByTestId('md-row-form').querySelector('button')!);
+    dropLine();
     await waitFor(() => expect(screen.queryByTestId('md-open-line-hold')).toBeNull());
     expect(marked()).toBe('true');
   });

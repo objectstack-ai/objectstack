@@ -13,7 +13,7 @@ feat(plugin-security): one person can hold the same position in several business
 
 Clause-②: yes (widening)
 Metadata-protocol: none
-Skills-docs: follow-up #45313 — skills/objectstack-data/rules/security.md and skills/objectstack-data/evals/hooks-security-seeds-datasources.json still say that one person holds a position once; `content/docs/permissions/administrator-guide.mdx` and `positions.mdx` teach the new rule here
+Skills-docs: follow-up #45313 — skills/objectstack-data/rules/security.md and skills/objectstack-data/evals/hooks-security-seeds-datasources.json take the new rule in that card's pull; `content/docs/permissions/administrator-guide.mdx` and `positions.mdx` teach the new rule here
 
 **One person holds a position once in each business unit.** `sys_user_position` was unique by `(user_id, position, organization_id)`, so "sales manager of East" and "sales manager of South" could not both be given to one person. The key is now `(user_id, position, business_unit_id, organization_id)`. Each assignment applies in its own unit, and they add up.
 
@@ -28,7 +28,6 @@ Skills-docs: follow-up #45313 — skills/objectstack-data/rules/security.md and 
 - **The people list of a permission set** shows a position once for a person who holds it in several units.
 - **A renamed position** (`renamedFrom`) carries its holders unit by unit. A row stays on the old name only when the person already holds the new one in the same unit.
 - **`os migrate record-depth`** proposes the same position in the other unit (`assign_in_second_unit`) where it proposed a second position.
-- **The note on record depth in this release** says that one person holds a position once in an organization, and lists the ways to give a position's depth in another unit. This change ends that rule: assigning the same position in the other unit too is one more way. The version before the upgrade refuses it, so to prepare there, use a second position as that note says.
 
 **Dates of a business unit membership written without a time zone** are read by the write rules as they are stored, in UTC. The rules read them in the server process's own zone before, so on a host that is not on UTC a membership whose end lay within that offset could be taken for ended, or a start and an end for the wrong order.
 

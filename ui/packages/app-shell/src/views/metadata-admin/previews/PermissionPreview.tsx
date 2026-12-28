@@ -79,13 +79,14 @@ const CAPS: Array<{ key: keyof ObjectPermission; short: string; long: string; da
 ];
 
 /** Access-depth axis (ADR-0057), narrowest first — also the widening order. */
-const SCOPE_ORDER: ObjectAccessScope[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+const SCOPE_ORDER: ObjectAccessScope[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'];
 /** The access-scope enum values, compacted — identifiers, the same in every locale. */
 const SCOPE_LABEL: Record<ObjectAccessScope, string> = {
   own: 'own',
   own_and_reports: 'own+reports',
   unit: 'unit',
   unit_and_below: 'unit+below',
+  company: 'company',
   org: 'org',
 };
 

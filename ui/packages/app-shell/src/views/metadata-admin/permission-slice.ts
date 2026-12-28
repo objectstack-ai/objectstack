@@ -195,7 +195,7 @@ export function objectRowGrantsAny(perm: ObjectPerm): boolean {
  * objectstack#26187 — `ObjectAccessScopeSchema`'s values, narrowest first, in
  * the spec's own order. Restated rather than imported for the reason
  * `useTenancyPosture` gives: the `@objectstack/spec/security` value entry adds
- * its schema modules to the console bundle for a five-value list. The type is
+ * its schema modules to the console bundle for a six-value list. The type is
  * the spec's, so a value the spec does not declare does not compile, and
  * `PermissionMatrixEditor.recordScope-26187.test.tsx` compares this list with
  * the schema's `options`, so one the spec adds fails CI here.
@@ -205,6 +205,7 @@ export const OBJECT_ACCESS_SCOPES: readonly ObjectAccessScope[] = [
   'own_and_reports',
   'unit',
   'unit_and_below',
+  'company',
   'org',
 ];
 

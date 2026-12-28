@@ -132,7 +132,7 @@ function EntryDetailsEditor({
   const details = entryDetails(entry);
   const columns = details.columns ?? [];
   const write = (patch: { label?: string; columns?: readonly string[] }) =>
-    onChange(entryWithDetails(name, { label: details.label, columns, ...patch }));
+    onChange(entryWithDetails(name, { ...details, ...patch }));
   const known = new Set((choices ?? []).map((c) => c.name));
   const labelOf = (col: string) => choices?.find((c) => c.name === col)?.label ?? col;
   const remaining = (choices ?? []).filter((c) => !columns.includes(c.name));

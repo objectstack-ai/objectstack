@@ -51,9 +51,9 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { DataSource, FieldMetadata } from '@object-ui/types';
-import type { LookupFilterEntry } from '@objectstack/spec/data';
+import type { LookupFilterEntry, RelatedListRecordLink } from '@objectstack/spec/data';
 import type { ViewFilterElement } from '@objectstack/spec/ui';
-import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, formatCurrency } from '@object-ui/fields';
+import { getCellRenderer, resolveCellRendererType, RecordPickerDialog, lookupFiltersToRecord, deriveLookupColumns, MaskedCellRenderer, RecordHoverCard, coerceToSafeValue, formatCurrency } from '@object-ui/fields';
 import {
   fieldStaticallyReadOnlyByHand,
   buildExpandFields,
@@ -142,6 +142,7 @@ import { dependsOnFromParent } from './relatedParentScope';
 import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
 import { useRelatedCardTitleField } from './relatedCardTitle';
 import { useRelatedDeleteCopy } from './relatedDeleteCopy';
+import { RelatedRowLinkCell, drawsOwnLink, resolveRelatedLookupLabel, rowLinkFieldOf, useRelatedRowLink } from './relatedRowLink';
 import { detectStatusField } from '@object-ui/types';
 
 export interface RelatedListProps {
@@ -232,6 +233,14 @@ export interface RelatedListProps {
    * host that opens the row in a drawer steps through with ↑ ↓.
    */
   onRowClick?: (row: any, event?: any, rows?: readonly any[]) => void;
+  /**
+   * The lookup whose record a row leads to, in place of its own
+   * (objectstack#46178, `./relatedRowLink`): from the first column, from a
+   * press on the row and from a phone's whole card. A row whose lookup is
+   * empty, or names a record the reader may not open, leads to itself. Every
+   * row's menu then offers Open, the row's own record ({@link onRowClick}).
+   */
+  recordLink?: RelatedListRecordLink;
   /**
    * Child-object row actions (`locations` `record_row`, or `record_related`
    * inside a parent record — objectui#11270), already localized by the host.
@@ -391,40 +400,6 @@ export interface RelatedListProps {
  */
 function resolveIconComponent(name: string | undefined): LucideIcon {
   return resolveIcon(name) ?? Inbox;
-}
-
-/**
- * Resolve one referenced record to the label its cell should show.
- *
- * Goes through the unified ADR-0079 resolver when the target object's schema
- * is available, so an object that declares its display name (e.g.
- * `nameField: 'label'`, whose `name` is the API name) resolves to the same
- * string the cell's own `useLookupName` fetch
- * shows — the two used to disagree, making the column flash from the display
- * name to the API name once this batch map landed (objectui#3330). Falls back
- * to the legacy hard-coded chain when no schema reached us or the resolver
- * bottoms out at its `Record #<id>` / `Untitled` floor.
- */
-function resolveRelatedLookupLabel(record: any, refSchema: any): string | undefined {
-  const id = record?.id ?? record?._id;
-  if (refSchema) {
-    const resolved = getRecordDisplayName(refSchema, record);
-    const isFloor =
-      resolved === 'Untitled' || (id != null && resolved === `Record #${id}`);
-    if (resolved && !isFloor) return resolved;
-  }
-  return (
-    record?.full_name ||
-    record?.fullname ||
-    record?.display_name ||
-    record?.name ||
-    record?.subject ||
-    record?.title ||
-    record?.label ||
-    record?.code ||
-    record?.email ||
-    (id != null ? String(id) : undefined)
-  );
 }
 
 // The sort normalizer lives in its own module so the side-effect-free
@@ -1486,6 +1461,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   onRowEdit,
   onRowDelete,
   onRowClick,
+  recordLink,
   rowActions,
   onRowAction,
   toolbarActions,
@@ -1912,9 +1888,12 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       .flatMap((read) => (read?.expand ? [read.field] : []));
     return buildExpandFields(
       objectSchema?.fields,
-      authored.length > 0 ? [...authored, ...currencyParents] : undefined,
+      // [objectstack#46178] The record a row leads to is asked with the rows,
+      // whether or not a column shows it: it names that record and answers
+      // whether the reader may open it.
+      authored.length > 0 ? [...authored, ...currencyParents, ...(recordLink ? [recordLink.recordId] : [])] : undefined,
     ).filter((f) => f !== referenceField && readable(f));
-  }, [columns, objectSchema, referenceField, objectName, api, perms]);
+  }, [columns, objectSchema, referenceField, objectName, api, perms, recordLink]);
   /**
    * Content key for the fetch effect, for the same reason `defaultSortKey` and
    * `filterKey` above are one: the memo hands back a fresh array whenever
@@ -1947,6 +1926,18 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       ),
     [redactFields],
   );
+
+  // [objectstack#46178] The field the rows lead by, where this list may use it.
+  const rowLinkField = React.useMemo(() => {
+    const relatedObjectName = objectName || api || '';
+    return rowLinkFieldOf({
+      recordLink,
+      fields: objectSchema?.fields,
+      referenceField,
+      redacted: redactedFields,
+      readable: (field) => !perms?.isLoaded || !relatedObjectName || perms.checkField(relatedObjectName, field, 'read'),
+    });
+  }, [recordLink, objectSchema, referenceField, redactedFields, objectName, api, perms]);
 
   /**
    * The `$select` projection for the auto-fetch below (objectui#10186) — the
@@ -2184,6 +2175,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * which columns tell the rows apart. Only the authored columns are read on
    * this path, and a template title (`titleFormat` with no declared name) is
    * no name field: the row keeps it.
+   *
+   * Where the rows lead by a lookup (`recordLink`, objectstack#46178) that
+   * record names the row already, so nothing stands in for the name of a row
+   * that leads to itself.
    */
   const compactNameField = React.useMemo((): string | undefined => {
     if (!compact || !objectSchema || !referenceField) return undefined;
@@ -2196,11 +2191,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     const fields = objectSchema.fields;
     const candidate = (key: string): boolean =>
       key !== referenceField &&
+      key !== rowLinkField &&
       !redactedFields.has(key) &&
       !PLATFORM_RECORD_COLUMNS.has(key) &&
       parentRelationshipFieldDef(fields, key) !== undefined &&
       !(perms?.isLoaded && relatedObjectName && !perms.checkField(relatedObjectName, key, 'read'));
     if (nameField !== referenceField) {
+      if (rowLinkField !== undefined) return undefined;
       const declaredName = declaredNameField(objectSchema);
       if (!(typeof declaredName === 'string' && declaredName) && objectSchema.titleFormat) return undefined;
       if (!nameField || authored.length === 0) return undefined;
@@ -2213,7 +2210,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         ? Object.keys(fields)
         : [];
     return [...authored, ...declared].find(candidate);
-  }, [compact, objectSchema, referenceField, columns, redactedFields, objectName, api, perms]);
+  }, [compact, objectSchema, referenceField, columns, redactedFields, objectName, api, perms, rowLinkField]);
 
   /**
    * The compact card's projection (objectstack#27056, Target 2): `id`, the
@@ -2233,7 +2230,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     if (!declaredName && !derivedName) return undefined;
     const relatedObjectName = objectName || api || '';
     const projection = new Set<string>(['id']);
-    for (const field of [compactNameField ?? declaredName, compactNameField ? undefined : derivedName, compactChipField]) {
+    for (const field of [compactNameField ?? declaredName, compactNameField ? undefined : derivedName, compactChipField, rowLinkField]) {
       if (!field || redactedFields.has(field)) continue;
       const known = parentRelationshipFieldDef(objectSchema.fields, field) !== undefined;
       if (!known && !PLATFORM_RECORD_COLUMNS.has(field)) continue;
@@ -2245,7 +2242,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     if (ownerField && !redactedFields.has(ownerField)
         && (!perms?.isLoaded || perms.checkField(relatedObjectName, ownerField, 'read'))) projection.add(ownerField);
     return Array.from(projection);
-  }, [compact, objectSchema, objectName, api, perms, redactedFields, compactChipField, compactNameField]);
+  }, [compact, objectSchema, objectName, api, perms, redactedFields, compactChipField, compactNameField, rowLinkField]);
   /** The field that names a row of this list: the compact card's stand-in, else the child's own name field, unless redacted. */
   const childNameField = compactNameField ?? resolveNameField(objectSchema);
   const rowNameField = childNameField && !redactedFields.has(childNameField) ? childNameField : undefined;
@@ -4078,6 +4075,26 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     () => (onRowClick ? (row: any, event?: any) => onRowClick(row, event, paginatedData) : undefined),
     [onRowClick, paginatedData],
   );
+  // objectstack#46178 — what a press on a row opens: the record it leads to,
+  // else its own, which every row's menu then offers as Open.
+  const rowRecordLink = useRelatedRowLink({
+    field: rowLinkField,
+    fields: objectSchema?.fields,
+    fieldLabel: rowLinkField === undefined
+      ? ''
+      : resolveFieldLabel(objectName || api || '', rowLinkField, String((parentRelationshipFieldDef(objectSchema?.fields, rowLinkField) as { label?: unknown } | undefined)?.label ?? rowLinkField)),
+    lookupLabels,
+    dataSource,
+  });
+  const handleRowPress = React.useMemo(() => {
+    if (!rowRecordLink) return handleRowClick;
+    return (row: any, event?: any) => {
+      const lead = rowRecordLink(row);
+      if (lead) lead.open(event);
+      else handleRowClick?.(row, event);
+    };
+  }, [rowRecordLink, handleRowClick]);
+  const onRowOpen = rowRecordLink ? handleRowClick : undefined;
 
   // objectstack#35597 — the body table's totals, the server's over every row
   // of the list (`useBodyTableTotals`). Re-asked when the list's count moves
@@ -4108,14 +4125,30 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // The columns the table is handed. A body table's figures align at the end
   // as the edit grid's do (objectstack#46172), its total under them.
   const drawnColumns = React.useMemo(() => {
-    if (!bodyTable) return tableColumns;
+    // objectstack#46178 — the first column opens the record its row leads to;
+    // one that shows that very lookup is its link already.
+    const leading = (cols: any[]) => !rowRecordLink ? cols : cols.map((col: any, index: number) => {
+      const key = index === 0 ? col?.accessorKey || columnIdentity(col) : undefined;
+      if (!key || key === rowLinkField) return col;
+      const own = col.cell;
+      const linksItself = drawsOwnLink(objectSchema?.fields?.[key]);
+      return {
+        ...col,
+        cell: (value: any, row: any) => {
+          const lead = rowRecordLink(row);
+          const drawn = own && !(lead && linksItself) ? own(value, row) : String(coerceToSafeValue(value) ?? '');
+          return lead ? <RelatedRowLinkCell link={lead}>{drawn}</RelatedRowLinkCell> : drawn;
+        },
+      };
+    });
+    if (!bodyTable) return leading(tableColumns);
     const drawn = bodyTableColumnsOmitted ? tableColumns.slice(0, bodyTableColumnCap!) : tableColumns;
-    return drawn.map((col: any) => {
+    return leading(drawn).map((col: any) => {
       if (!col || typeof col !== 'object' || col.align !== undefined) return col;
       const field = col.accessorKey || columnIdentity(col);
       return drawsFigures(col.type, field ? objectSchema?.fields?.[field] : undefined) ? { ...col, align: 'right' } : col;
     });
-  }, [bodyTable, bodyTableColumnsOmitted, bodyTableColumnCap, tableColumns, objectSchema]);
+  }, [bodyTable, bodyTableColumnsOmitted, bodyTableColumnCap, tableColumns, objectSchema, rowRecordLink, rowLinkField]);
 
   // The columns the reader left in the table, in the reader's order: the
   // column menu hides one, a header is dragged. The choice is the table's own
@@ -4245,8 +4278,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     // when explicit `type='list'` is requested (legacy path).
     if (isMobile && (type === 'grid' || type === 'table')) {
       const titleField = effectiveColumns[0]?.accessorKey || columnIdentity(effectiveColumns[0]);
+      // A card titled by the record its row leads to keeps every column of its
+      // own below; the gallery leaves out the one the title repeats.
       const visibleFields = effectiveColumns
-        .slice(1, 4)
+        .slice(rowRecordLink ? 0 : 1, 4)
         .map((c: any) => c.accessorKey || columnIdentity(c))
         .filter(Boolean);
       return {
@@ -4312,7 +4347,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           manualSorting: true,
           sort: activeSort,
           onSortChange: handleTableSort,
-          rowActions: hasRowActions,
+          rowActions: hasRowActions || !!onRowOpen,
+          ...(onRowOpen ? { onRowOpen } : {}),
           onRowEdit,
           onRowDelete: onRowDelete ? handleDeleteRow : undefined,
           // Only the caller's own rows, from the first frame: until the child's
@@ -4320,7 +4356,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           ...(deletesOwnOnly ? { isRowDeletable: (row: any) => !!ownDelete?.owns(row) } : {}),
           rowEditPredicates,
           rowDeletePredicates,
-          onRowClick: handleRowClick,
+          onRowClick: handleRowPress,
           // Child-object row actions (`record_row`, or `record_related` inside a
           // parent record) rendered in the same overflow menu, dispatched with
           // the clicked row as target.
@@ -4335,7 +4371,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       default:
         return { type: 'div', children: 'No view configured' };
     }
-  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, deletesOwnOnly, ownDelete, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, drawnColumns, shownColumnKeys, flushTable, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
+  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, deletesOwnOnly, ownDelete, handleRowClick, handleRowPress, onRowOpen, rowRecordLink, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, drawnColumns, shownColumnKeys, flushTable, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
 
   const enlargedGrid = enlargedFace && !schema && (type === 'grid' || type === 'table');
 
@@ -4413,6 +4449,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       ...(previewFace ? { cardFace: true } : {}),
       ...(cardFields ? { cardFields } : {}),
       ...(cardTitleField ? { cardTitleField } : {}),
+      ...(rowRecordLink ? { rowRecordLink } : {}),
       // objectstack#40009 — no Actions column in a related list: a row's
       // actions show at its right edge on hover, on focus and while its menu
       // is open.
@@ -4455,7 +4492,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       ...(onRowDelete ? { onDelete: handleDeleteRow } : {}),
       ...(writeTabColumnState ? { onColumnStateChange: writeTabColumnState } : {}),
     };
-  }, [writeTabColumnState, enlargedGrid, windowed, total, currentPage, effectivePageSize, relatedData.length, hasMore, sortedData.length, paginatedData.length, activeSort, handleTableSort, objectSchema, onRowEdit, onRowDelete, handleDeleteRow, tabList, tabRecordCountLead, pickTabSummary, tabFindParams, handleBulkDeleteRows, tabBulkDelete, previewFace, cardFields, cardTitleField]);
+  }, [writeTabColumnState, enlargedGrid, windowed, total, currentPage, effectivePageSize, relatedData.length, hasMore, sortedData.length, paginatedData.length, activeSort, handleTableSort, objectSchema, onRowEdit, onRowDelete, handleDeleteRow, tabList, tabRecordCountLead, pickTabSummary, tabFindParams, handleBulkDeleteRows, tabBulkDelete, previewFace, cardFields, cardTitleField, rowRecordLink]);
 
   // objectstack#35601 — a stateful child (tasks) is grouped by its status on
   // the related tab: open groups first, completed last (`statusGroupsOf`).
@@ -4926,9 +4963,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">{t('detail.noRelatedRecords')}</div>
         ) : (
           rows.map((row: any, index: number) => {
+            const lead = rowRecordLink?.(row) ?? null;
             // A row named by a lookup its columns leave out holds a bare id there.
             const resolvedName = rowNameField ? lookupLabels[rowNameField]?.[String(row?.[rowNameField])] : undefined;
             const name =
+              lead?.label ||
               resolvedName ||
               (compactNameField ? recordDisplayValueAt(row, compactNameField) : getRecordDisplayName(objectSchema, row)) ||
               String(row?.id ?? '');
@@ -4942,18 +4981,18 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                     shows the record's card; its title opens the record the
                     way this name does. */}
                 <RecordHoverCard
-                  objectName={api}
-                  recordId={row?.id}
-                  objectSchema={objectSchema}
+                  objectName={lead?.objectName ?? api}
+                  recordId={lead?.recordId ?? row?.id}
+                  objectSchema={lead ? undefined : objectSchema}
                   label={name}
                   dataSource={dataSource}
-                  onOpen={handleRowClick ? (e) => handleRowClick(row, e) : undefined}
+                  onOpen={handleRowPress ? (e) => handleRowPress(row, e) : undefined}
                 >
-                  {handleRowClick ? (
+                  {handleRowPress ? (
                     <button
                       type="button"
                       className="min-h-11 min-w-0 truncate text-start text-primary hover:underline sm:min-h-0"
-                      onClick={(e) => handleRowClick(row, e)}
+                      onClick={(e) => handleRowPress(row, e)}
                     >
                       {name}
                     </button>
@@ -5444,7 +5483,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             data-body-table-overflow={bodyTable ? (bodyTableNarrow ? 'true' : 'false') : undefined}
             data-body-table-columns-omitted={bodyTableColumnsOmitted ? String(tableColumns.length - bodyTableColumnCap!) : undefined}
           >
-            <SchemaRenderer schema={viewSchema} />
+            <SchemaRenderer schema={viewSchema} {...(rowRecordLink && viewSchema?.type === 'object-gallery' ? { rowRecordLink } : {})} />
           </div>
         )}
         {/* objectstack#35831 — the totals of the summed columns left out for

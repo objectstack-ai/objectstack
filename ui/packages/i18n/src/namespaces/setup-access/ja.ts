@@ -646,6 +646,7 @@ const ja = {
           own_and_reports: "本人と部下が所有するレコードと、既定で見えるレコード",
           unit: "本人の部門が所有するレコードと、既定で見えるレコード",
           unit_and_below: "本人の部門と下位部門が所有するレコードと、既定で見えるレコード",
+          company: "本人の会社のすべてのレコードと、既定で見えるレコード",
           org: "組織内の誰かが所有するレコードと、既定で見えるレコード",
           default: "既定のとおり（「{{owd}}」）",
           rowRule: "権限セット{{sets}}の行レベルのルールで許可されたレコードのみ",
@@ -939,6 +940,7 @@ const ja = {
         system: "システム機能", viewModifyAll: "「{{obj}}」の「すべて参照」または「すべて変更」",
         viewAllFields: "「{{obj}}」のすべての項目", deleteTransfer: "「{{obj}}」の削除、ごみ箱の管理、移管のいずれか",
         export: "「{{obj}}」のエクスポート", guestWildcard: "すべてのオブジェクトへのアクセス", guestEdit: "「{{obj}}」の編集", guestDeleteOwn: "「{{obj}}」の自分が所有するレコードの削除",
+        guestCompanyScope: "「{{obj}}」のレコード範囲「自社」",
       },
       adj: {
         adjust: "調整", done: "調整を終了", intro: "{{app}} の既定から {{n}} 件を調整", header: "{{count}} か所を調整済み",

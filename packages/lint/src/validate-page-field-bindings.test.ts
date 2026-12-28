@@ -1304,3 +1304,44 @@ describe('[#22161] one-line fix — the page ids whose `fix:` line slice 21 shor
     for (const fact of MOVED_FROM_HINT[rule]!) expect(text, `${rule} explanation names ${fact}`).toContain(fact);
   });
 });
+
+describe('[#46178] validatePageFieldBindings — a related list\'s recordLink', () => {
+  const stackWith = (properties: Record<string, unknown>, node: Record<string, unknown> = {}) => ({
+    objects: [
+      ...baseStack().objects,
+      {
+        name: 'crm_line',
+        fields: {
+          lead: { type: 'lookup', reference: 'crm_lead' },
+          account: { type: 'lookup', reference: 'crm_account' },
+          accounts: { type: 'lookup', reference: 'crm_account', multiple: true },
+          memo: { type: 'text' },
+        },
+      },
+    ],
+    pages: [pageWith([{ type: 'record:related_list', ...node, properties: { objectName: 'crm_line', relationshipField: 'lead', ...properties } }])],
+  });
+  const findingsOf = (recordId: string) =>
+    validatePageFieldBindings(stackWith({ recordLink: { recordId } })).map((f) => [f.rule, f.severity, f.path, f.message]);
+
+  it('accepts a lookup of the related object that holds one record (control)', () => {
+    expect(findingsOf('account')).toEqual([]);
+    expect(findingsOf('created_by')).toEqual([]);
+  });
+
+  it.each([
+    ['ghost', 'is not a field of \'crm_line\''],
+    ['memo', 'not a reference to a record'],
+    ['accounts', 'holds several records'],
+    ['lead', 'the relationship this list hangs on'],
+  ])('refuses %s', (recordId, part) => {
+    expect(findingsOf(recordId)).toEqual([[
+      PAGE_FIELD_UNKNOWN, 'error', 'pages[0].regions[0].components[0].properties.recordLink.recordId', expect.stringContaining(part),
+    ]]);
+  });
+
+  it('judges it on the object the list reads, when a dataSource names it', () => {
+    const stack = stackWith({ objectName: undefined, recordLink: { recordId: 'memo' } }, { dataSource: { object: 'crm_line' } });
+    expect(validatePageFieldBindings(stack).map((f) => f.path)).toEqual(['pages[0].regions[0].components[0].properties.recordLink.recordId']);
+  });
+});

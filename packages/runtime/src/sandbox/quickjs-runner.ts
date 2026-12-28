@@ -32,13 +32,13 @@
  * - The VM is synchronous, so a body that computes holds its thread. A job's body
  *   may compute for minutes, so it runs on a worker thread of its own
  *   (`quickjs-job-worker-host.ts`); hooks and actions run on the caller's.
- * - Memory caps are advisory under quickjs (engine has no hard MB cap); the
- *   runner uses `setMemoryLimit(memoryMb * 1MB)` which is best-effort.
+ * - A body's memory limit covers all the memory the body keeps, what the host
+ *   hands in included (`body-memory.ts`). One block above it is refused, which a
+ *   body may catch; a run that goes over in total ends with that same error.
  */
 
 import {
   newQuickJSWASMModule,
-  RELEASE_SYNC,
   type QuickJSContext,
   type QuickJSDeferredPromise,
   type QuickJSHandle,
@@ -68,6 +68,7 @@ import {
 import { installSandboxIntl } from './sandbox-intl.js';
 import { openHookResultCarry, type HookResultCarry } from './hook-result-carry.js';
 import { isStoredWriteRefusal } from './stored-write-mark.js';
+import { limitBodyMemory } from './body-memory.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { SandboxMemoryPool, type CompiledWasm, type EngineLease } from './sandbox-memory.js';
 import { createRequire } from 'node:module';
@@ -103,6 +104,8 @@ const RESULT_CARRY_BUDGET_MS = 2_000;
 // "threw" path instead of at the wall ceiling. A fixed sentence: it names no
 // host detail and no stack, because there is nothing readable to name.
 const UNREADABLE_REJECTION_SENTENCE = 'the script threw a value that could not be read';
+// How the engine's own refusal of a block reads once flattened.
+const OUT_OF_MEMORY = 'InternalError: out of memory';
 
 // ADR-0102 D3: compile the engine's WebAssembly once per process and build every
 // run's instance from that compiled `WebAssembly.Module`. Without this, every run
@@ -414,8 +417,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // deferred QuickJS promises drained by the pump loop, never
     // `newAsyncifiedFunction`.
     const wasm = await compiledSandboxWasm();
-    const lease = wasm && this.memories.lease(wasm);
-    const mod = await newQuickJSWASMModule(lease?.variant ?? RELEASE_SYNC);
+    const lease = this.memories.lease(wasm);
+    const mod = await newQuickJSWASMModule(lease.variant);
     const start = Date.now();
     const wallCeiling = Math.max(this.opts.wallCeilingMs, args.timeoutMs);
     // [#44798] What the body asks of the database gives up a lock in time for this
@@ -426,7 +429,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
   /** One run in its own module, begun at `start` and cut off `wallCeiling` later. */
   private async executeIn(
     mod: Awaited<ReturnType<typeof newQuickJSWASMModule>>,
-    lease: EngineLease | undefined,
+    lease: EngineLease,
     args: BodyRun,
     start: number,
     wallCeiling: number,
@@ -437,6 +440,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     const vm = runtime.newContext();
     runtime.setMemoryLimit(args.memoryMb * 1024 * 1024);
     runtime.setMaxStackSize(512 * 1024);
+    const memory = limitBodyMemory(mod, vm, args.memoryMb);
 
     // Budget accounting (ADR-0102 D1). `args.timeoutMs` is a CPU-time budget: the
     // sum of VM-active slices (the initial eval + each `executePendingJobs`), NOT
@@ -471,6 +475,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // added to finished `cpuMs` it is total CPU. Cuts a runaway synchronous loop
     // the instant the CPU budget (or the wall ceiling) is exceeded.
     runtime.setInterruptHandler(() => {
+      if (memory.over) return true;
       if (ownDeadline !== undefined) return Date.now() > ownDeadline;
       const inFlight = Date.now() - sliceStart;
       if (cpuMs + inFlight <= cpuBudget && !deferreds.isOver()) return false;
@@ -575,7 +580,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
                   sliceStart = Date.now();
                 }
               },
-              allowExtraMemory: (bytes) => runtime.setMemoryLimit(args.memoryMb * 1024 * 1024 + bytes),
+              allowExtraMemory: (bytes) => {
+                runtime.setMemoryLimit(args.memoryMb * 1024 * 1024 + bytes);
+                memory.allowExtra(bytes);
+              },
               faultMark: SANDBOX_FAULT_PROP,
               refusal: (reason) => new SandboxError(
                 `${args.origin.kind} '${args.origin.name}' changed ctx.result, but the change cannot be carried back: ${reason}. `
@@ -600,7 +608,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       if (args.isExpression) {
         const wrapped = `globalThis.__result = JSON.stringify((function(){ return (${args.source}); })());`;
         sliceStart = Date.now();
-        const result = vm.evalCode(wrapped);
+        const result = memory.runBody(() => vm.evalCode(wrapped));
         cpuMs += Date.now() - sliceStart;
         if (result.error) {
           const budget = budgetError(0);
@@ -619,6 +627,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const resH = vm.getProp(vm.global, '__result');
         const resStr = vm.dump(resH);
         resH.dispose();
+        memory.settle();
         const value = resStr === undefined || resStr === null || resStr === 'null'
           ? undefined
           : safeJsonParse(resStr);
@@ -746,7 +755,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       };
 
       sliceStart = Date.now();
-      const evalRes = vm.evalCode(wrapped, BODY_FILENAME);
+      const evalRes = memory.runBody(() => vm.evalCode(wrapped, BODY_FILENAME));
       cpuMs += Date.now() - sliceStart;
       if (evalRes.error) {
         const budget = budgetError(0);
@@ -805,7 +814,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         }
 
         sliceStart = Date.now();
-        const pending = runtime.executePendingJobs();
+        const pending = memory.runBody(() => runtime.executePendingJobs());
         cpuMs += Date.now() - sliceStart;
         if (pending.error) {
           // An interrupt (CPU budget / wall ceiling hit mid-slice) surfaces here
@@ -921,6 +930,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // can say so instead of dropping them silently (#4345).
           const droppedRecordWrites =
             args.ctx.record !== undefined ? readRecordWritesJson(vm) : undefined;
+          // What the body kept is judged here: the comparison below is the runner's.
+          memory.settle();
           // …and, last, what the body did to `ctx.result`: worked out here in
           // full, applied by the caller. Throws when it cannot be carried.
           const resultChange = args.resultChange === 'carry' ? resultCarry?.close() : undefined;
@@ -945,6 +956,17 @@ export class QuickJSScriptRunner implements ScriptRunner {
         idle = pending.value > 0 ? 0 : idle + 1;
         pumps++;
       }
+    } catch (err) {
+      // A run that went over its memory ends as one block above the limit does,
+      // whatever else came of it. Both name the limit in the message, which the
+      // log and a job's run history keep; the caller's sentence stays short.
+      if (memory.over) {
+        throw new SandboxError(`${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY} (its memory limit is ${args.memoryMb} MB)`, OUT_OF_MEMORY);
+      }
+      if (err instanceof SandboxError && err.message === `${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY}`) {
+        err.message += ` (its memory limit is ${args.memoryMb} MB)`;
+      }
+      throw err;
     } finally {
       // First, before anything here waits or frees: no answer is taken any more.
       deferreds.ended = true;
@@ -992,8 +1014,6 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // to `vm.dispose()`, so no late host rejection can register a new one in
       // between.
       releaseEngineRefusalHandles(vm, bodyPromise);
-      crossing?.dispose();
-      resultCarry?.dispose();
       // Dispose the context, and never the runtime. Freeing the runtime runs an
       // assertion of the engine (`list_empty(&rt->gc_obj_list)`) that aborts when
       // the engine's own collector has left something behind, as it does once a
@@ -1004,8 +1024,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // `QuickJSWASMModule` has no dispose(); GC reclaims its instance. The memory
       // goes back to the runner last: a teardown that throws never gets here, and
       // its memory is not used again.
-      vm.dispose();
-      lease?.release();
+      // After a run that went over its memory not even the context: an engine that
+      // had no room may have lost track of what it holds. It is cut off all the
+      // same, and its memory is dropped.
+      if (!memory.over) {
+        crossing?.dispose();
+        resultCarry?.dispose();
+        vm.dispose();
+      }
+      lease.release();
     }
   }
 

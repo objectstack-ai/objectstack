@@ -15,6 +15,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 vi.mock('playwright-core', () => {
   const page = {
     goto: async () => undefined,
+    on: () => undefined,
     waitForFunction: async () => undefined,
     evaluate: async () => true,
     pdf: async () => Buffer.from('%PDF-1.4 staged'),

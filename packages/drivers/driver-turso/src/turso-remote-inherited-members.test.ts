@@ -458,6 +458,8 @@ describe('members inherited unchanged, and true on the remote face', () => {
     // [#41874] Off the MySQL family: no collation, and no connection read on either face.
     await expect(remote.textCollationForNewTables()).resolves.toBeNull();
     await expect(local.textCollationForNewTables()).resolves.toBeNull();
+    // [#45965] Nor a product name.
+    expect(remote.serverProduct).toBeUndefined();
     expect(remote.temporalFilterValue('probe_t', 'name', 'x')).toBe(local.temporalFilterValue('probe_t', 'name', 'x'));
     expect(remote.temporalFilterColumnSql('probe_t', 'name', '"name"')).toBe(
       local.temporalFilterColumnSql('probe_t', 'name', '"name"'),

@@ -121,6 +121,7 @@ import { listDraftPreference, listDraftScope, useListDraft } from './listDraftSt
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
 import { mayManageViews, sharedViewItemKey, useBuiltInListStaging, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
 import { useDesignModeActive, useDesignModeChange } from '../layout/designMode.js';
+import { designModeRecordSource, useDesignModeRecordRefusal } from './designModeRecords.js';
 import { sharedMappingDoors } from './objectViewSharedMapping.js';
 import { useObjectViewNewField, useStagedPersonalColumns, viewWithColumn, viewWithoutStaged, listStateWithoutStaged, boardWithoutStaged } from './objectViewNewField.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
@@ -788,6 +789,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // is staged for the open view under the mode (`useSharedViewStaging`,
     // below) is the view the list shows until 「Save」 or 「Cancel」 on the bar.
     const designModeActive = useDesignModeActive();
+    // objectstack#46419 — and no record is written from the list meanwhile.
+    const designModeRefusal = useDesignModeRecordRefusal();
     const sharedViewKey = baseView?.id && !personalViewIds.has(baseView.id) && isSavedViewId(savedViews, String(baseView.id))
         ? sharedViewItemKey(objectDef.name, String(baseView.id))
         : null;
@@ -1326,7 +1329,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // served (objectstack#30390).
         objectLabel: servedObjectLabel(objectDef, language, objectLabel),
         objectDef,
-        dataSource,
+        dataSource: designModeRecordSource(dataSource, designModeRefusal),
         onEdit,
         onRefresh: refreshData,
         onConfirm: confirmHandler,
@@ -1611,6 +1614,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         fieldCreation: newField.fieldCreation,
         fieldEditing: newField.fieldEditing,
         stagedFields: newField.stagedFields,
+        designModeRefusal,
     });
 
     // objectstack#25992 slice 9: the merged views and the plugin's `ObjectViewSchema`

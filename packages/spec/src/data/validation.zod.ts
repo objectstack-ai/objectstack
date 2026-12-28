@@ -38,8 +38,9 @@ import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
  * no-ops. Use the layer that already does each one correctly:
  *
  * - **Uniqueness** → a unique **index** whose scope is stated (`ObjectSchema.indexes`, with
- *   `unique: 'organization'` for one holder per organization or `unique: 'global'` for one
- *   across the whole installation — ADR-0120; `partial` for a scoped/conditional constraint),
+ *   `unique: 'organization'` for one holder per organization, `unique: 'company'` for one per
+ *   company (by the company the record names) or `unique: 'global'` for one across the whole
+ *   installation — ADR-0120; `partial` for a scoped/conditional constraint),
  *   or field-level `unique`. A SELECT-then-INSERT "rule" is inherently racy (TOCTOU); a DB
  *   unique constraint is not.
  * - **Async / remote validation** → a client-form concern (`debounce`/`validatorUrl` only mean

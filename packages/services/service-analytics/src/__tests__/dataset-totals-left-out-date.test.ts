@@ -2,7 +2,10 @@
 
 /**
  * [#46357] A `totals` grouping that leaves a date out is not grouped by it, and
- * the date's range still narrows its rows.
+ * the date's range still narrows its rows. [#46376] Nor is the main grid grouped
+ * by a date that is only a window, whatever `dateGranularity` the selection has.
+ * [#46402] A date that states its own `granularity` without being a dimension IS
+ * grouped by, and each of its rows has the numbers of its own bucket.
  *
  * The totals pass re-runs the selection over a subset of its dimensions. It used
  * to keep the selection's `timeDimensions` and `dateGranularity` as they were, so
@@ -108,6 +111,18 @@ function expected(grouping: string[], lines: Line[], keys: Keys = MONTHLY) {
   }));
 }
 
+/** March and April by one grouping, each number beside the same number two months before. */
+function compared(grouping: string[]) {
+  const now = LINES.filter((l) => l.day >= '2026-03-01' && l.day <= '2026-04-30');
+  const before = LINES.filter((l) => l.day >= '2026-01-01' && l.day <= '2026-02-28')
+    .map((l) => ({ ...l, day: l.day.replace(/-0(\d)-/, (_, m) => `-0${Number(m) + 2}-`) }));
+  const earlier = expected(grouping, before);
+  return expected(grouping, now).map((row: Record<string, unknown>) => {
+    const match = earlier.find((e: Record<string, unknown>) => grouping.every((d) => e[d] === row[d])) as Record<string, unknown>;
+    return { ...row, ...Object.fromEntries(BASE_MEASURES.map((m) => [`${m}__compare`, match[m]])) };
+  });
+}
+
 /** A driver may answer a decimal as text; the order of the rows is not under test. */
 const plain = (rows: ReadonlyArray<Record<string, unknown>>) =>
   rows
@@ -188,22 +203,41 @@ for (const { label, config } of CELLS) {
         });
 
         it(`${face}, ${spelling}: compareTo, each total beside the same total one period before`, async () => {
-          const now = LINES.filter((l) => l.day >= '2026-03-01' && l.day <= '2026-04-30');
-          // The two months before; a kept month is compared with the month two before it.
-          const before = LINES.filter((l) => l.day >= '2026-01-01' && l.day <= '2026-02-28')
-            .map((l) => ({ ...l, day: l.day.replace(/-0(\d)-/, (_, m) => `-0${Number(m) + 2}-`) }));
-          const compared = (grouping: string[]) => {
-            const earlier = expected(grouping, before);
-            return expected(grouping, now).map((row: Record<string, unknown>) => {
-              const match = earlier.find((e: Record<string, unknown>) => grouping.every((d) => e[d] === row[d])) as Record<string, unknown>;
-              return { ...row, ...Object.fromEntries(BASE_MEASURES.map((m) => [`${m}__compare`, match[m]])) };
-            });
-          };
           expect(await totalsOf(face, {
             dimensions: ['machine', 'day'], ...byMonth(['2026-03-01', '2026-04-30']), compareTo: { kind: 'previousPeriod', dimension: 'day' },
           }, GROUPINGS)).toEqual(GROUPINGS.map((g) => plain(compared(g))));
         });
       }
+
+      // The date is a window and no dimension; #46376. `[]` is a single-number tile.
+      it.each([[['machine']], [[]]])(`${face}: the main grid by %j, a window beside dateGranularity, against the period before`, async (dimensions: string[]) => {
+        const answer = await faces[face]!.queryDataset(DATASET, {
+          dimensions, measures: MEASURES, ...BY_MONTH.lowered!(['2026-03-01', '2026-04-30']), compareTo: { kind: 'previousPeriod', dimension: 'day' },
+        } as DatasetSelection);
+        expect(plain(answer.rows)).toEqual(plain(compared(dimensions)));
+        expect(answer.fields.map((f) => f.name)).not.toContain('day');
+      });
+
+      // The entry states `granularity` and the date is no dimension; #46402.
+      it.each([[['machine']], [[]]])(`${face}: the main grid by %j and a date's own bucket, each row with its own numbers`, async (dimensions: string[]) => {
+        const ask = async (selection: Partial<DatasetSelection>) =>
+          faces[face]!.queryDataset(DATASET, { dimensions, measures: MEASURES, ...selection } as DatasetSelection);
+
+        const answer = await ask({ ...BY_MONTH.stated!(['2026-03-01', '2026-04-30']), compareTo: { kind: 'previousPeriod', dimension: 'day' }, totals: { groupings: [dimensions] } });
+        expect(plain(answer.rows)).toEqual(plain(compared([...dimensions, 'day'])));
+        // The answer names the bucket, so a caller can tell the rows apart.
+        expect(answer.fields.map((f) => f.name)).toContain('day');
+        expect(plain(answer.totals![0]!.rows)).toEqual(plain(compared(dimensions)));
+
+        // No range and no comparison, and every measure filtered: no unfiltered query brings the rows.
+        const filtered = await ask({ ...BY_MONTH.stated!(), measures: ['taken', 'back'] });
+        expect(plain(filtered.rows)).toEqual(plain(expected([...dimensions, 'day'], LINES)
+          .map((row: Record<string, unknown>) => Object.fromEntries([...dimensions, 'day', 'taken', 'back'].map((k) => [k, row[k]])))));
+
+        // The bucketed date and the compared date are two dates.
+        const byDue = await ask({ timeDimensions: [{ dimension: 'day', dateRange: ['2026-03-01', '2026-04-30'] }, { dimension: 'due', granularity: 'year' }], compareTo: { kind: 'previousPeriod', dimension: 'day' } });
+        expect(plain(byDue.rows)).toEqual(plain(compared(dimensions).map((row) => ({ ...row, due: '2026' }))));
+      });
 
       it(`${face}: two dates, each kept with its own bucket and left out without one`, async () => {
         const groupings = [['day'], ['due'], ['machine', 'due'], ['machine'], []];

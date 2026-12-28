@@ -127,10 +127,12 @@ objectExtensions: [{
   target (or one you add), right after or before a member of that group.
 - **`{ group: { key, label, … }, after | before }`** adds a field group of your own, right
   after or before one of the target's groups. Its `fields` may name only fields you add.
-- **`{ list, after | before, label?, columns? }`** puts a child list of your own package (a
+- **`{ list, after | before, label?, columns?, recordLink? }`** puts a child list of your own package (a
   child object of your package with a lookup to the target, or `object.field`) right after
   or before one of the target's tabs, with that tab's own title and columns (each column a
   field of the child, checked by `os validate` as a `relatedLists` entry's columns are).
+  `recordLink: { recordId: '<lookup>' }` makes its rows open the record that lookup names
+  ([Pages](/docs/ui/pages#a-related-list-whose-rows-open-another-record-recordlink)).
 
 **A child list on another app package's object builds only inside one artifact.** The child
 object's lookup names an object your package does not define (`acme_contract` pointing at

@@ -9298,8 +9298,9 @@ export class ObjectStackClient {
      * detail objects whose records of the same company go along; the others keep
      * their company. Where `details[].remaining` is not zero, ask again for the
      * moved records of one former company with `from` set to it. A move keeps
-     * the owner. A sharing rule with `withinRecordCompany` then shares the
-     * record by its new company.
+     * the owner. Who has the record scope `company` then reaches the record by
+     * its new company, and a sharing rule with `withinRecordCompany` shares it by
+     * that company; nobody else's access changes.
      */
     moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
         const route = this.getRoute('data');

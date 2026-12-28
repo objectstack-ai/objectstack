@@ -671,7 +671,7 @@ describe('[#42658] a refusal for a hierarchy record scope the deployment does no
 });
 
 describe('[#42658] an own set offers only the record scopes the deployment enforces', () => {
-  const ALL = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+  const ALL = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'];
   const enforced = (enabled: boolean) => async (): Promise<unknown> => ({ capabilities: { hierarchyScopes: { enabled } } });
 
   /** `south_export` with edit on (so both scope selects are drawn), over an adapter whose discovery answers `discovery`. */
@@ -705,17 +705,17 @@ describe('[#42658] an own set offers only the record scopes the deployment enfor
     ['the key absent', async () => ({ capabilities: {} })],
     ['an unreadable discovery', async () => { throw new Error('discovery unreachable'); }],
     ['no adapter', null],
-  ])('%s: the object default, own and the whole organization, on both selects', async (_name, discovery) => {
+  ])('%s: the object default, own, the company and the whole organization, on both selects', async (_name, discovery) => {
     await openSet(discovery);
-    expect(choices('permission-set-read-scope')).toEqual(['', 'own', 'org']);
-    expect(choices('permission-set-write-scope')).toEqual(['', 'own', 'org']);
+    expect(choices('permission-set-read-scope')).toEqual(['', 'own', 'company', 'org']);
+    expect(choices('permission-set-write-scope')).toEqual(['', 'own', 'company', 'org']);
   });
 
   it('a scope the set already stores stays listed and selected, on its own select only', async () => {
     await openSet(enforced(false), { readScope: 'unit' });
-    expect(choices('permission-set-read-scope')).toEqual(['', 'own', 'unit', 'org']);
+    expect(choices('permission-set-read-scope')).toEqual(['', 'own', 'unit', 'company', 'org']);
     expect(screen.getByTestId('permission-set-read-scope')).toHaveValue('unit');
-    expect(choices('permission-set-write-scope')).toEqual(['', 'own', 'org']);
+    expect(choices('permission-set-write-scope')).toEqual(['', 'own', 'company', 'org']);
     expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
   });
 
@@ -795,7 +795,7 @@ describe('[#42617] the set page says its cells in the served catalog\'s words', 
     const zh = servedMessagesFor(tables, 'zh-CN');
     mountServed('/crm_sales_user/objects', 'zh-CN', zh);
     expect(headers()).toEqual(expect.arrayContaining(['读取', '创建', '编辑', '删除', '记录范围（看）', '记录范围（改）', '导出', '转移', '查看全部', '修改全部']));
-    // Hierarchy depths are offered only where enforced; this page offers own and the whole organization.
+    // Hierarchy depths are offered only where enforced; this page offers own, the company and the whole organization.
     expect(options('permission-set-read-scope')).toEqual(expect.arrayContaining(['本人', '全组织']));
     cleanup();
     mountServed('/crm_sales_user/apps', 'zh-CN', zh);

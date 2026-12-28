@@ -969,6 +969,19 @@ export {
   type ReadableParentIdsEngine,
 } from './readable-parent-ids.js';
 
+// [ADR-0117 D6] The records a `company` depth reaches, as a filter and for one row.
+export {
+  COMPANY_REACH_FIELD,
+  NO_COMPANY_REACHED,
+  companyReachAdmits,
+  companyReachColumns,
+  companyReachFilter,
+  reachesNoCompany,
+  recordsNameACompany,
+  recordsNameAnOrganization,
+  unitedCompanyReach,
+} from './company-reach.js';
+
 // [#11968] Authorization caching SUBSTRATE, TTL-bounded and invalidated over a
 // best-effort cross-node channel — the channel contract and the boot-time
 // posture statement (#11633 §3, Fork 2 → B, ruled 2026-08-25). No cache lives

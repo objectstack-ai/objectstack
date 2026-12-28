@@ -21,7 +21,7 @@ const cel = (source: string) => ({ dialect: 'cel', source });
 
 describe('isStoredAsNull', () => {
   it('answers as the insert does for every field type, flag and blank', () => {
-    const flags = [{}, { required: true }, { multiple: true }, { unique: true }, { unique: 'organization' }, { readonly: true }, { multiple: true, readonly: true }];
+    const flags = [{}, { required: true }, { multiple: true }, { unique: true }, { unique: 'organization' }, { unique: 'company' }, { readonly: true }, { multiple: true, readonly: true }];
     const differing: string[] = [];
     let judged = 0;
     for (const type of FIELD_TYPES) {

@@ -5,8 +5,10 @@ import {
   createChromiumDriver,
   isPrintEngineUnreachable,
   PrintEngineUnreachableError,
+  PrintBrowserAddressRefusedError,
   STABLE_POLLS,
   type ChromiumLauncher,
+  type ResponseHandle,
 } from './chromium-driver.js';
 import type { PrintSessionCookie } from './principal-session.js';
 
@@ -31,6 +33,9 @@ const ENDPOINT_TOKEN = 'endpoint-token-7d1a';
 const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
 
 interface Stage {
+  /** The answers the page's own requests get while it loads. */
+  responses?: ResponseHandle[];
+  ready?: () => Promise<undefined>;
   goto?: () => Promise<unknown>;
   newContext?: () => Promise<unknown>;
   pdf?: () => Promise<Buffer>;
@@ -42,9 +47,15 @@ interface Stage {
 
 function stagedLauncher(stage: Stage) {
   const closed = { context: 0, browser: 0, server: 0, killed: 0 };
+  const listeners: Array<(response: ResponseHandle) => void> = [];
+  const answer = (response: ResponseHandle) => listeners.forEach((listener) => listener(response));
   const page = {
-    goto: vi.fn(stage.goto ?? (async () => undefined)),
-    waitForFunction: vi.fn(async () => undefined),
+    on: vi.fn((_event: 'response', listener: (response: ResponseHandle) => void) => void listeners.push(listener)),
+    goto: vi.fn(async () => {
+      stage.responses?.forEach(answer);
+      return stage.goto?.();
+    }),
+    waitForFunction: vi.fn(stage.ready ?? (async () => undefined)),
     evaluate: vi.fn(async () => true),
     pdf: vi.fn(stage.pdf ?? (async () => Buffer.from('%PDF-1.4'))),
   };
@@ -200,6 +211,51 @@ describe('a browser that cannot be opened is an unreachable engine; a failure af
     const r = await refusalOf(driver.renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 200 }));
     expect([r.code, r.status]).toEqual(['TIMEOUT', 504]);
   });
+});
+
+describe('a browser the deployment refuses by address stops the render (#46351)', () => {
+  const REMOTE = { placement: 'remote' as const, target: `wss://browser.example.com/x?token=${ENDPOINT_TOKEN}`, consoleUrl: 'x' };
+  const REFUSAL = { success: false, error: { code: 'IP_NOT_ALLOWED', message: 'Sign-in is not allowed from your network.' } };
+  const response = (over: Partial<{ url: string; status: number; json: () => Promise<unknown> }> = {}): ResponseHandle => ({
+    url: () => over.url ?? 'http://127.0.0.1:3000/api/v1/auth/get-session',
+    status: () => over.status ?? 403,
+    json: over.json ?? (async () => REFUSAL),
+  });
+
+  it('403 IP_NOT_ALLOWED from the console answers SERVICE_UNAVAILABLE / 503 before the budget, and closes everything', async () => {
+    const { launcher, closed, page } = stagedLauncher({ responses: [response()], ready: () => never() });
+    const started = Date.now();
+    let thrown: unknown;
+    await createChromiumDriver(REMOTE, launcher)
+      .renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 5_000 })
+      .catch((err: unknown) => void (thrown = err));
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(thrown).toBeInstanceOf(PrintBrowserAddressRefusedError);
+    // The browser answered: the service must not record the engine as down.
+    expect(isPrintEngineUnreachable(thrown)).toBe(false);
+    const r = thrown as { code: unknown; status: unknown; message: string };
+    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    expect(r.message).toContain('allowed_ip_ranges');
+    expect(r.message).not.toContain(ENDPOINT_TOKEN);
+    expect(r.message).not.toContain(COOKIE.value);
+    expect(page.pdf).not.toHaveBeenCalled();
+    expect(closed).toMatchObject({ context: 1, browser: 1 });
+  });
+
+  for (const [label, other] of [
+    ['another refusal code', response({ json: async () => ({ error: { code: 'PERMISSION_DENIED' } }) })],
+    ['a body that is not JSON', response({ json: async () => Promise.reject(new Error('not JSON')) })],
+    ['a JSON null body', response({ json: async () => null })],
+    ['another origin', response({ url: 'https://elsewhere.example.com/api' })],
+    ['a data URL', response({ url: 'data:text/plain,x' })],
+    ['another status', response({ status: 200 })],
+  ] as const) {
+    it(`${label} does not stop the print`, async () => {
+      const { launcher } = stagedLauncher({ responses: [other] });
+      const pdf = await createChromiumDriver(REMOTE, launcher).renderPdf({ url: URL_, cookie: COOKIE, timeoutMs: 5_000 });
+      expect(pdf.toString()).toContain('%PDF');
+    });
+  }
 });
 
 describe('one budget bounds the whole render', () => {

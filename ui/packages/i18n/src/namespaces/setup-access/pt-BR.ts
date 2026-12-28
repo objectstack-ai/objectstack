@@ -663,6 +663,7 @@ const pt = {
           own_and_reports: "registros próprios, os das pessoas que ela lidera e os visíveis por padrão",
           unit: "registros do departamento da pessoa e os visíveis por padrão",
           unit_and_below: "registros do departamento da pessoa e dos departamentos abaixo dele e os visíveis por padrão",
+          company: "todos os registros da empresa da pessoa e os visíveis por padrão",
           org: "registros de qualquer proprietário da organização e os visíveis por padrão",
           default: "conforme o padrão (“{{owd}}”)",
           rowRule: "somente os que as regras de linha permitem ver (conjunto de permissões: {{sets}})",
@@ -977,6 +978,7 @@ const pt = {
         deleteTransfer: "excluir, gerenciar a lixeira ou transferir em “{{obj}}”",
         export: "exportar em “{{obj}}”", guestWildcard: "acesso a todos os objetos",
         guestEdit: "editar em “{{obj}}”", guestDeleteOwn: "excluir os próprios em “{{obj}}”",
+        guestCompanyScope: "o escopo de registros “Própria empresa” em “{{obj}}”",
       },
       adj: {
         adjust: "Ajustar", done: "Concluir o ajuste", intro: "ajustes sobre o padrão de {{app}}: {{n}}",

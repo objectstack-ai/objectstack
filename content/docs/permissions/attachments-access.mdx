@@ -108,7 +108,8 @@ sharing at the caller's write depth, the master of a `controlled_by_parent`
 parent, and both legs of an on-behalf-of (agent) request — so a caller who can
 update the parent record by id can also attach files to it, and a caller who
 cannot, still cannot. A caller whose write depth on the parent object is
-`unit`, `unit_and_below` or `org` attaches wherever that depth lets them update.
+`unit`, `unit_and_below`, `company` or `org` attaches wherever that depth lets them
+update.
 
 The same rule governs every check that asks about the parent: attaching,
 detaching or editing another user's attachment, re-pointing an attachment to

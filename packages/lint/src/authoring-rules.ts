@@ -203,6 +203,7 @@ import { validateCustomizationNamespace } from './validate-customization-namespa
 import {
   lintUniqueDeclarations,
   lintUnscopedDeclaredIndexes,
+  lintCompanyUniqueScope,
   lintLegacyOrganizationComposites,
   lintInlineEditBulk,
   lintFieldReferenceShapes,
@@ -213,6 +214,7 @@ import {
 import { objectExtensionsByTarget, objectsAsServed } from './object-graph.js';
 import { subjectCollection, subjectExtensions } from './subject-reads.js';
 
+import { isCompanyUnique } from '@objectstack/spec/data';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { UserTextParams } from './finding-user-text.js';
 import type { StoredObjectExtension } from './object-graph.js';
@@ -789,6 +791,18 @@ const RUNTIME_REFUSED_BY_THE_DOOR_PARSE =
   'gates `os lint`, which never parses.';
 
 /**
+ * [ADR-0120, note of 2026-12-27] `lintCompanyUniqueScope` at the runtime door.
+ * An object's own declaration is refused by the same parse, with the same
+ * sentence. An extension's needs the object it extends, which the registry has
+ * and judges by at every merge.
+ */
+const RUNTIME_JUDGED_BY_PARSE_OR_MERGE =
+  'Judged by another door at this surface: ObjectSchema refuses an object\'s own `unique: \'company\'` ' +
+  'where its records have no company (INVALID_METADATA / 422) before the authoring gate runs, and the ' +
+  'registry judges an extension\'s against the object it extends at every merge, builds no index for ' +
+  'it and names it. The rule gates `os lint`, which never parses.';
+
+/**
  * `ExprIssue` is the one rule finding that carries no rule id of its own — it
  * predates the `{ rule, path, hint }` shape every other rule settled on. Given
  * one here so `os lint --json` and the docs can name it like any other.
@@ -831,6 +845,33 @@ function stackExpressionFindings(stack: AnyRec, ctx: AuthoringRuleContext): Auth
 function subjectObjects(stack: AnyRec): unknown[] {
   const objects = subjectCollection(stack, 'objects');
   return Array.isArray(objects) ? objects : [];
+}
+
+/**
+ * The extensions `lintCompanyUniqueScope` judges: each one that declares
+ * `unique: 'company'`, beside the object it extends where the stack or one of
+ * its package bodies declares it. The objects are looked up only when there is
+ * such an extension, so a stack without one is judged from its own objects.
+ */
+function companyUniqueExtensions(stack: AnyRec): Array<{ target: any; path: string; body: any }> {
+  const extensionKeys = subjectExtensions(stack);
+  const packages = Array.isArray(extensionKeys.packages) ? (extensionKeys.packages as any[]) : undefined;
+  const levels: Array<{ body: any; at: string }> = packages
+    ? packages.map((entry, j) => ({ body: entry?.manifest, at: `packages[${j}].manifest.` }))
+    : [{ body: extensionKeys, at: '' }];
+  const asking = levels.flatMap(({ body, at }) =>
+    (Array.isArray(body?.objectExtensions) ? body.objectExtensions : [])
+      .map((ext: any, i: number) => ({ body: ext, path: `${at}objectExtensions[${i}]` }))
+      .filter(({ body: ext }: { body: any }) =>
+        [...Object.values<any>(ext?.fields ?? {}), ...(Array.isArray(ext?.indexes) ? ext.indexes : [])]
+          .some((entry) => isCompanyUnique(entry?.unique))));
+  if (asking.length === 0) return [];
+  const held = [stack.objects, ...(packages ?? []).map((entry) => entry?.manifest?.objects)]
+    .flatMap((list) => (Array.isArray(list) ? list : []));
+  return asking.flatMap(({ body, path }) => {
+    const target = held.find((object: any) => typeof object?.name === 'string' && object.name === body.extend);
+    return target ? [{ target, path, body }] : [];
+  });
 }
 
 // ─── The registry ───────────────────────────────────────────────────
@@ -3125,6 +3166,26 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaceReason: RUNTIME_REFUSED_BY_THE_DOOR_PARSE,
     run: (stack) =>
       lintUnscopedDeclaredIndexes(subjectObjects(stack)).map((f) => ({
+        severity: f.severity === 'suggestion' ? ('info' as const) : f.severity,
+        rule: f.rule,
+        where: f.where,
+        path: f.path,
+        message: f.message,
+        hint: f.fix ?? '',
+      })),
+  },
+  // `unique: 'company'` where the records name no company. Gating: no key
+  // can enforce it, and it is never narrowed to another scope.
+  {
+    name: 'lintCompanyUniqueScope',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/data-model-rules.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_JUDGED_BY_PARSE_OR_MERGE,
+    run: (stack) =>
+      lintCompanyUniqueScope(subjectObjects(stack) as any[], companyUniqueExtensions(stack)).map((f) => ({
         severity: f.severity === 'suggestion' ? ('info' as const) : f.severity,
         rule: f.rule,
         where: f.where,

@@ -75,6 +75,21 @@ describe('runFilesToReferencesMigration (#3617)', () => {
     expect(await isDataMigrationVerified(engine, MIGRATION)).toBe(false);
   });
 
+  it('leaveRecords: the record is read and not converted, and the gate stays closed while the rest is', async () => {
+    const legacy = '/api/v1/storage/files/f1';
+    const engine = fakeEngine({
+      product: [{ id: 'p1', image: legacy }, { id: 'p2', image: '/api/v1/storage/files/f2' }],
+      sys_file: ['f1', 'f2'].map((id, i) => ({ id, ref_object: 'product', ref_id: `p${i + 1}`, ref_field: 'image', status: 'committed' })),
+    });
+
+    const result = await run(engine, { apply: true, leaveRecords: [{ object: 'product', recordId: 'p1' }] });
+
+    expect(engine.tables.product.map((r) => r.image)).toEqual([legacy, 'f2']);
+    expect(result.backfill).toMatchObject({ scannedRecords: 2, converted: 1 });
+    expect(result.gateFailures).toEqual([expect.stringContaining('1 record(s) hold a file value this run may not convert')]);
+    expect(await isDataMigrationVerified(engine, MIGRATION)).toBe(false);
+  });
+
   it('apply + clean reconciliation records a verified flag — the gate opens', async () => {
     const engine = fakeEngine({
       product: [{ id: 'p1', image: '/api/v1/storage/files/f1' }],
