@@ -170,12 +170,9 @@ import {
     buildRolledBackBatchResponse,
     buildUpdateManyResponse,
     createManyData,
-    databaseMakesKey,
-    deleteManyData,
-    insertManyData,
-    locateBatchCause,
-    owningCompaniesOf,
-    reconcileStoppedBatch,
+    databaseMakesKey, owningCompaniesOf,
+    deleteManyData, insertManyData,
+    locateBatchCause, reconcileStoppedBatch,
     runAtomicBatch,
     runAtomicBatchData,
     runBatchDataLoop,
@@ -6049,16 +6046,12 @@ export class ObjectStackProtocolImplementation implements
 
     /** [#44981] Whether the database makes the key of a new `object` row sent without an id (`IDataDriver.databaseMakesKey`). */
     databaseMakesKey(request: { object: string, context?: any }): Promise<boolean> {
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof databaseMakesKey> = { get engine() { return readEngine(); } };
-        return databaseMakesKey.call(host, request);
+        return databaseMakesKey(this.engine, request);
     }
 
-    /** [#44091] The company a create of each of these rows would be given, `null` for none: how an import finds the record of a row's own company. Never an answer to a caller. */
+    /** [#44091] The company a create of each of these rows would be given, `null` for none: how an import finds the record of a row's own company. ⛔ Never an answer to a caller. */
     owningCompaniesOf(request: { object: string, records: any[], context?: any }): Promise<Array<string | null>> {
-        const readEngine = () => this.engine;
-        const host: ThisParameterType<typeof owningCompaniesOf> = { get engine() { return readEngine(); } };
-        return owningCompaniesOf.call(host, request);
+        return owningCompaniesOf(this.engine, request);
     }
     
     updateManyData(request: UpdateManyDataRequest & { context?: any }): Promise<BatchUpdateResponse> {

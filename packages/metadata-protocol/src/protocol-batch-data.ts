@@ -970,9 +970,9 @@ export async function insertManyData(
  * or the driver has no such member, as `IDataDriver` says to read its absence.
  */
 export async function databaseMakesKey(
-    this: Pick<BatchDataHost, 'engine'>,
+    engine: BatchDataHost['engine'],
     request: { object: string, context?: any }): Promise<boolean> {
-    const driver = (this.engine as { getDriverForObject?: (object: string) => IDataDriver | undefined })
+    const driver = (engine as { getDriverForObject?: (object: string) => IDataDriver | undefined })
         .getDriverForObject?.(request.object);
     if (typeof driver?.databaseMakesKey !== 'function') return false;
     const transaction = request.context?.transaction;
@@ -985,9 +985,8 @@ export async function databaseMakesKey(
  * row with another company's record.
  */
 export async function owningCompaniesOf(
-    this: Pick<BatchDataHost, 'engine'>,
+    engine: BatchDataHost['engine'] & { owningCompaniesOfNewRows?: (object: string, records: any[], context?: any) => Promise<Array<string | null>> },
     request: { object: string, records: any[], context?: any }): Promise<Array<string | null>> {
-    const engine = this.engine as { owningCompaniesOfNewRows?: (object: string, records: any[], context?: any) => Promise<Array<string | null>> };
     if (typeof engine.owningCompaniesOfNewRows !== 'function') {
         throw new Error('owningCompaniesOf requires an engine that says which company a new record is given.');
     }

@@ -26,7 +26,10 @@ function memoryDriver(stores: Record<string, Row[]>) {
   const driver: any = {
     name: 'memory', version: '0.0.0', supports: {},
     connect: async () => {}, disconnect: async () => {}, checkHealth: async () => true, execute: async () => null,
-    find: async (o: string, ast: any) => (stores[o] ?? []).filter((r) => matches(r, ast?.where)).map((r) => ({ ...r })),
+    find: async (o: string, ast: any) => {
+      const rows = (stores[o] ?? []).filter((r) => matches(r, ast?.where));
+      return (typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows).map((r) => ({ ...r }));
+    },
     findOne: async (o: string, ast: any) => (await driver.find(o, ast))[0] ?? null,
     create: async (o: string, data: Row) => {
       const row: Row = { ...data, id: data.id ?? `${o}_${(stores[o] ??= []).length + 1}` };
