@@ -1067,6 +1067,113 @@ describe('#15225 / #15813 — a published BulkDataEvent names the organization t
     expect(() => bulkEvent()).not.toThrow();
   });
 
+  describe('under `single` there is no wall to name one: the install’s only organization is named (ADR-0131 D9)', () => {
+    const organization = {
+      name: 'sys_organization',
+      label: 'Organization',
+      tenancy: { enabled: false },
+      fields: { id: { name: 'id', type: 'text' as const, primaryKey: true }, name: { name: 'name', type: 'text' as const } },
+    };
+    const settings = {
+      name: 'settings_row',
+      label: 'Settings row',
+      tenancy: { enabled: false },
+      fields: { id: { name: 'id', type: 'text' as const, primaryKey: true }, status: { name: 'status', type: 'text' as const } },
+    };
+
+    beforeEach(() => {
+      engine.setTenancyPostureProvider(() => 'single');
+      engine.registry.registerObject(organization as any);
+      // The wall answers `none` for every operation of a `single` install.
+      recorded = { kind: 'none' };
+    });
+
+    const organizations = async (...ids: string[]) => {
+      for (const id of ids) await engine.insert('sys_organization', { id, name: id }, { context: { isSystem: true } } as any);
+    };
+    const rows = () => seed([
+      { amount: '1', status: 'open', organization_id: ACTIVE_ORG },
+      { amount: '2', status: 'open', organization_id: ACTIVE_ORG },
+    ]);
+
+    it.each([
+      ['a person', { userId: 'usr_member', tenantId: ACTIVE_ORG, posture: 'MEMBER' }],
+      ['a person whose active organization is some other value', { userId: 'usr_member', tenantId: OTHER_ORG, posture: 'MEMBER' }],
+      ['a system context that carries none', { isSystem: true }],
+    ])('exactly one organization: a predicate update and delete by %s name it', async (_who, context) => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+
+      await sweepUpdate(context);
+      await sweepDelete(context);
+
+      expect(published.map((e) => e.type)).toEqual(['data.records.updated', 'data.records.deleted']);
+      for (const i of [0, 1]) {
+        expect(bulkEvent(i).matched).toBe(2);
+        expect(bulkEvent(i).organizationId).toBe(ACTIVE_ORG);
+      }
+    });
+
+    it('two organizations: ABSENT, never the caller’s active one, and an organization added later is seen', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      await sweepUpdate(member);
+      expect(bulkEvent().organizationId).toBe(ACTIVE_ORG);
+
+      await organizations(OTHER_ORG);
+      published.length = 0;
+      await sweepUpdate(member);
+
+      expect(bulkEvent().matched).toBe(2);
+      expect(hasOrgKey()).toBe(false);
+    });
+
+    it('no organization, and an object not scoped to one: ABSENT', async () => {
+      await engine.insert('invoice', [{ amount: '1', status: 'open', organization_id: ACTIVE_ORG }], { context: sysCtx } as any);
+      published.length = 0;
+      await sweepUpdate(member);
+      expect(published).toHaveLength(1);
+      expect(hasOrgKey()).toBe(false);
+
+      await organizations(ACTIVE_ORG);
+      engine.registry.registerObject(settings as any);
+      await engine.insert('settings_row', [{ status: 'open' }], { context: sysCtx } as any);
+      published.length = 0;
+      await engine.update('settings_row', { status: 'done' }, { multi: true, where: { status: 'open' }, context: member } as any);
+      expect(published).toHaveLength(1);
+      expect(hasOrgKey()).toBe(false);
+    });
+
+    it('a count that cannot be read is reported, and the event is still published, ABSENT', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      vi.spyOn(engine, 'systemWriteOrganization').mockRejectedValue(new Error('connection reset'));
+
+      await sweepUpdate(member);
+
+      expect(published).toHaveLength(1);
+      expect(bulkEvent().matched).toBe(2);
+      expect(hasOrgKey()).toBe(false);
+      expect((engine as any).logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining("The organization of a bulk event for 'invoice' could not be read"),
+        expect.objectContaining({ object: 'invoice' }),
+      );
+    });
+
+    it('a walled posture never takes it: one organization in the install, no verdict ⇒ ABSENT', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      recorded = NOT_SET;
+      for (const posture of ['isolated', 'group']) {
+        engine.setTenancyPostureProvider(() => posture);
+        published.length = 0;
+        await sweepUpdate(member);
+        expect(published).toHaveLength(1);
+        expect(hasOrgKey()).toBe(false);
+      }
+    });
+  });
+
   it('BulkDataEventSchema.parse at the publish site stays the validator, the key is fed THROUGH it, and the resolver reads the verdict ALONE', () => {
     // A source pin, on the same terms as the #7809 vocabulary weld next door:
     // the runtime pins above prove the key is emitted; this one proves it is

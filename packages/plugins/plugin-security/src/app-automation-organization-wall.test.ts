@@ -531,7 +531,7 @@ describe('an app-authored elevation is judged by its caller’s organization wal
         await applyAppAutomationOrganizationWall(opCtx, deps);
         expect(typeof opCtx.postHookWriteImageCheck?.evaluate).toBe('function');
         // A predicate update has asked once already, for its event; the seam asks nothing more.
-        deps.callerLayer0.mockClear();
+        vi.mocked(deps.callerLayer0).mockClear();
         await opCtx.postHookWriteImageCheck.evaluate([{ id: 't_1', organization_id: 'org_a' }]);
         expect(deps.callerLayer0).not.toHaveBeenCalled();
       }

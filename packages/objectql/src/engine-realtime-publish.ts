@@ -81,6 +81,7 @@ import { TenantLayer0VerdictSchema } from '@objectstack/spec/security';
 // `/meta` type gate and the engine's stored-row read gate read.
 import { isCapabilityGatedStoredMetadataType } from '@objectstack/metadata-core';
 import { SystemFieldName } from '@objectstack/spec/system';
+import { isFederatedObject } from './federated-object.js';
 import { carriesOwningCompany } from './owning-company-stamp.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { resolveTenantFieldName, carriesOrganization } from './tenancy/system-write-organization.js';
@@ -91,13 +92,14 @@ import type { ObjectQL } from './engine.js';
  * no other; each function's `this` is the `Pick` of the members IT reads. Each
  * is typed AS the class member (an indexed access on the class), so a change
  * to a member's type on the class is a change here too, and naming a member
- * the class does not have is a compile error. All three are getters (see the
- * module header).
+ * the class does not have is a compile error. The three fields are getters
+ * (see the module header); the method is a late-bound call on the engine.
  */
 export interface RealtimePublishHost {
   readonly realtimeService: ObjectQL['realtimeService'];
   readonly logger: ObjectQL['logger'];
   readonly _registry: ObjectQL['_registry'];
+  systemWriteOrganization: ObjectQL['systemWriteOrganization'];
 }
 
 /**
@@ -372,8 +374,8 @@ function eventOrganizationValue(value: unknown): string | undefined {
  *    source and the schema refuses duplicates) ⇒ that organization; two or
  *    more ⇒ absent (⛔ never `tenantId` standing in for a multi-membership
  *    sweep — the option-C mislabel PR #14635's open question 1 rejected);
- *  - `none` (the wall ran and contributed nothing: `single` posture, a
- *    non-tenant or deployment-exempted object, an exempt `PLATFORM_ADMIN`)
+ *  - `none` (the wall ran and contributed nothing: `single` posture, whose
+ *    organization {@link soleInstallOrganizationId} answers, a non-tenant or deployment-exempted object, an exempt `PLATFORM_ADMIN`)
  *    and `deny` (the fail-closed sentinel) ⇒ absent;
  *  - NO recorded verdict (a system context exits the middleware first; no
  *    enforcement layer is mounted; the plugin recorded nothing) ⇒ absent —
@@ -398,6 +400,46 @@ function bulkEventOrganizationId(recordedVerdict: unknown): string | undefined {
     return eventOrganizationValue(verdict.organizationIds[0]);
   }
   return undefined;
+}
+
+/**
+ * [ADR-0131 D9] The organization of a bulk event under `single`, where there is
+ * no wall to name one: the install's organization when exactly one exists.
+ * Every row of a tenant-scoped object then belongs to it, whoever made the
+ * write. `undefined` in every other case.
+ *
+ * The answer is the engine's own `systemWriteOrganization`, the predicate that
+ * decides whose organization a system insert is stamped with, so an event and
+ * a new row never disagree about it. It derives nothing under a walled posture
+ * and nothing where several organizations exist: the caller's active
+ * organization is not consulted, because it says nothing about the rows. Its
+ * count is memoised and dropped when an organization is written, so an event
+ * does not buy a read.
+ *
+ * Only for an object whose rows the engine scopes to an organization, by the
+ * two tests the insert asks: a federated object's rows are the remote's, and an
+ * object with no organization column has none to name.
+ *
+ * A count that cannot be read is reported and names nothing. The write is
+ * stored already and the event is still true without the key.
+ */
+async function soleInstallOrganizationId(
+  host: Pick<RealtimePublishHost, 'logger' | '_registry' | 'systemWriteOrganization'>,
+  object: string,
+): Promise<string | undefined> {
+  const objectSchema = host._registry.getObject(object);
+  if (isFederatedObject(objectSchema as any) || !resolveTenantFieldName(objectSchema)) return undefined;
+  try {
+    const decision = await host.systemWriteOrganization();
+    return decision.kind === 'derived' ? eventOrganizationValue(decision.organizationId) : undefined;
+  } catch (error) {
+    host.logger.warn(
+      `The organization of a bulk event for '${object}' could not be read, so the event is published without one: ` +
+        'a consumer scoped to an organization does not receive it',
+      { object, error },
+    );
+    return undefined;
+  }
 }
 
 /**
@@ -559,13 +601,15 @@ export async function publishDataEvent(
  * whenever the producer cannot assert one. See {@link bulkEventOrganizationId}
  * for what is read, what is deliberately not, and for why `absent` here
  * means "not asserted", not the per-record "belongs to no organization".
+ * Under `single` there is no wall to name one, and the install's only
+ * organization is named ({@link soleInstallOrganizationId}).
  *
  * Same two disciplines as the per-record twin: validate before publish, and
  * never throw — a realtime transport problem must not roll back a committed
  * write.
  */
 export async function publishBulkDataEvent(
-  this: Pick<RealtimePublishHost, 'realtimeService' | 'logger'>,
+  this: Pick<RealtimePublishHost, 'realtimeService' | 'logger' | '_registry' | 'systemWriteOrganization'>,
   action: 'updated' | 'deleted',
   object: string,
   input: { matched: unknown; context?: ExecutionContext; tenantLayer0Verdict?: unknown },
@@ -601,8 +645,10 @@ export async function publishBulkDataEvent(
     // — read off the verdict the wall RECORDED on the operation, never off
     // a row (there is none), never the context, never the posture (the
     // mirror #15706 deleted). Omitted, never `''`/`undefined`, because
-    // absence has exactly one spelling in the schema.
-    const organizationId = bulkEventOrganizationId(input.tenantLayer0Verdict);
+    // absence has exactly one spelling in the schema. Where no wall named one,
+    // a `single` install with one organization names that one.
+    const organizationId =
+      bulkEventOrganizationId(input.tenantLayer0Verdict) ?? (await soleInstallOrganizationId(this, object));
     const event: BulkDataEvent = BulkDataEventSchema.parse({
       id: generateEventUuid(),
       type: `data.records.${action}`,
