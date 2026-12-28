@@ -346,6 +346,12 @@ const MANIFEST_KEY_ROUTES: Readonly<Record<string, PackageExportKeyRoute>> = {
     devHint: DEPLOYMENT,
     devLogins: DEPLOYMENT,
     demoStaff: DEPLOYMENT,
+
+    // [ADR-0171 D1] The package's own declaration, and no setting of a server.
+    // This file is what an install reads, and nothing installs a syncable
+    // package: a managed install that kept the key would register as code a
+    // package that says it is not. It is declared again on the target.
+    syncable: { route: 'left_out', reason: 'not_supported' },
 };
 
 /** Whether `key` holds items, each decided by its type ({@link packageExportRouteOf}). */
@@ -429,6 +435,8 @@ export function readDeclaredManifestKeys(
         }
         if (decided.route === 'composed') continue;
         if (decided.route === 'left_out') {
+            // `syncable: false` says what its absence says, so nothing is left out.
+            if (key === 'syncable' && value === false) continue;
             leave(key, value, decided.reason);
         } else if (isPair && (key === 'navigationContributions' || key === 'contributes')) {
             leave(key, value, 'customization_package');

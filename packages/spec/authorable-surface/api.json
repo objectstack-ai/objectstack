@@ -1754,6 +1754,7 @@
     "api/PackageInstallManifest:permissions",
     "api/PackageInstallManifest:runtime",
     "api/PackageInstallManifest:scope",
+    "api/PackageInstallManifest:syncable",
     "api/PackageInstallManifest:type",
     "api/PackageInstallManifest:version",
     "api/PackageInstallRequest:artifactRef",
