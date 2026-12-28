@@ -180,8 +180,6 @@ const CODE_FILE = /\.[cm]?[jt]sx?$/;
 const namedInCode = (root, files, text) =>
   files.filter((f) => CODE_FILE.test(f) && stripComments(readFileSync(path.join(root, f), 'utf8')).includes(text));
 
-/** Where a test file can be named from another package. */
-const NAMING_ROOTS = ['packages', 'apps', 'examples', 'ui'];
 /** What every stem of a `TEST_FILE` ends with. */
 const STEM_END = '.test';
 
@@ -195,7 +193,7 @@ function stemsNamedInCode(root, stems) {
   const users = new Map(stems.map((stem) => [stem, []]));
   if (users.size === 0) return users;
   const longest = Math.max(...stems.map((stem) => stem.length));
-  for (const file of filesNaming(root, STEM_END, NAMING_ROOTS)) {
+  for (const file of filesNaming(root, STEM_END, ['packages', 'apps', 'examples', 'ui'])) {
     if (!CODE_FILE.test(file)) continue;
     const code = stripComments(readFileSync(path.join(root, file), 'utf8'));
     const held = new Set();
