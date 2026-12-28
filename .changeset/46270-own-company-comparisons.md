@@ -1,11 +1,11 @@
 ---
-"@objectstack/spec": minor
-"@objectstack/core": minor
-"@objectstack/runtime": minor
-"@objectstack/plugin-security": minor
+"@objectstack/spec": patch
+"@objectstack/core": patch
+"@objectstack/runtime": patch
+"@objectstack/plugin-security": patch
 "@objectstack/lint": patch
-"@object-ui/app-shell": minor
-"@object-ui/i18n": minor
+"@object-ui/app-shell": patch
+"@object-ui/i18n": patch
 ---
 
 Clause-②: yes (widening)
