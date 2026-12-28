@@ -30,19 +30,21 @@ const NOTICE = 'ocd_notice';
 const MODELS = {
   [CUSTOMER]: 'public_read_company_write', [QUOTE]: 'company_read', [ORDER]: 'company_read_write', [NOTICE]: 'public_read',
 } as const;
+/** "Everyone" for both, which is what "own company" reads as with one company. */
+const BOARD = 'ocd_board';
 const OBJECTS = Object.keys(MODELS) as Array<keyof typeof MODELS>;
 
 const app = defineStack({
   manifest: { id: 'com.dogfood.own-company-default', namespace: 'ocd', version: '0.0.0', type: 'app', name: 'Own company default' },
-  objects: OBJECTS.map((name) => ObjectSchema.create({
-    name, label: name, sharingModel: MODELS[name], enable: { searchable: true, apiEnabled: true },
+  objects: [...OBJECTS, BOARD].map((name) => ObjectSchema.create({
+    name, label: name, sharingModel: ({ ...MODELS, [BOARD]: 'public_read_write' } as const)[name as keyof typeof MODELS], enable: { searchable: true, apiEnabled: true },
     fields: { name: Field.text({ label: 'Name', required: true, searchable: true }), note: Field.text({ label: 'Note' }) },
   })),
 });
 
 const baseline = PermissionSetSchema.parse({
   name: 'ocd_baseline', label: 'Every right on own records',
-  objects: Object.fromEntries(OBJECTS.map((name) => [name, { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowExport: true }])),
+  objects: Object.fromEntries([...OBJECTS, BOARD].map((name) => [name, { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowExport: true }])),
 });
 
 /** The licence service a build that counts companies asks; one that does not count them asks nothing. */
@@ -191,6 +193,24 @@ describe('[#46270] own company in the default visibility', () => {
     expect(await whoChanges(NOTICE, 'ann')).toEqual(['ann']);
   }, 240_000);
 
+  it('with one company an agent changes what it changes on `private`, not what it changes under "everyone"', async () => {
+    await create('ann', BOARD);
+    const agentOf = async (person: string) => ({
+      ...await contextOf(person), principalKind: 'agent', permissions: [baseline.name], positions: [], permissionSetAddresses: undefined,
+      onBehalfOf: { userId: id[person]!, principalKind: 'human' },
+    });
+    const changed = async (person: string, object: string) => {
+      const note = `agent ${++mark}`;
+      await ql.update(object, { id: record[`${object} ann`]!, note }, { context: await agentOf(person) }).catch(() => null);
+      return (await stored(object, record[`${object} ann`]!)).note === note;
+    };
+    expect(await changed('amy', BOARD)).toBe(true);
+    for (const object of [CUSTOMER, ORDER]) {
+      expect(await changed('amy', object), object).toBe(false);
+      expect(await changed('ann', object), `${object}, made by the person it acts for`).toBe(true);
+    }
+  }, 120_000);
+
   it('⭐ with two, the other company reads a customer and cannot change it, and does not see a quote or an order', async () => {
     await kind('ocd_south', 'company');
     for (const object of OBJECTS) await create('sam', object);
@@ -225,6 +245,33 @@ describe('[#46270] own company in the default visibility', () => {
     expect(shared.status, shared.text).toBeLessThan(300);
     expect(await reads('sam', QUOTE, 'ann')).toBe(true);
     expect(await changes('sam', QUOTE, 'ann')).toBe(true);
+  }, 120_000);
+
+  it('⭐ a colleague does not become the owner of a record nobody owns; a person it is shared with for editing does', async () => {
+    for (const object of [CUSTOMER, ORDER]) {
+      const recordId = record[`${object} ann`]!;
+      const owner = async () => (await stored(object, recordId)).owner_id ?? null;
+      const claimSaid = async () => (await call('amy', 'POST', '/security/explain', { object, operation: 'transfer', recordId })).text;
+      await ql.getDriverForObject(object).update(object, recordId, { owner_id: null });
+      expect(await owner()).toBeNull();
+      expect((await call('amy', 'PATCH', `/data/${object}/${recordId}`, { note: 'still theirs to change' })).status).toBe(200);
+
+      const claim = await call('amy', 'PATCH', `/data/${object}/${recordId}`, { owner_id: id.amy });
+      expect(claim.status, claim.text).toBe(403);
+      await expect(ql.update(object, { owner_id: id.amy }, { where: { name: 'needle ann' }, multi: true, context: await contextOf('amy') })).rejects.toThrow();
+      expect(await owner()).toBeNull();
+      expect(await claimSaid()).toContain('not a claim: the sharing model does not positively admit');
+
+      // CONTROL: an edit share is a right of the person's own, and it admits the claim.
+      await ql.insert('sys_record_share', {
+        object_name: object, record_id: recordId, recipient_type: 'user', recipient_id: id.amy, access_level: 'edit', source: 'manual', organization_id: organization,
+      }, SYS);
+      expect(await claimSaid()).toContain('a claim: the record is unowned and the sharing model admits');
+      expect((await call('amy', 'PATCH', `/data/${object}/${recordId}`, { owner_id: id.amy })).status).toBe(200);
+      expect(await owner()).toBe(id.amy);
+      await ql.delete('sys_record_share', { where: { object_name: object, record_id: recordId, recipient_id: id.amy }, multi: true, ...SYS });
+      await ql.getDriverForObject(object).update(object, recordId, { owner_id: id.ann });
+    }
   }, 120_000);
 
   it('a record of the group\'s top reaches every company, one of no company reaches its owner', async () => {

@@ -73,10 +73,12 @@ edits its own.
   company in it. A record marked with no company is reached by nobody this way,
   and a person in no business unit gets nothing by it.
 - **With fewer than two companies it reads as "everyone".** An app may declare
-  it before the second company exists.
+  it before the second company exists. An agent acting for a person is the
+  exception: it updates then only what it updates on a `private` object.
 - **Editing means updating.** Deleting, giving the record to another owner and
   managing its shares stay with the owner and with those a permission set gives
-  that right.
+  that right. Someone who holds `allowTransfer` can give away, or take, any
+  record they can edit, those of their company included.
 - **External members and guests get nothing by it**, however many companies
   there are.
 - **The object's records have to name a company.** The platform marks records

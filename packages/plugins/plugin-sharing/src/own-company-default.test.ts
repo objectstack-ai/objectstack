@@ -14,6 +14,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { withOwnCompanyDefaultWithheld } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SharingService, type SharingServiceOptions } from './sharing-service.js';
+import { OwnCompanyDefault, defaultOpensToOwnCompany } from './own-company-default.js';
 import { SysRecordShare } from './objects/sys-record-share.object.js';
 
 const ORG = 'org_a';
@@ -147,6 +148,9 @@ describe('[ADR-0168 D3.1] own company as record sharing applies it', () => {
     const svc = service();
     const deletes = await reachedByWrite('oc_both', await svc.buildWriteFilter('oc_both', as('ann'), 'delete'));
     expect(deletes).toEqual(ownedBy('ann'));
+    // With one company "own company" is everyone, for an update; a delete by condition is still the owner's.
+    const alone = await svc.buildWriteFilter('oc_both', as('ann', { tenantId: OTHER }), 'delete');
+    expect(await reachedByWrite('oc_both', alone)).toEqual(ownedBy('ann'));
     expect(await svc.canManageShares!('oc_both', 'sam_east', as('ann'))).toBe(false);
     expect(await svc.canManageShares!('oc_both', 'ann_east', as('ann'))).toBe(true);
   });
@@ -155,6 +159,16 @@ describe('[ADR-0168 D3.1] own company as record sharing applies it', () => {
     const context = withOwnCompanyDefaultWithheld(as('ann'));
     expect(await service().canEdit('oc_both', 'nobody_east', context)).toBe(false);
     expect(await service().canEdit('oc_both', 'nobody_east', as('ann'))).toBe(true);
+  });
+
+  it('an object whose records name no company opens nothing by it, with one company as well', async () => {
+    const declared = { name: 'oc_rate', ownership: 'org', sharingModel: 'company_read_write', fields: { name: { type: 'text' } } };
+    const reach = new OwnCompanyDefault({ engine: ql as never });
+    for (const opClass of ['read', 'write'] as const) {
+      expect(await reach.reach(ql.getSchema('oc_both'), as('ann', { tenantId: OTHER }), opClass)).toBe('every');
+      expect(defaultOpensToOwnCompany(declared, opClass)).toBe(false);
+      expect(await reach.reach(declared, as('ann', { tenantId: OTHER }), opClass)).toBeNull();
+    }
   });
 
   it('an agent acting for a person has that person\'s companies', async () => {
@@ -209,6 +223,24 @@ describe('[ADR-0168 D3.1] own company as record sharing applies it', () => {
         await svc.canEdit('oc_both', 'sam_east', context);
       })).toBe(0);
       expect(await reads(() => svc.buildReadFilter('oc_read', as('free', { tenantId: OTHER })))).toBe(2);
+    });
+
+    it('the kept answer is one person\'s in the organizations they asked in, and ends with the next write', async () => {
+      // One list of set addresses, as the copies of one request's context share it.
+      const permissionSetAddresses: unknown[] = [];
+      const asked = async (person: string, more: Record<string, unknown> = {}) =>
+        matching('oc_read', await svc.buildReadFilter('oc_read', as(person, { permissionSetAddresses, ...more })));
+      const south = union(ownedBy('sam'), inCompanies('south', 'group'));
+      expect(await asked('ann')).toEqual(union(ownedBy('ann'), inCompanies('east', 'group')));
+      expect(await asked('sam')).toEqual(south);
+      expect(await asked('sam', { tenantId: OTHER })).toEqual(ALL);
+      expect(await asked('sam')).toEqual(south);
+
+      const SYS = { context: { isSystem: true } } as never;
+      await ql.insert('sys_business_unit_member', { id: 'sam_east', user_id: 'sam', business_unit_id: 'east', organization_id: ORG } as never, SYS);
+      expect(await asked('sam')).toEqual(union(ownedBy('sam'), inCompanies('east', 'south', 'group')));
+      await ql.delete('sys_business_unit_member', { where: { id: 'sam_east' }, context: { isSystem: true } } as never);
+      expect(await asked('sam')).toEqual(south);
     });
   });
 });

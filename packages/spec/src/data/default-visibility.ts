@@ -143,7 +143,7 @@ export function companyDefaultVisibilityRefusal(object: unknown, value: unknown 
     `Object \`${typeof name === 'string' ? name : '<unnamed>'}\` cannot take \`sharingModel: '${value}'\`: it opens records ` +
     "to the people of each record's own company, and the platform writes no company on this object's records. It does so " +
     "where a record has a user owner (`ownership: 'user'`, the default) and the platform stores the table. " +
-    "Declare 'private', 'public_read' or 'public_read_write', or make the records user-owned."
+    "Declare 'public_read' or 'public_read_write', or make the records user-owned."
   );
 }
 

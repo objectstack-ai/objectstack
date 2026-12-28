@@ -22,6 +22,8 @@ import { bootApprovals, closeEngines, grantsOf, outcome, textField, type Harness
 const SYS = { isSystem: true } as const;
 const CASE = 'qa_pd_case';
 const NOTICE = 'qa_pd_notice';
+/** Its default lets the record's own company read and change it. */
+const ORDER = 'qa_pd_order';
 const lineOf = (record: string) => `${record}_line`;
 
 afterEach(async () => {
@@ -33,12 +35,13 @@ const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete:
 const NOTHING = { name: 'qa_pd_nothing', label: 'Nothing', objects: { sys_user: { allowRead: true } } };
 const setWith = (name: string, record: Record<string, unknown>) => ({
   name, label: name,
-  objects: { sys_user: { allowRead: true }, ...Object.fromEntries([CASE, NOTICE].flatMap((r) => [[r, { ...CRUD, ...record }], [lineOf(r), CRUD]])) },
+  objects: { sys_user: { allowRead: true }, ...Object.fromEntries([CASE, NOTICE, ORDER].flatMap((r) => [[r, { ...CRUD, ...record }], [lineOf(r), CRUD]])) },
 });
 const EVERY_ROW = setWith('qa_pd_writes_every_row', { readScope: 'own', writeScope: 'org' });
 const REPORTS = setWith('qa_pd_writes_reports_rows', { readScope: 'own', writeScope: 'own_and_reports' });
 const VIEW_ALL = setWith('qa_pd_view_all', { readScope: 'own', writeScope: 'own_and_reports', viewAllRecords: true });
 const MODIFY_ALL = setWith('qa_pd_modify_all', { readScope: 'own', writeScope: 'own', modifyAllRecords: true });
+const OWN = setWith('qa_pd_own', { readScope: 'own', writeScope: 'own' });
 const COMPANY = setWith('qa_pd_company', { readScope: 'company', writeScope: 'company' });
 /** Row rules on the write verbs. */
 const MEMBER = {
@@ -49,7 +52,7 @@ const MEMBER = {
 const context = (set: { name: string }, extra: Record<string, unknown> = {}) =>
   ({ userId: 'u_approver', positions: [], permissions: [set.name], tenantId: DEFAULT_ORGANIZATION_ID, ...extra });
 
-/** Two companies side by side. The records of `d_review` are the East's; the others name none. */
+/** Two companies side by side; the approver is a member of the South. The records of `d_review` are the East's; the others name none, or on `ORDER` the South. */
 const [EAST, SOUTH] = ['u_east', 'u_south'];
 /** Holds the `company` depth at a post there. */
 const atPostIn = (unit: string) => context(COMPANY, { permissionSetAddresses: [{ packageId: null, name: COMPANY.name, posts: [{ position: 'qa_pd_post', unit }] }] });
@@ -57,9 +60,9 @@ const atPostIn = (unit: string) => context(COMPANY, { permissionSetAddresses: [{
 /** `d_review` and `d_shared` are someone else's, `d_own` is the approver's, and each has a second record; a step waits on both of `waitingOn`. */
 const boot = async (waitingOn: readonly string[]) => {
   const h = await bootApprovals({
-    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MODIFY_ALL, COMPANY, MEMBER],
+    permissions: [...defaultPermissionSets, NOTHING, EVERY_ROW, REPORTS, VIEW_ALL, MODIFY_ALL, OWN, COMPANY, MEMBER],
     fallbackPermissionSet: NOTHING.name,
-    objects: [SysRecordShare, SysBusinessUnit, SysBusinessUnitMember, ...([[CASE, 'private'], [NOTICE, 'public_read_write']] as const).flatMap(([record, sharingModel]) => [
+    objects: [SysRecordShare, SysBusinessUnit, SysBusinessUnitMember, ...([[CASE, 'private'], [NOTICE, 'public_read_write'], [ORDER, 'company_read_write']] as const).flatMap(([record, sharingModel]) => [
       { name: record, label: record, sharingModel, fields: { name: textField('name') } },
       {
         name: lineOf(record), label: lineOf(record), sharingModel: 'controlled_by_parent',
@@ -74,9 +77,10 @@ const boot = async (waitingOn: readonly string[]) => {
       const put = (object: string, row: Record<string, unknown>) =>
         engine.insert(object, { owner_id: 'u_submitter', organization_id: DEFAULT_ORGANIZATION_ID, name: String(row.id), ...row }, { context: SYS });
       for (const id of [EAST, SOUTH]) await engine.insert('sys_business_unit', { id, name: id, kind: 'company', active: true, organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYS });
-      for (const record of [CASE, NOTICE]) {
+      await engine.insert('sys_business_unit_member', { user_id: 'u_approver', business_unit_id: SOUTH, organization_id: DEFAULT_ORGANIZATION_ID }, { context: SYS });
+      for (const record of [CASE, NOTICE, ORDER]) {
         for (const key of ['review', 'own', 'shared']) {
-          for (const id of [`d_${key}`, `d_${key}_2`]) await put(record, { id, owner_id: key === 'own' ? 'u_approver' : 'u_submitter', owning_company_id: key === 'review' ? EAST : null });
+          for (const id of [`d_${key}`, `d_${key}_2`]) await put(record, { id, owner_id: key === 'own' ? 'u_approver' : 'u_submitter', owning_company_id: key === 'review' ? EAST : record === ORDER ? SOUTH : null });
           for (const n of [1, 2]) await put(lineOf(record), { id: `l_${key}_${n}`, record: `d_${key}` });
         }
       }
@@ -90,7 +94,7 @@ const boot = async (waitingOn: readonly string[]) => {
       resolveOwnerIds: async (scope: { userId: string }, depth: string) => (depth === 'own_and_reports' ? [scope.userId, 'u_submitter'] : [scope.userId]),
     }) as never,
   });
-  for (const record of [CASE, NOTICE]) h.vouched[record] = grantsOf(waitingOn.flatMap((id) => [id, `${id}_2`]).map((id) => [id, [`req_${id}`]]));
+  for (const record of [CASE, NOTICE, ORDER]) h.vouched[record] = grantsOf(waitingOn.flatMap((id) => [id, `${id}_2`]).map((id) => [id, [`req_${id}`]]));
   return h;
 };
 
@@ -143,6 +147,7 @@ const SCENES = [
   ['private record, read depth own, write depth org', CASE, context(EVERY_ROW)],
   ['private record, read depth own, write depth own_and_reports', CASE, context(REPORTS)],
   ['private record of a company their post is not in', CASE, atPostIn(SOUTH)],
+  ['company_read_write record of a company they are not in', ORDER, context(OWN)],
   ['public_read_write record, an external member', NOTICE, context(MEMBER, { audience: 'external', posture: 'EXTERNAL' })],
 ] as const;
 
@@ -188,6 +193,25 @@ describe('a step on a record opens its read, and no write of the record or of it
       expect((await stored(waiting, CASE)).records.some((r) => r.startsWith(`d_${key}`)), 'both were deleted').toBe(false);
     });
   }
+
+  it('who reads and changes the record because its default says "own company" keeps that and gets no more, a step waiting on them or not', async () => {
+    const ctx = context(OWN);
+    const [waiting, none] = [await boot(['d_shared']), await boot([])];
+    const said = await foretold(waiting, ORDER, 'shared', ctx);
+    expect(said).toEqual(await foretold(none, ORDER, 'shared', ctx));
+    expect([said[`explain update ${ORDER}`], said[`edit ${ORDER}`], said['add a line']]).toEqual([[true, true], true, true]);
+    const landed: Record<string, boolean> = {};
+    for (const [what, write] of Object.entries(writes(ORDER, 'shared', ctx))) {
+      const before = await stored(waiting, ORDER);
+      const [a, b] = [await outcome(() => write(waiting)), await outcome(() => write(none))];
+      expect([a.status, a.code], what).toEqual([b.status, b.code]);
+      const after = await stored(waiting, ORDER);
+      expect(after, `${what}: stored`).toEqual(await stored(none, ORDER));
+      landed[what] = JSON.stringify(after) !== JSON.stringify(before);
+    }
+    // The delete is no part of the default: of the two, only the record they took over by their transfer right goes.
+    expect(Object.keys(landed).filter((what) => !landed[what])).toEqual(['delete it by condition']);
+  });
 });
 
 describe('a step on a record opens its read, and no change of its shares', () => {

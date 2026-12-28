@@ -2366,8 +2366,8 @@ export function registerAuthzMiddleware(
     //   • COMPANY — [#44086, ADR-0117] an update that asks to move the record to
     //     another company (`MOVE_OWNING_COMPANY`) needs the same transfer
     //     grant, and a guest is refused it. The company itself is no anchor:
-    //     of the permissions only the record scope `company` reads it, and this
-    //     gate does not ask who holds that. An update that names the column and
+    //     the record scope `company` and a default visibility that says "own
+    //     company" read it, and this gate asks for neither. An update that names the column and
     //     does not ask loses it in the engine's read-only strip.
     //
     // System/boot writes carry `isSystem` and short-circuited the whole

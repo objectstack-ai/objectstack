@@ -14,7 +14,7 @@
  * the customer's difference is in force, whether the object takes one, and
  * when it does not, why (`objectDefaultVisibilityUnavailability`,
  * `@objectstack/spec/data`). `unreadable: true` names a stored value that is
- * none of the three, which serves the object `private` until it is repaired
+ * none it knows, which serves the object `private` until it is repaired
  * (ADR-0168 D4.7); a save through this door repairs it.
  *
  * ## The write — this key alone, with its `basedOn` (ADR-0168 D3.1, D3, R10)
@@ -63,7 +63,7 @@
  * widening is confirmed and no sharing rule is reconciled
  * (`reconciledRules: null`). Refused `400 VALIDATION_FAILED`, nothing
  * written: `acknowledge` beside `sharingModel` or `confirmWidening`, an
- * object with no stored value, or a stored value that is none of the three.
+ * object with no stored value, or a stored value that is none it knows.
  *
  * ## After the write (ADR-0168 M1)
  *
