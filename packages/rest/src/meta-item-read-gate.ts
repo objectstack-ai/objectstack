@@ -92,6 +92,10 @@ import {
     STORED_METADATA_TYPE_READ_CAPABILITIES,
     // Who may read a package: the cohort `GET /packages` admits.
     OBJECT_SCHEMA_READ_ONLY_EXEMPT_CAPABILITIES,
+    // Handler source is served to authors: the one home of the document
+    // functions, shared with the engine's stored-row read gate.
+    HANDLER_SOURCE_READ_CAPABILITIES,
+    withoutHandlerSources,
 } from '@objectstack/metadata-core';
 import { ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE, ANONYMOUS_DENY_STATUS } from '@objectstack/core';
 // [#22614] The registry's one spelling of a container's binding, through its
@@ -101,7 +105,6 @@ import type { ExpandedViewItem } from '@objectstack/spec/ui';
 import { isEndpointMatchAuthority, selectServedEndpoints } from './served-endpoints.js';
 import { logError, logWarn } from './log.js';
 import { packageAnswerOf } from './package-answer.js';
-import { withoutHandlerSources } from './handler-source-read.js';
 import type { PackageAnswerForm } from './package-answer.js';
 import { listUnopenedBookDocs, meantForBook, warnUnopenedBookDocs, warnUnreachedBookDocs } from './book-unreached-docs.js';
 import type { UnopenedBookDoc } from './book-unreached-docs.js';
@@ -1148,7 +1151,7 @@ export function withheldListViewNames(stored: unknown, served: unknown): string[
  * `/meta` save door admits by capability (`manage_metadata`) is, so a skill
  * loaded to be edited and saved back is always read whole.
  */
-export const SKILL_INSTRUCTIONS_READ_CAPABILITIES: readonly string[] = Object.freeze(['manage_metadata', 'studio.access']);
+export const SKILL_INSTRUCTIONS_READ_CAPABILITIES: readonly string[] = HANDLER_SOURCE_READ_CAPABILITIES;
 
 /**
  * [#40942] May this caller read a skill's `instructions`? A holder of one of
@@ -2190,16 +2193,17 @@ export function createMetaItemReadGate(
         };
     }
 
-    if (metaType === 'action') {
-        // [#46075] Handler source is served to authors, by the test a skill's
+    if (metaType === 'action' || metaType === 'hook' || metaType === 'job') {
+        // Handler source is served to authors, by the test a skill's
         // `instructions` use ({@link mayReadSkillInstructions}); anyone else is
-        // served the action without it (`./handler-source-read.ts`), on every
+        // served the action, the hook or the job without it
+        // (`handler-source-read.ts`, `@objectstack/metadata-core`), on every
         // door and under both `arms`: a per-caller projection that refuses
-        // nothing. Whether the caller is shown the action at all is the item
+        // nothing. Whether the caller is shown an action at all is the item
         // chain's `action` step ({@link projectMetaActionItem}), not this arm.
         return async (document) => {
             if (document == null) return serve(document);
-            return serve(mayReadSkillInstructions(await resolveCallerOnce()) ? document : withoutHandlerSources('action', document));
+            return serve(mayReadSkillInstructions(await resolveCallerOnce()) ? document : withoutHandlerSources(metaType, document));
         };
     }
 
@@ -2461,14 +2465,15 @@ export function createMetaListReadGate(
         };
     }
 
-    if (metaType === 'action') {
-        // [#46075] The list face of the item gate's `action` arm: each action
-        // without its handler's source for a caller who may not author metadata.
+    if (metaType === 'action' || metaType === 'hook' || metaType === 'job') {
+        // The list face of the item gate's handler source arm: each action,
+        // hook or job without its handler's source for a caller who may not
+        // author metadata.
         return async (items) => {
             if (items.length === 0 || mayReadSkillInstructions(await sources.resolveCaller())) return items;
             let changed = false;
             const out = items.map((it: any) => {
-                const served = withoutHandlerSources('action', it);
+                const served = withoutHandlerSources(metaType, it);
                 if (served !== it) changed = true;
                 return served;
             });

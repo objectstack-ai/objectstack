@@ -94,6 +94,34 @@ describe('a package answer', () => {
         }
     });
 
+    it('serves a hook and a job as their doors serve them: the handler source to authors', async () => {
+        const body = {
+            id: 'com.example.crm', version: '1.0.0',
+            hooks: [
+                { name: 'guard', object: 'crm_lead', events: ['beforeUpdate'], body: { language: 'js', source: 'throw new Error("no");', capabilities: [] } },
+                { name: 'stamp', object: 'crm_lead', events: ['beforeInsert'], body: { language: 'expression', source: 'record.score * 2' } },
+                { name: 'named', object: 'crm_lead', events: ['afterInsert'], handler: 'registeredHandler' },
+            ],
+            jobs: [{ name: 'sweep', schedule: { type: 'cron', expression: '0 1 * * *' }, body: { language: 'js', source: 'return 1;', capabilities: ['log'] } }],
+        };
+        for (const form of ['package', 'export'] as const) {
+            const read = (caller: Record<string, unknown> | undefined) => createPackageAnswer(sources(caller))(body, form) as Promise<any>;
+            const reader = await read(holding('setup.access'));
+            expect(reader.hooks, form).toEqual([
+                { ...body.hooks[0], body: { language: 'js', capabilities: [] } },
+                { ...body.hooks[1], body: { language: 'expression' } },
+                body.hooks[2],
+            ]);
+            expect(reader.jobs, form).toEqual([{ ...body.jobs[0], body: { language: 'js', capabilities: ['log'] } }]);
+            expect(JSON.stringify(reader), form).not.toContain('"source"');
+            // Kept, each in its place: a hook served without its source is not a hook left out.
+            expect(reader.leftOut, form).toBeUndefined();
+            for (const author of [holding('studio.access'), holding('setup.access', 'manage_metadata'), { isSystem: true }, undefined]) {
+                expect(await read(author), form).toEqual(body);
+            }
+        }
+    });
+
     it('leaves out a dashboard the caller may not open, and the navigation entries they may not', async () => {
         const { manifest: served } = await answer(holding('setup.access'));
         expect(served.dashboards).toEqual([{ name: 'open' }]);
