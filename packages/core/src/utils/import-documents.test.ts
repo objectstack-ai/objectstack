@@ -291,3 +291,55 @@ describe('the dry run', () => {
     expect([store.opened, store.calls]).toEqual([0, []]);
   });
 });
+
+describe('[#44091] a key that is unique inside a company', () => {
+  const CO = 'owning_company_id';
+  const meta = new Map(ORDER).set(CO, { name: CO, type: 'text', label: 'Company' });
+  /** Rows of `[company, no, note, product]`, matched by the number inside a company; a row without a company is East's. */
+  const loadIn = (cells: Array<[company: string, no: string, note: string, product: string]>, more: Partial<RunDocumentImportOptions> = {}, over: Row = {}) => {
+    const p = store.protocol;
+    const { findData } = p;
+    // The store reads "nothing in the field" as the platform's `$empty` asks it.
+    p.findData = (args: Row) => findData({ ...args, query: { ...args.query, where: Object.fromEntries(Object.entries(args.query.where ?? {}).map(([f, v]) => [f, v && typeof v === 'object' ? null : v])) } });
+    p.getMetaItem = async ({ name }: Row) => ({ type: 'object', name, item: { name, fields: { no: { unique: 'company' } } } });
+    p.owningCompaniesOf = async ({ records }: Row) => records.map((r: Row) => (r[CO] === 'none' ? null : r[CO] ?? 'east'));
+    return load(cells.map(([, no, note, product]) => [no, '', note, product, 1]), {
+      p: { ...p, ...over }, metaMap: meta, rows: cells.map(([company, no, note]) => ({ [CO]: company, no, note })),
+      filled: cells.map((c) => c.slice(0, 3).some((v) => v !== '')), ...more,
+    });
+  };
+  const notes = () => Object.fromEntries(store.orders.map((o) => [o.id, o.note]));
+
+  it('one number under each other in two companies is two documents, and each updates its own', async () => {
+    store.orders = [{ id: 'e', no: '1', [CO]: 'east' }, { id: 's', no: '1', [CO]: 'south' }, { id: 'n', no: '1', [CO]: null }];
+    for (const dryRun of [true, false]) {
+      const done = await loadIn([['east', '1', 'E', 'p1'], ['south', '1', 'S', 'p2'], ['', '', '', 'p3'], ['none', '1', 'N', 'p4']], { dryRun });
+      expect(codes(done)).toEqual(['updated', 'updated', 'updated', 'updated']);
+      expect(done.documents).toMatchObject({ total: 3, updated: 3 });
+    }
+    expect(notes()).toEqual({ e: 'E', s: 'S', n: 'N' });
+    expect(store.orders.map((o) => o[CO])).toEqual(['east', 'south', null]);
+    expect(store.lines.map((l) => [l.order, l.product])).toEqual([['e', 'p1'], ['s', 'p2'], ['s', 'p3'], ['n', 'p4']]);
+  });
+
+  it('a row that repeats the number and leaves the company blank is of the document above', async () => {
+    const done = await loadIn([['south', '1', '', 'p1'], ['', '1', '', 'p2'], ['', '2', '', 'p3']]);
+    expect(done.documents).toMatchObject({ total: 2, created: 2 });
+    expect(store.orders.map((o) => [o[CO], o.no])).toEqual([['south', '1'], [undefined, '2']]);
+    expect(store.lines.map((l) => l.product)).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('a document that stands twice in the file is refused inside one company, not across two', async () => {
+    const done = await loadIn([['east', '1', '', 'p1'], ['south', '1', '', 'p2'], ['east', '1', '', 'p3']]);
+    expect(done.documents).toMatchObject({ total: 3, created: 1, failed: 2 });
+    expect(done.results[0]!.error).toContain('1, 3');
+    expect(store.orders.map((o) => o[CO])).toEqual(['south']);
+  });
+
+  it('a protocol that cannot tell the company imports no such document', async () => {
+    store.orders = [{ id: 'e', no: '1', note: 'old', [CO]: 'east' }];
+    const done = await loadIn([['east', '1', 'E', 'p1']], {}, { owningCompaniesOf: undefined });
+    expect(done.documents).toMatchObject({ failed: 1 });
+    expect(notes()).toEqual({ e: 'old' });
+  });
+});

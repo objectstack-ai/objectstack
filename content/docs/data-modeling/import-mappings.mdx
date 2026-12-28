@@ -130,8 +130,8 @@ no field of the object, or that nothing fills, matches no record, so an upsert w
 every row again at each import. The import is refused before any row (`400 INVALID_REQUEST`,
 naming the field), and `os validate` reports the mapping (`mapping-upsert-key-unmatchable`).
 The same holds for a request's own `matchFields`. A key that is only
-[unique inside a company](/docs/data-modeling/indexing#one-holder-per-company) is refused too, because it
-does not say which company's record is meant: add `owning_company_id` to the key and to each row.
+[unique inside a company](/docs/data-modeling/indexing#one-holder-per-company) is matched
+[in the company of the row](#a-key-that-is-unique-inside-a-company).
 
 Some blank keys are not refused, because the blank belongs to the row. In `upsert` mode each such
 row is created again at every import, unless `blankKeyFields` names the blank field:
@@ -426,6 +426,39 @@ being created or skipped, so `skipBlankMatchKey` cannot be combined with key set
 that matches more than one record fails the row with `AMBIGUOUS_MATCH`, as one key set
 does.
 
+### A key that is unique inside a company
+
+Where each company of the organization numbers its own documents, the number is
+[unique inside a company](/docs/data-modeling/indexing#one-holder-per-company)
+(`unique: 'company'`), and two companies may both have an invoice `INV-001`. An import whose key
+is that field, or exactly that index, looks for the record in **the company of the row**: the
+company a record created from this row would get, by
+[the same list](/docs/data-modeling/objects#the-company-a-record-belongs-to). In short: the company
+the row names in `owning_company_id`, else the company of its source document or its master, else
+that of its owner, else that of the person who imports.
+
+| Company | No. | Title | What happens |
+|:---|:---|:---|:---|
+| South | INV-001 | … | Updates INV-001 of South. |
+| East | INV-001 | … | Updates INV-001 of East. Two companies, so these two rows are not the same key twice. |
+| *(empty)* | INV-001 | … | Updates INV-001 of the company of the person who imports. |
+| South | INV-002 | … | South has no INV-002 yet, so it is created in South. |
+
+- **A row without a company** matches only a record without a company. So in an organization that
+  keeps no companies the import works as it does for a field that is unique in the organization.
+- **Records from before the organization had companies** have none, and a row of a company does not
+  find them: an upsert creates the number a second time, in the company. Run
+  [`os migrate owning-companies`](/docs/deployment/cli#os-migrate-owning-companies) first.
+- **An update never moves a record to another company.**
+- **A record the person cannot read is not found.** The row is then a new record, as with any other
+  key, and it is refused where the company already holds the number.
+- **A row that cannot say its company fails**, for example one that names a company nobody finds.
+- **Some keys match as before**, across companies: one with another field beside the number, one that
+  names `owning_company_id` itself, and one that is also unique in the organization.
+- **A hook or an assignment rule** that chooses the company or the owner of a new record runs later,
+  when the record is created. The import does not know its choice: name the company in the row.
+- **A synced object** has no company, so a pull never has such a key.
+
 ---
 
 ## Documents with their lines: `children`
@@ -494,6 +527,10 @@ The rows of one document must stand together and must agree. A document is refus
 `DOCUMENT_ROWS_INVALID` when two of its rows give one column different values, when its key comes
 back further down the file, when a line has no document above it, or when it has more than
 1,000 lines.
+
+Where the document's number is [unique inside a company](#a-key-that-is-unique-inside-a-company), the
+same number in another company is another document. A row that repeats the number and leaves the
+company blank belongs to the document above.
 
 ### Whole or not at all
 
