@@ -1370,7 +1370,8 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   const answeredBundleRef = useRef<AppBundleItems | null>(null);
   /**
    * objectstack#43577 — {@link answeredBundleRef} as a refresh pulse found it,
-   * until a bundle answers again: what a by-name read (`readBundledItem`) keeps
+   * until a bundle answers again: what a by-name read (`readBundledItem`) and
+   * what points at an object (`readBundledReferencing`, objectstack#46501) keep
    * answering while the pulse's reload is on the wire. Set by the pulse alone,
    * so an app entered meanwhile without one is still waited for.
    */
@@ -1551,8 +1552,13 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     (appName: string | undefined, objectName: string): BundledRead<readonly string[]> => {
       const peek = appName ? peekBundle() : null;
       if (!peek || !appName) return BUNDLE_MISS;
-      if (peek.status !== 'ready') return BUNDLE_PENDING;
-      const app = peek.items.get('app')?.get(appName);
+      // objectstack#46501 — a bundle reloading after a refresh pulse still
+      // answers what it last answered, as `readBundledItem` does, so the pulse
+      // never sends a drawn record back to its skeleton: that remounts it, and
+      // drops what was typed there and not saved.
+      const items = peek.status === 'ready' ? peek.items : pulsedBundleRef.current;
+      if (!items) return BUNDLE_PENDING;
+      const app = items.get('app')?.get(appName);
       if (!app) {
         // The bundle held is not `appName`'s: it is entered from an effect of
         // this same commit, so the read stays pending, and this provider's
@@ -1562,10 +1568,10 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         bundleAppAskedRef.current = appName;
         return BUNDLE_PENDING;
       }
-      if (!navigationReachesObject(app.item, objectName) || !peek.items.get('object')?.has(objectName)) {
+      if (!navigationReachesObject(app.item, objectName) || !items.get('object')?.has(objectName)) {
         return BUNDLE_MISS;
       }
-      return bundledReferencing(peek.items, objectName);
+      return bundledReferencing(items, objectName);
     },
     [peekBundle],
   );
@@ -2037,8 +2043,22 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         held.missing = held.missing.filter((name) => !landed.has(name));
       }
     }
+    // objectstack#46501 — asked again, the answer may name an object that
+    // began to point here (a publish added it). A drawn record waits for the
+    // views of every object it lists, so that object's are read before it is
+    // named: the record keeps the answer it has until then.
+    const before = referencing.peek(objectName);
+    const readViewsOf = getEntry('view').status === 'idle' ? itemsOfObjectReader('view') : null;
+    if (before?.state === 'ready' && readViewsOf) {
+      const added = items.map((it: any) => it.name as string).filter((name) => !before.value.includes(name));
+      await Promise.all(added.map((name) => {
+        let views: Promise<unknown> | undefined;
+        viewsByObject.read(name, () => (views = readViewsOf(name)));
+        return views;
+      }));
+    }
     return Object.freeze(items.map((it: any) => it.name as string));
-  }, []);
+  }, [getEntry, itemsOfObjectReader, referencing, viewsByObject]);
 
   /** See `BundledReads.objectsReferencing`: the app bundle's answer, else the server's. */
   const readObjectsReferencing = useCallback(
@@ -2049,6 +2069,9 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         // The whole list in hand, or on the wire for another reader, says it too.
         const whole = getEntry('object').status;
         if (whole === 'ready' || whole === 'loading') return BUNDLE_MISS;
+        // Not asked yet while the bundle reloads after a refresh pulse: the
+        // new one may say it, so it is waited for (`peekBundle`, read above).
+        if (appName && pulsedBundleRef.current) return BUNDLE_PENDING;
         const client = (adapterRef.current as Partial<ObjectStackAdapter> | undefined)?.getClient?.();
         if (typeof client?.meta?.getReferences !== 'function') return BUNDLE_MISS;
       }
@@ -2400,12 +2423,15 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       // objectstack#35932 — a bundle reloading after a refresh pulse still
       // answers with the items it last answered (`answeredBundleRef`), so the
       // pulse never sends a drawn route back to its skeleton (which remounts it).
-      // Only when those items hold every asked object: one outside them waits
-      // for the reload, as before, rather than asking the `/meta/view` list.
+      // Only when those items hold every asked object, or the object's own
+      // read answered it (objectstack#46501: a drawn record of another app):
+      // any other waits for the reload, as before, rather than asking the
+      // `/meta/view` list.
       const answered = peek?.status === 'pending' ? answeredBundleRef.current : null;
+      const answers = (name: string) => answered?.get('object')?.has(name) || viewsByObject.peek(name)?.state === 'ready';
       const items = peek?.status === 'ready'
         ? peek.items
-        : answered && asked.every((name) => answered.get('object')?.has(name)) ? answered : null;
+        : answered && asked.every(answers) ? answered : null;
       if (items) {
         const bundledObjects = items.get('object');
         const fromBundle = (bundledViews(items) as { value: unknown[] }).value;
@@ -2448,6 +2474,8 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   // of its answers is `recordPagesRead.ts`'s. A bundle reloading after a
   // refresh pulse answers with the items it last answered when they hold the
   // object, as `viewsForObjects` does, so the pulse never unsettles a route.
+  // Nor does it wait for the reload where the object's own read answered
+  // (objectstack#46501: an approval request drawn in the inbox).
   const readRecordPages = useCallback(
     (objectName: string) => {
       const peek = peekBundle();
@@ -2455,7 +2483,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       const listed = getEntry('page');
       return recordPagesOf(objectName, {
         bundle: peek?.status === 'ready' ? peek.items : answered?.get('object')?.has(objectName) ? answered : null,
-        bundlePending: !!peek && peek.status !== 'ready',
+        bundlePending: !!peek && peek.status !== 'ready' && pagesByObject.peek(objectName)?.state !== 'ready',
         listInHand: listed.status === 'ready' || (listed.status === 'loading' && listed.answered) ? listed.items : null,
         readByObject: () => {
           const asked = pagesByObject.peek(objectName);
