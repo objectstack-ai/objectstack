@@ -2,7 +2,7 @@
 
 /**
  * [#36506] The `/personal-views` and `/attachments` dispatcher domains — the
- * personal-view delete door and the attachment removal and rename doors for a
+ * personal-view delete door and the attachment doors for a
  * kernel with no `http.server` (ruling A on #22438, applied to each member of
  * the class) — and [#36840] the `/print` domain, the print door, all through
  * `own-door-bridge.ts`.
@@ -184,6 +184,8 @@ const FAMILIES: Family[] = [
         doors: [
             ['DELETE', '/attachments/att_1'],
             ['PATCH', '/attachments/att_1', { file_name: 'renamed.pdf' }],
+            ['GET', '/attachments/att_1/versions'],
+            ['POST', '/attachments/att_1/versions/2/restore', { note: 'back to the signed one' }],
         ],
         misses: [
             ['GET', '/attachments/att_1'],
@@ -193,6 +195,12 @@ const FAMILIES: Family[] = [
             ['PATCH', '/attachments/'],
             ['DELETE', '/attachments/att_1/x'],
             ['PATCH', '/attachments/att_1/name'],
+            ['POST', '/attachments/att_1/versions'],
+            ['DELETE', '/attachments/att_1/versions'],
+            ['GET', '/attachments/att_1/versions/2'],
+            ['GET', '/attachments/att_1/versions/2/restore'],
+            ['POST', '/attachments/att_1/versions/2'],
+            ['POST', '/attachments/att_1/versions/2/restore/x'],
         ],
         lexicalSibling: '/attachmentsx/att_1',
     },
@@ -496,20 +504,20 @@ describe('[#37352] the personal-view and attachment doors\' 501s follow the requ
             },
         },
         {
-            name: 'attachment removal and rename',
+            name: 'attachments',
             ...AT,
             requests: [['DELETE', '/attachments/att_1'], ['PATCH', '/attachments/att_1', { file_name: 'renamed.pdf' }]] as Array<[string, string, unknown?]>,
             unregistered: {
-                en: 'The attachment removal and rename doors are not available: no file-attachments service is registered on this kernel. @objectstack/service-storage (StorageServicePlugin) registers it.',
-                'zh-CN': '附件删除和重命名接口不可用：此内核上未注册 file-attachments 服务。该服务由 @objectstack/service-storage (StorageServicePlugin) 注册。',
-                'ja-JP': '添付ファイルの削除・名前変更エンドポイントは利用できません。このカーネルには file-attachments サービスが登録されていません。このサービスは @objectstack/service-storage (StorageServicePlugin) が登録します。',
-                'es-ES': 'Los puntos de acceso para eliminar y renombrar adjuntos no están disponibles: no hay ningún servicio file-attachments registrado en este kernel. Lo registra @objectstack/service-storage (StorageServicePlugin).',
+                en: 'The attachment doors are not available: no file-attachments service is registered on this kernel. @objectstack/service-storage (StorageServicePlugin) registers it.',
+                'zh-CN': '附件接口不可用：此内核上未注册 file-attachments 服务。该服务由 @objectstack/service-storage (StorageServicePlugin) 注册。',
+                'ja-JP': '添付ファイルのエンドポイントは利用できません。このカーネルには file-attachments サービスが登録されていません。このサービスは @objectstack/service-storage (StorageServicePlugin) が登録します。',
+                'es-ES': 'Los puntos de acceso de adjuntos no están disponibles: no hay ningún servicio file-attachments registrado en este kernel. Lo registra @objectstack/service-storage (StorageServicePlugin).',
             },
             memberMissing: {
-                en: 'The attachment removal and rename doors are not available: the registered file-attachments service does not implement handleAttachmentDoor.',
-                'zh-CN': '附件删除和重命名接口不可用：已注册的 file-attachments 服务未实现 handleAttachmentDoor。',
-                'ja-JP': '添付ファイルの削除・名前変更エンドポイントは利用できません。登録されている file-attachments サービスは handleAttachmentDoor を実装していません。',
-                'es-ES': 'Los puntos de acceso para eliminar y renombrar adjuntos no están disponibles: el servicio file-attachments registrado no implementa handleAttachmentDoor.',
+                en: 'The attachment doors are not available: the registered file-attachments service does not implement handleAttachmentDoor.',
+                'zh-CN': '附件接口不可用：已注册的 file-attachments 服务未实现 handleAttachmentDoor。',
+                'ja-JP': '添付ファイルのエンドポイントは利用できません。登録されている file-attachments サービスは handleAttachmentDoor を実装していません。',
+                'es-ES': 'Los puntos de acceso de adjuntos no están disponibles: el servicio file-attachments registrado no implementa handleAttachmentDoor.',
             },
         },
     ];

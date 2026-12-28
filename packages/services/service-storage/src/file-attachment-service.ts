@@ -34,6 +34,12 @@ import {
   type UploadedNewVersion,
   type UploadNewVersionInput,
 } from './attachment-new-version.js';
+import {
+  readAttachmentVersions,
+  type AttachmentVersionEntry,
+  type ICallerAttachmentVersionService,
+  type RestoreAttachmentVersionInput,
+} from './attachment-version-history.js';
 import { filesDisabledError } from './attachment-files-opt-in.js';
 // The attach rule's one verdict (parent EDIT), asked here before a producer
 // spends work on a file it could not attach.
@@ -376,6 +382,7 @@ export class FileAttachmentService
     IFileAttachmentService,
     IAttachmentDoorsService,
     ICallerFileAttachmentService,
+    ICallerAttachmentVersionService,
     ICallerRecordFileService,
     UploadLinkDoor
 {
@@ -645,42 +652,84 @@ export class FileAttachmentService
     const store = new StorageMetadataStore(engine);
     const file = await this.requireOwnPendingUpload(engine, storage, store, request.fileId, caller, 'newVersionOf');
 
-    // The caller's read decides whether the attachment exists for them. Its
-    // columns are then read as the system: field security may hide some.
-    let readable: unknown;
-    try {
-      readable = await engine.findOne('sys_attachment', { where: { id: request.attachmentId } }, { context: caller });
-    } catch (err) {
-      if ((err as { status?: unknown })?.status !== 403) throw err;
-    }
-    const attachment = readable ? await readStoredAttachment(engine, request.attachmentId) : null;
-    if (!attachment) throw recordNotFoundError('sys_attachment', request.attachmentId, caller);
-
+    const attachment = await this.requireReadableAttachment(engine, request.attachmentId, caller);
     const parentObject = String(attachment.parent_object);
     const parentId = String(attachment.parent_id);
     await this.assertMayUploadNewVersion(engine, parentObject, parentId, caller);
     const organizationId = await this.organizationOfUploadsParent(engine, parentObject, parentId, file, caller);
 
     if (request.expectedFileId !== undefined && request.expectedFileId !== attachment.file_id) {
-      throw attachmentChangedError(attachment);
+      throw attachmentChangedError(attachment, 'upload');
     }
-    const { logger } = this.deps;
     return writeNewVersion({
       engine,
-      store,
-      logger: { info: (message) => logger.debug?.(message), warn: (message) => logger.warn(message) },
+      logger: this.lifecycleLogger(),
       caller,
       attachment,
       file,
-      fileContext: { organizationId },
+      upload: { store, record: file, fileContext: { organizationId }, eTag: request.eTag },
       note: request.note,
-      eTag: request.eTag,
+    });
+  }
+
+  async listAttachmentVersionsAs(attachmentId: string, context: ExecutionContext): Promise<AttachmentVersionEntry[]> {
+    const caller = requireUserContext(context);
+    const engine = this.deps.getEngine();
+    if (!engine) refuse('SERVICE_UNAVAILABLE', 503, NOT_READY_MESSAGE);
+    return readAttachmentVersions(engine, await this.requireReadableAttachment(engine, attachmentId, caller), caller);
+  }
+
+  async restoreAttachmentVersionAs(input: RestoreAttachmentVersionInput, context: ExecutionContext): Promise<UploadedNewVersion> {
+    const caller = requireUserContext(context);
+    const engine = this.deps.getEngine();
+    if (!engine) refuse('SERVICE_UNAVAILABLE', 503, NOT_READY_MESSAGE);
+    const attachment = await this.requireReadableAttachment(engine, input.attachmentId, caller);
+    await this.assertMayUploadNewVersion(engine, String(attachment.parent_object), String(attachment.parent_id), caller);
+    if (input.expectedFileId !== undefined && input.expectedFileId !== attachment.file_id) {
+      throw attachmentChangedError(attachment, 'restore');
+    }
+    const version = (await readAttachmentVersions(engine, attachment, caller)).find((v) => v.versionNumber === input.versionNumber);
+    if (!version) {
+      refuse('RECORD_NOT_FOUND', 404, `This attachment has no version ${input.versionNumber}. It may have been removed: only the newest versions are kept.`);
+    }
+    if (version.current) {
+      refuse('RESOURCE_CONFLICT', 409, `Version ${input.versionNumber} is the current version of this attachment, so there is nothing to restore.`);
+    }
+    return writeNewVersion({
+      engine,
+      logger: this.lifecycleLogger(),
+      caller,
+      attachment,
+      file: { id: version.fileId, name: version.fileName, mime_type: version.mimeType, size: version.size },
+      note: input.note ?? `Restored from version ${input.versionNumber}`,
     });
   }
 
   /**
-   * Who may upload a new version: whoever may attach a file to the record. The
-   * one place that says so. No `sys_attachment` is inserted, so the insert's
+   * An attachment the caller can read, as stored. Their read decides whether it
+   * exists for them; its columns are then read as the system, because field
+   * security may hide some.
+   */
+  private async requireReadableAttachment(engine: FileAttachmentEngine, id: string, caller: ExecutionContext): Promise<Record<string, unknown>> {
+    let readable: unknown;
+    try {
+      readable = await engine.findOne('sys_attachment', { where: { id } }, { context: caller });
+    } catch (err) {
+      if ((err as { status?: unknown })?.status !== 403) throw err;
+    }
+    const attachment = readable ? await readStoredAttachment(engine, id) : null;
+    if (!attachment) throw recordNotFoundError('sys_attachment', id, caller);
+    return attachment;
+  }
+
+  private lifecycleLogger() {
+    const { logger } = this.deps;
+    return { info: (message: string) => logger.debug?.(message), warn: (message: string) => logger.warn(message) };
+  }
+
+  /**
+   * Who may upload a new version, or restore one: whoever may attach a file to
+   * the record. The one place that says so. No `sys_attachment` is inserted, so the insert's
    * own opt-in gate (`enable.files`) is asked here.
    */
   private async assertMayUploadNewVersion(
