@@ -85,7 +85,16 @@ export const WITHIN_RECORD_COMPANY_POSITION_ONLY =
   'position by the business unit their post is held at, and no other recipient has such a post. Turn it off, or share ' +
   'with a position.';
 
-/** Does `rule` share each record only with the holders whose post covers its company? */
+/**
+ * Does `rule` share each record only with the holders whose post covers its company?
+ *
+ * The option counts beside a position alone, as the width of a rule that takes its
+ * business unit from the record counts beside a field alone (`record-unit-rule.ts`).
+ * No door stores a row with both. One that is stored all the same is served by its
+ * recipient type and never by both: a `position` row shares with nobody, since a
+ * width beside another recipient says that the rule means something this server does
+ * not know, and a `field` row is the rule for the record's unit that it was.
+ */
 export function sharesWithinRecordCompany(rule: Pick<SharingRuleRow, 'recipient_type' | 'within_record_company'>): boolean {
   return rule.recipient_type === 'position' && rule.within_record_company === true;
 }

@@ -3547,6 +3547,9 @@ export class SharingRuleService implements ISharingRuleService {
    * says whether it reaches anybody at all. A switched-off position reaches
    * nobody, as in {@link expandRecipient}. Where the organization has fewer than
    * two companies the answer is a position rule's without the option.
+   *
+   * ⛔ A row that carries the width of a rule for a unit named by the record as well
+   * reaches nobody ({@link sharesWithinRecordCompany}, {@link sharesWithNobody}).
    */
   private async recipientsByCompany(
     rule: SharingRuleRow,
@@ -3555,7 +3558,7 @@ export class SharingRuleService implements ISharingRuleService {
   ): Promise<DesiredRecipients & { reaches: boolean }> {
     const rowFields = this.recipientColumnsOf(rule);
     const alike = (everyone: ReadonlySet<string>) => ({ everyone, ofRow: () => everyone, rowFields, reaches: everyone.size > 0 });
-    if (!(await this.positionConfersAccess(rule.recipient_id, pass))) return alike(new Set());
+    if (this.sharesWithNobody(rule) || !(await this.positionConfersAccess(rule.recipient_id, pass))) return alike(new Set());
     const holders = await readPositionCompanyHolders(this.engine, rule, userId);
     if (holders) {
       return { everyone: null, ofRow: (row) => holders.of(row[RECORD_COMPANY_FIELD]), rowFields, reaches: holders.anybody.size > 0 };

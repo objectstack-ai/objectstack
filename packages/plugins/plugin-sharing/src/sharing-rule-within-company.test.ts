@@ -36,10 +36,11 @@ const BY_COMPANY = {
 };
 const EVERYWHERE = { deal_a: EVERYONE, deal_b: EVERYONE, deal_none: EVERYONE };
 
-const declaredRule = (within: boolean): DeclaredSharingRule => ({
+const declaredRule = (within: boolean, width?: string): DeclaredSharingRule => ({
   name: DECLARED, label: 'Open deals', description: null, object: DEAL, criteria: { stage: 'open' },
   recipientType: 'position', recipientId: POSITION, accessLevel: 'read', active: true,
   ...(within ? { withinRecordCompany: true as const } : {}),
+  ...(width ? { expandAs: width } : {}),
 });
 
 let modules: SharingModules;
@@ -88,11 +89,11 @@ async function overGranted(rule: string): Promise<void> {
   }
 }
 
-async function world(options: { within?: boolean; companies?: 0 | 1 | 2 } = {}): Promise<void> {
-  const { within = true, companies = 2 } = options;
+async function world(options: { within?: boolean; companies?: 0 | 1 | 2; width?: string } = {}): Promise<void> {
+  const { within = true, companies = 2, width } = options;
   server = await bootServer(
     { client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }, modules,
-    { declared: [declaredRule(within)] },
+    { declared: [declaredRule(within, width)] },
   );
   await unit('grp', 'division', null);
   await unit('co_a', companies >= 1 ? 'company' : 'division', 'grp');
@@ -111,6 +112,7 @@ async function world(options: { within?: boolean; companies?: 0 | 1 | 2 } = {}):
   await insert('sys_sharing_rule', {
     id: STORED, name: 'within_stored', label: 'Open deals', object_name: DEAL, criteria_json: '{"stage":"open"}',
     recipient_type: 'position', recipient_id: POSITION, within_record_company: within, access_level: 'read', active: true,
+    ...(width ? { recipient_expand_as: width } : {}),
   });
   await insert(DEAL, { id: 'deal_a', stage: 'open', [RECORD_COMPANY_FIELD]: companies >= 1 ? 'co_a' : null });
   await insert(DEAL, { id: 'deal_b', stage: 'open', [RECORD_COMPANY_FIELD]: companies >= 2 ? 'co_b' : null });
@@ -220,6 +222,28 @@ describe('every road gives one answer', () => {
     await server!.rules.evaluateAllForRecord(DEAL, 'deal_a', SYSTEM);
     server!.faults.read = undefined;
     expect(await grants(rule)).toEqual(before);
+  });
+});
+
+describe('beside the width of a rule that takes its unit from the record', () => {
+  it.each(RULES)('%s that names a position and carries both shares with nobody, on any road', async (_, rule) => {
+    await world({ width: 'business_unit' });
+    const { rules } = server!;
+    const row = (await rules.listEveryRule({}, SYSTEM)).find((r) => r.id === rule)!;
+    expect(row).toMatchObject({ within_record_company: true, recipient_expand_as: 'business_unit' });
+    expect(without(await grants(rule)), 'as the records were saved').toEqual({});
+    const roads: Record<string, () => Promise<unknown>> = {
+      'the whole pass': () => rules.evaluateRule(rule, SYSTEM),
+      'record by record': async () => { for (const record of Object.keys(BY_COMPANY)) await rules.evaluateAllForRecord(DEAL, record, SYSTEM); },
+      'person by person': async () => { for (const user of [...EVERYONE, 'gone']) await rules.reconcileRuleForUser(row, user); },
+      'the withdrawal': () => rules.revokeRuleGrantsForRetiredRecipients(row),
+      ...(rule === DECLARED ? { 'the check at start': () => rules.withdrawDeclaredRuleGrantsFromRetiredRecipients(rule) } : {}),
+    };
+    for (const [road, run] of Object.entries(roads)) {
+      await overGranted(rule);
+      await run();
+      expect(without(await grants(rule)), road).toEqual({});
+    }
   });
 });
 
