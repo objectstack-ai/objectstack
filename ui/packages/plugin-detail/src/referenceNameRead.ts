@@ -52,8 +52,12 @@ export function bareReferences({ fields, rows, drawn }: {
     if (!target) continue;
     const ids = new Set<string | number>();
     for (const row of rows) {
-      const v = row?.[fieldName];
-      if ((typeof v === 'string' && v) || typeof v === 'number') ids.add(v);
+      // A field that holds several gives every bare id it holds (objectstack#46434),
+      // but for persons: their cells draw what the row carries.
+      const held = row?.[fieldName];
+      for (const v of Array.isArray(held) && def.type !== 'user' ? held : [held]) {
+        if ((typeof v === 'string' && v) || typeof v === 'number') ids.add(v);
+      }
     }
     if (ids.size > 0) found.push({ fieldName, target, person: def.type === 'user', ids: [...ids] });
   }

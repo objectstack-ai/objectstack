@@ -34,8 +34,6 @@ export interface ReferenceReadStateOf {
 
 /**
  * Provided by a list that reads the names of its referenced records in one
- * request, so that a lookup cell under it does not ask for one of them again. A
- * record the read did name is kept under no display field, so a cell whose
- * column names a `displayField` of its own still reads that record itself.
+ * request, so that no lookup cell under it asks for one of them again.
  */
 export const ReferenceReadsContext = React.createContext<ReferenceReadStateOf | null>(null);

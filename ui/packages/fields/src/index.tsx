@@ -300,21 +300,26 @@ type LookupNameAnswer = { state: 'named'; name: string } | { state: 'absent' } |
  * second read — a name resolved inside the effect would be fixed by the policy
  * of the render that STARTED the fetch, and re-running the effect could not
  * move it, because a settled entry returns early below.
+ *
+ * `value` is the one id a cell reads for itself. `others` are the further ids
+ * of a field that holds several (objectstack#46434): only the list the cell
+ * stands in reads those, together with the ids of its other cells. The answer
+ * is asked for by id.
  */
 function useLookupName(
   referenceTo: string | undefined,
   value: unknown,
   displayField: string | undefined,
   policy: FieldReadPolicy,
-): LookupNameAnswer {
+  others: readonly (string | number)[] = [],
+): (id: unknown) => LookupNameAnswer {
   const ctx = React.useContext(_SchemaRendererContext);
   const dataSource = ctx?.dataSource;
   const store = React.useContext(MetadataStoreCtx);
   const [, force] = React.useState(0);
   const listRead = React.useContext(ReferenceReadsContext);
-  const asked = referenceTo && value !== '' && (typeof value === 'string' || typeof value === 'number')
-    ? listRead?.(referenceTo, value)
-    : undefined;
+  const listStateOf = (id: unknown) => (referenceTo && isReferenceId(id) ? listRead?.(referenceTo, id) : undefined);
+  const asked = listStateOf(value);
 
   const isResolvable =
     !!referenceTo &&
@@ -384,15 +389,34 @@ function useLookupName(
     lookupNameCache.set(cacheKey, { state: 'pending', promise });
   }, [cacheKey, isResolvable, asked, listRead, displayField, referenceTo, value, dataSource, store]);
 
-  if (asked === 'absent') return { state: 'absent' };
-  const unanswered: LookupNameAnswer = asked === 'pending' ? { state: 'pending' } : undefined;
-  if (!isResolvable) return unanswered;
-  const entry = lookupNameCache.get(cacheKey);
-  if (entry?.state === 'refused') return { state: 'absent' };
-  if (entry?.state !== 'ok') return unanswered;
-  if (entry.record == null) return { state: 'absent' };
-  const name = resolveLookupRecordName(entry.record, entry.schema, displayField, policy, referenceTo);
-  return name ? { state: 'named', name } : undefined;
+  React.useEffect(() => {
+    if (!referenceTo || !listRead?.ask) return;
+    for (const id of others) {
+      const held = lookupNameCache.get(referenceRecordKey(referenceTo, id, displayField));
+      if (listRead(referenceTo, id) === 'pending' && held?.state !== 'ok' && held?.state !== 'refused') listRead.ask(referenceTo, id, displayField);
+    }
+  }, [others, listRead, referenceTo, displayField]);
+
+  return (id) => {
+    if (!isReferenceId(id)) return undefined;
+    const state = listStateOf(id);
+    if (state === 'absent') return { state: 'absent' };
+    const unanswered: LookupNameAnswer = state === 'pending' ? { state: 'pending' } : undefined;
+    if (!isResolvable) return unanswered;
+    // A list keeps the records it read under no display field of their own.
+    const entry = lookupNameCache.get(referenceRecordKey(referenceTo!, id, displayField))
+      ?? (listRead ? lookupNameCache.get(referenceRecordKey(referenceTo!, id)) : undefined);
+    if (entry?.state === 'refused') return { state: 'absent' };
+    if (entry?.state !== 'ok') return unanswered;
+    if (entry.record == null) return { state: 'absent' };
+    const name = resolveLookupRecordName(entry.record, entry.schema, displayField, policy, referenceTo);
+    return name ? { state: 'named', name } : undefined;
+  };
+}
+
+/** A bare id, as opposed to an expanded record, a served name or an empty entry. */
+function isReferenceId(value: unknown): value is string | number {
+  return typeof value === 'number' || (typeof value === 'string' && value !== '');
 }
 
 /**
@@ -2544,35 +2568,18 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
   // re-renders this cell through the context, and the names follow it.
   const perms = usePermissions();
 
-  // Pick the FIRST primitive id we see (for arrays, only the first one is auto-resolved
-  // to keep the cell cheap; multi-value lookups should generally be expanded server-side).
-  const primaryPrimitiveId = (() => {
-    if (Array.isArray(value)) {
-      const firstPrimitive = value.find(
-        (v) => v != null && (typeof v === 'string' || typeof v === 'number') && v !== '',
-      );
-      return firstPrimitive;
-    }
-    if (
-      value != null &&
-      value !== '' &&
-      (typeof value === 'string' || typeof value === 'number') &&
-      typeof value !== 'object'
-    ) {
-      return value;
-    }
-    return undefined;
-  })();
+  // Every primitive id the value holds. The FIRST is the one the cell reads for
+  // itself, to keep it cheap; the others are read only by the list the cell
+  // stands in, in its one request (objectstack#46434).
+  const otherIdsKey = Array.isArray(value) ? JSON.stringify(value.filter(isReferenceId).slice(1)) : '[]';
+  const otherIds = React.useMemo<(string | number)[]>(() => JSON.parse(otherIdsKey), [otherIdsKey]);
+  const primaryPrimitiveId = Array.isArray(value) ? value.find(isReferenceId) : isReferenceId(value) ? value : undefined;
 
   // Always call the hook (rules of hooks). It safely no-ops when inputs are missing.
-  const lookupAnswer = useLookupName(referenceTo, primaryPrimitiveId, displayField, perms);
-  const resolvedName = lookupAnswer?.state === 'named' ? lookupAnswer.name : undefined;
-  // The reader's own read of the first primitive answered "no record"
-  // (objectui#13335) or was refused (objectstack#29641). Only that id gets the restricted face: in flight, a
-  // failed read, an unnamed record and the entries never asked keep the
-  // unresolved one below.
-  const restrictedId = lookupAnswer?.state === 'absent' ? primaryPrimitiveId : undefined;
-  const pendingId = lookupAnswer?.state === 'pending' ? primaryPrimitiveId : undefined;
+  // Of the answers it gives, "no record" (objectui#13335) and a refusal
+  // (objectstack#29641) are the restricted face. In flight, a failed read, an
+  // unnamed record and the entries never asked keep the unresolved one below.
+  const lookupAnswerOf = useLookupName(referenceTo, primaryPrimitiveId, displayField, perms, otherIds);
   const restrictedLabel = useRestrictedLookupLabel();
 
   // THE FLOOR by name and nothing more (objectui#8496). Same childless-container
@@ -2665,15 +2672,10 @@ export function LookupCellRenderer({ value, field }: CellRendererProps): React.R
       const found = options.find((opt) => String(opt.value) === String(val));
       if (found) return { text: found.label, unresolved: false, restricted: false };
     }
-    if (val === primaryPrimitiveId && resolvedName) {
-      return { text: resolvedName, unresolved: false, restricted: false };
-    }
-    if (restrictedId !== undefined && val === restrictedId) {
-      return { text: String(val), unresolved: false, restricted: true };
-    }
-    if (pendingId !== undefined && val === pendingId) {
-      return { text: '', unresolved: false, restricted: false, pending: true };
-    }
+    const answer = lookupAnswerOf(val);
+    if (answer?.state === 'named') return { text: answer.name, unresolved: false, restricted: false };
+    if (answer?.state === 'absent') return { text: String(val), unresolved: false, restricted: true };
+    if (answer?.state === 'pending') return { text: '', unresolved: false, restricted: false, pending: true };
     return { text: String(val), unresolved: true, restricted: false };
   };
 
@@ -3031,8 +3033,9 @@ function UnresolvedUserReference({
  *      here (measured: the settled paint replaces it);
  *   3. the resolver threw (`state: 'err'`);
  *   4. it answered with a record no display field could name;
- *   5. not attempted BY POLICY — only the FIRST primitive of an array is
- *      auto-resolved (`primaryPrimitiveId`), so entries 2..n never ask.
+ *   5. not attempted BY POLICY — outside a list only the FIRST primitive of an
+ *      array is auto-resolved (`primaryPrimitiveId`), so entries 2..n never
+ *      ask. In a list its one request asks for them all (objectstack#46434).
  *
  * A sixth cause used to land here too: the resolver answered with NO record.
  * `useLookupName` now surfaces that one (objectui#13335) and it draws
