@@ -57,6 +57,7 @@
  * Nothing re-exports this module, so the published surface does not move.
  */
 import { securityCatalogReaderOf, type PluginContext } from '@objectstack/core';
+import type { CompanyCoverageRequest } from '@objectstack/spec/security';
 import type {
   AuthoredRowWriteOperation,
   DelegationNarrowing,
@@ -69,7 +70,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { ObjectAccessScope, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
-import { resolveRecordDepth } from './record-depth.js';
+import { depthName, resolveCeilingDepth, resolveRecordDepth } from './record-depth.js';
 import {
   resolveDelegatorContext,
   delegatedOrganizationRefusal,
@@ -99,6 +100,7 @@ import {
  * for which members are getters.
  */
 export interface SecurityServiceHost {
+  readonly companyDepth: SecurityPlugin['companyDepth'];
   readonly acceptedDefaultPermissionSets: SecurityPlugin['acceptedDefaultPermissionSets'];
   readonly baselinePermissionSets: SecurityPlugin['baselinePermissionSets'];
   readonly bootstrapPermissionSets: SecurityPlugin['bootstrapPermissionSets'];
@@ -122,6 +124,7 @@ export interface SecurityServiceHost {
   describePositionObjectAccess: SecurityPlugin['describePositionObjectAccess'];
   describePermissionSetUsage: SecurityPlugin['describePermissionSetUsage'];
   describeEffectiveAccess: SecurityPlugin['describeEffectiveAccess'];
+  describeCompanyCoverage: SecurityPlugin['describeCompanyCoverage'];
   explainAccessForCaller: SecurityPlugin['explainAccessForCaller'];
   explainOperationsForCaller: SecurityPlugin['explainOperationsForCaller'];
   getAuthoredRowWriteFilter: SecurityPlugin['getAuthoredRowWriteFilter'];
@@ -139,7 +142,7 @@ export interface SecurityServiceHost {
 
 /** The `security` service registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerSecurityService(
-  this: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -194,7 +197,7 @@ export function registerSecurityService(
       // from "not permitted" — which is how the analytics raw-SQL path served
       // a row count for an object whose `/data` door answers 403. Exposed
       // here so every door that bypasses the middleware asks BOTH halves.
-      canReadObject: (object: string, context?: any) => this.canReadObject(object, context),
+      canReadObject: (object: string, context?: any, question?: { readonly byGrant?: boolean }) => this.canReadObject(object, context, question),
       // [#3547] Readable-field projection for a context — the authoritative
       // column set for a read-derived export (`export ⊆ list`, #3391).
       // Same field mask as the read middleware (no drift). The REST export
@@ -254,7 +257,7 @@ export function registerSecurityService(
       },
       // [ADR-0111 D1 DEPTH] Effective WRITE scope — the scope of the depth
       // `resolveWriteDepth` answers, for a caller that reads no legs.
-      resolveWriteScope: async (object: string, context?: any): Promise<ObjectAccessScope> => (await resolveWriteDepth(object, context)).scope,
+      resolveWriteScope: async (object: string, context?: any): Promise<RecordDepth['scope']> => (await resolveWriteDepth(object, context)).scope,
       resolveWriteDepth,
       // [ADR-0090 D10 — maintainer ruling 2026-09-08, consequence 2] The
       // delegated-read diagnostic. NOT an enforcement path: it decides
@@ -264,7 +267,7 @@ export function registerSecurityService(
       // because the caller is an AI that will otherwise report `total: 0` as
       // an answer (the measured failure on #16549).
       //
-      // Resolved from the SAME two evaluator calls the CRUD middleware makes
+      // Resolved by the SAME two calls the CRUD middleware makes
       // when it stashes `__readScope` (step 2.6), folded by the SAME
       // `intersectDelegatedScope`. That is what stops it becoming a phantom
       // check: it cannot report a narrowing the query did not have, and it
@@ -286,9 +289,9 @@ export function registerSecurityService(
           const meta = await this.getObjectSecurityMeta(object);
           const sets = await this.resolvePermissionSetsForContext(context);
           const delegatorSets = await this.resolvePermissionSetsForContext(del.context);
-          const delegatorScope = (await resolveRecordDepth(this, 'read', object, del.context, delegatorSets, { isPrivate: meta.isPrivate })).scope;
-          const declared = this.permissionEvaluator.getDeclaredScope('read', object, sets, { isPrivate: meta.isPrivate });
-          const folded = intersectDelegatedScope(declared, delegatorScope);
+          const delegatorScope = depthName(await resolveRecordDepth(this, 'read', object, del.context, delegatorSets, { isPrivate: meta.isPrivate }));
+          const ceiling = await resolveCeilingDepth(this, 'read', object, context, sets, { isPrivate: meta.isPrivate });
+          const folded = intersectDelegatedScope(depthName(ceiling), delegatorScope);
           if (!folded.narrowedByCeiling) return none;
           return {
             narrowed: true,
@@ -431,6 +434,7 @@ export function registerSecurityService(
             scopes: [],
             placeableBusinessUnitIds: [],
             assignablePositions: [],
+            removableAssignments: [],
           };
         }
         // The caller's context, not just their sets: the gate resolves every
@@ -444,6 +448,10 @@ export function registerSecurityService(
       // (`security-plugin-effective-access.ts`).
       describeEffectiveAccess: (userId: string, callerContext?: any) =>
         this.describeEffectiveAccess(userId, callerContext),
+      // [ADR-0117 D6] Which companies the posts of the caller's organization
+      // cover, for the screens that assign them (`security-plugin-company-coverage.ts`).
+      describeCompanyCoverage: (request: CompanyCoverageRequest, callerContext?: any) =>
+        this.describeCompanyCoverage(request, callerContext),
       // [ADR-0090 D5/D9] Install-time suggestion surface: packages suggest a
       // set for `everyone`; a `manage_metadata` holder accepts it once for
       // the deployment (the `everyone` definition is re-derived) or dismisses,
@@ -470,7 +478,8 @@ export function registerSecurityService(
       // the optional `ISecurityService.canWriteObject`: a flow dry run asks it
       // for each simulated write, and plugin-audit's thread resolution door
       // asks it as its posting gate. The same method the engine's write-gate
-      // probe calls; ⛔ not a second decision.
+      // probe calls; ⛔ not a second decision. It completes a context without a
+      // zone itself, for both callers, so it is not wrapped in `zoned` here.
       canWriteObject: (object: string, operation: 'insert' | 'update', context?: any, data?: unknown) =>
         this.canWriteObject(object, operation, context, data),
       // [#21729] The ownership-floor alternate seam — how a plugin that

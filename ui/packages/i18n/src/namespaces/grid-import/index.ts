@@ -5,18 +5,24 @@
  *
  * ## What this is
  *
- * The packs' `grid.import` group, moved out of them into one PARTIAL pack per
- * platform locale table tag — `./<tag>.ts`, each the same shape as
- * `../../locales/<tag>.ts` holding only this group (`./zh-Hant.ts` generated
- * from `./zh-Hans.ts` by `gen:zh-hant`). The rest of `grid.*` is read by the
- * grid itself and stays in the packs.
+ * The packs' `grid.import` and `console.identityImport` groups, moved out of
+ * them into one PARTIAL pack per platform locale table tag — `./<tag>.ts`, each
+ * the same shape as `../../locales/<tag>.ts` holding only these groups
+ * (`./zh-Hant.ts` generated from `./zh-Hans.ts` by `gen:zh-hant`). The rest of
+ * `grid.*` is read by the grid itself and stays in the packs.
  *
- * Only `@object-ui/plugin-grid`'s import wizard reads it (`ImportWizard.tsx`
- * and `importIdentityRowErrors.ts`, whose sentences the wizard draws). The
- * exported `ImportWizard` is the frame: it renders the wizard once
- * {@link useGridImportNamespace} answers `ready`, so every host that opens it
- * is covered. Call sites do not change: they still ask `t('grid.import.…')` of
- * the default `translation` namespace.
+ * Only `@object-ui/plugin-grid`'s import wizard reads `grid.import`
+ * (`ImportWizard.tsx` and `importIdentityRowErrors.ts`, whose sentences the
+ * wizard draws). The exported `ImportWizard` is the frame: it renders the
+ * wizard once {@link useGridImportNamespace} answers `ready`, so every host
+ * that opens it is covered. Call sites do not change: they still ask
+ * `t('grid.import.…')` of the default `translation` namespace.
+ *
+ * `console.identityImport` is what importing users adds to that wizard. Its one
+ * reader, app-shell's `views/IdentityImportPanels.tsx`, is drawn in the
+ * wizard's slots, so inside the same frame. The one label the wizard is handed
+ * as a prop is read there too, under this namespace's hook
+ * (`IdentityImportUnitLabel`).
  *
  * ## Why it is lazy
  *
@@ -27,8 +33,9 @@
  *
  * ⛔ A key another surface reads belongs in the pack, not here: a key here is
  * only reachable under {@link useGridImportNamespace}. `PACK_NAMESPACE_FRAMES`
- * in `ui/scripts/check-i18n-call-site-keys.mjs` names the package, and
- * `importWizardNamespace.test.tsx` there holds the two files.
+ * in `ui/scripts/check-i18n-call-site-keys.mjs` names the two source
+ * directories, and plugin-grid's `importWizardNamespace.test.tsx` holds the
+ * files in them.
  *
  * ## Residency
  *
@@ -50,7 +57,7 @@ import {
 export const GRID_IMPORT_NAMESPACE = 'grid-import';
 
 /** The pack groups its catalogues hold. */
-export const GRID_IMPORT_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['grid.import']);
+export const GRID_IMPORT_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['grid.import', 'console.identityImport']);
 
 /**
  * A key every catalogue defines and no pack does: whether an instance can

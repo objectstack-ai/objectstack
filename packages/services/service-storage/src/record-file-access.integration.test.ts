@@ -1087,6 +1087,35 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
       });
     });
 
+    it('#45687: a field and an object the customer renamed are named as they wrote them, an untouched field by its translation', async () => {
+      const id = await titledClaim();
+      const grant = await files.createUploadLinkAs('claim', id, { field: 'policy' }, OWNER as never);
+      const photos = await files.createUploadLinkAs('claim', id, { field: 'photos' }, OWNER as never);
+      const i18n = {
+        getLocales: () => ['zh-CN'],
+        getTranslations: (locale: string) =>
+          locale === 'zh-CN' ? { objects: { claim: { label: '报销单', fields: { policy: { label: '保单' }, photos: { label: '照片' } } } } } : {},
+      };
+      const packaged = engine.registry.getPackagedObjectBase('claim') as any;
+      engine.registry.registerObject({
+        ...packaged,
+        label: 'Expense report',
+        fields: { ...packaged.fields, policy: { ...packaged.fields.policy, label: 'Travel policy' } },
+        _provenance: 'org',
+      }, 'com.objectstack.test.record-file-access', undefined, 'overlay');
+      try {
+        await withServices({ i18n }, async () => {
+          for (const [language, copy] of [[ZH, zh], [EN, en]] as const) {
+            const html = String((await openIn(tokenOf(grant.path), language))._sent);
+            expect(html).toContain(`${row(copy.recordRow, copy.recordTitled('Expense report', TITLE))}${row(copy.goesIntoRow, copy.intoField('Travel policy'))}`);
+          }
+          expect(String((await openIn(tokenOf(photos.path), ZH))._sent)).toContain(row(zh.goesIntoRow, zh.intoField('照片')));
+        });
+      } finally {
+        engine.registry.removeObjectOverlay('claim');
+      }
+    });
+
     it.each(['getLocales', 'getTranslations'] as const)('#35707: %s throwing — the page still serves, with the labels as declared, and the log says why', async (failing) => {
       const id = await titledClaim();
       const grant = await files.createUploadLinkAs('claim', id, { field: 'policy' }, OWNER as never);
@@ -1460,7 +1489,7 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
       details: { fields: [{ field, code: 'invalid_value', message, label }] },
     });
     const unreadable = (label: string) =>
-      `${label} cannot reference this file: it is not a file you can open. Choose a file you can open, or upload it again.`;
+      `${label} cannot reference this file: it is not a file you can open, or it is one you can only view. Choose another file, or upload it again.`;
     const REMEDY = 'Ask for a new upload link for this field and upload the file again.';
     /** Mint a link for `object`.`field` with no record as `who`, and use it once with `bytes`. */
     const uploadForNewRecord = async (
@@ -1825,7 +1854,7 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
           details: { fields: [{ field: 'scans', code: 'invalid_value', message: `Scans cannot reference file ${reserved}: its upload was never completed. Complete the upload, then save again.` }] },
         });
       // Another user and a system write: a file they cannot open (the not-yours arm).
-      const unreadable = 'Scans cannot reference this file: it is not a file you can open. Choose a file you can open, or upload it again.';
+      const unreadable = 'Scans cannot reference this file: it is not a file you can open, or it is one you can only view. Choose another file, or upload it again.';
       for (const who of [REVIEWER, SYS]) {
         expect(await failureOf(engine.insert('claim', { name: 'X', owner: OWNER.userId, scans: [reserved] }, { context: who } as never)))
           .toMatchObject({ status: 400, code: 'VALIDATION_FAILED', details: { fields: [{ field: 'scans', message: unreadable }] } });

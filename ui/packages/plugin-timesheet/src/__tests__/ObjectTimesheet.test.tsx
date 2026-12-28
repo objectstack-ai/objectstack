@@ -1,7 +1,8 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { SchemaRendererProvider } from '@object-ui/react';
 import { ObjectTimesheet } from '../ObjectTimesheet';
 
 afterEach(cleanup);
@@ -415,5 +416,76 @@ describe('ObjectTimesheet — the field hand lock (objectstack#37448)', () => {
     await mountLocked({ project: { uiReadonly: true } });
     await waitFor(() => expect(inputs()).toEqual([false, true, true, false, false, false, false]));
     expect(screen.queryByTestId('timesheet-add-row')).toBeNull();
+  });
+});
+
+/*
+ * objectstack#44732 (ADR-0158 R1 display) — a row heading draws a quantity
+ * with its unit and a unit code by its name. A row stands for every record
+ * with the same row values, so it names a unit only where they agree on it.
+ */
+describe('ObjectTimesheet: a unit in a row heading (objectstack#44732)', () => {
+  const FIELDS = {
+    ...objectSchema.fields,
+    pack: { name: 'pack', type: 'number', label: 'Pack', unitConfig: { unitMode: 'record', unitField: 'pack_unit' } },
+    pack_unit: { name: 'pack_unit', type: 'text', label: 'Pack unit' },
+  };
+  const UNITS = [
+    { code: 'BOX', label: 'Box of 12', retired: false, organization_id: 'org_a' },
+    { code: 'BOX', label: 'Box of 24', retired: false, organization_id: 'org_b' },
+  ];
+  const entry = (id: string, pack: number, pack_unit: string, organization_id: unknown, day = '2026-11-17') => ({
+    id, project: 'Apollo', pack, pack_unit, organization_id, work_date: day, hours: 1,
+  });
+  const headings = async (rowFields: string[], rows: Record<string, unknown>[]) => {
+    const ds = {
+      ...makeDataSource(rows),
+      getObjectSchema: vi.fn(async () => ({ name: 'time_entry', fields: FIELDS })),
+      find: vi.fn(async (object: string) => ({ data: object === 'sys_unit' ? UNITS : object === 'time_entry' ? rows : [] })),
+    };
+    render(
+      <SchemaRendererProvider dataSource={ds as any}>
+        <ObjectTimesheet
+          schema={{ ...view, timesheet: { ...view.timesheet, rowFields } } as any}
+          dataSource={ds as any}
+          initialDate={WEDNESDAY}
+        />
+      </SchemaRendererProvider>,
+    );
+    await waitFor(() => expect(ds.find).toHaveBeenCalledWith('sys_unit', expect.anything()));
+    await act(async () => {
+      await Promise.all(ds.find.mock.results.map((read) => read.value));
+    });
+    return screen.getAllByTestId('timesheet-row').map((row) =>
+      [...row.querySelectorAll('td')].slice(0, rowFields.length).map((td) => (td.textContent ?? '').replace(/\u00a0/g, ' ')),
+    );
+  };
+
+  it("a quantity whose unit is not a row field, and each organization's own unit", async () => {
+    expect(
+      await headings(['pack'], [entry('r1', 4, 'KGM', 'org_a'), entry('r2', 5, 'BOX', 'org_a'), entry('r3', 6, 'BOX', { id: 'org_b', name: 'B' })]),
+    ).toEqual([['4 kilogram'], ['5 Box of 12'], ['6 Box of 24']]);
+  });
+
+  it('a row whose records differ in unit names none; one whose organizations differ keeps the code', async () => {
+    expect(
+      await headings(['pack'], [
+        entry('r1', 4, 'KGM', 'org_a'), entry('r2', 4, 'GRM', 'org_a', '2026-11-18'),
+        entry('r3', 5, 'BOX', 'org_a'), entry('r4', 5, 'BOX', 'org_b', '2026-11-18'),
+      ]),
+    ).toEqual([['4'], ['5 BOX']]);
+  });
+
+  it('a unit code the quantity points at reads by its name', async () => {
+    expect(await headings(['project', 'pack_unit'], [entry('r1', 4, 'BOX', 'org_a')])).toEqual([['Apollo', 'Box of 12']]);
+  });
+
+  it('"Add row" opens the unit picker for a field a quantity points at', async () => {
+    await headings(['project', 'pack_unit'], [entry('r1', 4, 'BOX', 'org_a')]);
+    fireEvent.click(screen.getByTestId('timesheet-add-row'));
+    const dialog = within(await screen.findByTestId('timesheet-add-row-dialog'));
+    fireEvent.click(await dialog.findByRole('combobox'));
+    fireEvent.click(await screen.findByRole('option', { name: /kilogram/ }));
+    expect(dialog.getByRole('combobox').textContent).toContain('kilogram');
   });
 });

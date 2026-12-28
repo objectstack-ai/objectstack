@@ -214,6 +214,51 @@
           "evidence": "ui/packages/core/src/utils/dashboard-filters.ts:697 (resolveBoundField), :734-740 (explicit binding honoured, unbound reported); framework: packages/lint/src/validate-widget-bindings.ts#effectiveFilterField",
           "note": "per-widget binding of a dashboard-level filter to one of this widget's fields, or `false` to opt out (framework#2501). 2026-08-28: RE-ANCHORED (commit 8f10a79f7) and REPOINTED on the framework leg — `:280` had rotted onto the closing brace of `dashboardFilterDefs`; the reader is ten lines below it in `effectiveFilterField`, where a string re-targets, `false` opts out, and both win over the legacy `targetWidgets` allow-list. Re-closed by hand against 8cb96ec41."
         },
+        "emptyState": {
+          "status": "live",
+          "verifiedAt": "2026-12-24",
+          "evidenceScope": "in-repo",
+          "evidence": "ui/packages/plugin-dashboard/src/DatasetWidget.tsx#DatasetWidget (hands `widget.emptyState` to WidgetEmptyState when the query answered no rows); ui/packages/plugin-dashboard/src/WidgetEmptyState.tsx#WidgetEmptyState; ui/packages/plugin-dashboard/src/__tests__/WidgetEmptyState.authored-44680.test.tsx; packages/spec/src/system/i18n-resolver.ts#translateWidgetEmptyState",
+          "note": "EmptyStateSchema by reference. Refused by checkDashboardWidgetEmptyState where the widget draws one number (a metric-family type, or no dimensions unless two or more values are drawn as a table or a chart), so every accepted value has a branch that draws it.",
+          "children": {
+            "title": {
+              "status": "live",
+              "verifiedAt": "2026-12-24",
+              "evidence": "ui/packages/plugin-dashboard/src/WidgetEmptyState.tsx#WidgetEmptyState",
+              "note": "the heading; the default heading when it is left out."
+            },
+            "message": {
+              "status": "live",
+              "verifiedAt": "2026-12-24",
+              "evidence": "ui/packages/plugin-dashboard/src/WidgetEmptyState.tsx#WidgetEmptyState",
+              "note": "the line below the heading; left out beside an authored title, no line is drawn."
+            },
+            "icon": {
+              "status": "live",
+              "verifiedAt": "2026-12-24",
+              "evidence": "ui/packages/plugin-dashboard/src/WidgetEmptyState.tsx#WidgetEmptyState",
+              "note": "through resolveIcon; a name that resolves to no icon keeps the inbox glyph."
+            },
+            "link": {
+              "status": "live",
+              "verifiedAt": "2026-12-24",
+              "evidence": "ui/packages/components/src/custom/empty-state-link.tsx#EmptyStateLink (drawn by ui/packages/plugin-dashboard/src/WidgetEmptyState.tsx#WidgetEmptyState)",
+              "note": "the shared empty-state link: `label` is resolved against the display locale, `url` is followed by the action runner.",
+              "children": {
+                "label": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-24",
+                  "evidence": "ui/packages/components/src/custom/empty-state-link.tsx#EmptyStateLink"
+                },
+                "url": {
+                  "status": "live",
+                  "verifiedAt": "2026-12-24",
+                  "evidence": "ui/packages/components/src/custom/empty-state-link.tsx#EmptyStateLink"
+                }
+              }
+            }
+          }
+        },
         "suppressWarnings": {
           "status": "live",
           "verifiedAt": "2026-08-28",

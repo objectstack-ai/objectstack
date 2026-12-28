@@ -34,9 +34,11 @@ import {
 import {
   BulkActionButton,
   CHANGE_OWNER_BULK_ACTION,
+  MOVE_COMPANY_BULK_ACTION,
   orderSelectionMenuItems,
   useBulkActionDisabled,
   useBulkActionItems,
+  type BulkRecordVerdicts,
   type OrderedBulkItem,
 } from './BulkActionBar';
 import { SelectionActionMenuEntries } from './RowContextMenu';
@@ -51,12 +53,25 @@ import { BULK_SELECT_ALL_MATCHING_CAP, exceedsBulkSelectAllMatchingCap } from '.
  */
 export const SELECTION_EXPOSED_ACTIONS = 3;
 
+/**
+ * A built-in bulk action the host runs, offered on one selected record too: a
+ * record's row menu has none of its own (Change Owner, objectstack#40303; Move
+ * to Another Company, objectstack#44086).
+ */
+export interface HostAction {
+  key: 'changeOwner' | 'moveCompany';
+  /** Its reserved name in the selection bar. */
+  name: string;
+  label: string;
+  run: () => void;
+}
+
 /** One of ONE record's actions, in the order its row menu lists them. */
 export type SingleRecordEntry =
   | { kind: 'def'; key: string; def: RowActionDef }
   | { kind: 'edit'; key: 'edit' }
   | { kind: 'legacy'; key: string; name: string }
-  | { kind: 'changeOwner'; key: 'changeOwner' }
+  | { kind: 'host'; key: HostAction['key'] }
   | { kind: 'delete'; key: 'delete' };
 
 /**
@@ -64,14 +79,12 @@ export type SingleRecordEntry =
  * first), the built-in Edit, the legacy names, and Delete last — the order its
  * row menu draws them.
  */
-export function singleRecordEntries(plan: RowActionMenuPlan, changeOwner = false): SingleRecordEntry[] {
+export function singleRecordEntries(plan: RowActionMenuPlan, hostActions: readonly HostAction[] = []): SingleRecordEntry[] {
   return [
     ...[...plan.inline, ...plan.custom].map((def) => ({ kind: 'def' as const, key: `def:${def.name}`, def })),
     ...(plan.edit ? [{ kind: 'edit' as const, key: 'edit' as const }] : []),
     ...plan.legacy.map((name) => ({ kind: 'legacy' as const, key: `legacy:${name}`, name })),
-    // objectstack#40303 — one selected record offers the bulk face's built-in
-    // Change Owner too: a record's row menu has none of its own.
-    ...(changeOwner ? [{ kind: 'changeOwner' as const, key: 'changeOwner' as const }] : []),
+    ...hostActions.map(({ key }) => ({ kind: 'host' as const, key })),
     ...(plan.remove ? [{ kind: 'delete' as const, key: 'delete' as const }] : []),
   ];
 }
@@ -249,7 +262,7 @@ const ReportBulkAction: React.FC<{
 const DELETE_ICON = 'trash-2';
 
 /** Where More draws an entry of ONE record: Change Owner, then its row menu's order. */
-const MORE_RANK: Record<SingleRecordEntry['kind'], number> = { changeOwner: 0, edit: 1, def: 2, legacy: 3, delete: 4 };
+const MORE_RANK: Record<SingleRecordEntry['kind'], number> = { host: 0, edit: 1, def: 2, legacy: 3, delete: 4 };
 
 /** The bar's More: a labelled button opening the actions that are not exposed. */
 const MoreMenu: React.FC<{ label: string; children: React.ReactNode; onOpen?: () => void }> = ({ label, children, onOpen }) => (
@@ -276,22 +289,22 @@ const SingleRecordActions: React.FC<{
   menu: RowActionMenuProps;
   fit: number;
   onCount: (n: number) => void;
-  /** The bulk Change Owner, run on the one selected row; absent when the bar does not offer it. */
-  onChangeOwner?: () => void;
+  /** The bulk actions the host runs, each on the one selected row; those the bar does not offer are absent. */
+  hostActions: readonly HostAction[];
   /** Where the drawn actions are reported (objectstack#43809); absent off a list page. */
   sink?: RecordHeaderDrawnActions;
 }> = ({
-  menu, fit, onCount, onChangeOwner, sink,
+  menu, fit, onCount, hostActions, sink,
 }) => {
   const { t } = useObjectTranslation();
   const plan = useRowActionPlan(menu, 0);
-  const all = singleRecordEntries(plan, !!onChangeOwner);
+  const all = singleRecordEntries(plan, hostActions);
   const { exposed, rest } = planExposedEntries(
     all,
     // Over the budget, only declared actions and Edit become buttons: a legacy
     // `rowActions` name has no declared label (the menu title-cases its id),
     // so it stays in 「更多」 with Delete.
-    (entry) => entry.kind === 'def' || entry.kind === 'edit' || entry.kind === 'changeOwner',
+    (entry) => entry.kind === 'def' || entry.kind === 'edit' || entry.kind === 'host',
     SELECTION_EXPOSED_ACTIONS,
     fit,
   );
@@ -303,8 +316,8 @@ const SingleRecordActions: React.FC<{
   React.useLayoutEffect(() => onCount(chosenCount), [chosenCount, onCount]);
   if (all.length === 0) return null;
   const rest_ = restPlan(plan, rest);
-  const changeOwnerLabel = t('grid.changeOwner', { defaultValue: 'Change Owner' });
-  const changeOwnerInMore = rest.some((entry) => entry.kind === 'changeOwner');
+  const hostActionOf = (key: HostAction['key']) => hostActions.find((action) => action.key === key)!;
+  const hostActionsInMore = hostActions.filter(({ key }) => rest.some((entry) => entry.key === key));
   const editLabel = t('grid.edit', { defaultValue: 'Edit' });
   const deleteLabel = t('grid.delete', { defaultValue: 'Delete' });
   const drawn = [...exposed, ...[...rest].sort((a, b) => MORE_RANK[a.kind] - MORE_RANK[b.kind])];
@@ -319,8 +332,10 @@ const SingleRecordActions: React.FC<{
             return <ReportBuiltinAction key={entry.key} entry={entry} menu={menu} sink={sink} order={order} label={editLabel} />;
           case 'delete':
             return <ReportBuiltinAction key={entry.key} entry={entry} menu={menu} sink={sink} order={order} label={deleteLabel} />;
-          case 'changeOwner':
-            return <ReportPlainAction key={entry.key} id={entry.key} label={changeOwnerLabel} run={() => onChangeOwner?.()} sink={sink} order={order} />;
+          case 'host': {
+            const { label, run } = hostActionOf(entry.key);
+            return <ReportPlainAction key={entry.key} id={entry.key} label={label} run={run} sink={sink} order={order} />;
+          }
           default:
             return (
               <ReportPlainAction
@@ -352,19 +367,21 @@ const SingleRecordActions: React.FC<{
             return <BuiltinButton key={entry.key} menu={menu} kind="edit" label={editLabel} />;
           case 'delete':
             return <BuiltinButton key={entry.key} menu={menu} kind="delete" label={deleteLabel} />;
-          case 'changeOwner':
+          case 'host': {
+            const { name, label, run } = hostActionOf(entry.key);
             return (
               <Button
                 key={entry.key}
                 variant="outline"
                 size="sm"
                 className={BUTTON_CLASS}
-                onClick={onChangeOwner}
-                data-testid={`selection-action-${CHANGE_OWNER_BULK_ACTION}`}
+                onClick={run}
+                data-testid={`selection-action-${name}`}
               >
-                {changeOwnerLabel}
+                {label}
               </Button>
             );
+          }
           default:
             return (
               <Button
@@ -380,16 +397,13 @@ const SingleRecordActions: React.FC<{
             );
         }
       })}
-      {(rest_.menuCount > 0 || changeOwnerInMore) && (
+      {(rest_.menuCount > 0 || hostActionsInMore.length > 0) && (
         <MoreMenu label={t('common.more', { defaultValue: 'More' })} onOpen={onActionsDemand}>
-          {changeOwnerInMore && (
-            <DropdownMenuItem
-              onClick={onChangeOwner}
-              data-testid={`selection-menu-${CHANGE_OWNER_BULK_ACTION}`}
-            >
-              {changeOwnerLabel}
+          {hostActionsInMore.map(({ key, name, label, run }) => (
+            <DropdownMenuItem key={key} onClick={run} data-testid={`selection-menu-${name}`}>
+              {label}
             </DropdownMenuItem>
-          )}
+          ))}
           {rest_.menuCount > 0 && <RowActionMenuItems plan={rest_} props={menu} />}
         </MoreMenu>
       )}
@@ -404,15 +418,17 @@ const BulkActions: React.FC<{
   actionDefs?: BulkActionDef[];
   pinned?: readonly string[];
   objectFields?: unknown;
+  recordVerdicts?: BulkRecordVerdicts;
+  allMatchingSelected?: boolean;
   onAction?: (action: string, selectedRows: any[]) => void;
   onActionDef?: (def: BulkActionDef, selectedRows: any[]) => void;
   fit: number;
   onCount: (n: number) => void;
   /** Where the drawn actions are reported (objectstack#43809); absent off a list page. */
   sink?: RecordHeaderDrawnActions;
-}> = ({ selectedRows, actions, actionDefs, pinned, objectFields, onAction, onActionDef, fit, onCount, sink }) => {
+}> = ({ selectedRows, actions, actionDefs, pinned, objectFields, recordVerdicts, allMatchingSelected, onAction, onActionDef, fit, onCount, sink }) => {
   const { t } = useObjectTranslation();
-  const items = useBulkActionItems({ selectedRows, actions, actionDefs, objectFields });
+  const items = useBulkActionItems({ selectedRows, actions, actionDefs, objectFields, recordVerdicts, allMatchingSelected });
   const ordered: OrderedBulkItem[] = orderSelectionMenuItems(items);
   const { exposed, rest } = pinned
     ? planPinnedEntries(ordered, pinned, fit)
@@ -568,6 +584,12 @@ export interface BulkActionBarProps {
    * relational COLUMN is an object (see `toPredicateRecord`).
    */
   objectFields?: unknown;
+  /**
+   * objectstack#45546 — the grid's per-record edit answers, the ones its row
+   * menu reads. A field update (`operation: 'update'`) is withheld when no
+   * selected record may be edited. Absent, it is offered on every record.
+   */
+  recordVerdicts?: BulkRecordVerdicts;
   /** Callback when a legacy string-id bulk action button is clicked */
   onAction?: (action: string, selectedRows: any[]) => void;
   /** Callback when a rich-def bulk action button is clicked. */
@@ -620,6 +642,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   actionDefs,
   pinned,
   objectFields,
+  recordVerdicts,
   onAction,
   onActionDef,
   onClearSelection,
@@ -670,10 +693,17 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
     && count >= pageSize
     && totalMatching > pageSize;
 
+  const hostActions: HostAction[] = !onAction ? [] : [
+    { key: 'changeOwner' as const, name: CHANGE_OWNER_BULK_ACTION, label: t('grid.changeOwner', { defaultValue: 'Change Owner' }) },
+    { key: 'moveCompany' as const, name: MOVE_COMPANY_BULK_ACTION, label: t('grid.moveCompany', { defaultValue: 'Move to Another Company' }) },
+  ]
+    .filter(({ name }) => actions.includes(name))
+    .map((action) => ({ ...action, run: () => onAction(action.name, selectedRows) }));
+
   return (
     <div
       ref={attachBar}
-      className="pointer-events-auto flex h-11 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-xl border border-border bg-popover pl-3 pr-1.5 text-popover-foreground shadow-lg dark:border-foreground/20 dark:shadow-black/60 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
+      className="pointer-events-auto flex h-11 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-xl border border-border bg-popover ps-3 pe-1.5 text-popover-foreground shadow-lg dark:border-foreground/20 dark:shadow-black/60 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200"
       role="region"
       aria-label={t('grid.bulkActions', { defaultValue: 'Bulk actions' })}
       data-testid="bulk-actions-bar"
@@ -736,11 +766,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           fit={fit}
           onCount={setChosen}
           sink={sink}
-          onChangeOwner={
-            onAction && actions.includes(CHANGE_OWNER_BULK_ACTION)
-              ? () => onAction(CHANGE_OWNER_BULK_ACTION, selectedRows)
-              : undefined
-          }
+          hostActions={hostActions}
         />
       ) : (
         <BulkActions
@@ -749,6 +775,8 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
           actionDefs={actionDefs}
           pinned={pinned}
           objectFields={objectFields}
+          recordVerdicts={recordVerdicts}
+          allMatchingSelected={allMatchingSelected}
           onAction={onAction}
           onActionDef={onActionDef}
           fit={fit}

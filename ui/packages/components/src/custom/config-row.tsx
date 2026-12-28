@@ -25,14 +25,14 @@ export interface ConfigRowProps {
  * A single labeled row in a configuration panel.
  *
  * Renders as a `<button>` when `onClick` is provided, otherwise as a `<div>`.
- * Shows label on the left and either custom children or a text value on the right.
+ * Shows label at the start of the row and either custom children or a text value at its end.
  */
 function ConfigRow({ label, value, onClick, children, className }: ConfigRowProps) {
   const Wrapper = onClick ? 'button' : 'div'
   return (
     <Wrapper
       className={cn(
-        'flex items-center justify-between py-1.5 min-h-[32px] w-full text-left',
+        'flex items-center justify-between py-1.5 min-h-[32px] w-full text-start',
         onClick && 'cursor-pointer hover:bg-accent/50 rounded-sm -mx-1 px-1',
         className,
       )}
@@ -41,7 +41,7 @@ function ConfigRow({ label, value, onClick, children, className }: ConfigRowProp
     >
       <span className="text-xs text-muted-foreground shrink-0 max-w-[45%] truncate" title={label}>{label}</span>
       {children || (
-        <span className="text-xs text-foreground truncate ml-4 text-right max-w-[55%]" title={value}>{value}</span>
+        <span className="text-xs text-foreground truncate ms-4 text-end max-w-[55%]" title={value}>{value}</span>
       )}
     </Wrapper>
   )

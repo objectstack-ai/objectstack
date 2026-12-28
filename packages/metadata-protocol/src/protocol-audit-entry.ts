@@ -35,6 +35,15 @@ export interface MetadataAuditEntry {
      * Typed `null` so an organization cannot be recorded by accident.
      */
     organizationId?: null;
+    /**
+     * [#44363, ruling A 8095983439] The package of the item the decision
+     * concerned, stored as `sys_metadata_audit.package_id`: a package id, or
+     * `null` for the environment's package-less row (stored as the
+     * environment mark). Absent when the writer does not know it — a refusal
+     * raised before a write naming no package resolved its item — and stored
+     * as NULL, never guessed.
+     */
+    packageId?: string | null;
     operation: 'save' | 'publish' | 'rollback' | 'delete' | 'reset';
     outcome: 'allowed' | 'denied' | 'forced';
     code: string;

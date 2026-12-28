@@ -41,11 +41,13 @@
  * exports exactly what it exported before this card.
  */
 import React from 'react';
-import { cn } from '@object-ui/components';
+import { cn, FileTypeIcon } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { File as FileIcon, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import type { FileValueView } from './file-value.js';
+import { usePermissions } from '@object-ui/permissions';
 import { FilePreviewDialog } from './FilePreviewDialog.js';
+import { FilePreviewHostContext } from './filePreviewHost.js';
 
 /**
  * The translated label and hint for a file the reader may not open
@@ -165,6 +167,8 @@ export function FileValueAffordance({
   icon?: boolean;
 }): React.ReactElement {
   const [previewing, setPreviewing] = React.useState(false);
+  const host = React.useContext(FilePreviewHostContext);
+  const restricted = usePermissions().fileDownloadsRestricted === true;
   // A file the reader may not open draws its own state, never the fallback
   // name as though it were an ordinary file (objectui#12339).
   if (view.metadataRefused) {
@@ -176,11 +180,15 @@ export function FileValueAffordance({
   const href = view.url?.trim();
   if (!href) return <>{fallback}</>;
   const name = view.name;
+  const item = { id: view.id, name, url: href, mimeType: view.mimeType, size: view.size };
+  // The link followed as a link (a new tab) stays in the host's own page where
+  // this person may not download, or the screen is marked (objectstack#46121).
+  const pageHref = restricted || host?.marked ? host?.pageHref(item) : undefined;
 
   return (
     <>
     <a
-      href={href}
+      href={pageHref ?? href}
       target="_blank"
       rel="noopener noreferrer"
       title={name}
@@ -197,14 +205,14 @@ export function FileValueAffordance({
         className,
       )}
     >
-      {icon && <FileIcon className="size-3 shrink-0" aria-hidden="true" />}
+      {icon && <FileTypeIcon mimeType={view.mimeType} name={name} className="size-3" />}
       <span className="truncate">{name}</span>
     </a>
     {previewing && (
       // The dialog keeps its own clicks from the grid row or card this link
       // sits in (it stops them at its content), as the link stops its own.
       <FilePreviewDialog
-        files={[{ id: view.id, name, url: href, mimeType: view.mimeType, size: view.size }]}
+        files={[item]}
         index={0}
         open
         onOpenChange={(open) => !open && setPreviewing(false)}

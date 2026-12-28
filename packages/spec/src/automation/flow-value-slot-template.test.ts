@@ -277,7 +277,9 @@ describe('the date macros are refused, each with its CEL string form', () => {
   ])('%s → %s', (token, source) => {
     const message = refusalOf(token);
     expect(message).toContain(`Write \`${token}\` as { dialect: 'cel', source: '${source}' }`);
-    expect(message).toContain('on the UTC calendar');
+    const now = token.startsWith('{NOW');
+    expect(message.includes('on the UTC calendar')).toBe(now);
+    expect(message.includes('`today()` names the day in the organization\'s time zone')).toBe(!now);
   });
 
   it('`{NOW() ± N}` keeps the time of day: the remedy says why it is not `daysFromNow`', () => {
@@ -635,11 +637,12 @@ describe('`flowNodeValueTemplateRefusals` — every value position of a node, lo
  * own: the list it must evaluate to, and a guard answering `[]` where the
  * template's absent token failed the node.
  */
-describe('a loop\'s or a map\'s collection: the refusal names the list it must evaluate to', () => {
+describe('a `collection`: the refusal names the list it must evaluate to', () => {
   const BODY = { nodes: [{ id: 'b', type: 'noop', label: 'B' }], edges: [] };
   const COLLECTIONS = [
     ['loop', { body: BODY }, 'loop collection'],
     ['map', { flowName: 'child' }, 'map collection'],
+    ['create_record', { objectName: 'task' }, 'create_record collection'],
   ] as const;
   const one = (nodeType: string, base: Record<string, unknown>, collection: unknown) => {
     const refusals = flowNodeValueTemplateRefusals(nodeType, { ...base, collection });

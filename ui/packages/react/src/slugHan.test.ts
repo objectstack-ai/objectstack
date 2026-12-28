@@ -16,7 +16,7 @@
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { loadHanRomanizer, romanizeHan, romanizerPending, slugify } from './slugHan';
+import { loadHanRomanizer, romanizeHan, romanizeHanByCharacter, romanizerPending, slugify } from './slugHan';
 import * as entry from './index';
 
 /** The `slugify` transform as every door applies it. */
@@ -51,6 +51,7 @@ describe('romanizeHan before the dictionary has loaded', () => {
 
   it('returns the text unchanged and reports the Chinese text as pending', () => {
     expect(fresh.romanizeHan('售后支持')).toBe('售后支持');
+    expect(fresh.romanizeHanByCharacter('售后支持')).toBe('售后支持');
     expect(fresh.romanizerPending('售后支持')).toBe(true);
   });
 
@@ -76,10 +77,23 @@ describe('romanizeHan once the dictionary has loaded', () => {
     expect(slug('售后支持')).toBe('shou_hou_zhichi');
   });
 
+  it('names a label as an imported column of that name is named', () => {
+    // The names `external-column-names-45293.test.ts` of
+    // `service-datasource` pins for the same four columns.
+    expect(['客户编号', '客户名称', '联系电话', '银行'].map(slug)).toEqual([
+      'kehu_bianhao', 'kehu_mingcheng', 'lianxi_dianhua', 'yinhang',
+    ]);
+  });
+
   it('reads a polyphone by its word and writes ü as v', () => {
     expect(slug('银行')).toBe('yinhang');
     expect(slug('行动')).toBe('xingdong');
     expect(slug('绿色')).toBe('lvse');
+  });
+
+  it('spells character by character, a polyphone still by its word', () => {
+    expect(slugify(romanizeHanByCharacter('维保复测'))).toBe('wei_bao_fu_ce');
+    expect(slugify(romanizeHanByCharacter('银行 B'))).toBe('yin_hang_b');
   });
 
   it('keeps Latin words and digits where they were', () => {
@@ -110,6 +124,7 @@ describe('the package entry', () => {
   it('exports the one implementation, not a copy', () => {
     expect(entry.slugify).toBe(slugify);
     expect(entry.romanizeHan).toBe(romanizeHan);
+    expect(entry.romanizeHanByCharacter).toBe(romanizeHanByCharacter);
     expect(entry.loadHanRomanizer).toBe(loadHanRomanizer);
   });
 });

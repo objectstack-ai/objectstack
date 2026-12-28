@@ -47,8 +47,8 @@
  */
 
 import { FLOW_STRUCTURAL_NODE_TYPES, type ActionDescriptor, type FlowNodeParsed, type FlowParsed } from '@objectstack/spec/automation';
-import type { AutomationContext, AutomationResult, Logger, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
-import type { RecordUpdateStart } from '@objectstack/spec/api';
+import type { AutomationContext, AutomationResult, ConnectorSourceTrialInput, Logger, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
+import type { ConnectorSourceTrialReport, RecordUpdateStart } from '@objectstack/spec/api';
 import type {
     Connector,
     ConnectorActionEffect,
@@ -70,6 +70,7 @@ import type {
     ConnectorHold,
     FlowTrigger,
     FlowTriggerBinding,
+    FlowTriggerRunFailure,
     RegisteredConnector,
 } from './engine-extension-contracts.js';
 import type { ConnectorDoorsModule } from './engine-connector-doors.js';
@@ -111,6 +112,16 @@ import { recordChangeWriteRefusal, startRecordChangeRun } from './record-change-
 
 /** Depth bound for the alias → canonical hop in {@link ExtensionsModule.resolveCanonicalDescriptor}. */
 const MAX_ALIAS_HOPS = 4;
+
+/**
+ * What the automation plugin knows of the declared instances it materialized
+ * and the engine does not: which provider made one, and the test read of one
+ * as a sync source (`./connector-source-trial.ts`).
+ */
+export interface DeclaredConnectorSources {
+    providerOf(connector: string, packageId: string | null): string | undefined;
+    trial(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport>;
+}
 
 /** The plugin extension registries of one `AutomationEngine`, and the state they read. */
 export class ExtensionsModule {
@@ -176,7 +187,7 @@ export class ExtensionsModule {
      * @param isFlowEnabled the enablement module's gate, read by the same audit, the arming gate, the runtime-state rows and the preview.
      * @param collectUndeclaredConfigKeys the flow-catalog module's config-key walk, read by {@link ExtensionsModule.validateNodeConfigKeys}.
      * @param resolveSuspendedNodeType the suspension module's reader of a suspension's node type, read by {@link ExtensionsModule.releaseSuspension}.
-     * @param claimAdvance the suspension module's run-store claim, called by {@link ExtensionsModule.settleUnresumableSuspension}.
+     * @param claimMarkedAdvance the suspension module's run-store claim under a mark, called by {@link ExtensionsModule.settleUnresumableSuspension}; the resume that settles the run releases the mark.
      * @param evictConsumedSuspension the suspension module's cache eviction, called by the same settle.
      * @param forgetSuspendedRun the suspension module's suspension removal, called by the same settle.
      * @param recordLog the run module's run log writer, called by the same settle.
@@ -220,7 +231,7 @@ export class ExtensionsModule {
         private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
         private readonly collectUndeclaredConfigKeys: FlowCatalogModule['collectUndeclaredConfigKeys'],
         private readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'],
-        private readonly claimAdvance: SuspensionModule['claimAdvance'],
+        private readonly claimMarkedAdvance: SuspensionModule['claimMarkedAdvance'],
         private readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'],
         private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly recordLog: RunModule['recordLog'],
@@ -657,6 +668,8 @@ export class ExtensionsModule {
             executeNode: (...a) => this.executeNode(...a),
             refuseUndeclaredSuspension: this.refuseUndeclaredSuspension,
             traverseNext: this.traverseNext,
+            typeSupportsPause: (type) => this.resolveCanonicalDescriptor(type)?.supportsPause === true,
+            inOpenTransaction: () => this.collaborators.openTransactionProbe?.() === true,
         };
         return executeNode.call(host, node, flow, variables, context, steps);
     }
@@ -719,7 +732,7 @@ export class ExtensionsModule {
      *    After it, a flow can leave only by an explicit withdrawal. An
      *    embedded host that never seals keeps the pre-#23963 behaviour.
      *  - **Another consumer got there first.** The row is consumed through
-     *    `SuspensionModule#claimAdvance`, the compare-and-set the resume path takes: the
+     *    `SuspensionModule#claimMarkedAdvance`, the compare-and-set the resume path takes: the
      *    store removes the row only while it is still parked where this
      *    replica read it. `lost` means a concurrent resume or cancel already
      *    consumed it and wrote its own outcome, so nothing is written here.
@@ -739,7 +752,7 @@ export class ExtensionsModule {
         // once, before its first `await`, so the value passed is the one it read.
         const host: ThisParameterType<typeof settleUnresumableSuspension> = {
             nodeTypeVocabularySealed: this.nodeTypeVocabularySealed,
-            claimAdvance: this.claimAdvance,
+            claimMarkedAdvance: this.claimMarkedAdvance,
             evictConsumedSuspension: this.evictConsumedSuspension,
             forgetSuspendedRun: this.forgetSuspendedRun,
             recordLog: this.recordLog,
@@ -824,6 +837,64 @@ export class ExtensionsModule {
      */
     activateFlowTrigger(flowName: string): void {
         if (this.boundFlowTriggers.has(flowName)) return;
+        const resolved = this.admitToTrigger(flowName);
+        if (resolved) this.startFlowTrigger(flowName, resolved);
+    }
+
+    /**
+     * Keep a flow armed whose registration did not change: the automation
+     * plugin's `metadata:reloaded` re-sync read the body the engine already
+     * holds (`FlowRegistrationOptions.keepUnchanged`). Stopping and starting
+     * its trigger again would end where it began, and for a scheduled flow
+     * that is a cancelled and rescheduled job: its `sys_job` row written twice,
+     * its interval restarted, and the row reading `active: false` in between.
+     *
+     * Left alone only when BOTH still hold, and re-armed as a registration
+     * re-arms it otherwise:
+     *
+     *  - its trigger says it still has the flow armed
+     *    ({@link FlowTrigger.isArmed}). The engine's own record is not that
+     *    answer: `start()` returns before a job service has accepted the job,
+     *    and a flow whose job was refused is retried here. A trigger that does
+     *    not offer the question, or throws at it, is re-armed every time.
+     *  - the arming gate still admits it ({@link ExtensionsModule.admitToTrigger}),
+     *    asked again because what it reads moves without the body moving: the
+     *    activation switch, a second holder of the name, the scheduled-work
+     *    policy, the flows its subflow nodes call.
+     */
+    keepFlowTrigger(flowName: string): void {
+        const boundType = this.boundFlowTriggers.get(flowName);
+        const armed = boundType !== undefined && this.triggerSaysArmed(boundType, flowName);
+        if (armed && this.admitToTrigger(flowName)?.triggerType === boundType) return;
+        this.deactivateFlowTrigger(flowName);
+        this.activateFlowTrigger(flowName);
+    }
+
+    /**
+     * {@link FlowTrigger.isArmed}'s answer, `false` when the trigger does not
+     * offer the question or throws at it. The throw is plugin code's and is
+     * said here: let through, it would leave `registerFlow` and read as a
+     * refusal of a flow that is registered and well.
+     */
+    private triggerSaysArmed(triggerType: string, flowName: string): boolean {
+        try {
+            return this.triggers.get(triggerType)?.isArmed?.(flowName) === true;
+        } catch (err) {
+            this.logger().warn(
+                `Trigger '${triggerType}' isArmed('${flowName}') failed, so the flow is taken as not armed: its ` +
+                    `trigger is stopped and started again. The trigger's own failure is in this record's meta.`,
+                describeThrownForLog(err),
+            );
+            return false;
+        }
+    }
+
+    /**
+     * The arming gate: the binding `flowName` may be armed with now, or
+     * `undefined` when it may not be (or has no trigger), each refusal said and
+     * recorded where it is made. Every path that arms a flow asks it.
+     */
+    private admitToTrigger(flowName: string): { triggerType: string; binding: FlowTriggerBinding } | undefined {
         // [ADR-0126 §7.2] THE enablement gate for arming — here, at the one
         // point every arming path crosses, and not in its callers. A flow
         // either disable dimension switches off (the activation ledger, or an
@@ -845,9 +916,9 @@ export class ExtensionsModule {
         // `getFlowRuntimeStates()` reports it `enabled: false`. Ahead of the
         // scheduled-work policy gate below for the same reason — a flow that
         // may not run has no policy refusal to record.
-        if (!this.isFlowEnabled(flowName)) return;
+        if (!this.isFlowEnabled(flowName)) return undefined;
         const resolved = this.resolveTriggerBinding(flowName);
-        if (!resolved) return;
+        if (!resolved) return undefined;
         // [ADR-0150 D4, #31696] A trigger binds a slot by its key and fires
         // that slot ({@link ExtensionsModule.triggerRun}). The one slot of a name the registry
         // holds under two packages (the other's body refused, M1) still holds
@@ -869,7 +940,7 @@ export class ExtensionsModule {
                     { flow: this.flowSlotName(flowName), slot: flowName, triggerType: resolved.triggerType },
                 );
             }
-            return;
+            return undefined;
         }
         // [#17396] The deployment gate, read HERE rather than only inside the
         // trigger. The trigger has its own copy of this gate and throws, which
@@ -935,7 +1006,7 @@ export class ExtensionsModule {
                     );
                 }
             }
-            return;
+            return undefined;
         }
         // Past the gate the refusal no longer describes this flow: either it
         // binds below, or it fails/waits for its trigger with a reason of its
@@ -961,7 +1032,7 @@ export class ExtensionsModule {
         // policy gate's reason: with the child off, registering the missing
         // trigger would change nothing, so "no trigger registered" would name
         // a remedy that cannot work.
-        if (this.declineOntoDisabledSubflows(flowName, resolved.triggerType)) return;
+        if (this.declineOntoDisabledSubflows(flowName, resolved.triggerType)) return undefined;
         // [#28840] The save-notice half, a decline for the same reasons: a
         // `save_notice` after a `subflow` / `map` node whose child can suspend
         // is refused by name when the suspended run resumes, after the write
@@ -969,7 +1040,7 @@ export class ExtensionsModule {
         // cannot see the child (#28806), which may register after this flow,
         // so the gate asks here and `EnablementModule#rejudgeSubflowCallers` asks again
         // when the child arrives or changes.
-        if (this.declineOntoSuspendingSubflowNotice(flowName, resolved.triggerType)) return;
+        if (this.declineOntoSuspendingSubflowNotice(flowName, resolved.triggerType)) return undefined;
         // [#28897] The region half, a decline for the same reasons: a region
         // body cannot carry a durable pause, so a region-nested `subflow` /
         // `map` whose child suspends fails the run at the region boundary
@@ -978,7 +1049,7 @@ export class ExtensionsModule {
         // Last of the halves, and `EnablementModule#describeUnboundReason` reads the
         // records in the same order, so a record an earlier half's decline
         // left unasked is never the one reported.
-        if (this.declineOntoRegionSuspendingCall(flowName, resolved.triggerType)) return;
+        if (this.declineOntoRegionSuspendingCall(flowName, resolved.triggerType)) return undefined;
         // [#38876] The branch half, a decline for the same reasons: a
         // top-level `subflow` / `map` whose child suspends, on a fan-out beside
         // another pausing branch or on a branch taken before later edges, loses
@@ -986,7 +1057,7 @@ export class ExtensionsModule {
         // fails such a run after its requests opened. The spec's pause readings,
         // asked with the child in hand. After the region half, and
         // `EnablementModule#describeUnboundReason` reads its record after the region's.
-        if (this.declineOntoBranchSuspendingCall(flowName, resolved.triggerType)) return;
+        if (this.declineOntoBranchSuspendingCall(flowName, resolved.triggerType)) return undefined;
         // The subflow-retry half, a decline for the same reasons: an
         // after-record-change run waits for its `subflow` / `map` children, so
         // an inline outbound call a child retries holds the save through the
@@ -994,7 +1065,12 @@ export class ExtensionsModule {
         // refuses that shape in the flow's own graph at registration; it cannot
         // see the child, which may register after this flow. Last, and
         // `EnablementModule#describeUnboundReason` reads its record last.
-        if (this.declineOntoSubflowRetriedCallout(flowName, resolved.triggerType)) return;
+        if (this.declineOntoSubflowRetriedCallout(flowName, resolved.triggerType)) return undefined;
+        return resolved;
+    }
+
+    /** Hand an admitted flow to its trigger, if one is registered for its type. */
+    private startFlowTrigger(flowName: string, resolved: { triggerType: string; binding: FlowTriggerBinding }): void {
         const trigger = this.triggers.get(resolved.triggerType);
         if (!trigger) return;
         try {
@@ -1019,6 +1095,12 @@ export class ExtensionsModule {
             // That stderr also survives the CLI's boot-quiet stdout window is
             // stream mechanics, not the verdict.
             //
+            // The failure this line reports is also RETURNED to the trigger
+            // (`FlowTriggerRunFailure`), never thrown at it: the time triggers
+            // record it on their job run and window claim, and a trigger that
+            // ignores the answer behaves as it always did. Logged here and
+            // nowhere else, so a trigger does not say it a second time.
+            //
             // [ADR-0126 §7.2] The line states only what happened. Two kinds of
             // `execute()` answer are not a failed run:
             //   - `FLOW_DISABLED`: the flow was switched off after the trigger
@@ -1038,9 +1120,9 @@ export class ExtensionsModule {
                 ? { ...resolved.binding, refuseWrite: this.writeRefusal(flowName, resolved.binding.object) }
                 : resolved.binding;
             trigger.start(binding, (ctx: AutomationContext) =>
-                run(ctx).then((result) => {
-                    if (result === undefined) return;
-                    if (result.success) return;
+                run(ctx).then((result): FlowTriggerRunFailure | undefined => {
+                    if (result === undefined) return undefined;
+                    if (result.success) return undefined;
                     if (result.code === 'FLOW_DISABLED') {
                         this.logger().info(
                             `Trigger '${resolved.triggerType}' fired flow '${flowName}', which is disabled — the ` +
@@ -1048,8 +1130,9 @@ export class ExtensionsModule {
                                 `it. The refusal is in this record's meta.`,
                             { error: result.error },
                         );
-                        return;
+                        return undefined;
                     }
+                    const error = result.error ?? 'unknown error';
                     this.logger().error(
                         `Trigger-fired run of flow '${flowName}' failed (trigger '${resolved.triggerType}') — ` +
                             `no caller holds this result and nothing retries the run; ` +
@@ -1059,8 +1142,9 @@ export class ExtensionsModule {
                                 : `it was refused before it dispatched, and the refusal envelope is in this ` +
                                   `record's meta.`),
                         undefined,
-                        { error: result.error ?? 'unknown error' },
+                        { error },
                     );
+                    return { outcome: 'failed', error };
                 }),
             );
             this.boundFlowTriggers.set(flowName, resolved.triggerType);
@@ -1389,6 +1473,34 @@ export class ExtensionsModule {
         return [...this.connectorProviders.keys()];
     }
 
+    /** See `AutomationEngine#setDeclaredConnectorSources`. */
+    private declaredConnectorSources?: DeclaredConnectorSources;
+
+    /** `AutomationEngine#setDeclaredConnectorSources`; the method's docblock there is its contract. */
+    setDeclaredConnectorSources(sources: DeclaredConnectorSources | undefined): void {
+        this.declaredConnectorSources = sources;
+    }
+
+    /** `AutomationEngine#trialConnectorSource`; the method's docblock there is its contract. */
+    async trialConnectorSource(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport> {
+        if (!this.declaredConnectorSources) {
+            throw Object.assign(
+                new Error(
+                    `[Automation] trialConnectorSource('${request.connector}'): this automation engine has no connector sync `
+                    + 'executor attached — it is attached by AutomationServicePlugin at init(). Nothing was read.',
+                ),
+                { code: 'SERVICE_UNAVAILABLE', status: 503 },
+            );
+        }
+        return this.declaredConnectorSources.trial(request);
+    }
+
+    /** The descriptor's `provider`, for an instance the plugin materialized. */
+    private declaredProvider(name: string, packageId: string | null, origin: ConnectorOrigin): { provider?: string } {
+        const provider = origin === 'declarative' ? this.declaredConnectorSources?.providerOf(name, packageId) : undefined;
+        return provider === undefined ? {} : { provider };
+    }
+
     /** `AutomationEngine#getConnectorDescriptors`; the method's docblock there is its contract. */
     getConnectorDescriptors(): ConnectorDescriptor[] {
         return this.connectors.entries().map(({ packageId, registered: { def, origin, state, degradedReason } }) => ({
@@ -1401,6 +1513,8 @@ export class ExtensionsModule {
             description: def.description,
             icon: def.icon,
             origin,
+            // Read here and not kept on the registration: the plugin tracks it.
+            ...(state === 'ready' ? this.declaredProvider(def.name, packageId, origin) : {}),
             state,
             degradedReason,
             actions: (def.actions ?? []).map((a) => ({

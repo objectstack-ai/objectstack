@@ -106,6 +106,10 @@ const SAMPLES: Readonly<Record<string, string>> = {
   token: 'email.send',
   member: 'email',
   fnName: 'send',
+  // Where the body wrote `title`: on a record in a hook with `batch: true`.
+  "ctx.records ? 'record' : 'ctx'": 'ctx',
+  // Why a hook's change to `ctx.result` cannot be carried back (`hook-result-carry.ts`).
+  reason: 'the new ctx.result holds itself',
 };
 
 /** The helper every capability gate throws through, read below from the producer. */
@@ -126,6 +130,9 @@ const CRASH_SAMPLES: Readonly<Record<string, string>> = {
   // the compiler's sentence (`actionBodyCompileFailure`).
   actionName: 'mz_lock_decide',
   compilerError: 'SyntaxError: invalid redefinition of parameter name',
+  // A body that went over its memory limit: the engine's own words, and the limit.
+  OUT_OF_MEMORY: 'InternalError: out of memory',
+  'args.memoryMb': '32',
 };
 
 /**

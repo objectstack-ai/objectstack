@@ -47,11 +47,12 @@
  */
 
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { FieldType } from '@objectstack/spec/data';
 import { enumOptions } from '@object-ui/test-support';
-import { InlineEditProvider, useInlineEdit } from '@object-ui/react';
+import { InlineEditProvider, RecordContextProvider, useInlineEdit } from '@object-ui/react';
 import type { DetailViewSection } from '@object-ui/types';
+import { DefaultRecordPageContext, DetailsColumnCapContext } from '../defaultRecordPage';
 import { DetailSection } from '../DetailSection';
 import { HeaderHighlight } from '../HeaderHighlight';
 import {
@@ -410,5 +411,217 @@ describe('the excluded bucket is the fields package’s set, not a local copy', 
     // A local exclusion with no upstream reason is exactly the second
     // hand-maintained list this whole family of bugs came from.
     expect(strays).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// objectstack#42846 — every editor is named by the label drawn beside it
+// ---------------------------------------------------------------------------
+
+/**
+ * The host draws the label as a plain element, so nothing ties it to the input
+ * unless the host says so: 11 of the 13 inputs of an account's in-page edit had
+ * no accessible name. Asked of BOTH hosts and of every type the switch or the
+ * delegation draws, so a new editor that drops the name it is handed is red.
+ */
+describe('every inline editor takes its accessible name from the label beside it (objectstack#42846)', () => {
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+
+  const LABEL = 'Field label';
+  const REFUSAL = 'The server refused this value';
+  const DRAWN = ALL_TYPES.filter((t) => bucketsOf(t)[0] !== 'excluded');
+  const entry = (type: string) => ({ name: 'my field', label: LABEL, type, ...(FIELD_FIXTURE[type] ?? {}) });
+  const schemaOf = (type: string, required = false) => ({
+    fields: { 'my field': { type, required, ...(FIELD_FIXTURE[type] ?? {}) } },
+  });
+  const dataSource = { find: vi.fn(async () => ({ data: [], total: 0 })) };
+
+  /** Editors whose control is a button: its text (the picked record, "Upload") stays in the name. */
+  const BUTTONS = new Set(['lookup', 'master_detail', 'tree', 'user', 'image', 'avatar', 'file', 'video', 'audio']);
+
+  /** The one surface the label names: a control that takes the focus, or a group of them. */
+  async function namedSurface(container: HTMLElement, type: string, buttons = BUTTONS): Promise<HTMLElement> {
+    // The row's label comes first; a long text's panel shows it once more in its header.
+    const label = screen.getAllByText(LABEL)[0];
+    const found = await waitFor(() => {
+      expect(label.id).not.toBe('');
+      const el = container.querySelector<HTMLElement>(`[aria-labelledby~="${CSS.escape(label.id)}"]`);
+      expect(el, 'an editor that names the label').not.toBeNull();
+      return el!;
+    });
+    const focusable = found.matches('input, textarea, button, [tabindex], [contenteditable="true"]');
+    expect(focusable || found.getAttribute('role') === 'group' || found.getAttribute('role') === 'radiogroup',
+      `a name on a <${found.tagName.toLowerCase()} role="${found.getAttribute('role')}"> names nothing`).toBe(true);
+    expect(found).toHaveAccessibleName(buttons.has(type) ? expect.stringMatching(new RegExp(`^${LABEL} \\S`)) : LABEL);
+    return found;
+  }
+
+  function EnterEdit() {
+    const inline = useInlineEdit();
+    return (
+      <>
+        <button type="button" onClick={() => inline!.enter('my field')}>enter-edit</button>
+        <button type="button" onClick={() => inline!.setFieldErrors({ 'my field': REFUSAL })}>refuse</button>
+      </>
+    );
+  }
+
+  it.each(DRAWN)('`%s` in a section', async (type) => {
+    const { container } = render(
+      <DetailSection
+        section={{ fields: [entry(type)] } as unknown as DetailViewSection}
+        data={{ 'my field': valueFor(type) }}
+        objectSchema={schemaOf(type)}
+        dataSource={dataSource}
+        isEditing
+      />,
+    );
+    await namedSurface(container, type);
+  });
+
+  it.each(DRAWN)('`%s` in the highlight strip', async (type) => {
+    const { container } = render(
+      <InlineEditProvider canEdit>
+        <HeaderHighlight
+          fields={[entry(type)] as any}
+          data={{ 'my field': valueFor(type) }}
+          objectSchema={schemaOf(type)}
+          dataSource={dataSource}
+        />
+        <EnterEdit />
+      </InlineEditProvider>,
+    );
+    fireEvent.click(screen.getByText('enter-edit'));
+    await namedSurface(container, type);
+  });
+
+  it.each(['text', 'number', 'select', 'textarea', 'lookup'])('`%s`: a required field and a refused value say so', async (type) => {
+    const row = (required: boolean) => (
+      <InlineEditProvider canEdit>
+        <DetailSection
+          section={{ fields: [entry(type)] } as unknown as DetailViewSection}
+          data={{ 'my field': valueFor(type) }}
+          objectSchema={schemaOf(type, required)}
+          dataSource={dataSource}
+          isEditing
+        />
+        <EnterEdit />
+      </InlineEditProvider>
+    );
+    const { container, rerender } = render(row(false));
+    expect(await namedSurface(container, type)).not.toHaveAttribute('aria-required');
+    rerender(row(true));
+    fireEvent.click(screen.getByText('refuse'));
+    const refused = await namedSurface(container, type);
+    expect(refused).toHaveAttribute('aria-required', 'true');
+    expect(refused).toHaveAccessibleDescription(REFUSAL);
+  });
+
+  it('the boxes of a coordinate pair keep their own names inside the named group', () => {
+    render(<DetailSection section={{ fields: [entry('location')] } as unknown as DetailViewSection} data={{ 'my field': valueFor('location') }} objectSchema={schemaOf('location')} isEditing />);
+    const group = screen.getByRole('group', { name: LABEL });
+    expect(within(group).getAllByRole('textbox').map((box) => box.getAttribute('aria-label'))).toEqual(['latitude', 'longitude']);
+    for (const box of within(group).getAllByRole('textbox')) expect(box).not.toHaveAttribute('aria-labelledby');
+  });
+
+  it('the unit picker of a unit code field takes the label as the other pickers do', () => {
+    const unit = { name: 'my field', label: LABEL, type: 'text', unitConfig: { unitMode: 'code' } };
+    render(
+      <DetailSection
+        section={{ fields: [unit] } as unknown as DetailViewSection}
+        data={{ 'my field': 'kg' }}
+        objectSchema={{ fields: { 'my field': unit } }}
+        isEditing
+      />,
+    );
+    expect(screen.getByRole('combobox', { name: LABEL })).toBeInTheDocument();
+  });
+
+  it('two sections that draw the same field give each input its own label', () => {
+    const section = { fields: [entry('text')] } as unknown as DetailViewSection;
+    render(
+      <>
+        <DetailSection section={section} data={{}} objectSchema={schemaOf('text')} isEditing />
+        <DetailSection section={section} data={{}} objectSchema={schemaOf('text')} isEditing />
+      </>,
+    );
+    const ids = screen.getAllByText(LABEL).map((label) => label.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(screen.getAllByRole('textbox', { name: LABEL })).toHaveLength(2);
+  });
+
+  // objectstack#44886 — the editor a click on one value opens over it.
+  describe('edited in place', () => {
+    const TOGGLES = new Set(['boolean', 'toggle']);
+    /** In place a picker is its open list, so only an upload is still a button. */
+    const UPLOADS = new Set(['image', 'avatar', 'file', 'video', 'audio']);
+
+    /** Clicks the value and returns the layer its editor is drawn on. */
+    async function openInPlace(type: string, required = false): Promise<HTMLElement> {
+      const refusing = {
+        ...dataSource,
+        update: vi.fn(async () => {
+          throw Object.assign(new Error('Validation failed'), {
+            code: 'VALIDATION_FAILED',
+            fields: [{ field: 'my field', message: REFUSAL }],
+          });
+        }),
+      };
+      const data = { id: 'r1', 'my field': valueFor(type) };
+      render(
+        <RecordContextProvider objectName="thing" recordId="r1" data={data} objectSchema={schemaOf(type, required) as any} dataSource={refusing as any}>
+          <DefaultRecordPageContext.Provider value>
+            <DetailsColumnCapContext.Provider value={1}>
+              <DetailSection
+                section={{ fields: [entry(type)] } as unknown as DetailViewSection}
+                data={data}
+                objectSchema={schemaOf(type, required)}
+                objectName="thing"
+                dataSource={refusing}
+                onEnterInlineEdit={vi.fn()}
+              />
+            </DetailsColumnCapContext.Provider>
+          </DefaultRecordPageContext.Provider>
+        </RecordContextProvider>,
+      );
+      // An empty value is folded away until the section shows its empty fields.
+      const reveal = screen.queryByRole('button', { name: /empty field/i });
+      if (reveal) fireEvent.click(reveal);
+      fireEvent.click(screen.getByTitle('Click to edit'));
+      return screen.findByRole('dialog');
+    }
+
+    it.each(DRAWN)('`%s`', async (type) => {
+      const layer = await openInPlace(type);
+      expect(layer).toHaveAttribute('data-field-in-place-editor', 'my field');
+      expect(layer).toHaveAccessibleName(LABEL);
+      await namedSurface(layer, type, UPLOADS);
+    });
+
+    it.each<[string, (layer: HTMLElement) => void]>([
+      ['text', (layer) => fireEvent.change(within(layer).getByRole('textbox'), { target: { value: 'new' } })],
+      ['number', (layer) => fireEvent.change(within(layer).getByRole('spinbutton'), { target: { value: '7' } })],
+      ['textarea', (layer) => fireEvent.change(within(layer).getByRole('textbox'), { target: { value: 'new' } })],
+      ['html', (layer) => fireEvent.change(within(layer).getByRole('textbox'), { target: { value: 'new' } })],
+      ['tags', (layer) => fireEvent.click(within(layer).getByRole('option', { name: 'a' }))],
+      ['boolean', () => {}],
+    ])('`%s`: a required field and a refused value say so', async (type, change) => {
+      const layer = await openInPlace(type, true);
+      if (!TOGGLES.has(type)) {
+        const surface = await namedSurface(layer, type, UPLOADS);
+        expect(surface).toHaveAttribute('aria-invalid', 'false');
+        expect(surface).not.toHaveAttribute('aria-describedby', expect.stringContaining('refusal'));
+        change(layer);
+        // A click elsewhere saves.
+        for (const press of [fireEvent.pointerDown, fireEvent.mouseDown, fireEvent.click]) press(document.body);
+      }
+      await within(layer).findByText(REFUSAL);
+      const refused = await namedSurface(layer, type, UPLOADS);
+      expect(refused).toHaveAttribute('aria-required', 'true');
+      expect(refused).toHaveAttribute('aria-invalid', 'true');
+      expect(refused).toHaveAccessibleDescription(expect.stringContaining(REFUSAL));
+    });
   });
 });

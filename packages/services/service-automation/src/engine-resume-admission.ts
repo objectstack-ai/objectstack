@@ -20,21 +20,28 @@
  * `index.ts` re-exports nothing from this module.
  */
 
-import type { ActionDescriptor } from '@objectstack/spec/automation';
+import { collectFlowGraphs, type ActionDescriptor, type FlowNodeParsed, type FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationResult, Logger, ResumeSignal, ScreenFieldSpec } from '@objectstack/spec/contracts';
+import { RESUME_SUPPLIED_ADMISSION } from '@objectstack/spec/contracts';
 import {
     validateScreenInputs,
     screenDeclaresInputContract,
     declaredScreenFieldNames,
+    unaskedVariableNames,
     type ScreenFieldVisibility,
 } from './screen-input-contract.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { refuseGatedResume, refuseUndeclaredSuspension, type GatedResumeContinuation } from './run-resume.js';
+import { conditionsDecideBranch } from './dag-traversal.js';
 import { calledRunMarksOf, isCalledRun, type CalledRunMarks } from './called-run-mark.js';
+import { ParentRunMarks, parentLinkOf } from './parent-run-mark.js';
+import { placeAnswer } from './step-answers.js';
 import { warnAdvanceClaimDegraded } from './dispatch-claims.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
 import {
     ENGINE_BUILT_SIGNAL,
+    isCallersSignal,
+    isEngineBuilt,
     type AdvanceClaim,
     type SuspendedRun,
     type SuspendedRunStore,
@@ -84,6 +91,158 @@ const MAX_SUSPENSION_CHAIN_DEPTH = 32;
  */
 const LINKED_RUN_PREFIXES = ['subflow:', 'map:'] as const;
 
+/**
+ * What a caller may supply to the step `run` is paused at: the inputs that step
+ * asks for, a branch only where no condition decides it, and data for the step
+ * itself only where the run holds nothing ({@link refuseTakenPlaces}). The
+ * refusal, or `null` when the signal goes on. The record ids in what it sends
+ * are {@link admitSuppliedValues}'s.
+ *
+ * Asked of the pause a resume takes, by the frame that loaded it, after the
+ * step's field contract and before anything is consumed. A signal handed down
+ * to a called run is therefore judged at that run's own step.
+ *
+ * Asked of a caller's signal alone ({@link isCallersSignal}).
+ */
+export function refuseUnaskedSupply(
+    logger: Pick<Logger, 'warn'>,
+    run: SuspendedRun,
+    flow: FlowParsed,
+    node: FlowNodeParsed,
+    signal: ResumeSignal,
+): AutomationResult | null {
+    if (!isCallersSignal(signal)) return null;
+    const unasked = screenDeclaresInputContract(run.screen) ? [] : unaskedVariableNames(run.screen, signal.variables);
+    if (unasked.length > 0) {
+        const names = unasked.map((name) => `'${name}'`).join(', ');
+        const idVariable = run.screen?.kind === 'object-form' ? run.screen.idVariable : undefined;
+        const asks = idVariable
+            ? `asks for the saved record's id under '${idVariable}' and nothing else`
+            : `asks for no input`;
+        // The names are the caller's, so they ride the structured slot, never the log message.
+        logger.warn(
+            `[automation] refused resume of run '${run.runId}': its step '${node.id}' ${asks}, and the signal sets ` +
+                `other variables. The names are in this record's meta.`,
+            { unasked },
+        );
+        return {
+            success: false,
+            code: run.screen ? 'INVALID_SCREEN_INPUT' : 'INVALID_SIGNAL',
+            error:
+                `Step '${node.id}' ${asks}, so a resume may not set ${names}. Leave ${unasked.length > 1 ? 'them' : 'it'} ` +
+                `out, or send data for the step as \`output\`, which is kept under the step's own id ` +
+                `('${node.id}.NAME'). Nothing was applied`,
+            ...(run.screen
+                ? { fields: unasked.map((field) => ({ field, code: 'unknown_field' as const, message: `Step '${node.id}' does not ask for "${field}"` })) }
+                : {}),
+        };
+    }
+    if (signal.branchLabel && conditionsDecideBranch(flow, node)) {
+        logger.warn(
+            `[automation] refused resume of run '${run.runId}': it names a branch at step '${node.id}', whose out-edges ` +
+                `carry conditions. The label is in this record's meta.`,
+            { branchLabel: signal.branchLabel },
+        );
+        return {
+            success: false,
+            code: 'INVALID_SIGNAL',
+            error:
+                `Resume names branch '${signal.branchLabel}', and the conditions on the out-edges of step '${node.id}' ` +
+                `decide its branch. Leave \`branchLabel\` out; data those conditions read goes in \`output\`, which is ` +
+                `kept under the step's own id ('${node.id}.NAME'). Nothing was applied`,
+        };
+    }
+    return refuseTakenPlaces(logger, run, flow, signal);
+}
+
+/** The most dot-separated parts one key of `output` may have, and all its keys together. */
+const MAX_OUTPUT_KEY_PARTS = 100;
+const MAX_OUTPUT_PARTS = 10_000;
+
+/**
+ * The refusal of an `output` whose keys have more parts than
+ * {@link MAX_OUTPUT_KEY_PARTS} and {@link MAX_OUTPUT_PARTS} allow, or `null`.
+ * The first question a caller's resume is asked, and it is asked of the signal
+ * alone: the answer is the same whether or not the run is there, or is the
+ * caller's to resume.
+ */
+export function refuseLongOutputKeys(logger: Pick<Logger, 'warn'>, runId: string, signal: ResumeSignal): AutomationResult | null {
+    if (!isCallersSignal(signal)) return null;
+    let all = 0;
+    for (const key of Object.keys(signal.output ?? {})) {
+        let parts = 1;
+        for (let dot = key.indexOf('.'); dot !== -1 && parts <= MAX_OUTPUT_KEY_PARTS; dot = key.indexOf('.', dot + 1)) parts++;
+        all += parts;
+        if (parts <= MAX_OUTPUT_KEY_PARTS && all <= MAX_OUTPUT_PARTS) continue;
+        const named = key.length > 100 ? `${key.slice(0, 100)}…` : key;
+        // The key is the caller's, so it rides the structured slot, never the log message.
+        logger.warn(
+            `[automation] refused resume of run '${runId}': the keys of its \`output\` have too many dot-separated parts. ` +
+                `The key the count stopped at is in this record's meta.`,
+            { key: named },
+        );
+        const most = parts > MAX_OUTPUT_KEY_PARTS
+            ? `A key of \`output\` may have at most ${MAX_OUTPUT_KEY_PARTS} dot-separated parts, and '${named}' has more`
+            : `The keys of \`output\` may have at most ${MAX_OUTPUT_PARTS} dot-separated parts together, and with '${named}' they have more`;
+        return { success: false, code: 'INVALID_SIGNAL', error: `${most}. Send the data as an object under a shorter name. Nothing was applied` };
+    }
+    return null;
+}
+
+/**
+ * The refusal of an `output` that would land on, inside or above a name the
+ * run holds or the place of another step, or run into a list, or `null`
+ * (`./step-answers.ts` states the rule, and the one thing that may be sent
+ * again). Judged against the variables of the pause and the steps of the flow
+ * the run follows.
+ */
+function refuseTakenPlaces(logger: Pick<Logger, 'warn'>, run: SuspendedRun, flow: FlowParsed, signal: ResumeSignal): AutomationResult | null {
+    const steps = collectFlowGraphs(flow).flatMap((graph) => graph.nodes.map((step) => step.id));
+    const { taken, intoLists } = placeAnswer(new Map(Object.entries(run.variables)), run.nodeId, signal.output ?? {}, steps);
+    if (taken.length === 0 && intoLists.length === 0) return null;
+    // The keys are the caller's, so they ride the structured slot, never the log message.
+    logger.warn(
+        `[automation] refused resume of run '${run.runId}': its \`output\` for step '${run.nodeId}' names a place that ` +
+            `is not free, or runs into a list. The keys are in this record's meta.`,
+        { taken, intoLists },
+    );
+    const named = (keys: readonly string[]): string => keys.map((key) => `'${key}'`).join(', ');
+    const them = taken.length > 1 ? 'them' : 'it';
+    const reasons = [
+        ...(taken.length > 0
+            ? [`Step '${run.nodeId}' keeps \`output\` under its own id, and the run already holds a value, or another step ` +
+                `keeps its own, at, above or inside the place of ${named(taken)} ('${run.nodeId}.${taken[0]}'). A resume may not ` +
+                `write over ${them}: leave ${them} out, or send the data under another name.`]
+            : []),
+        ...(intoLists.length > 0
+            ? [`Step '${run.nodeId}' takes a list in \`output\` whole, and ${named(intoLists)} runs into one ` +
+                `that is kept under the step's id or sent beside it. Send the list as it should be.`]
+            : []),
+    ];
+    return { success: false, code: 'INVALID_SIGNAL', error: `${reasons.join(' ')} Nothing was applied` };
+}
+
+/**
+ * Ask the door that hands `signal` on whether its caller may answer the step
+ * `run` is paused at with these values, or with none
+ * ({@link RESUME_SUPPLIED_ADMISSION}).
+ * It throws to refuse, and the error reaches the door as thrown: nothing has
+ * been consumed yet.
+ */
+export async function admitSuppliedValues(run: SuspendedRun, flow: FlowParsed, signal: ResumeSignal): Promise<void> {
+    const admit = signal[RESUME_SUPPLIED_ADMISSION];
+    if (!admit || isEngineBuilt(signal)) return;
+    await admit({
+        runId: run.runId,
+        flowName: run.flowName,
+        flow,
+        nodeId: run.nodeId,
+        ...(run.screen ? { screen: run.screen } : {}),
+        variables: signal.variables ?? {},
+        output: signal.output ?? {},
+    });
+}
+
 /** A called run being advanced, and its mark in the store. */
 interface MarkedAdvance {
     readonly marks: CalledRunMarks | undefined;
@@ -102,10 +261,18 @@ export class ResumeAdmissionModule {
     private advanceClaimDegradationWarned = false;
     /** The called runs this process is advancing, each with its mark in the store when the store keeps marks. */
     private readonly advances = new Map<string, MarkedAdvance>();
+    /**
+     * The called runs a failure walk has failed, held until it has failed the runs above them. Apart from
+     * `advances`: a resume of such a run finds no pause and still ends in
+     * {@link ResumeAdmissionModule.releaseAdvance}, which must not end the walk's mark.
+     */
+    private readonly failedAdvances = new Map<string, MarkedAdvance>();
     /** The ones whose calling run resumed them and has yet to go on with their result. */
     private readonly handedAdvances = new Map<string, MarkedAdvance>();
     /** The ones whose next advance here goes on under the mark they kept: parked again in this process only, or claimed with no answer. */
     private readonly retainedAdvances = new Map<string, MarkedAdvance>();
+    /** The runs no `subflow` node called that a resume here is advancing: marked only once a run they start parks. */
+    private readonly resumedRunMarks: ParentRunMarks;
 
     /** @param collaborators the engine's holder of its logger, read at call time. */
     constructor(
@@ -118,7 +285,9 @@ export class ResumeAdmissionModule {
         private readonly getRun: AutomationEngine['getRun'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'],
-    ) {}
+    ) {
+        this.resumedRunMarks = new ParentRunMarks(collaborators.logger);
+    }
 
     private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
@@ -211,7 +380,34 @@ export class ResumeAdmissionModule {
      * goes on under it.
      */
     async claimMarkedAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
-        if (!isCalledRun(run)) return this.claimAdvance(run);
+        if (!isCalledRun(run)) {
+            const claim = await this.claimAdvance(run);
+            if (claim.kind === 'claimed' || claim.kind === 'unguarded') this.resumedRunMarks.begin(run);
+            return claim;
+        }
+        return this.claimUnderMark(run, this.advances, this.retainedAdvances);
+    }
+
+    /**
+     * {@link ResumeAdmissionModule.claimMarkedAdvance} for a run that a failure
+     * below it ends: nothing of it goes on, so there is no next advance to keep
+     * a mark for. The walk answers with
+     * {@link ResumeAdmissionModule.releaseFailedAncestor}.
+     */
+    async claimFailedAncestor(run: SuspendedRun): Promise<AdvanceClaim> {
+        return isCalledRun(run) ? this.claimUnderMark(run, this.failedAdvances, this.failedAdvances) : this.claimAdvance(run);
+    }
+
+    /** The walk that failed `runId` is done with the runs above it. A mark {@link ResumeAdmissionModule.keepAdvance} kept stays. */
+    async releaseFailedAncestor(runId: string): Promise<void> {
+        const advance = this.failedAdvances.get(runId);
+        if (!advance) return;
+        this.failedAdvances.delete(runId);
+        await this.dropMark(runId, advance.marks, advance.markId);
+    }
+
+    /** Mark the called run `run`, then claim it. Its mark goes to `held`, or to `unanswered` when the claim did not answer. */
+    private async claimUnderMark(run: SuspendedRun, held: Map<string, MarkedAdvance>, unanswered: Map<string, MarkedAdvance>): Promise<AdvanceClaim> {
         const marks = calledRunMarksOf(this.store);
         let markId: string | undefined;
         try {
@@ -222,7 +418,7 @@ export class ResumeAdmissionModule {
         const claim = await this.claimAdvance(run);
         this.retainedAdvances.delete(run.runId);
         if (claim.kind === 'lost') await this.dropMark(run.runId, marks, markId);
-        else (claim.kind === 'unavailable' ? this.retainedAdvances : this.advances).set(run.runId, { marks, markId });
+        else (claim.kind === 'unavailable' ? unanswered : held).set(run.runId, { marks, markId });
         return claim;
     }
 
@@ -235,11 +431,39 @@ export class ResumeAdmissionModule {
      * with {@link ResumeAdmissionModule.releaseHandedAdvance}.
      */
     async releaseAdvance(runId: string, handOver: boolean): Promise<void> {
+        const resumed = this.resumedRunMarks.end(runId);
         const advance = this.advances.get(runId);
-        if (!advance) return;
+        if (!advance) return resumed;
         this.advances.delete(runId);
         if (handOver) this.handedAdvances.set(runId, advance);
         else await this.settleAdvance(runId, advance);
+    }
+
+    /**
+     * `child` is about to store its pause. When this process has the run that
+     * waits for it under way, that run is marked first, so a process that
+     * answers `child` knows the pause it reports to is still to come
+     * (./parent-run-mark.ts). A called run that a resume is advancing has its
+     * mark already. Answers `undefined` when there is nothing to wait for.
+     */
+    markParentUnderWay(child: SuspendedRun): Promise<void> | undefined {
+        const link = parentLinkOf(child);
+        if (!link) return undefined;
+        const holder = [this.collaborators.firstRunMarks, this.resumedRunMarks].find((held) => held.has(link.runId));
+        const marks = holder && calledRunMarksOf(this.store);
+        return marks && holder.mark(link, marks);
+    }
+
+    /**
+     * Whether the store says `runId` is on its way to its next pause, in any
+     * process: it is marked and its pause is not there. `undefined` when the
+     * store could not be read; `false` for a store that keeps no marks, and for
+     * a run this process holds in memory only.
+     */
+    async storedUnderWay(runId: string): Promise<boolean | undefined> {
+        const marks = calledRunMarksOf(this.store);
+        if (!marks || this.cacheOnlySuspensions.has(runId)) return false;
+        return marks.read(runId).then((rows) => rows.advancing && !rows.parked, () => undefined);
     }
 
     /** The calling run's frame is done with the called run it resumed. */
@@ -259,9 +483,10 @@ export class ResumeAdmissionModule {
      * result. Answers `false` when this process holds no mark to keep.
      */
     keepAdvance(runId: string): boolean {
-        const advance = this.advances.get(runId);
+        const advance = this.advances.get(runId) ?? this.failedAdvances.get(runId);
         if (advance) {
             this.advances.delete(runId);
+            this.failedAdvances.delete(runId);
             this.handedAdvances.set(runId, advance);
         }
         return this.handedAdvances.has(runId);
@@ -291,26 +516,37 @@ export class ResumeAdmissionModule {
      * read, may still be going on:
      *
      * - `advancing`: a resume has it;
-     * - `ended`: it has ended, so the run that called it goes on. Said from the
+     * - `completed`: its history says it ended with a result, and the run that
+     *   called it was not given that result;
+     * - `ended`: it has ended without one, so the run that called it goes on. Said from the
      *   absence of both its pause and its mark, so it holds after the run's
      *   history row is deleted;
      * - `unknown`: the attached store keeps no marks and no history row says
      *   the run ended.
      *
-     * Throws when the store cannot be read.
+     * Throws when the store cannot be read, or when this process still holds the
+     * run in memory only: the read that found no pause then failed, and the
+     * absence of a stored pause says nothing about such a run.
      */
-    async calledRunStanding(runId: string): Promise<'advancing' | 'ended' | 'unknown'> {
-        if (this.advances.has(runId) || this.handedAdvances.has(runId)) return 'advancing';
+    async calledRunStanding(runId: string): Promise<'advancing' | 'completed' | 'ended' | 'unknown'> {
+        if ([this.advances, this.failedAdvances, this.handedAdvances].some((held) => held.has(runId))) return 'advancing';
         const store = this.store;
-        if (!store) return 'ended';
+        if (!store) return (await this.getRun(runId))?.status === 'completed' ? 'completed' : 'ended';
+        if (this.cacheOnlySuspensions.has(runId)) {
+            throw new Error(`run '${runId}' is held in memory, and the store could not say whether it has ended`);
+        }
         const marks = calledRunMarksOf(store);
         if (marks) {
             const rows = await marks.read(runId);
             // A pause seen now was not there a moment ago: the run parked again.
-            return rows.parked || rows.advancing ? 'advancing' : 'ended';
+            if (rows.parked || rows.advancing) return 'advancing';
+            // Read strictly: a history that cannot be read is no end without a result.
+            const ended = await this.getRun(runId, { strict: true });
+            return ended?.status === 'completed' ? 'completed' : 'ended';
         }
         const status = (await this.getRun(runId))?.status;
         if (status === 'running' || status === 'paused') return 'advancing';
+        if (status === 'completed') return 'completed';
         return status === undefined ? 'unknown' : 'ended';
     }
 
@@ -373,17 +609,22 @@ export class ResumeAdmissionModule {
     }
 
     /**
-     * [#29333] {@link ResumeAdmissionModule.resolveSuspensionChain} for a caller that is about to
-     * CANCEL the chain, read through the STRICT loader
+     * [#29333] {@link ResumeAdmissionModule.resolveSuspensionChain} for a caller that acts on
+     * what the chain holds, read through the STRICT loader
      * ({@link SuspendedRunsModule.loadSuspendedRunStrict}, the read {@link AutomationEngine.cancelRun} itself takes).
+     * Two do: one about to CANCEL the chain, and a resume that has loaded a
+     * run waiting for a `map` item (`refuseTakenPause` in ./run-resume.ts).
      *
      * The degrading walk answers a link it cannot read as "nothing suspended
-     * there" and stops, which is right for the incidental readers (the resume
-     * gate) and wrong for a cancel: the runs below that link are left parked
-     * and nothing at `error` says so. This walk stops at the same place but
-     * says WHY: `unreadable` names the link whose read threw, with the cause,
-     * so the caller can still cancel what it read and record the rest. A link
-     * that is simply not found ends the chain as it does in the degrading walk.
+     * there" and stops. That is right for the resume gate at the public door,
+     * whose question the resume asks again of the pause it has loaded, and
+     * wrong for these two: a cancel would leave the runs below that link
+     * parked with nothing at `error` saying so, and a map goes on only past an
+     * item it could read. This walk stops at the same place but says WHY:
+     * `unreadable` names the link whose read threw, with the cause, so a
+     * cancel can still cancel what it read and record the rest, and a resume
+     * is refused. A link that is simply not found ends the chain as it does in
+     * the degrading walk.
      *
      * Same walk, same bounds: only the loader differs.
      */
@@ -423,9 +664,8 @@ export class ResumeAdmissionModule {
      *    `${nodeId}.${key}`, and belongs to the approval-style resume envelope
      *    — a different contract, not this one's to police.
      *  - **Only a screen that declares fields** — see
-     *    {@link screenDeclaresInputContract}. An object-form screen and a
-     *    message-only screen declare no keys, so they constrain none (the same
-     *    pass-through `enforceActionParams` gives a param-less action).
+     *    {@link screenDeclaresInputContract}. What every other step takes is
+     *    {@link refuseUnaskedSupply}'s question, asked right after this one.
      *  - **Never an engine-built signal.** The subflow output mapping and the
      *    `map` item handoff are the engine's own continuations; they carry
      *    author-named output variables, not a screen submission. This is the
@@ -441,6 +681,16 @@ export class ResumeAdmissionModule {
      * dead-end reproduced server-side. An unevaluable predicate is reported and
      * treated as hidden: the client decides what the user saw, and a broken
      * predicate is not evidence a field was shown.
+     *
+     * For the same reason its `today()` is the day in the zone the screen was
+     * served with (`ScreenSpec.timezone`), which the console judges the
+     * predicate in, and not in the run's or in the setting as it stands now: a
+     * day read here on another calendar would demand a field the user was not
+     * shown. A screen that carries no zone (one served before the member
+     * existed, or by a run with none) is judged on the UTC day, as the console
+     * judges it. Each side reads its own clock, so the zone's midnight can
+     * still fall between the render and the submit; the refusal then leaves
+     * the run parked.
      */
     refuseInvalidScreenInput(
         run: SuspendedRun,
@@ -458,9 +708,10 @@ export class ResumeAdmissionModule {
         const scope = new Map<string, unknown>(Object.entries(run.variables));
         for (const [k, v] of Object.entries(bag)) scope.set(k, v);
 
+        const asRendered = { ...run.context, timezone: run.screen!.timezone };
         const visibility = (field: ScreenFieldSpec): ScreenFieldVisibility => {
             try {
-                return this.evaluateCondition(String(field.visibleWhen), scope, run.context);
+                return this.evaluateCondition(String(field.visibleWhen), scope, asRendered);
             } catch (err) {
                 // #6499 — BOTH spliced pieces were uncontrolled: the author's
                 // own `visibleWhen` source (metadata text of any shape) and

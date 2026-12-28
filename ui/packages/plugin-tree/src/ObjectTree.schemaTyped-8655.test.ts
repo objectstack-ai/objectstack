@@ -390,6 +390,7 @@ describe('objectui#8655 — the spec has no element schema for this node', () =>
       'filter',
       'navigation',
       'objectName',
+      'sort',
       'staticData',
       'tree',
     ]);

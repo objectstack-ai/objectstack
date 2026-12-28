@@ -1,9 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0117 D1] The load finding of a private object whose owner the platform
- * cannot read yet (`isPrivateObjectWithoutReadableOwner`,
- * `@objectstack/spec/data`: private, and owned by a business unit).
+ * The load finding of a private object whose records have no owner the platform
+ * can read (`isPrivateObjectWithoutReadableOwner`, `@objectstack/spec/data`).
  *
  * A save and a publish refuse such an object
  * (`security-private-no-readable-owner`, `@objectstack/lint`). One already
@@ -15,7 +14,7 @@
  * only: it changes no answer and refuses nothing.
  */
 
-import { isPrivateObjectWithoutReadableOwner, PRIVATE_OBJECT_OWNER_WAY_OUT } from '@objectstack/spec/data';
+import { isPrivateObjectWithoutReadableOwner, privateObjectOwnerWayOut } from '@objectstack/spec/data';
 
 /** The engine slice the report reads. */
 export interface PrivateObjectOwnerReportEngine {
@@ -35,19 +34,25 @@ export function reportPrivateObjectsWithoutReadableOwner(
   engine: PrivateObjectOwnerReportEngine | undefined,
   log?: PrivateObjectOwnerReportLog,
 ): string[] {
-  const names = new Set<string>();
+  const wayOut = new Map<string, string>();
   for (const schema of engine?.registry?.getAllObjects?.() ?? []) {
     if (!isPrivateObjectWithoutReadableOwner(schema)) continue;
     const name = (schema as { name?: unknown }).name;
-    if (typeof name === 'string' && name !== '') names.add(name);
+    if (typeof name === 'string' && name !== '') wayOut.set(name, privateObjectOwnerWayOut(schema));
   }
-  const objects = [...names].sort();
+  const objects = [...wayOut.keys()].sort();
   if (objects.length > 0) {
+    const quoted = (names: readonly string[]) => names.map((o) => `'${o}'`).join(', ');
+    const fixes = [...new Set(objects.map((o) => wayOut.get(o)!))].map((fix) => ({
+      fix,
+      names: objects.filter((o) => wayOut.get(o) === fix),
+    }));
     log?.warn?.(
       'SharingServicePlugin: loaded as stored although a save or publish refuses it ' +
-        `(security-private-no-readable-owner): ${objects.map((o) => `'${o}'`).join(', ')}. A private object needs an ` +
-        "owner the platform can read, and the owning unit of a record (ownership: 'business_unit') is not one yet. " +
-        `${PRIVATE_OBJECT_OWNER_WAY_OUT}. The next publish is refused until then.`,
+        `(security-private-no-readable-owner): ${quoted(objects)}. A private object needs an owner the platform can ` +
+        "read, and a record of these has none (the owning unit of a record, ownership: 'business_unit', is not one " +
+        `yet). ${fixes.map(({ fix, names }) => (fixes.length > 1 ? `For ${quoted(names)}: ${fix}.` : `${fix}.`)).join(' ')} ` +
+        'The next publish is refused until then.',
       { objects },
     );
   }

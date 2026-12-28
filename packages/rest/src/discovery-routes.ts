@@ -423,6 +423,13 @@ export function registerDiscoveryEndpoints(this: DiscoveryRouteHost, basePath: s
                         + 'create/update/delete across objects in one transaction, with intra-batch '
                         + '{ $ref: <opIndex> } parent references (ADR-0034).',
                 };
+                // [#44544] The same AND, for the repeat protection of that route.
+                caps.idempotentBatch = {
+                    enabled: !!caps.idempotentBatch?.enabled && this.config.api.enableBatch !== false,
+                    description:
+                        'A batch sent twice under one Idempotency-Key header is stored once, and the repeat '
+                        + 'answered with the ids of the first (header Idempotent-Replayed: true).',
+                };
 
                 // [#7541] Global search — the same two-layer AND, for the
                 // same reason. The protocol answered whether IT can serve a
@@ -599,6 +606,9 @@ export const OBJECT_DATA_ROUTE_API_GATES: Readonly<Record<string, readonly Objec
     'GET /change-owner/cascades': [{ operation: 'update' }],
     'POST /change-owner': [{ operation: 'update' }],
     'POST /{id}/change-owner': [{ operation: 'update' }],
+    'POST /move-company': [{ operation: 'update' }],
+    'POST /move-company/preview': [{ operation: 'update' }],
+    'POST /move-company/default': [{ operation: 'create' }],
     'GET /{id}/lock': [{ operation: 'get' }],
     'POST /locks': [{ operation: 'list' }],
     'POST /{id}/page': [{ operation: 'get' }],

@@ -29,7 +29,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Record",
-        help: "Primary key of the shared record within object_name"
+        help: "ID of the shared record. Its object is the one named in Object."
       },
       recipient_type: {
         label: "Recipient Type",
@@ -38,12 +38,13 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           user: "User",
           group: "Group",
           position: "Position",
-          unit_and_subordinates: "Business unit and subordinates"
+          unit_and_subordinates: "Business unit and subordinates",
+          business_unit: "Business unit"
         }
       },
       recipient_id: {
         label: "Recipient",
-        help: "ID of the user/group/position that receives access"
+        help: "ID of the user, group, position or business unit that receives access"
       },
       access_level: {
         label: "Access Level",
@@ -154,6 +155,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Recipient",
         help: "The specific user, team, business unit, position or queue that receives access — or, for the \"Field\" recipient type, the name of the record field that holds the user or users to share with."
       },
+      recipient_expand_as: {
+        label: "Business unit reach",
+        help: "For a rule that shares each record with the business unit one of its fields names: whether the units below it are included. Not available yet."
+      },
       access_level: {
         label: "Access Level",
         help: "What the recipients may do with the matching records — read them, or read and edit them.",
@@ -219,11 +224,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Object",
-        help: "Short object name of the shared record (e.g. ai_conversation, contracts_contract)"
+        help: "The object the shared record belongs to."
       },
       record_id: {
         label: "Record",
-        help: "Primary key of the shared record within object_name"
+        help: "ID of the shared record. Its object is the one named in Object."
       },
       permission: {
         label: "Permission",
@@ -483,6 +488,41 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       completed_at: {
         label: "Completed At",
         help: "When the backfill for this version completed."
+      }
+    }
+  },
+  sys_sharing_rule_pass: {
+    label: "Sharing Rule Pass",
+    pluralLabel: "Sharing Rule Passes",
+    description: "Whether each sharing rule is owed a whole recompute, and how far a stopped one came.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The id of the stored sharing rule, or the name of the declared one."
+      },
+      owed: {
+        label: "Owed",
+        help: "Whether a whole recompute of the rule is running, stopped or waiting to run."
+      },
+      pass: {
+        label: "Pass",
+        help: "The pass that may write its place here. Every new pass, and every write that calls for one, replaces it."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the rule the place was reached for. A place reached for another version is not used."
+      },
+      settled_through: {
+        label: "Settled Through",
+        help: "The id of the last record whose grants the pass settled. Empty when it starts from the first record."
+      },
+      records_changed: {
+        label: "Records Changed",
+        help: "Records that changed under the pass up to this place."
+      },
+      finished_at: {
+        label: "Finished At",
+        help: "When the last whole recompute of the rule finished."
       }
     }
   }

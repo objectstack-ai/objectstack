@@ -50,18 +50,16 @@ export default defineSkill({
 
 - **Skills extend chat**: `agent.tools` / `agent.knowledge` are refused.
   Declare the tools in a `defineSkill` under the stack's `skills`; its
-  `surface` ☁️ names the platform agent that takes them. Nothing replaces
-  `knowledge`: a knowledge source opens itself to retrieval by `aiExposed`
-  (default `true`), scoped by `source.where`. Say so.
+  `surface` ☁️ names the platform agent that takes them. A knowledge source
+  opens itself by `aiExposed` (default `true`), scoped by `source.where`.
 - **Your own agent is a job, not chat**: `instructions` run ☁️ on one record,
   by hand or by `trigger`, and answer into `writeBack` fields:
   [references/agents.md](./references/agents.md).
 - **One app's `ask` skills share 8,000 characters**
-  (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`): each active skill with
-  `surface` `'ask'` (the default) or `'both'` counts its heading (`label`,
-  `name`), `description`, `instructions` and `tools` line; a `'build'` skill
-  counts nothing. Over it, `os validate`, `os build` and the metadata save
-  refuse the app; a save that trims it always lands.
+  (`PACKAGE_SKILL_TEXT_CAP`): each active skill with
+  `surface` `'ask'` (the default) or `'both'` counts its heading,
+  `description`, `instructions` and `tools` line. Over it, `os validate`,
+  `os build` and the metadata save refuse the app.
 - **Name every tool in `tools`**: a platform tool
   (`PLATFORM_PROVIDED_TOOL_NAMES`, `@objectstack/spec/system`), this
   stack's action tool or a `stack.tools` record. `os validate` warns on any
@@ -72,26 +70,44 @@ export default defineSkill({
   `objectName`, `recordId`, `selectionKind`, `userRole`): never access control,
   and a skill has no `permissions` key.
 
-## Actions as AI Tools — the default path ☁️
+## Actions and flows as AI tools
 
-An Action reaches AI only when it opts in, `ai: { exposed: true, description }`
-(≥ 40 chars): as the tool `action_<object>__<action>` (top-level: `action_<action>`) ☁️,
-and over MCP in `list_actions` for `run_action`.
+In-app ☁️, **bind a tool record to the action or flow** and name it in a skill:
+the recommended way. The record is the opt-in; only a `sys_*` object's action
+needs its own `ai.exposed`.
 
-- **Write no tool record.** `defineTool` (`*.tool.ts`) only refines how an
-  existing capability is presented: `ToolSchema` has no `handler` /
-  `implementation` field, and nothing executes one.
-- **An opted-in action can still be no tool**: `url`, `modal` and `form` are
-  UI-only, and in-app ☁️ a destructive one (`mode: 'delete'`,
+<!-- os:check -->
+```typescript
+import { defineTool } from '@objectstack/spec';
+
+export default defineTool({
+  name: 'find_orders',
+  label: 'Find Orders',
+  description: 'Finds open orders.',
+  parameters: { type: 'object', properties: { customer: { type: 'string' } } },
+  binding: { type: 'flow', name: 'search_orders' },
+  effect: 'read',
+});
+```
+
+- **`effect` goes on every flow binding, never on an action one**: `'read'` runs
+  the package's own flow unasked, `'write'` waits for the asking person.
+- **An action**: `binding: { type: 'action', objectName, name, input: { recordId: { param: 'id' } } }`.
+  Only its declared `ai.requiresConfirmation` asks: for a destructive one without
+  it, set `requiresConfirmation: true` on the record.
+- **Shorthand, the only way over MCP**:
+  `ai: { exposed: true, description }` (≥ 40 chars) on the action: tool
+  `action_<object>__<action>` ☁️.
+- **An action can still be no tool**: `url`, `modal` and `form` are UI-only,
+  and in-app ☁️ a destructive shorthand (`mode: 'delete'`,
   `variant: 'danger'`, unless `ai.requiresConfirmation` says otherwise) is
   skipped unless the host runs `enableActionApproval: true`.
-- **No page declares an AI button**: the shell's 「问 AI」 entry opens the
-  assistant on the current record. Write no action.
+- **No page declares an AI button**: the shell has 「问 AI」 on every record.
 
 ## MCP — the open-edition AI path
 
 `@objectstack/mcp` serves the app at `POST /api/v1/mcp` under the caller's
-permissions; each tool describes itself in `tools/list`.
+permissions.
 
 An action declaring `ai.requiresConfirmation: true` runs only once the person
 the agent acts for confirms:
@@ -103,16 +119,14 @@ the agent acts for confirms:
   its message and do not retry. A host with no pending-confirmation service
   (the open build ships none) refuses 428,
   `details.reason: 'no_confirmation_service'`: the person performs it in the app.
-- On a stdio server whose bridge serves these tools, a client advertising
-  form-mode `elicitation` is asked instead: `accept` runs the call once; a
-  decline, a dismissal or five minutes unanswered refuse it (`declined` /
-  `cancelled` / `timed_out`). Over Streamable HTTP nobody is asked.
+  Over stdio, a client with form-mode `elicitation` is asked instead: `accept`
+  runs it once, else refused (`declined`, `cancelled`, or `timed_out`
+  after 5 minutes).
 - An AI service account's own key is refused at every action door
   (`details.reason: 'service_account'`): a person runs the action, or its
   author declares `ai.requiresConfirmation: false`.
-- **Deciding is the person's own act**, on their signed-in session in the app:
-  an API key or token (even their own), an AI identity and another user's
-  `ai:approve` are refused. A script lists the queue and never decides.
+- **Only that person decides**, signed in to the app: a key, token, AI
+  identity or other user is refused.
 
 ## Context packs
 
@@ -164,23 +178,19 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 
 1. **Naming a provider.** Sampling sits under an agent's `model` (`temperature`
    0–2, `maxTokens`); the deployment's AI settings choose the provider, so
-   delete a `provider` key.
+   delete `provider`.
 2. **Gating the action, not the state.** `ai.requiresConfirmation` guards the
-   action's own door: an agent can still write the field with `update_record`,
-   and it lands. An irreversible transition is the gated action **plus a lock
-   on its field**: a `script` action (its body writes elevated, `isSystem`)
-   over a field no non-system write can set. `readonly: true` binds
+   action's own door: an agent can still write the field with `update_record`.
+   An irreversible transition is the gated action **plus a lock on its
+   field**: a `script` action (its body writes elevated, `isSystem`) over a field no non-system write can set. `readonly: true` binds
    every non-system caller (**objectstack-data**); a field permission without
    `editable` binds only a caller none of whose sets grants `editable: true`,
    and Modify All is no such grant. The body skips the caller's edit right:
    declare who may run it in `requiredPermissions`. `readonlyWhen`
-   and a `state_machine` rule bind the elevated body as well, so neither is
-   the door.
+   and a `state_machine` rule bind that body too: neither is the door.
 
 ## Where to go
 
-- The confirmation rule, door by door: `ActionConfirmationRefusalReason` in
-  `@objectstack/spec/contracts`.
-- https://objectstack.ai/docs/ai/ pages: `actions-as-tools` (dispatch),
+- https://objectstack.ai/docs/ai/ pages: `tools`, `actions-as-tools`,
   `connect-mcp`, `knowledge-rag`, `agents`.
 - The action itself: objectstack-ui. Answering as the agent: objectstack-ask.

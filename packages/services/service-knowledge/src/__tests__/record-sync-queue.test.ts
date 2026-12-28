@@ -692,7 +692,7 @@ describe('record sync through the queue — batches (#38413)', () => {
     const rebuilt = await t.service.reindexSource('kb');
     expect(rebuilt).toMatchObject({ ok: true, indexed: 900 });
     expect(new Map([...t.docs].map(([id, doc]) => [id, { content: doc.content, docHash: doc.docHash }]))).toEqual(synced);
-  }, 60_000);
+  });
 
   it('a poisoned record in a batch dead-letters alone; its neighbours are indexed', async () => {
     const t = await boot();
@@ -717,7 +717,7 @@ describe('record sync through the queue — batches (#38413)', () => {
     const dead = (await t.queueRows()).find((r) => r.status === 'dlq')!;
     expect(JSON.stringify(dead)).not.toContain('refused one input');
     expect(String(dead.last_error)).toContain('failed its last attempt');
-  }, 30_000);
+  });
 
   it('a held service syncs nothing on the batch path: every waiting message completes and no store is called', async () => {
     const t = await boot();
@@ -739,7 +739,7 @@ describe('record sync through the queue — batches (#38413)', () => {
     await expect(
       t.service.processRecordSyncBatch([{ data: { source: 'kb', object: 'kb_article', recordId: 'r1', reason: 'event' } }]),
     ).resolves.toEqual([{ ok: true, outcome: 'not-synced' }]);
-  }, 30_000);
+  });
 
   /** Deletes, a row moved out of `where`, an edit, a new draft and a new row, all in one batch: the index's contents after. */
   async function mixedBatch(t: Awaited<ReturnType<typeof boot>>): Promise<string[]> {
@@ -780,7 +780,7 @@ describe('record sync through the queue — batches (#38413)', () => {
       Object.defineProperty(DbQueueAdapter.prototype, 'subscribeBatch', own);
     }
     expect(batched).toEqual(perMessage);
-  }, 30_000);
+  });
 
   it("a knowledge sync dead letter keeps the error's class, code and status on the per-message path too", async () => {
     const own = Object.getOwnPropertyDescriptor(DbQueueAdapter.prototype, 'subscribeBatch')!;
@@ -804,5 +804,5 @@ describe('record sync through the queue — batches (#38413)', () => {
     } finally {
       Object.defineProperty(DbQueueAdapter.prototype, 'subscribeBatch', own);
     }
-  }, 30_000);
+  });
 });

@@ -78,6 +78,15 @@
  * whole answer — an enumeration that failed is never served as one that found
  * nothing.
  *
+ * ## The members' stored rows (#44842)
+ *
+ * Each member's item read asks the store for that one name, so a build sent one
+ * statement for each member. The members are asked in two waves, the objects and
+ * then everything drawn on them; before each wave the build hands the protocol
+ * the names, and it reads their stored rows with one statement
+ * ({@link ItemRowsPrimer}). The answers do not change: every member is still the
+ * item read's own.
+ *
  * ## The validator
  *
  * The `/meta` reads' one rule, `metaRepresentationCaching` and
@@ -354,6 +363,11 @@ export function inPageListOrder<T extends { envelope: unknown }>(
         .map(({ member }) => member);
 }
 
+/** [#44842] The protocol face a build reads its members' stored rows ahead through (`@objectstack/metadata-protocol`); optional. */
+interface ItemRowsPrimer {
+    primeItemRows?(request: { items: ReadonlyArray<{ type: string; name: string }> }): Promise<void>;
+}
+
 /** A member the chain could not judge: the whole request answers it. */
 class BundleMemberFault extends Error {
     constructor(readonly object: string) {
@@ -527,6 +541,13 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                     return answers.filter((a): a is Extract<MetaItemAnswer, { kind: 'serve' }> => a?.kind === 'serve');
                 };
 
+                /** [#44842] Read the stored rows of a wave's members with one statement; each `members` call then finds its own. */
+                const primeRows = async (wave: Readonly<Record<string, readonly string[]>>) => {
+                    await (p as ItemRowsPrimer).primeItemRows?.({
+                        items: Object.entries(wave).flatMap(([type, names]) => names.map((name) => ({ type, name }))),
+                    });
+                };
+
                 // The whole-type lists that NAME candidates: the object list
                 // through the read gate's own source (its execution face, which
                 // carries every field), the view and page lists through the
@@ -553,7 +574,9 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                     // points at another keeps its place in that list (#29680).
                     const listed = await objectList();
                     const inbound = inboundRelationObjects(listed, reach.objects);
-                    const objects = await members('object', inObjectListOrder(listed, [...reach.objects, ...inbound]));
+                    const objectNames = inObjectListOrder(listed, [...reach.objects, ...inbound]);
+                    await primeRows({ object: objectNames });
+                    const objects = await members('object', objectNames);
                     const served = new Set(objects.map((o) => String((o.envelope as { name?: unknown }).name)));
 
                     const viewNames = [...reach.views];
@@ -576,6 +599,7 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                     }));
                     const pageAddress = (name: string) =>
                         sharedPageAddress(pageList, name, { name: appId, packageId: appPackageId }, objectPackages);
+                    await primeRows({ view: viewNames, page: pageNames, dashboard: reach.dashboards });
                     const [views, pages, dashboards] = await Promise.all([
                         members('view', viewNames),
                         members('page', pageNames, (type, name) => packagedAnswer(type, name, pageAddress)),

@@ -125,10 +125,12 @@ export function resolveMultiOrgEnabled(): boolean {
 
 /**
  * The postures a deployment may request: every one of `TENANCY_POSTURES` except
- * `group`, which {@link resolveTenancyPosture} refuses.
+ * `group`, which {@link resolveTenancyPosture} refuses. Marked pure so that a
+ * bundle taking another name of this file does not load `@objectstack/spec` for
+ * it (`packages/runtime/tsup.config.ts`, the job worker).
  */
 export const REQUESTABLE_TENANCY_POSTURES: readonly TenancyPosture[] =
-  TENANCY_POSTURES.filter((posture) => posture !== 'group');
+  /* @__PURE__ */ TENANCY_POSTURES.filter((posture) => posture !== 'group');
 
 /**
  * What an operator who asked for the `group` posture is told, by every surface
@@ -404,6 +406,10 @@ export interface ScheduledWorkPolicy {
    * leaves this unset. Set it only on a policy the HOST decided, as a whole,
    * non-empty sentence: it is shown verbatim where the deployment sentence
    * would otherwise be.
+   *
+   * It also says that the OFF is the host's: with `enabled: false` it stops a
+   * pull job a person starts by hand (`POST /automation/_sync-run`) as well,
+   * and is that refusal's sentence. The deployment's own switch does not.
    */
   readonly hostDisabledReason?: string;
 }

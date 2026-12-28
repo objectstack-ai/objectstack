@@ -104,6 +104,22 @@ describe('markdownToPlainText', () => {
     expect(markdownToPlainText('intro\n```js\nconst a = **b**;\n```\nend')).toBe('intro\nconst a = **b**;\nend');
   });
 
+  it('a line that opens with a code span of three backticks is text, not a fence', () => {
+    expect(markdownToPlainText('```npm i``` installs it\n**then** run')).toBe('npm i installs it\nthen run');
+    expect(markdownToPlainText('```\n```a` b\n**c**\n```\nend')).toBe('```a` b\n**c**\nend');
+  });
+
+  it('a code span closes at the next run of backticks of its own length', () => {
+    expect(markdownToPlainText('run ``a`b`` or `c`')).toBe('run a`b or c');
+    expect(markdownToPlainText('x ``a` y')).toBe('x `a y');
+    expect(markdownToPlainText('x `a`` y')).toBe('x `a`` y');
+  });
+
+  it('a table rule draws nothing, with or without its outer pipes; a cell of words draws', () => {
+    expect(markdownToPlainText('a | b\n  :--- | ---:  \n1 | 2')).toBe('a | b\n1 | 2');
+    expect(markdownToPlainText('| --- | b |')).toBe('--- · b');
+  });
+
   it('reads quotes, ordered items, rules, tables and tags', () => {
     expect(markdownToPlainText('> quoted\n\n1. one\n2) two\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<b>tag</b> ~~gone~~')).toBe(
       'quoted\n1. one\n2. two\na · b\n1 · 2\ntag gone',
@@ -157,4 +173,34 @@ describe('a long or hostile value reads in time linear in its length (objectstac
     read(text);
     expect(performance.now() - started).toBeLessThan(BUDGET_MS);
   }, 120_000);
+});
+
+/**
+ * The same rule for one long line. The size is smaller than above so that a
+ * reading that misses the bound still ends; the bound leaves a loaded CI box room.
+ */
+describe('a reading takes time linear in the length of the text', () => {
+  const SIZE = 100_000;
+  const BUDGET_MS = 1_000;
+  const spaces = ' '.repeat(SIZE);
+  const growingRuns = Array.from({ length: Math.floor(Math.sqrt(2 * SIZE)) }, (_, i) => `${'`'.repeat(i + 1)}a`).join('');
+
+  it.each<[string, string[]]>([
+    ['a markdown line is told apart by its block in time linear in its length', [`${spaces}x`, `${'\t'.repeat(SIZE)}x`, `---${spaces}x`, spaces, `${spaces}|a|${spaces}x`]],
+    ['the code spans of a markdown line are found in time linear in its length', [`a${'`'.repeat(SIZE)}a`, growingRuns]],
+  ])('%s', (_name, texts) => {
+    for (const text of texts) {
+      const started = performance.now();
+      markdownToPlainText(text);
+      expect(performance.now() - started).toBeLessThan(BUDGET_MS);
+    }
+  }, 120_000);
+
+  it('the indent of a nested html list stops at level 16', () => {
+    const nested = (levels: number) => htmlToPlainText('<ul><li>x'.repeat(levels)).split('\n');
+    expect(nested(4)).toEqual(['• x', '  • x', '    • x', '      • x']);
+    expect(nested(19).map((line) => line.indexOf('•') / 2)).toEqual([...Array.from({ length: 17 }, (_, i) => i), 16, 16]);
+    const html = '<ul><li>x'.repeat(5_000);
+    expect(htmlToPlainText(html).length).toBeLessThan(10 * html.length);
+  });
 });

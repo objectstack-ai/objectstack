@@ -75,7 +75,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DuplicateRecordError, HookConditionError } from '@objectstack/objectql';
+import { DuplicateRecordError, HookConditionError, ValidationError } from '@objectstack/objectql';
 import { ConcurrentUpdateError } from '@objectstack/metadata-protocol';
 import {
     mapDataError,
@@ -468,6 +468,26 @@ const CASES: readonly Case[] = [
         },
     },
     {
+        covers: ['VALIDATION_FAILED'],
+        what: "[#44987] objectql's ValidationError with the author's half split off — it is one key, and no entry repeats it",
+        error: () => new ValidationError([{
+            field: '_record', code: 'rule_violation', message: 'the sentence', developerMessage: 'the diagnosis',
+            constraint: { rule: 'r', reason: 'unevaluable' },
+        }]),
+        object: 'account',
+        restored: [],
+        expect: {
+            status: 400,
+            body: {
+                error: 'the sentence',
+                code: 'VALIDATION_FAILED',
+                developerMessage: 'the diagnosis',
+                fields: [{ field: '_record', code: 'rule_violation', message: 'the sentence', constraint: { rule: 'r', reason: 'unevaluable' } }],
+                object: 'account',
+            },
+        },
+    },
+    {
         // [#24662] An arm keyed on the CLASS (`name`) and its declared
         // `reason`, so the code-literal census below cannot see it; listed
         // here so the three doors are held together for it anyway. Its
@@ -548,6 +568,24 @@ const CASES: readonly Case[] = [
                 code: 'OBJECT_API_METHOD_NOT_ALLOWED',
                 object: 'contact',
                 allowed: ['get'],
+            },
+        },
+    },
+    {
+        // [#44992] The same arm, for a condition's target of a disabled package.
+        covers: ['OBJECT_PACKAGE_DISABLED'],
+        what: "metadata-protocol's refuseUnservedRelationTarget (`objectPackageDisabledError` of the target, `param`)",
+        error: () => Object.assign(new Error("Object 'contact' belongs to a disabled package and is not being served."), {
+            code: 'OBJECT_PACKAGE_DISABLED', status: 404, object: 'contact', param: 'filter.contact',
+        }),
+        object: 'account',
+        restored: ['object'],
+        expect: {
+            status: 404,
+            body: {
+                error: "Object 'contact' belongs to a disabled package and is not being served.",
+                code: 'OBJECT_PACKAGE_DISABLED',
+                object: 'contact',
             },
         },
     },

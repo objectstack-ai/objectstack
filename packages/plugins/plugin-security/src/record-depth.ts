@@ -25,6 +25,10 @@
  *     `own_and_reports` follows the manager chain and is a leg of its own, so
  *     another post's unit depth does not cover it. `org` depth, View All and
  *     Modify All are organization-wide and cover everything.
+ *  4. `company` goes by a record's company instead of its owner, so it is a
+ *     part of its own beside all of these ({@link RecordDepth.companies},
+ *     `company-depth.ts`). It counts for the companies the post that declares
+ *     it covers, and on a write under the condition of 2.
  *
  * Permission bits are otherwise not read here: they combine across every set
  * the person holds, whatever the post.
@@ -61,6 +65,7 @@ import { EVERYONE_POSITION } from '@objectstack/spec';
 import type { HierarchyDepthLeg, RecordDepth } from '@objectstack/spec/contracts';
 import type { PermissionSetAddress } from '@objectstack/spec/kernel';
 import type { PermissionSet, ObjectAccessScope } from '@objectstack/spec/security';
+import type { CompanyDepthAsker, CompanyDepthReach } from './company-depth.js';
 import type { PermissionEvaluator } from './permission-evaluator.js';
 
 type UnitDepth = 'unit' | 'unit_and_below';
@@ -75,7 +80,7 @@ export interface PermissionSetHolding {
 }
 
 /** What the rule asks of the permission evaluator. */
-type DepthEvaluator = Pick<PermissionEvaluator, 'getEffectiveScope' | 'getDeclaredScope' | 'statesWriteGrant'>;
+type DepthEvaluator = Pick<PermissionEvaluator, 'getEffectiveScope' | 'getDeclaredScope' | 'declaresCompanyDepth' | 'statesWriteGrant'>;
 
 /** The depth of a principal whose holdings could not be read: their own records. */
 const OWN_RECORDS: RecordDepth = Object.freeze({ scope: 'own' });
@@ -112,12 +117,14 @@ function postGrantsWrite(evaluator: DepthEvaluator, object: string, sets: Permis
 export interface PostDepth extends Readonly<HeldPost> {
   readonly sets: PermissionSet[];
   /** `own` for a write depth that does not count (module doc, 2). */
-  readonly depth: ObjectAccessScope;
+  readonly depth: RecordDepth['scope'];
+  /** Does the post bring the `company` depth, beside `depth`? */
+  readonly company: boolean;
 }
 
 /** The holdings by post: where each is held, and the sets held through it. */
-function setsByPost(holdings: readonly PermissionSetHolding[]): Array<Omit<PostDepth, 'depth'>> {
-  const posts = new Map<string, Omit<PostDepth, 'depth'>>();
+function setsByPost(holdings: readonly PermissionSetHolding[]): Array<Omit<PostDepth, 'depth' | 'company'>> {
+  const posts = new Map<string, Omit<PostDepth, 'depth' | 'company'>>();
   for (const { set, posts: held } of holdings) {
     for (const { position, unit } of held) {
       const key = JSON.stringify([position, unit]);
@@ -143,11 +150,14 @@ export function depthByPost(
 ): PostDepth[] {
   const posts = setsByPost(holdings);
   const standing = posts.filter(standsAtEveryPost).flatMap((post) => post.sets);
-  return posts.map((post) => ({
-    ...post,
-    depth: opClass === 'write' && !postGrantsWrite(evaluator, object, post.sets, standing, opts)
-      ? 'own' : evaluator.getDeclaredScope(opClass, object, post.sets, opts) ?? 'own',
-  }));
+  return posts.map((post) => {
+    const counts = opClass === 'read' || postGrantsWrite(evaluator, object, post.sets, standing, opts);
+    return {
+      ...post,
+      depth: counts ? evaluator.getDeclaredScope(opClass, object, post.sets, opts) ?? 'own' : 'own',
+      company: counts && evaluator.declaresCompanyDepth(opClass, object, post.sets, opts),
+    };
+  });
 }
 
 /**
@@ -184,6 +194,9 @@ function legsOf(reports: boolean, held: ReadonlyMap<string | null, UnitDepth>): 
  * `org` for an object no set names at all, which the object gate refuses. A
  * person whose posts all declare a depth that does not count reaches their own
  * records.
+ *
+ * ⛔ Without what `company` adds, which takes reads: {@link resolveRecordDepth}
+ * answers with it, and {@link PostDepth.company} says which posts bring it.
  */
 export function recordDepthOver(
   evaluator: DepthEvaluator,
@@ -250,6 +263,8 @@ export function holdingsAt(
 
 /** What {@link resolveRecordDepth} reads of its caller. */
 export interface RecordDepthHost {
+  /** Required, so that a caller that forgets the `company` depth does not compile. */
+  readonly companyDepth: CompanyDepthAsker;
   readonly permissionEvaluator: PermissionEvaluator;
   readonly ql: unknown;
   readonly logger?: { warn?: (message: string, meta?: Record<string, unknown>) => void };
@@ -320,7 +335,10 @@ function readHeldAddresses(host: RecordDepthHost, context: any): Promise<readonl
  * only `own` is answered without the read: any wider scope may be one a set
  * brought whose assignment has ended ({@link holdingsAt}, `granted`).
  *
- * A context acting on behalf of a person answers the scope alone: its own depth
+ * A set that declares `company` always has its posts read: the depth is no
+ * answer without them.
+ *
+ * A context acting on behalf of a person answers without legs: its own depth
  * is a ceiling, held at no post, and the person's depth is resolved from the
  * person's own context (ADR-0090 D10).
  */
@@ -333,7 +351,13 @@ export async function resolveRecordDepth(
   opts: { isPrivate?: boolean } = {},
 ): Promise<RecordDepth> {
   const evaluator = host.permissionEvaluator;
-  if (context?.onBehalfOf?.userId) return { scope: evaluator.getEffectiveScope(opClass, object, [...sets], opts) };
+  if (context?.onBehalfOf?.userId) {
+    return withCompanies(
+      { scope: evaluator.getEffectiveScope(opClass, object, [...sets], opts) },
+      () => ceilingCompanies(host, opClass, object, context, sets, opts),
+    );
+  }
+  const company = Boolean(context?.userId) && evaluator.declaresCompanyDepth(opClass, object, sets, opts);
   let addresses: unknown = context?.permissionSetAddresses;
   let granted: unknown;
   if (context?.userId && statedPosts(addresses) === undefined) {
@@ -342,13 +366,90 @@ export async function resolveRecordDepth(
     const depthOver = (postOf: (index: number) => HeldPost) =>
       recordDepthOver(evaluator, opClass, object, sets.map((set, i) => ({ set, posts: [postOf(i)] })), opts);
     const together = depthOver(() => UNSTATED_POST);
-    if (together.scope === 'own') return together;
-    if (!mayHaveEnded && !together.legs && depthOver((i) => ({ position: String(i), unit: null })).scope === together.scope) return together;
+    if (together.scope === 'own' && !company) return together;
+    if (!company && !mayHaveEnded && !together.legs && depthOver((i) => ({ position: String(i), unit: null })).scope === together.scope) return together;
     const read = await readHeldAddresses(host, context);
     if (read === null) return OWN_RECORDS;
     addresses = read;
   }
-  return recordDepthOver(evaluator, opClass, object, holdingsAt(sets, addresses, granted), opts);
+  const holdings = holdingsAt(sets, addresses, granted);
+  const depth = recordDepthOver(evaluator, opClass, object, holdings, opts);
+  if (!company) return depth;
+  return withCompanies(depth, async () => {
+    const posts = depthByPost(evaluator, opClass, object, holdings, opts).filter((post) => post.company);
+    if (posts.length === 0) return undefined;
+    return host.companyDepth.reachOf({
+      object, context, posts,
+      anchor: Array.isArray(addresses) && addresses.length > 0 ? addresses : context,
+      places: holdings.flatMap((holding) => holding.posts),
+    });
+  });
+}
+
+/** `depth` with what the `company` depth adds. `org` covers it, so it is not asked for then. */
+async function withCompanies(depth: RecordDepth, companiesOf: () => Promise<CompanyDepthReach>): Promise<RecordDepth> {
+  if (depth.scope === 'org') return depth;
+  const companies = await companiesOf();
+  if (companies === undefined) return depth;
+  return companies === 'every' ? { scope: 'org', companies } : { ...depth, companies };
+}
+
+/**
+ * What a `company` depth on the sets of a context that acts for a person
+ * reaches: the companies of the units that person belongs to. The ceiling is
+ * held at no post, so no post of the person's says more here.
+ */
+async function ceilingCompanies(
+  host: RecordDepthHost, opClass: 'read' | 'write', object: string, context: any, sets: readonly PermissionSet[], opts: { isPrivate?: boolean },
+): Promise<CompanyDepthReach> {
+  if (!host.permissionEvaluator.declaresCompanyDepth(opClass, object, sets, opts)) return undefined;
+  const person = { userId: context.onBehalfOf.userId, tenantId: context.tenantId, accessible_org_ids: context.accessible_org_ids };
+  const own = [{ unit: null }];
+  return host.companyDepth.reachOf({ object, context: person, anchor: context.onBehalfOf, places: own, posts: own });
+}
+
+/**
+ * [ADR-0090 D10] The depth the principal acting for a person contributes to a
+ * delegated operation: what its ceiling DECLARES. A ceiling that declares none
+ * takes nothing away (`intersectDelegatedScope`), so it answers `org`. Every
+ * door that stamps the two legs of a delegated operation takes this one from here.
+ */
+export async function resolveCeilingDepth(
+  host: RecordDepthHost,
+  opClass: 'read' | 'write',
+  object: string,
+  context: any,
+  sets: readonly PermissionSet[],
+  opts: { isPrivate?: boolean } = {},
+): Promise<RecordDepth> {
+  const scope = host.permissionEvaluator.getDeclaredScope(opClass, object, [...sets], opts);
+  if (scope === undefined) return { scope: 'org' };
+  return withCompanies({ scope }, () => ceilingCompanies(host, opClass, object, context, sets, opts));
+}
+
+/**
+ * The one name of a depth, to compare and to show: `company` where a post
+ * brings it, else its scope. ⛔ Never what a reader applies: beside `company`
+ * stands whatever `scope` and `legs` say.
+ */
+export function depthName({ scope, companies }: RecordDepth): ObjectAccessScope {
+  return scope !== 'org' && companies ? 'company' : scope;
+}
+
+/**
+ * What the `company` depth in `depth` reaches, in words, for the explainer's
+ * depth layer. `''` where no post brings it.
+ */
+export async function describeDepthCompanies(ql: unknown, { companies }: RecordDepth): Promise<string> {
+  if (companies === undefined) return '';
+  if (companies === 'every') return " A depth of 'company' is 'org' while the organization has fewer than two companies.";
+  const names = await readUnitNames(ql, companies.companies);
+  const reached = [
+    ...(companies.companies.length > 0 ? [`marked with ${companies.companies.map((id) => names.get(id) ?? id).join(', ')}`] : []),
+    ...(companies.withoutCompany ? ['that name no company'] : []),
+    ...(companies.wholeOrganizations?.length ? ['of an organization with fewer than two companies'] : []),
+  ];
+  return ` The depth 'company' reaches every record ${reached.join(', and those ')}, whoever owns it.`;
 }
 
 /** A unit's name for a reader, or its id where no name was read. */

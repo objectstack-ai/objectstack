@@ -284,7 +284,7 @@ export function FieldTypePicker({ label, value, onCommit, disabled, locale: loca
               )}
               <span className="truncate">{triggerText}</span>
             </span>
-            <ChevronsUpDown aria-hidden className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
+            <ChevronsUpDown aria-hidden className="ms-2 h-3.5 w-3.5 shrink-0 opacity-50" />
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] min-w-[18rem] p-0">

@@ -18,7 +18,7 @@
  * What the dialog writes ({@link buildDatasetSkeleton}): the spec's dataset
  * create seed for the structure (its label-less `count` measure included),
  * the author's name, label and object, one dimension per picked group-by
- * field and one `sum` measure per picked number field.
+ * field (a date by month) and one `sum` measure per picked number field.
  *
  * Where the entry is: Studio's All-metadata area (`StudioMetadataArea`)
  * provides {@link StudioDatasetAuthoringContext} on a writable package (a
@@ -73,13 +73,17 @@ export function useStudioDatasetAuthoring(): StudioDatasetAuthoring | null {
   return React.useContext(StudioDatasetAuthoringContext);
 }
 
+/** The date field types the dialog offers to group by: bucketed by month ({@link buildDatasetSkeleton}). */
+const DATE_FIELD_TYPES: ReadonlySet<string> = new Set(['date', 'datetime']);
+
 /**
  * The field types the dialog offers to group by: the single-valued categorical
- * ones, where each value names one bar or slice of a chart. A text field holds
- * a value per record and a date needs a granularity, so both are left to the
- * dataset designer.
+ * ones, where each value names one bar or slice of a chart, and the dates,
+ * where each month does. Another granularity is set in the dataset designer. A
+ * text field holds a value per record, so it is left to the designer too.
  */
 const GROUP_BY_FIELD_TYPES: ReadonlySet<string> = new Set([
+  ...DATE_FIELD_TYPES,
   'select',
   'radio',
   'boolean',
@@ -115,7 +119,8 @@ function authoredLabel(f: ObjectFieldInfo): { label?: string } {
 /**
  * The new dataset's draft body: the spec's create seed for its structure, the
  * author's identity and object, a dimension per group-by field (its type
- * inferred as the dataset designer infers it) and a `sum` measure per total
+ * inferred as the dataset designer infers it; a date bucketed by month, since
+ * ungrouped it draws one bar per day or instant) and a `sum` measure per total
  * field. A measure name the seed already holds gets a `_sum` suffix, since
  * measure names are unique (`DatasetSchema`).
  */
@@ -139,6 +144,7 @@ export function buildDatasetSkeleton(
       ...authoredLabel(f),
       field: f.name,
       type: fieldTypeToDimensionType(f.type) as NonNullable<Dataset['dimensions'][number]['type']>,
+      ...(DATE_FIELD_TYPES.has(f.type) ? { dateGranularity: 'month' as const } : {}),
     })),
     measures: [
       ...seedMeasures,

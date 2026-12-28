@@ -347,13 +347,13 @@ describe('CONTROL — the home page draws the same mark and leaves the chord alo
     expect(slot).toHaveAttribute('aria-hidden');
     expect(slot.nextElementSibling).toBe(mark());
     // The trigger is `h-7 w-7` (LocalizedSidebarTrigger) and the bar gives it
-    // `shrink-0 mr-1`; the empty slot is the same box with the same gap.
-    expect(slot.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-7', 'w-7', 'shrink-0', 'mr-1']));
+    // `shrink-0 me-1`; the empty slot is the same box with the same gap.
+    expect(slot.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-7', 'w-7', 'shrink-0', 'me-1']));
     cleanup();
     mount('/apps/crm/lead');
     expect(screen.queryByTestId('app-bar-trigger-slot')).not.toBeInTheDocument();
     const trigger = screen.getByTestId('sidebar-trigger-stub');
-    expect(trigger.className.split(/\s+/)).toEqual(expect.arrayContaining(['shrink-0', 'mr-1']));
+    expect(trigger.className.split(/\s+/)).toEqual(expect.arrayContaining(['shrink-0', 'me-1']));
     expect(trigger.nextElementSibling).toBe(mark());
   });
 });

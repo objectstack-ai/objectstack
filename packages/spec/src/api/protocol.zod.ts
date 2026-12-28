@@ -1300,9 +1300,11 @@ export const SaveMetaItemRequestSchema = lazySchema(() => z.object({
   force: z.boolean().optional().describe(
     'Destructive-change acknowledgement (`?force=true` on the REST door): '
     + 'skips the safety diff that refuses an `object` save whose body drops '
-    + 'fields or narrows types the stored item still carries (409 with the '
-    + 'findings otherwise). Only `object` saves reach that diff, so the '
-    + 'flag is inert for every other type. Absent = the guard runs.',
+    + 'fields or narrows types the stored item still carries, and an '
+    + '`object_extension` save whose body drops or retypes a live field of '
+    + 'the same package\'s extension (409 with the findings otherwise). Only '
+    + 'those two types reach that diff, so the flag is inert for every other '
+    + 'type. Absent = the guard runs.',
   ),
   mode: z.enum(['draft', 'publish']).optional().describe(
     'Per-item lifecycle (ADR-0005 drafts): `draft` stages the body as a '
@@ -1520,7 +1522,8 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
 
 /**
  * One metadata item that still shows (or, after a type change, still filters
- * by) a field a refused `object` save would remove or retype — an entry of
+ * by) a field a refused `object` or `object_extension` save would remove or
+ * retype — an entry of
  * {@link DestructiveChangeIssueSchema}'s `stillShownBy`.
  */
 export const FieldStillShownBySchema = lazySchema(() => z.object({
@@ -1531,7 +1534,8 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
   ),
   name: z.string().describe(
     'The item\'s name, as the served list names it. One item can appear in more than one entry: a '
-    + 'dashboard once directly and once per `via` dataset, a view once per unfit `operator`.',
+    + 'dashboard once directly and once per `via` dataset, a view once per unfit `operator` and once '
+    + 'for its rules that compare two fields.',
   ),
   where: z.array(z.string()).describe(
     'Each position inside the item that names the field, as a path relative to the item as the '
@@ -1547,13 +1551,17 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
   ),
   operator: z.string().optional().describe(
     'On a `field_type_change` entry only: the filter operator, as the view rule spells it, that '
-    + 'no longer fits the new type (`filterOperatorFieldTypeFit` answers `unfit`).',
+    + 'no longer fits the new type (`filterOperatorFieldTypeFit` answers `unfit`). Absent on an entry '
+    + 'whose rules compare the field with another (`value: { $field }`): there the two types no '
+    + 'longer compare, and the operator is not at fault.',
   ),
 }));
 
 /**
- * One finding of the `409 DESTRUCTIVE_CHANGE` refusal of an `object` save (the
- * save door's destructive-change diff): an entry of the refusal's `issues[]`,
+ * One finding of the `409 DESTRUCTIVE_CHANGE` refusal of an `object` or an
+ * `object_extension` save (the save door's destructive-change diff; an
+ * extension save raises `field_removed` and `field_type_change` alone): an
+ * entry of the refusal's `issues[]`,
  * which every door relays verbatim beside the message — the REST `PUT` doors
  * as a top-level `issues`, the runtime dispatcher as `details.issues`, the MCP
  * draft door as `error.issues` on its refusal.
@@ -1561,7 +1569,7 @@ export const FieldStillShownBySchema = lazySchema(() => z.object({
 export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
   code: z.string().describe(
     'What the save loses: `field_removed`, `field_type_change`, `field_required_no_default`, '
-    + '`currency_mode_to_record`, `currency_field_repointed`, `unit_code_field_declared` or `unit_mode_to_record`.',
+    + '`currency_mode_to_record`, `currency_field_repointed`, `home_amount_rate_source_changed`, `unit_code_field_declared` or `unit_mode_to_record`.',
   ),
   field: z.string().optional().describe('The field the finding is about.'),
   message: z.string().describe(
@@ -1586,11 +1594,14 @@ export const DestructiveChangeIssueSchema = lazySchema(() => z.object({
     + 'permission set), nor code outside the metadata. On `field_type_change`: each filter rule of a '
     + 'served `view` item bound to the saved object that names the field by its bare name and whose '
     + 'operator does not fit the new type, judged by `filterOperatorFieldTypeFit` (an operator is '
-    + 'unfit only where a declared-type door refuses it; a filter another door refuses, such as any '
-    + 'filter on a field retyped to `formula`, is not named). The rules read are a view item\'s '
+    + 'unfit only where a declared-type door refuses it; a filter another door refuses, such as one '
+    + 'that compares a field retyped to `formula` with a written value, is not named), and each rule that '
+    + 'compares the field with another (`value: { $field }`), on either side, when the types the save '
+    + 'would write cannot be compared (`crossFieldComparisonVerdict`; a `formula` never can). The '
+    + 'rules read are a view item\'s '
     + '`config.filter` (the canonical served shape), a flattened list overlay\'s own `filter`, and '
     + 'the `userFilters.tabs[].filter` of either, rules inside an any-of group included. Filters '
-    + 'elsewhere (datasets, dashboards, reports, flows), dotted paths, and comparands are not judged '
+    + 'elsewhere (datasets, dashboards, reports, flows), dotted paths, and written values are not judged '
     + 'there. The save does not edit any listed item.',
   ),
 }));
@@ -2655,7 +2666,13 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     + 'removes the env-local row (no package stamp). A disabled package\'s '
     + 'row is never removed so: while an enabled package ships the item the '
     + 'env-local row beside it is, and otherwise the delete is refused `409 '
-    + 'RESOURCE_CONFLICT` until that package is enabled or named. Bound to two or more, '
+    + 'RESOURCE_CONFLICT` until that package is enabled or named. Nor is the '
+    + 'env-local row of a name whose every holder is disabled, one that ships '
+    + 'the item in code and stores no row included, where the read naming no '
+    + 'package hides that row with them: the delete is refused `409 '
+    + 'RESOURCE_CONFLICT` until such a package is enabled, as naming a '
+    + 'package does not reach that row (`403 NOT_OVERRIDABLE` comes first '
+    + 'where the same delete is refused so with the package enabled). Bound to two or more, '
     + 'one exception: a bundled type\'s member of a name no package ships in '
     + 'code, whose active rows a base package and one or more packages '
     + 'declaring it hold, with no package-unbound row beside them, is the '
@@ -3850,19 +3867,34 @@ export const ValidateDataRequestSchema = lazySchema(() => z.object({
  * shapes: the same elements a create / update / clone answers as its own
  * `warnings`, so the preview fills the key the write fills, from the same
  * `evaluateValidationRules` call.
+ *
+ * [#44465] And it carries a BLANK field the app may still fill. The preview runs
+ * no hook, so where a `beforeInsert` / `beforeUpdate` hook the app declares runs
+ * on the write, a blank the write would refuse is not known to be a refusal: the
+ * finding keeps its code (`required`, `ERR_UNIT_CODE_REQUIRED`,
+ * `ERR_CURRENCY_CODE_REQUIRED`) and moves from `errors` to `warnings`. Those
+ * codes appear in `warnings` for no other reason.
  */
 export const ValidateDataResponseSchema = lazySchema(() => z.object({
   object: z.string().describe('The object name.'),
   mode: z.enum(['insert', 'update']).describe('The write mode the verdict was reached for.'),
   valid: z.boolean().describe('True when EVERY row is valid — the whole-set answer.'),
   results: z.array(z.object({
-    valid: z.boolean().describe('True when this row would be accepted by the write path.'),
+    valid: z.boolean().describe(
+      'True when this row would be accepted by the write path, provided the app fills each blank field its '
+      + '`warnings` name.',
+    ),
     errors: z.array(ValidateDataIssueSchema).describe('Findings that would REJECT this row. Empty when valid.'),
     warnings: z.array(ValidateDataIssueSchema).describe(
-      'Findings the target deployment ADMITS rather than rejects; the row is valid, and the write would store it. ' +
-      'Two populations, in this order: ADR-0104 value shapes admitted under a warn-first posture (the write logs ' +
-      'the same complaint), then the hits of ADVISORY validation rules (`severity: \'warning\'` or `\'info\'`), ' +
-      'each naming its `rule` and `severity` — the same elements the write answers as its own `warnings`. ' +
+      'Findings that do not reject this row by themselves. The write would store a valid row, except that a row ' +
+      'with a blank named here is stored only if the app fills that blank with a value the write accepts. ' +
+      'Three populations: ADR-0104 value shapes admitted under a warn-first posture (the write logs ' +
+      'the same complaint); each blank field the app may still fill, under the code the write refuses the blank ' +
+      'with (`required`, `ERR_UNIT_CODE_REQUIRED`, `ERR_CURRENCY_CODE_REQUIRED`), reported here instead of in ' +
+      '`errors` where a `beforeInsert` / `beforeUpdate` hook the app declares runs on the write, which refuses the ' +
+      'row if the field is still blank after it; and, last, the hits of ADVISORY validation rules ' +
+      '(`severity: \'warning\'` or `\'info\'`), each naming its `rule` and `severity` — the same elements the ' +
+      'write answers as its own `warnings`. ' +
       'An advisory hit is reported only on a row the verdict accepts, as on the write, which answers a refused ' +
       'row with its error.',
     ),
@@ -5245,6 +5277,13 @@ export const GetLocalesRequestSchema = lazySchema(() => z.object({}));
  * A request for the source language in another script or region (`zh-Hant` for
  * `zh-CN`) walks only the chain's locales of that language: the authored text
  * is readable and comes before another language's translation (#43803).
+ *
+ * `flowSourceLocales` (#44225) names the authored language of the flows of
+ * `fallbackFlows` whose package is written in another one than `sourceLocale`: one deployment holds
+ * packages written in different languages, and the server's own readers compare
+ * the request with the owning package's (`itemTranslateOptions`,
+ * `@objectstack/spec/system`). For such a flow a client reads it in place of
+ * `sourceLocale`. It says nothing about a flow outside `fallbackFlows`.
  */
 export const GetLocalesResponseSchema = lazySchema(() => z.object({
   locales: z.array(z.object({
@@ -5265,13 +5304,20 @@ export const GetLocalesResponseSchema = lazySchema(() => z.object({
     'The locales the server consults, in order, after the requested one and before the authored text: the deployment\'s '
     + 'declared fallback (`i18n.fallbackLocale`, else `defaultLocale`). Absent when the i18n service reports none; the '
     + 'requested locale alone is then consulted. A request tag is negotiated against `locales[].code` first, and the chain '
-    + 'is not walked for a request that negotiates to `sourceLocale`\'s language (`zh-Hans` and `zh-CN` are one). A request '
+    + 'is not walked for a request that negotiates to the language the text is written in (`zh-Hans` and `zh-CN` are one): '
+    + 'the one the package that owns the item declares, which `sourceLocale` names unless the package declares another. A request '
     + 'for that language in another script or region (`zh-Hant`, `fr-CA`) walks only the chain\'s locales of the same language',
   ),
   fallbackFlows: z.array(z.string()).optional().describe(
     'The flows, by name, whose texts read `fallbackChain`: those the chain translates and whose package declares '
     + '`i18n`. Any other flow reads the requested locale, then the authored text. Absent when the server cannot tell; '
     + 'every flow then reads the chain',
+  ),
+  flowSourceLocales: z.record(z.string(), z.string()).optional().describe(
+    'The language a flow\'s own text is written in, by flow name, for the flows of `fallbackFlows` whose package '
+    + 'declares another one than `sourceLocale`; it stands in place of `sourceLocale` for that flow. A flow of '
+    + '`fallbackFlows` not named here is written in `sourceLocale`; the answer says nothing about any other flow. Absent when '
+    + 'there is none to name',
   ),
 }));
 

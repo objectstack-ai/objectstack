@@ -61,11 +61,18 @@
  * relationship and the reason is logged once — the same "empty and loud beats
  * wider and quiet" posture `RelatedList`'s raw-URL fallback takes for the same
  * grammar. Losing the affordance there is the COST of the repair.
+ *
+ * ## On a design or preview surface nothing links
+ *
+ * Both links are written for the record page's route. In the Studio page editor
+ * the rows are a sample record's, and following one would leave the editor for
+ * an address that route does not serve. So there a row is its name as plain
+ * text, and the card draws no "View All".
  */
 
 import React from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useRecordContext, useSafeFieldLabel, subscribeDataChanges, dataChangeMatches } from '@object-ui/react';
+import { useRecordContext, useSafeFieldLabel, subscribeDataChanges, dataChangeMatches, sameRelatedRows, useRelatedReader, usePreviewMode } from '@object-ui/react';
 import { cn, Card, CardHeader, CardTitle, CardContent, Badge, Skeleton, RelatedCountStore, WithheldFieldsNotice } from '@object-ui/components';
 import {
   composeParentScopeFilter,
@@ -295,6 +302,7 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
   const { designer } = splitDesigner(props);
   const routeParams = useParams<{ appName?: string }>();
   const appName = routeParams.appName;
+  const previewing = usePreviewMode();
 
   const entries: ReferenceRailEntry[] = Array.isArray(schema.entries)
     ? schema.entries
@@ -674,6 +682,41 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
     })();
   }, [railVisible, dataSource, parentId, entriesSig, invalidationNonce]);
 
+  // objectstack#45359 — the record page asks this after a write nobody names
+  // (the assistant's): each card takes its rows from the page's one request, or
+  // sends its own query again. A card that failed to load asks too: any answer is
+  // news to it (objectstack#45464).
+  const shownEntries = entries.filter((entry) => {
+    const shown = states[entry.objectName];
+    return shown && !shown.loading
+      && !refersToWithheldField(entry.relationshipField, new Set(entryWithheld[entry.objectName] ?? []));
+  });
+  const limitOf = (entry: ReferenceRailEntry) => resolveRowLimit(entry.limit, DEFAULT_REFERENCE_RAIL_LIMIT);
+  // The entry's object when its card differs from a new read; a failed read rejects.
+  const rereadEntry = async (entry: ReferenceRailEntry): Promise<string | null> => {
+    const { objectName, relationshipField } = entry;
+    let read = await RelatedCountStore.takeRows(objectName, relationshipField, String(parentId), undefined, limitOf(entry));
+    if (!read) {
+      const res: any = await dataSource!.find(objectName, {
+        $filter: composeParentScopeFilter(relationshipField, parentId!, entryFields[objectName]),
+        $top: limitOf(entry),
+        $count: true,
+      });
+      const rows = Array.isArray(res) ? res : res?.data || [];
+      read = { rows, total: res?.total ?? rows.length };
+    }
+    const shown = states[objectName];
+    if (shown.error) return objectName;
+    return sameRelatedRows({ rows: shown.items, total: shown.total }, read!) ? null : objectName;
+  };
+  useRelatedReader({
+    windows: () => shownEntries.map((entry) => ({ object: entry.objectName, field: entry.relationshipField, top: limitOf(entry) })),
+    readAgain: async () => {
+      const changed = await Promise.all(shownEntries.map((entry) => rereadEntry(entry).catch(() => null)));
+      return changed.filter((name): name is string => name !== null);
+    },
+  });
+
   // useState must run unconditionally — declared above the empty-entries early
   // return so hook order stays stable across renders.
   const [showEmpty, setShowEmpty] = React.useState(false);
@@ -739,7 +782,7 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
         // objectstack#44330 — the relationship this card is built around is
         // withheld: no rows, no count, no "View All", just the sentence.
         const entryWithheldHere = isEntryWithheld(entry);
-        const suppressViewAll = entryWithheldHere || isMultiValueRelationship(
+        const suppressViewAll = previewing || entryWithheldHere || isMultiValueRelationship(
           entryFields[key],
           entry.relationshipField,
         );
@@ -786,7 +829,7 @@ export const RecordReferenceRailRenderer: React.FC<RecordReferenceRailRendererPr
                   {state.items.map((item) => {
                     const id = item.id || item._id;
                     const name = pickDisplayName(item, entry.displayField, entryNameFields[key]);
-                    const href = id
+                    const href = id && !previewing
                       ? `../${entry.objectName}/record/${encodeURIComponent(String(id))}`
                       : undefined;
                     return (

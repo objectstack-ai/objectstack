@@ -22,8 +22,10 @@
  * (ADR-0146 D4, amended 2026-11-17; D11). WHERE: an action's switch is on the
  * action, in its package in Studio (the object's Actions view, or a standalone
  * action's item page; objectstack#34724 retired Setup's Packaged Actions page,
- * which held it); a flow's switch is on the flow, in its package's Automations
- * in Studio. Neither retired Setup page is named. MEANWHILE: flow clone is
+ * which held it); a flow's switch is on the flow, which its package's
+ * menu in Studio lists as Flow in the group Automation (objectstack#42846: the
+ * sentence names that entry as the menu does; `flowMenuWords-42846.test.ts` in
+ * the app shell holds the two together). Neither retired Setup page is named. MEANWHILE: flow clone is
  * chartered (ADR-0126 §7.2: `POST /automation/:name/clone`), offered as New
  * similar on the same Studio flow, so the flow sentence offers a copy there.
  * Action-clone is not (§8 item 2), so the action sentence ⛔ never does:
@@ -44,7 +46,7 @@ export type PackagedItemKind = 'action' | 'flow';
 
 const WHERE: Record<PackagedItemKind, string> = {
     action: 'on the action in its package in Studio',
-    flow: "in its package's Automations in Studio",
+    flow: 'under Automation > Flow in its package in Studio',
 };
 
 const MEANWHILE: Record<PackagedItemKind, string> = {

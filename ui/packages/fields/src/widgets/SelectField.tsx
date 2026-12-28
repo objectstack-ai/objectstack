@@ -8,7 +8,7 @@ import {
   EmptyValue,
   cn,
 } from '@object-ui/components';
-import { isValueStillOffered, optionDisplayLabel } from '@object-ui/core';
+import { isValueStillOffered, optionDisplayLabel, removedChoices } from '@object-ui/core';
 import { SelectFieldMetadata } from '@object-ui/types';
 import { useFieldTranslation } from './useFieldTranslation.js';
 import { FieldWidgetComponentProps } from './types.js';
@@ -19,6 +19,7 @@ import { OptionsEmptyState } from './OptionsEmptyState.js';
 import { toHostControlProps } from './toHostGroupProps.js';
 import { useCascadingOptions } from './useCascadingOptions.js';
 import { InCellOptionList } from './InCellOptionList.js';
+import { inCellSearchProps } from './inCellSearchProps.js';
 
 /**
  * SelectField - dropdown selection widget.
@@ -135,7 +136,8 @@ function SingleSelectField({
     // wrote, on every host (inline edit and forms alike), while the
     // multi-value prune beside it wrote a real array. `null` is the sentinel
     // the other clearing widgets in this package already emit.
-    if (!isValueStillOffered(value, options)) onChange?.(null as unknown as string);
+    // An option an administrator removed is kept: see `isValueStillOffered`.
+    if (!isValueStillOffered(value, options, rawOptions)) onChange?.(null as unknown as string);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, gated]);
 
@@ -199,7 +201,7 @@ function SingleSelectField({
         multiple={false}
         onPick={(v) => onChange(v)}
         testId={fieldName ? `select-in-cell-${fieldName}` : undefined}
-        inputProps={{ id: triggerDomProps.id, 'aria-describedby': triggerDomProps['aria-describedby'], 'aria-invalid': !!error }}
+        inputProps={inCellSearchProps(triggerDomProps, error)}
       />
     );
   }
@@ -254,6 +256,12 @@ function SingleSelectField({
             data-testid={`select-option-${option.value}`}
           >
             {optionDisplayLabel(option)}
+          </SelectItem>
+        ))}
+        {/* The record's own value, removed from the field since: shown, never offered. */}
+        {removedChoices(controlValue ? [controlValue] : [], rawOptions).map((removed) => (
+          <SelectItem key={removed.value} value={removed.value} disabled className={PHONE_TOUCH_HEIGHT} data-testid={`select-removed-${removed.value}`}>
+            {removed.label}
           </SelectItem>
         ))}
       </SelectContent>

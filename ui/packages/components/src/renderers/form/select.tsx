@@ -69,7 +69,7 @@ const SelectRenderer = ({ schema, className, onChange, value, disabled: hostDisa
             // of whatever control a label names, and `aria-hidden` cannot
             // reach a pseudo-element. The required STATE is the
             // `aria-required` Radix writes on the trigger from `required`.
-            <span className="ml-0.5 text-destructive" data-required-marker="true" aria-hidden="true">
+            <span className="ms-0.5 text-destructive" data-required-marker="true" aria-hidden="true">
               *
             </span>
           )}

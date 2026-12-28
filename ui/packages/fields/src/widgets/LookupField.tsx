@@ -18,11 +18,13 @@ import { cn,
 import { Search, X, Loader2, AlertCircle, Plus, TableProperties, Check, Lock } from 'lucide-react';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
+import { inCellSearchProps } from './inCellSearchProps.js';
 import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from './touchTarget.js';
 import type { DataSource, FormField, QueryParams, LookupColumnDef, LookupFieldMetadata } from '@object-ui/types';
 import { RecordPickerDialog, lookupFiltersToRecord } from './RecordPickerDialog.js';
 import {
   collapseReference,
+  dependsOnValue,
   isRecordReference,
   readRecordBeingEdited,
   readsRecord,
@@ -34,7 +36,7 @@ import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 import { PeoplePicker } from './PeoplePicker.js';
 import { useRecordQuery } from './useRecordQuery.js';
 import { objectResolvesSearch } from './searchOffer.js';
-import { deriveFilterColumns, deriveLookupColumns, lookupRowFieldCandidates, pickLookupRowFields } from './deriveLookupColumns.js';
+import { deriveFilterColumns, deriveLookupColumns, lookupRowFieldCandidates, pickLookupPreviewFields } from './deriveLookupColumns.js';
 import { readFileValue } from './file-value.js';
 import { buildExpandFields, declaredNameField, getRecordDisplayName, mergeFilterNodes, resolveAffordance, resolveNameField, toPredicateRecord, withoutDeniedFields } from '@object-ui/core';
 import { getRecentLookupIds, pushRecentLookupId } from './recentLookups.js';
@@ -49,6 +51,7 @@ import {
   readLookupAutofillTargets,
   withheldAutofillMessage,
   withheldAutofillNow,
+  writesPastLocks,
   withheldStillStands,
   copiedAutofillMessage,
   copiedAutofillNow,
@@ -57,6 +60,8 @@ import {
   type LookupAutofillPair,
   type WithheldAutofill,
 } from './lookupAutofill.js';
+import { sameNamedPickWrites } from './GridField.js';
+import { linePickOf, type LastPick } from './linePicks.js';
 import { fillsAfterPick } from './pickOverwriteRule.js';
 import { useFollowedParentRead } from './followedParentRow.js';
 import { getCellRendererResolver } from './_cell-renderer-bridge.js';
@@ -391,6 +396,8 @@ function OptionRowLine({ name, children }: { name: React.ReactNode; children: Re
 export function LookupField({ value, onChange, field, readonly, error: fieldError, inCell, onCommit, ...props }: FieldWidgetComponentProps<any>) {
   // objectstack#35688 — in a list cell the candidate list is open from the start.
   const [isOpen, setIsOpen] = useState(!!inCell);
+  // State for the full Record Picker dialog (Level 2)
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
   // Below the phone breakpoint the candidate panel opens in a bottom drawer
   // instead of the anchored popover (objectstack#36832), at the width the
   // search-first variant's own sheet switches at.
@@ -617,16 +624,19 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     [dependentValuesProp],
   );
 
+  /** The host's statement that one record is being edited here, or `undefined`. */
+  const recordBeingEdited = readRecordBeingEdited(fieldMeta);
+
   /** True when at least one dependency is missing (empty). The picker is gated
    *  in that state so we never issue an unfiltered query that ignores the
    *  user's earlier choices. */
   const dependenciesMissing = useMemo(() => {
     if (dependsOn.length === 0) return false;
     return dependsOn.some(({ field }) => {
-      const v = resolvedDependentValues[field];
+      const v = dependsOnValue(resolvedDependentValues, field, recordBeingEdited);
       return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
     });
-  }, [dependsOn, resolvedDependentValues]);
+  }, [dependsOn, resolvedDependentValues, recordBeingEdited]);
 
   /**
    * `lookupFilters` as the candidate queries send them: every `{ $record }`
@@ -634,7 +644,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * same host record `dependsOn` reads — and every entry whose value is empty
    * left out (`resolveLookupFilters`). A one-hop path (`account.cb_market`)
    * reads the lookup's target row once per id, unless the record already
-   * holds it expanded; the queries wait for that read and go out once, with
+   * holds it expanded or the host holds that row itself (a line's header,
+   * `withLineHeader`); the queries wait for that read and go out once, with
    * the value in them.
    *
    * The referenced fields are not `dependsOn` parents and gate nothing. A
@@ -643,24 +654,33 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * record leaves the resolved list, and so every query, as it was.
    *
    * Opt-in by the host: only a field a record form stamped
-   * (`withRecordBeingEdited`) resolves against the values it is handed. On any
-   * other host — a bulk action over selected rows, an action's parameter
-   * dialog — those values are not the record the path names, so every
+   * (`withRecordBeingEdited`), or a line grid's column stamped the same way,
+   * resolves against the values it is handed. On any other host — a bulk
+   * action over selected rows, an action's parameter dialog — those values are
+   * not the record the path names, so every
    * `{ $record }` entry is left out, as on a picker given no record at all.
    * An action param's OWN entries never arrive here as `{ $record }`: the
    * dialog's resolver (`actionParamLookupFilters`) has already put the value
    * of the row the dialog was opened on in their place.
    *
    * Filters that read no record pass through as authored, the same array.
+   *
+   * A `compact` picker reads its hop when it is first opened, not at mount: a
+   * grid of twenty lines asks for no row until somebody opens a picker
+   * (objectstack#44929). `compact` is a layout prop, not the mark of a line
+   * grid: inline edit on a record page passes it too, but stamps no field, so
+   * it reads no hop either way.
    */
   const filtersReadRecord = readsRecord(lookupFilters);
-  const recordBeingEdited = readRecordBeingEdited(fieldMeta);
   const editedRecord = recordBeingEdited ? resolvedDependentValues : NO_EDITED_RECORD;
+  const [hopsWanted, setHopsWanted] = useState(!props.compact);
+  if (!hopsWanted && filtersReadRecord && (isOpen || isPickerOpen)) setHopsWanted(true);
   const recordHops = useRecordHopRows(
-    filtersReadRecord ? lookupFilters : undefined,
+    filtersReadRecord && hopsWanted ? lookupFilters : undefined,
     editedRecord,
     recordBeingEdited?.hopObjects,
     dataSource,
+    recordBeingEdited?.hopRows,
   );
   const recordReadsPending = recordHops.pending;
   const resolvedFiltersKey = filtersReadRecord && lookupFilters
@@ -731,7 +751,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * `descriptionField`, alone; else its authored `lookupColumns`; else the
    * referenced object's own `highlightFields` (what `pickerColumns` derives).
    * A row then shows the first one or two of these the record holds a value
-   * for (`pickLookupRowFields`) and that fit beside the name.
+   * for (`pickLookupPreviewFields`) and that fit beside the name.
    *
    * The fields the row's NAME already shows are skipped. A declared
    * `displayField` is that field. Without one, `displayField` is only the
@@ -855,8 +875,6 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   const onCreateNew: ((searchQuery: string) => void) | undefined =
     props.onCreateNew ?? lookupField?.onCreateNew;
 
-  // State for the full Record Picker dialog (Level 2)
-  const [isPickerOpen, setIsPickerOpen] = useState(false);
   // The search a scanned code opens the search-first picker with; cleared when
   // that picker closes, so the next ordinary open starts with an empty box.
   const [pickerInitialSearch, setPickerInitialSearch] = useState<string | undefined>(undefined);
@@ -870,12 +888,12 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     for (const { field, param } of dependsOn) {
       // A record page hands over the record as the server returned it, so a
       // lookup parent can arrive populated — its id is what the filter compares.
-      const v = collapseReference(resolvedDependentValues[field]);
+      const v = collapseReference(dependsOnValue(resolvedDependentValues, field, recordBeingEdited));
       if (v === undefined || v === null || v === '') continue;
       f[param] = typeof v === 'number' ? v : String(v);
     }
     return Object.keys(f).length > 0 ? f : undefined;
-  }, [dependsOn, resolvedDependentValues]);
+  }, [dependsOn, resolvedDependentValues, recordBeingEdited]);
 
   // Determine which options to display
   // Quick-select popover fetch — the shared record-query kernel (same one the
@@ -921,7 +939,10 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // Re-source the popover's fetch state from the kernel; all existing read sites
   // (searchQuery / loading / error / totalCount / fetchedOptions) stay unchanged.
   const searchQuery = popoverQuery.search;
-  const loading = popoverQuery.loading;
+  // The candidate query waits for a `{ $record }` hop, so that wait is a load
+  // too: without it a line grid's cell, whose hop is read when it is opened,
+  // would say "no options" before it had asked (objectstack#44929).
+  const loading = popoverQuery.loading || (isOpen && recordReadsPending);
   const totalCount = popoverQuery.total;
   // The fetch error alone gates the list. A create error — a failed inline
   // create, or a quick-created record this picker will not take
@@ -1291,7 +1312,11 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   useEffect(() => {
     if (refusedAutofillField !== undefined) warnAutofillRefused(refusedAutofillField);
   }, [refusedAutofillField]);
+  // Set in a line's full form alone: the pick then fills what the line grid's
+  // fills, going on from the picks made there (objectstack#46308).
+  const linePick = autofillPairs && linePickOf(fieldMeta);
   const onAutofill = props.onAutofill;
+  const isPickTargetLocked = props.isPickTargetLocked;
 
   /**
    * The cross-currency rule of a pick in a record form (objectstack#36249):
@@ -1301,15 +1326,16 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * target's is its definition's, which the record form stamps on this field
    * (`withLookupAutofillTargets`), read on the record being edited. A target
    * that follows its parent's currency reads the parent's code, read once
-   * for the parent the record holds, as the amount box itself does.
+   * for the parent the record holds, as the amount box itself does. A line's
+   * form is told the code by its document, which may not be saved yet.
    */
   const { currency: homeCurrency } = useLocalization();
   // A stamp that names no target (the schema had not loaded, or no target is
   // a field of the object) judges no currency: every value copies as before.
   const currencyTargets = autofillTargets && Object.keys(autofillTargets).length > 0 ? autofillTargets : undefined;
   const followingTarget = useMemo(
-    () => (currencyTargets ? Object.values(currencyTargets).find((d) => recordCurrencyPath(d as never)) : undefined),
-    [currencyTargets],
+    () => (currencyTargets ? Object.entries(currencyTargets).find(([target, d]) => recordCurrencyPath(d as never) && !linePick?.followedCurrency(target))?.[1] : undefined),
+    [currencyTargets, linePick],
   );
   const { record: editedRecordForCurrency, state: followedParentState } = useFollowedParentRead(
     followingTarget as never,
@@ -1332,6 +1358,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         home: homeCurrency,
         sourceCurrency: (source, v) => pickedAmountCurrencyOf(sourceFields?.[source] as never, v, row),
         targetCurrency: (target, writes) => {
+          const ofDocument = linePick?.followedCurrency(target);
+          if (ofDocument) return ofDocument;
           const def = currencyTargets[target];
           if (followedParentUnread && recordCurrencyPath(def as never)) {
             return amountCurrencyOf(def as never) ? { kind: 'unread' } : undefined;
@@ -1340,7 +1368,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         },
       };
     },
-    [currencyTargets, refObjectSchema, homeCurrency, editedRecordForCurrency, followedParentUnread],
+    [currencyTargets, linePick, refObjectSchema, homeCurrency, editedRecordForCurrency, followedParentUnread],
   );
   /**
    * What the last fill left unwritten and the amounts it copied (with the
@@ -1364,23 +1392,35 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * emptied since. So a clear, or a pick that writes nothing into a target,
    * leaves the target an earlier pick's fill (objectstack#43687), as in the
    * line grid. A value the field held from the stored record was never picked
-   * here, so its targets stay.
+   * here, so its targets stay. On a line the memory is the line's own.
    */
-  const pickFillsRef = useRef<{ readonly id: string; readonly filled: Record<string, unknown> } | null>(null);
+  const pickFillsRef = useRef<LastPick | null>(null);
+  const rememberPick = useCallback((pick: LastPick, written: Record<string, unknown>) => {
+    pickFillsRef.current = pick;
+    linePick?.picked(pick, written);
+  }, [linePick]);
   const fillDeclaredTargets = useCallback(
     (row: Record<string, unknown> | undefined) => {
       if (!autofillPairs?.length || !onAutofill || !row) return;
       const heldId = normalizeId(value);
-      const last = pickFillsRef.current;
-      const filled = last && (heldId == null || heldId === '' || String(heldId) === last.id) ? last.filled : {};
+      const last = linePick ? linePick.last() : pickFillsRef.current;
+      const filled = last && (heldId == null || heldId === '' || String(heldId) === String(last.id)) ? last.filled : {};
       const current = resolvedDependentValues ?? {};
-      const writes = autofillPairs.flatMap((pair) => declaredPickWrites([pair], row, current, { [pair.source]: filled[pair.target] }));
-      const { patch, withheld, copied } = judgePickWrites(writes, currencyFor(row));
-      pickFillsRef.current = { id: String(recordValue(row, idField)), filled: fillsAfterPick(filled, current, patch) };
+      const writes = autofillPairs.flatMap((pair) => {
+        const earlier = { [pair.source]: filled[pair.target] };
+        return linePick?.copies.has(pair.target)
+          ? sameNamedPickWrites(pair.target, row, current, earlier, linePick.startedOn())
+          : declaredPickWrites([pair], row, current, earlier);
+      });
+      const picked = recordValue(row, idField);
+      const kept = writesPastLocks(writes, linePick ? linePick.lockAt(current, picked) : isPickTargetLocked && ((target, values) =>
+        isPickTargetLocked(target, { picked, values, definition: autofillTargets?.[target] })));
+      const { patch, withheld, copied } = judgePickWrites(kept, currencyFor(row));
+      rememberPick({ id: recordValue(row, idField), filled: fillsAfterPick(filled, current, patch) }, patch);
       noteWithheld(recordValue(row, idField), withheld, copied ?? []);
       if (Object.keys(patch).length > 0) onAutofill(patch);
     },
-    [autofillPairs, onAutofill, normalizeId, value, idField, resolvedDependentValues, currencyFor, noteWithheld],
+    [autofillPairs, autofillTargets, linePick, rememberPick, onAutofill, isPickTargetLocked, normalizeId, value, idField, resolvedDependentValues, currencyFor, noteWithheld],
   );
 
   /**
@@ -1398,6 +1438,9 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
    * else: from then on a pick fills, by the pick rule. What it filled is
    * kept as an earlier pick's (`pickFillsRef`), so the next pick replaces it
    * exactly as it replaces what a pick filled.
+   *
+   * On a line it fills the declared targets alone: a line grid copies by name
+   * on a pick only, so a cell somebody emptied there stays empty here.
    */
   const openingValue = props.openingValue;
   const openingFilledRef = useRef<string | null>(null);
@@ -1423,16 +1466,18 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     openingFilledRef.current = key;
     setPickedRecords((prev) => mergeRowsByValue(prev, [row], idField));
     const { patch, withheld, copied } = planDeclaredLookupAutofill(
-      autofillPairs.map(({ target, source }) => ({ target, source })),
+      autofillPairs.filter(({ target }) => !linePick?.copies.has(target)).map(({ target, source }) => ({ target, source })),
       row,
       resolvedDependentValues,
       null,
       currencyFor(row),
     );
-    pickFillsRef.current = { id: key, filled: fillsAfterPick({}, resolvedDependentValues ?? {}, patch) };
+    const last = linePick?.last();
+    const earlier = last && String(last.id) === key ? last.filled : {};
+    rememberPick({ id: recordValue(row, idField), filled: fillsAfterPick(earlier, resolvedDependentValues ?? {}, patch) }, patch);
     noteWithheld(key, withheld, copied ?? []);
     if (Object.keys(patch).length > 0) onAutofill(patch, { opening: true });
-  }, [autofillPairs, onAutofill, openingValue, value, normalizeId, hydratedRecords, idField, resolvedDependentValues, autofillCurrency, refSchemaSettled, followedParentPending, currencyFor, noteWithheld]);
+  }, [autofillPairs, linePick, rememberPick, onAutofill, openingValue, value, normalizeId, hydratedRecords, idField, resolvedDependentValues, autofillCurrency, refSchemaSettled, followedParentPending, currencyFor, noteWithheld]);
 
   /**
    * Commit a pick. `row` is the record `option` was built from.
@@ -1901,10 +1946,10 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       const served = previewRows.get(String(option.value));
       const row = { ...option, ...(served ?? optionRecord(option)) };
       const byField = new Map(readablePreviewColumns.map((c) => [c.field, c]));
-      const shown = pickLookupRowFields(
+      const shown = pickLookupPreviewFields(
         row as Record<string, unknown>,
         readablePreviewColumns.map((c) => c.field),
-        (f) => previewDescriptors[f]?.type ?? byField.get(f)?.type,
+        (f) => previewDescriptors[f] ?? byField.get(f),
       );
       if (shown.length === 0) return null;
       const cellRenderer = getCellRendererResolver();
@@ -2119,6 +2164,8 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // in form submission, and a stray `name` on a button invites exactly the
   // accidental-submitter semantics #3306 kept it off the SelectTrigger for.
   const { name: _domName, ...triggerDomProps } = toDomProps(props);
+  // Edited in place there is no trigger: the list's search box is the control.
+  const cellSearchProps = inCell && !props.disabled ? inCellSearchProps(triggerDomProps, fieldError) : undefined;
   const triggerButton = (
     <Button
       {...triggerDomProps}
@@ -2129,7 +2176,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         // it past the card edge; bounding it lets the inner `truncate` span
         // clip instead (objectui#3466). flex-1/min-w-0 keep handling the
         // flex-parent (form row) case.
-        'min-w-0 max-w-full flex-1 justify-start text-left font-normal',
+        'min-w-0 max-w-full flex-1 justify-start text-start font-normal',
         PHONE_TOUCH_HEIGHT,
         compact && 'h-8 rounded-none border-0 bg-transparent px-2 shadow-none focus-visible:ring-1 focus-visible:ring-ring/60',
       )}
@@ -2146,25 +2193,25 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     >
       {hydrating ? (
         <Loader2
-          className={cn('size-4 shrink-0 animate-spin text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')}
+          className={cn('size-4 shrink-0 animate-spin text-muted-foreground', compact ? 'me-1.5' : 'me-2')}
           data-testid="lookup-hydrating"
         />
       ) : showsUnavailable && !dependenciesMissing ? (
         <HeldUnavailableIcon
           option={selectedOptions[0]}
-          className={cn('size-4 text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')}
+          className={cn('size-4 text-muted-foreground', compact ? 'me-1.5' : 'me-2')}
         />
       ) : pickerVariant === 'search' && showsSingleValue && !dependenciesMissing ? (
         // The avatar the single-select chip used to draw (objectui#10433's
         // read gate, via `chipAvatarUrl`). Decorative: the name follows.
-        <Avatar className={cn('size-5 shrink-0', compact ? 'mr-1.5' : 'mr-2')}>
+        <Avatar className={cn('size-5 shrink-0', compact ? 'me-1.5' : 'me-2')}>
           {singleAvatarUrl && <AvatarImage src={singleAvatarUrl} alt="" />}
           <AvatarFallback className="text-[9px]">
             {getPersonInitials(String(singleSelectedLabel || ''))}
           </AvatarFallback>
         </Avatar>
       ) : (
-        <Search className={cn('size-4 shrink-0 text-muted-foreground', compact ? 'mr-1.5' : 'mr-2')} />
+        <Search className={cn('size-4 shrink-0 text-muted-foreground', compact ? 'me-1.5' : 'me-2')} />
       )}
       <span
         className={cn('truncate', selectedOptions.length === 0 && !hydrating && 'text-muted-foreground')}
@@ -2266,7 +2313,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   const createButton = canCreate ? (
     <button
       type="button"
-      className={cn('w-full min-w-0 flex-1 text-left px-3 py-2 rounded-md text-sm hover:bg-accent flex items-center gap-1.5 text-muted-foreground', PHONE_TOUCH_HEIGHT)}
+      className={cn('w-full min-w-0 flex-1 text-start px-3 py-2 rounded-md text-sm hover:bg-accent flex items-center gap-1.5 text-muted-foreground', PHONE_TOUCH_HEIGHT)}
       disabled={creating}
       onClick={() => handleCreateNew(searchQuery)}
       data-testid="lookup-create-new"
@@ -2334,13 +2381,14 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           {searchOffered && (
             <div className="shrink-0 p-2">
               <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
                 <Input
+                  {...cellSearchProps}
                   placeholder={t('table.search')}
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
-                  className={cn('w-full pl-9 h-8 text-sm', PHONE_TOUCH_HEIGHT)}
+                  className={cn('w-full ps-9 h-8 text-sm', PHONE_TOUCH_HEIGHT)}
                   role="combobox"
                   aria-autocomplete="list"
                   aria-controls={listboxId}
@@ -2349,7 +2397,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                 />
                 {loading && (
                   <Loader2
-                    className="absolute right-3 top-1/2 -translate-y-1/2 size-4 animate-spin text-muted-foreground"
+                    className="absolute end-3 top-1/2 -translate-y-1/2 size-4 animate-spin text-muted-foreground"
                     data-testid="lookup-loading"
                   />
                 )}
@@ -2469,7 +2517,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                           // list's row measures (objectstack#40007): picture,
                           // name · one or two read values, the check on the right.
                           className={cn(
-                            'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent',
+                            'flex h-8 w-full items-center gap-2 rounded-sm px-2 text-start text-sm hover:bg-accent',
                             PHONE_TOUCH_HEIGHT,
                             isActive && 'bg-accent text-accent-foreground',
                           )}
@@ -2481,7 +2529,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                               so every row's text ends at the same edge. */}
                           <Check
                             data-testid="lookup-option-check"
-                            className={cn('ml-auto size-4 shrink-0 text-muted-foreground', !isSelected && 'invisible')}
+                            className={cn('ms-auto size-4 shrink-0 text-muted-foreground', !isSelected && 'invisible')}
                             aria-hidden="true"
                           />
                         </button>
@@ -2561,7 +2609,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     const clear = holdsValue ? (
       <button
         type="button"
-        className="flex w-full shrink-0 items-center gap-1.5 border-t px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent"
+        className="flex w-full shrink-0 items-center gap-1.5 border-t px-3 py-2 text-start text-sm text-muted-foreground hover:bg-accent"
         // The search box keeps the caret until the click lands.
         onPointerDown={(e) => e.preventDefault()}
         onClick={() => {
@@ -2579,7 +2627,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     const browseAll = hasDataSource && pickerVariant !== 'search' ? (
       <button
         type="button"
-        className="flex w-full shrink-0 items-center gap-1.5 border-t px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
+        className="flex w-full shrink-0 items-center gap-1.5 border-t px-3 py-2 text-start text-sm text-muted-foreground hover:bg-accent disabled:pointer-events-none disabled:opacity-50"
         onPointerDown={(e) => e.preventDefault()}
         disabled={dependenciesMissing}
         onClick={() => setIsPickerOpen(true)}
@@ -2599,6 +2647,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           <PeoplePicker
             inline
             embedded
+            searchInputProps={cellSearchProps}
             open
             onOpenChange={() => {}}
             title={lookupField?.label || t('common.select')}
@@ -2672,7 +2721,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                 <span
                   key={idx}
                   data-testid="people-field-chip"
-                  className="inline-flex items-center gap-1.5 rounded-md border bg-background py-0.5 pl-0.5 pr-1.5 text-sm"
+                  className="inline-flex items-center gap-1.5 rounded-md border bg-background py-0.5 ps-0.5 pe-1.5 text-sm"
                 >
                   <Avatar className="size-6 shrink-0">
                     {avatarUrl && <AvatarImage src={avatarUrl} alt={String(chipLabel || '')} />}
@@ -2701,7 +2750,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                 {chipsRemovable && (
                   <button
                     onClick={() => handleRemove(opt?.value)}
-                    className="ml-1 hover:text-destructive"
+                    className="ms-1 hover:text-destructive"
                     type="button"
                     aria-label={t('lookup.remove', { label: chipLabel })}
                   >

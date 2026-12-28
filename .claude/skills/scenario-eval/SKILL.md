@@ -37,6 +37,7 @@ metadata:
 - **问数日轮**:本地起应用、订阅登录,⛔ 不花 API 额度;卡、runner、评分器都在本仓,本轮 ⛔ 不读也不需要 cloud 仓。
   拒 API 计费是 runner 自己做的:`assertSubscriptionLogin`(`packages/qa/scenarios/src/runner/driver.ts`)在上面两个变量
   有值、或 `claude auth status` 报 API-key 登录时抛 `ApiBillingRefusedError`,一张卡都不跑。
+- 会话环境带着 embedder 变量(§7)时,每条评测命令照 §7 去掉它们再起。
 
 ## 1. 规划这一轮
 
@@ -66,6 +67,7 @@ metadata:
   会被跳过,所以一卡一条命令(`--only ID`);同一份构建跨轮复用,换了构建(只经 PR),Reading 点名这一变量。
 - **问数日轮的节奏**:每周一轮 `--ask-repeats 5`,只跑带技能臂(§2);操作回合不重复,只跑一次(README〈Repeats〉)。
   不带技能臂每月一次,`objectstack-ask` 技能改了之后的那一轮也加跑;上次哪一轮跑的、下次何时到期,住座位贴。
+  同一个会话还跑知识检索基准(§7),规划表带上它。
 - **发版周并轮**:发版验收清单里的 MCP 问数那一项,就是当周的问数轮。在该候选版的发布包上跑一次(`--create-version` 钉它),
   立一张记录,标题两个名字都带;⛔ 同卡、同臂、同次数不隔天另跑一遍。
 - **问数日轮的开跑条件**:日轮在 #34911(ask 模式遇 `422 UNMANAGED_INSTALL_UNCOPYABLE` 改走托管安装)与 #34882
@@ -128,6 +130,7 @@ metadata:
 
 ```bash
 # --only 的三张 control 卡是写本技能时的名单;跑前照 §1 从卡文件重读
+# 会话环境带着 embedder 变量时,下面每条 run-scenarios 命令在 pnpm 之前加 §7 的 env 前缀
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 claude auth status && claude --version
 pnpm install && pnpm --filter '@objectstack/scenarios^...' build
@@ -204,9 +207,42 @@ nohup pnpm --filter @objectstack/scenarios run-scenarios \
 
 泄露标记先分清评分误判与真泄露;真泄露只走末行。立出的卡 ⛔ 不挂 `eval-run`,照常进首触。
 
+## 7. 知识检索基准 —— 每周一次,随问数周轮
+
+`@objectstack/knowledge-bench`:固定的中英文语料,向量、关键词、混合三种检索各报 hit@3;不搭建、不跑模型回合。
+机制与环境变量名住 `packages/qa/knowledge-bench/README.md`,⛔ 不在此复述。
+
+- **谁、何时**:评测席,每周一次,在问数周轮的那个会话里跑。其它评测会话开头跑下方的 `git log`
+  (`COMMIT` 是上一次 measured 读数那行的提交):有输出就加跑一次。
+- **embedder 每周不换**,读数才可比:首读数的 `openai/text-embedding-3-small`、1024 维,经 OpenAI 兼容端点
+  (`OS_AI_EMBEDDER_PROVIDER=custom`;其余变量名见该 README)。它按量计费,是 Guardrails 点名的那一个例外。
+- **变量只给基准这一条命令**:`OS_AI_EMBEDDER_*` 只给 bench 命令自己那一行,⛔ 不 `export`;密钥那一项只以变量引用给
+  (`NAME="$VAR"`),⛔ 不写字面值。会话环境里本来就带着它们的(环境 secrets),其余每条评测命令都去掉它们再起:`run-scenarios`
+  (§4 代码块的每一条、回放)与 `pnpm skill-evals` 都在内,照下方的 `env` 前缀,按前缀去、不列名字。runner 与 `skill-evals`
+  把调用方的环境交给它们起的应用和模型回合。⛔ 密钥不进文本、日志与记录;模型与维数要进记录。
+- **会话里没有 embedder**:本席立一张决策卡,只立一次、⛔ 不每周立,请维护者二选一:把 embedder 密钥放进评测席的环境,
+  或改用本机免费的 Ollama 模型(它自立基线)。卡的写法照 pm-dispatch `references/decision-analysis.md`。这张卡开着期间,
+  当轮记录写 `not_measured` 并附它的链接,⛔ 不记 0,⛔ 不立第二张。
+- **记录**:进当轮那张 `eval-run` issue,`## Scope` 里自成一行(`weekly knowledge bench`);`## Results` 一行写三种模式的
+  hit@3,连同语料版本、模型、维数、提交与主机席,旁列基线与上一次 measured 的读数。
+- **基线固定**:同一语料版本、模型、维数上第一次 measured 的读数。语料 v1 配上面的 embedder,基线是 #41885 评论
+  8040863318:向量 60、关键词 47、混合 58(共 60 题)。任一模式低于基线,或低于同一语料版本、模型、维数上最近一次 measured
+  的读数 ⇒ 发现,照 §6;三者有一不同的读数 ⛔ 不比,它在新组合上自立基线。
+
+```bash
+pnpm install && pnpm turbo run build --filter='@objectstack/knowledge-bench^...' --concurrency=2
+pnpm --filter @objectstack/knowledge-bench bench --out FILE   # FILE 传绝对路径(§4)
+# 加跑的判据:上一次读数之后,这四个包有没有合并
+git log --oneline COMMIT..origin/main -- packages/services/service-knowledge packages/services/service-segmenter \
+  packages/plugins/knowledge-turso packages/plugins/embedder-openai
+# 会话环境带着这些变量时,其余每条评测命令这样起(COMMAND 自 pnpm 起;前缀匹配,README 添了名字也不必改)
+env $(compgen -v OS_AI_EMBEDDER_ | sed 's/^/-u /') COMMAND
+```
+
 ## Guardrails
 
 - ⛔ 不派 `os-dev`、不改产品代码、不开 PR(`lanes/eval.md` 边界);runner 或卡要改,立卡交车道。
-- ⛔ 不用 API 计费;花费只报 CLI 报的名义数(车道成本规则)。
+- ⛔ 不用 API 计费;花费只报 CLI 报的名义数(车道成本规则)。唯一例外是 §7 的基准跑:它调计费的 embedder,三个 hit@3 数
+  进 `eval-run` 记录;`lanes/eval.md` 自己点名这一例外(⑦:成本规则、密钥所在、准确率数字)。
 - `not measured` 就是 `not measured`:⛔ 不记 pass、不记 fail、不挑重复、不剔离群。
 - 一轮一张记录;回放重评另立一张,⛔ 不改旧记录的分数。

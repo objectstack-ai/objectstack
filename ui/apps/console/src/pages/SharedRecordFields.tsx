@@ -21,6 +21,11 @@
  * - The value goes through the record detail view's own read-only cell
  *   renderer for its type, but only a renderer measured to draw from the value
  *   and the projected field alone: see {@link NO_FETCH_CELL_RENDERERS}.
+ * - A quantity shows its unit by name, and a field that holds a unit code shows
+ *   that name in place of the code (objectstack#45179). The server names the
+ *   unit in the projection (`unit`), as this visitor may read neither the
+ *   organization's units nor the platform's translated names. A quantity whose
+ *   unit the link hides carries no `unit`, and shows the number alone.
  * - Every other value is formatted by its JSON shape: an ISO date or date-time
  *   string through the console's one date-display path, a number through its
  *   one number-display path, a boolean as Yes / No (the detail view's
@@ -55,12 +60,13 @@ import { formatDate, formatDateTime, formatDisplayNumber, humanizeLabel } from '
 import {
   CurrencyCellRenderer,
   getCellRenderer,
+  QuantityFace,
   SelectCellRenderer,
   type CellRendererProps,
 } from '@object-ui/fields';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { AUDIT_FIELD_NAMES, type FieldMetadata } from '@object-ui/types';
-import { FIELD_GROUP_SYSTEM_FIELDS } from '@objectstack/spec/browser-safe';
+import { FIELD_GROUP_SYSTEM_FIELDS, standardUnitOf } from '@objectstack/spec/browser-safe';
 import type { SharedFieldDisplay } from './shared-record-shape';
 
 /** An empty value's face — the date-display path's own placeholder. */
@@ -159,6 +165,26 @@ function noFetchRendererOf(field: SharedFieldDisplay | undefined): React.FC<Cell
   return NO_FETCH_CELL_RENDERERS.has(renderer) ? renderer : undefined;
 }
 
+/**
+ * The face of a value whose unit the projection names, or `undefined` when it
+ * names none (or the value is no number: an empty or a masked one).
+ */
+function unitFaceOf(name: string, value: unknown, field: SharedFieldDisplay | undefined): React.ReactNode {
+  const unit = field?.unit;
+  if (!unit || isEmptyValue(value)) return undefined;
+  if (field.type === 'text') return unit.label ?? unit.code;
+  // A driver may answer a decimal column as text.
+  const quantity = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
+  if (typeof quantity !== 'number' || !Number.isFinite(quantity)) return undefined;
+  return (
+    <QuantityFace
+      value={quantity}
+      field={{ name, ...field } as unknown as FieldMetadata}
+      unit={{ ...unit, standard: standardUnitOf(unit.code) !== undefined }}
+    />
+  );
+}
+
 export interface SharedRecordFieldsProps {
   /** The record as the resolve answer carried it, redacted fields already stripped. */
   record: Record<string, unknown>;
@@ -209,7 +235,7 @@ export function SharedRecordFields({ record, fields }: SharedRecordFieldsProps) 
                 dependentValues={record}
               />
             ) : (
-              formatValue(record[key], locale, t)
+              (unitFaceOf(key, record[key], field) ?? formatValue(record[key], locale, t))
             )}
           </dd>
         </div>

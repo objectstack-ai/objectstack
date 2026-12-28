@@ -10,7 +10,8 @@
  *
  * - Home opens the current app's home, its whole menu (`/apps/SEGMENT`).
  * - Notifications opens the full-page inbox the bell's 「View all」 opens
- *   (`sys_inbox_message?view=mine`), and Approvals the approvals inbox
+ *   (`/apps/APP/inbox`, `InboxPage`), which lists one row per topic as the badge
+ *   counts them (objectstack#42846), and Approvals the approvals inbox
  *   (`system/approvals`), both hosted under the app the bell hosts them under
  *   (`resolveHostAppSegment`), so the two doors cannot lead to two pages.
  * - Search opens the console's command palette, as the top bar's search does.
@@ -37,19 +38,22 @@ import { useMetadata } from '../providers/MetadataProvider.js';
 import { useCommandPalette } from '../context/CommandPaletteProvider.js';
 import { groupNotifications } from './inboxGrouping.js';
 import { resolveHostAppSegment } from '../utils/appRoute.js';
+import { inboxPagePath, isInboxPagePath } from '../views/inbox/inboxPageModel.js';
 
 /** Which of the three cells a path opens, or `null` for any other page. */
 export type PhoneTab = 'home' | 'notifications' | 'approvals';
 
 /**
  * The cell `pathname` is the page of: the app's root (its home), the inbox
- * list, or the approvals inbox. `null` for every other route, where the bar is
- * not drawn.
+ * page on any of its tabs, or the approvals inbox. The message list
+ * (`sys_inbox_message`), where stored links still lead, stays under
+ * Notifications. `null` for every other route, where the bar is not drawn.
  */
 export function phoneTabOf(pathname: string): PhoneTab | null {
   const parts = pathname.split('/').filter(Boolean);
   if (parts[0] !== 'apps' || !parts[1]) return null;
   if (parts.length === 2) return 'home';
+  if (isInboxPagePath(pathname)) return 'notifications';
   if (parts.length === 3 && parts[2] === 'sys_inbox_message') return 'notifications';
   if (parts.length === 4 && parts[2] === 'system' && parts[3] === 'approvals') return 'approvals';
   return null;
@@ -72,7 +76,7 @@ const CELL_CLASS =
   'relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 px-1 text-[11px] leading-tight transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring';
 
 const BADGE_CLASS =
-  'absolute top-0.5 left-1/2 ml-1.5 h-4 min-w-[16px] rounded-full bg-red-500 px-1 text-center text-[10px] leading-4 text-white';
+  'absolute top-0.5 start-1/2 ms-1.5 h-4 min-w-[16px] rounded-full bg-red-500 px-1 text-center text-[10px] leading-4 text-white';
 
 export function PhoneAppNavBar({ basePath, activeAppName }: PhoneAppNavBarProps) {
   const location = useLocation();
@@ -92,8 +96,8 @@ export function PhoneAppNavBar({ basePath, activeAppName }: PhoneAppNavBarProps)
     { tab: 'home', to: basePath, label: t('console.nav.phoneHome', { defaultValue: 'Home' }), Icon: Home, badge: 0 },
     {
       tab: 'notifications',
-      // `?view=mine`: the user-scoped view, the bell's 「View all」 target.
-      to: `/apps/${host}/sys_inbox_message?view=mine`,
+      // The bell's 「View all」 target.
+      to: inboxPagePath(host),
       label: t('console.nav.phoneNotifications', { defaultValue: 'Notifications' }),
       Icon: Bell,
       badge: unreadTopics,

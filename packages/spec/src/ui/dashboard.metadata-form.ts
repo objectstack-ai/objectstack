@@ -14,7 +14,7 @@ export const dashboardForm = defineMetadataForm({
       fields: [
         { field: 'name', type: 'text', required: true, colSpan: 1, helpText: 'A unique internal name for this dashboard: lowercase letters, numbers and underscores, starting with a letter (for example sales_overview).' },
         { field: 'label', type: 'text', required: true, colSpan: 1, helpText: 'The title people see for this dashboard.' },
-        { field: 'description', type: 'textarea', colSpan: 2 },
+        { field: 'description', type: 'textarea', colSpan: 2, helpText: 'One sentence on what this dashboard shows, displayed under its title.' },
       ],
     },
     {
@@ -77,6 +77,7 @@ export const dashboardForm = defineMetadataForm({
             { field: 'id', label: 'Widget ID' },
             { field: 'title', label: 'Title' },
             { field: 'description', label: 'Description' },
+            { field: 'emptyState', label: 'Empty State', helpText: 'What a list or chart says when it has no rows: a heading, a message, an icon and one link. Leave it empty for the standard text. A widget that shows one number does not take it.' },
             { field: 'type', label: 'Visualization Type' },
             { field: 'chartConfig', label: 'Chart Configuration' },
             { field: 'colorVariant', label: 'Color Variant' },

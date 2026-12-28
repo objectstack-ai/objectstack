@@ -18,7 +18,7 @@
  * round-trips are acceptable.
  */
 
-import type { BatchTransactionOperation, DataSource } from '@object-ui/types';
+import type { BatchTransactionOperation, BatchTransactionOptions, DataSource } from '@object-ui/types';
 
 /** Best-effort id extraction across the record shapes adapters return. */
 function idOf(rec: any): string | undefined {
@@ -186,13 +186,16 @@ function nameFailedOperation(
  * {@link emulateBatchTransaction} when the adapter does not implement it.
  *
  * This is the single entry point UI components should call — they stay
- * ignorant of whether the underlying save is truly atomic.
+ * ignorant of whether the underlying save is truly atomic. `options` reach the
+ * adapter's own batch only: the emulation writes record by record, so nothing
+ * tells a repeat of it apart, and it is never repeated by itself.
  */
 export function runBatchTransaction<T = any>(
   dataSource: DataSource<T>,
   operations: BatchTransactionOperation[],
+  options?: BatchTransactionOptions,
 ): Promise<{ results: any[] }> {
   return typeof dataSource.batchTransaction === 'function'
-    ? dataSource.batchTransaction(operations)
+    ? dataSource.batchTransaction(operations, ...(options ? [options] : []))
     : emulateBatchTransaction(dataSource, operations);
 }

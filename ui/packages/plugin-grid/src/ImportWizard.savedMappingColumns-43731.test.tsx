@@ -224,6 +224,37 @@ describe('a header in another letter case', () => {
   });
 });
 
+describe('the wizard’s own template, whose required headers carry a mark (objectstack#44464)', () => {
+  const OWN_LABELS: SavedMapping = {
+    ...UPSERT, name: 'own_labels', label: 'Own labels', upsertKey: ['subject'],
+    fieldMapping: [
+      { source: 'Subject', target: 'subject', transform: 'uppercase' },
+      { source: 'Priority', target: 'priority' },
+      { source: 'Phone', target: 'phone' },
+    ],
+  };
+
+  it('applies the only mapping by itself, and sends its columns under the mapping’s names', async () => {
+    const wizard = open({ savedMappings: [OWN_LABELS] });
+    await load('Subject *\tPriority\tPhone\nCall Ada\tHigh\t555');
+
+    expect(trigger()).toHaveTextContent('Own labels');
+    expect(missingNotes()).toEqual([]);
+    expect(await runImport(wizard)).toMatchObject({
+      mappingName: 'own_labels', rows: [{ Subject: 'Call Ada', Priority: 'High', Phone: '555' }],
+    });
+  });
+
+  it('picked by hand among several, names no missing column and no longer holds Next', async () => {
+    open({ savedMappings: [OLD_SYSTEM, OWN_LABELS] });
+    await load('Subject *\tPriority\tPhone\nCall Ada\tHigh\t555');
+    await pick('Own labels');
+
+    expect(missingNotes()).toEqual([]);
+    expect(next()).toBeEnabled();
+  });
+});
+
 describe('a second file in the same opening', () => {
   it('that has the columns applies the mapping the first file could not feed', async () => {
     open({ savedMappings: [OLD_SYSTEM] });

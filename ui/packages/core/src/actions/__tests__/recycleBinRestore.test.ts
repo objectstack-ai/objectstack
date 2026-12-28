@@ -13,9 +13,14 @@
  * wording is pinned in `@object-ui/i18n` (`recycle-bin-refusals-30239`).
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { RECYCLE_BIN_RESTORE_REFUSAL_CODES } from '@objectstack/spec/data';
-import { recycleBinRestoreRefusalText, RECYCLE_BIN_RESTORE_REFUSAL_KEYS } from '../recycleBinRestore';
+import {
+  canRestoreOwnDeletes,
+  recycleBinRestoreOf,
+  recycleBinRestoreRefusalText,
+  RECYCLE_BIN_RESTORE_REFUSAL_KEYS,
+} from '../recycleBinRestore';
 
 const t = (key: string, options?: Record<string, unknown>) => `${key} ${JSON.stringify(options ?? {})}`;
 const labels = {
@@ -75,5 +80,66 @@ describe('recycleBinRestoreRefusalText (objectstack#30239)', () => {
     expect(recycleBinRestoreRefusalText(t, refusal('VALIDATION_FAILED'), labels)).toBeUndefined();
     expect(recycleBinRestoreRefusalText(t, new Error('boom'), labels)).toBeUndefined();
     expect(recycleBinRestoreRefusalText(t, undefined, labels)).toBeUndefined();
+  });
+});
+
+describe('canRestoreOwnDeletes (objectstack#30239)', () => {
+  it.each([
+    ['allowRestoreOwnDeleted', { crm_lead: { allowRead: true, allowRestoreOwnDeleted: true } }, true],
+    ['manageRecycleBin implies it', { crm_lead: { allowRead: true, manageRecycleBin: true } }, true],
+    ["the '*' row's modifyAllRecords implies it", { '*': { modifyAllRecords: true } }, true],
+    ['control: a row without the grant', { crm_lead: { allowRead: true, allowDelete: true } }, false],
+    ['control: the grant without read (the fold needs read)', { crm_lead: { allowRestoreOwnDeleted: true } }, false],
+    ['control: no row and no wildcard', { crm_account: { allowRead: true, allowRestoreOwnDeleted: true } }, false],
+  ])('%s', (_label, map, expected) => {
+    expect(canRestoreOwnDeletes(map, 'crm_lead')).toBe(expected);
+  });
+
+  it('reads the lowercase key for a name given in another case', () => {
+    expect(canRestoreOwnDeletes({ crm_lead: { allowRead: true, allowRestoreOwnDeleted: true } }, 'CRM_Lead')).toBe(true);
+  });
+
+  it('control: permissions not loaded is no', () => {
+    expect(canRestoreOwnDeletes(undefined, 'crm_lead')).toBe(false);
+  });
+});
+
+describe('recycleBinRestoreOf (objectstack#30239)', () => {
+  const granted = { crm_lead: { allowRead: true, allowRestoreOwnDeleted: true } };
+
+  it('binds the data source restore to the object', async () => {
+    const dataSource = { restoreRecycleBinEntry: vi.fn().mockResolvedValue({ restored: 1 }) };
+    const restore = recycleBinRestoreOf(dataSource, 'crm_lead', granted);
+    await restore!('rb_1');
+    expect(dataSource.restoreRecycleBinEntry).toHaveBeenCalledWith('crm_lead', 'rb_1');
+  });
+
+  it('control: a data source with no recycle bin offers no restore', () => {
+    expect(recycleBinRestoreOf({}, 'crm_lead', granted)).toBeUndefined();
+  });
+
+  it('control: a caller without the grant gets no restore', () => {
+    const dataSource = { restoreRecycleBinEntry: vi.fn() };
+    expect(recycleBinRestoreOf(dataSource, 'crm_lead', { crm_lead: {} })).toBeUndefined();
+  });
+});
+
+/**
+ * objectstack#45208 — an object's `requiredPermissions` can refuse a restore to
+ * a caller whose grant still reads yes; the entry's `apiOperations` says so.
+ */
+describe('the served operations decide with the grant (objectstack#45208)', () => {
+  const MANAGER = { allowRead: true, manageRecycleBin: true };
+  const OWN = { allowRead: true, allowRestoreOwnDeleted: true };
+  it.each([
+    ['a bin manager, restore not served', { crm_lead: { ...MANAGER, apiOperations: ['get', 'list', 'delete', 'purge'] } }, false],
+    ['its own deletes, restore not served', { crm_lead: { ...OWN, apiOperations: ['get', 'list', 'delete', 'purge'] } }, false],
+    ['no operation served', { crm_lead: { ...MANAGER, apiOperations: [] } }, false],
+    ['control: restore served', { crm_lead: { ...MANAGER, apiOperations: ['get', 'list', 'restore'] } }, true],
+    ['control: an entry without apiOperations is served every operation', { crm_lead: MANAGER }, true],
+    ['control: restore served, no grant', { crm_lead: { allowRead: true, apiOperations: ['get', 'restore'] } }, false],
+  ])('%s', (_label, map, expected) => {
+    expect(canRestoreOwnDeletes(map, 'crm_lead')).toBe(expected);
+    expect(recycleBinRestoreOf({ restoreRecycleBinEntry: vi.fn() }, 'crm_lead', map) !== undefined).toBe(expected);
   });
 });

@@ -69,7 +69,7 @@ const OWNED_OBJECTS = new Set([
   'sys_setting', 'sys_platform_setting', 'sys_secret', 'sys_setting_audit', 'sys_platform_setting_audit', 'sys_migration', 'sys_exchange_rate', 'sys_unit', 'sys_standard_unit_setting',
   'sys_work_calendar', 'sys_work_calendar_exception',
   'sys_migration_journal', 'sys_metadata_activation', 'sys_trusted_key',
-  'sys_lifecycle_state', 'sys_recycle_bin', 'sys_seed_landed_key',
+  'sys_lifecycle_state', 'sys_recycle_bin', 'sys_seed_landed_key', 'sys_write_receipt',
   // work — the built-in tasks and notes
   'sys_task', 'sys_note',
 ]);

@@ -106,7 +106,7 @@ export const SysJobQueue = ObjectSchema.create({
       required: true,
       maxLength: 255,
       searchable: true,
-      description: 'Logical queue name (snake_case)',
+      description: 'The queue this message is in.',
       group: 'Identity',
     }),
 
@@ -128,7 +128,7 @@ export const SysJobQueue = ObjectSchema.create({
     metadata_json: Field.textarea({
       label: 'Metadata (JSON)',
       required: false,
-      description: 'Serialized metadata bag (tenant_id, source_record, ...)',
+      description: 'Extra details about the message, as JSON, such as its organization and the record it came from.',
       group: 'Content',
     }),
 

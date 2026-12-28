@@ -278,7 +278,7 @@ export const CommentsPage: React.FC<CommentsPageProps> = ({
         <button
           ref={backRef}
           type="button"
-          className={cn(HEADER_BUTTON, 'max-w-full justify-start gap-0.5 justify-self-start pr-2 text-sm font-medium')}
+          className={cn(HEADER_BUTTON, 'max-w-full justify-start gap-0.5 justify-self-start pe-2 text-sm font-medium')}
           onClick={onBack}
           title={t('detail.goBack')}
           data-comments-page-back=""

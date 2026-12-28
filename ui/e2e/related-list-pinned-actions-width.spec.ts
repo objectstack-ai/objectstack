@@ -74,6 +74,7 @@ const ENLARGED_CONTEXT = source('packages/plugin-detail/src/relatedListCompact.t
 const PLUGIN_GRID = source('packages/plugin-grid/src/index.tsx');
 const FIELDS = source('packages/fields/src/index.tsx');
 const REACT_BINDINGS = source('packages/react/src/index.ts');
+const OVERLAY = source('packages/plugin-grid/src/objectGridRowActionsOverlay.tsx');
 
 /** The record drawer's page width (see the header). */
 const DRAWER_PAGE = 622;
@@ -101,6 +102,8 @@ interface Case {
   columns: string[];
   /** An icon for the Allocate primary action, which the overlay then draws as its icon button. */
   allocateIcon?: string;
+  /** Mounts the `data-table` itself instead of the related list (objectstack#45033, objectstack#45047). */
+  table?: { dir: 'ltr' | 'rtl'; actions: 'overlay' | 'solid'; summary: boolean };
 }
 
 const ENTRY = '\0related-list-pinned-actions:entry';
@@ -135,6 +138,8 @@ import { registerAllFields } from ${JSON.stringify(FIELDS)};
 import { ActionProvider, SchemaRendererProvider } from ${JSON.stringify(REACT_BINDINGS)};
 import { RelatedList } from ${JSON.stringify(RELATED_LIST)};
 import { RelatedListEnlargedContext } from ${JSON.stringify(ENLARGED_CONTEXT)};
+import { ROW_ACTIONS_OVERLAY_CELL_CLASSES, ROW_ACTIONS_OVERLAY_HEADER_CLASSES } from ${JSON.stringify(OVERLAY)};
+import { SchemaRenderer } from ${JSON.stringify(REACT_BINDINGS)};
 
 registerAllFields();
 const h = React.createElement;
@@ -160,8 +165,43 @@ const dataSource = {
   find: async () => ({ data: ROWS, total: ROWS.length }),
   getObjectSchema: async (name) => ({ name, fields: FIELDS }),
 };
+// The table as the grid hands it over: the row actions either the overlay
+// column of no width, or a column of its own.
+function tableSchema(t) {
+  const solid = 'sticky end-0 z-10 bg-background border-s';
+  return {
+    type: 'data-table',
+    pagination: false,
+    searchable: false,
+    data: ROWS,
+    columns: [
+      ...c.columns.map((field) => ({
+        accessorKey: field,
+        header: FIELDS[field].label,
+        cellClassName: 'px-3 py-1',
+        className: 'px-3',
+        ...(['quantity', 'amount'].includes(field) ? { align: 'right' } : {}),
+      })),
+      {
+        accessorKey: '_actions',
+        header: 'Actions',
+        sortable: false,
+        resizable: false,
+        fitContent: true,
+        className: t.actions === 'overlay' ? ROW_ACTIONS_OVERLAY_HEADER_CLASSES : solid,
+        cellClassName: t.actions === 'overlay' ? ROW_ACTIONS_OVERLAY_CELL_CLASSES : solid,
+        cell: () => (t.actions === 'overlay' ? null : h('button', { type: 'button' }, 'Allocate')),
+      },
+    ],
+    ...(t.summary ? { summaryRow: { lead: '3 records', cells: { amount: '7,503' } } } : {}),
+    onColumnsReorder: (columns) => { window.__dispatched.push(columns.map((col) => col.accessorKey)); },
+  };
+}
+if (c.table) document.documentElement.dir = c.table.dir;
 createRoot(document.getElementById('root')).render(
-  h(ActionProvider, null,
+  c.table
+  ? h('div', { id: 'frame', className: 'bg-background', style: { width: c.frame + 'px' } }, h(SchemaRenderer, { schema: tableSchema(c.table) }))
+  : h(ActionProvider, null,
     h(SchemaRendererProvider, { dataSource },
       h('div', { id: 'frame', className: 'bg-background', style: { width: c.frame + 'px' } },
         h(RelatedListEnlargedContext.Provider, { value: true },
@@ -547,4 +587,120 @@ test.describe('enlarged related list in a record drawer — no Actions column co
     expect(end, 'Status cannot be reached by scrolling to the end').toBe(true);
     await allocateFromMenu(page);
   });
+});
+
+// ── The table's own cells: the summary row and the head ─────────────────────
+
+/** Where the scroll shadow stands and how wide the pinned Actions column is. */
+async function readShadow(page: Page): Promise<{ actionsWidth: number; shadowToBoxEnd: number; shadowToActions: number; overflows: boolean }> {
+  await page.getByTestId('data-table-scroll-shadow-right').waitFor();
+  return page.evaluate(() => {
+    const rtl = document.documentElement.dir === 'rtl';
+    const box = document.querySelector<HTMLElement>('[data-table-scroll-box]')!;
+    // Inside the box's border: where its content ends.
+    const left = box.getBoundingClientRect().left + box.clientLeft;
+    const b = { left, right: left + box.clientWidth };
+    const s = document.querySelector('[data-testid="data-table-scroll-shadow-right"]')!.getBoundingClientRect();
+    const a = box.querySelector('th[data-column-key="_actions"]')!.getBoundingClientRect();
+    return {
+      // `+ 0`: a small negative number rounds to -0, which `toBe(0)` refuses.
+      actionsWidth: Math.round(a.width) + 0,
+      shadowToBoxEnd: Math.round(rtl ? s.left - b.left : b.right - s.right) + 0,
+      shadowToActions: Math.round(rtl ? s.left - a.right : a.left - s.right) + 0,
+      overflows: box.scrollWidth > box.clientWidth,
+    };
+  });
+}
+
+test.describe('a wide table with a summary row: the scroll shadow stands at the box\'s edge (objectstack#45033)', () => {
+  test.beforeAll(async () => {
+    test.setTimeout(240_000);
+    bundle ||= await bundlePage();
+  });
+
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`${dir}: the overlay column keeps no width, and the shadow touches the edge`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await mount(page, { name: `summary-${dir}`, viewport: 1440, frame: DRAWER_PAGE, columns: WIDE_COLUMNS, table: { dir, actions: 'overlay', summary: true } }, 'th[data-column-key="status"]');
+      expect(await readShadow(page)).toEqual({ actionsWidth: 0, shadowToBoxEnd: 0, shadowToActions: 0, overflows: true });
+    });
+
+    test(`${dir}: an Actions column with a width keeps the shadow at its seam`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await mount(page, { name: `summary-solid-${dir}`, viewport: 1440, frame: DRAWER_PAGE, columns: WIDE_COLUMNS, table: { dir, actions: 'solid', summary: true } }, 'th[data-column-key="status"]');
+      const r = await readShadow(page);
+      expect(r.actionsWidth).toBeGreaterThan(40);
+      expect(r.shadowToActions).toBe(0);
+      expect(r.shadowToBoxEnd).toBe(r.actionsWidth);
+    });
+  }
+});
+
+/** The drawn text of a column's head and first value, its handle, and the sort mark, in page px. */
+async function readHead(page: Page, key: string) {
+  return page.evaluate((columnKey) => {
+    const textRect = (el: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect();
+    };
+    const head = document.querySelector<HTMLElement>(`th[data-column-key="${columnKey}"]`)!;
+    const index = [...head.parentElement!.children].indexOf(head);
+    const label = textRect(head.querySelector('span[title]')!);
+    const value = textRect(document.querySelector('tbody tr')!.children[index]);
+    const grip = head.querySelector('.cursor-grab')!;
+    const g = grip.getBoundingClientRect();
+    const h = head.getBoundingClientRect();
+    const px = (n: number) => Math.round(n * 10) / 10;
+    return {
+      label: { left: px(label.left), right: px(label.right) },
+      value: { left: px(value.left), right: px(value.right) },
+      grip: { left: px(g.left), right: px(g.right), opacity: getComputedStyle(grip).opacity },
+      head: { left: px(h.left), right: px(h.right) },
+    };
+  }, key);
+}
+
+test.describe('a column\'s head starts where its values start (objectstack#45047)', () => {
+  test.beforeAll(async () => {
+    test.setTimeout(240_000);
+    bundle ||= await bundlePage();
+  });
+
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`${dir}: at rest the text lines up; the handle shows on hover over the padding and moves nothing; a drag moves the column`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await mount(page, { name: `head-${dir}`, viewport: 1440, frame: FULL_PAGE, columns: PLAN_COLUMNS, table: { dir, actions: 'overlay', summary: false } }, 'th[data-column-key="status"]');
+      await page.mouse.move(2, 880);
+      const start = dir === 'ltr' ? 'left' as const : 'right' as const;
+      for (const key of ['name', 'warehouse', 'status']) {
+        const rest = await readHead(page, key);
+        expect(Math.abs(rest.label[start] - rest.value[start]), `${key}: the head is off its values: ${JSON.stringify(rest)}`).toBeLessThanOrEqual(1);
+        expect(rest.grip.opacity).toBe('0');
+        await page.locator(`th[data-column-key="${key}"]`).hover();
+        const over = await readHead(page, key);
+        expect(over.grip.opacity, `${key}: no handle on hover`).toBe('0.5');
+        expect(over.label, `${key}: the label moved on hover`).toEqual(rest.label);
+        // Beside the text, not over it, and inside the head.
+        if (dir === 'ltr') {
+          expect(over.grip.right).toBeLessThanOrEqual(over.label.left);
+          expect(over.grip.left).toBeGreaterThanOrEqual(over.head.left);
+        } else {
+          expect(over.grip.left).toBeGreaterThanOrEqual(over.label.right);
+          expect(over.grip.right).toBeLessThanOrEqual(over.head.right);
+        }
+        await page.mouse.move(2, 880);
+      }
+      // A right-aligned column: only the sort mark (12px, its 2px margin and the
+      // row's 4px gap) stands between the label's end and the values' end.
+      const amount = await readHead(page, 'amount');
+      const gap = amount.value.right - amount.label.right;
+      expect(Math.abs(gap - (dir === 'ltr' ? 18 : 0)), JSON.stringify(amount)).toBeLessThanOrEqual(1);
+
+      await page.locator('th[data-column-key="plan_date"]').dragTo(page.locator('th[data-column-key="status"]'));
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { __dispatched: unknown[] }).__dispatched))
+        .toEqual([['name', 'amount', 'warehouse', 'status', 'plan_date', '_actions']]);
+    });
+  }
 });

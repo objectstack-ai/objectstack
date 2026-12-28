@@ -38,6 +38,9 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 // `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
 // collection, never inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
@@ -110,6 +113,23 @@ vi.mock('./ViewConfigPanel', () => ({
     panelProps.renders.push(props);
     return null;
   },
+}));
+
+/** The `/meta` reads the design mode makes of the open view: stored, with no draft pending (objectstack#45521). */
+const meta = vi.hoisted(() => ({
+  client: {
+    list: async () => [],
+    get: async () => null,
+    getDraft: async () => null,
+    layered: async (_type: string, name: string) => {
+      const stored = { name, viewKind: 'list', label: 'Team tasks', config: { type: 'grid', columns: ['name', 'amount'] } };
+      return { code: null, overlay: stored, overlayScope: 'env', effective: stored, draft: null };
+    },
+  },
+}));
+vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataClient: () => meta.client,
 }));
 
 /** The session-held package list, as `GET /api/v1/packages` answers it (parsed). */

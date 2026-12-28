@@ -14,22 +14,26 @@ import { strictObject } from '../shared/strict-object';
 /**
  * [ADR-0057 D1] Object access DEPTH — the Dataverse "access level" axis,
  * layered on top of OWD. Widens the owner-match for owner-scoped objects.
+ *
+ * [ADR-0117 D6] `company` goes by the record instead of its owner: the records
+ * marked with a company (`owning_company_id`) that the post covers. In an
+ * organization with fewer than two companies it is `org`.
  */
-export const ObjectAccessScopeSchema = z.enum(['own', 'own_and_reports', 'unit', 'unit_and_below', 'org']);
+export const ObjectAccessScopeSchema = z.enum(['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org']);
 export type ObjectAccessScope = z.input<typeof ObjectAccessScopeSchema>;
 
 /**
  * [ADR-0057] Every grant in `permissionSets` whose `readScope` or `writeScope`
  * is a HIERARCHY depth (`own_and_reports` / `unit` / `unit_and_below`) — the
- * three only the enterprise hierarchy resolver (`hierarchy-security`) enforces;
- * without it the open edition fails closed to owner-only.
+ * three a hierarchy resolver has to answer. `@objectstack/plugin-sharing`
+ * brings one; a runtime without any fails closed to owner-only.
  *
  * The ONE list of those three and the ONE sentence that names such a grant,
- * read by both doors that judge it: `defineStack` refuses the stack unless it
- * declares `requires: ['hierarchy-security']`, and the runtime metadata
- * save/publish gate (`@objectstack/metadata-protocol`) refuses the publish, and
- * warns on a draft save, when no resolver is mounted. Each door appends its own
- * remedy to `finding`.
+ * read by every door that judges it, each on the runtime it runs in: the
+ * metadata save/publish gate (`@objectstack/metadata-protocol`) refuses the
+ * publish, and warns on a draft save, when no resolver is mounted, and the
+ * permission-set adjustment door (`@objectstack/runtime`) refuses a changed
+ * cell. Each door appends its own remedy to `finding`.
  *
  * Tolerant of any input shape: a value that is not an array of permission sets,
  * or a set without an `objects` map, contributes nothing.
@@ -97,6 +101,7 @@ export function findHierarchyScopeGrants(permissionSets: unknown): Array<{
 // zod-free `./object-permission-verbs` (#40029), so `@objectstack/formula`'s
 // `current_user.can()` reads them without this schema module; served from here
 // as before.
+import { checkOwnDeleteNotOnWildcard } from './object-permission-grants';
 import { OBJECT_PERMISSION_KEY_ALIASES } from './object-permission-verbs';
 export {
   OBJECT_PERMISSION_VERBS,
@@ -225,8 +230,8 @@ function checkScopeAgainstSuperUserBits(
 
 /**
  * An object permission that edits or deletes a record also reads it: an entry
- * granting `allowEdit` or `allowDelete` with no read on the same entry is
- * refused, one issue per bit, at that bit's own path.
+ * granting `allowEdit`, `allowDelete` or `allowDeleteOwn` with no read on the
+ * same entry is refused, one issue per bit, at that bit's own path.
  *
  * Read is any of the three bits {@link objectPermissionGrants} reads it from:
  * `allowRead`, `viewAllRecords` or `modifyAllRecords`. So
@@ -247,6 +252,7 @@ function checkWriteImpliesRead(
     allowRead?: boolean;
     allowEdit?: boolean;
     allowDelete?: boolean;
+    allowDeleteOwn?: boolean;
     viewAllRecords?: boolean;
     modifyAllRecords?: boolean;
   },
@@ -254,18 +260,18 @@ function checkWriteImpliesRead(
 ): void {
   const read = value.allowRead === true || value.viewAllRecords === true || value.modifyAllRecords === true;
   if (read) return;
-  for (const bit of ['allowEdit', 'allowDelete'] as const) {
+  for (const bit of ['allowEdit', 'allowDelete', 'allowDeleteOwn'] as const) {
     if (value[bit] !== true) continue;
     ctx.addIssue({ code: 'custom', path: [bit], message: writeWithoutReadMessage(bit) });
   }
 }
 
 /**
- * The refusal of `allowEdit` / `allowDelete` without read. It names both
+ * The refusal of `allowEdit` / `allowDelete` / `allowDeleteOwn` without read. It names both
  * routes, because only the author knows whether the set should read the
  * object or should not write it.
  */
-function writeWithoutReadMessage(bit: 'allowEdit' | 'allowDelete'): string {
+function writeWithoutReadMessage(bit: 'allowEdit' | 'allowDelete' | 'allowDeleteOwn'): string {
   const verb = bit === 'allowEdit' ? 'edit' : 'delete';
   return (
     `${bit}: true is refused without read on the same object (ADR-0049): an object permission that ` +
@@ -368,6 +374,41 @@ const ObjectPermissionBaseSchema = lazySchema(() => strictObject(
    * entry: an object permission that deletes a record also reads it.
    */
   allowDelete: z.boolean().default(false).describe('Delete permission. Requires read on the same entry (allowRead, viewAllRecords or modifyAllRecords): an object permission that deletes a record also reads it.'),
+
+  /**
+   * [ADR-0090 D5, note of 2026-12-24] Delete one's OWN record: a by-id delete
+   * of a record whose owner (`owner_id`, read from the stored row) is the
+   * person, and nothing else. It is the delete grant a set bound to `everyone`
+   * may carry; `allowDelete` is refused there, because its reach follows the
+   * widest write depth the person holds in any set.
+   *
+   * - **One fixed reach.** No write depth, share, queue or row rule widens it.
+   *   A record without an owner is nobody's own, and an object with no
+   *   `owner_id` column, or a `controlled_by_parent` detail named directly,
+   *   gets nothing from it. A delete by filter (`multi`) is refused through it.
+   * - **The record's own `controlled_by_parent` lines go with it**, whoever
+   *   added them, without `allowDelete` on the line's object: only the lines
+   *   the engine's own cascade removes, and only through the one master the
+   *   line's access derives from. Any other cascaded record is judged by the
+   *   person's own right to delete it, before the first row is removed.
+   * - **It opens the grant and nothing past it.** The organization wall, row
+   *   rules, required permissions, a closed record, a locked line and a
+   *   `restrict` reference refuse as they refuse a holder of `allowDelete`.
+   * - **Never past the recycle bin**: no permanent delete, and nothing on an
+   *   object the bin does not take. Pair it with `allowRestoreOwnDeleted`. A
+   *   restore is still judged when it is asked for: deleting a record whose
+   *   approval is pending cancels the request, and that restore is refused.
+   * - Bounded by read, and implied by `allowDelete` and `modifyAllRecords`
+   *   ({@link objectPermissionGrants}); it never answers `allowDelete`, so
+   *   `can(object, 'delete')` and `/auth/me/permissions` keep saying what the
+   *   person may do to ANY record. Not on the `'*'` entry
+   *   (`checkOwnDeleteNotOnWildcard`); refused on a `guest` binding.
+   *
+   * Deliberately OPTIONAL (no Zod default), like `allowExport`: a default
+   * would materialize the key into every parsed entry, and a runtime built
+   * before the key existed refuses a key it does not know.
+   */
+  allowDeleteOwn: z.boolean().optional().describe('Delete, by id, a record the person owns (`owner_id`), with its own controlled_by_parent lines, into the recycle bin. No write depth, share or queue widens it; nothing without an owner column. Requires read on the same entry; implied by allowDelete and modifyAllRecords, and never implies allowDelete. A set bound to everyone may carry it. Refused on the \'*\' entry and on a guest binding.'),
 
   /**
    * Export (data portability) — the user-level export axis (#3391 / #3544).
@@ -589,12 +630,14 @@ const ObjectPermissionBaseSchema = lazySchema(() => strictObject(
    * top of OWD. For owner-scoped (`private`) objects it widens the owner-match:
    * `own` (owner only) | `own_and_reports` (me + my sys_user.manager_id
    * report chain) | `unit` (my business unit) | `unit_and_below` (my BU +
-   * descendants) | `org` (whole tenant). Unset = `own` baseline. Resolved into
-   * an `owner_id IN (…)` set at request time; sharing rules still widen on top.
+   * descendants) | `company` (every record of the companies the post covers,
+   * whoever owns it) | `org` (whole tenant). Unset = `own` baseline. Resolved at
+   * request time: `company` into a condition on `owning_company_id`, the four
+   * before it into an `owner_id IN (…)` set. Sharing rules still widen on top.
    */
-  readScope: ObjectAccessScopeSchema.optional().describe('[ADR-0057 D1] Read depth: own|unit|unit_and_below|org'),
+  readScope: ObjectAccessScopeSchema.optional().describe('[ADR-0057 D1] Read depth: own|own_and_reports|unit|unit_and_below|company|org'),
   /** [ADR-0057 D1] Write (edit/delete) access DEPTH — same enum as readScope. */
-  writeScope: ObjectAccessScopeSchema.optional().describe('[ADR-0057 D1] Write depth: own|unit|unit_and_below|org'),
+  writeScope: ObjectAccessScopeSchema.optional().describe('[ADR-0057 D1] Write depth: own|own_and_reports|unit|unit_and_below|company|org'),
 }));
 
 /**
@@ -871,7 +914,8 @@ export const AdminScopeSchema = lazySchema(() => strictObject(
    * granting a set that itself carries an adminScope additionally requires the
    * grantor's scope to STRICTLY contain the granted one.
    */
-  assignablePermissionSets: z.array(z.string()).default([]).describe('Allowlist of permission-set names the delegate may hand out'),
+  // `xReference: 'permission'`: read by the reference index, as `PositionSchema.permissionSets` is.
+  assignablePermissionSets: z.array(z.string()).meta({ xReference: 'permission' }).default([]).describe('Allowlist of permission-set names the delegate may hand out'),
 }));
 
 export type AdminScope = z.input<typeof AdminScopeSchema>;
@@ -1200,7 +1244,7 @@ export const PermissionSetSchema = lazySchema(() => strictObject(
   isDefault: z.boolean().default(false).describe('[ADR-0090 D5] App baseline for the everyone position: app-level sets are auto-bound at boot (guarded, idempotent); package-level sets become install-time suggestions an admin confirms'),
   
   /** Object Permissions Map: <entity_name> -> permissions */
-  objects: z.record(z.string(), ObjectPermissionSchema).describe('Entity permissions'),
+  objects: z.record(z.string(), ObjectPermissionSchema).superRefine(checkOwnDeleteNotOnWildcard).describe('Entity permissions'),
   
   /** Field Permissions Map: <entity_name>.<field_name> -> permissions */
   fields: z.record(z.string(), FieldPermissionSchema).optional().describe('Field level security'),

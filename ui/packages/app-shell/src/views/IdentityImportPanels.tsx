@@ -14,6 +14,7 @@ import { Columns3, Download, KeyRound, LogIn, ShieldAlert, TriangleAlert } from 
 import type { ImportRecordsResult } from '@object-ui/types';
 import type { ImportWizardProps } from '@object-ui/plugin-grid';
 import { useSafeTranslate } from '@object-ui/i18n';
+import { useGridImportNamespace } from '@object-ui/i18n/namespaces/grid-import';
 import { csvBlob, resolveFieldAffordance } from '@object-ui/core';
 import { importTargetFields, type ImportFieldPerms } from './importTargetFields.js';
 import {
@@ -74,6 +75,11 @@ const POSITIONS_HINT_FALLBACK =
   'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; '
   + 'a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.';
 
+const BUSINESS_UNIT_HINT_FALLBACK =
+  'Business unit: map a column with the code or the name of each user\'s business unit. The user joins it, and the '
+  + 'positions on the row are held there. A unit that does not exist, or that several units match, is reported on its '
+  + 'row without the unit and its positions, and the user is still created.';
+
 const MANAGER_HINT_FALLBACK =
   'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). '
   + 'Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, '
@@ -82,9 +88,11 @@ const MANAGER_HINT_FALLBACK =
 export function IdentityImportOptions({
   policy,
   onPolicyChange,
+  objectFields,
 }: {
   policy: IdentityPasswordPolicy;
   onPolicyChange: (p: IdentityPasswordPolicy) => void;
+  objectFields?: ObjectFields;
 }) {
   const t = useSafeTranslate();
   return (
@@ -115,6 +123,13 @@ export function IdentityImportOptions({
       <p className="text-xs text-muted-foreground" data-testid="identity-import-positions-hint">
         {t('console.identityImport.positionsHint', POSITIONS_HINT_FALLBACK)}
       </p>
+      {/* objectstack#44077 — the `business_unit` column's help. Not shown where
+          the column is a field of the served object (`identityImportFields`). */}
+      {!objectFields?.business_unit && (
+        <p className="text-xs text-muted-foreground" data-testid="identity-import-business-unit-hint">
+          {t('console.identityImport.businessUnitHint', BUSINESS_UNIT_HINT_FALLBACK)}
+        </p>
+      )}
       {/* objectstack#34536 — the `manager_id` column's help: what the cell
           holds, and that an unresolved manager costs its row the link, not the user. */}
       <p className="text-xs text-muted-foreground" data-testid="identity-import-manager-hint">
@@ -146,8 +161,22 @@ export function IdentityImportResultExtra({
   );
 }
 
-/** Users who were imported while an added field, a position or the manager on
- *  their row was refused. The wizard's own error list holds failed rows only,
+/**
+ * The Business Unit target's label, for the one identity word the wizard takes
+ * as a prop (`identityImportFields`) rather than in a slot it draws.
+ * `console.identityImport.*` is in the wizard's own lazy catalogue
+ * (objectstack#46053), which the page that opens the wizard is outside of. This
+ * asks for that catalogue and hands the label again once it has landed; until
+ * then the wizard draws no field, so the English default is never on the screen.
+ */
+export function IdentityImportUnitLabel({ children }: { children: (businessUnitLabel: string) => React.ReactNode }) {
+  useGridImportNamespace();
+  const t = useSafeTranslate();
+  return <>{children(t('console.identityImport.notSaved.businessUnit', 'Business Unit'))}</>;
+}
+
+/** Users who were imported while an added field, the business unit, a position
+ *  or the manager on their row was not saved as the row asks. The wizard's own error list holds failed rows only,
  *  so nothing else on the screen says it. */
 function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?: ImportRecordsResult; objectFields?: ObjectFields }) {
   const t = useSafeTranslate();
@@ -155,6 +184,7 @@ function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?:
   if (entries.length === 0) return null;
   const kinds: Record<IdentityNotSavedPart['kind'], string> = {
     fields: t('console.identityImport.notSaved.fields', 'Fields'),
+    businessUnit: t('console.identityImport.notSaved.businessUnit', 'Business Unit'),
     positions: t('console.identityImport.notSaved.positions', 'Positions'),
     manager: t('console.identityImport.notSaved.manager', 'Manager'),
   };
@@ -162,14 +192,24 @@ function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?:
     notAllowed: t('console.identityImport.notSaved.notAllowed', 'you may not change it'),
     duplicate: t('console.identityImport.notSaved.duplicate', 'the value is already in use'),
     notFound: t('console.identityImport.notSaved.notFound', 'not found'),
+    ambiguous: t('console.identityImport.notSaved.ambiguous', 'several business units match'),
+    switchedOff: t('console.identityImport.notSaved.switchedOff', 'the business unit is switched off'),
+    membershipEnded: t('console.identityImport.notSaved.membershipEnded', 'the user was in it before and that membership has ended; change its Effective To date to place them again'),
+    unitNotAssigned: t('console.identityImport.notSaved.unitNotAssigned', 'the business unit was not assigned'),
+    heldElsewhere: t('console.identityImport.notSaved.heldElsewhere', 'not added: until the database is updated with “os migrate apply”, a user can hold a position in one business unit only; already held in another business unit'),
+    endedWithoutUnit: t('console.identityImport.notSaved.endedWithoutUnit', 'not added: until the database is updated with “os migrate apply”, a user can have one assignment of a position only, and theirs, with no business unit, has ended'),
+    heldWithoutUnit: t('console.identityImport.notSaved.heldWithoutUnit', 'already held, with no business unit'),
+    assignmentEnded: t('console.identityImport.notSaved.assignmentEnded', 'the user held it before and that assignment has ended; change its Valid Until date to give it again'),
+    assignmentNotStarted: t('console.identityImport.notSaved.assignmentNotStarted', 'already assigned, but it only starts on its Valid From date'),
+    laterStepFailed: t('console.identityImport.notSaved.laterStepFailed', 'the user holds it, but a later step failed after it was saved'),
   };
   const partText = (part: IdentityNotSavedPart): string => {
     if (part.unreadable) return `${kinds[part.kind]}: ${t('console.identityImport.notSaved.unreadable', 'the cell could not be read')}`;
     if (part.names.length === 0) return kinds[part.kind];
-    const names = part.names.map(({ name, reason, code }) => {
+    const names = part.names.map(({ name, reason, code, unit }) => {
       const label = part.kind === 'fields' ? objectFields?.[name]?.label || name : name;
       const why = reason ? reasons[reason] : code;
-      return why ? `${label} (${why})` : label;
+      return why ? `${label} (${why}${unit ? `: ${unit}` : ''})` : label;
     });
     return `${kinds[part.kind]}: ${names.join(', ')}`;
   };
@@ -309,7 +349,7 @@ function IdentityImportPasswords({ serverResult }: { serverResult?: ImportRecord
       </div>
       <div>
         <Button variant="outline" size="sm" onClick={handleDownload} data-testid="identity-import-passwords-download">
-          <Download className="mr-1 h-4 w-4" />
+          <Download className="me-1 h-4 w-4" />
           {t('console.identityImport.passwordsDownload', 'Download CSV')} ({entries.length})
         </Button>
       </div>
@@ -343,8 +383,18 @@ export const PROFILE_FIELDS_NOT_OFFERED: readonly string[] = ['image', 'locale']
  *  the cell is a key, not the `sys_user` lookup id the field stores. Its help
  *  is the options panel's `managerHint`.
  *
- *  This list is the endpoint's own column set: a test reads
- *  `admin-import-users.ts` in `@objectstack/plugin-auth` and fails when the two
+ *  `business_unit` (objectstack#44077) names the user's business unit by its
+ *  code or name; the endpoint adds the user to it after the row lands and holds
+ *  the row's positions there. A served `sys_user` field of that name keeps the
+ *  column, as it does at the endpoint for a package's field: it is offered as
+ *  any added field is, and the unit is not. `businessUnitLabel` is the target's
+ *  label in the reader's language; its help is the options panel's
+ *  `businessUnitHint`. The dry run does not look units up, so a header is matched
+ *  to it only as a whole: a `Business Address` column stays unmapped
+ *  (`wholeHeaderOnly`, carried unnamed as `emailRule` is).
+ *
+ *  This list is the endpoint's own column set: a test reads the import sources
+ *  in `@objectstack/plugin-auth` and fails when the two
  *  drift (`identityImportFields.endpointColumns-34536.test.ts`).
  *
  *  After it come the fields an installed package adds to `sys_user`
@@ -355,7 +405,7 @@ export const PROFILE_FIELDS_NOT_OFFERED: readonly string[] = ['image', 'locale']
  *  interface is offered that way too; the endpoint does not save it, and the
  *  result step names it.
  *
- *  The flag is typed where it is written, against the wizard's own field type,
+ *  Each flag is typed where it is written, against the wizard's own field type,
  *  and the return type does not name it. `ObjectView` passes this list or
  *  `importTargetFields`' list into the wizard's `fields` through one
  *  conditional, and that expression compiles only while this return type is a
@@ -365,16 +415,21 @@ export const PROFILE_FIELDS_NOT_OFFERED: readonly string[] = ['image', 'locale']
 export function identityImportFields(
   objectFields: ObjectFields,
   perms?: ImportFieldPerms | null,
+  businessUnitLabel = 'Business Unit',
 ): Array<{ name: string; label: string; type: string; required?: boolean }> {
   const label = (name: string, fallback: string) => objectFields?.[name]?.label || fallback;
   const email: ImportWizardProps['fields'][number] = {
     name: 'email', label: label('email', 'Email'), type: 'email', emailRule: 'identity',
+  };
+  const businessUnit: ImportWizardProps['fields'][number] = {
+    name: 'business_unit', label: businessUnitLabel, type: 'text', wholeHeaderOnly: true,
   };
   const own = [
     email,
     { name: 'phone_number', label: label('phone_number', 'Phone Number'), type: 'text' },
     { name: 'name', label: label('name', 'Name'), type: 'text' },
     { name: 'role', label: label('role', 'Platform Role'), type: 'text' },
+    ...(objectFields?.business_unit ? [] : [businessUnit]),
     { name: 'positions', label: 'Positions', type: 'text' },
     { name: 'manager_id', label: label('manager_id', 'Manager'), type: 'text' },
   ];

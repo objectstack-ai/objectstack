@@ -27,10 +27,9 @@
  *
  * The SQLite cell always runs. The PostgreSQL and MySQL cells run where
  * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set and are a named skip
- * otherwise; no CI job provisions them for this package (the live servers are
- * attached to `driver-sql`'s suite, where the range's edges are pinned per
- * dialect in `sql-driver-20264-temporal-year-range.test.ts`). Each live cell
- * owns one table, dropped before and after.
+ * otherwise; CI sets both (the range's edges are pinned per dialect in
+ * `sql-driver-20264-temporal-year-range.test.ts`). Each live cell owns one
+ * table, dropped before and after.
  *
  * [#20280] A MySQL `DATETIME` in years 0001..0099 is stored right and read
  * back a century late through mysql2's instant parser, which ADR-0053 D-F2

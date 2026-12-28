@@ -116,7 +116,9 @@ export const SysMetadataCommitObject = ObjectSchema.create({
       label: 'Items',
       required: false,
       readonly: true,
-      description: 'JSON: [{ type, name, existedBefore, prevVersion }] — the revert plan.',
+      description:
+        "What this commit changed, as JSON: each item's type, its name, whether it existed before, and its " +
+        'previous version. Used to undo the commit.',
     }),
 
     /** Number of artifacts in `items` (denormalized for list views). */

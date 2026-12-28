@@ -48,11 +48,9 @@ ObjectQL must not contain any logic specific to a particular language (e.g., Nod
 
 ### The Benefit
 
-This ensures that an ObjectStack application defined today can theoretically run on:
-
-- A Node.js server with PostgreSQL (Today's Standard)
-- A Python server with SQLite (AI/Data Science)
-- A Rust WASM module in the browser (Local-First)
+This keeps an ObjectStack application independent of any one engine. The same
+definition runs on SQLite, PostgreSQL or MySQL today, and a new runtime is built
+by implementing the specification, not by changing the application.
 
 ---
 

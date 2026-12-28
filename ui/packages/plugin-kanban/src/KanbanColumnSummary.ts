@@ -9,7 +9,7 @@
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
 import { isEmptyValue } from '@object-ui/core';
-import type { KanbanLaneAggregate, LaneFigure } from './KanbanLaneStatistic';
+import type { KanbanLaneAggregate, LaneFigure, LaneUnits } from './KanbanLaneStatistic';
 
 /**
  * The per-lane total a board's column headers paint (objectui#11629).
@@ -54,9 +54,17 @@ export interface KanbanColumnSummary {
    * Paints a figure through the field's own cell renderer — the one the cards
    * use for that field — so a currency field totals as currency and a number
    * field keeps its declared `scale`. No format code of its own. A figure is a
-   * number, or the stored value a `min` / `max` answers over a date.
+   * number, or the stored value a `min` / `max` answers over a date. `unit` is
+   * the one unit of a lane whose records name their own ({@link unitOf}).
    */
-  renderTotal: (total: number | string) => ReactNode;
+  renderTotal: (total: number | string, unit?: string) => ReactNode;
+  /**
+   * objectstack#44733 (ADR-0144 D6, ADR-0158 U7 R1) — the unit a card holds
+   * the field in, present only when each record names its own (a `record`-mode
+   * amount or quantity). A lane that holds more than one then draws no total,
+   * as a list's footer draws none.
+   */
+  unitOf?: (card: Record<string, unknown>) => string | undefined;
   /**
    * objectstack#36370 — what the lane computes (absent ⇒ `sum`, the
    * `summarizeField` total) and where it is drawn: `header`, beside the count
@@ -79,6 +87,8 @@ export interface KanbanColumnSummary {
    * answer — and the other three draw nothing.
    */
   figures?: Readonly<Record<string, LaneFigure>> | null;
+  /** Each lane's unit over the records `figures` covers, beside {@link unitOf}. */
+  units?: LaneUnits | null;
 }
 
 export const KanbanColumnSummaryContext = createContext<KanbanColumnSummary | null>(null);

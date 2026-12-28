@@ -16,12 +16,27 @@ import {
   isExitSignal,
   errorCodeFields,
 } from '../../utils/format.js';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
+import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
+import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT } from '../../utils/sealed-object-run.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { describeDriverSqliteFile } from '../../utils/connection-display.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
-import { refuseUndeclaredObjects } from '../../utils/migrate-object-scope.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  flushBeforeWriting,
+  installedPackagesOf,
+  printInstalledPackages,
+  refuseObjectOutOfReach,
+  refuseWithoutAppObjects,
+  rewritingBoot,
+  REWRITE_SKIPPED_SCHEMA_SYNC_NOTE,
+  skippedSchemaSyncField,
+  verifiedRunIncomplete,
+  withoutCleanAnswer,
+} from '../../utils/installed-packages-reading.js';
 // Type-only, so the heavy engine package is still loaded lazily below.
 import type { RecordCurrencyBackfillEngine } from '@objectstack/objectql';
 
@@ -97,6 +112,17 @@ async function confirm(question: string): Promise<boolean> {
  * A database whose rows belong to one organization runs as it always did.
  * The scope, the refusal and the counts are the engine function's; this
  * command parses the flags and prints.
+ *
+ * The apps installed on the deployment (`os package install`, Setup) are
+ * composed as the served boot registers them, so `--object` takes an
+ * installed app's object. A name the boot does not declare is refused before
+ * any row is read, and while an installed app could not be read, or the host
+ * config could not be loaded, the refusal says that the object may be one of
+ * theirs; an installed app's object kept in a datasource this boot cannot
+ * connect is refused too (`refuseObjectOutOfReach`). While one could not be
+ * read the run never answers that there is nothing to do
+ * (`verifiedRunIncomplete`); `--json` carries `installedPackages` and
+ * `incomplete`.
  */
 export default class MigrateRecordCurrencyCodes extends Command {
   static override description =
@@ -151,9 +177,18 @@ export default class MigrateRecordCurrencyCodes extends Command {
       description: 'Safety bound on rows read — exceeding it truncates the walk',
     }),
     json: Flags.boolean({ description: 'Output as JSON (implies non-interactive; requires --yes to apply)' }),
+    'sealer-stopped': sealerStoppedFlag,
   };
 
+  /** This command's own boot, and the process exit when a sealed object made it load the host. */
+  private readonly own = new OwnBoot();
+
   async run(): Promise<void> {
+    await this.migrate();
+    await this.own.leave();
+  }
+
+  private async migrate(): Promise<void> {
     const { flags } = await this.parse(MigrateRecordCurrencyCodes);
     const timer = createTimer();
     const apply = flags.apply;
@@ -232,22 +267,33 @@ export default class MigrateRecordCurrencyCodes extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
     }
 
-    let stack;
+    let stack: SchemaStack;
     try {
-      // The dry run boots read-only, as `summary-nulls` does; `--apply` keeps
-      // the plain boot, because the tables must exist before it writes.
-      stack = await bootSchemaStack({
+      // The deployment's composition with the apps installed on it, whose
+      // datasources are connected as `os serve` connects them, so `--object`
+      // takes an installed app's object. The dry run boots read-only; `--apply`
+      // holds its DDL back and runs it before it writes, since the tables must
+      // exist then and an installed app's objects are bound to their driver
+      // only so (`rewritingBoot`).
+      stack = await this.own.start(async () => flushBeforeWriting(await bootSchemaStack({
         jsonOutput: flags.json,
         databaseUrl: flags['database-url'],
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
         extraPlugins: await buildDataMigrationPlugins(),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
-      });
+        ...rewritingBoot(apply),
+      }), apply));
     } catch (error: any) {
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
       return;
     }
+
+    // Before any work: the run a skipped sync breaks (a declared column the remote lacks, read by name)
+    // fails in its walk, so the note is printed now, not with the answer (`os migrate apply` alike).
+    if (!flags.json && stack.schemaSync === 'skipped') printWarning(REWRITE_SKIPPED_SCHEMA_SYNC_NOTE);
 
     try {
       const engine: RecordCurrencyBackfillEngine & { getConfigs?(): Record<string, unknown> } =
@@ -259,13 +305,12 @@ export default class MigrateRecordCurrencyCodes extends Command {
       // for a real object: say what is missing instead.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the walk would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
-      refuseUndeclaredObjects([flags.object], loadedObjects);
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'walk');
+      // What this boot could not read: an installed app, or the host config that says which apps there are.
+      const unloadable = describeUnloadableHostConfig(stack.composition);
+      // [#21644] A name this boot does not declare, or an installed app's object it cannot reach, is refused
+      // before any row is read, with why (an app that could not be read may declare it).
+      refuseObjectOutOfReach(stack.kernel, stack.composition, unloadable, flags.object, loadedObjects);
 
       const { backfillRecordCurrencyCodes, formatRecordCurrencyBackfillReport } = await import('@objectstack/objectql');
 
@@ -274,23 +319,48 @@ export default class MigrateRecordCurrencyCodes extends Command {
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
 
-      const report = await backfillRecordCurrencyCodes(engine, logger, {
-        object: flags.object,
-        field: flags.field,
-        code: flags.code,
+      const report = await runWithSealedObjects({
+        command: 'os migrate record-currency-codes',
+        own: this.own,
+        candidates: [flags.object],
         apply,
-        organizationId: flags.org,
-        ...(flags['all-organizations'] ? { allOrganizations: true } : {}),
-        maxRecords: flags['max-records'],
+        sealerStopped: flags['sealer-stopped'],
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        warn: (line) => logger.warn(line),
+        walk: ({ engine, apply, rehearsal }) => backfillRecordCurrencyCodes(engine, rehearsal ? QUIET : logger, {
+          object: flags.object,
+          field: flags.field,
+          code: flags.code,
+          apply,
+          organizationId: flags.org,
+          ...(flags['all-organizations'] ? { allOrganizations: true } : {}),
+          maxRecords: flags['max-records'],
+        }),
       });
+      stack = this.own.stack;
+      // While an installed app could not be read, or the host config could not be loaded, what that app
+      // declares is missing from this answer, so it never says there is nothing to do (`verifiedRunIncomplete`).
+      const incomplete = verifiedRunIncomplete(stack.composition, `No ${report.object}.${report.field} amount without its currency code was found`, unloadable);
 
       if (flags.json) {
-        await emitJson({ database: stack.dbLabel, apply, report, duration: timer.elapsed() });
-        if (report.failures.length > 0) this.exit(1);
+        await emitJson({
+          database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // On a transport that cannot hold DDL back, `--apply` created no table or column.
+          ...skippedSchemaSyncField(stack),
+          // Why the answer does not cover the whole deployment, or `null`.
+          incomplete: incomplete?.error ?? null,
+          apply,
+          report,
+          duration: timer.elapsed(),
+        });
+        if (report.failures.length > 0 || sealedRowsFail(report)) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its objects were not read.');
       console.log('');
       // The report's dry-run line claims no row or table; on a SQLite file the
       // read-only boot's connect may still have switched the journal mode (its
@@ -299,11 +369,14 @@ export default class MigrateRecordCurrencyCodes extends Command {
         && describeDriverSqliteFile(stack.driver?.config) !== undefined
         ? ` ${JOURNAL_MODE_SWITCH_NOTE}`
         : '';
-      console.log(`${formatRecordCurrencyBackfillReport(report).join('\n')}${journalNote}`);
+      console.log(`${withoutCleanAnswer(formatRecordCurrencyBackfillReport(report), incomplete).join('\n')}${journalNote}`);
       console.log('');
 
+      printSealedRows(report);
       if (report.failures.length > 0) {
         printError(`${report.failures.length} row(s) could not be written — re-run to finish them.`);
+      } else if (sealedRowsFail(report)) {
+        printWarning(SEALED_ROWS_LEFT);
       } else if (report.truncated) {
         // The cap cut the walk short: neither "done" nor "nothing to do" is known.
         printWarning(
@@ -318,12 +391,14 @@ export default class MigrateRecordCurrencyCodes extends Command {
         );
       } else if (!apply && report.codeless > 0) {
         printInfo(`Dry run only — ${report.codeless} row(s) would get ${report.code}. Re-run with --apply.`);
+      } else if (incomplete !== null) {
+        printWarning(incomplete.answer);
       } else {
         printSuccess(`Nothing to backfill — every ${report.object}.${report.field} amount has its currency code.`);
       }
       console.log(chalk.dim(`  ${timer.display()}`));
       console.log('');
-      if (report.failures.length > 0) this.exit(1);
+      if (report.failures.length > 0 || sealedRowsFail(report)) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       // The refusal of an unscoped run over several organizations carries each one's counts.
@@ -331,7 +406,7 @@ export default class MigrateRecordCurrencyCodes extends Command {
         Array.isArray(error?.organizations) ? error.organizations : undefined;
       if (flags.json) {
         await emitJson(
-          { error: error.message, ...errorCodeFields(error), ...(organizations ? { organizations } : {}) },
+          { error: error.message, ...errorCodeFields(error), ...skippedSchemaSyncField(stack), ...(organizations ? { organizations } : {}) },
           0,
           { compact: true },
         );
@@ -362,7 +437,7 @@ export default class MigrateRecordCurrencyCodes extends Command {
       printError(`${error.message || String(error)}${journalNote}`);
       this.exit(1);
     } finally {
-      await stack.shutdown();
+      await this.own.stop();
     }
   }
 }

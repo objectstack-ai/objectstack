@@ -535,7 +535,8 @@ export const ApprovalNodeApproverSchema = lazySchema(() => strictObject(
   resolveAs: z.enum(['user', 'department', 'position', 'team']).optional()
     .describe(
       "Expression steps only: what the expression's results name. By default each result is a person; "
-      + 'choose departments, positions or teams to make all their members approvers.',
+      + 'choose departments, positions or teams to make their members approvers. In an organization with several '
+      + "companies, a position asks only its holders nearest to the record's company.",
     ),
   /**
    * Optional group label (#3266). With `behavior: 'per_group'`, approvers that
@@ -607,8 +608,9 @@ export const DecisionOutputDefSchema = lazySchema(() => strictObject(
    * through the lookup the `expression` approver with the matching `resolveAs`
    * expands them with:
    * `user`, `department` and `team` by record id, `position` by the machine
-   * name of a position someone in the request's organization holds (a name
-   * nobody holds is refused). A `text` output is judged by shape only. A
+   * name of a position someone in the request's organization holds, or, where it
+   * has several companies, someone the record's company leads to (a name nobody
+   * there holds is refused). A `text` output is judged by shape only. A
    * decision whose output does not match is refused with
    * `400 VALIDATION_FAILED` naming `outputs.<key>`, before any write — no
    * decision is recorded and the request stays pending.
@@ -1091,6 +1093,76 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   restorePriorValues: z.boolean().default(true).describe(
     'Put the record back to its values before the save that started the approval when a request of this step is '
     + 'rejected, recalled or abandoned; only an approval started by an update of the record has values to put back',
+  ),
+
+  /**
+   * [#45520] Who tells the submitter how the approval ended: the platform (the
+   * default) or this flow, for both outcomes or for one of them. A flow whose
+   * own `notify` step tells the submitter sets it, so that one decision does
+   * not reach them twice (`approval.approved` / `approval.rejected` beside the
+   * flow's own notice).
+   *
+   * - **The outcomes are set apart** because a flow often tells the submitter
+   *   only one of them: `flow_on_approve` and `flow_on_reject` are named for
+   *   the step's `approve` and `reject` out-edges, and the platform keeps
+   *   telling the other outcome.
+   * - **The step whose decision ended the approval counts**, since its edge is
+   *   the one that leads to the flow's `notify` step. A step that is left on
+   *   the default costs a second notice, never silence.
+   * - **Read from the request's opening snapshot**, as every setting of the
+   *   step is, so it belongs to the flow version the waiting run goes on in.
+   * - **Nothing checks that the flow sends something.** The platform's notice
+   *   is off for the outcome this names, also when the flow's own notice fails
+   *   or is never reached.
+   * - **Not {@link ApprovalEscalation.notifySubmitter}**, which is about a
+   *   missed deadline and also covers the escalation's own automatic decision.
+   *
+   * Read by `plugin-approvals` (`ApprovalNotifier.notifyDecisionOutcome`).
+   */
+  outcomeNotice: z.enum(['platform', 'flow', 'flow_on_approve', 'flow_on_reject']).default('platform').describe(
+    'Who tells the person who submitted the request how it ended. By default the platform tells them, in their '
+    + 'inbox and by e-mail. Choose the flow when it sends its own notice, for both outcomes or only when the request '
+    + 'is approved or rejected, so that they are not told twice; the platform then sends nothing for that outcome '
+    + 'and does not check that the flow really sends something. It is read on the step whose decision ends the '
+    + "approval. 'platform' (default) sends the platform's notice; 'flow' leaves both outcomes to the flow; "
+    + "'flow_on_approve' leaves only an approval to it, 'flow_on_reject' only a rejection",
+  ),
+
+  /**
+   * [#46496] Who, beside an administrator, may take a waiting request of this
+   * step back (recall it): only the person who submitted it (`submitter`, the
+   * default), or also whoever may edit the record (`record_editors`), so that
+   * a colleague can release a record whose submitter is away.
+   *
+   * - **"May edit the record"** is the platform's own judgement of an update
+   *   of that record by that person, asked when they recall
+   *   (`ISecurityService.explain`, `allowed` and `record.visible` both true),
+   *   as attachments and comments ask it. The approval's own lock is no part
+   *   of it. It is about the record, not about each field or validation rule,
+   *   and on an object everyone may edit it is everyone.
+   * - **A person of the organization only**: an agent, a service principal, a
+   *   guest and an external member are not admitted by it.
+   * - **A pending request only.** A returned request stays with its submitter:
+   *   its record is not locked.
+   * - **What the colleague sees** before the recall is the request row, not its
+   *   snapshot, history, comments or files. That read is the object's own
+   *   switch, `enable.approvalsVisibleToReaders`.
+   * - **The record goes back** by {@link ApprovalNodeConfig}'s
+   *   `restorePriorValues`, also in fields the colleague may not write.
+   * - **Read from the request's opening snapshot**, as every setting of the
+   *   step is; anything but the literal `record_editors` there reads as
+   *   `submitter`.
+   *
+   * Read by `plugin-approvals` (`approval-service/record-editor-recall.ts`).
+   */
+  recallBy: z.enum(['submitter', 'record_editors']).default('submitter').describe(
+    'Who may take a waiting request back, beside an administrator, who always can. By default only the person who '
+    + 'submitted it. Choose the people who may edit the record when a colleague must be able to release it while that '
+    + 'person is away; on an object everyone may edit, that is everyone in the organization. Taking it back unlocks '
+    + 'the record and puts it back to its values before the save that started the approval, also in fields the '
+    + 'colleague may not change themselves, and the person who submitted it is told. It covers a waiting request '
+    + "only: one sent back for changes stays with its submitter. 'submitter' (default) is the submitter alone; "
+    + "'record_editors' adds everyone who may edit the record",
   ),
 
   /**

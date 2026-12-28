@@ -38,7 +38,7 @@ export interface IAuthService {
   /** Whether this deployment's auth gate is live. Optional. */
   isAuthGateActive?(): boolean;
 
-  /** Is the user an administrator in the organization, under any of ADR-0090 D12's three kinds? Optional. */
+  /** Is the user an administrator in the organization, under any of the three kinds? Optional. */
   isOrganizationAdministrator?(userId: string, organizationId: string | undefined): Promise<boolean>;
 
   /** Verify an OAuth 2.1 access token from the embedded AS (MCP surface); the optional `organizationId` is the organization the user's OAuth consent bound, absent for a token minted before consents bound an organization. Optional. */
@@ -67,7 +67,7 @@ Everything after `verify` is optional, and each optional member describes a capa
 - **`verifyMcpAccessToken()` and `recordMcpAccessTokenUse()`** split verifying a token from admitting the call. The MCP door verifies first, then applies its own refusals (a banned subject, an authorization store it could not read), and only for a call it admits hands the verified principal back to `recordMcpAccessTokenUse()`. So a refused call is never recorded as a use of the grant (the coarse "last used" time the authorized-clients reads show). Admitting is the decision about who calls, not every later verdict: a refusal of what the admitted principal then asks for (a 403 `insufficient_scope` for a token that grants none of the MCP tool families, a tool or an action its scopes do not reach) is still a use, and is recorded.
 - **`resolveClientAddress()`** is the one reading of a request's client address. A forwarded header (`X-Forwarded-For`, `X-Real-IP`) counts only when the deployment declares `server.trustProxy`, and under its trusted-network form (`{ networks, header }`) only when the transport's peer address is also inside the declared `networks`: both the peer and the declaration are needed. Otherwise the address is the transport's own peer address. A door hands the auth service the two facts it holds (`AuthRequestTransport`) and never reads a forwarded header as an address itself. The `credential_use` audit row records the address this member establishes, and `recordMcpAccessTokenUse()` establishes it the same way from its `transport` argument.
 
-`isOrganizationAdministrator()` is the one reading of "is this user an administrator in this organization": it answers true for ADR-0090 D12's three kinds (tenant-level, organization-level and delegated, a delegated grant that cannot be read counting as an administrator), and the multi-factor requirement's `administrators` level asks this same member, so a caller outside the auth provider gets the gate's own answer.
+`isOrganizationAdministrator()` is the one reading of "is this user an administrator in this organization": it answers true for three kinds (tenant-level, organization-level and delegated, a delegated grant that cannot be read counting as an administrator), and the multi-factor requirement's `administrators` level asks this same member, so a caller outside the auth provider gets the gate's own answer.
 
 ---
 

@@ -28,6 +28,7 @@ import { Badge } from '@object-ui/components';
 import { formatDateTime } from '@object-ui/core';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
+import { FilePreviewHostContext, isViewOnlyRefusal } from '@object-ui/fields';
 import { useObjectTranslation } from '@object-ui/react';
 import { Loader2, Paperclip, ShieldAlert } from 'lucide-react';
 import type { ApprovalActionKind, ApprovalActionRow } from '@objectstack/spec/contracts';
@@ -212,12 +213,28 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
    * follow-up): open the tab synchronously, then point it at the URL.
    */
   const authFetch = React.useMemo(() => createAuthenticatedFetch(), []);
+  const host = React.useContext(FilePreviewHostContext);
   const openAttachment = React.useCallback(async (att: ApprovalActionAttachmentLite) => {
+    // The console's own page for the file, where the screen is marked or this
+    // person may view the file and not download it (objectstack#46121).
+    const pageHref = host?.pageHref({ id: att.id, name: att.name || att.id, mimeType: att.mimeType, size: att.size });
+    if (host?.marked && pageHref) {
+      window.open(pageHref, '_blank', 'noopener');
+      return;
+    }
     const win = window.open('', '_blank', 'noopener');
     try {
       const base = String((import.meta as any).env?.VITE_SERVER_URL || '').replace(/\/$/, '');
       const res = await authFetch(`${base}/api/v1/storage/files/${encodeURIComponent(att.id)}/url`);
-      if (!res.ok) throw new Error(`HTTP_${res.status}`);
+      if (!res.ok) {
+        const refusal = await res.json().catch(() => null);
+        if (pageHref && isViewOnlyRefusal(refusal?.error ?? refusal)) {
+          if (win) win.location.href = pageHref;
+          else window.open(pageHref, '_blank', 'noopener');
+          return;
+        }
+        throw new Error(`HTTP_${res.status}`);
+      }
       const body = await res.json().catch(() => null);
       const raw = body?.data?.url ?? body?.url;
       if (!raw) throw new Error('NO_URL');
@@ -228,7 +245,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
       win?.close();
       toast.error(tr('attachmentOpenFailed', 'Could not open the attachment — please try again'));
     }
-  }, [authFetch, tr]);
+  }, [authFetch, host, tr]);
 
   const labelText = ([key, defaultValue]: readonly [string, string]): string => tr(key, defaultValue);
 
@@ -262,6 +279,10 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
         ? tr('systemActor', 'System')
         : a.actor_name ?? formatIdentity(a.actor_id);
 
+  /** The whole id on hover, only where the line itself has no name and shows the id shortened. */
+  const unnamedActorId = (a: ApprovalActionLite): string | undefined =>
+    a.actor_name || a.actor_id === 'system:sla' ? undefined : a.actor_id || undefined;
+
   const actionStepText = (a: ApprovalActionLite): string | null => stepText?.(a) ?? null;
 
   // The people an out-of-office substitution names, looked up by user id in
@@ -285,7 +306,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
   ) : actions.length === 0 ? (
     <div className="text-xs text-muted-foreground">{tr('noActions', 'No actions yet.')}</div>
   ) : (
-    <ol className="relative space-y-3 pl-5 before:absolute before:left-[7px] before:top-1 before:bottom-1 before:w-px before:bg-border">
+    <ol className="relative space-y-3 ps-5 before:absolute before:start-[7px] before:top-1 before:bottom-1 before:w-px before:bg-border">
       {actions.map((a) => {
         const ooo = oooSubstituteNames(a, directory);
         return (
@@ -296,7 +317,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
               reports; an override gets the amber attention dot instead,
               so the distinction survives a glance down the timeline. */}
           <span
-            className={`absolute -left-[18px] top-1 h-3 w-3 rounded-full ring-2 ring-background ${
+            className={`absolute -start-[18px] top-1 h-3 w-3 rounded-full ring-2 ring-background ${
               isViaOverrideRow(a) ? 'bg-amber-500'
                 : isRefusedRestore(a) ? REFUSED_RESTORE_DOT
                 : isUnchangedRestore(a) ? UNCHANGED_RESTORE_DOT
@@ -308,7 +329,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
           <div className="flex items-baseline gap-1.5 flex-wrap">
             <span className="font-medium">{actionText(a)}</span>
             <span className="text-muted-foreground">·</span>
-            <span title={a.actor_id || ''}>{actorName(a)}</span>
+            <span title={unnamedActorId(a)}>{actorName(a)}</span>
             {/* The marker framework#4466 wrote and nothing read. Only an
                 explicit `via_override: true` earns it — see
                 `isViaOverrideRow` for why "not recorded" must not
@@ -329,7 +350,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
                 · {actionStepText(a)}
               </span>
             )}
-            <span className="ml-auto text-muted-foreground text-xs">
+            <span className="ms-auto text-muted-foreground text-xs">
               {formatDate(a.created_at, displayLocale)}
             </span>
           </div>
@@ -342,10 +363,10 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
             </div>
           )}
           {ooo ? (
-            // The stored note's ids stay on hover; the line names the people
-            // and the reason reads as the row's note.
+            // The line names the people and the reason reads as the row's note;
+            // the stored note itself names them by id, so it is not drawn.
             <>
-              <div className="text-muted-foreground mt-0.5" title={a.comment ?? undefined} data-testid="ooo-substitute-people">
+              <div className="text-muted-foreground mt-0.5" data-testid="ooo-substitute-people">
                 {tr('reassignFromTo', 'from {{from}} to {{to}}', {
                   from: ooo.from,
                   to: ooo.to,

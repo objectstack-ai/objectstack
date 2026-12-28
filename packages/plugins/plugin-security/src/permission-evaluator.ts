@@ -359,6 +359,34 @@ export class PermissionEvaluator {
 
 
   /**
+   * [ADR-0148 D2] Does `allowDeleteOwn` itself let the holder of
+   * `permissionSets` delete a record of the object they OWN?
+   *
+   * Apart from {@link checkObjectPermission} on purpose. That method answers
+   * whether the caller may delete the object's records, and for a holder of
+   * this key alone the answer stays `false`: the key says nothing until the
+   * record and its owner are known. Its one reader is the by-id delete
+   * (`own-delete-admission.ts`), which reads the stored owner before it admits
+   * anything on this answer.
+   *
+   * Read from the key alone, never from the `allowDelete` or Modify All that
+   * imply it in the spec fold: a caller holding one of those is admitted by it,
+   * for every record, and none of this rule's own terms may reach them. Read
+   * from an object's own entry alone, never from `'*'`: the parse refuses the
+   * key there, so one a stored set carries grants nothing. Bounded by the read
+   * the object grants, as edit and delete are.
+   */
+  grantsOwnDelete(
+    objectName: string,
+    permissionSets: PermissionSet[],
+    opts: { isPrivate?: boolean } = {},
+  ): boolean {
+    if (objectName === '*') return false;
+    return permissionSets.some((ps) => ps.objects?.[objectName]?.allowDeleteOwn === true)
+      && this.checkObjectPermission('find', objectName, permissionSets, opts);
+  }
+
+  /**
    * [ADR-0090 Addendum] Do `permissionSets` state the grant of `operation`, a
    * write, on the object? Unlike {@link checkObjectPermission} it does not ask
    * for the read an edit or a delete also needs: that half may come from a set
@@ -398,6 +426,10 @@ export class PermissionEvaluator {
    * owner-only baseline owner-scoped objects already enforce); the WIDEST wins.
    * Returns 'org' when no set grants the op (the caller denies separately, so
    * the value is unused).
+   *
+   * ⛔ `company` is not on this order: it goes by the record's company, not by
+   * its owner. A set that declares it and nothing wider answers `own` here, and
+   * {@link declaresCompanyDepth} says the rest.
    */
   getEffectiveScope(
     opClass: 'read' | 'write',
@@ -416,7 +448,7 @@ export class PermissionEvaluator {
       if (opClass === 'read' && (op.viewAllRecords || op.modifyAllRecords)) return 'org';
       if (opClass === 'write' && op.modifyAllRecords) return 'org';
       const s = opClass === 'read' ? op.readScope : op.writeScope;
-      const rank = s ? RANK[s as keyof typeof RANK] : RANK.own;
+      const rank = s && s !== 'company' ? RANK[s as keyof typeof RANK] : RANK.own;
       if (rank > widest) widest = rank;
     }
     if (!matched) return 'org';
@@ -458,10 +490,29 @@ export class PermissionEvaluator {
       if (opClass === 'write' && op.modifyAllRecords) return 'org';
       const s = opClass === 'read' ? op.readScope : op.writeScope;
       if (!s) continue;
-      const rank = RANK[s as keyof typeof RANK];
+      const rank = s === 'company' ? RANK.own : RANK[s as keyof typeof RANK];
       if (rank != null && rank > widest) widest = rank;
     }
     return widest < 0 ? undefined : ORDER[widest];
+  }
+
+  /**
+   * [ADR-0117 D6] Does one of these sets declare the `company` depth for an
+   * operation class? Asked beside {@link getDeclaredScope}, whose order it is
+   * not on: `org`, View All and Modify All cover it, and every other depth
+   * stands beside it. {@link resolveRecordDepth} (`record-depth.ts`) turns it
+   * into the companies of the post that brings it.
+   */
+  declaresCompanyDepth(
+    opClass: 'read' | 'write',
+    objectName: string,
+    permissionSets: readonly PermissionSet[],
+    opts: { isPrivate?: boolean } = {},
+  ): boolean {
+    return permissionSets.some((ps) => {
+      const op: any = resolveObjectPermission(ps, objectName, opts.isPrivate ?? false);
+      return (opClass === 'read' ? op?.readScope : op?.writeScope) === 'company';
+    });
   }
 
   /**

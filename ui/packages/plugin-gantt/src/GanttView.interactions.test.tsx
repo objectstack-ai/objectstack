@@ -9,6 +9,7 @@
 import React from 'react';
 import { render, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { I18nProvider } from '@object-ui/react';
 import { GanttView, type GanttTask } from './GanttView';
 
 beforeEach(() => {
@@ -177,6 +178,32 @@ describe('GanttView keyboard navigation', () => {
     expect(container.querySelector('[data-testid="gantt-task-bar-c"]')).toBeFalsy();
     fireEvent.keyDown(body, { key: 'ArrowRight' }); // expand
     expect(container.querySelector('[data-testid="gantt-task-bar-c"]')).toBeTruthy();
+  });
+});
+
+describe('the tree keys in a right-to-left page (objectstack#44676)', () => {
+  it('Left opens a summary row and Right closes it', () => {
+    const tasks = [
+      makeTask('p', '2024-06-03T00:00:00.000Z', '2024-06-05T00:00:00.000Z'),
+      makeTask('c', '2024-06-04T00:00:00.000Z', '2024-06-08T00:00:00.000Z', { parent: 'p' }),
+    ];
+    const { container, unmount } = render(
+      <I18nProvider config={{ defaultLanguage: 'ar', detectBrowserLanguage: false }} persistLanguage={false}>
+        <GanttView tasks={tasks} startDate={new Date('2024-06-01T00:00:00.000Z')} endDate={new Date('2024-06-30T00:00:00.000Z')} />
+      </I18nProvider>,
+    );
+    const body = container.querySelector('[data-testid="gantt-body"]') as HTMLElement;
+    const child = () => container.querySelector('[data-testid="gantt-task-bar-c"]');
+    fireEvent.keyDown(body, { key: 'ArrowDown' }); // select p
+    fireEvent.keyDown(body, { key: 'ArrowLeft' }); // already open
+    expect(child()).toBeTruthy();
+    fireEvent.keyDown(body, { key: 'ArrowRight' }); // collapse
+    expect(child()).toBeFalsy();
+    fireEvent.keyDown(body, { key: 'ArrowLeft' }); // expand
+    expect(child()).toBeTruthy();
+    unmount();
+    document.documentElement.removeAttribute('dir');
+    document.documentElement.removeAttribute('lang');
   });
 });
 

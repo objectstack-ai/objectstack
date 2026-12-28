@@ -742,7 +742,7 @@ describe('the catalog activation door — a declared webhook', () => {
         declaredWebhooks: {
             async declaredWebhookNamed(name: string) {
                 return declared[name]
-                    ? { webhook: { name }, active: true, ...declared[name] }
+                    ? { webhook: { name, triggers: ['create'] }, active: true, ...declared[name] }
                     : null;
             },
         },
@@ -827,7 +827,7 @@ describe('the catalog activation door — a declared webhook two packages declar
      * no such read.
      */
     const bootWith = (holders: string[], rows: Row[] = [], every?: string[]) => {
-        const slots = holders.map((packageId) => ({ webhook: { name: HOOK }, packageId, active: true }));
+        const slots = holders.map((packageId) => ({ webhook: { name: HOOK, triggers: ['create'] }, packageId, active: true }));
         const h = boot('single', {}, {
             declaredWebhooks: {
                 ...(every ? { async holdersOf(name: string) { return name === HOOK ? every : []; } } : {}),
@@ -1219,7 +1219,7 @@ describe('[#37864] the no-ledger 501 names every activation type\'s noun in the 
         ['sharing_rule', RULE, {}, { sharingRules: { async declaredRuleNamed(n: string) { return n === RULE ? declared(n) : null; } } }],
         ['webhook', HOOK, {}, {
             declaredWebhooks: {
-                async declaredWebhookNamed(n: string) { return n === HOOK ? { webhook: { name: n }, active: true, packageId: 'crm' } : null; },
+                async declaredWebhookNamed(n: string) { return n === HOOK ? { webhook: { name: n, triggers: ['create'] }, active: true, packageId: 'crm' } : null; },
             },
         }],
         ['queue', QUEUE, {}, { 'ownership-queue': { async declaredQueueNamed(n: string) { return n === QUEUE ? declared(n) : null; } } }],

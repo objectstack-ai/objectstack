@@ -25,7 +25,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "작업",
-        help: "작업 유형(snake_case)",
+        help: "수행한 작업입니다. 예: ‘생성’, ‘수정’, ‘로그인’.",
         options: {
           create: "생성",
           read: "조회",
@@ -63,7 +63,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "개체",
-        help: "대상 개체(예: sys_user, project_task)"
+        help: "이벤트가 다룬 개체입니다."
       },
       record_id: {
         label: "레코드",
@@ -168,7 +168,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "개체",
-        help: "대상 개체의 짧은 이름(예: account, sys_user)"
+        help: "이 활동이 다루는 개체입니다."
       },
       record_id: {
         label: "레코드"
@@ -179,11 +179,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "원본 개체",
-        help: "이 활동이 파생된 원본 엔터티의 개체 이름(예: \"sys_email\")입니다. 활동이 대상 레코드 자체에 관한 것이면 null입니다."
+        help: "이 활동이 만들어진 원본 레코드의 개체입니다. 예: 이메일. 비어 있으면 활동이 대상 레코드 자체에 관한 것입니다."
       },
       source_id: {
         label: "원본 ID",
-        help: "원본 엔터티의 레코드 ID(source_object와 짝을 이룸)로, 타임라인에서 전체 이메일/통화/회의 레코드로 이동할 수 있게 합니다."
+        help: "이 활동이 만들어진 원본 레코드의 ID입니다. 레코드가 속한 개체는 ‘원본 개체’에 표시됩니다. 타임라인에서 전체 이메일, 통화, 회의를 여는 데 쓰입니다."
       },
       url: {
         label: "URL",
@@ -198,12 +198,12 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "JSON으로 직렬화된 추가 컨텍스트"
       },
       origin: {
-        label: "Origin",
-        help: "The app code that added this entry through the activity door, as \"<package>/<kind>:<name>\" (for example \"com.acme.crm/action:send_email\"). Empty on an entry not written through the activity door."
+        label: "출처 코드",
+        help: "이 항목을 추가한 앱 코드입니다. 패키지, 코드의 종류, 이름을 나타냅니다. 플랫폼이 추가한 항목과 앱 코드가 직접 기록한 항목은 비어 있습니다."
       },
       changed_fields: {
         label: "변경된 필드",
-        help: "기록된 변경의 키 집합입니다. 수정이면 기록된 이전/새 값이 가리키는 모든 필드이고, 그 밖의 행은 비어 있습니다. 쓰기 시점에 플랫폼이 기록하며, 읽는 사람에게 제공되는 필드로 좁혀서 제공됩니다. NULL은 아직 기록되지 않은 행입니다(`os migrate activity-changed-fields` 실행)."
+        help: "변경된 필드입니다. 업데이트에만 있고 그 밖에는 비어 있습니다. 플랫폼이 채우며, 볼 수 있는 권한이 있는 필드만 보입니다. 값이 전혀 없는 항목은 아직 채워지지 않은 것이므로 `os migrate activity-changed-fields`를 실행하세요."
       },
       milestone_key: {
         label: "마일스톤 키",
@@ -233,15 +233,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "스레드",
-        help: "스레드 식별자 — 관례상 `{object}:{record_id}` 형식(예: `account:9001`)"
+        help: "이 댓글이 속한 대화입니다. 보통 개체와 레코드 ID를 콜론으로 이은 값입니다. 예: `account:9001`."
       },
       object_name: {
         label: "상위 개체",
-        help: "`thread_id`가 가리키는 레코드의 개체 — 플랫폼이 기록하며 작성자가 쓰지 않습니다"
+        help: "‘스레드’가 가리키는 레코드의 개체입니다. 플랫폼이 채우며 작성자는 쓸 수 없습니다."
       },
       record_id: {
         label: "상위 레코드",
-        help: "`thread_id`가 가리키는 레코드의 ID — 플랫폼이 기록하며 작성자가 쓰지 않습니다"
+        help: "‘스레드’가 가리키는 레코드의 ID입니다. 플랫폼이 채우며 작성자는 쓸 수 없습니다."
       },
       parent_id: {
         label: "상위 댓글",
@@ -324,209 +324,209 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_audit_checkpoint: {
-    label: "Audit Checkpoint",
-    pluralLabel: "Audit Checkpoints",
-    description: "Signed Merkle checkpoints of the audit ledger. Written only by the platform sealer.",
+    label: "감사 체크포인트",
+    pluralLabel: "감사 체크포인트",
+    description: "감사 원장의 서명된 Merkle 체크포인트입니다. 플랫폼의 봉인 작업만 기록합니다.",
     fields: {
       id: {
-        label: "Checkpoint ID"
+        label: "체크포인트 ID"
       },
       sealed_object: {
-        label: "Sealed Object",
-        help: "The object whose rows this checkpoint seals"
+        label: "봉인된 개체",
+        help: "이 체크포인트가 행을 봉인하는 개체"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "체인 키",
+        help: "`org:`와 조직 ID. 어떤 조직과도 관련 없는 행은 `deployment`"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization this chain is about; empty for the deployment chain"
+        label: "조직",
+        help: "이 체인이 관련된 조직이며, 배포 체인이면 비어 있습니다"
       },
       sequence: {
-        label: "Sequence",
-        help: "Position in the chain, from 0"
+        label: "순번",
+        help: "체인에서의 위치(0부터 시작)"
       },
       kind: {
-        label: "Kind",
-        help: "A window sealed on time, or rows that arrived after their window was sealed",
+        label: "종류",
+        help: "제때 봉인된 시간 창, 또는 시간 창이 봉인된 뒤에 도착한 행",
         options: {
-          window: "Window",
-          late: "Late"
+          window: "시간 창",
+          late: "지연 도착"
         }
       },
       part_index: {
-        label: "Part",
-        help: "Place among the consecutive checkpoints of at most 10,000 rows its window (or late sealing) is cut into, from 0"
+        label: "파트",
+        help: "시간 창(또는 지연 봉인)은 최대 10,000행씩의 연속된 체크포인트로 나뉘며, 그중에서의 위치입니다(0부터 시작)"
       },
       final_part: {
-        label: "Final Part",
-        help: "Whether this is the last part of its window (or late sealing)"
+        label: "마지막 파트",
+        help: "해당 시간 창(또는 지연 봉인)의 마지막 파트인지 여부"
       },
       window_start: {
-        label: "Window Start"
+        label: "시간 창 시작"
       },
       window_end: {
-        label: "Window End"
+        label: "시간 창 종료"
       },
       sealed_through: {
-        label: "Sealed Through",
-        help: "The end of the last window the sealing pass had completed for every chain of the object"
+        label: "봉인 완료 시점",
+        help: "봉인 작업이 이 개체의 모든 체인에 대해 완료한 마지막 시간 창의 종료 시각"
       },
       leaf_count: {
-        label: "Leaf Count"
+        label: "리프 수"
       },
       row_ids: {
-        label: "Row IDs",
-        help: "JSON array of the sealed row ids"
+        label: "행 ID 목록",
+        help: "봉인된 행 ID의 JSON 배열"
       },
       leaf_hashes: {
-        label: "Leaf Hashes",
-        help: "JSON array of each sealed row's leaf hash, in the order of the row ids; checked against the signed root"
+        label: "리프 해시",
+        help: "봉인된 각 행의 리프 해시를 행 ID와 같은 순서로 담은 JSON 배열이며, 서명된 루트와 대조합니다"
       },
       root: {
-        label: "Merkle Root"
+        label: "Merkle 루트"
       },
       previous_digest: {
-        label: "Previous Digest",
-        help: "SHA-256 of the chain's previous checkpoint's signed body; empty for the first"
+        label: "이전 다이제스트",
+        help: "체인에서 바로 앞 체크포인트의 서명된 본문에 대한 SHA-256이며, 첫 체크포인트는 비어 있습니다"
       },
       columns: {
-        label: "Columns",
-        help: "JSON: the columns sealed in clear and as commitments"
+        label: "열",
+        help: "JSON: 평문으로 봉인된 열과 커밋먼트로 봉인된 열"
       },
       canon_version: {
-        label: "Canonical Form Version"
+        label: "정규 형식 버전"
       },
       seed_handle: {
-        label: "Seed Handle",
-        help: "The sys_secret row holding the sealed seed that salts the value columns of this checkpoint"
+        label: "시드 핸들",
+        help: "이 체크포인트의 값 열에 솔트를 적용할 때 쓰는 시드를 보관하는 비밀을 가리킵니다."
       },
       fencing_token: {
-        label: "Fencing Token"
+        label: "펜싱 토큰"
       },
       sealed_at: {
-        label: "Sealed At"
+        label: "봉인 일시"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "서명 키"
       },
       signature: {
-        label: "Signature"
+        label: "서명"
       }
     }
   },
   sys_audit_signing_key: {
-    label: "Audit Signing Key",
-    pluralLabel: "Audit Signing Keys",
-    description: "Public halves of the keys that sign audit checkpoints. Written only by the platform.",
+    label: "감사 서명 키",
+    pluralLabel: "감사 서명 키",
+    description: "감사 체크포인트에 서명하는 키의 공개 키 부분입니다. 플랫폼만 기록합니다.",
     fields: {
       id: {
-        label: "Key Row ID"
+        label: "키 행 ID"
       },
       fingerprint: {
-        label: "Fingerprint",
-        help: "The key id: lowercase hex SHA-256 of the raw public key"
+        label: "지문",
+        help: "키 ID: 원시 공개 키의 SHA-256(소문자 16진수)"
       },
       public_key: {
-        label: "Public Key",
-        help: "Raw Ed25519 public key, base64"
+        label: "공개 키",
+        help: "원시 Ed25519 공개 키(base64)"
       },
       status: {
-        label: "Status",
+        label: "상태",
         options: {
-          active: "Active",
-          retired: "Retired"
+          active: "활성",
+          retired: "사용 중지됨"
         }
       },
       created_at: {
-        label: "Created At"
+        label: "생성 일시"
       },
       retired_at: {
-        label: "Retired At"
+        label: "사용 중지 일시"
       },
       private_handle: {
-        label: "Private Key Handle",
-        help: "The sys_secret row holding the wrapped private half"
+        label: "개인 키 핸들",
+        help: "암호화된 개인 키를 보관하는 비밀을 가리킵니다."
       }
     }
   },
   sys_audit_amendment: {
-    label: "Audit Amendment",
-    pluralLabel: "Audit Amendments",
-    description: "Signed records of redactions and expiries of sealed audit rows. Written only by the platform.",
+    label: "감사 수정",
+    pluralLabel: "감사 수정",
+    description: "봉인된 감사 행의 가림 처리와 만료 삭제에 대한 서명된 기록입니다. 플랫폼만 기록합니다.",
     fields: {
       id: {
-        label: "Amendment ID"
+        label: "수정 ID"
       },
       kind: {
-        label: "Kind",
+        label: "종류",
         options: {
-          redaction: "Redaction",
-          expiry: "Expiry"
+          redaction: "가림 처리",
+          expiry: "만료 삭제"
         }
       },
       sealed_object: {
-        label: "Sealed Object"
+        label: "봉인된 개체"
       },
       chain_key: {
-        label: "Chain Key",
-        help: "`org:` and the organization id, or `deployment` for rows about no organization"
+        label: "체인 키",
+        help: "`org:`와 조직 ID. 어떤 조직과도 관련 없는 행은 `deployment`"
       },
       tenant_id: {
-        label: "Organization",
-        help: "The organization of the amended chain; empty for the deployment chain"
+        label: "조직",
+        help: "수정된 체인의 조직이며, 배포 체인이면 비어 있습니다"
       },
       amended_at: {
-        label: "Amended At"
+        label: "수정 일시"
       },
       checkpoint_sequence: {
-        label: "Checkpoint Sequence",
-        help: "The sequence, in this chain, of the checkpoint that sealed the row"
+        label: "체크포인트 순번",
+        help: "행을 봉인한 체크포인트의 이 체인 내 순번"
       },
       row_id: {
-        label: "Row ID"
+        label: "행 ID"
       },
       column_name: {
-        label: "Column"
+        label: "열"
       },
       sealed_commitment: {
-        label: "Sealed Commitment"
+        label: "봉인된 커밋먼트"
       },
       rewritten_commitment: {
-        label: "Rewritten Commitment"
+        label: "다시 쓴 커밋먼트"
       },
       rewritten_by: {
-        label: "Rewritten By",
-        help: "The migration that rewrote the value"
+        label: "다시 쓴 주체",
+        help: "값을 다시 쓴 마이그레이션"
       },
       first_sequence: {
-        label: "First Sequence"
+        label: "첫 순번"
       },
       last_sequence: {
-        label: "Last Sequence"
+        label: "마지막 순번"
       },
       covered_from: {
-        label: "Covered From"
+        label: "대상 기간 시작"
       },
       covered_to: {
-        label: "Covered To"
+        label: "대상 기간 종료"
       },
       last_removed_digest: {
-        label: "Last Removed Digest"
+        label: "마지막으로 제거된 다이제스트"
       },
       policy: {
-        label: "Policy",
-        help: "The retention policy that expired the range, e.g. archive.keep"
+        label: "정책",
+        help: "이 범위를 만료시킨 보존 정책(예: archive.keep)"
       },
       policy_value: {
-        label: "Policy Value"
+        label: "정책 값"
       },
       signing_key_id: {
-        label: "Signing Key"
+        label: "서명 키"
       },
       signature: {
-        label: "Signature"
+        label: "서명"
       }
     }
   }

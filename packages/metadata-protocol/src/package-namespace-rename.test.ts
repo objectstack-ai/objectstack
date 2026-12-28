@@ -324,6 +324,40 @@ describe('planNamespaceRename — a copied capability, and every grant and requi
 });
 
 
+describe('planNamespaceRename — a position\'s name has one definition (ADR-0150 D7)', () => {
+    const items: NamespaceRenameItem[] = [
+        { type: 'position', name: 'crm_lead', body: { name: 'crm_lead', label: 'Lead' } },
+        { type: 'position', name: 'field_lead', body: { name: 'field_lead', label: 'Field lead' } },
+    ];
+    const plan = (over: Partial<Parameters<typeof planNamespaceRename>[0]> = {}) => planNamespaceRename({
+        sourcePackageId: 'com.demo.crm', sourceNamespace: 'crm', targetNamespace: 'shop', items,
+        retryVerb: 'duplicate', sourceStaysInstalled: true, ...over,
+    });
+
+    it('beside its installed source, a prefixed position is copied under the target\'s prefix', () => {
+        expect(plan().rewrite('position', 'crm_lead', items[0]!.body)).toEqual({ item: { name: 'shop_lead', label: 'Lead' } });
+    });
+
+    it('a position the copy cannot rename is refused at its own name, with the rename that clears it', () => {
+        for (const type of ['position', 'positions']) {
+            const refused = plan().rewrite(type, 'field_lead', items[1]!.body) as { refusal: string };
+            expect(refused.refusal).toContain("Position 'field_lead' is not copied");
+            expect(refused.refusal).toContain("'com.demo.crm'");
+            expect(refused.refusal).toMatch(/then duplicate again\.$/);
+        }
+    });
+
+    it('a copy that keeps the source\'s namespace, or a source with none, renames no position, so each is refused', () => {
+        expect(plan({ targetNamespace: 'crm' }).rewrite('position', 'crm_lead', items[0]!.body)).toHaveProperty('refusal');
+        expect(plan({ sourceNamespace: undefined }).rewrite('position', 'crm_lead', items[0]!.body)).toHaveProperty('refusal');
+    });
+
+    it('CONTROL: the unmanaged import (source not installed) keeps an unprefixed position', () => {
+        expect(plan({ sourceStaysInstalled: undefined, retryVerb: 'install' }).rewrite('position', 'field_lead', items[1]!.body))
+            .toEqual({ item: { name: 'field_lead', label: 'Field lead' } });
+    });
+});
+
 describe('planNamespaceRename — a flow name follows the flow, at every site that calls it (#38595)', () => {
     const subflow = (name: string, calls: string) => ({
         name, label: name, type: 'autolaunched',

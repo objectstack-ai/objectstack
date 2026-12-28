@@ -41,8 +41,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "L’organisation à laquelle appartient cet octroi."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "Application de l’ensemble d’autorisations",
+        help: "L’application dont provient l’ensemble d’autorisations. Un octroi la nomme pour choisir entre des applications qui fournissent un ensemble de même nom ; sinon, la plateforme la renseigne. Vide lorsque l’ensemble a été créé ici, ou lorsque plusieurs applications fournissent un ensemble de ce nom et que l’octroi n’en nomme aucune."
       },
       granted_by: {
         label: "Accordé par",
@@ -132,7 +132,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "Délégué par",
-        help: "Le délégant dont cette ligne porte l’autorité (职务代理). Une ligne où delegated_from est renseigné n’est elle-même ni délégable ni auto-renouvelable — les chaînes sont coupées dans les deux sens."
+        help: "La personne dont cette affectation porte l’autorité pendant qu’une autre la remplace. Le remplaçant ne peut ni la déléguer à nouveau ni la prolonger."
       },
       last_certified_at: {
         label: "Dernière certification le",
@@ -195,7 +195,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "Décision pour le déploiement",
-        help: "True lorsqu’une personne détenant manage_metadata a accepté ou ignoré la suggestion pour tout le déploiement. Seule une ligne acceptée portant cette marque élargit le poste « Tout le monde » ; une ligne traitée sans elle a été constatée par le système, ou décidée par un administrateur du locataire avant que l’acceptation ne vaille pour tout le déploiement, et elle est rouverte sauf si la base de référence contient déjà l’ensemble."
+        help: "True lorsqu’une personne autorisée à gérer les métadonnées a accepté ou ignoré la suggestion pour tout le déploiement. Seule une ligne acceptée portant cette marque élargit le poste « Tout le monde » ; une ligne traitée sans elle a été constatée par le système, ou décidée par un administrateur du locataire avant que l’acceptation ne vaille pour tout le déploiement, et elle est rouverte sauf si la base de référence contient déjà l’ensemble."
       },
       resolved_by: {
         label: "Traitée par",

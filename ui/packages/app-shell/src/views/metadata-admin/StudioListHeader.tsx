@@ -43,7 +43,7 @@ export function StudioListHeader({ icon, title, badge, actions, toolbar }: Studi
           {title}
         </h1>
         {badge}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
           {actions}
           <HelpMenu inApp={false} triggerTestId="studio-list-help" />
           <StudioTitleRowEnd divider />

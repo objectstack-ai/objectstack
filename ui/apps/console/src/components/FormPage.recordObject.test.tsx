@@ -366,6 +366,8 @@ describe('an action of type `form` opens its form through the `form` read (#3708
     expect(metaReads.filter((u) => u.endsWith('/api/v1/meta/form/showcase_task.edit'))).toHaveLength(1);
     expect(metaReads.filter((u) => u.includes('/meta/view'))).toHaveLength(0);
 
+    // An edit writes only what was changed (objectstack#46618), so change something.
+    await userEvent.type(screen.getByLabelText(/Title/), ' again');
     await userEvent.click(screen.getByRole('button', { name: /Submit/ }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
     expect(calls.find((c) => c.method === 'PATCH')!.url).toContain('/data/showcase_task/42');

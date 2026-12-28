@@ -16,7 +16,7 @@ This guide covers the most common patterns you will use when building applicatio
 **Before you copy:** the examples use short object names (`project`, `order`) for
 readability. In a real project, `os validate` additionally enforces your project's
 **namespace prefix** on every object name (`my_app_project`) and an explicit
-**`sharingModel`** on every custom object (ADR-0090) — the patterns below include
+**`sharingModel`** on every custom object — the patterns below include
 `sharingModel`; remember to add your prefix. See
 [Validating Metadata](/docs/deployment/validating-metadata).
 </Callout>
@@ -291,7 +291,7 @@ export const assignmentNotification = defineFlow({
     { id: 'end', type: 'end', label: 'End' }
   ],
   edges: [
-    // Edge conditions are bare CEL (ADR-0032) — no {…} braces.
+    // Edge conditions are bare CEL — no {…} braces.
     { id: 'e1', source: 'start', target: 'notify', condition: 'record.assigned_to != previous.assigned_to' },
     { id: 'e2', source: 'notify', target: 'end' }
   ]
@@ -370,7 +370,7 @@ Define a multi-step approval flow for records.
     ],
     edges: [
       { id: 'e1', source: 'start', target: 'check_amount' },
-      // Branch conditions are bare CEL (ADR-0032) — reference fields directly,
+      // Branch conditions are bare CEL — reference fields directly,
       // no {…} template braces.
       { id: 'e2', source: 'check_amount', target: 'auto_approve', condition: 'record.amount < 100' },
       { id: 'e3', source: 'check_amount', target: 'request_approval', condition: 'record.amount >= 100' },
@@ -403,7 +403,7 @@ export const supportAgent = defineAgent({
   instructions: `You are a helpful customer support agent. 
     You can search for customer records, look up order status, 
     and create support tickets. Always be polite and professional.`,
-  // Capability lives in skills, never inline on the agent (ADR-0064): a
+  // Capability lives in skills, never inline on the agent: a
   // skill names the platform data tools plus the `action_<object>__<action>` tools
   // materialised from your own AI-exposed Actions.
   skills: ['customer_lookup', 'order_status', 'ticket_intake']

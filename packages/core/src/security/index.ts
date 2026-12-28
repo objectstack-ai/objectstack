@@ -280,6 +280,26 @@ export {
   type RequestSessionReadHandle,
 } from './request-session-read.js';
 
+// What a door asks before it hands out something that outlives the request:
+// does the session that admitted the caller still hold in the store?
+export {
+  storedSessionReadInput,
+  admittingSessionAsk,
+  keepWhileSessionHolds,
+  isAdmittingSessionEndedError,
+  type AdmittingSessionAsk,
+} from './admitting-session.js';
+
+// The mark that carries which session admitted the caller to a write's hooks,
+// and the question asked of the store by it.
+export {
+  admittedSessionOf,
+  assertAdmittedSessionHolds,
+  carryAdmittedSession,
+  withoutAdmittedSession,
+  type AdmittedSession,
+} from './admitted-session.js';
+
 // The ONE own-row delete door (`DELETE <route>` removes one row, only the
 // caller's own): read as the caller, check the owner column, remove as the
 // system attributed to the caller. Each object supplies its door descriptor.
@@ -679,6 +699,7 @@ export {
   type AppAccessSide,
   type UnchangedAdjustmentCell,
 } from './access-adjustment-findings.js';
+export { fieldsBesideApp, type FieldsBesideApp } from './access-adjustment-fields.js';
 
 // ADR-0168 D3.3 — the save side: an edited whole set compared with the app's
 // own gives the row; who holds the set, for the audience floor and the
@@ -809,12 +830,31 @@ export {
 // `sudo()` writes. Set by objectql and runtime, read by plugin-security.
 export {
   APP_AUTOMATION_ELEVATION,
+  APP_AUTOMATION_ELEVATIONS,
+  appAuthoredSystemContext,
   markAppAutomationElevation,
   appAutomationElevationOf,
   carryAppAutomationElevation,
   withoutAppAutomationElevation,
   type AppAutomationElevation,
+  isActionBodyElevation,
 } from './app-automation-elevation.js';
+
+// #44280 — whose app-authored body a context runs, beside the mark above.
+export {
+  APP_AUTOMATION_OWNER,
+  appAutomationOwnerOf,
+  sameAppAutomationOwner,
+  shippedByPackage,
+  storedInEnvironment,
+  withAppAutomationOwner,
+  type AppAutomationOwner,
+} from './app-automation-owner.js';
+
+// #44082 — the record a flow run or an app's hook runs for, on its system
+// context. Set by service-automation and objectql, read by objectql's
+// owning-company stamp (ADR-0117).
+export { TRIGGERING_RECORD, triggeringRecordOf, withTriggeringRecord, type TriggeringRecord } from './triggering-record.js';
 
 // The mark a decided flow segment's data context carries naming the user the
 // run began for (or none). Set by service-automation, read by plugin-security's
@@ -895,6 +935,48 @@ export {
   type ChangeOwnerTarget,
 } from './change-record-owner.js';
 
+// #44086 — moving records to another company (ADR-0117), as the caller: the
+// write option that asks for it, the move, its preview and its report.
+export {
+  MOVE_OWNING_COMPANY,
+  asksToMoveOwningCompany,
+  carriesCompanyColumn,
+  companyDetailsOf,
+  companyObjectDefinition,
+  moveRecordsToCompany,
+  previewMoveToCompany,
+  type CompanyCount,
+  type CompanyDetail,
+  type MoveCompanyDetailOutcome,
+  type MoveCompanyDetailPreview,
+  type MoveCompanyEngine,
+  type MoveCompanyPreview,
+  type MoveCompanyReport,
+  type OwningCompanyTarget,
+  type RecordCompany,
+} from './move-record-company.js';
+
+// [#44086, ADR-0117] What another kind or parent of a business unit does to the
+// company of people and records, read before the save.
+export {
+  previewUnitCompanyChange,
+  type UnitCompanyChange,
+  type UnitCompanyEngine,
+  type UnitCompanyGroup,
+  type UnitCompanyPreview,
+  type UnitCompanyRecords,
+} from './unit-company-change.js';
+
+// #44085 — which records a company cannot take because it holds their number
+// already (ADR-0120, `unique: 'company'`): asked by the preview above and by
+// `@objectstack/objectql`'s fill of old records.
+export {
+  CompanyDuplicates,
+  companyUniqueKeysOf,
+  type CompanyDuplicateFind,
+  type CompanyPlacement,
+} from './company-duplicates.js';
+
 // Ruling of record 6355206139 — the EXTERNAL rung's OWD seam: plugin-security
 // stamps whether a held grant's RLS speaks, plugin-sharing floors the OWD.
 export {
@@ -905,6 +987,10 @@ export {
   owdForAudience,
 } from './external-owd-floor.js';
 
+// [ADR-0090 D11] An external member and a record without a person owner: which
+// objects the rule covers, and whether a row rule is still missing.
+export { isUnownedBusinessObject, externalNeedsRowRule } from './external-unowned-rows.js';
+
 // The caller-scoped "which of these parent records can the caller read?" probe
 // every parent-derived read gate asks (comments, activity, ledger, attachments,
 // mail). One owner for the body two packages had hand-copied.
@@ -912,6 +998,22 @@ export {
   resolveReadableParentIds,
   type ReadableParentIdsEngine,
 } from './readable-parent-ids.js';
+
+// [ADR-0117 D6] The records a `company` depth reaches, as a filter and for one row.
+export {
+  COMPANY_REACH_FIELD,
+  NO_COMPANY_REACHED,
+  companyReachAdmits,
+  companyReachColumns,
+  companyReachFilter,
+  reachesNoCompany,
+  recordsNameACompany,
+  recordsNameAnOrganization,
+  unitedCompanyReach,
+} from './company-reach.js';
+export {
+  OWN_COMPANY_DEFAULT_WITHHELD_KEY, ownCompanyDefaultWithheld, withOwnCompanyDefaultWithheld, withOwnCompanyDefaultWithheldFromTransfer,
+} from './own-company-default.js';
 
 // [#11968] Authorization caching SUBSTRATE, TTL-bounded and invalidated over a
 // best-effort cross-node channel — the channel contract and the boot-time
@@ -991,3 +1093,16 @@ export {
   type PrimaryRecordParentRefusal,
   type PrimaryRecordParentJudgement,
 } from './primary-record-read-parents.js';
+
+// The request's grant rows: the transport opens `withRequestGrantRows` per
+// inbound request, and every resolution of a person's grants inside it runs on
+// rows read once, until a write to a grant object. Request-scoped; never a cache.
+export { openTransactionOf } from './open-transaction.js';
+export { currentInboundRequest, withRequestGrantRows, type InboundRequest } from './request-grant-rows.js';
+export { readAccountRow, readPrincipalRowsTogether } from './resolve-authz-context.js';
+
+// Whether the read being asked decides a write: the scope the master-detail
+// write gate asks in, and where a read granted for reading alone answers
+// nothing. Here because its readers (`@objectstack/plugin-security` and
+// `@objectstack/plugin-sharing`) cannot import each other.
+export { askedByAWrite, isAskedByAWrite } from './asked-by-a-write.js';

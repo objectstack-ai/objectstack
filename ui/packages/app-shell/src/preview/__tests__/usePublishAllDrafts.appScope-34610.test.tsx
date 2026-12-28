@@ -15,7 +15,9 @@
  *
  * So one app's scope is its package and its pair, read off the env-wide list
  * (the pair may not be installed, and `?package=` refuses one that is not):
- * both are published, and another app's drafts are not.
+ * both are published, and another app's drafts are not. objectstack#42776: an
+ * app the platform ships has no pair, and the organization customization
+ * package is what its customizations are saved in, so that is published there.
  *
  * ## Real vs stubbed
  *
@@ -27,8 +29,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { TranslateFn } from '@object-ui/i18n';
+import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/browser-safe';
 // Paid during collection: the capability probe this hook reaches loads it lazily.
 import '@objectstack/lint';
+import '@object-ui/i18n/namespaces/studio';
 
 vi.mock('sonner', () => ({
   toast: {
@@ -50,6 +54,8 @@ const t: TranslateFn = (key, options) =>
 let drafts: unknown[] = [];
 const posts: string[] = [];
 const draftReads: string[] = [];
+let packageReads = 0;
+let packageListStatus = 200;
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), {
@@ -62,6 +68,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   posts.length = 0;
   draftReads.length = 0;
+  packageReads = 0;
+  packageListStatus = 200;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
@@ -80,6 +88,19 @@ beforeEach(() => {
       if (url.includes('/meta/_drafts')) {
         draftReads.push(url.slice(url.indexOf('/meta/')));
         return json({ drafts });
+      }
+      if (url.includes('/packages/summary')) {
+        packageReads += 1;
+        if (packageListStatus !== 200) return new Response('{}', { status: packageListStatus });
+        return json({
+          success: true,
+          data: {
+            packages: [
+              { manifest: { id: 'com.objectstack.setup', name: 'Setup', scope: 'system', version: '1.0.0' }, writable: false },
+              { manifest: { id: 'com.example.crm', name: 'CRM', scope: 'project', version: '1.0.0' }, writable: false },
+            ],
+          },
+        });
       }
       return json({ success: true, data: {} });
     }) as unknown as typeof fetch,
@@ -139,6 +160,47 @@ describe("the draft bar publishes one app's drafts: its package and its customiz
 
     expect(outcome).toEqual({ ok: true, attempted: 0 });
     expect(posts).toEqual([]);
+  });
+
+  describe('drafts of the organization customization package (objectstack#42776)', () => {
+    // A view added to Users in Setup, and a position drafted on Setup's own page: one package.
+    const ORGANIZATION = [
+      ...ENVIRONMENT,
+      { type: 'view', name: 'sys_user.sales_team', packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID },
+      { type: 'position', name: 'org_regional_lead', packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID },
+    ];
+
+    it('a system app publishes them, whatever their type, and nothing of another app', async () => {
+      drafts = ORGANIZATION;
+      const outcome = await publishApp('com.objectstack.setup');
+
+      expect(outcome).toEqual({ ok: true, attempted: 2 });
+      expect(posts.map(tail)).toEqual([`/packages/${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}/publish-drafts`]);
+    });
+
+    it('a business app does not', async () => {
+      drafts = ORGANIZATION;
+      const outcome = await publishApp('com.example.crm');
+
+      expect(outcome).toEqual({ ok: true, attempted: 2 });
+      expect(posts.map(tail)).not.toContain(`/packages/${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}/publish-drafts`);
+    });
+
+    it('a package list that cannot be read leaves them out', async () => {
+      drafts = ORGANIZATION;
+      packageListStatus = 500;
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      expect(await publishApp('com.objectstack.setup')).toEqual({ ok: true, attempted: 0 });
+      expect(posts).toEqual([]);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('with no such draft, the package list is not read', async () => {
+      drafts = ENVIRONMENT;
+      expect(await publishApp('com.objectstack.setup')).toEqual({ ok: true, attempted: 0 });
+      expect(packageReads).toBe(0);
+    });
   });
 
   it('the receipt names the scope it published', async () => {

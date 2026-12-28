@@ -1,14 +1,14 @@
 ---
 title: Units of measure — fixed, record and code modes
 navTitle: Units
-description: How a quantity gets its unit — one standard code, or each record's own unit code in a sibling text field — how a text field declares itself a unit code field, and how to convert the free text a field stored before it held unit codes
+description: How a quantity gets its unit — one standard code, or each record's own unit code in a sibling text field — how a text field declares itself a unit code field, how a quantity is also stored in its base unit, and how to convert the free text a field stored before it held unit codes
 ---
 
 A quantity is a `number` field that stores a **bare number**, never a `{ value, unit }`
 object. What the field's `unitConfig` decides is which unit that number is in. A unit is
 stored as a **code**, in exact uppercase, never as a record id: a standard UN/ECE
 Recommendation 20 code such as `KGM` (kilogram), `MTR` (metre) or `H87` (piece), or one
-of the organization's own units (ADR-0158). The keys mirror
+of the organization's own units. The keys mirror
 [`currencyConfig`](/docs/data-modeling/currency): `unitConfig`, `unitMode` and `unitField`
 mean what `currencyConfig`, `currencyMode` and `currencyField` mean there.
 
@@ -19,7 +19,7 @@ mean what `currencyConfig`, `currencyMode` and `currencyField` mean there.
 | Mode | On | Declares | The unit of each record |
 |:---|:---|:---|:---|
 | `fixed` | `number` | `unit`: one standard code, checked at build | always `unit` |
-| `record` | `number` | `unitField`: the sibling `text` field holding each record's code; optional `unitDimension` | whatever that record's `unitField` holds |
+| `record` | `number` | `unitField`: the sibling `text` field holding each record's code; optional `unitDimension` and [`baseQuantity`](#storing-a-quantity-in-its-base-unit) | whatever that record's `unitField` holds |
 | `code` | `text` | optional `unitDimension` | the field holds the unit code itself, with no quantity beside it |
 
 ```ts
@@ -41,6 +41,156 @@ included; a `currency` amount's unit is its currency.
 At write, a unit code field must hold a standard code or one of the organization's own
 non-retired units (`sys_unit`), of the restricted dimension when one is declared, and a
 quantity beside a blank code is refused.
+
+An import is more forgiving about how a person writes the unit: a cell may hold the code,
+the unit's name (in English or in the importing person's language, or the label the
+organization gave its own unit) or a standard unit's published symbol (`kg`, `m²`), and the
+code is stored. A name that fits two units the field may hold fails the cell with
+`unit_ambiguous`, naming both codes. The organization's own units are those of the
+organization the rows are stored under. When the person may not read them (`sys_unit`), the
+import names no organization, or the host has no `sys_unit`, a cell is a code only: a name
+could be one of those units. The import template offers names only where that person's import
+reads them.
+
+Names are read among the units the person may read. Where permissions withhold one of the
+organization's units from them, or its `code`, that unit is reached by its code only: its
+label names nothing, and a cell with that text is judged by the other units alone. An
+organization's own "Pallet" that the person may not read is then not a second match, and the
+cell is read as the standard pallet. To avoid that, write the code.
+
+## Storing a quantity in its base unit
+
+A business buys by the box and issues by the piece. A `record` quantity can declare
+`baseQuantity`, and then the engine stores the quantity a second time, converted into the
+base unit, whenever the record is written, together with the factor it used. Stock totals,
+reports and comparisons read that second field, which is in one unit per item.
+
+```ts
+fields: {
+  quantity: { type: 'number', scale: 5, unitConfig: {
+    unitMode: 'record', unitField: 'unit_code',
+    baseQuantity: { field: 'base_quantity', factorField: 'units_per_pack', factorUsedField: 'base_factor' },
+  } },
+  unit_code:      { type: 'text' },
+  units_per_pack: { type: 'number', scale: 5 },
+  base_unit_code: { type: 'text' },
+  base_quantity:  { type: 'number', scale: 3, readonly: true,
+                    unitConfig: { unitMode: 'record', unitField: 'base_unit_code' } },
+  base_factor:    { type: 'number', scale: 12, readonly: true },
+}
+```
+
+| Pointer | Names | Declared as |
+|:---|:---|:---|
+| `field` | where the base quantity is stored | a `number` field with `readonly: true`, a `scale`, and its own `unitConfig`: `fixed` when every record has the same base unit, `record` when each record names its own |
+| `factorField` (optional) | the factor your app writes: how many base units one unit holds | a `number` field |
+| `factorUsedField` | where the factor used is stored | a `number` field with `readonly: true`, `scale: 12` or no `scale` |
+
+All three are fields of the same object. A path to a related record is refused: an app that
+keeps pack sizes in a table of its own copies the factor to the line. A roll-up (`summary`)
+or a `formula` can be neither the quantity nor any of the three.
+
+### Which factor is used
+
+The engine takes the first of these the record has:
+
+1. **The app's factor**, when `factorField` holds one. It may cross dimensions: a box holds
+   200 pieces, a drum weighs 180 kilograms.
+2. **1**, when the unit is the base unit. A factor other than 1 is refused here.
+3. **The ratio of the two units**, when both are of one dimension and have one: standard
+   units, and the organization's own units with a ratio. A package unit such as a box has none.
+
+With none of them the write is refused with **`ERR_UNIT_FACTOR_MISSING` / 400** and nothing
+is stored. A missing factor is never replaced by 1 or by an empty base quantity.
+
+| Quantity | Unit | App factor | Base unit | Base quantity | Factor used |
+|---:|:---|---:|:---|---:|---:|
+| 1.5 | `XBX` (box) | 200 | `H87` (piece) | 300 | 200 |
+| 1 | `GLL` (gallon) | | `LTR` (litre) | 3.785 | 3.785411784 |
+| 3 | `GLL` | 3.78541 | `LTR` | 11.356 | 3.78541 |
+| 50 | `H87` | | `H87` | 50 | 1 |
+| 1 | `XBX` | | `H87` | refused | |
+
+The arithmetic is exact, with one rounding at the end, half away from zero, to the `scale`
+of the base field. A blank quantity stores a blank base quantity and a blank factor.
+
+### Which writes convert
+
+A write that carries the quantity, its unit, the app's factor, the base unit or one of the
+two stored results converts the record again. Any other edit leaves the stored numbers
+alone, so changing the ratio of an organization's unit affects later writes only. The
+conversion runs after your hooks and before your validation rules, so a hook can fill the
+factor or the base unit, and a rule can judge the result. This rule refuses a line that
+does not come out in whole pieces:
+
+```ts
+{ type: 'script', name: 'whole_pieces', severity: 'error',
+  message: 'This line must come out in whole pieces.',
+  condition: "record.base_unit_code == 'H87' && record.base_quantity != null && record.base_quantity != floor(record.base_quantity)" }
+```
+
+The check for `null` lets a line with a blank quantity through.
+
+**Changing the unit of a record that holds an app factor needs the factor in the same
+write.** The old factor belongs to the old unit: "1 box" changed to "1 piece" would
+otherwise become 200 pieces. Send the factor of the new unit, or send `null` to convert by
+the units' own ratio. A write with neither is refused with `VALIDATION_FAILED` / 400 on the
+factor field, also while the quantity is still blank. A unit sent back unchanged is not a
+change.
+
+An update of many records by a filter is refused when the records would come out different,
+because one update stores one value for all of them: update those records by id.
+
+### Totals
+
+The base field's own `unitConfig` decides, as for any quantity. A `fixed` base unit can be
+summed, averaged and rolled up. A `record` base unit is totalled only when the query groups
+by its unit field, `base_unit_code` above, and a roll-up of it is refused.
+
+### Records stored earlier
+
+Records stored before the key was added keep a blank base quantity until a write touches
+them, and a `sum` skips blanks. Records stored before a unit's ratio was changed keep the
+result of the old ratio. [`os migrate recompute-base-quantities`](/docs/deployment/cli#os-migrate-recompute-base-quantities)
+converts both, and only when you ask it to:
+
+```bash
+os migrate recompute-base-quantities --object stock_line            # what would change
+os migrate recompute-base-quantities --object stock_line --apply    # write it
+```
+
+The preview counts the records that were **never converted** apart from those **stored with
+another result**. Read the second number before you apply: writing those changes the totals
+of past periods. A record that cannot be converted is listed with the field to correct, and
+is left as it is.
+
+### Limits
+
+- The engine sees a changed unit, not a changed item. When a line moves to another item with
+  the same unit and another pack size, the app must send the new factor.
+- A form that sends every field on save converts the record again, by the ratio of that day.
+  It also sends the old factor beside a changed unit, and the engine takes that as the factor
+  of the new one. Clear the factor field in the form when the unit changes.
+- A field that stores the result of an `expression` is calculated before the conversion, so
+  one that reads `base_quantity` holds the number of the write before. Use a `formula` field,
+  which is calculated when the record is read.
+- A draft keeps the factor it was saved with. An app that converts when it posts a document
+  writes the factor again at that moment.
+- In an object extension, `field` and `factorUsedField` name fields the extension adds itself;
+  `factorField` and the unit fields may be the object's own. Three mistakes show only when the
+  quantity is written, and then the write is refused with a message that names the pointer: a
+  `factorField` that is no `number` field of the object, a `factorField` in which the object
+  stores a result, and a result under a name the object already has.
+- An extension that declares a converting quantity of the object again keeps its `baseQuantity`
+  as it is and declares the two result fields again beside it, as the object declares them.
+  Declared in any other way, also without `baseQuantity`, a write of the quantity is refused.
+- While a declaration is refused, a change of the unit or the factor alone is stored and
+  converts nothing, and a write that clears the quantity leaves its base quantity as it was.
+  After you correct the declaration, run the command above.
+- A quantity with more decimals than the base field's `scale` is rounded, in the same unit
+  too. Where that must not happen, refuse it with a validation rule.
+- Changing the `fixed` unit of the base field relabels the stored numbers and converts none.
+  Run the command above right after.
 
 ## Converting a field that already holds rows
 

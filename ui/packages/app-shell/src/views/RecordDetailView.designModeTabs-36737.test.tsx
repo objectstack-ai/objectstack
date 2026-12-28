@@ -250,18 +250,19 @@ describe('objectstack#36737 — the record tabs and the record\'s own edit state
       (b) => (b.textContent ?? '').trim() === label && !b.closest('[data-testid="design-mode-bar"]'),
     ) as HTMLButtonElement | undefined) ?? null;
 
+  // objectstack#46438 — in the mode the record's Edit is off, so the edit state is opened before it.
   it('while the edit state is open the tab row is not the editor; leaving it brings the editor back', async () => {
     mount({ objects: QUOTE_OBJECTS, objectName: 'crm_quote' });
     await waitFor(() => expect(button('Edit')).not.toBeNull(), { timeout: 5000 });
-    fireEvent.click(screen.getByText('design'));
-    await screen.findByTestId('record-tabs-editor');
-    // CONTROL: the editor is on; the record's Edit opens its edit state.
     fireEvent.click(button('Edit')!);
     await waitFor(() => expect(document.querySelector('[data-body-table-editor]')).not.toBeNull(), { timeout: 5000 });
+    fireEvent.click(screen.getByText('design'));
+    expect(await screen.findByTestId('design-mode-bar')).toBeInTheDocument();
+    expect(document.querySelector('[data-body-table-editor]')).not.toBeNull();
     expect(screen.queryByTestId('record-tabs-editor')).toBeNull();
-    expect(screen.getByTestId('design-mode-bar')).toBeInTheDocument();
     fireEvent.click(button('Cancel')!);
     await waitFor(() => expect(document.querySelector('[data-body-table-editor]')).toBeNull(), { timeout: 5000 });
     expect(await screen.findByTestId('record-tabs-editor')).toBeInTheDocument();
+    expect(button('Edit')).toBeDisabled();
   });
 });

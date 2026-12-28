@@ -27,6 +27,16 @@
         "types": "./dist/node.d.ts",
         "default": "./dist/node.js"
       }
+    },
+    "./slug-han": {
+      "import": {
+        "types": "./dist/slug-han.d.mts",
+        "default": "./dist/slug-han.mjs"
+      },
+      "require": {
+        "types": "./dist/slug-han.d.ts",
+        "default": "./dist/slug-han.js"
+      }
     }
   },
   "scripts": {

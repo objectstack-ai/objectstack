@@ -152,7 +152,7 @@ describe('parseImportNumber (the server parseNumberCell grammar)', () => {
   });
 
   it('refuses a decimal comma and any comma that does not group thousands', () => {
-    for (const cell of ['3,14', '1,5', '1.000,5', '1234,567', '1,0000', '12,345.6,7']) {
+    for (const cell of ['3,14', '1,5', '1.000,5', '1234,567', '1,0000', '12,345.6,7', '0,755', '-0,755', '00,755', '012,345']) {
       expect(parseImportNumber(cell), cell).toBeUndefined();
     }
   });

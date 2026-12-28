@@ -23,8 +23,11 @@
  *     the base's apps, else the base's one app by the rule above. The menu is
  *     saved as the base app's override, in that same pair (`saveAppMenu`);
  *   - only when no entry of that menu already opens the item;
+ *   - an app whose menu is split in areas shows only those, so the item joins
+ *     its one area, or none when it has several: which one is the author's
+ *     call too, made in design mode (objectstack#46246);
  *   - through the design mode's menu save (`saveAppMenu`, objectstack#36363):
- *     the stored menu, the entry appended at the top level, written as a draft
+ *     the stored menu, the entry appended at the end, written as a draft
  *     under the first-write pin and published at once. A draft somebody left
  *     pending on the app is refused, never overwritten; a refused publish
  *     discards the draft the save wrote.
@@ -43,7 +46,7 @@ import {
   type AppMenuSaveDoors,
   type AppMenuSaveTexts,
 } from '../../layout/designModeMenuSave.js';
-import { withEntryIds, type Menu, type MenuEntry } from '../../layout/designModeMenuModel.js';
+import { areasMenu, withEntryIds, type Menu, type MenuEntry } from '../../layout/designModeMenuModel.js';
 import { customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import type { I18nLabel } from '@objectstack/spec/ui';
 
@@ -51,6 +54,8 @@ import type { I18nLabel } from '@objectstack/spec/ui';
 export type AppMenuJoin =
   | { kind: 'added'; app: { name: string; label: I18nLabel } }
   | { kind: 'skipped'; why: 'no-app' | 'several-apps' | 'already-there' }
+  /** The app has several areas: the item is in none of them, and only its author can say which (objectstack#46246). */
+  | { kind: 'skipped'; why: 'several-areas'; app: { name: string; label: I18nLabel } }
   /** `app` is `null` when the package's apps could not be read, so which menu is unknown. */
   | { kind: 'failed'; app: { name: string; label: I18nLabel } | null; error: unknown };
 
@@ -134,19 +139,25 @@ export async function addNewItemToAppMenu(
   try {
     const stored = await readStoredMenu(app.name, menuPackage, client);
     if (stored === null) throw new Error(texts.notListed);
-    if (entriesOf(stored).some((e) => opens(e, item))) {
+    const areas = stored.areas.length > 0;
+    const menu = areas ? areasMenu(stored.areas) : stored.navigation;
+    if (entriesOf(menu).some((e) => opens(e, item))) {
       return { kind: 'skipped', why: 'already-there' };
     }
+    if (stored.areas.length > 1) return { kind: 'skipped', why: 'several-areas', app };
     // As the design mode's editor does: the stored menu, each entry given an
     // id, is the menu the edit started from.
-    const served = withEntryIds(stored);
-    const navigation = [...served, appMenuEntry(item, served)];
+    const served = withEntryIds(menu);
+    const entry = appMenuEntry(item, [...served, ...stored.navigation]);
+    const navigation = areas
+      ? served.map((area) => ({ ...area, children: [...((area.children as Menu | undefined) ?? []), entry] }))
+      : [...served, entry];
     // The doors are made here, inside the try: one that throws is a failed
     // join, never a throw over the saved item and the navigation after it.
     // A base that is read-only has its menu written to its pair, as an
     // override of the base's app (`prepareAppMenuSave`).
     await saveAppMenu(
-      { appName: app.name, packageId: menuPackage, served, navigation },
+      { appName: app.name, packageId: menuPackage, served, navigation, areas },
       texts,
       doors ?? consoleAppMenuDoors(client),
     );

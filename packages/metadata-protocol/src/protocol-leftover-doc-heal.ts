@@ -17,7 +17,7 @@
  *
  * [#40496] …and the same for a package-less stored row of the sealed sibling
  * types ({@link SEALED_SIBLING_TYPES}: `app`, `page`, `dataset`, `book`,
- * `mapping`), which the hydration declines by the reads' own judgment
+ * `mapping`, `form`), which the hydration declines by the reads' own judgment
  * (`declinesStoredRow`) beside a package that ships the name: registered
  * while no package shipped it, a late install served its body under the
  * package's envelope until the next hydration.
@@ -54,13 +54,16 @@ export interface LeftoverDocRegistry {
 /**
  * [#40496] The sealed sibling types of `doc` (ADR-0131 D6; the types whose
  * package-less row `declinesStoredRow` declines beside a package that ships
- * the name, `SEALED_ROW_SERVED_OVERRIDE_TYPES` less `doc`, judged above, and
- * `form`, which is no package-scoped type the hydration declines a row of).
+ * the name, `SEALED_ROW_SERVED_OVERRIDE_TYPES` less `doc`, judged above).
+ * [#43916] A `form` is one of them although ADR-0150 does not address it by
+ * `(package, name)`: the hydration asks this list beside that question. The
+ * public form doors hold such a row in their withdrawal layer
+ * (`declinedFormWithdrawals`, `protocol-form-reads.ts`).
  * ⛔ A closed list: another package-scoped type has its own heal
  * (`protocol-lent-envelope-heal.ts`, the sole-holder envelope heal) or keeps
  * its row under another key (an `action`).
  */
-export const SEALED_SIBLING_TYPES: ReadonlySet<string> = new Set(['app', 'page', 'dataset', 'book', 'mapping']);
+export const SEALED_SIBLING_TYPES: ReadonlySet<string> = new Set(['app', 'page', 'dataset', 'book', 'mapping', 'form']);
 
 /**
  * [#38952, #40387] Is a package-less stored `doc` row the unserved leftover of

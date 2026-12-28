@@ -22,7 +22,7 @@
  * not move.
  */
 
-import { recordNotFoundError } from '@objectstack/core';
+import { recordNotFoundError, defineOwnColumn } from '@objectstack/core';
 import { staleSummaryRefusalOrThrow, withEarnedAnswer } from '@objectstack/types';
 import type { SummaryRecomputeRefusal } from '@objectstack/types';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
@@ -51,6 +51,7 @@ import {
 } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineCountOptions } from '@objectstack/spec/data';
 import { malformedFilterArrayError } from './protocol-data-request-shapes.js';
+import { assertExpandProjectionsExist } from './protocol-expand-projections.js';
 import {
     RESERVED_LIST_QUERY_PARAMS,
     assertQueryParamArity,
@@ -60,9 +61,11 @@ import {
     narrowStoredMetadataSearch,
     normalizeSortNodes,
     pageWindowValue,
+    storedMetadataRelationEvaluateRefusal,
     unusableFilterError,
 } from './protocol-list-query-params.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { assertExpandConditionFieldsExist, resolveQueryFields } from './protocol-query-validation.js';
 
 /**
  * The engine's latest-per read option (`@objectstack/objectql`, `latest-per.ts`):
@@ -390,7 +393,22 @@ export class ProtocolDataCrudFacet {
             // of the `internal: true` walk below, so nothing about a withheld
             // target is judged, named or read.
             options.expand = host.servedExpand(request.object, options.expand, 0);
+            // [#43835] …and what is left of the tree has its nested projections judged.
+            assertExpandProjectionsExist(host.engine, request.object, options.expand, slotParam('expand'));
             if (Object.keys(options.expand).length === 0) delete options.expand;
+            // [expand-condition field check] …and every served entry's own
+            // `where` condition, at every level, is judged for undeclared field
+            // names against that entry's TARGET object — the same
+            // field-existence check the top-level filter takes. An expand
+            // condition filters the engine's sub-read of the target, so its field
+            // names are judged against the target as the top-level filter's are
+            // judged against the source. Over the SERVED tree, so a dropped
+            // target is judged on nothing, exactly as it is named and read on
+            // nothing above.
+            if (options.expand) assertExpandConditionFieldsExist.call({
+                assertFilterFieldsExist: host.assertFilterFieldsExist,
+                resolveQueryFields: (object: string) => resolveQueryFields.call({ engine: host.engine }, object),
+            }, request.object, options.expand);
         }
 
         // [#4254] The `searchFields` override is validated on the value the
@@ -596,6 +614,17 @@ export class ProtocolDataCrudFacet {
             sortFields,
         });
         if (hashEvaluateRefusal) throw hashEvaluateRefusal;
+        // The same refusals for a read of ANOTHER object that reaches a family
+        // table through a reference field: the engine runs a condition beneath
+        // a lookup on the related object, so it evaluates the family's columns
+        // as a filter of the table itself does. Judged at the sites the
+        // internal-field refusal below judges, by the same walk.
+        const relationEvaluateRefusal = storedMetadataRelationEvaluateRefusal(
+            request.object,
+            options,
+            (object) => resolveQueryFields.call({ engine: host.engine }, object)?.fields,
+        );
+        if (relationEvaluateRefusal) throw relationEvaluateRefusal;
 
         // [#22646] A field declared `internal: true` is withheld from every
         // generic exit (#21197) — the engine omits it from every row. The
@@ -661,6 +690,10 @@ export class ProtocolDataCrudFacet {
                 // validated above on both branches (#4254 gate).
                 search: options.search,
                 searchFields: options.searchFields,
+                // [#45463] The filter reads a bare day in this zone, so the
+                // groups are cut on its days too. An anonymous request
+                // carries none and groups in UTC.
+                timezone: options.context?.timezone,
                 context: options.context,
             };
             const records = await host.engine.aggregate(request.object, aggregateQuery);
@@ -1095,8 +1128,11 @@ export class ProtocolDataCrudFacet {
             if ((def as any).readonly && data[name] == null) delete data[name];
         }
         // Caller overrides win (new name, cleared unique field, reset status…).
+        // Each override is set as the row's own column, so a column the object
+        // does not declare reaches the write as a column — named, the answer a
+        // plain create gives.
         if (request.overrides && typeof request.overrides === 'object') {
-            Object.assign(data, request.overrides);
+            for (const [k, v] of Object.entries(request.overrides)) defineOwnColumn(data, k, v);
         }
 
         // [#3043/#14147] A clone is a create: a non-system caller must not carry

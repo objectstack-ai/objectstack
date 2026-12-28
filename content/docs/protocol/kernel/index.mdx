@@ -323,7 +323,7 @@ operation.
 // A package is METADATA — no package code executes at install time.
 // What actually happens:
 //
-// 1. Validate — manifest shape, engines.protocol compatibility (ADR-0025 §3.2),
+// 1. Validate — manifest shape, engines.protocol compatibility,
 //    artifact signature.
 // 2. Register — registry.installPackage() gates the namespace and records
 //    the InstalledPackage; the durable copy lands in `sys_packages` and is
@@ -425,7 +425,7 @@ platform work inside an ObjectStack checkout; it emits `workspace:*` instead.
 // A plugin owns its config: `use()` takes no config argument and the kernel
 // never receives one, so validate the values you depend on at your own seam
 // (a Zod `schema.parse` in the plugin's factory, constructor or `init`).
-// The old `configSchema` metadata field was retired under ADR-0049 — the
+// The old `configSchema` metadata field was retired — the
 // loader only ever logged "config validation postponed" and returned.
 export const slackPlugin: Plugin = {
   name: 'slack-integration',
@@ -501,7 +501,7 @@ const message = i18n.t('slack.button.send', context.locale);
 
 <Callout type="warn">
   Plugin config is **not** part of this fail-fast path. The old `configSchema`
-  metadata field was retired under ADR-0049 — the loader never enforced it —
+  metadata field was retired — the loader never enforced it —
   so a missing or malformed value in a plugin's config will not stop boot.
   Parse config you depend on yourself, in your plugin's factory, constructor
   or `init`.

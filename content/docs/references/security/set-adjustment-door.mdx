@@ -92,6 +92,7 @@ What the permission-set adjustment door answers for a save or a dry run
 | **widened** | `{ kind: Enum<'object' \| 'field' \| 'systemPermission' \| 'tab'>; target: string; cell?: string; from: any; … }[]` | ✅ | The cells that give the holders more than they have now |
 | **confirmationRequired** | `boolean` | ✅ | A widening is in the request and it does not confirm it |
 | **holders** | `{ anchors: Enum<'everyone' \| 'guest'>[]; guestDoorRequested: boolean; externalMembers: object \| null; delegatedAdmins: object }` | ✅ | Who holds a permission set, for the notes a confirmation shows |
+| **advisories** | `{ rule: string; path: string; where: string; message: string; … }[]` | optional | The approval flows the saved change breaks: one `warning` for each step, of any package's flow, whose write is refused for somebody it was not refused for before (`flow-decider-write-ungranted`). A change another administrator saves at the same moment can count with this one, and a finding of the row's own save stands beside them. The same element and the same rule as `SaveMetaItemResponseSchema.advisories`: the change is SAVED, no entry refuses it, and the key is absent when there is nothing to report. A dry run judges no flow and never carries it |
 
 ### Nested Shape: `PermissionSetAdjustmentAnswer.extension`
 
@@ -140,6 +141,18 @@ A cell a request changes, from the value in force to the requested value
 | **guestDoorRequested** | `boolean` | ✅ | A guest door (a public form) requests the set by name |
 | **externalMembers** | `{ held: boolean; positions: object[] } \| null` | ✅ | Null when no count is a fact: no active organization, or a read cut short |
 | **delegatedAdmins** | `{ assignable: boolean; scopes: object[] }` | ✅ |  |
+
+### Nested Shape: `PermissionSetAdjustmentAnswer.advisories[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **rule** | `string` | ✅ | Stable diagnostic rule id (`flow-multi-write-unfiltered`, `approval-expression-invalid`, …). Machine-readable and stable across releases — the key a renderer groups or suppresses by. |
+| **path** | `string` | ✅ | Config path inside the SUBMITTED body (`flows[0].nodes[1].config.multi`), so an editor can jump to the offending key. May be empty when the finding is about the item as a whole. The TOP-LEVEL collection entry follows one rule. The gate evaluates against a private per-write snapshot whose indexes no caller can resolve; a collection-resident write type is one whose collection that snapshot fills with the tenant's other stored items beside the written one, and there the entry is keyed by NAME, never by an array index — for example `objects.acme_invoice.sharingModel` (an `object` write) or `datasets.acme_invoice_metrics.dimensions[0].field` (a `dataset` write). Every other write type is the sole member of its own collection in that snapshot, so its `[0]` IS the written item and stays positional (for example `flows[0]...`). Which write types are collection-resident is derived, never listed: `@objectstack/lint`'s runtime gate computes the set (`NAME_KEYED_STACK_KEYS`) as the collections it carries as resolution context that a gated write type also lands in, so it changes with the gate, not with this text. An entry whose name cannot be spliced into a dotted path keeps its index. Nested positions inside one named item stay positional (`objects.acme_invoice.indexes[1]`): they index the author's own document. |
+| **where** | `string` | ✅ | Human-readable location — `flow "leave_approval" · node "approve"`. Prose for a person; use `path` for anything mechanical. |
+| **message** | `string` | ✅ | What is wrong, in the rule author's own words. |
+| **hint** | `string` | ✅ | How to fix it. |
+| **severity** | `Enum<'error' \| 'warning' \| 'info'>` | ✅ | How the gate treated this finding. `error` means the write was REFUSED (these appear on the 422, never on a 2xx); `warning` / `info` are advisory — the write succeeded and the finding is FYI. |
+| **userMessage** | `string` | optional | The finding's user-facing sentence, composed by its producer in the request's locale (else the workspace default locale, else `en`) — the same field name and producer-marked meaning as `ApiErrorSchema.userMessage`. Present only when the producer authors a user sentence for this `rule`; absent, a consumer renders `message` as before. Consumers render it as received; `rule` stays the stable id and `message` / `hint` stay the developer-facing text. |
 
 
 ---

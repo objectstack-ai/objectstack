@@ -47,7 +47,7 @@ function makeEmptyEngine() {
 function makeMetadata() {
   return {
     listObjects: vi.fn(async () => [{ name: 'task', label: 'Task', fields: {} }]),
-    getObject: vi.fn(async () => ({ name: 'task', label: 'Task', enable: { apiEnabled: true } })),
+    getObject: vi.fn(async () => ({ name: 'task', label: 'Task', enable: { apiEnabled: true }, fields: { id: { name: 'id', type: 'text' }, title: { name: 'title', type: 'text' } } })),
     get: vi.fn(async () => null),
     list: vi.fn(async () => []),
     exists: vi.fn(async () => true),

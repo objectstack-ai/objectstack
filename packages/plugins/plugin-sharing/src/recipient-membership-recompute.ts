@@ -57,7 +57,7 @@
  * user it names, so each write:
  *
  *  1. returns at once when it cannot have changed who holds what — an update
- *     whose patch touches none of the source's expansion columns
+ *     that surely left each of the source's expansion columns as it was stored
  *     ({@link writeCanChangeHolders});
  *  2. otherwise reads only the rules whose recipient is
  *     the position or team the row names (before or after the write), and —
@@ -83,10 +83,19 @@
  * The handler writes only `sys_record_share`, and nothing that runs on a
  * `sys_record_share` write writes a membership table, so it cannot re-trigger
  * itself. `after`, not `before`: the verdict needs the membership as the write
- * leaves it. The rows it reads come from the engine's own hook context — the
- * inserted row (`result`), the pre-image (`previous`, bound on update and
- * delete since the per-row contract) and the post-image — never re-read, so a
+ * leaves it. The rows it reads are the write's stored ones (`storedHookRow`) —
+ * the inserted row (`result`), the pre-image (`previous`, on update and delete)
+ * and the post-image, whatever an app's hook answered — never re-read, so a
  * delete still knows whose membership it removed.
+ *
+ * ## Inside a transaction
+ *
+ * An update or a delete can end access, so the same re-evaluation runs once
+ * more after the commit of the transaction the write is part of
+ * (`after-commit-repeat.ts`), for the users the write named. The rows of one
+ * write that name the same recipients share one repeat, so a bulk removal from
+ * one position lists its rules once. An insert ends nobody's access and has
+ * none.
  *
  * System writes are NOT skipped. The realistic producers of these rows are an
  * HRIS or directory sync, a seed, and — for organization and team membership —
@@ -96,9 +105,13 @@
  * `isSystem` skip).
  */
 
+import { storedHookRow, type StoredHookRow } from '@objectstack/core';
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
+import { canHaveChanged } from './stored-change.js';
+import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import type { RuleSelection, SharingRuleReconcilePassResult } from './sharing-rule-service.js';
+import { RULE_PASS_REMEDY, RULE_PASSES_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { membershipRolesOf } from './team-graph.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -135,8 +148,8 @@ export interface RecipientMembershipSource {
    */
   readonly organizationScoped: boolean;
   /**
-   * The columns the expansion reads. An update whose patch touches none of
-   * them cannot change who holds what, and is skipped.
+   * The columns the expansion reads. An update that changed none of them
+   * cannot change who holds what, and is skipped.
    */
   readonly expansionColumns: readonly string[];
 }
@@ -190,6 +203,8 @@ interface MinimalEngine {
     options?: { object?: string | string[]; priority?: number; packageId?: string },
   ): void;
   unregisterHooksByPackage(packageId: string): number;
+  /** `ObjectQL.runAwaitedAfterOpenUnitsCommit`; absent, no unit of work is waited for. */
+  runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
 }
 
 /**
@@ -215,16 +230,18 @@ export interface RecipientMembershipRuleService {
 /**
  * Could this write have changed who holds a recipient?
  *
- * Inserts and deletes always could. An update is judged on the columns its
- * patch carries; anything unreadable (a non-object payload, an absent one)
- * answers `true` — "cannot tell" must never collapse into "nothing changed",
- * which is the direction that would leave a former holder's grants in place.
+ * Inserts and deletes always could. An update is judged on its stored row
+ * before and after ({@link canHaveChanged}); anything unreadable answers
+ * `true` — "cannot tell" must never collapse into "nothing changed", which is
+ * the direction that would leave a former holder's grants in place.
  */
-export function writeCanChangeHolders(source: RecipientMembershipSource, event: string, hookCtx: any): boolean {
-  if (event !== 'afterUpdate') return true;
-  const data = hookCtx?.input?.data;
-  if (!isRecord(data)) return true;
-  return source.expansionColumns.some((c) => Object.prototype.hasOwnProperty.call(data, c));
+export function writeCanChangeHolders(
+  source: RecipientMembershipSource,
+  event: string,
+  hookCtx: any,
+  stored: StoredHookRow = storedHookRow(hookCtx),
+): boolean {
+  return event !== 'afterUpdate' || canHaveChanged(stored, hookCtx?.input?.data, source.expansionColumns);
 }
 
 /**
@@ -257,15 +274,15 @@ function present(v: unknown): string | null {
 }
 
 /**
- * The membership row(s) a hook context describes: the inserted row, the
- * pre-image and post-image of an update, the pre-image of a delete. The engine
- * binds all three (`result` on insert and update, `previous` on update and
- * delete); `missing` reports a context that lacks one, so the caller can say
- * so instead of silently reconciling half a move.
+ * The membership row(s) of a write, as stored: the inserted row, the pre-image
+ * and post-image of an update, the pre-image of a delete. The engine keeps all
+ * three (`result` on insert and update, `previous` on update and delete);
+ * `missing` reports a write that lacks one, so the caller can say so instead of
+ * silently reconciling half a move.
  */
-function membershipRowsOf(event: string, hookCtx: any): { rows: Record<string, unknown>[]; missing: boolean } {
-  const previous = isRecord(hookCtx?.previous) ? hookCtx.previous : null;
-  const result = isRecord(hookCtx?.result) ? hookCtx.result : null;
+function membershipRowsOf(event: string, stored: StoredHookRow): { rows: Record<string, unknown>[]; missing: boolean } {
+  const previous = isRecord(stored.previous) ? stored.previous : null;
+  const result = isRecord(stored.result) ? stored.result : null;
   if (event === 'afterInsert') return { rows: result ? [result] : [], missing: !result };
   if (event === 'afterDelete') return { rows: previous ? [previous] : [], missing: !previous };
   // afterUpdate — the post-image is the pre-image overlaid with the result,
@@ -291,10 +308,87 @@ export function bindRecipientMembershipRecompute(
     engine.unregisterHooksByPackage(RECIPIENT_MEMBERSHIP_RECOMPUTE_PACKAGE);
   }
 
+  /** Whom one membership write moved: the recipients its rows name, and their organizations (`null`: unreadable). */
+  interface MovedHolding {
+    readonly recipients: ReadonlySet<string>;
+    readonly orgs: ReadonlySet<string | null> | null;
+  }
+
+  /** Reconcile the rules naming the written recipients for `users`; `committed`: the repeat after the write's commit. */
+  const reconcileHolders = async (
+    source: RecipientMembershipSource,
+    event: string,
+    { recipients, orgs }: MovedHolding,
+    users: Iterable<string>,
+    committed: boolean,
+  ): Promise<void> => {
+    const queueRules = queues ? await service.listEveryRule({ recipientType: 'queue' }, SYSTEM_CTX) : [];
+    // [ADR-0142 D2] The queues naming the written recipient, in the row's
+    // organization(s) — or everywhere when the organization is unreadable.
+    // After the commit a failed read is no answer: every queue rule is then
+    // attempted, and each reads its own queue.
+    let queueNames: Set<string> | null = new Set<string>();
+    if (queues && queueRules.length > 0) {
+      try {
+        for (const org of orgs ?? [null]) {
+          const naming = await queues.queuesNaming(
+            source.recipientType, recipients, org, ...(committed ? [{ onFailedRead: 'refuse' as const }] : []),
+          );
+          for (const name of naming) queueNames.add(name);
+        }
+      } catch (err) {
+        if (!committed) throw err;
+        queueNames = null;
+      }
+    }
+    const affected = [
+      ...await service.listEveryRule({ recipientType: source.recipientType, recipientIds: recipients }, SYSTEM_CTX),
+      ...queueRules.filter((rule) => queueNames === null || queueNames.has(String(rule.recipient_id))),
+    ].filter((rule) => ruleReadsRowsOf(source, rule, orgs));
+    for (const rule of affected) {
+      for (const userId of users) {
+        // One rule failing for one user must not stop the rest: the next pair
+        // may be the withdrawal this write exists to deliver.
+        try {
+          const pass = await service.reconcileRuleForUser(rule, userId);
+          if (pass.grantsCreated > 0 || pass.grantsUpdated > 0 || pass.grantsRevoked > 0) {
+            logger?.info?.('[sharing-rule] recipient membership changed — re-evaluated the rule for the user', {
+              rule: rule.name ?? rule.id,
+              object: source.object,
+              event,
+              user: userId,
+              grantsCreated: pass.grantsCreated,
+              grantsUpdated: pass.grantsUpdated,
+              grantsRevoked: pass.grantsRevoked,
+            });
+          }
+        } catch (err: any) {
+          if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
+          const meta = { rule: rule.name ?? rule.id, object: source.object, event, user: userId, error: err?.message };
+          if (committed) {
+            reportError(
+              logger,
+              `[sharing-rule] a membership write committed, and re-evaluating sharing rule '${String(rule.name ?? rule.id)}' ` +
+                `for its user failed, so the user\'s grants may not match the rule until a pass confirms them. Remedy: ${RULE_PASS_REMEDY}.`,
+              meta,
+            );
+            continue;
+          }
+          logger?.warn?.(
+            '[sharing-rule] recipient membership re-evaluation failed — this user\'s grants of the rule may not '
+              + 'match their membership until the rule is re-evaluated (any write to the rule, or a restart)',
+            meta,
+          );
+        }
+      }
+    }
+  };
+
   const onMembershipWrite = (source: RecipientMembershipSource, event: string) => async (hookCtx: any): Promise<void> => {
     try {
-      if (!writeCanChangeHolders(source, event, hookCtx)) return;
-      const { rows, missing } = membershipRowsOf(event, hookCtx);
+      const stored = storedHookRow(hookCtx);
+      if (!writeCanChangeHolders(source, event, hookCtx, stored)) return;
+      const { rows, missing } = membershipRowsOf(event, stored);
       if (missing) {
         logger?.warn?.(
           '[sharing-rule] a membership write reached the recompute without the row it changed — the rules naming '
@@ -313,45 +407,23 @@ export function bindRecipientMembershipRecompute(
         ? new Set(rows.map((r) => present(r.organization_id)))
         : null;
 
-      const queueRules = queues ? await service.listEveryRule({ recipientType: 'queue' }, SYSTEM_CTX) : [];
-      // [ADR-0142 D2] The queues naming the written recipient, in the row's
-      // organization(s) — or everywhere when the organization is unreadable.
-      const queueNames = new Set<string>();
-      if (queues && queueRules.length > 0) {
-        for (const org of orgs ?? [null]) {
-          for (const name of await queues.queuesNaming(source.recipientType, recipients, org)) queueNames.add(name);
-        }
-      }
-      const affected = [
-        ...await service.listEveryRule({ recipientType: source.recipientType, recipientIds: recipients }, SYSTEM_CTX),
-        ...queueRules.filter((rule) => queueNames.has(String(rule.recipient_id))),
-      ].filter((rule) => ruleReadsRowsOf(source, rule, orgs));
-      for (const rule of affected) {
-        for (const userId of users) {
-          // One rule failing for one user must not stop the rest: the next pair
-          // may be the withdrawal this write exists to deliver.
+      const moved: MovedHolding = { recipients, orgs };
+      if (event !== 'afterInsert') {
+        const key = `membership:${source.object}:${JSON.stringify([[...recipients].sort(), orgs && [...orgs].sort()])}`;
+        await repeatAfterCommit(engine, hookCtx, key, users, async (everyUser) => {
           try {
-            const pass = await service.reconcileRuleForUser(rule, userId);
-            if (pass.grantsCreated > 0 || pass.grantsUpdated > 0 || pass.grantsRevoked > 0) {
-              logger?.info?.('[sharing-rule] recipient membership changed — re-evaluated the rule for the user', {
-                rule: rule.name ?? rule.id,
-                object: source.object,
-                event,
-                user: userId,
-                grantsCreated: pass.grantsCreated,
-                grantsUpdated: pass.grantsUpdated,
-                grantsRevoked: pass.grantsRevoked,
-              });
-            }
+            await reconcileHolders(source, event, moved, everyUser, true);
           } catch (err: any) {
-            logger?.warn?.(
-              '[sharing-rule] recipient membership re-evaluation failed — this user\'s grants of the rule may not '
-                + 'match their membership until the rule is re-evaluated (any write to the rule, or a restart)',
-              { rule: rule.name ?? rule.id, object: source.object, event, user: userId, error: err?.message },
+            reportError(
+              logger,
+              `[sharing-rule] a write to '${source.object}' committed, and the sharing rules naming its recipient could ` +
+                `not be re-evaluated, so their grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
+              { object: source.object, event, recipients: [...recipients], error: err?.message },
             );
           }
-        }
+        });
       }
+      await reconcileHolders(source, event, moved, users, false);
     } catch (err: any) {
       // A hook must not fail an operator's write.
       logger?.warn?.('[sharing-rule] recipient membership recompute failed', {

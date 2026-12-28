@@ -33,8 +33,8 @@ import {
 } from '@object-ui/components';
 import { useAuth, type DelegableScope } from '@object-ui/auth';
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
-import { useLocalization } from '@object-ui/i18n';
-import { useAdapter, useMetadata } from '@object-ui/react';
+import { useLocalization, useObjectTranslation } from '@object-ui/i18n';
+import { saveOutcomeMessage, useAdapter, useMetadata } from '@object-ui/react';
 import { hasUnsavedEdits } from '../../chrome/unsavedEdits.js';
 import { membershipOrganization } from '../../views/metadata-admin/organization-members.js';
 import { useMetadataClient } from '../../views/metadata-admin/useMetadata.js';
@@ -109,6 +109,7 @@ export function UnheldPositionsDialog({ appLabel, names, report, onClose }: Unhe
   const adapter = useAdapter() as unknown as (MembersReadSource & AddMembersTarget) | null;
   const { user, activeOrganization } = useAuth();
   const { objects } = useMetadata();
+  const { t } = useObjectTranslation();
   const { timezone } = useLocalization();
   const zone = calendarZone(timezone);
   const userId = user?.id ?? null;
@@ -163,6 +164,7 @@ export function UnheldPositionsDialog({ appLabel, names, report, onClose }: Unhe
         activeOrganizationId: organizationId,
         zone,
         nameOf: (id) => people.get(id)?.label,
+        outcomeOf: (err) => saveOutcomeMessage(err, t),
         c: membersC,
       });
       if (added.length > 0) {

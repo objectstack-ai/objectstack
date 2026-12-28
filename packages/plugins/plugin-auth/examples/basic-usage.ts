@@ -30,19 +30,17 @@ async function main() {
       databaseUrl: process.env.DATABASE_URL,
       
       // OAuth providers (optional)
-      providers: [
-        {
-          id: 'google',
+      socialProviders: {
+        google: {
           clientId: process.env.GOOGLE_CLIENT_ID || '',
           clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
           scope: ['email', 'profile'],
         },
-        {
-          id: 'github',
+        github: {
           clientId: process.env.GITHUB_CLIENT_ID || '',
           clientSecret: process.env.GITHUB_CLIENT_SECRET || '',
         },
-      ],
+      },
       
       // Additional auth features (optional)
       plugins: {

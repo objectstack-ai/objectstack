@@ -5,7 +5,7 @@ description: Declare that an app depends on another installed app in manifest.de
 ---
 
 An installable app may depend on another installed app and reference its
-objects ([ADR-0141](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0141-inter-app-dependency-declared-checked-before-install.md)).
+objects.
 Nothing new is authored for it: the declaration is the `dependencies` key every
 manifest already has, and installing the app checks it once.
 
@@ -154,10 +154,10 @@ The check runs at those install acts only. It does not run:
 
 ### What the edit door refuses
 
-`PATCH /api/v1/packages/:id` reads four body keys, flat or all under a
-`manifest` wrapper: `name`, `description`, `version` and `dependencies`. Two
-bodies are refused with `400 VALIDATION_ERROR`, and nothing of either is
-written, not a valid key sent beside it:
+`PATCH /api/v1/packages/:id` reads five body keys, flat or all under a
+`manifest` wrapper: `name`, `description`, `version`, `dependencies` and
+`syncable`. Three bodies are refused with `400 VALIDATION_ERROR`, and nothing of
+any of them is written, not a valid key sent beside it:
 
 - **a key the door does not read**, such as `picklistExtensions`. The error
   names every such key (`manifest.KEY` inside the wrapper). A package's
@@ -166,6 +166,7 @@ written, not a valid key sent beside it:
   a number, `null`, an object, an array. The error names each such key and the
   type it got. Send them as strings (`"version": "2.0.0"`, not `2`), or leave
   the key out; an empty `description` string clears it.
+- **`syncable` with a value that is not `true` or `false`.**
 
 ## Sharing a namespace with the app you depend on
 
@@ -173,7 +174,7 @@ A namespace is otherwise one package's: a package using a namespace another
 installed package holds is refused at install with `NAMESPACE_CONFLICT`. Two
 relations make packages co-owners of one namespace instead:
 
-- **the same artifact** delivers them ([ADR-0130](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0130-release-artifact-as-co-ownership-boundary.md)); or
+- **the same artifact** delivers them; or
 - **a declared dependency**: your package declares an installed app that uses the
   same namespace — or another installed package that declares that same app
   uses it too (two modules of one app).

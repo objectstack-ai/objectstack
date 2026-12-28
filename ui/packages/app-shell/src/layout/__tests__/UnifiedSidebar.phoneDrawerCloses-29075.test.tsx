@@ -21,6 +21,11 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router-dom';
+// First loads paid here, during collection, and not inside a case's clock.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -122,14 +127,14 @@ function setViewportWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
 }
 
-function renderSidebar(width: number) {
+function renderSidebar(width: number, openDrawer = width < 768) {
   setViewportWidth(width);
   metadataState = { apps: [HOTCRM, PLAIN], objects: [] };
   navContext = { context: 'app', currentAppName: 'hotcrm' };
   return render(
     <MemoryRouter initialEntries={['/apps/hotcrm']}>
       <SidebarProvider>
-        <Probe openDrawer={width < 768} />
+        <Probe openDrawer={openDrawer} />
         <UnifiedSidebar activeAppName="hotcrm" />
       </SidebarProvider>
     </MemoryRouter>,
@@ -141,6 +146,7 @@ afterEach(() => {
   sidebarState = null;
   navigateTo = null;
   setViewportWidth(1024);
+  document.documentElement.removeAttribute('dir');
 });
 
 describe('a route change closes the phone drawer (objectstack#29075)', () => {
@@ -181,5 +187,29 @@ describe('a route change closes the phone drawer (objectstack#29075)', () => {
 
     await waitFor(() => expect(sidebarState?.open).toBe(before));
     expect(sidebarState?.openMobile).toBe(false);
+  });
+});
+
+describe('a swipe from the edge the menu stands at opens it on a phone (objectstack#45420)', () => {
+  const swipe = (from: number, to: number) => {
+    fireEvent.touchStart(document, { touches: [{ clientX: from }] });
+    fireEvent.touchEnd(document, { changedTouches: [{ clientX: to }] });
+  };
+
+  it.each([
+    ['left to right', 'ltr', [10, 200], [365, 175]],
+    ['right to left', 'rtl', [365, 175], [10, 200]],
+  ] as const)('%s', async (_name, dir, opens, doesNot) => {
+    document.documentElement.setAttribute('dir', dir);
+    renderSidebar(375, false);
+    await waitFor(() => expect(sidebarState?.isMobile).toBe(true));
+
+    swipe(doesNot[0], doesNot[1]);
+    // The same edge, but out of the page.
+    swipe(opens[0], opens[0] + (dir === 'rtl' ? 100 : -100));
+    expect(sidebarState?.openMobile).toBe(false);
+
+    swipe(opens[0], opens[1]);
+    await waitFor(() => expect(sidebarState?.openMobile).toBe(true));
   });
 });

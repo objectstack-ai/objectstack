@@ -80,8 +80,8 @@ const PRIMARY_KEY_COLUMN = 'id';
 
 /** The reassignable record-owner column (a person). */
 const OWNER_COLUMN = 'owner_id';
-/** [ADR-0117 D1] The record-level owning-business-unit column. */
-const OWNING_BUSINESS_UNIT_COLUMN = 'owning_business_unit_id';
+/** [ADR-0117] The company a user-owned record belongs to. */
+const OWNING_COMPANY_COLUMN = 'owning_company_id';
 /** [ADR-0142 D3] The ownership-queue column: the queue a record sits in, or its home queue. */
 const QUEUE_COLUMN = 'queue';
 /** THE tenant isolation key. */
@@ -152,7 +152,7 @@ export type InjectedSystemColumnName =
   | typeof TENANT_SCOPE_COLUMN
   | (typeof AUDIT_PROVENANCE_FIELDS)[number]
   | typeof OWNER_COLUMN
-  | typeof OWNING_BUSINESS_UNIT_COLUMN
+  | typeof OWNING_COMPANY_COLUMN
   | typeof QUEUE_COLUMN
   | SyncProvenanceColumn;
 
@@ -172,8 +172,12 @@ export interface InjectedSystemColumnPlan {
   audit: boolean;
   /** `owner_id` — a per-record human owner. */
   owner: boolean;
-  /** `owning_business_unit_id` — [ADR-0117 D1] the org-unit ownership tier. */
-  owningBusinessUnit: boolean;
+  /**
+   * `owning_company_id` — [ADR-0117] the company a record belongs to. Exactly
+   * where {@link InjectedSystemColumnPlan.owner} is: the company of a new
+   * record is read, in the last resort, from its owning person.
+   */
+  owningCompany: boolean;
   /**
    * `queue` — [ADR-0142 D3] the ownership-queue column. Exactly where
    * {@link InjectedSystemColumnPlan.owner} is: a record sits in a queue only
@@ -211,26 +215,31 @@ export interface InjectedSystemColumnPlan {
  * | `systemFields.tenant: false` / `tenancy.enabled: false` | no `organization_id`        |
  * | its `name` in the deployment's `platformGlobalObjects` (2nd argument) | no `organization_id` |
  * | `systemFields.audit: false`            | no audit family                             |
- * | `managedBy: <any>` or a `sys_*` name   | no ownership anchors (either tier)          |
- * | `ownership: 'org' \| 'none'`           | no ownership anchors (either tier)          |
- * | `ownership: 'business_unit'`           | `owning_business_unit_id` but NOT `owner_id` or `queue` |
- * | `ownership: 'user'` / omitted          | both ownership anchors, and `queue`         |
+ * | `managedBy: <any>` or a `sys_*` name   | no `owner_id`, `owning_company_id` or `queue` |
+ * | `ownership: 'business_unit' \| 'org' \| 'none'` | no `owner_id`, `owning_company_id` or `queue` |
+ * | `ownership: 'user'` / omitted          | `owner_id`, `owning_company_id` and `queue` |
  * | `managedBy: 'synced'`                  | the six `_sync_` provenance columns (ADR-0153 D4) |
  *
  * The ownership rows are a POSITIVE list, not a deny-list, for the reason
- * ADR-0117 D1 / #5677 record at the injection site: under a deny-list a NEW
- * ownership tier inherits `owner_id` by accident, which for a unit-owned tier
- * is the exact inverse of what it means.
+ * ADR-0117 D1 / #5677 record at the injection site: under a deny-list any value
+ * the list does not know inherits `owner_id` by accident, which for a record
+ * that has no owning person is the exact inverse of what it means. The
+ * `ownership` read below stays typed on `string` rather than the enum — this
+ * function accepts any bare record shaped like an object definition
+ * (`def: unknown`), including pre-parse input, so it must not presume a
+ * Zod-narrowed value.
  *
- * The `ownership: 'business_unit'` row was implemented here AHEAD of the
- * acceptance surface (#5677 before #5678), so that the tier's first appearance
- * would be judged by D1's table rather than by a deny-list default. #5678 has
- * since landed the enum member, so the row is now reachable from authored
- * metadata: `ObjectSchema`'s `ownership` enum reads
- * `'user' | 'business_unit' | 'org' | 'none'`. The `ownership` read below stays
- * typed on `string` rather than the enum — this function accepts any bare record
- * shaped like an object definition (`def: unknown`), including pre-parse input,
- * so it must not presume a Zod-narrowed value.
+ * ⛔ `owner` answers NO for `'business_unit'`, and must keep doing so whether or
+ * not the enum keeps the value: `isPrivateObjectWithoutReadableOwner` reads it
+ * to refuse a private object whose records have no owner (ADR-0117, the
+ * 2026-12-25 note under D1).
+ *
+ * No row adds `owning_business_unit_id`. The platform added it to user-owned
+ * and unit-owned objects from 17.0.0 to 19.0.0 and never wrote it, and stopped
+ * by ADR-0117's 2026-12-25 ruling: which department a record belongs to is read
+ * from where its owner is now. An author's own field of that name is an
+ * ordinary field. A document served by one of those versions is recognised by
+ * `isWithdrawnOwningBusinessUnitColumn`.
  *
  * @param def An object definition, or any bare record shaped like one.
  * @param deployment [ADR-0131 D7] The deployment's own input, when the caller
@@ -253,7 +262,7 @@ export function resolveInjectedSystemColumns(
   // even on the two "nothing is injected" rows below.
   const names = new Set<InjectedSystemColumnName>([PRIMARY_KEY_COLUMN]);
   const nothing: InjectedSystemColumnPlan = {
-    tenant: false, audit: false, owner: false, owningBusinessUnit: false, queue: false, sync: false, names,
+    tenant: false, audit: false, owner: false, owningCompany: false, queue: false, sync: false, names,
   };
 
   // 1. Hard opt-out at object level (e.g. seed/migration tables).
@@ -277,17 +286,18 @@ export function resolveInjectedSystemColumns(
   const audit = sf?.audit !== false;
 
   // Platform-managed tables and the `sys_*` namespace never carry a per-record
-  // ownership anchor, whichever tier is declared.
+  // owner, whichever `ownership` is declared.
   const ownershipEligible = !managedBy && !name.startsWith('sys_');
   // Widened to `string` on purpose (ADR-0117 D1 / #5677): this function takes
   // `unknown` and is called on pre-parse input as well as on parsed schemas, so
-  // it reads the value rather than a Zod-narrowed enum. (It was ALSO how the
-  // `business_unit` tier could be honoured before #5678 made it authorable.)
+  // it reads the value rather than a Zod-narrowed enum.
   const ownership: string | undefined =
     typeof obj.ownership === 'string' ? obj.ownership : undefined;
 
   const owner = ownershipEligible && (ownership === undefined || ownership === 'user');
-  const owningBusinessUnit = owner || (ownershipEligible && ownership === 'business_unit');
+  // [ADR-0117] The company of a record is read, in the last resort, from its
+  // owning person, so its column rides with the owner anchor.
+  const owningCompany = owner;
   // [ADR-0142 D3] The queue column rides with the owner anchor, never apart
   // from it: "sits in Q" is `queue == Q AND owner_id IS NULL`.
   const queue = owner;
@@ -299,9 +309,9 @@ export function resolveInjectedSystemColumns(
   if (tenant) names.add(TENANT_SCOPE_COLUMN);
   if (audit) for (const f of AUDIT_PROVENANCE_FIELDS) names.add(f);
   if (owner) names.add(OWNER_COLUMN);
-  if (owningBusinessUnit) names.add(OWNING_BUSINESS_UNIT_COLUMN);
+  if (owningCompany) names.add(OWNING_COMPANY_COLUMN);
   if (queue) names.add(QUEUE_COLUMN);
   if (sync) for (const column of SYNC_PROVENANCE_COLUMNS) names.add(column);
 
-  return { tenant, audit, owner, owningBusinessUnit, queue, sync, names };
+  return { tenant, audit, owner, owningCompany, queue, sync, names };
 }

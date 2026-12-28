@@ -44,6 +44,8 @@ export interface MinimalEngine {
   findOne?(object: string, query?: any, options?: any): Promise<any | null>;
   insert?(object: string, data: any, options?: any): Promise<any>;
   update(object: string, data: any, options?: any): Promise<any>;
+  /** The driver that stores `object`; the boot reconcile reads its `dialectName`. */
+  getDriverForObject?(object: string): unknown;
   registry?: {
     getObject(name: string): any;
     getAllObjects?(packageId?: string): any[];
@@ -183,68 +185,122 @@ export function companionObjects(
   return out;
 }
 
+/** A walk that has read nothing yet. */
+export function newCompanionWalk(): CompanionObjectWalk {
+  return { scanned: 0, pages: 0, updated: 0, skipped: 0, failed: false, aborted: false };
+}
+
+/** Read one page of a walk: the fields the fill needs, plus `extra`, in system context. */
+export function readCompanionPage(
+  engine: MinimalEngine,
+  schema: any,
+  sources: string[],
+  query: object,
+  extra: string[] = [],
+): Promise<any[]> {
+  const fields = ['id', ...sources, SEARCH_COMPANION_FIELD, ...extra];
+  return engine.find(schema.name, { ...query, fields, context: SYSTEM_CTX });
+}
+
 /**
- * Walk ONE companion-bearing object and fill (or, with `force`, recompute)
- * its companion. `where` narrows the walk — the boot reconcile passes the
- * rows written since its last completed pass (#25634); omitted, every row is
- * read.
+ * Fill (or, with `force`, recompute) the companion of the rows of one page,
+ * counting into `out`. A row whose update fails is skipped and reported.
+ * With `signal`, the page itself can be cut: once aborted no further row is
+ * written, and if one was left that needs it, `out.aborted` says so.
+ */
+export async function fillCompanions(
+  engine: MinimalEngine,
+  schema: any,
+  sources: string[],
+  rows: any[],
+  out: CompanionObjectWalk,
+  options: { force?: boolean; signal?: AbortSignal },
+  logger?: MinimalLogger,
+): Promise<void> {
+  const { force, signal } = options;
+  const fields = ['id', ...sources, SEARCH_COMPANION_FIELD];
+  out.scanned += rows.length;
+  for (const row of rows) {
+    if (row?.id == null) continue;
+    if (!needsWrite(row, sources, force)) continue;
+    if (signal?.aborted) {
+      out.aborted = true;
+      return;
+    }
+    try {
+      // [#25634] The walk now runs while the server takes writes, so a
+      // row renamed after its page was read must not get the OLD name's
+      // blob written over the one its own hook just stamped: read the row
+      // again right before writing it. Only rows about to be written pay
+      // this read, and in backfill mode those are rare by construction.
+      const current = engine.findOne
+        ? await engine.findOne(schema.name, { where: { id: row.id }, fields, context: SYSTEM_CTX })
+        : row;
+      if (!current || !needsWrite(current, sources, force)) continue;
+      const value = await computeSearchCompanionValue(sources.map((s) => current[s]));
+      if (!force && value == null) continue;
+      if (value === current[SEARCH_COMPANION_FIELD]) continue;
+      await engine.update(
+        schema.name,
+        { id: row.id, [SEARCH_COMPANION_FIELD]: value },
+        { context: SYSTEM_CTX },
+      );
+      out.updated++;
+    } catch (err: any) {
+      out.skipped++;
+      logger?.warn?.('[pinyin-search] backfill row skipped', {
+        object: schema.name,
+        id: row.id,
+        error: err?.message,
+      });
+    }
+  }
+}
+
+/**
+ * Walk ONE companion-bearing object by `id` and fill (or, with `force`,
+ * recompute) its companion. `where` narrows the walk — the boot reconcile
+ * passes the rows written since its last completed pass (#25634); omitted,
+ * every row is read. `after` goes on from the `id` a cut-off walk reached, and
+ * `onPlace` hears each `id` reached, never past a row whose update failed
+ * (#46336).
  */
 export async function walkCompanionObject(
   engine: MinimalEngine,
   schema: any,
   sources: string[],
-  options: { batchSize: number; force?: boolean; where?: unknown; signal?: AbortSignal },
+  options: {
+    batchSize: number;
+    force?: boolean;
+    where?: unknown;
+    after?: string;
+    signal?: AbortSignal;
+    onPlace?: (after: string) => Promise<void>;
+  },
   logger?: MinimalLogger,
 ): Promise<CompanionObjectWalk> {
-  const out: CompanionObjectWalk = { scanned: 0, pages: 0, updated: 0, skipped: 0, failed: false, aborted: false };
-  const fields = ['id', ...sources, SEARCH_COMPANION_FIELD];
+  const out = newCompanionWalk();
+  const rest = options.after === undefined ? undefined : { id: { $gt: options.after } };
 
   // Seek by `id` (#4363). This walk UPDATES the rows it reads, and an offset
   // counts into a set those writes are changing, so rows slide past the
   // cursor and never get their companion blob — a backfill that reports a
   // clean pass while leaving records unsearchable.
   const walk = keysetWalk<any>(
-    (q) => engine.find(schema.name, { ...q, fields, context: SYSTEM_CTX }),
-    { pageSize: options.batchSize, where: options.where },
+    (q) => readCompanionPage(engine, schema, sources, q),
+    {
+      pageSize: options.batchSize,
+      where: rest && options.where !== undefined ? { $and: [options.where, rest] } : rest ?? options.where,
+    },
   );
 
   try {
     for await (const rows of walk.pages()) {
       out.pages++;
-      out.scanned += rows.length;
+      await fillCompanions(engine, schema, sources, rows, out, { force: options.force }, logger);
 
-      for (const row of rows) {
-        if (row?.id == null) continue;
-        if (!needsWrite(row, sources, options.force)) continue;
-        try {
-          // [#25634] The walk now runs while the server takes writes, so a
-          // row renamed after its page was read must not get the OLD name's
-          // blob written over the one its own hook just stamped: read the row
-          // again right before writing it. Only rows about to be written pay
-          // this read, and in backfill mode those are rare by construction.
-          const current = engine.findOne
-            ? await engine.findOne(schema.name, { where: { id: row.id }, fields, context: SYSTEM_CTX })
-            : row;
-          if (!current || !needsWrite(current, sources, options.force)) continue;
-          const value = await computeSearchCompanionValue(sources.map((s) => current[s]));
-          if (!options.force && value == null) continue;
-          if (value === current[SEARCH_COMPANION_FIELD]) continue;
-          await engine.update(
-            schema.name,
-            { id: row.id, [SEARCH_COMPANION_FIELD]: value },
-            { context: SYSTEM_CTX },
-          );
-          out.updated++;
-        } catch (err: any) {
-          out.skipped++;
-          logger?.warn?.('[pinyin-search] backfill row skipped', {
-            object: schema.name,
-            id: row.id,
-            error: err?.message,
-          });
-        }
-      }
-
+      const last = rows[rows.length - 1]?.id;
+      if (last != null && out.skipped === 0) await options.onPlace?.(String(last));
       if (options.signal?.aborted) {
         out.aborted = true;
         break;

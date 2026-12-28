@@ -5,7 +5,13 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
+import type { IDataDriver } from '@objectstack/spec/contracts';
 import { resolveTenancyPosture } from '@objectstack/types';
+import {
+  installedPackagesOf,
+  printInstalledPackages,
+  unreadInstalledPackages,
+} from '../../utils/installed-packages-reading.js';
 import {
   printHeader,
   printSuccess,
@@ -59,6 +65,12 @@ import {
 /** Who the ceremony's metadata saves name as their actor. */
 const CEREMONY_ACTOR = 'os migrate organization-ownership';
 
+/** The driver's own storage form of an instant, for the ceremony's raw writes ({@link ApplyExecutor.instant}). */
+function storedInstantOf(driver: unknown): NonNullable<ApplyExecutor['instant']> {
+  const { temporalFilterValue } = driver as Pick<IDataDriver, 'temporalFilterValue'>;
+  return (table, column, iso) => (temporalFilterValue ? temporalFilterValue.call(driver, table, column, iso) : iso);
+}
+
 /**
  * The databases beside the primary this boot provisioned — the `telemetry`
  * sibling an `OS_TELEMETRY_DB` deployment keeps its lifecycle-classed objects
@@ -89,6 +101,7 @@ async function ceremonySiblings(stack: {
         execute: async (sql, params) => {
           await exec(sql, params ? [...params] : []);
         },
+        instant: storedInstantOf(telemetry),
       },
     });
   }
@@ -730,6 +743,9 @@ export default class OrganizationOwnershipCeremony extends Command {
         composeHostStack: true,
         composeServedPlatform: true,
         composeAuthGatedSecurity: true,
+        // [#44990] The served catalog holds what INSTALLED packages ship: a grant
+        // of one of their permission sets resolves here as it does there.
+        composeInstalledPackages: true,
         serveFlags: { dev: flags.dev === true },
       });
     } catch (error: unknown) {
@@ -788,6 +804,7 @@ export default class OrganizationOwnershipCeremony extends Command {
         execute: async (sql, params) => {
           await exec(sql, params ? [...params] : []);
         },
+        instant: storedInstantOf(stack.driver),
       };
       const ledger: CeremonyLedgerPort = {
         read: async () => checkpointFromDetails((await readDataMigrationFlag(engine, ORGANIZATION_OWNERSHIP_MIGRATION_ID))?.details),
@@ -805,6 +822,7 @@ export default class OrganizationOwnershipCeremony extends Command {
       const liveStack = stack;
       const { siblings, homeOf } = await ceremonySiblings(stack);
       if (!json) for (const sibling of siblings) printInfo(describeTelemetryDatabase(sibling.database));
+      if (!json) printInstalledPackages(stack.composition, 'Its tables, permission sets, positions and sharing rules are unknown to this run. Run this command again once it loads.');
       report = await applyOrganizationOwnership({
         executor,
         siblings,
@@ -1112,7 +1130,7 @@ export default class OrganizationOwnershipCeremony extends Command {
     const target = reportFile;
     const verdictCode = report.complete && report.blocking === 0 ? 0 : 1;
     if (json) {
-      await emitJson({ file: target, report }, verdictCode);
+      await emitJson({ file: target, report, installedPackages: installedPackagesOf(stack.composition) }, verdictCode);
       return;
     }
     console.log('');
@@ -1179,6 +1197,14 @@ export default class OrganizationOwnershipCeremony extends Command {
       printWarning(
         `${held} row(s) of a departure this release cannot perform stay NULL and are reported as advisory, not as ` +
           'discrepancies; each is named above with what removes it.',
+      );
+    }
+    const unread = unreadInstalledPackages(stack.composition);
+    if (unread > 0) {
+      printWarning(
+        `${unread} installed package(s) could not be read (named above). A blocker that finds no declaration for a permission set, ` +
+          'position or sharing rule may only be missing one of them: get the package to load before you remove a grant, a ' +
+          'binding or a rule a blocker names. Its tables were not examined, so re-run --apply once it loads.',
       );
     }
     if (verdictCode === 0) {

@@ -1,0 +1,127 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `objectstack push [ID]` — send a syncable package's files to a running
+ * server and publish them there (ADR-0171 D5).
+ */
+
+import { Command, Flags } from '@oclif/core';
+import { isExitSignal, printError, printHeader, printInfo, printStep, printSuccess, printWarning } from '../utils/format.js';
+import { itemKey } from '../sync/documents.js';
+import { PushStop, adoptDrafts, planPush, sendPush, type Refusal } from '../sync/push.js';
+import { SyncStop, confirmed, openSyncSession, readServed, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
+import { syncedManifest, writeSyncState } from '../sync/state.js';
+
+export default class Push extends Command {
+  static override description =
+    'Send the files of a syncable package (`packages/ID/`) to a running server and publish them there, all together or not at all. '
+    + 'It stops when the server holds a change that was not pulled';
+
+  static override examples = [
+    '$ os push',
+    '$ os push com.acme.leave',
+    '$ os push com.acme.leave --url https://acme.example.com --token osk_...',
+    '$ os push com.acme.leave --allow-data-loss object/leave_request',
+  ];
+
+  static override args = syncArgs;
+
+  static override flags = {
+    ...syncFlags,
+    'allow-data-loss': Flags.string({
+      description: 'Let this item change although data would be lost or hidden, or delete this object: TYPE/NAME, as the refusal prints it. Repeat it for more items',
+      multiple: true,
+    }),
+    replace: Flags.boolean({
+      description: 'Make the server equal to the files, discarding what only the server holds. Asks first',
+      default: false,
+    }),
+  };
+
+  async run(): Promise<void> {
+    const { args, flags } = await this.parse(Push);
+    printHeader('Push');
+    try {
+      const session = await openSyncSession(process.cwd(), { id: args.id, url: flags.url, token: flags.token });
+      const done = await this.push(session, { yes: flags.yes, replace: flags.replace, allow: new Set(flags['allow-data-loss'] ?? []) });
+      if (!done) this.exit(1);
+    } catch (error) {
+      if (isExitSignal(error)) throw error;
+      printError((error as Error).message);
+      if (error instanceof SyncStop) for (const line of error.details) console.log(`    ${line}`);
+      if (error instanceof PushStop) {
+        for (const line of error.reasons) console.log(`    ${line}`);
+        if (error.remedy) printInfo(error.remedy);
+      }
+      this.exit(1);
+    }
+  }
+
+  /** Resolves false when something the files say is not on the server. */
+  private async push(session: SyncSession, flags: { yes: boolean; replace: boolean; allow: ReadonlySet<string> }): Promise<boolean> {
+    const { id, server, folder, source, state, reader } = session;
+    if (!folder || !source) throw new SyncStop(`There is no folder packages/${id} to push.`);
+    printStep(`Comparing packages/${id} with ${server.url}`);
+    const held = await server.package(id);
+    const served = held && await readServed(session, held);
+
+    const plan = planPush({ id, source, state, served, replace: flags.replace });
+    if (plan.lines.length === 0) {
+      writeSyncState(session.stateFile, { items: plan.settled, manifest: syncedManifest(source.manifest.value), files: folder });
+      printSuccess(`${server.url} already holds everything in packages/${id}`);
+      return true;
+    }
+    const adopted = await adoptDrafts(id, server, plan, served?.drafts ?? []);
+    const objects = plan.remove.filter((item) => item.type === 'object' && !flags.allow.has(`object/${item.name}`));
+    if (objects.length > 0) {
+      throw new PushStop('These objects are not in the files any more. Deleting one takes it out of the app and leaves its table and records in the database:',
+        objects.map((item) => item.name), `To delete them, pass ${objects.map((item) => `--allow-data-loss object/${item.name}`).join(' ')}.`);
+    }
+
+    console.log(`  On ${server.url} this will:`);
+    for (const line of plan.lines) console.log(`    ${line}`);
+    const allowed = [...plan.save, ...plan.remove].some((item) => flags.allow.has(itemKey(item)));
+    if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace || allowed })) {
+      // Somebody answered no on purpose: not a failure.
+      printInfo('Stopped. Nothing was changed.');
+      return true;
+    }
+
+    const outcome = await sendPush(plan, {
+      id, server, reader, source, folder, state, served, adopted, allowDataLoss: flags.allow,
+      record: (next) => writeSyncState(session.stateFile, next),
+    });
+    if (outcome.unknown) {
+      printError(`It is not known whether these changes are live. ${outcome.unknown.message}`);
+      for (const what of outcome.unknown.changes) console.log(`    ${what}`);
+      printInfo('Push again: it finds what is live, and takes over the drafts of this push that are still there.');
+      return false;
+    }
+    if (outcome.refused) {
+      const kept = plan.create ? '. The package itself was created' : plan.manifest ? '. The change of the manifest was made and stays' : '';
+      printError(`The push was not published, and no item of the package changed${kept}:`);
+      this.refusals(id, outcome.refused.reasons);
+      if (outcome.refused.undiscarded.length > 0) {
+        printWarning('These drafts could not be taken back. Discard them in Studio:');
+        for (const line of outcome.refused.undiscarded) console.log(`    ${line}`);
+      }
+      return false;
+    }
+    for (const what of outcome.unregistered) printWarning(`${what} is published, and the server could not take it into use. Restart the server.`);
+    if (plan.save.length > 0 && !outcome.commitId) printWarning('The server recorded no commit for this push, so it cannot be reverted in one step.');
+    if (outcome.undeleted.length > 0) {
+      printWarning('Published, but these could not be deleted. The next push tries again:');
+      this.refusals(id, outcome.undeleted);
+      return false;
+    }
+    printSuccess(`${server.url} now holds packages/${id}`);
+    return true;
+  }
+
+  private refusals(id: string, refusals: readonly Refusal[]): void {
+    for (const { what, file, message, details } of refusals) {
+      console.log(`    ${what}${file ? ` (packages/${id}/${file})` : ''}: ${message}`);
+      for (const line of details) console.log(`      ${line}`);
+    }
+  }
+}

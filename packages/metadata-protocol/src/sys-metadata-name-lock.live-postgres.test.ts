@@ -8,15 +8,15 @@
  *
  * A create (`createOnly`) asks "no row of this name in the target package, in
  * ANY lifecycle", and asks it again inside the put's transaction
- * (`createOnlyGuardedPut`). Under READ COMMITTED that re-read sees only rows
+ * (`refusalAt` of `SysMetadataRepository.put`). Under READ COMMITTED that re-read sees only rows
  * committed before it ran. A writer of the OTHER lifecycle (a draft against a
  * published create, or the reverse) that commits between the re-read and the
  * insert was not seen, and the create landed beside it: the per-lifecycle
  * unique indexes cannot refuse it, because a draft beside its published row
  * is the ordinary edit flow.
  *
- * The store now serializes the writers of one name: every put, and the
- * create's check, first takes a transaction-scoped lock on the name
+ * The store now serializes the writers of one name: every put, which asks the
+ * create's check inside itself, first takes a transaction-scoped lock on the name
  * (`sys-metadata-name-lock.ts`). So the second writer waits for the first to
  * commit and then reads its row:
  *
@@ -66,9 +66,10 @@ import {
     type MetaRef,
 } from '@objectstack/metadata-core';
 import { SysMetadataRepository, type SysMetadataEngine } from './sys-metadata-repository.js';
-import { CreateOnlyTaken, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
+import { CreateOnlyTaken, createOnlyTaken, type CreateOnlyHeadReader } from './protocol-save-conflict.js';
 import { ensureMetadataOverlayIndexes } from './migrations/overlay-index.js';
 import { currentLiveMysqlDatabase } from './migrations/live-mysql-database.testkit.js';
+import type { EngineOrder } from './engine-order.testkit.js';
 
 const PG_URL = process.env.OS_TEST_POSTGRES_URL;
 const EXPECT_LIVE = process.env.OS_EXPECT_LIVE_DIALECT_MATRIX === '1';
@@ -151,11 +152,11 @@ function makeLiveEngine(pool: pg.Pool) {
     };
 
     const engine = {
-        async find(table: string, opts: { where: Record<string, unknown>; limit?: number; orderBy?: unknown; context?: unknown }) {
-            if (opts.orderBy !== undefined) throw new Error('live engine: orderBy is not compiled here');
+        async find(table: string, opts: { where: Record<string, unknown>; limit?: number; orderBy?: EngineOrder; context?: unknown }) {
+            const order = (opts.orderBy ?? []).map((key) => `"${key.field}" ${key.order === 'desc' ? 'DESC' : 'ASC'}`).join(', ');
             const params: unknown[] = [];
             const limit = typeof opts.limit === 'number' ? ` LIMIT ${opts.limit}` : '';
-            const { rows } = await on(opts.context).query(`SELECT * FROM "${table}" WHERE ${compileWhere(opts.where, params)}${limit}`, params);
+            const { rows } = await on(opts.context).query(`SELECT * FROM "${table}" WHERE ${compileWhere(opts.where, params)}${order && ` ORDER BY ${order}`}${limit}`, params);
             return rows;
         },
         async findOne(table: string, opts: { where: Record<string, unknown>; context?: unknown }) {
@@ -262,27 +263,28 @@ describe.skipIf(!PG_URL)('sys_metadata writers of one name, interleaved on a LIV
     const body = (name: string, label: string) => ({ name, label, type: 'grid', data: { provider: 'object', object: 'account' } });
 
     /**
-     * One save as the door runs it: the put, guarded by the create's
-     * in-transaction re-read when `createOnly`. `holdAfterCheck` keeps the
-     * transaction open after that re-read, before the put.
+     * One save as the door runs it: the put, asking the create's check inside
+     * its transaction when `createOnly`. `holdAfterCheck` keeps the
+     * transaction open after that check, before anything is written.
      */
     function save(name: string, opts: { mode: 'draft' | 'publish'; packageId: string; createOnly: boolean; label: string; holdAfterCheck?: Promise<void>; checked?: () => void }) {
         const ref = refOf(name);
         const item = body(name, opts.label);
-        const check = opts.createOnly
-            ? async () => {
-                const taken = await createOnlyTaken(repo, ref, { packageId: opts.packageId, item }, { mode: opts.mode, member: undefined });
+        const refusalAt = opts.createOnly
+            ? async (heads: CreateOnlyHeadReader) => {
+                const taken = await createOnlyTaken(heads, ref, { packageId: opts.packageId, item }, { mode: opts.mode, member: undefined });
                 opts.checked?.();
                 if (opts.holdAfterCheck) await opts.holdAfterCheck;
                 return taken;
             }
             : undefined;
-        return createOnlyGuardedPut(engine, check, () => repo.put(ref, item, {
+        return repo.put(ref, item, {
             parentVersion: null,
             actor: null,
             state: opts.mode === 'draft' ? 'draft' : 'active',
             packageId: opts.packageId,
-        }));
+            ...(refusalAt ? { refusalAt } : {}),
+        });
     }
 
     const rowsOf = async (name: string) => (await pool.query<{ state: string; package_id: string; metadata: string }>(

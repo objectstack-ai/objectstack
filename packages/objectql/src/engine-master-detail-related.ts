@@ -45,7 +45,8 @@
  *
  * That import is a run-time module cycle (`engine.ts` imports this module,
  * this module imports `engine.ts`). Nothing here runs at module evaluation,
- * only declarations, and `engine.ts` imports this module after every module
+ * only declarations (the constant beside `resolveOneHopRelated` reads no
+ * import), and `engine.ts` imports this module after every module
  * this one imports, so the engine's evaluation order is what it was. The
  * published build bundles both files into one, where the cycle does not
  * exist.
@@ -68,6 +69,8 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { postureEnforcesWall } from '@objectstack/spec/security';
 import { resolveTenantFieldName, carriesOrganization } from './tenancy/system-write-organization.js';
 import { collectPredicateRelationships, referentialClearBinding } from './validation/rule-validator.js';
+// [#46116] Which links a stored computed field reads as they stand: the reference check's own answer.
+import { referencesReadAsMissing, storedHopReadsLinkAsItStands } from './engine-referential-integrity.js';
 // [#19911] The settlement's question "does judging the FK's own lock need the
 // header it names?" — asked of the same root reader the strips use.
 import { readonlyWhenFkJudgementReadsParent } from './validation/rule-validator.js';
@@ -430,13 +433,12 @@ export async function priorMasterIdsCallerReads(
  *
  * ⛔ No caller writes a row naming a related row it cannot read (#29029,
  * ruling records 6573561091 and 6663849489). A non-system write may name, in
- * a `master_detail`, `lookup` or `user` field, only a row the caller's own
+ * a `master_detail`, `lookup`, `user` or `tree` field, only a row the caller's own
  * read door returns, and that reference check runs BEFORE the rules
  * (`assertReferencesResolve`), so a rule never answers for a reference the
  * caller supplied and cannot read: the write answers `reference_not_found`.
  * The elevated value read therefore serves a related row the caller can read,
- * a value the row already stores (#29062), a `tree` parent, and a system
- * caller.
+ * a value the row already stores (#29062), and a system caller.
  *
  * Which ROWS a caller that is not SYSTEM may have read is a different
  * question, answered before any value is read:
@@ -468,21 +470,30 @@ export async function priorMasterIdsCallerReads(
  * column. The write is REJECTED rather than judged on a rule that produced no
  * verdict. ⛔ Never silently true, and never silently false.
  *
+ * ## The re-link of a recycle-bin restore (`callerReadsOnly`)
+ *
+ * A rule that reads a linked record is judged there with the rights of the
+ * person who restores: a related row counts only when the caller's own read
+ * serves it, with every column the rules name, exactly as stored
+ * ({@link relatedAsCallerReads}). Any other is `unresolved`.
+ *
  * The projection always names `id` alongside the fields the rules read:
  * the map below is keyed on `row.id`, and a projection that omitted it would
  * build an EMPTY map and leave every row unbound (#7537's shape, one seam
  * over).
  */
 export async function resolvePredicateRelated(
-  this: Pick<MasterDetailRelatedHost, 'buildReferentialFieldClear' | '_registry' | 'resolveOneHopRelated'>,
+  this: Pick<MasterDetailRelatedHost, 'buildReferentialFieldClear' | '_registry' | 'resolveOneHopRelated' | 'find' | 'logger'>,
   schema: any,
   rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
   context: unknown,
+  callerReadsOnly = false,
 ): Promise<((row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined)> {
   const unbound = () => undefined;
   // ⛔ A referential FK clear resolves NOTHING. `cascadeDeleteRelations`
-  // stamps `__referentialFieldClear` on its cleanup UPDATE, and plugin-security
-  // exempts an update carrying it from its object-level CRUD check — so the
+  // stamps `__referentialFieldClear` on the context of its cleanup UPDATE, and
+  // plugin-security asks no right on the referencing object for that one write
+  // (it reads `OperationContext.referentialClear`, never this key) — so the
   // cleanup reaches this seam for a deleter holding no grant on the
   // referencing object, and a system read here would let a traversing rule's
   // verdict decide their delete: one bit of a related record they cannot
@@ -506,6 +517,8 @@ export async function resolvePredicateRelated(
       object: String(cause.object),
       id: String(cause.id),
       referencingObject: String(cause.referencingObject),
+      // [#44987] The person's sentence names this object by its label.
+      ...(typeof schema?.label === 'string' ? { referencingObjectLabel: schema.label } : {}),
       field: String(cause.field),
     });
     return (row) => (row?.id != null && String(row.id) === String(cause.referencingId) ? binding : undefined);
@@ -535,9 +548,12 @@ export async function resolvePredicateRelated(
     for (const name of missing) named.delete(name);
     if (named.size === 0) wanted.delete(fk);
   }
-  const lookup = wanted.size > 0
+  const elevated = wanted.size > 0
     ? await this.resolveOneHopRelated(schema, wanted, rows, context, 'predicate')
     : unbound;
+  const lookup = callerReadsOnly
+    ? await relatedAsCallerReads.call(this, elevated, wanted, rows, context as ExecutionContext | undefined)
+    : elevated;
   if (undeclared.size === 0) return lookup;
   return (row) => {
     if (!row) return undefined;
@@ -552,13 +568,67 @@ export async function resolvePredicateRelated(
 }
 
 /**
+ * `lookup`, narrowed to what the caller's own read serves: a related row stays
+ * bound only when that read returns it with each column `wanted` names of it
+ * exactly as stored ({@link storedReferencesCallerReads}). A row the caller
+ * may not read and a column hidden or masked for it bind alike, `unresolved`,
+ * as a row that exists nowhere does. ⛔ Never the caller's view of the row: a
+ * withheld column would read as empty there and the rule would be judged on a
+ * value the row does not hold. A SYSTEM caller's binding is unchanged.
+ */
+async function relatedAsCallerReads(
+  this: Pick<MasterDetailRelatedHost, 'find' | 'logger'>,
+  lookup: (row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined,
+  wanted: ReadonlyMap<string, ReadonlySet<string>>,
+  rows: ReadonlyArray<Record<string, unknown> | undefined | null>,
+  context: ExecutionContext | undefined,
+): Promise<(row: Record<string, unknown> | undefined | null) => RelatedRecordBinding | undefined> {
+  const narrowed = new Map<Record<string, unknown>, RelatedRecordBinding | undefined>();
+  for (const row of rows) {
+    if (!row) continue;
+    const binding: Record<string, RelatedFieldBinding> = { ...(lookup(row) ?? {}) };
+    for (const [fk, related] of Object.entries(binding)) {
+      if (!related.row) continue;
+      const named = [...new Set(['id', ...(wanted.get(fk) ?? [])])];
+      const [served] = await storedReferencesCallerReads.call(this, related.object, [related.row], named, context);
+      if (named.some((name) => !Object.prototype.hasOwnProperty.call(served, name))) {
+        binding[fk] = { object: related.object, unavailable: 'unresolved' };
+      }
+    }
+    narrowed.set(row, binding);
+  }
+  return (row) => (row ? narrowed.get(row) : undefined);
+}
+
+/**
+ * [#46116] The hop reads asked for stored computed fields, keyed on the
+ * identity of the `wanted` map the call carries
+ * ({@link markStoredExpressionHops}). {@link resolveOneHopRelated} keeps the
+ * signature of the class method, so the mark travels beside it. A call that
+ * carries none is read as a formula's: under the context it came with.
+ */
+const storedExpressionHops = new WeakSet<object>();
+
+/**
+ * [#46116] Mark `wanted` as the hops of stored computed fields, and hand it
+ * back. {@link resolveOneHopRelated} then reads it under `caller` authority
+ * with the platform's rights, for the write whose context it is handed; its
+ * docblock says what bounds that read.
+ */
+export function markStoredExpressionHops<T extends object>(wanted: T): T {
+  storedExpressionHops.add(wanted);
+  return wanted;
+}
+
+/**
  * [#24197] Resolve the related rows a page of `rows` reads ONE hop through a
- * reference field — the one loader behind both seams that serve a hop:
+ * reference field — the one loader behind every seam that serves a hop:
  * validation predicates ({@link resolvePredicateRelated}, `authority:
- * 'predicate'`) and formula fields ({@link resolveFormulaRelated},
- * `authority: 'caller'`).
+ * 'predicate'`) and computed fields ({@link resolveFormulaRelated},
+ * `authority: 'caller'`): a `formula` field on a read, a stored computed
+ * field on a write.
  *
- * Everything but the AUTHORITY of the value read is shared, so the two seams
+ * Everything but the AUTHORITY of the value read is shared, so the seams
  * cannot disagree about it: which reference fields and related fields to
  * read ({@link collectReferenceTraversals}), the declared-field intersection
  * and its `undeclared-field` report, the id set (one batched read per
@@ -567,19 +637,34 @@ export async function resolvePredicateRelated(
  * declared column the driver omitted, and the per-row
  * {@link RelatedFieldBinding} with its reason when there is no row.
  *
- * ## The authority, and why the two differ
+ * ## The authority, and why the three reads differ
  *
  *  - `predicate`: a rule's output is a pass/fail the SYSTEM enforces, so the
  *    values are read as SYSTEM behind the caller's read doors — see
  *    {@link resolvePredicateRelated} for the whole argument.
- *  - `caller`: a formula's output is DATA handed to the reader. Reading the
- *    hop as SYSTEM would hand any reader of the junction row a related
- *    column it could not read directly, so the hop is read under the
- *    caller's OWN context, through every enforcement layer `find` applies
- *    (row-level security, field-level security, the organization wall). A
- *    related row that read does not return is `unresolved` — whether it
- *    exists nowhere or the reader may not see it, the formula answers the
+ *  - `caller`, for a `formula` field: a formula's output is DATA handed to the
+ *    reader. Reading the hop as SYSTEM would hand any reader of the junction
+ *    row a related column it could not read directly, so the hop is read
+ *    under the reader's OWN context, through every enforcement layer `find`
+ *    applies (row-level security, field-level security, the organization
+ *    wall). A related row that read does not return is `unresolved` — whether
+ *    it exists nowhere or the reader may not see it, the formula answers the
  *    same, so the answer discloses neither.
+ *  - `caller`, for a stored computed field ({@link markStoredExpressionHops};
+ *    ADR-0079, addendum of 2026-12-27): the value is computed once, on a
+ *    write, and read by everyone afterwards, so it is read with the
+ *    platform's rights — `isSystem: true` on the write's own context, so the
+ *    transaction, the organization and the time zone stay the write's. A
+ *    field the writer may not read is read all the same. Which ROWS the read
+ *    may return follows the link. A link that already stands is read as it
+ *    stands. A link the write itself sets counts only when its writer may
+ *    read the linked record: the write says which records its writer's own
+ *    read does not return (`NamedReferenceReads`, the reference check's own
+ *    answer), and each is `unresolved` for that row, as a row that exists
+ *    nowhere is. Through a reference type that was not always held to the
+ *    writer's own read (`storedHopReadsLinkAsItStands`; `tree` today) the
+ *    rows are the ones the WRITER's own read returns, asked by `id` alone,
+ *    whether the link stands or is set. A system write asks no door.
  */
 export async function resolveOneHopRelated(
   this: Pick<MasterDetailRelatedHost, 'resolveEnginePosture' | '_registry' | 'find' | 'masterDetailHeadersCallerReads' | 'formulaHopReads' | 'logger'>,
@@ -593,10 +678,13 @@ export async function resolveOneHopRelated(
   // ⛔ Every bound below keys on "not SYSTEM", never on `userId`: a public-form
   // submitter or a principal-less caller is bound exactly like a user. Walled
   // posture: such a caller with no `tenantId` cannot be scoped here, so it reads nothing.
-  // [#24197] The caller-authority read applies the wall itself (it IS the
-  // caller's own `find`), so it computes no bound of its own.
+  // [#24197] A formula's read applies the wall itself (it IS the reader's own
+  // `find`), so it computes no bound of its own. [#46116] A stored computed
+  // field's read is the platform's; its bounds are the writer's own read of
+  // the rows, below, and the records the write says its writer may not read.
   const caller = context as ExecutionContext | undefined;
   const bound = authority === 'predicate' && !caller?.isSystem;
+  const stored = authority === 'caller' && storedExpressionHops.has(wanted);
   const readsNothing = bound && !carriesOrganization(caller?.tenantId)
     && postureEnforcesWall(this.resolveEnginePosture());
 
@@ -662,6 +750,8 @@ export async function resolveOneHopRelated(
       // A multi-value reference cannot be ONE hop: `record.fk.field` on a list
       // names no single related record, so it is never hydrated.
       if (value == null || Array.isArray(value) || typeof value === 'object') continue;
+      // [#46116] A record this row's write names and its writer's read does not return is not read for it.
+      if (stored && referencesReadAsMissing(row)?.get(fk)?.has(String(value))) continue;
       ids.add(String(value));
     }
     if (ids.size === 0 || readsNothing) { resolved.set(fk, { object: target, byId: new Map() }); continue; }
@@ -698,6 +788,7 @@ export async function resolveOneHopRelated(
       // through every enforcement layer; any other id is 'unreadable', stored or not.
       let ownRead: Set<string> | undefined;
       let readSet: ReadonlySet<string> = ids;
+      const referenceType = (fields[fk] as { type?: unknown } | undefined)?.type;
       if (bound && (isFederatedObject(targetSchema) || resolveTenantFieldName(targetSchema) === null)) {
         const own = await this.find(target, {
           where: { id: { $in: [...ids] } }, fields: ['id'], context: caller as EngineQueryOptions['context'],
@@ -705,7 +796,10 @@ export async function resolveOneHopRelated(
         ownRead = new Set((Array.isArray(own) ? own : []).flatMap((r) => (r?.id == null ? [] : [String(r.id)])));
         if (ownRead.size === 0) { resolved.set(fk, { object: target, byId: new Map(), ownRead }); continue; }
         readSet = ownRead;
-      } else if (bound && (fields[fk] as { type?: unknown } | undefined)?.type === 'master_detail') {
+      } else if (
+        (bound && referenceType === 'master_detail')
+        || (stored && !storedHopReadsLinkAsItStands(referenceType))
+      ) {
         // [#22892] Through a master-detail FK the related row is the detail's
         // HEADER, and ruling A on #22519 holds here as on the write's own
         // header read: the caller's read door first, under the caller's own
@@ -713,6 +807,12 @@ export async function resolveOneHopRelated(
         // `ownRead`, so it is `unresolved`, exactly as a header that exists
         // nowhere is, whatever it holds. A failed door read returned no
         // header, so every header is missing.
+        //
+        // [#46116] The same door, and the same answer, for a stored computed
+        // field's hop through a reference type that was not always held to
+        // the writer's own read (see the docblock). It asks for `id` alone:
+        // which fields the writer may read is not its question. A system
+        // write has no door to ask, so every id is read.
         readSet = await this.masterDetailHeadersCallerReads(target, [...ids], caller);
         if (readSet.size === 0) { resolved.set(fk, { object: target, byId: new Map() }); continue; }
       }
@@ -720,7 +820,8 @@ export async function resolveOneHopRelated(
         where: { id: { $in: [...readSet] } },
         fields: [...new Set(['id', ...named])],
         // [#24197] A formula's hop is read as the CALLER (see the docblock).
-        context: (authority === 'caller'
+        // [#46116] A stored computed field's hop is read with the platform's rights.
+        context: (authority === 'caller' && !stored
           ? context
           : { ...(context as Record<string, unknown> ?? {}), isSystem: true }) as EngineQueryOptions['context'],
       };
@@ -769,7 +870,10 @@ export async function resolveOneHopRelated(
         binding[fk] = { object: entry.object, unavailable: 'no-reference' };
         continue;
       }
-      const found = entry.byId.get(String(value));
+      // [#46116] …and is `unresolved` for it, whichever other row of the page reads the same record.
+      const found = stored && referencesReadAsMissing(row)?.get(fk)?.has(String(value))
+        ? undefined
+        : entry.byId.get(String(value));
       binding[fk] = found
         ? { object: entry.object, row: found }
         : { object: entry.object, unavailable: entry.ownRead ? 'unreadable' : 'unresolved' };

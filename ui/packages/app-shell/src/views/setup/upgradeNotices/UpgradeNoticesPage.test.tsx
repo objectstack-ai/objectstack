@@ -88,6 +88,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { UpgradeNoticesPage } from './UpgradeNoticesPage.js';
 import { UpgradeNoticeBanner, UpgradeNoticeLink } from './UpgradeNoticeBanner.js';
 import { readFindingsAnswer } from './upgradeNoticesModel.js';
+import { loadSetupAccessCatalogue } from '@object-ui/i18n/namespaces/setup-access';
 import { i18nWithServedMessages, installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 
 // The cell and value words are the served catalog's (objectstack#42617), installed
@@ -95,6 +96,8 @@ import { i18nWithServedMessages, installServedBundle, loadServedVocabulary, type
 let tables: ServedVocabulary;
 beforeAll(async () => {
   tables = await loadServedVocabulary();
+  // The page's words, resident before the first draw (objectstack#44832).
+  await Promise.all([loadSetupAccessCatalogue('zh-Hans'), loadSetupAccessCatalogue('en')]);
 });
 beforeEach(() => {
   installServedBundle(tables, 'zh-CN');
@@ -123,7 +126,7 @@ describe('[#41804] the notices page', () => {
     const attention = screen.getByTestId('upgrade-notices-attention');
     expect(within(attention).getByText('需要处理')).toBeInTheDocument();
     const top = within(attention).getAllByTestId('upgrade-notice');
-    expect(top.map((n) => n.dataset.class)).toEqual(['orphan_tightening_lost', 'in_force_wider_than_app']);
+    expect(top.map((n) => n.dataset.class)).toEqual(['orphan_tightening_lost', 'in_force_wider_than_app', 'unreadable']);
     // S34: lost tightening on a renamed position — move, or clean up.
     expect(top[0]).toHaveTextContent('这处收紧在新版本里不再生效，请重新设置');
     expect(within(top[0]!).getByTestId('upgrade-notice-moveToNewName')).toHaveTextContent('迁到新名字');
@@ -135,13 +138,15 @@ describe('[#41804] the notices page', () => {
     const app = screen.getByTestId('upgrade-notices-app');
     expect(app).toHaveTextContent('CRM 4.1.0');
     const rest = within(app).getAllByTestId('upgrade-notice');
-    expect(rest.map((n) => n.dataset.class)).toEqual(['unreadable', 'in_force_narrower_than_app', 'equal_to_app', 'orphan_harmless', 'vendor_added_set']);
-    expect(within(rest[0]!).getByTestId('upgrade-notice-deleteAdjustment')).toHaveTextContent('删除这份调整');
-    expect(rest[2]).toHaveTextContent('与应用默认相同，可以清理');
-    expect(rest[3]).toHaveTextContent('这处调整不再起作用');
+    expect(rest.map((n) => n.dataset.class)).toEqual(['in_force_narrower_than_app', 'equal_to_app', 'orphan_harmless', 'vendor_added_set']);
+    // An unreadable adjustment closes its whole set: it needs attention, and says so.
+    expect(within(top[2]!).getByTestId('upgrade-notice-deleteAdjustment')).toHaveTextContent('删除这份调整');
+    expect(top[2]).toHaveTextContent('不授予任何权限');
+    expect(rest[1]).toHaveTextContent('与应用默认相同，可以清理');
+    expect(rest[2]).toHaveTextContent('这处调整不再起作用');
     // S32 is information: no button.
-    expect(rest[4]).toHaveTextContent('应用给「销售代表」新增了权限集「报价用户」，已生效。');
-    expect(within(rest[4]!).queryByRole('button')).toBeNull();
+    expect(rest[3]).toHaveTextContent('应用给「销售代表」新增了权限集「报价用户」，已生效。');
+    expect(within(rest[3]!).queryByRole('button')).toBeNull();
   });
 
   it('「保持我的设置」 stands on a row whose every notice is about a value in force; it asks first, naming the version', async () => {
@@ -150,6 +155,8 @@ describe('[#41804] the notices page', () => {
     expect(rows.map((r) => `${r.dataset.type}:${r.dataset.name}`)).toEqual([
       'position_extension:crm_sales_rep',
       'object_extension:crm_account',
+      'permission_extension:crm_sales_user',
+      // The same set's other notices, under its app.
       'permission_extension:crm_sales_user',
       'permission_extension:crm_old_set',
       'position_extension:crm_sales_rep',

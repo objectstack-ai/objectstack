@@ -464,6 +464,10 @@ function makeDoorDriver() {
       if (order?.field === 'id') {
         rows = rows.sort((a, b) => String(a.id).localeCompare(String(b.id)) * (order.order === 'desc' ? -1 : 1));
       }
+      // [#44844] Newest first: the history counters read one row.
+      if (order && object === 'sys_metadata_history') {
+        rows.sort((a, b) => (Number(a[order.field]) - Number(b[order.field])) * (order.order === 'desc' ? -1 : 1));
+      }
       return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
     },
     async findOne(object: string, ast: any) {

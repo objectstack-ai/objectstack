@@ -17,6 +17,7 @@ import {
   PackageScopedNameRefusedError,
   packageScopedHolderSource,
   resolvePackageScopedHolders,
+  notAnOptionMembers,
   userTextLocalesOf,
 } from '@objectstack/core';
 import type { AIToolDefinition, AnalyticsResult, DatasetSelection } from '@objectstack/spec/contracts';
@@ -46,9 +47,11 @@ import {
   composeDatasetNextStep,
   composeDatasetSourceLine,
   filterFieldNames,
+  filterStoredValues,
 } from './dataset-next-step.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 import type { RowRestrictionRequest } from './dataset-row-restriction.js';
+import type { FilterOptionLabelRequest, NotAnOptionRequest } from './dimension-labels.js';
 
 /**
  * The dataset AI tools — `list_datasets` and `query_dataset` — defined once,
@@ -84,7 +87,8 @@ import type { RowRestrictionRequest } from './dataset-row-restriction.js';
  * from the model's input except the selection's own member names (each one a
  * member the dataset declares, {@link assertDeclaredMembers}, which the service
  * then judged), its `runtimeFilter` and its date windows, echoed as sent. The
- * labels of the filter's fields are the dataset's own ({@link filterFieldLabels}). Its
+ * labels of the filter's fields are the dataset's own ({@link filterFieldLabels}),
+ * those of its select values the field's own ({@link withComparedOptions}). Its
  * `scope` is the service's answer (`dataset-row-restriction.ts`). The input is a
  * strict object, so a `provenance` (or any other key) the model puts beside
  * `datasetName` / `selection` is refused, never merged.
@@ -112,7 +116,7 @@ export const DATASET_TOOL_DEFAULT_MAX_ROWS = 50;
  * `drillRawTotals` (aligned to `totals`), `dimensionFields` and `drillScopes`
  * (keyed by member name), `object`.
  */
-const ROW_ALIGNED_ANSWER_MEMBERS = ['drillRawRows', 'drillRanges'] as const satisfies readonly (keyof AnalyticsResult)[];
+const ROW_ALIGNED_ANSWER_MEMBERS = ['drillRawRows', 'drillRanges', 'compareDrillRanges', 'balanceDrillRanges'] as const satisfies readonly (keyof AnalyticsResult)[];
 
 /**
  * [ADR-0149 D3, amendment note of 2026-12-01] The rule for a word that names
@@ -276,12 +280,21 @@ export interface DatasetToolsDeps {
    * term-names-field test reads both. Optional: absent, answering `undefined`
    * or throwing, the field's NAME alone is tested, and the tool description
    * says so. Asked only for a base field a measure near a sent term aggregates.
+   *
+   * [#45369, #45539] `query_dataset` reads it too, for a field of the caller's
+   * filter that no dimension of the dataset reads. `options` are the select
+   * options of the same served field, labelled for the same locale: a host that
+   * answers them has the filter's values named from what this caller is served.
    */
   readonly readFieldLabel?: (
     object: string,
     field: string,
     context: ExecutionContext | undefined,
-  ) => Promise<{ readonly authored?: unknown; readonly translated?: unknown } | undefined>;
+  ) => Promise<{
+    readonly authored?: unknown;
+    readonly translated?: unknown;
+    readonly options?: ReadonlyArray<{ readonly value?: unknown; readonly label?: unknown }>;
+  } | undefined>;
   /** `query_dataset`'s row cap — the bridge's `maxQueryLimit`. Default {@link DATASET_TOOL_DEFAULT_MAX_ROWS}. */
   readonly maxQueryLimit?: number;
   /**
@@ -563,6 +576,41 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     return { ...measure, aggregatedField };
   }
 
+  /**
+   * [#45369, #45539] What a filter key no dimension reads is shown by: its own
+   * label and, for a select field, its option labels, both as this caller's
+   * `describe_object` shows them ({@link DatasetToolsDeps.readFieldLabel}). A
+   * relationship path is its fields' labels joined by the dot, as the
+   * in-product chat writes one. `undefined`, so the key and its values stay as
+   * sent, for a field this caller is not served and on a fault, which is logged.
+   *
+   * A host that reads no label, or whose read leaves the options out, has them
+   * from `declared`, the service's own reading. The service gives neither
+   * `steps` nor `declared` for a field this caller may not be told of.
+   */
+  async function ownFieldNaming(
+    steps: ReadonlyArray<{ readonly object: string; readonly field: string }>,
+    declared: ReadonlyMap<unknown, string> | undefined,
+    locale: string | undefined,
+    context: ExecutionContext | undefined,
+  ): Promise<{ label: string; options?: ReadonlyMap<unknown, string> } | undefined> {
+    const path = steps.map((s) => s.field).join('.');
+    if (!deps.readFieldLabel) return declared && { label: path, options: declared };
+    try {
+      const reads = await Promise.all(steps.map(({ object, field }) => deps.readFieldLabel!(object, field, context)));
+      const labels = reads.map((read) => text(read?.translated ?? read?.authored, locale));
+      const served = reads[reads.length - 1]?.options;
+      if (!served && labels[labels.length - 1] === undefined) return undefined;
+      const options = served
+        ? new Map(served.flatMap((o) => (typeof o?.label === 'string' ? [[o.value, o.label] as const] : [])))
+        : declared;
+      return { label: steps.map(({ field }, i) => labels[i] || field).join('.'), ...(options ? { options } : {}) };
+    } catch (e) {
+      deps.logger?.warn(`[Analytics] query_dataset: the label of ${steps[0].object}.${path} could not be read, so a filter on it is shown as sent: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    }
+  }
+
   async function listDatasets(input: unknown, context?: ExecutionContext): Promise<ListDatasetsOutput> {
     const service = wiredService(deps.analytics);
     const parsed = ListDatasetsInputSchema.safeParse(input ?? {});
@@ -619,6 +667,8 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
           label: text(m.label, locale, m.name),
           ...optional('description', text(m.description, locale)),
           ...(m.derived || !m.aggregate ? {} : { aggregate: m.aggregate }),
+          ...optional('balance', m.balance?.at),
+          ...(m.reverseSign ? { reverseSign: true as const } : {}),
           ...optional('format', typeof m.format === 'string' ? m.format : undefined),
           ...optional('polarity', m.polarity),
           ...(m.synonyms && m.synonyms.length > 0 ? { synonyms: [...m.synonyms] } : {}),
@@ -753,7 +803,20 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // [#42678] Whether a row-level restriction applied to the rows behind the
     // figures, from the scopes the service ran the query under.
     const rowRestriction: RowRestrictionRequest = {};
-    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction });
+    // [#45042] A request for the option labels of the filter's fields that a
+    // dimension labels and, [#45369, #45539], of those no dimension reads. A
+    // field whose dimension is withheld from this caller is not asked about, so
+    // neither it nor an option of it is named to them (ADR-0149 D2, ADR-0100).
+    const { locale, sentence } = await answerLocales(context);
+    const fieldLabels = filterFieldLabels(dataset, admissions.get(dataset), locale);
+    const dimensionFields = new Set((dataset.dimensions ?? []).map((d) => d.field));
+    const filterOptionLabels: FilterOptionLabelRequest = {
+      fields: [...new Set(filterFieldNames(raw.selection.runtimeFilter))].filter((name) => fieldLabels.has(name) || !dimensionFields.has(name)),
+      locale,
+    };
+    // [#45413] The filter's values that are none of their field's options, noted on the answer.
+    const notAnOption: NotAnOptionRequest = { filter: raw.selection.runtimeFilter, locale };
+    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction, filterOptionLabels, notAnOption });
     const totalGroups = groupCount.outcome?.groupCount;
 
     const rows = Array.isArray(answer.rows) ? answer.rows : [];
@@ -773,14 +836,34 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     }
 
     // Composed last, so nothing the answer carries can stand in for them.
-    const { locale, sentence } = await answerLocales(context);
-    const provenance = composeProvenance(dataset, raw.selection, answer, rowRestriction, admissions.get(dataset), locale);
+    // [#45539] A field no dimension reads is named by its own label.
+    const optionLabels = new Map(filterOptionLabels.labels);
+    const own = new Map((await Promise.all([...(filterOptionLabels.steps ?? [])]
+      .filter(([name]) => !fieldLabels.has(name))
+      .map(async ([name, steps]) => [name, await ownFieldNaming(steps, optionLabels.get(name), locale, context)] as const)))
+      .flatMap(([name, naming]) => (naming ? [[name, naming] as const] : [])));
+    const reading = (name: string) => fieldLabels.get(name) ?? own.get(name)?.label ?? name;
+    const names = [...new Set(filterFieldNames(raw.selection.runtimeFilter))];
+    // One that would read as another field of the filter keeps its name, so it
+    // takes no label from the other.
+    const distinct = [...own].filter(([name, { label }]) => names.every((other) => other === name || reading(other) !== label));
+    for (const [name, { label, options }] of distinct) {
+      fieldLabels.set(name, label);
+      if (options) optionLabels.set(name, options);
+    }
+    const filterFields = withComparedOptions(
+      labelledFilterFields(raw.selection.runtimeFilter, fieldLabels),
+      filterStoredValues(raw.selection.runtimeFilter, filterOptionLabels.multiValue),
+      optionLabels,
+    );
+    const provenance = composeProvenance(dataset, raw.selection, answer, rowRestriction, filterFields, locale);
     return {
       ...rest,
       rows: served,
       provenance,
       // [ADR-0149 M1 note] The same source as one line, from `provenance`.
       sourceLine: composeDatasetSourceLine(provenance, sentence),
+      ...notAnOptionMembers(notAnOption.entries, sentence),
       rowCount: served.length,
       truncated,
       ...(totalGroups !== undefined ? { totalGroups } : {}),
@@ -856,7 +939,8 @@ function assertDeclaredMembers(
  * selected measure's name, label and description, each dimension the answer is
  * grouped by (the `dimensions` list, then a `timeDimensions` entry's dimension
  * not already named), the caller's `runtimeFilter` as sent, the label each field
- * it names may be shown by ({@link labelledFilterFields}), each `timeDimensions`
+ * it names may be shown by ({@link labelledFilterFields}, with the options of
+ * {@link withComparedOptions}), each `timeDimensions`
  * entry's `dateRange` as sent, and the row scope. The dataset's own `filter` is
  * never echoed.
  *
@@ -874,7 +958,7 @@ function composeProvenance(
   selection: DatasetSelection,
   answer: AnalyticsResult,
   rowRestriction: RowRestrictionRequest,
-  admission: Extract<DatasetCatalogAdmission, { admitted: true }> | undefined,
+  filterFields: FilterFields,
   locale: string | undefined,
 ): DatasetProvenance {
   const measureByName = new Map((dataset.measures ?? []).map((m) => [m.name, m]));
@@ -892,7 +976,6 @@ function composeProvenance(
   const dateRanges = (selection.timeDimensions ?? []).flatMap(({ dimension, dateRange }) => (
     dateRange == null ? [] : [{ ...named(dimension), dateRange }]
   ));
-  const filterFields = labelledFilterFields(selection.runtimeFilter, filterFieldLabels(dataset, admission, locale));
   return {
     kind: 'dataset',
     dataset: { name: dataset.name, label: text(dataset.label, locale, dataset.name) },
@@ -921,8 +1004,9 @@ function composeProvenance(
  * shares its name: the dimension named for the field when there is one, else
  * the one dimension over it, unless that one groups the date into periods
  * ("Issue month" is not the name of the date). Only a dimension this caller is
- * admitted to gives its label (ADR-0100). A field no dimension labels keeps the
- * name the caller sent.
+ * admitted to gives its label (ADR-0100). A field no dimension reads is named by
+ * its own label instead ([#45539], `ownFieldNaming`); one whose dimensions give
+ * it none keeps the name the caller sent.
  */
 function filterFieldLabels(
   dataset: Dataset,
@@ -943,21 +1027,50 @@ function filterFieldLabels(
   return labels;
 }
 
+type FilterFields = NonNullable<DatasetProvenance['filterFields']>;
+
 /**
  * The fields `filter` names that have a label, for `provenance.filterFields`:
  * none when two of the fields it names would read the same, so no reader
  * merges two conditions into one. A label of a field the filter does not name
  * is not told.
  */
-function labelledFilterFields(
-  filter: unknown,
-  labels: ReadonlyMap<string, string>,
-): NonNullable<DatasetProvenance['filterFields']> {
+function labelledFilterFields(filter: unknown, labels: ReadonlyMap<string, string>): FilterFields {
   const names = [...new Set(filterFieldNames(filter))];
   if (new Set(names.map((name) => labels.get(name) ?? name)).size !== names.length) return [];
   return names.flatMap((name) => {
     const label = labels.get(name);
     return label === undefined ? [] : [{ name, label }];
+  });
+}
+
+/**
+ * [#45042] `fields` with, on each select field, the options the filter compares
+ * it with (`options`), each by its label. `compared` holds the values by field,
+ * and an option the filter does not name is not told.
+ *
+ * A value keeps its own spelling, and is not listed, where its label would make
+ * two values of the field read the same: the label of another option too, or
+ * the stored value of one, or another value the filter compares.
+ */
+function withComparedOptions(
+  fields: FilterFields,
+  compared: ReadonlyMap<string, ReadonlySet<unknown>>,
+  labelsOf: FilterOptionLabelRequest['labels'],
+): FilterFields {
+  return fields.map((field) => {
+    const values = compared.get(field.name);
+    const labels = labelsOf?.get(field.name);
+    if (!values || !labels) return field;
+    const options = [...values].flatMap((value) => {
+      const label = labels.get(value);
+      if (typeof value !== 'string' || !label) return [];
+      const ambiguous = [...values, ...labels.keys()].some((other) => (
+        other !== value && (other === label || labels.get(other) === label)
+      ));
+      return ambiguous ? [] : [{ value, label }];
+    });
+    return options.length > 0 ? { ...field, options } : field;
   });
 }
 

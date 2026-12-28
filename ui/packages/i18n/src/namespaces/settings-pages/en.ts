@@ -2,10 +2,9 @@
  * English (en) — the lazy `settings-pages` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/en.ts`, holding only the
- * `linkedAccounts`, `connectorConnections` and `publicFormsSetup` groups, which
- * `./index.ts` deep-merges into an i18next instance when a page that reads them
- * mounts. `./index.ts` says what the namespace is, why it is lazy, and which
- * gates read this file.
+ * groups `SETTINGS_PAGES_NAMESPACE_GROUPS` in `./index.ts` names, which that
+ * file deep-merges into an i18next instance when a page that reads them mounts.
+ * It says what the namespace is, why it is lazy, and which gates read this file.
  *
  * ⛔ Keep the declaration `const en = { … }` and `export default en`:
  * the i18n gates under `ui/scripts/` read this file by AST under that name.
@@ -162,6 +161,104 @@ const en = {
     afterSubmitFlows: "notified by {{names}}",
     afterSubmitUnreadable: "After submit: couldn't be read",
     afterSubmitHowTo: "How to set up",
+  },
+  // The account app's Mobile App page (app-shell `MobileAppPage`): the QR code
+  // and link that connect the ObjectOS mobile app to this server.
+  mobileApp: {
+    title: "Mobile App",
+    subtitle: "Connect the ObjectOS mobile app to this server",
+    scanHint: "Open the ObjectOS mobile app and scan this code to connect it to this server.",
+    qrAlt: "QR code that connects the ObjectOS mobile app to this server",
+    linkLabel: "Connection link",
+    copy: "Copy link",
+    copied: "Link copied",
+    privacy: "The code holds only this server's address, never your account.",
+    loadFailed: "Could not read this server's public address. Reload the page to try again.",
+    unreachableTitle: "A phone cannot reach this server's address",
+    unreachableBody: "This server's address is {{address}}, a local or private address a phone cannot open, so no code is shown. Set {{setting}} on the server to its public address, for example {{example}}, and restart it.",
+    insecureTitle: "This server's address does not use HTTPS",
+    insecureBody: "This server's address is {{address}}. The mobile app signs in through it, so it must use HTTPS, and no code is shown. Serve this server over HTTPS, set {{setting}} to its https:// address, for example {{example}}, and restart it.",
+    unpublishedTitle: "This server does not publish its public address",
+    unpublishedBody: "No code is shown: this server does not offer its public address to the mobile app yet. Update the server to a version that does.",
+  },
+  notificationSettings: {
+    title: "Notification Settings",
+    subtitle: "Choose which notifications reach you, and on which channels",
+    loading: "Loading your notification settings…",
+    loadFailed: "Could not read your notification settings. Reload the page to try again.",
+    saveFailed: "The change was not saved: {{reason}}",
+    readOnly: "You can view these settings, but your access does not let you change them. An administrator of your organization can change them for you.",
+    general: "General",
+    generalWarning: "Changing your digest or quiet hours saves your own general setting. It then applies to every topic and channel you have not set yourself, in place of your organization's defaults.",
+    digest: "Digest",
+    digestNone: "No digest",
+    digestDaily: "Daily",
+    digestWeekly: "Weekly",
+    quietHours: "Quiet hours",
+    save: "Save",
+    matrix: "Topics and channels",
+    topic: "Topic",
+    allTopics: "All topics",
+    alwaysDelivered: "Always delivered",
+    notConfigured: "Not set up",
+    toggleLabel: "{{topic}} by {{channel}}",
+    sourceOwn: "Your setting",
+    sourceDefault: "Organization default",
+    sourceBuiltin: "Default",
+    sourceMandatory: "Required",
+    followOrganization: "Follow organization setting",
+    followOrganizationFor: "Follow organization setting for {{setting}}",
+  },
+  slackLink: {
+    title: "Slack direct messages",
+    loading: "Reading your Slack link…",
+    loadFailed: "Could not read your Slack link: {{reason}}",
+    notInstalled: "Slack is not installed for your organization. An administrator of your organization installs it in Setup before you can connect.",
+    revoked: "Slack refused the token of {{workspace}}, so no notification reaches you on Slack now. An administrator of your organization sets it again in Setup.",
+    notLinked: "Connect your Slack user in {{workspace}} to receive your notifications there as direct messages.",
+    connect: "Connect Slack",
+    noMatch: "Slack proposed no user in {{workspace}}. A link is proposed only for your verified email, to a Slack user of that workspace with the same email who is not linked to anyone else here.",
+    proposed: "Slack found a user in {{workspace}} with your verified email. Confirm to receive your notifications there as direct messages; the Slack user is named once you confirm.",
+    confirm: "Confirm",
+    cancel: "Cancel",
+    proposeAgain: "Ask for a new proposal",
+    linked: "Connected to {{workspace}} as {{slackUser}}.",
+    linkedAt: "Connected {{at}}",
+    disconnect: "Disconnect",
+  },
+  slackSetup: {
+    title: "Slack direct messages",
+    subtitle: "Install your organization's Slack app so notifications reach people as Slack direct messages, and manage who is connected.",
+    notAllowed: "Managing Slack needs the {{capability}} capability in your current organization, which its administrators hold.",
+    loading: "Reading Slack…",
+    install: "Installation",
+    workspace: "Installed in {{workspace}} ({{workspaceId}})",
+    statusActive: "Active",
+    statusRevoked: "Token refused",
+    notInstalled: "Slack is not installed for this organization.",
+    revokedHint: "Slack refused the token, so nothing is delivered on Slack. Set the token again to resume.",
+    token: "Bot token",
+    tokenReplace: "New bot token",
+    tokenHint: "Your Slack app's bot token. Slack checks it before it is saved; it is stored encrypted and never shown again.",
+    installAction: "Install",
+    saveToken: "Save token",
+    installed: "Slack accepted the token for {{workspace}}.",
+    uninstall: "Remove Slack",
+    uninstallTitle: "Remove Slack from this organization?",
+    uninstallBody: "Every link to {{workspace}} is removed, and each linked person is told by in-app message and email. Notifications stop reaching anyone on Slack.",
+    uninstalled: "Slack was removed from this organization.",
+    links: "Connected people",
+    noLinks: "No one is connected to Slack.",
+    linksCapped: "The server lists at most {{cap}} links, so this list may be incomplete.",
+    colPerson: "Person",
+    colSlackUser: "Slack user",
+    colLinkedAt: "Connected",
+    proposedLink: "Proposed, not confirmed yet",
+    remove: "Remove",
+    removeTitle: "Remove this Slack link?",
+    removeBody: "{{person}} is told by in-app message and email, and can connect again from their notification settings.",
+    linkRemoved: "The Slack link of {{person}} was removed.",
+    cancel: "Cancel",
   },
 };
 

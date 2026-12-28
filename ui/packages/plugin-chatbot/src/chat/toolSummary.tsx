@@ -424,7 +424,7 @@ export function ToolPhaseSummary({
               ? t('chatbot.phase.collapse', { defaultValue: 'Hide steps' })
               : t('chatbot.phase.expand', { defaultValue: 'Show steps' })
           }
-          className="ml-auto inline-flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-muted hover:text-foreground"
+          className="ms-auto inline-flex size-5 shrink-0 items-center justify-center rounded-md hover:bg-muted hover:text-foreground"
           data-testid="tool-phase-toggle"
         >
           <ChevronDown className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} />
@@ -436,7 +436,7 @@ export function ToolPhaseSummary({
           {narration?.map((note, i) => (
             <p
               key={i}
-              className="mb-1 whitespace-pre-wrap break-words border-l border-border/70 pl-3 text-xs text-muted-foreground"
+              className="mb-1 whitespace-pre-wrap break-words border-s border-border/70 ps-3 text-xs text-muted-foreground"
               data-testid="tool-phase-narration"
             >
               {note}
@@ -469,7 +469,7 @@ function ToolActivitySummary({
   if (groups.length === 0) return null;
 
   return (
-    <div className="not-prose mb-2 border-l border-border/70 pl-3">
+    <div className="not-prose mb-2 border-s border-border/70 ps-3">
       <div className="space-y-1">
         {groups.map((group) => (
           <div
@@ -557,15 +557,23 @@ export function SmartToolOutput({
   output: unknown;
   errorText?: string;
 }) {
+  const { t } = useObjectTranslation();
   if (errorText) {
-    return <ToolOutput output={undefined} errorText={errorText} />;
+    return (
+      <ToolOutput
+        output={undefined}
+        errorText={errorText}
+        heading={t('chatbot.toolState.error', { defaultValue: 'Error' })}
+      />
+    );
   }
   if (output == null || output === '') return null;
+  const resultTitle = t('aiApprovals.fieldResult', { defaultValue: 'Result' });
   if (typeof output === 'string' && !looksLikeJson(output)) {
     return (
       <div className="space-y-2 p-4">
         <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
-          Result
+          {resultTitle}
         </h4>
         <div className="overflow-x-auto rounded-md bg-muted/40 px-3 py-2 text-sm text-foreground">
           <MessageResponse>{output}</MessageResponse>
@@ -573,5 +581,5 @@ export function SmartToolOutput({
       </div>
     );
   }
-  return <ToolOutput output={output as never} errorText={undefined} />;
+  return <ToolOutput output={output as never} errorText={undefined} heading={resultTitle} />;
 }

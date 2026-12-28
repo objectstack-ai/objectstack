@@ -302,7 +302,7 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
         {/* objectstack#37455 — under Studio, the page's Save and the AI assistant end the title row. */}
         <div className="flex items-center gap-2">
           <h1 className="text-xl font-semibold">{title ?? t('engine.directory.title', locale)}</h1>
-          <span className="ml-auto flex items-center gap-2">
+          <span className="ms-auto flex items-center gap-2">
             <StudioTitleRowEnd divider={false} />
           </span>
         </div>
@@ -362,7 +362,7 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
               className={DIAGNOSTICS_LINK_TONE_CLASS[diagTone]}
             >
               <Link to="./_diagnostics" data-tone={diagTone}>
-                {diagTone !== 'clean' && <AlertTriangle className="h-3.5 w-3.5 mr-1" />}
+                {diagTone !== 'clean' && <AlertTriangle className="h-3.5 w-3.5 me-1" />}
                 {tFormat('engine.directory.diagnosticsLink', locale, { count: diagSummary.total })}
               </Link>
             </Button>
@@ -484,7 +484,7 @@ function DomainChip({
           : 'bg-background hover:bg-accent border-border text-muted-foreground')
       }
     >
-      {label ?? domain} <span className="opacity-70 ml-0.5">({count})</span>
+      {label ?? domain} <span className="opacity-70 ms-0.5 [unicode-bidi:isolate]">({count})</span>
     </button>
   );
 }
@@ -622,8 +622,8 @@ function TypeTile({
             <Badge
               variant="outline"
               className="text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/[0.06] inline-flex items-center gap-0.5 px-1.5"
-              title={`${lockedCount} locked item${lockedCount === 1 ? '' : 's'} — see ADR-0010`}
-              aria-label={`${lockedCount} locked items`}
+              title={tFormat('engine.directory.lockedTooltip', locale ?? 'en', { count: lockedCount })}
+              aria-label={tFormat('engine.directory.lockedTooltip', locale ?? 'en', { count: lockedCount })}
             >
               <Lock className="h-2.5 w-2.5" />
               {lockedCount}

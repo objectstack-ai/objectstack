@@ -1,6 +1,6 @@
 # Product overview films
 
-One command records a film (3840 x 2160) from the really running product. There are two in English, and a set of
+One command records a film (3840 x 2160) from the really running product. There are three in English, and a set of
 eight shorts in Chinese and in English:
 
 ```bash
@@ -9,6 +9,9 @@ node docs/screenshots/product-demo/render-product-demo.mjs --hotcrm ../hotcrm --
 
 # ObjectStack itself, about 80 seconds, to /tmp/film/platform-overview-en.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film platform --out /tmp/film
+
+# HotERP, about 75 seconds, to /tmp/film/hoterp-overview-en.mp4
+node docs/screenshots/product-demo/render-product-demo.mjs --film hoterp --hoterp ../hoterp --out /tmp/film
 
 # Eight Chinese shorts on HotCRM, 35 to 50 seconds each, to /tmp/film/short-<film>-zh.mp4
 node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
@@ -59,10 +62,12 @@ lesson. The page of a key shows how it begins: the camera is on its button befor
 ## What the command does
 
 1. Boots the app on a new, throwaway database: a copy of the HotCRM checkout with its `demo-staff`
-   script, or the showcase app of this repository.
+   script, a copy of the HotERP checkout with its demo company, or the showcase app of this repository.
 2. Signs in as a demo person, walks the story, and photographs every screen at three times its size.
    Approvals are clicked and confirmed for real. The platform film also sends an MCP call twice, with an
-   admin's key and with a read-only key, and stops if the second one is not refused.
+   admin's key and with a read-only key, and stops if the second one is not refused. The HotERP film takes
+   one order from the customer to the payment, each step signed in as the person whose work it is; the
+   steps that no scene shows go over the REST API. A number that differs from the narration stops the run.
 3. Speaks the narration on this machine, with no account and no API key. The shorts take theirs from recordings
    instead: `<recordings>/<film>-<line>.wav`, one per scene, counted from 0. The lines are `say` in the storyboard,
    and `narrate-qwen.py` speaks them (see below).
@@ -78,6 +83,7 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 - For the HotCRM film, a HotCRM checkout with `pnpm install` done. Pass it with `--hotcrm`; the default is `../hotcrm`,
   next to this repository. The film shows the platform version that checkout installs.
 - For the Chinese shorts, Noto Sans CJK on this machine (`fonts-noto-cjk`): the screens are drawn with it.
+- For the HotERP film, a HotERP checkout with `pnpm install` done. Pass it with `--hoterp`; the default is `../hoterp`.
 - The preinstalled Chromium (`PLAYWRIGHT_BROWSERS_PATH`, default `/opt/pw-browsers`).
 - `ffmpeg` with `libx264`, Python 3.12 or 3.13 with `venv`, and `npm`.
 - Access to the npm and PyPI registries on the first run. Later runs use
@@ -89,8 +95,8 @@ MCP calls are drawn as cards, from the file, this run's output and the bytes tha
 
 | File | Holds |
 |:---|:---|
-| `storyboard.json`, `platform.json`, `shorts.json`, `shorts-en.json` | the scenes of each film: spoken lines, titles, on-screen labels, camera, lifts, clicks |
-| `capture.mjs`, `capture-platform.mjs`, `capture-shorts.mjs` | the walk through each app, and what must be on each screen |
+| `storyboard.json`, `platform.json`, `hoterp.json`, `shorts.json`, `shorts-en.json` | the scenes of each film: spoken lines, titles, on-screen labels, camera, lifts, clicks |
+| `capture.mjs`, `capture-platform.mjs`, `capture-hoterp.mjs`, `capture-shorts.mjs` | the walk through each app, and what must be on each screen |
 | `screens.mjs`, `cards.mjs` | photographing a screen; drawing code, terminal and request cards |
 | `titles.mjs`, `timeline.mjs` | the title layers; scene lengths, which follow the spoken lines and the beat |
 | `compose.py`, `soundtrack.py`, `narrate.py`, `narrate-qwen.py` | picture, score and sounds, voice |

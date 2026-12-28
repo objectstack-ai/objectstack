@@ -58,8 +58,8 @@ export function InboxListRow({
         data-item-id={id}
         data-unread={unread ? 'true' : undefined}
         className={cn(
-          'flex w-full gap-2.5 border-b border-l-[3px] px-4 py-3 text-left transition-colors duration-150 max-md:min-h-11',
-          selected ? 'border-l-primary bg-accent' : 'border-l-transparent hover:bg-accent/60',
+          'flex w-full gap-2.5 border-b border-s-[3px] px-4 py-3 text-start transition-colors duration-150 max-md:min-h-11',
+          selected ? 'border-s-primary bg-accent' : 'border-s-transparent hover:bg-accent/60',
         )}
       >
         <span
@@ -77,7 +77,7 @@ export function InboxListRow({
               </span>
             )}
             {kind && <span className="min-w-0 truncate">{kind}</span>}
-            {time && <span className="ml-auto shrink-0">{timeAgo(time, displayLocale)}</span>}
+            {time && <span className="ms-auto shrink-0">{timeAgo(time, displayLocale)}</span>}
           </span>
           <span className="mt-1 flex items-center gap-1.5">
             <span className={cn('min-w-0 truncate text-sm', unread ? 'font-semibold' : 'font-medium')}>{title}</span>

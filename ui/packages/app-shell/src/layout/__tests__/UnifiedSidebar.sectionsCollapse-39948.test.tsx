@@ -122,8 +122,11 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
-// The sidebar's source reaches `@objectstack/lint` lazily; its load is paid at collection.
+// The sidebar's source reaches these lazily; their load is paid at collection.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { UserStateAdaptersProvider } from '../../context/UserStateAdapters';
@@ -197,6 +200,13 @@ describe('the sidebar’s Favorites and Recent keep their open state (objectstac
     expect(within(group(recentButton())).queryByRole('link')).not.toBeInTheDocument();
     // Nothing is written until the member chooses.
     expect(localStorage.getItem(SIDEBAR_SECTIONS_PREFERENCE_KEY)).toBeNull();
+  });
+
+  it.each(['crm', 'workbench'])('%s: Recent’s header is words and the arrow, as a group’s is (objectstack#46234)', (where) => {
+    recent.items = [record('crm', 'a1', 'Acme', 5)];
+    renderSidebar(where);
+    expect(recentButton().querySelectorAll('svg')).toHaveLength(1);
+    expect(recentButton()).toHaveTextContent(/^Recent$/);
   });
 
   it('the keyboard reaches both headers and toggles them', async () => {

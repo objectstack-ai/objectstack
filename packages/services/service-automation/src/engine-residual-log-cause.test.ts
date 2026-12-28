@@ -722,7 +722,7 @@ describe("#6587 — activateFlowTrigger's trigger-fired-run callback: the Automa
      * the #5912-preserved shape this seam re-splices second-hand.
      */
     async function fireOnce(engine: AutomationEngine): Promise<void> {
-        let fire: ((ctx: AutomationContext) => Promise<void>) | undefined;
+        let fire: Parameters<FlowTrigger['start']>[1] | undefined;
         const trigger: FlowTrigger = {
             type: 'record_change',
             start(_binding, callback) { fire = callback; },
@@ -909,7 +909,7 @@ describe("#6654 site 2 — refused resume: the signal's rejected variable names 
         assertSilent(streams.stderr, 'signal writes engine-internal', 'stderr');
 
         // The pause stayed live: the legitimate continuation still lands.
-        const retry = await engine.resume(paused.runId!, { variables: { ok: 1 } });
+        const retry = await engine.resume(paused.runId!, { output: { ok: 1 } });
         expect(retry.success).toBe(true);
     });
 });

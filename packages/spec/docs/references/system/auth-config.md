@@ -7,8 +7,8 @@
 ## TypeScript Usage
 
 ```typescript
-import { AdvancedAuthConfigSchema, AudienceConfigSchema, AuthConfigSchema, AuthPluginConfigSchema, AuthProviderConfigSchema, EmailAndPasswordConfigSchema, EmailVerificationConfigSchema, MutualTLSConfigSchema, OidcProviderConfigSchema, OidcProvidersConfigSchema, SocialProviderConfigSchema, TrustedAppSchemeSchema } from '@objectstack/spec/system';
-import type { AdvancedAuthConfig, AudienceConfig, AuthConfig, AuthPluginConfig, AuthProviderConfig, EmailAndPasswordConfig, EmailVerificationConfig, MutualTLSConfig, OidcProviderConfig, OidcProvidersConfig, SocialProviderConfig, TrustedAppScheme } from '@objectstack/spec/system';
+import { AdvancedAuthConfigSchema, AudienceConfigSchema, AuthConfigSchema, AuthPluginConfigSchema, EmailAndPasswordConfigSchema, EmailVerificationConfigSchema, MutualTLSConfigSchema, OidcProviderConfigSchema, OidcProvidersConfigSchema, SocialProviderConfigSchema, TrustedAppSchemeSchema } from '@objectstack/spec/system';
+import type { AdvancedAuthConfig, AudienceConfig, AuthConfig, AuthPluginConfig, EmailAndPasswordConfig, EmailVerificationConfig, MutualTLSConfig, OidcProviderConfig, OidcProvidersConfig, SocialProviderConfig, TrustedAppScheme } from '@objectstack/spec/system';
 
 // Validate data
 const result = AdvancedAuthConfigSchema.parse(data);
@@ -63,7 +63,7 @@ Advanced / low-level Better-Auth options
 | **baseUrl** | `string` | optional | Base URL for auth routes |
 | **uiBasePath** | `string` | optional (default: `"/_console"`) | Basename where the auth UI (Console) is mounted (default `/_console`) |
 | **databaseUrl** | `string` | optional | Database connection string |
-| **providers** | `{ id: string; clientId: string; clientSecret: string; scope?: string[] }[]` | optional |  |
+| **providers** | `never` | optional | [REMOVED] `AuthConfig.providers` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — nothing read it, so a provider listed there did not appear on the sign-in page. Delete the key. To offer a provider at sign-in, write it in `socialProviders`, a record keyed by the provider id: `socialProviders: { google: { clientId, clientSecret } }`. |
 | **plugins** | `{ organization?: boolean; twoFactor?: boolean; passkeys?: boolean; passwordRejectBreached?: boolean; … }` | optional |  |
 | **session** | `{ expiresIn?: number; updateAge?: number }` | optional |  |
 | **trustedOrigins** | `string[]` | optional | Trusted origins for CSRF protection. Supports wildcards (e.g. "https://*.example.com"). The baseUrl origin is always trusted implicitly. |
@@ -76,15 +76,6 @@ Advanced / low-level Better-Auth options
 | **advanced** | `{ crossSubDomainCookies?: object; useSecureCookies?: boolean; disableCSRFCheck?: boolean; cookiePrefix?: string }` | optional | Advanced / low-level Better-Auth options |
 | **ssoOnlyMode** | `boolean` | optional | SSO-only login: hide the local password form + self-registration, and refuse to give an IdP-provisioned user a local password (a platform administrator may still set their own; the break-glass password endpoint stays enabled) |
 | **mutualTls** | `{ enabled?: boolean; clientCertRequired?: boolean; trustedCAs: string[]; crlUrl?: string; … }` | optional | Mutual TLS (mTLS) configuration |
-
-### Nested Shape: `AuthConfig.providers[number]`
-
-| Property | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| **id** | `string` | ✅ | Provider ID (github, google) |
-| **clientId** | `string` | ✅ | OAuth Client ID |
-| **clientSecret** | `string` | ✅ | OAuth Client Secret |
-| **scope** | `string[]` | optional | Requested permissions |
 
 ### Nested Shape: `AuthConfig.plugins`
 
@@ -217,20 +208,6 @@ OIDC / Generic OAuth2 provider configuration for enterprise SSO
 | **scim** | `boolean` | optional | Enable the SCIM 2.0 provisioning surface. Unset: OS_SCIM_ENABLED decides (absent = off); an explicit value wins over the env var. Effective SCIM forces the admin plugin on when admin is unset; an explicit admin: false beside effective SCIM is refused at construction time. |
 | **sso** | `boolean` | optional | Enable enterprise SSO (domain-routed OIDC/SAML sign-in). Unset: OS_SSO_ENABLED decides (absent = off); an explicit value wins over the env var. |
 | **ssoDomainVerification** | `boolean` | optional | Enable DNS domain-verification for SSO providers (requires sso). Unset: OS_SSO_DOMAIN_VERIFICATION decides (absent = off); an explicit value wins over the env var. |
-
-
----
-
-## AuthProviderConfig
-
-### Properties
-
-| Property | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| **id** | `string` | ✅ | Provider ID (github, google) |
-| **clientId** | `string` | ✅ | OAuth Client ID |
-| **clientSecret** | `string` | ✅ | OAuth Client Secret |
-| **scope** | `string[]` | optional | Requested permissions |
 
 
 ---

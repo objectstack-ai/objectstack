@@ -96,6 +96,25 @@ describe('StudioRightSlot', () => {
     expect(screen.getByTestId('studio-right-slot')).toHaveStyle({ width: `${1000 - 520}px` });
   });
 
+  it('in a right-to-left page the slot is on the left: its edge widens it to the right (objectstack#44676)', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1600 });
+    document.documentElement.setAttribute('dir', 'rtl');
+    try {
+      const { slot } = renderSlot();
+      const handle = screen.getByTestId('studio-slot-resize');
+      fireEvent.keyDown(handle, { key: 'ArrowRight' });
+      expect(slot).toHaveStyle({ width: `${360 + DOCK_KEYBOARD_STEP}px` });
+      fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+      expect(slot).toHaveStyle({ width: '360px' });
+      fireEvent.pointerDown(handle, { clientX: 360 });
+      fireEvent.pointerMove(window, { clientX: 460 });
+      fireEvent.pointerUp(window, { clientX: 460 });
+      expect(slot).toHaveStyle({ width: '460px' });
+    } finally {
+      document.documentElement.removeAttribute('dir');
+    }
+  });
+
   it('shows the properties under their title, with Close; with nothing claimed, nothing shows', () => {
     const onClose = vi.fn();
     const { slot } = renderSlot({ onClose });

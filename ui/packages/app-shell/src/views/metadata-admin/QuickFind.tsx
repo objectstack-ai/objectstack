@@ -243,7 +243,7 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
                   onClick={() => navigateTo(r)}
                   onMouseEnter={() => setActiveIdx(i)}
                   className={
-                    'w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-accent ' +
+                    'w-full text-start px-3 py-2 flex items-center gap-3 hover:bg-accent ' +
                     (i === activeIdx ? 'bg-accent' : '')
                   }
                 >
@@ -272,14 +272,14 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
                             <span
                               className="text-amber-600 dark:text-amber-400 shrink-0"
                               title={r.lockReason ?? `_lock=${r.lock}`}
-                              aria-label="locked"
+                              aria-label={tr('engine.quickfind.locked', locale)}
                             >
                               <Lock className="h-3 w-3" />
                             </span>
                           )}
                           {r.name}
                           {r.label && (
-                            <span className="text-muted-foreground font-sans ml-2">
+                            <span className="text-muted-foreground font-sans ms-2">
                               {r.label}
                             </span>
                           )}
@@ -299,15 +299,15 @@ export function MetadataQuickFind({ appSlug }: MetadataQuickFindProps = {}) {
         </div>
         <div className="border-t px-3 py-1.5 flex items-center gap-3 text-[10px] text-muted-foreground">
           <span>
-            <Kbd>↑</Kbd> <Kbd>↓</Kbd> navigate
+            <Kbd>↑</Kbd> <Kbd>↓</Kbd> {tr('engine.quickfind.navigate', locale)}
           </span>
           <span>
-            <Kbd>↵</Kbd> open
+            <Kbd>↵</Kbd> {tr('engine.quickfind.open', locale)}
           </span>
-          <span className="ml-auto">
+          <span className="ms-auto">
             <Kbd>⌘</Kbd>
             <Kbd>⇧</Kbd>
-            <Kbd>M</Kbd> toggle
+            <Kbd>M</Kbd> {tr('engine.quickfind.toggle', locale)}
           </span>
         </div>
       </DialogContent>

@@ -802,7 +802,7 @@
       },
       {
         "id": "asset_admin",
-        "role": "IT asset administrator, organization-wide - e12, who registers assets",
+        "role": "IT asset administrator, organization-wide - e12, who registers assets and updates checkouts",
         "hidden": {"fields": [{"object": "department", "field": "asset_budget"}]}
       }
     ],

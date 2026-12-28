@@ -141,6 +141,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Usuário destinatário",
         help: "O usuário a quem a entrega se destina. Vazio quando o destinatário é um e-mail ou telefone que nenhum usuário possui."
       },
+      recipient_address: {
+        label: "Endereço do destinatário",
+        help: "O e-mail ou telefone para onde a entrega é enviada. Vazio quando o destinatário é um usuário (calculado na leitura)."
+      },
       channel: {
         label: "Canal"
       },
@@ -174,7 +178,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "Reivindicado por",
-        help: "ID do nó durante in_flight"
+        help: "ID do nó enquanto o status é \"em trânsito\""
       },
       claimed_at: {
         label: "Reivindicado em (ms)"
@@ -347,7 +351,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "Origem",
-        help: "Domínio de origem, ex.: 'webhook' | 'flow'. UNIQUE(source, dedup_key)."
+        help: "O que enviou a solicitação, por exemplo um webhook ou um fluxo."
       },
       ref_id: {
         label: "ID de referência",
@@ -355,7 +359,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "Chave de desduplicação",
-        help: "UNIQUE(source, dedup_key) para enfileiramento no máximo uma vez"
+        help: "Garante que a mesma solicitação entre na fila uma única vez. Única em cada “Origem”."
       },
       label: {
         label: "Rótulo",
@@ -397,7 +401,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "Partição",
-        help: "hash(ref_id) mod partitionCount — pré-calculado para um WHERE barato"
+        help: "A parte da fila à qual esta entrega pertence. É calculada com antecedência para que cada processo encontre suas entregas rapidamente."
       },
       status: {
         label: "Status",

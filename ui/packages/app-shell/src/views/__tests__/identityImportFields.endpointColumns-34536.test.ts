@@ -17,8 +17,8 @@
  * column by name:
  *
  *   - the second-pass columns, each declared as one `const <X>_COLUMN = '<name>'`
- *     (`manager_id`, `positions`), read off the row and resolved after every
- *     row lands;
+ *     (`manager_id`, `positions`, `business_unit`), read off the row and
+ *     resolved after every row lands;
  *   - the `sys_user` columns its create path reads (`data.<name>` inside
  *     `createData`).
  *
@@ -71,8 +71,7 @@ describe('identityImportFields: the wizard offers exactly the columns import-use
   const offered = identityImportFields(undefined).map((f) => f.name);
 
   it('reads the endpoint\'s second-pass columns, manager_id among them', () => {
-    const declared = declaredColumns(source);
-    expect(declared).toEqual(expect.arrayContaining(['manager_id', 'positions']));
+    expect(declaredColumns(source)).toEqual(expect.arrayContaining(['manager_id', 'positions', 'business_unit']));
   });
 
   it('reads the endpoint\'s create-path columns, email among them', () => {
@@ -133,6 +132,15 @@ describe('identityImportFields: the fields a package adds are offered too (objec
     expect(extra(fields, perms).map((f) => f.name)).toEqual(['acme_badge']);
     expect(asked).toContain('sys_user.acme_lock:write');
     expect(identityImportFields({ ...served, ...fields }, perms).map((f) => f.name)).toEqual([...own, 'acme_badge']);
+  });
+
+  it('a served field named business_unit keeps the column: it is offered with its own label and type, the unit is not', () => {
+    const at = (fields: Record<string, unknown>, label?: string) =>
+      identityImportFields({ ...served, ...fields }, undefined, label).filter((f) => f.name === 'business_unit');
+    expect(at({ business_unit: { type: 'select', label: 'Cost centre', options: [{ value: 'a', label: 'A' }] } }, '业务单元'))
+      .toEqual([{ name: 'business_unit', label: 'Cost centre', type: 'select', options: [{ value: 'a', label: 'A' }] }]);
+    expect(at({ business_unit: { type: 'text', label: 'Locked', readonly: true } })).toEqual([]);
+    expect(at({}, '业务单元')).toEqual([{ name: 'business_unit', label: '业务单元', type: 'text', wholeHeaderOnly: true }]);
   });
 
   it('a package field named like one of the endpoint\'s own columns is not offered twice', () => {

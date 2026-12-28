@@ -5,7 +5,7 @@
  * and Home's activity card draw it (objectstack#40137, the remaining surface of
  * objectstack#40112): an empty side as the pack's word for empty, never the
  * audit writer's empty marker `∅`, and a `richtext` / `html` / `markdown` side
- * as plain text, never its tags or markdown syntax. The row stays one line cut
+ * as plain text, never its tags or markdown syntax. The row is at most two lines, cut
  * with an ellipsis; each side is cut to a glance so a long old side cannot push
  * the new one out of it, and the whole line is the row's title.
  *
@@ -20,6 +20,8 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+// Loaded up front: the source under test reaches it through a dynamic import.
+import '@objectstack/formula/eval-permissions';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
@@ -76,11 +78,11 @@ describe("The bell's Activity tab draws a field change as the record tab does (o
     expect(whats()).toEqual(['Description: Empty → 回电要点：报价\n• 确认交期']);
   });
 
-  it('a markdown change drops its syntax; the row stays one truncated line titled with the whole line', () => {
+  it('a markdown change drops its syntax; the row stays clamped to two lines, titled with the whole line', () => {
     renderBell('zh-CN', [item(served('a2', 'biz_article', 'body', '正文', '∅', MARKDOWN))]);
     expect(whats()).toEqual(['正文： 空 → 欢迎\n这是加粗文字。…']);
     const line = screen.getByTestId('inbox-activity-line');
-    expect(line).toHaveClass('truncate');
+    expect(line).toHaveClass('line-clamp-2');
     expect(line).toHaveAttribute('title', 'Dev Admin 正文： 空 → 欢迎\n这是加粗文字。…');
   });
 

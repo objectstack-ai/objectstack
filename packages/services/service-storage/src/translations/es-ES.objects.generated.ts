@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const esESObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Versión de adjunto",
+    pluralLabel: "Versiones de adjuntos",
+    description: "Los archivos que ha tenido un adjunto, una fila por versión",
+    fields: {
+      id: {
+        label: "ID de versión de adjunto"
+      },
+      attachment_id: {
+        label: "Adjunto",
+        help: "El adjunto del que esta es una versión."
+      },
+      version_number: {
+        label: "Versión",
+        help: "Aumenta desde 1 dentro de un mismo adjunto"
+      },
+      file_id: {
+        label: "Archivo",
+        help: "El archivo almacenado con el contenido de esta versión."
+      },
+      file_name: {
+        label: "Nombre del archivo"
+      },
+      mime_type: {
+        label: "Tipo MIME"
+      },
+      size: {
+        label: "Tamaño (bytes)"
+      },
+      uploaded_by: {
+        label: "Subido por"
+      },
+      note: {
+        label: "Nota",
+        help: "Qué cambió en esta versión, escrito por quien la subió"
+      },
+      created_at: {
+        label: "Creado el"
+      }
+    }
+  },
   sys_file: {
     label: "Archivo del sistema",
     pluralLabel: "Archivos del sistema",
@@ -105,7 +146,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Fecha de eliminación",
-        help: "Marca de tiempo de lápida — se establece cuando se elimina la última referencia sys_attachment a un archivo con ámbito de adjuntos; el TTL del ciclo de vida recolecta la fila (y sus bytes de almacenamiento, mediante la guarda de recolección de sys_file) tras el período de gracia. NULL para filas activas."
+        help: "Cuándo se marcó el archivo para eliminarlo: al quitar su último adjunto, cuando el campo de archivo de un registro dejó de usarlo o al subirlo por un enlace sin haberlo añadido aún a un registro. Tras un periodo de gracia se eliminan el archivo y su contenido. Se vacía cuando un registro empieza a usar el archivo."
       }
     }
   },

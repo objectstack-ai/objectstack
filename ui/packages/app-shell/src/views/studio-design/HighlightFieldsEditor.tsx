@@ -79,7 +79,7 @@ export function HighlightFieldsEditor({
         renderRow={(name) => (
           <>
             {labelOf(fields, name)}
-            <span className="ml-1 font-mono text-[10px] text-muted-foreground">{name}</span>
+            <span className="ms-1 [unicode-bidi:isolate] font-mono text-[10px] text-muted-foreground">{name}</span>
           </>
         )}
         onMove={(from, to) => write(moveArray(value, from, to))}

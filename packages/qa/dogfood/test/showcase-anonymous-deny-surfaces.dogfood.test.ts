@@ -590,7 +590,7 @@ describe('showcase: anonymous posture is uniform across surfaces (#2567)', () =>
   // ⚠️ These two cases exist because the one ABOVE cannot fail for them, by
   // design: its `.not.toBe(401)` is deliberately about anonymity and tolerates
   // any non-401. For as long as this fixture has existed that tolerance let a
-  // real defect ride through this required 3-shard gate, 23/23 green, while
+  // real defect ride through this required gate, 23/23 green, while
   // printing a stack trace on every run:
   //
   //   ERROR Update operation failed … Hook 'showcase_audit_task_completion'

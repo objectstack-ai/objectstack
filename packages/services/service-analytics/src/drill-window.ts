@@ -47,6 +47,7 @@
 
 import { temporalStorageForm } from '@objectstack/core';
 import { dateRangeWindowBounds, lowerDatasetCompareDateRange } from './dataset-executor.js';
+import type { BalanceRead } from './balance-measure.js';
 import { normalizeDateRangeWindow, type NormalizedFilterNode } from './strategies/filter-normalizer.js';
 
 /** How a drill bound is spelled: the storage form of the window's column. */
@@ -101,4 +102,55 @@ export function drillWindowBounds(
   const gteSpelled = spell(gte);
   const ltSpelled = spell(lt);
   return gteSpelled !== undefined && ltSpelled !== undefined ? { gte: gteSpelled, lt: ltSpelled } : undefined;
+}
+
+/** Bare days that hold the other end while one bound alone is spelled. */
+const FAR_PAST = '1900-01-01';
+const FAR_FUTURE = '2999-12-31';
+
+/**
+ * [#46444] The records a balance number read, as a range on its date for the
+ * answer's `balanceDrillRanges`: `{}` when no period was chosen, `{ dated: true }`
+ * for every record with a date, `lt` for those before a bound. `undefined` when
+ * no such range states them, and the number then offers no drill: nothing lies
+ * before a period with no start, or a bound has no exact half-open spelling.
+ *
+ * The bounds are spelled by {@link drillWindowBounds}, one at a time, so a
+ * balance drills to the edge its period drills to.
+ *
+ * @param form - The date's storage form; `undefined` when it cannot be told
+ *   (a related record's date), which only a balance over no period needs no answer to.
+ */
+export function balanceDrillBounds(
+  read: BalanceRead,
+  timezone: string,
+  form: DrillBoundForm | undefined,
+): { dated?: true; lt?: string } | undefined {
+  if (read.at === 'start' && read.lower.length === 0) return undefined;
+  if (read.lower.length === 0 && read.upper.length === 0) return {};
+  if (form === undefined) return undefined;
+  const text = (value: unknown): string | undefined => (value instanceof Date ? value.toISOString() : typeof value === 'string' ? value : undefined);
+  /** The first moment of `value`: what `$gte` starts at and `$lt` stops before. */
+  const from = (value: unknown) => { const v = text(value); return v === undefined ? undefined : drillWindowBounds([v, FAR_FUTURE], timezone, form)?.gte; };
+  /** The first moment after `value`, for a `$lte`. */
+  const after = (value: unknown) => { const v = text(value); return v === undefined ? undefined : drillWindowBounds([FAR_PAST, v], timezone, form)?.lt; };
+
+  let lt: string | undefined;
+  for (const { op, value } of read.upper) {
+    const end = op === '$lt' ? from(value) : after(value);
+    if (end === undefined) return undefined;
+    if (lt === undefined || end < lt) lt = end;
+  }
+  if (read.at === 'start') {
+    // Before the latest of the lower bounds: a record short of any one of them
+    // is not in the period.
+    let start: string | undefined;
+    for (const { op, value } of read.lower) {
+      const first = op === '$gte' ? from(value) : undefined;
+      if (first === undefined) return undefined;
+      if (start === undefined || first > start) start = first;
+    }
+    if (lt === undefined || start! < lt) lt = start;
+  }
+  return lt === undefined ? { dated: true } : { lt };
 }

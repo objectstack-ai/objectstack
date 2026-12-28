@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { offersOwningCompany } from '@object-ui/core';
 import { PERMISSION_SET_GRANT_COLUMNS } from '@object-ui/fields';
 import {
   sanitizeFormData,
@@ -19,6 +20,9 @@ import {
 import { withClearedPointerObjects } from './recordPointerPair';
 import { isCreateFormMode, omitServerResolvedDefaults } from './schemaDefaults';
 import type { FieldWriteGate } from './fieldWriteGate';
+
+/** The column that names the company of a record (`SystemFieldName.OWNING_COMPANY_ID`). */
+export const OWNING_COMPANY_FIELD = 'owning_company_id';
 
 /** The facts of a form schema the outbound sequence reads. */
 export interface FormWriteTarget {
@@ -170,5 +174,16 @@ export function createWritePayload(
 ): Record<string, unknown> {
   let next = createOwnerPayload(payload, createBaseline, owner);
   next = createHolderPackagePayload(next, createBaseline, objectName, PERMISSION_SET_GRANT_COLUMNS, owner);
+  // [objectstack#44086] The company the form shows for the record: the person's
+  // choice, or the one the form was opened with. A form that shows none sends
+  // none (`useFormCompanyField` asks the same), and the server fills it in.
+  const company = owner.values?.[OWNING_COMPANY_FIELD];
+  if (
+    typeof company === 'string' && company !== ''
+    && offersOwningCompany(OWNING_COMPANY_FIELD, definition?.fields?.[OWNING_COMPANY_FIELD], definition)
+    && owner.canEdit?.(OWNING_COMPANY_FIELD) !== false
+  ) {
+    next = { ...next, [OWNING_COMPANY_FIELD]: company };
+  }
   return omitServerResolvedDefaults(next, definition);
 }

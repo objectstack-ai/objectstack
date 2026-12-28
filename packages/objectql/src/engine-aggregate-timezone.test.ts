@@ -79,7 +79,7 @@ async function makeEngine(rows: any[]) {
 const dayBucket = {
   groupBy: [{ field: 'closed_at', dateGranularity: 'day' }],
   aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }],
-};
+} satisfies EngineAggregateOptions;
 
 describe('engine.aggregate timezone routing (ADR-0053 Phase 2)', () => {
   it('UTC / unset takes the native driver fast path', async () => {
@@ -105,6 +105,20 @@ describe('engine.aggregate timezone routing (ADR-0053 Phase 2)', () => {
       { closed_at: '2024-02-29', total: 10 },
       { closed_at: '2024-03-01', total: 5 },
     ]);
+  });
+
+  // The engine takes the zone from the query alone. The data door names its
+  // caller's organization zone (objectstack#45463); a caller that names none,
+  // such as MCP `aggregate_records`, whose documented default is UTC, stays on it.
+  it('a query that names no zone buckets in UTC, also for a caller whose context carries one', async () => {
+    const { engine, nativeCalls } = await makeEngine(ROWS);
+    const answer = await engine.aggregate('deal', {
+      ...dayBucket,
+      context: { isSystem: true, timezone: 'America/New_York' },
+    } satisfies EngineAggregateOptions);
+
+    expect(nativeCalls()).toBe(1);
+    expect(answer).toEqual([{ closed_at: '2024-03-01', total: 15 }]);
   });
 });
 

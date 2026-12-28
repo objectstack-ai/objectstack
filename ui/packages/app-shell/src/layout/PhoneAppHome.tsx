@@ -10,7 +10,7 @@
  *
  * The menu is the sidebar's own: `UnifiedSidebar` draws its navigation tree
  * (the same `NavigationRenderer`, pruned by the same member gates, with the
- * same area switcher, labels and icons) into the slot this page holds, through
+ * same labels and icons, of the area the app switcher names) into the slot this page holds, through
  * a portal. So the page cannot list an entry the sidebar hides, or order
  * them differently: there is one menu, shown in a second place.
  *

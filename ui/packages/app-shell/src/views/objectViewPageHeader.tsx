@@ -12,7 +12,7 @@
  * value is passed in as a prop.
  */
 
-import { createContext, useCallback, useContext, useLayoutEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import {
@@ -220,7 +220,7 @@ export function ObjectViewPageBarActions({
                         <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
                       </Button>
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-56">
+                    <DropdownMenuContent align="end" className={barEnd.exportDoor.grantLink ? 'w-64' : 'w-56'}>
                       <ExportMenuItems exportDoor={barEnd.exportDoor} t={t} />
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -476,6 +476,36 @@ export function ObjectViewMoreMenuEntries({
  * (`ListExportDoor`).
  */
 function ExportMenuItems({ exportDoor, t }: { exportDoor: ListExportDoor; t: ObjectViewPageBarProps['t'] }) {
+    const reasonId = useId();
+    // objectstack#44901 — this reader lacks only the export grant and may give
+    // it: Export stands disabled, its reason in view and the link beneath it.
+    if (exportDoor.grantLink) {
+        return (
+            <>
+                <DropdownMenuItem disabled aria-describedby={reasonId} data-testid="object-view-export-grant-entry">
+                    <Download className="h-4 w-4" />
+                    <span>{t('list.export', { defaultValue: 'Export' })}</span>
+                </DropdownMenuItem>
+                <DropdownMenuLabel
+                    id={reasonId}
+                    className="py-0 text-xs font-normal leading-xs-prose text-muted-foreground whitespace-normal"
+                    data-testid="object-view-export-grant-reason"
+                >
+                    {t('list.exportGrantNeeded')}
+                </DropdownMenuLabel>
+                <DropdownMenuItem asChild className="text-xs text-primary">
+                    <a
+                        href={exportDoor.grantLink.href}
+                        onClick={exportDoor.grantLink.onClick}
+                        aria-describedby={reasonId}
+                        data-testid="object-view-export-grant-link"
+                    >
+                        {t('list.openPermissionSets')}
+                    </a>
+                </DropdownMenuItem>
+            </>
+        );
+    }
     return (
         <>
             {exportDoor.formats.map((format) => (
@@ -533,7 +563,7 @@ export function ObjectViewImportExportMenu({
                     <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent align="end" className={exportDoor?.grantLink ? 'w-64' : 'w-56'}>
                 {/* [#5142] the same verdict pair as the page bar's Import. */}
                 {importShown && (
                     <DropdownMenuItem
@@ -618,7 +648,7 @@ export const OBJECT_VIEW_PAGE_COLUMN_ATTR = 'data-object-view-page-column';
  * last control there is ⋮, a 28px box around a 16px icon, so 2px more puts
  * that icon's edge 16px in, where the footer's padding ends (objectstack#35663).
  */
-export const VIEW_BAR_END_INSET = 'sm:pr-0.5';
+export const VIEW_BAR_END_INSET = 'sm:pe-0.5';
 
 /**
  * objectstack#36113 — the list's width under which 「Import / Export」 always
@@ -716,7 +746,7 @@ export function ObjectViewBarTrailing({ tools, exportDoor, ...props }: ObjectVie
         >
             <div className="flex items-center gap-0.5" data-testid="list-view-bar-tools">
                 {tools}
-                <span className="hidden items-center gap-1 pl-1 sm:flex" data-testid="list-view-bar-actions">
+                <span className="hidden items-center gap-1 ps-1 sm:flex" data-testid="list-view-bar-actions">
                     <ObjectViewPageBarActions {...props} barEnd={{ exportDoor, folded: narrow, crowded: fold > 0, actionRoom: toolbarActionRoom(fold, buttons) }} />
                 </span>
             </div>

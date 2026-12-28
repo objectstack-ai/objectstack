@@ -66,8 +66,9 @@ import {
   usePreviewDrafts,
 } from '../preview/PreviewModeContext.js';
 import { IDENTITY_IMPORT_WRITE_MODES } from './identityImport.js';
-import { IdentityImportOptions, IdentityImportResultExtra, identityImportFields } from './IdentityImportPanels.js';
+import { IdentityImportOptions, IdentityImportResultExtra, IdentityImportUnitLabel, identityImportFields } from './IdentityImportPanels.js';
 import { ManagedUsersInviteLine } from './managedEnvironmentUsers.js';
+import { InstalledItemsNote } from './installedItemsNote.js';
 import { importTargetFields } from './importTargetFields.js';
 import { resolveViewId } from '../utils/resolveViewId.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
@@ -75,6 +76,7 @@ import { studioPackageId } from '../utils/appRoute.js';
 import { usePinnedListView } from './pinnedListView.js';
 import { defaultListViewId, isSavedViewId, viewRowId } from '../utils/viewIdentity.js';
 import { usePackageSaveRead } from '../hooks/useStudioDesignGate.js';
+import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
 import { useObjectActions } from '../hooks/useObjectActions.js';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -87,6 +89,7 @@ import {
     FALLBACK_USER,
 } from './objectViewHelpers.js';
 import {
+    ALL_RECORDS_VIEW_ID,
     defaultListColumnsFromObject,
     loadViewOverrides,
     buildViewTabs,
@@ -116,14 +119,17 @@ import { ListDraftActions, useToolbarFocusAfterReset } from './ListDraftActions.
 import { viewSaveRefusalText } from './viewSaveRefusal.js';
 import { listDraftPreference, listDraftScope, useListDraft } from './listDraftStore.js';
 import { useObjectViewViewCrud, useRuntimeCreateApp } from './objectViewViewCrud.js';
-import { mayManageViews, sharedViewItemKey, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
+import { mayManageViews, sharedViewItemKey, useBuiltInListStaging, useSharedViewStaging, useViewSharing } from './objectViewViewSharing.js';
 import { useDesignModeActive, useDesignModeChange } from '../layout/designMode.js';
+import { designModeRecordSource, useDesignModeRecordRefusal, useHeldInDesignMode } from './designModeRecords.js';
 import { sharedMappingDoors } from './objectViewSharedMapping.js';
+import { useObjectViewNewField, useStagedPersonalColumns, viewWithColumn, viewWithoutStaged, listStateWithoutStaged, boardWithoutStaged } from './objectViewNewField.js';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import {
     PERSONAL_VIEW_OBJECT,
     buildInPlaceViewConfig,
     buildPersonalViewConfig,
+    changeStoredPersonalView,
     layListStateOverView,
     personalViewEntry,
     personalViewPanelFilters,
@@ -133,8 +139,10 @@ import {
 import { useSavedListState } from './listToolbarFilterFold.js';
 import { PersonalViewNameDialog } from './PersonalViewNameDialog.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
+import { MoveCompanyDialog } from './MoveCompanyDialog.js';
+import { recordsHaveCompany, useListMoveCompanyOffered } from './moveCompany.js';
 import { changeOwnerEligibleRows, changeOwnerObjectOffer, useListChangeOwnerOffered } from './changeOwner.js';
-import { listUrlNeedsSchemas, parseListStateParams } from './userFilterUrlState.js';
+import { listFieldGate, listUrlNeedsSchemas, parseListStateParams } from './userFilterUrlState.js';
 import { FILTER_FOLD_REFUSAL_KEYS } from './viewFilterFold.js';
 import { kanbanDraftToSave } from './objectViewOptions.js';
 import { loadCapabilityAudience } from './capabilityAudience.js';
@@ -226,12 +234,19 @@ export function ObjectView({ dataSource, objects, onEdit, externalRefreshKey }: 
     );
 }
 
+/** The saved views until they are read, and after a read that failed: another empty list says there are none. */
+const VIEWS_NOT_READ: any[] = [];
+
 /**
  * Inner ObjectView body. Only mounted by {@link ObjectView} once the object
  * definition is known to exist, so every hook below runs unconditionally on
  * every render of this component — no early return sits between hook calls.
  */
-function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: ConsoleObjectViewProps) {
+function ObjectViewInner({ dataSource, objects, onEdit: openRecordForm, externalRefreshKey }: ConsoleObjectViewProps) {
+    // objectstack#46438 — in Design mode no record form opens: New, a row's
+    // Edit, an empty calendar day. The page's other ways to write past the
+    // list's data source (Import, the two bulk dialogs) are held as they open.
+    const onEdit = useHeldInDesignMode(openRecordForm);
     const navigate = useNavigate();
     // The router's root href, basename included: the join every console host
     // publishing `recordHref` uses (`documentHref`, objectui#12233).
@@ -344,6 +359,13 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         const { eligible, skipped } = changeOwnerEligibleRows(objectDef as any, records ?? [], changeOwnerScope);
         setBulkChangeOwner({ rows: eligible, skipped });
     }, [objectDef, changeOwnerScope]);
+    const onBulkChangeOwner = useHeldInDesignMode(openBulkChangeOwner);
+    // objectstack#44086 — the list's Move to Another Company, reached and asked
+    // for as Change Owner is, where the records have a company to show.
+    const bulkMoveCompanyReachable = recordsHaveCompany(objectDef);
+    const bulkMoveCompanyOffered = useListMoveCompanyOffered(objectDef as any, listSelecting);
+    const [bulkMoveCompany, setBulkMoveCompany] = useState<Record<string, unknown>[] | null>(null);
+    const onBulkMoveCompany = useHeldInDesignMode(setBulkMoveCompany);
 
     // The page's favorites entry, in the header's overflow menu (objectui#12427):
     // it pins the app's own navigation entry for this list when the app has one,
@@ -487,6 +509,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
 
     // Import wizard open/close state — toolbar entry triggers it.
     const [showImport, setShowImport] = useState(false);
+    const openImport = useHeldInDesignMode(setShowImport);
 
     // objectstack#25992 slice 5: identity import and the managed-environment Users
     // marker moved to `./objectViewIdentity.tsx`.
@@ -504,7 +527,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // metadata overlay (`/meta/view`). We fetch them via `listViews` and merge
     // into `views` so the ViewTabBar renders them alongside metadata-defined
     // listViews.
-    const [savedViews, setSavedViews] = useState<any[]>([]);
+    const [savedViews, setSavedViews] = useState<any[]>(VIEWS_NOT_READ);
 
     // objectstack#29635 — the reader's own views of this object, My views
     // (`sys_personal_view` rows, `./personalViews.ts`). They join the list's
@@ -527,7 +550,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     useEffect(() => {
         let cancelled = false;
         if (!objectName) {
-            setSavedViews([]);
+            setSavedViews(VIEWS_NOT_READ);
             return;
         }
         // Read saved views from the metadata overlay (`/meta/view`) via the
@@ -562,13 +585,13 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                 })
                 .catch((err: any) => {
                     console.error('[ObjectView] Failed to load overlay views:', err);
-                    if (!cancelled) setSavedViews([]);
+                    if (!cancelled) setSavedViews(VIEWS_NOT_READ);
                 });
             return () => { cancelled = true; };
         }
         // No overlay API available (e.g. a minimal adapter / test mock) → no
         // saved views. The retired `sys_view` table is no longer read.
-        setSavedViews([]);
+        setSavedViews(VIEWS_NOT_READ);
         return () => { cancelled = true; };
     }, [dataSource, objectName, refreshKey, previewDrafts]);
 
@@ -630,7 +653,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             // No `columns` here: the fill below derives them, and records
             // the tab as one whose columns the author never declared.
             fallbackTab: () => ({
-                id: 'all',
+                id: ALL_RECORDS_VIEW_ID,
                 label: t('console.objectView.allRecords'),
                 type: 'grid',
             }),
@@ -773,11 +796,28 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // is staged for the open view under the mode (`useSharedViewStaging`,
     // below) is the view the list shows until 「Save」 or 「Cancel」 on the bar.
     const designModeActive = useDesignModeActive();
+    // objectstack#46419 — and no record is written from the list meanwhile.
+    const designModeRefusal = useDesignModeRecordRefusal();
     const sharedViewKey = baseView?.id && !personalViewIds.has(baseView.id) && isSavedViewId(savedViews, String(baseView.id))
         ? sharedViewItemKey(objectDef.name, String(baseView.id))
         : null;
-    const stagedSharedView = useDesignModeChange<Record<string, any>>(sharedViewKey ?? '').value;
-    const stagedView = designModeActive && sharedViewKey && stagedSharedView ? stagedSharedView : undefined;
+    // objectstack#45521 — the generated list of an object nobody made a view of,
+    // once the views are read: a failed read is no answer that there are none.
+    const builtInListKey = baseView?.id === ALL_RECORDS_VIEW_ID && !sharedViewKey && savedViews !== VIEWS_NOT_READ
+        && canManageViews && !previewDrafts && !objectDef.listViews?.[ALL_RECORDS_VIEW_ID]
+        ? sharedViewItemKey(objectDef.name, ALL_RECORDS_VIEW_ID)
+        : null;
+    const stagedSharedView = useDesignModeChange<Record<string, any>>(sharedViewKey ?? builtInListKey ?? '').value;
+    // objectstack#45521 — on one of the reader's own views the mode holds only
+    // the columns of fields created on it, not saved yet (`./objectViewNewField.tsx`).
+    const stagedOwnColumns = useStagedPersonalColumns(
+        baseView?.id && personalViewIds.has(baseView.id) ? String(baseView.id) : null,
+    );
+    const stagedView: Record<string, any> | undefined = !designModeActive || !baseView
+        ? undefined
+        : (sharedViewKey || builtInListKey) && stagedSharedView
+            ? stagedSharedView
+            : stagedOwnColumns?.reduce<Record<string, any>>((view, name) => viewWithColumn(view, name), baseView);
     // The view's draft on screen: what is staged for it, over any local copy,
     // read wherever the local copy is (the list's columns, the plugin's views).
     // A staged body is the view as authored: on a tab whose columns the views
@@ -796,9 +836,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // The list's toolbar state is read through this field gate wherever it is
     // read (the seed, Save as my view, 保存): a field the object does not
     // declare, or one this reader cannot read, is no list state.
-    const acceptListField = (field: string) =>
-        !!objectDef.fields?.[field]
-        && (!perms.isLoaded || perms.checkField(objectDef.name, field, 'read'));
+    const acceptListField = listFieldGate(objectDef, perms);
     // objectstack#30073 — a personal view's own conditions are Filter panel
     // rows (`personalViewPanelFilters`), edited there and saved back by 保存.
     // Keyed on the stored conditions' content (ui/AGENTS.md #10).
@@ -931,13 +969,24 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const personalViewsReady = personalViews.status === 'ready';
     const personalGrant = (action: 'create' | 'update') => !perms.isLoaded || perms.can(PERSONAL_VIEW_OBJECT, action);
     const canUpdatePersonalView = activeIsPersonal && personalViewsReady && personalGrant('update');
+    /**
+     * A board's changed settings as one of the reader's own views may store
+     * them: none when the board itself was only staged on a field not saved yet.
+     */
+    const boardToStore = () => (listDraft.draft.kanban && (listDraft.draft.viewType || storableView?.type === activeView?.type)
+        ? {
+            kanban: kanbanDraftToSave(storableView, objectDef, boardWithoutStaged(
+                listDraft.draft.kanban, newField.stagedFields?.added, (activeView as any)?.kanban?.groupByField,
+            )),
+        }
+        : {});
     const handleSaveToPersonalView = async () => {
         if (!activeView || !activeIsPersonal) return;
-        const built = buildPersonalViewConfig(objectDef.name, activeView, {
+        const built = buildPersonalViewConfig(objectDef.name, storableView, listStateWithoutStaged({
             ...readSavedListState(),
             preference: draftPreferenceOf(activeView.id),
-            display: draftDisplay,
-        });
+            display: { ...draftDisplay, ...boardToStore() },
+        }, newField.stagedFields?.added));
         if (!built.ok) {
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[built.reason]) });
             return;
@@ -1029,18 +1078,29 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const activeSavedViewRow = activeView && isAdmin && !activeIsPersonal
         ? savedViews.find((sv: any) => viewRowId(sv) === activeView.id)
         : undefined;
-    const activeViewPackageSaveRead = usePackageSaveRead(studioPackageId(activeSavedViewRow));
+    const activeViewPackageId = studioPackageId(activeSavedViewRow);
+    const activeViewPackageSaveRead = usePackageSaveRead(activeViewPackageId);
+    // objectstack#45521 — a view of an installed app is changed in that app's
+    // customization, unless the door that makes one refuses this caller.
+    const customizeWalled = useCustomizeDoorWalled();
+    const activeStoredKey = useMemo(() => JSON.stringify(activeSavedViewRow ?? null), [activeSavedViewRow]);
     const sharedViewStaging = useSharedViewStaging({
         itemKey: sharedViewKey,
         viewId: activeView?.id ? String(activeView.id) : undefined,
+        storedKey: activeStoredKey,
+        objectName: objectDef.name,
+        shown: activeView,
         mayChange: !isEnvironmentList && !activeIsPersonal && !!activeView && canManageViews
             && isSavedViewId(savedViews, String(activeView.id)),
+        packageId: activeViewPackageId,
         packageSaveRead: activeViewPackageSaveRead,
+        walled: customizeWalled,
         metadataClient,
         commit: handleViewCommit,
         texts: {
             notWritable: t('console.objectView.designMode.viewNotWritable'),
             pendingDraft: t('console.objectView.designMode.viewPendingDraft'),
+            unreadable: t('console.objectView.designMode.viewUnreadable'),
         },
     });
     /** What the save's result list calls the open shared view: its name as its tab draws it. */
@@ -1065,6 +1125,52 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         sharedViewStaging.stage(laid.view, sharedViewItemLabel());
         handleResetView();
     };
+    // objectstack#36409 — only an administrator holding the shared view's write
+    // capability (`canManageViews`, above) creates a shared view, and it is
+    // published at once (`./objectViewViewSharing.ts`).
+    const sharingApp = useRuntimeCreateApp();
+    // objectstack#45521 — creating a field from 「Add column」: who is offered
+    // it, what is staged, and the column it adds to the open view.
+    const builtInListStaging = useBuiltInListStaging({
+        itemKey: builtInListKey,
+        objectDef,
+        // Beside its object, whichever app the list is open in.
+        persist: { metadataClient, dataSource, objectName: objectDef.name, app: { ...sharingApp, packageId: studioPackageId(objectDef) ?? sharingApp.packageId } },
+        t,
+    });
+    const openShared = sharedViewKey && !activeIsPersonal ? sharedViewStaging : builtInListKey ? builtInListStaging : null;
+    const newField = useObjectViewNewField({
+        objectDef: objectDef as Record<string, any>,
+        dataSource,
+        appSegment: appName,
+        offered: canManageViews && !isEnvironmentList && !previewDrafts,
+        layout: listLayoutType,
+        view: activeView,
+        columnsShown: { added: listDraft.draft.addedFields, hidden: listDraft.draft.hiddenFields },
+        shared: openShared
+            ? {
+                stageable: openShared.stageable,
+                reason: openShared.reason,
+                stage: (view) => openShared.stage(view, sharedViewItemLabel()),
+            }
+            : null,
+        personal: canUpdatePersonalView && activeView
+            ? {
+                id: String(activeView.id),
+                label: String((activeView as any).label ?? ''),
+                // Asked by the bar's 「Save」, wherever the reader is by then.
+                save: (columns) => changeStoredPersonalView(dataSource, String(activeView.id), (config) => columns.reduce<Record<string, unknown>>(
+                    (view, name) => viewWithColumn(view, name),
+                    Array.isArray(config.columns) && config.columns.length > 0 ? config : { ...config, columns: baseView?.columns },
+                )),
+            }
+            : null,
+        revealHidden: (name) => {
+            const kept = (listDraft.draft.hiddenFields ?? []).filter((field) => field !== name);
+            listDraft.patch({ hiddenFields: kept.length > 0 || (activeView as any)?.hiddenFields?.length ? kept : undefined });
+        },
+    });
+    const storableView = viewWithoutStaged(activeView, newField.stagedFields?.added, baseView, listDraft.draft.kanban?.groupByField);
     // objectstack#35955 — Reset and Update view while the list holds a draft,
     // at the end of the condition row (the phone draws the same slot).
     // 「Save to this view」 writes one of the reader's own views, the design
@@ -1158,19 +1264,25 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // the type's own field list is filled as the create card fills it),
         // and its row colour is laid over the body; objectstack#36370 — so are
         // a board's changed settings.
+        const { kanban } = boardToStore();
+        const type: string = listDraft.draft.viewType ?? String((storableView as any).type ?? 'grid');
+        // objectstack#45521 — the copy's block lists the card fields, so it names
+        // the lane field too: the one the board draws when neither the view nor
+        // the draft does.
+        const block = type === 'kanban' ? { ...kanbanDraftToSave(storableView, objectDef, {}), ...kanban } : kanban;
         const saveAsDisplay = {
             ...(listDraft.draft.rowColor !== undefined ? { rowColor: listDraft.draft.rowColor } : {}),
-            ...(listDraft.draft.kanban ? { kanban: kanbanDraftToSave(activeView, objectDef, listDraft.draft.kanban) } : {}),
+            ...(block && Object.keys(block).length > 0 ? { kanban: block } : {}),
         };
         const built = buildInPlaceViewConfig(
             objectDef.name,
-            activeView,
-            { type: listDraft.draft.viewType ?? String((activeView as any).type ?? 'grid') },
-            {
+            storableView,
+            { type },
+            listStateWithoutStaged({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView.id),
                 ...(Object.keys(saveAsDisplay).length > 0 ? { display: saveAsDisplay } : {}),
-            },
+            }, newField.stagedFields?.added),
         );
         if (!built.ok) {
             toast.error(t('form.saveError'), { description: t(FILTER_FOLD_REFUSAL_KEYS[built.reason]) });
@@ -1224,7 +1336,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // served (objectstack#30390).
         objectLabel: servedObjectLabel(objectDef, language, objectLabel),
         objectDef,
-        dataSource,
+        dataSource: designModeRecordSource(dataSource, designModeRefusal),
         onEdit,
         onRefresh: refreshData,
         onConfirm: confirmHandler,
@@ -1287,10 +1399,6 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         listSeedRef,
     });
 
-    // objectstack#36409 — only an administrator holding the shared view's write
-    // capability (`canManageViews`, above) creates a shared view, and it is
-    // published at once (`./objectViewViewSharing.ts`).
-    const sharingApp = useRuntimeCreateApp();
     const viewSharing = useViewSharing({
         objectName: objectDef.name,
         objectDef,
@@ -1326,11 +1434,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         personalViewIds,
         // objectstack#35553 — the dropdown's 「Add view」 creates in place.
         create: {
-            activeView,
-            readListState: () => ({
+            activeView: storableView,
+            readListState: () => listStateWithoutStaged({
                 ...readSavedListState(),
                 preference: draftPreferenceOf(activeView?.id),
-            }),
+            }, newField.stagedFields?.added),
             savePersonal: (label, config) => keepToolbarFocus(() => personalViews.save(label, config), { opensView: true }),
             openPersonal: openPersonalView,
             createShared: (config) => keepToolbarFocus(() => viewSharing.createShared(config), { opensView: true }),
@@ -1346,10 +1454,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         onDeletePersonalView: personalViewsReady ? (id: string) => { void handleDeletePersonalView(id); } : undefined,
     });
 
-    // objectstack#35974 — the view panel is read-only on a view a read-only
-    // package ships, judged from the SAME answer that drew its Manage views
-    // row (`refusingPackages`), so the row's "View config" never opens an
-    // editable panel. The view it was opened for counts as well as the open
+    // objectstack#35974 — outside the design mode the view panel is read-only
+    // on a view a read-only package ships, judged from the SAME answer that
+    // drew its Manage views row (`refusingPackages`), so the row's "View
+    // config" opens no panel whose save is refused. Under the mode the view is
+    // changed in its customization (objectstack#45521). The view it was opened for counts as well as the open
     // one: a row of another view switches views in a transition, and the
     // panel opens before the switch lands.
     const [configTargetId, setConfigTargetId] = useState<string | null>(null);
@@ -1374,12 +1483,12 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // panel before the switch lands): read-only until that view is the open one.
     const viewConfigPanelOnShared = viewConfigPanelMode === 'edit'
         && (sharedViewKey !== null || isSharedViewId(configTargetId));
-    const viewConfigPanelStaged = viewConfigPanelOnShared && !viewConfigPanelRefusesSaves && sharedViewStaging.stageable
+    const viewConfigPanelStaged = viewConfigPanelOnShared && sharedViewStaging.stageable
         && (!configTargetId || configTargetId === String(activeView?.id));
-    const viewConfigPanelReadOnly = viewConfigPanelRefusesSaves || (viewConfigPanelOnShared && !viewConfigPanelStaged);
+    const viewConfigPanelReadOnly = !viewConfigPanelStaged && (viewConfigPanelRefusesSaves || viewConfigPanelOnShared);
     const viewConfigPanelNotice = viewConfigPanelStaged
         ? null
-        : viewConfigPanelRefusesSaves
+        : viewConfigPanelRefusesSaves && (customizeWalled || isEnvironmentList)
             ? t('console.objectView.designMode.viewNotWritable')
             : !viewConfigPanelOnShared
                 ? null
@@ -1504,9 +1613,15 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
             // 「Save as my view」 alone).
             draftsSummaries: !isEnvironmentList && !!activeView,
         },
-        onBulkChangeOwner: bulkChangeOwnerReachable ? openBulkChangeOwner : undefined,
+        onBulkChangeOwner: bulkChangeOwnerReachable ? onBulkChangeOwner : undefined,
         bulkChangeOwnerOffered,
+        onBulkMoveCompany: bulkMoveCompanyReachable ? onBulkMoveCompany : undefined,
+        bulkMoveCompanyOffered,
         onEffectiveFilterChange: viewComments.onEffectiveFilterChange,
+        fieldCreation: newField.fieldCreation,
+        fieldEditing: newField.fieldEditing,
+        stagedFields: newField.stagedFields,
+        designModeRefusal,
     });
 
     // objectstack#25992 slice 9: the merged views and the plugin's `ObjectViewSchema`
@@ -1550,7 +1665,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         objectCanImport,
         importVisible,
         importDisabled,
-        setShowImport,
+        setShowImport: openImport,
         listFavorite,
         isEnvironmentList,
         toolbarBar,
@@ -1568,7 +1683,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         objectDesc,
         createButton,
         importShown,
-        setShowImport,
+        setShowImport: openImport,
         importDisabled,
         t,
         listActions,
@@ -1594,7 +1709,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     const phoneMoreEntries = {
         description: phoneDescription,
         importShown,
-        setShowImport,
+        setShowImport: openImport,
         importDisabled,
         listFavorite,
         leading: listSelectable ? (
@@ -1735,64 +1850,69 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                  the list so newly-imported rows show up. */}
              {showImport && (
                <Suspense fallback={null}>
-                 <ImportWizard
-                   open={showImport}
-                   onOpenChange={setShowImport}
-                   objectName={objectDef.name}
-                   objectLabel={servedObjectLabel(objectDef, language, objectLabel)}
-                   fields={identityImportEnabled
-                     // Identity import has a curated target set — the generic
-                     // writable-field filter below would drop phone_number
-                     // (readonly for CRUD; identity writes go through
-                     // better-auth, framework#2782).
-                     ? identityImportFields(objectDef.fields, perms)
-                     // Writable fields as WRITE targets + storage-backed
-                     // readonly/autonumber fields as MATCH-ONLY targets (so
-                     // update/upsert can match on the record number, #020) —
-                     // see importTargetFields for the full derivation.
-                     : importTargetFields(objectDef.name, objectDef.fields, perms)}
-                   dataSource={identityDataSource ?? dataSource}
-                   {...(identityImportEnabled ? {
-                     // Offer only the modes the identity door accepts — the
-                     // same constant its refusal reads (objectui#12697).
-                     writeModes: IDENTITY_IMPORT_WRITE_MODES,
-                     extraOptionsContent: (
-                       <IdentityImportOptions
-                         policy={identityPasswordPolicy}
-                         onPolicyChange={setIdentityPasswordPolicy}
-                       />
-                     ),
-                     renderResultExtra: (res: any) => (
-                       <IdentityImportResultExtra serverResult={res?.serverResult} objectFields={objectDef.fields} />
-                     ),
-                   } : {})}
-                   {...sharedMappingDoors({
-                     // objectstack#37359 — a shared mapping is metadata every
-                     // importer of the object picks: only the reader who may
-                     // share a view saves one, into a package of the app or
-                     // the one they pick when asked (a cancelled ask writes
-                     // nothing), and Manage opens the object's mapping list.
-                     canManageViews,
-                     identityImport: identityImportEnabled,
-                     metadataClient,
-                     dataSource,
-                     objectName: objectDef.name,
-                     app: sharingApp,
-                     t,
-                     navigate,
-                     closeWizard: () => setShowImport(false),
-                   })}
-                   onComplete={(result) => {
-                     refreshData();
-                     const ok = result.importedRows;
-                     const skip = result.skippedRows;
-                     if (skip > 0) {
-                       toast.warning(t('console.objectView.importedWithSkipped', { ok, skipped: skip }));
-                     } else if (ok > 0) {
-                       toast.success(t('console.objectView.importedToast', { count: ok }));
-                     }
-                   }}
-                 />
+                 <IdentityImportUnitLabel>
+                   {(businessUnitLabel) => (
+                     <ImportWizard
+                       open={showImport}
+                       onOpenChange={setShowImport}
+                       objectName={objectDef.name}
+                       objectLabel={servedObjectLabel(objectDef, language, objectLabel)}
+                       fields={identityImportEnabled
+                         // Identity import has a curated target set — the generic
+                         // writable-field filter below would drop phone_number
+                         // (readonly for CRUD; identity writes go through
+                         // better-auth, framework#2782).
+                         ? identityImportFields(objectDef.fields, perms, businessUnitLabel)
+                         // Writable fields as WRITE targets + storage-backed
+                         // readonly/autonumber fields as MATCH-ONLY targets (so
+                         // update/upsert can match on the record number, #020) —
+                         // see importTargetFields for the full derivation.
+                         : importTargetFields(objectDef.name, objectDef.fields, perms)}
+                       dataSource={identityDataSource ?? dataSource}
+                       {...(identityImportEnabled ? {
+                         // Offer only the modes the identity door accepts — the
+                         // same constant its refusal reads (objectui#12697).
+                         writeModes: IDENTITY_IMPORT_WRITE_MODES,
+                         extraOptionsContent: (
+                           <IdentityImportOptions
+                             policy={identityPasswordPolicy}
+                             onPolicyChange={setIdentityPasswordPolicy}
+                             objectFields={objectDef.fields}
+                           />
+                         ),
+                         renderResultExtra: (res: any) => (
+                           <IdentityImportResultExtra serverResult={res?.serverResult} objectFields={objectDef.fields} />
+                         ),
+                       } : {})}
+                       {...sharedMappingDoors({
+                         // objectstack#37359 — a shared mapping is metadata every
+                         // importer of the object picks: only the reader who may
+                         // share a view saves one, into a package of the app or
+                         // the one they pick when asked (a cancelled ask writes
+                         // nothing), and Manage opens the object's mapping list.
+                         canManageViews,
+                         identityImport: identityImportEnabled,
+                         metadataClient,
+                         dataSource,
+                         objectName: objectDef.name,
+                         app: sharingApp,
+                         t,
+                         navigate,
+                         closeWizard: () => setShowImport(false),
+                       })}
+                       onComplete={(result) => {
+                         refreshData();
+                         const ok = result.importedRows;
+                         const skip = result.skippedRows;
+                         if (skip > 0) {
+                           toast.warning(t('console.objectView.importedWithSkipped', { ok, skipped: skip }));
+                         } else if (ok > 0) {
+                           toast.success(t('console.objectView.importedToast', { count: ok }));
+                         }
+                       }}
+                     />
+                   )}
+                 </IdentityImportUnitLabel>
                </Suspense>
              )}
 
@@ -1822,6 +1942,9 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
              {/* objectui#13330 — where people are added on a managed environment. */}
              {managedUsers && <ManagedUsersInviteLine t={t} actions={listActions} />}
 
+             {/* objectstack#44746 — the queues and rules installed apps have in force, which this list does not hold. */}
+             <InstalledItemsNote objectName={objectDef.name} metadata={metadataClient} data={dataSource} refreshKey={refreshKey} t={t} />
+
              {/* objectstack#36395 — where bulk Change Owner is, on a layout that selects no rows. */}
              {bulkChangeOwnerGridOnly && (
                <p
@@ -1840,7 +1963,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         {/* objectui#13134 — `listFabClearance`: room at the
                             end of the card list's scroller for the phone FAB. */}
                         <div className={['h-full overflow-auto', listFabClearance].filter(Boolean).join(' ')}>
-                            {listView}
+                            {newField.provide(listView)}
                         </div>
                     </div>
                 </div>
@@ -1917,6 +2040,14 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         objectDef={objectDef as any}
                         records={bulkChangeOwner.rows}
                         skipped={bulkChangeOwner.skipped}
+                    />
+                )}
+                {bulkMoveCompany && objectDef && (
+                    <MoveCompanyDialog
+                        open
+                        onOpenChange={(open) => { if (!open) setBulkMoveCompany(null); }}
+                        objectDef={objectDef as any}
+                        records={bulkMoveCompany}
                     />
                 )}
              </div>

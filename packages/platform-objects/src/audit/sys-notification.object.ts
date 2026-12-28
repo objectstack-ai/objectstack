@@ -199,17 +199,18 @@ export const SysNotification = ObjectSchema.create({
     // event fans out to several channels and each carries its OWN reason — a
     // scalar column would have to drop either the channel or the reason.
     //
-    // `reason` is a CLOSED set, inlined here: `transport_not_configured`.
-    // `packages/platform-objects` is a lower layer than service-messaging and
-    // cannot import its `CHANNEL_UNAVAILABLE_REASONS`, so the two copies are
-    // held equal by an executable assertion in
+    // `reason` is a CLOSED set: `transport_not_configured`, which the help says
+    // in words. `packages/platform-objects` is a lower layer than
+    // service-messaging and cannot import its `CHANNEL_UNAVAILABLE_REASONS`, so
+    // the words are held to that set by an executable assertion in
     // `packages/services/service-messaging/src/channel-availability.test.ts`
     // — ⛔ a comment is not what keeps them in step.
     suppressed_channels: Field.json({
       label: 'Suppressed Channels',
       required: false,
       description:
-        'Channels fan-out skipped because they are unavailable for this tenant, as [{channel, reason}]; reason is the closed set: transport_not_configured',
+        'Channels this notification was not sent through, as JSON, each with its reason. The one reason ' +
+        'today is that sending through the channel is not set up.',
       group: 'Event',
     }),
 
@@ -238,7 +239,7 @@ export const SysNotification = ObjectSchema.create({
       label: 'Source Record',
       required: false,
       maxLength: 100,
-      description: 'Record id within source_object',
+      description: 'ID of the related record. Its object is the one named in Source Object.',
       group: 'Source',
     }),
 

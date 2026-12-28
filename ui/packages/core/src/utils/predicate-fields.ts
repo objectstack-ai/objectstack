@@ -61,7 +61,7 @@ export const PLATFORM_RECORD_COLUMNS: ReadonlySet<string> = new Set([
   'id',
   'created_at', 'created_by',
   'updated_at', 'updated_by',
-  'owner_id', 'organization_id', 'owning_business_unit_id',
+  'owner_id', 'organization_id',
 ]);
 
 /**

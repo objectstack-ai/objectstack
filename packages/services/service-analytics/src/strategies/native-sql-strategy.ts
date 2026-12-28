@@ -43,6 +43,7 @@ import {
   assertReadScopeCannotVacate,
   compileScopedFilterToSql,
   findReadableIdsLeaf,
+  fixedReadLeafPlanHintSql,
   fixedReadLeavesIn,
 } from '../read-scope-sql.js';
 import { nonTextColumnResolver, textOperatorPolarity } from '../non-text-column.js';
@@ -1817,14 +1818,14 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     }
     // 2. Inject the tenant/RLS read scope for the base table AND every joined
     //    object — this is the predicate the raw-SQL path would otherwise skip.
-    this.applyReadScope(this.extractObjectName(cube), tableName, ctx, whereClauses, params);
+    const scopes = [this.applyReadScope(this.extractObjectName(cube), tableName, ctx, whereClauses, params)];
     for (const [alias, join] of joins) {
       // The joined OBJECT (for the RLS lookup) is the object the join reads;
       // the ALIAS is how it's referenced in SQL. These differ whenever the
       // relationship is named differently from its target (alias `account` →
       // object `crm_account`). [#20986] Read off the registered join itself —
       // the object `qualifyAndRegisterJoin` joined, never a second resolution.
-      this.applyReadScope(join.object, alias, ctx, whereClauses, params);
+      scopes.push(this.applyReadScope(join.object, alias, ctx, whereClauses, params));
     }
 
     // [#21365] The dialect of the driver `execute()` hands this statement to —
@@ -1838,7 +1839,9 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // window, so every row answers how many groups formed before the cut. Only
     // on a dialect it parses on, and never under a member's own name.
     const projected = countedGroupsSql(query, dialect, selectClauses);
-    let sql = `SELECT ${windowTopSql(query.limit, query.offset, dialect)}${projected.join(', ')} FROM ${quotedIdentifier(tableName)}`;
+    // [ADR-0170 D3] A read scope holding a fixed-read leaf states MySQL's plan
+    // hint, on this top SELECT: the one place MySQL takes it.
+    let sql = `SELECT ${fixedReadLeafPlanHintSql(dialect, scopes)}${windowTopSql(query.limit, query.offset, dialect)}${projected.join(', ')} FROM ${quotedIdentifier(tableName)}`;
     if (joins.size > 0) {
       sql += ' ' + Array.from(joins.values(), (join) => join.sql).join(' ');
     }
@@ -1874,6 +1877,9 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
    * The `?` placeholders are then renumbered into the strategy's `$N` scheme.
    * No-op when the runtime provides no scope hook (the caller is then
    * responsible for isolation — see contract note).
+   *
+   * Answers the scope it applied, for the plan hint on the statement's `SELECT`
+   * (`fixedReadLeafPlanHintSql`), or `undefined` when the object has none.
    */
   private applyReadScope(
     objectName: string,
@@ -1881,10 +1887,10 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     ctx: StrategyContext,
     whereClauses: string[],
     params: unknown[],
-  ): void {
-    if (typeof ctx.getReadScope !== 'function') return;
+  ): unknown {
+    if (typeof ctx.getReadScope !== 'function') return undefined;
     const filter = ctx.getReadScope(objectName);
-    if (filter === undefined || filter === null) return;
+    if (filter === undefined || filter === null) return undefined;
     // [#14079] The declared-type rule rides along, so a policy's text operator
     // over a numeric or boolean column compiles to the contract's constant
     // rather than a `LIKE` Postgres refuses at query time (a 500 on a scope the
@@ -1946,13 +1952,14 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // Last, so a scope the guards above refuse keeps their sentence. A host
     // that cannot answer is not judged, and keeps the guards above.
     assertReadScopeAdmittedByEngine(filter, objectName, ctx.context, ctx as DatasetScopedStrategyContext);
-    if (!sql) return;
+    if (!sql) return filter;
     let i = 0;
     const rendered = sql.replace(/\?/g, () => {
       params.push(scopeParams[i++]);
       return `$${params.length}`;
     });
     whereClauses.push(`(${rendered})`);
+    return filter;
   }
 
   /**

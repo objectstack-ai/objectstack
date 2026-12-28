@@ -345,7 +345,6 @@ describe('ErrorCode (standard ∪ registered)', () => {
       PLUGIN_UI_REQUIRED_KEY_MISSING: '@objectstack/spec',
       STACK_CAPABILITY_UNKNOWN: '@objectstack/spec',
       STACK_CROSS_REFERENCE_INVALID: '@objectstack/spec',
-      STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED: '@objectstack/spec',
       STACK_NAMESPACE_PREFIX_INVALID: '@objectstack/spec',
       STACK_SCHEMA_INVALID: '@objectstack/spec',
       STACK_SINGLE_APP_VIOLATION: '@objectstack/spec',

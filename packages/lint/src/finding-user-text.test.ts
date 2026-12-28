@@ -25,6 +25,7 @@ import {
   SECURITY_BOOK_AUDIENCE_UNKNOWN_SET,
   SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
   SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_CROSS_SET_FIELD_REOPEN,
   SECURITY_MASTER_DETAIL_UNGRANTED,
   SECURITY_PRIVATE_NO_READSCOPE,
@@ -63,7 +64,11 @@ import {
 import { FLOW_TEMPLATE_PATHS_USER_TEXT } from './validate-flow-template-paths.user-text.js';
 import { FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR, validateFlowNodeWrites } from './validate-flow-node-writes.js';
 import { FLOW_NODE_WRITES_USER_TEXT } from './validate-flow-node-writes.user-text.js';
+import { FLOW_READ_SORT_FIELD_UNPROVISIONED, validateFlowReadSorts } from './validate-flow-read-sorts.js';
+import { FLOW_READ_SORTS_USER_TEXT } from './validate-flow-read-sorts.user-text.js';
 import { FLOW_UPDATE_READONLY_WHEN_FIELD, validateReadonlyFlowWrites } from './validate-readonly-flow-writes.js';
+import { FLOW_DECIDER_WRITE_UNGRANTED, validateDeciderWriteUngranted } from './validate-decider-write-ungranted.js';
+import { DECIDER_WRITE_UNGRANTED_USER_TEXT } from './validate-decider-write-ungranted.user-text.js';
 import { READONLY_FLOW_WRITES_USER_TEXT } from './validate-readonly-flow-writes.user-text.js';
 import { FLOW_CREDENTIAL_LITERAL, lintFlowCredentialLiterals } from './lint-flow-credential-literals.js';
 import { FLOW_CREDENTIAL_LITERALS_USER_TEXT } from './lint-flow-credential-literals.user-text.js';
@@ -148,6 +153,7 @@ const ADVISORY_RULES = [
   SECURITY_CBP_MASTER_REFERENCE_HIDDEN,
   SECURITY_UPDATE_POLICY_NO_CHECK,
   SECURITY_CBP_OWNER_POLICY_WITHOUT_OPT_IN,
+  SECURITY_COMPANY_SCOPE_NO_COMPANY,
   SECURITY_CROSS_SET_FIELD_REOPEN,
 ];
 
@@ -182,7 +188,7 @@ const omdStack = (detail: Record<string, unknown>, using: string) => ({
 
 /**
  * One stack per advisory push site, with the params each finding must carry
- * (the names its sentence interpolates). Every push site of the seven rule ids
+ * (the names its sentence interpolates). Every push site of the eight rule ids
  * is reached: the two owner-policy functions, and the second one in both of
  * its remedy states.
  */
@@ -195,6 +201,15 @@ const CASES: ReadonlyArray<{ label: string; rule: string; stack: Record<string, 
       permissions: [{ name: 'finance_user', objects: { expense: { allowRead: true } } }],
     },
     params: { permissionSet: 'finance_user', object: 'expense' },
+  },
+  {
+    label: 'the record scope company on an object without an owner',
+    rule: SECURITY_COMPANY_SCOPE_NO_COMPANY,
+    stack: {
+      objects: [{ name: 'rate', label: 'Rate', sharingModel: 'public_read', ownership: 'org' }],
+      permissions: [{ name: 'finance_user', objects: { rate: { allowRead: true, readScope: 'company' } } }],
+    },
+    params: { permissionSet: 'finance_user', object: 'Rate' },
   },
   {
     label: 'detail object no set grants',
@@ -294,7 +309,7 @@ const namesOf = (params: Record<string, string>): string[] =>
     .map(([, value]) => value);
 
 describe('security-posture user text · the catalog', () => {
-  it('holds a sentence for exactly the rule\'s seven advisory ids, in every platform locale and no other', () => {
+  it('holds a sentence for exactly the rule\'s eight advisory ids, in every platform locale and no other', () => {
     expect(Object.keys(SECURITY_POSTURE_USER_TEXT).sort()).toEqual([...ADVISORY_RULES].sort());
     for (const [rule, entry] of Object.entries(SECURITY_POSTURE_USER_TEXT)) {
       expect(Object.keys(entry).sort(), rule).toEqual([...PLATFORM_LOCALE_TAGS].sort());
@@ -315,6 +330,7 @@ describe('security-posture user text · the catalog', () => {
       'security-controlled-by-parent-master-reference-hidden',
       'security-update-policy-no-check',
       'security-controlled-by-parent-owner-policy-without-opt-in',
+      'security-company-scope-no-company',
       'security-cross-set-field-reopen',
     ]);
   });
@@ -499,7 +515,7 @@ interface AdvisoryCase {
 }
 
 /** Params that pick a sentence's arm rather than name something the sentence must show. */
-const ARM_PARAMS: ReadonlySet<string> = new Set(['slate', 'locked', 'trigger', 'root', 'position', 'shape']);
+const ARM_PARAMS: ReadonlySet<string> = new Set(['slate', 'locked', 'trigger', 'root', 'position', 'shape', 'actor', 'verb', 'remedy']);
 
 /** A list param carries one name per line; each name must show. */
 const shownNamesOf = (params: Record<string, string>): string[] =>
@@ -576,7 +592,11 @@ function pinCases(
       const result = runRuntimeAuthoringRules({
         type: 'flow',
         item: flows[0],
-        context: { objects: (c.stack.objects as unknown[] | undefined) ?? [] },
+        context: {
+          objects: (c.stack.objects as unknown[] | undefined) ?? [],
+          ...(c.stack.permissions !== undefined ? { permissions: c.stack.permissions as unknown[] } : {}),
+        },
+        ...(c.stack.positions !== undefined ? { servedPositions: c.stack.positions as unknown[] } : {}),
       });
       const advisory = result.advisories.find((f) => f.rule === c.rule);
       expect(advisory, `${c.label}: the gate returns the ${c.rule} advisory`).toBeDefined();
@@ -1070,6 +1090,20 @@ const FLOW_NODE_WRITE_CASES: readonly AdvisoryCase[] = [
   },
 ];
 
+const FLOW_READ_SORT_CASES: readonly AdvisoryCase[] = [
+  {
+    label: 'a read sorted by an external object\'s unprovisioned anchor',
+    rule: FLOW_READ_SORT_FIELD_UNPROVISIONED,
+    stack: oneNodeFlowStack('newest_order', [WH_ORDER], {
+      id: 'latest',
+      type: 'get_record',
+      label: 'Latest order',
+      config: { objectName: 'wh_order', sort: [{ field: 'created_at', order: 'desc' }] },
+    }),
+    params: { flow: 'newest_order', node: 'Latest order', field: 'created_at', object: 'wh_order' },
+  },
+];
+
 const READONLY_FLOW_WRITE_CASES: readonly AdvisoryCase[] = [
   {
     label: 'an update writing a readonlyWhen field',
@@ -1127,6 +1161,8 @@ const FLOW_CREDENTIAL_CASES: readonly AdvisoryCase[] = [
 
 pinCatalog('flow node writes', FLOW_NODE_WRITES_USER_TEXT, [FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR]);
 pinCases('flow node writes', validateFlowNodeWrites, FLOW_NODE_WRITE_CASES);
+pinCatalog('flow read sorts', FLOW_READ_SORTS_USER_TEXT, [FLOW_READ_SORT_FIELD_UNPROVISIONED]);
+pinCases('flow read sorts', validateFlowReadSorts, FLOW_READ_SORT_CASES);
 
 // As the trigger-readiness sentences: the flow and the external object by
 // their stored labels, falling back to the API name; the injected column has
@@ -1161,6 +1197,96 @@ describe('flow node writes user text · names by stored label, falling back to t
     }
   });
 });
+
+/** An approval flow over one object, whose step after (or before) the approval is `write`. */
+const approvalFlowStack = (over: {
+  write: Record<string, unknown>;
+  before?: boolean;
+  approver?: Record<string, unknown>;
+  trigger?: string;
+  permissions: readonly Record<string, unknown>[];
+  positions?: readonly Record<string, unknown>[];
+}) => {
+  const step = { id: 'step', label: 'Write the status', ...over.write };
+  const ask = {
+    id: 'ask', type: 'approval', label: 'Finance approval',
+    config: { approvers: [over.approver ?? { type: 'position', value: 'finance_lead' }] },
+  };
+  const nodes = [
+    { id: 'start', type: 'start', label: 'Start', config: over.trigger === '' ? {} : { objectName: 'purchase', triggerType: 'record-after-create' } },
+    ...(over.before ? [step, ask] : [ask, step]),
+  ];
+  return {
+    objects: [{ name: 'purchase', label: 'Purchase', fields: { status: { type: 'text', label: 'Status' } } }],
+    permissions: over.permissions,
+    positions: over.positions ?? [{ name: 'finance_lead', label: 'Finance lead', permissionSets: ['reads'] }],
+    flows: [{
+      name: 'purchase_flow', label: 'Purchase flow', type: 'autolaunched', nodes,
+      edges: nodes.slice(1).map((n, i) => ({ id: `e${i}`, source: nodes[i]!.id, target: n.id })),
+    }],
+  };
+};
+const UPDATES_STATUS = { type: 'update_record', config: { objectName: 'purchase', fields: { status: 'approved' } } };
+const READS = { name: 'reads', label: 'Reads', objects: { purchase: { allowRead: true } } };
+const STARTS = {
+  name: 'starts', label: 'Requester', objects: { purchase: { allowRead: true, allowCreate: true, allowEdit: true } },
+  fields: { 'purchase.status': { readable: true, editable: false } },
+};
+const DECIDER_PARAMS = {
+  flow: 'Purchase flow', node: 'Write the status', object: 'Purchase', field: '', person: 'Finance lead',
+  step: 'Finance approval', actor: 'approver-position', verb: 'edit', remedy: 'run-as',
+};
+
+const DECIDER_WRITE_CASES: readonly AdvisoryCase[] = [
+  {
+    label: 'an approver, by position, who may not edit the object',
+    rule: FLOW_DECIDER_WRITE_UNGRANTED,
+    stack: approvalFlowStack({ write: UPDATES_STATUS, permissions: [READS] }),
+    params: DECIDER_PARAMS,
+  },
+  {
+    label: 'the same, on a flow a person starts by hand',
+    rule: FLOW_DECIDER_WRITE_UNGRANTED,
+    stack: approvalFlowStack({ write: UPDATES_STATUS, permissions: [READS], trigger: '' }),
+    params: { ...DECIDER_PARAMS, remedy: 'grant' },
+  },
+  {
+    label: 'an approver the metadata does not resolve, whose step creates a record',
+    rule: FLOW_DECIDER_WRITE_UNGRANTED,
+    stack: approvalFlowStack({
+      write: { type: 'create_record', config: { objectName: 'purchase', fields: { status: 'new' } } },
+      approver: { type: 'user', value: 'u1' }, permissions: [READS],
+    }),
+    params: { ...DECIDER_PARAMS, person: '', actor: 'approver-anyone', verb: 'create' },
+  },
+  {
+    label: 'an approver whose step deletes a record',
+    rule: FLOW_DECIDER_WRITE_UNGRANTED,
+    stack: approvalFlowStack({ write: { type: 'delete_record', config: { objectName: 'purchase' } }, permissions: [READS] }),
+    params: { ...DECIDER_PARAMS, verb: 'delete' },
+  },
+  {
+    label: 'a submitter, by permission set, who may not edit the field',
+    rule: FLOW_DECIDER_WRITE_UNGRANTED,
+    stack: approvalFlowStack({ write: UPDATES_STATUS, before: true, permissions: [READS, STARTS] }),
+    params: { ...DECIDER_PARAMS, field: 'Status', person: 'Requester', step: '', actor: 'submitter-set' },
+  },
+  {
+    label: 'a submitter, by position, who may not edit the field',
+    rule: FLOW_DECIDER_WRITE_UNGRANTED,
+    stack: approvalFlowStack({
+      write: UPDATES_STATUS, before: true, permissions: [READS, STARTS],
+      positions: [
+        { name: 'finance_lead', label: 'Finance lead', permissionSets: ['reads'] },
+        { name: 'member', label: 'Member', permissionSets: ['starts'] },
+      ],
+    }),
+    params: { ...DECIDER_PARAMS, field: 'Status', person: 'Member', step: '', actor: 'submitter-position' },
+  },
+];
+pinCatalog('decider write ungranted', DECIDER_WRITE_UNGRANTED_USER_TEXT, [FLOW_DECIDER_WRITE_UNGRANTED]);
+pinCases('decider write ungranted', validateDeciderWriteUngranted, DECIDER_WRITE_CASES);
+
 pinCatalog('readonly flow writes', READONLY_FLOW_WRITES_USER_TEXT, [FLOW_UPDATE_READONLY_WHEN_FIELD]);
 pinCases('readonly flow writes', validateReadonlyFlowWrites, READONLY_FLOW_WRITE_CASES);
 

@@ -580,7 +580,9 @@ from the active named view first, ahead of the host's `views` entry
 (objectui#10758). `filterableFields` is relayed from no source: `@objectstack/spec`
 18 retires it, and no per-view Filter-panel whitelist replaces it — the Filter
 panel offers every field the user may read, minus the fields the object marks
-`hidden: true` (objectui#13118).
+`hidden: true` and the formula fields, which the server does not filter by
+(objectui#13118).
+A condition already held on such a field keeps its chip and can be removed.
 `src/__tests__/ObjectView.namedViewProtocolKeys-8980.test.tsx` pins each family.
 
 ### Update
@@ -811,7 +813,7 @@ object's set of saved views (Airtable / Notion-style):
   list of **every** view (visible + overflow + metadata-defined). Supports
   drag-reorder, search, inline rename, pin / set-default toggles, and a per-row
   `⋯` action menu (rename, duplicate, edit configuration, set default,
-  pin/unpin, delete). Open it from the chevron menu's "Manage all views…"
+  pin/unpin, delete). Open it from the chevron menu's "Manage shared views…"
   item or from the header of the overflow `… N more` dropdown.
 
 Both components share the same callback surface

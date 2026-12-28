@@ -1,0 +1,19 @@
+{
+ "packages/plugins/plugin-audit/src/translations/objects.generated.ts": {
+  "sys_audit_signing_key.fields.status.options.active": ["fr"]
+ },
+ "packages/plugins/plugin-sharing/src/translations/objects.generated.ts": {
+  "sys_share_link.fields.audience.options.public": ["fr"]
+ },
+ "packages/plugins/plugin-webhooks/src/translations/objects.generated.ts": {
+  "sys_webhook.label": ["zh-CN","zh-Hant"],
+  "sys_webhook.fields.id.label": ["zh-CN","zh-Hant"],
+  "sys_http_delivery.fields.webhook_id.label": ["zh-CN","zh-Hant"]
+ },
+ "packages/services/service-messaging/src/translations/objects.generated.ts": {
+  "sys_user_device.fields.platform.options.web": ["ja-JP"]
+ },
+ "packages/services/service-storage/src/translations/objects.generated.ts": {
+  "sys_file.fields.etag.label": ["ar","de","es-ES","fr","ja-JP","ko","pt-BR","ru","zh-CN","zh-Hant"]
+ }
+}

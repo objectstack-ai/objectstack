@@ -120,9 +120,7 @@ export function UnitCodeField({
 
   if (readonly) {
     return current ? (
-      <span className="text-sm" title={shown?.label ? current : undefined}>
-        {shown?.label ?? current}
-      </span>
+      <span className="text-sm">{shown?.label ?? current}</span>
     ) : (
       <EmptyValue />
     );

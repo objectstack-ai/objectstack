@@ -834,6 +834,20 @@ export const WellKnownCapabilitiesSchema = lazySchema(() => z.object({
     + 'all ops commit or roll back together in one transaction. Lets clients skip non-atomic client-side simulation '
     + 'instead of runtime-probing 404/405/501. True ⟺ the /batch route is mounted AND the runtime can honour a transaction.'
   ),
+  /**
+   * [#44544] Whether a batch sent twice under one `Idempotency-Key` header is
+   * stored once. A client may send a save again by itself, after an answer that
+   * was lost, only when this is `true`. ⛔ Where it is `false` the header is not
+   * read, and a repeat stores the records a second time.
+   *
+   * It holds for the two doors that store a batch whole or not at all:
+   * `POST {basePath}/batch`, and `POST /data/{object}/batch` with
+   * `options.atomic: true`.
+   */
+  idempotentBatch: z.boolean().describe(
+    'Whether an atomic batch sent twice under one Idempotency-Key header is stored once, and the repeat answered with '
+    + 'the ids of the first. A client may repeat a save by itself only when this is true: elsewhere the header is not read.'
+  ),
 
   // ── Joined the vocabulary with ruling A (#5672) ────────────────────────────
   // These six were the dispatcher's half of the split. They were already REAL
@@ -887,9 +901,9 @@ export const WellKnownCapabilitiesSchema = lazySchema(() => z.object({
    * Whether the hierarchy record-scope depths are ENFORCED on this runtime:
    * `readScope` / `writeScope` set to `unit`, `unit_and_below` or
    * `own_and_reports` (ADR-0057 D1). All three or none: they are resolved by
-   * the one service registered under `hierarchy-scope-resolver`, which the
-   * enterprise capability `hierarchy-security` mounts and the open edition
-   * does not. Without it such a grant is enforced as `own` (owner-only).
+   * the one service registered under `hierarchy-scope-resolver`, which record
+   * sharing (`@objectstack/plugin-sharing`) brings. Without it such a grant is
+   * enforced as `own` (owner-only).
    *
    * Derived, never stated: both producers answer it from the metadata
    * protocol's `hierarchyResolverMounted()` — the predicate the publish gate

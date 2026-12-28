@@ -180,8 +180,8 @@ describe('showcase stack', () => {
     expect((stack.dashboards ?? []).length).toBeGreaterThan(0);
     // ADR-0021 single-form: the former flat `tabular` TaskListReport was
     // reclassified as a ListView (a flat list is a row lens, not analytics).
-    // Four dataset-bound analytics reports: summary, chart, matrix, joined.
-    expect((stack.reports ?? []).length).toBe(4);
+    // Five dataset-bound analytics reports: summary, chart, matrix, joined, reader filters.
+    expect((stack.reports ?? []).length).toBe(5);
     expect((stack.flows ?? []).length).toBeGreaterThan(0);
     // Flat positions, each `showcase_`-prefixed (contributor/manager/exec/
     // auditor/ops/field_ops_delegate/client_liaison/client_portal_user, plus

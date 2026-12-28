@@ -84,6 +84,38 @@ export const VIEW_FILTER_PAIR_VALUE_OPERATORS = [
 ] as const satisfies readonly ViewFilterOperator[];
 
 /**
+ * [#45477] The operators whose `value` may name ANOTHER FIELD of the same
+ * record, `{ $field: 'on_order_quantity' }`, instead of a value written in the
+ * rule.
+ *
+ * They are the authoring spellings of the six scalar comparisons the query
+ * engine compiles between two columns (`$eq` / `$ne` / `$gt` / `$gte` / `$lt` /
+ * `$lte`, `CROSS_FIELD_COMPARISON_OPERATORS` in `@objectstack/driver-sql`);
+ * `before` and `after` lower to `$lt` and `$gt`. Every other operator refuses
+ * the reference on every read, so the rule schema refuses it at the save.
+ */
+export const VIEW_FILTER_FIELD_COMPARISON_OPERATORS = [
+  'equals', 'not_equals',
+  'greater_than', 'less_than',
+  'greater_than_or_equal', 'less_than_or_equal',
+  'before', 'after',
+] as const satisfies readonly ViewFilterOperator[];
+
+/**
+ * [#45477] Does this rule `value` name another field of the record,
+ * `{ $field: 'on_order_quantity' }`?
+ *
+ * The one test every reader of a rule asks (the schema, the build checks, the
+ * console), so a value one of them reads as a reference no other reads as a
+ * plain value. It answers what the value IS, never whether it is allowed: the
+ * operator and the named field are judged elsewhere.
+ */
+export function isViewFilterFieldReference(value: unknown): value is { $field: string } {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+    && typeof (value as { $field?: unknown }).$field === 'string';
+}
+
+/**
  * Legacy operator spellings normalized to the canonical vocabulary above.
  *
  * These are historical shorthand (`eq`, `gt`) and camelCase (`notEquals`,

@@ -102,12 +102,12 @@ function lastWrite(written: AddressValue[]): AddressValue {
  * parent that stores what the widget writes and feeds it straight back.
  */
 function Harness({ initial, onWrite }: { initial: AddressValue; onWrite: (v: AddressValue) => void }) {
-  const [value, setValue] = React.useState<AddressValue>(initial);
+  const [value, setValue] = React.useState<AddressValue | null>(initial);
   return (
     <AddressField
       value={value}
       onChange={(next) => {
-        onWrite(next);
+        if (next) onWrite(next);
         setValue(next);
       }}
       field={field}

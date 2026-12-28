@@ -5,6 +5,7 @@ import { useObjectTranslation } from '@object-ui/react';
 import { FullscreenFieldEditor } from './FullscreenFieldEditor.js';
 import { FieldWidgetComponentProps } from './types.js';
 import type { LongTextCarrierHandoff } from './longTextCarrierHandoff.js';
+import { longTextEndRoom } from './longTextEndRoom.js';
 import { toDomProps, type FieldDomProps } from './toDomProps.js';
 import { richTextCellRenderer } from './richTextDisplay.js';
 import { recoverableLazy } from '../recoverableLazy.js';
@@ -238,6 +239,9 @@ function RichTextEditorSurface({
           className={cn(
             'font-mono placeholder:font-sans',
             fullHeight ? 'text-base h-full min-h-full resize-none' : 'text-sm',
+            // A full line stops before the full-screen button and the counter,
+            // whichever of the two stands over this box (none in the dialog).
+            (overlay || counter) && longTextEndRoom(maxLength),
             className,
           )}
           // After the spread, deliberately: `toDomProps` forwards the whole
@@ -278,6 +282,8 @@ function RichTextEditorSurface({
               maxLength={maxLength}
               testId={textareaTestId}
               className={className}
+              cornerButton={Boolean(overlay)}
+              cornerCounter={Boolean(counter)}
               onFocus={domProps?.onFocus as React.FocusEventHandler<HTMLElement> | undefined}
               onBlur={domProps?.onBlur as React.FocusEventHandler<HTMLElement> | undefined}
               editableAttributes={editableAttributesFor({ domProps, error, describedBy, editorAria, label })}
@@ -609,6 +615,7 @@ function RichTextFieldBody({
             onCommit={onChange}
             label={richField?.label}
             testIdPrefix="richtext"
+            inHeaderRow={formatted === 'markdown'}
             disabled={disabled}
             /*
               The validation channel the dialog rendering never had

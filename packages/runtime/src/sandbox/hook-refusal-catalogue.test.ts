@@ -142,8 +142,12 @@ describe('[#43800] which languages a refusal is read in follows the package that
         expect(await sentenceIn('zh-CN', fallingBack({}, OWNER))).toBe(ZH);
     });
 
-    it('CONTROL: declared, the same caller reads the fallback, as before', async () => {
-        expect(await sentenceIn('en', fallingBack({ [OWNER]: 'en' }, OWNER))).toBe(ZH);
+    it('CONTROL: declared, a caller of a third language reads the fallback, as before', async () => {
+        expect(await sentenceIn('fr', fallingBack({ [OWNER]: 'en' }, OWNER))).toBe(ZH);
+    });
+
+    it('declared, a caller of the language the package is written in reads the message as written (#44225)', async () => {
+        expect(await sentenceIn('en', fallingBack({ [OWNER]: 'en' }, OWNER))).toBe(REFUSALS.CREDIT_LIMIT.message);
     });
 });
 
@@ -370,6 +374,74 @@ describe('[#33214] declared params fill the sentence\'s holes — the body path'
         const sentence = mapDataError(err, 'plan').body.userMessage;
         expect(sentence).toBe('The plan is  and can no longer change.');
         expect(sentence).not.toContain('leak');
+    });
+});
+
+describe('[#45979] a refusal\'s translation that does not render falls back to the declared sentence, filled', () => {
+    const KEY = 'hooks.plan_gate.refusals.VALIDATION_FAILED.reasons.plan_locked.message';
+    const OWN_KEY = 'hooks.plan_gate.refusals.VALIDATION_FAILED.message';
+    const THROWN = { code: 'VALIDATION_FAILED', reason: 'plan_locked', params: { state: 'approved' } };
+    const DECLARED = 'The plan is approved and can no longer change.';
+    const service = (bundle: Record<string, string>) => (): HookRefusalI18nService => ({
+        t: (key, locale) => (locale === 'zh-CN' ? bundle[key] ?? key : key),
+        getLocales: () => ['en', 'zh-CN'],
+    });
+    const logs = () => {
+        const warnings: string[] = [];
+        return { warnings, logger: { info() {}, debug() {}, error() {}, warn: (m: unknown) => { warnings.push(String(m)); } } };
+    };
+    const body = (i18n: () => HookRefusalI18nService, logger?: object, refusals: object = PLAN_REFUSALS, thrown: object = THROWN) =>
+        hookBodyRunnerFactory(runner, { ql: {}, appId: 'crm', i18n, logger: logger as any })({
+            name: 'plan_gate',
+            object: 'plan',
+            events: ['beforeUpdate'],
+            body: { language: 'js', source: `throw ${JSON.stringify(thrown)};`, capabilities: [] },
+            refusals,
+        } as any)!;
+
+    it.each([
+        ['an unknown formatter', '计划已{{ state | uper }}，不能再修改。'],
+        ['logic', '计划已{{ state + 1 }}，不能再修改。'],
+        ['`currency` with no code', '计划已{{ state | currency }}，不能再修改。'],
+    ])('%s: the body path and the in-process path answer the declared sentence, and the log names the locale', async (_label, zh) => {
+        const { warnings, logger } = logs();
+        const i18n = service({ [KEY]: zh });
+        const fromBody = mapDataError(await rejectionOf(body(i18n, logger)(planCtx('zh-CN'))), 'plan');
+        expect(fromBody.status).toBe(400);
+        expect(fromBody.body.userMessage).toBe(DECLARED);
+        expect(warnings.some((w) => w.includes("hook 'plan_gate'") && w.includes(KEY) && w.includes('zh-CN'))).toBe(true);
+
+        const handler = withInProcessHookTitle(
+            () => { throw Object.assign(new Error('x'), THROWN); }, {}, { name: 'plan_gate', refusals: PLAN_REFUSALS } as any, { i18n },
+        );
+        const inProcess = mapDataError(await rejectionOf(Promise.resolve().then(() => handler(planCtx('zh-CN')))), 'plan');
+        expect(inProcess.body.userMessage).toBe(DECLARED);
+    });
+
+    it('in a reasons list only the line whose translation does not render falls back', async () => {
+        const i18n = service({ [KEY]: '计划已{{ state | uper }}。', [OWN_KEY]: '计划{{ state }}不能提交。' });
+        const err = await rejectionOf(body(i18n, undefined, PLAN_REFUSALS, {
+            code: 'VALIDATION_FAILED', params: { state: 'A' }, reasons: [{ reason: 'plan_locked', params: { state: 'approved' } }],
+        })(planCtx('zh-CN')));
+        expect(mapDataError(err, 'plan').body.userMessage).toBe(`${DECLARED}\n计划A不能提交。`);
+    });
+
+    it('a unit in the declared sentence that is served instead is still named in the reader\'s language', async () => {
+        const refusals = { VALIDATION_FAILED: { message: 'Not in {{ unit | unit }}.', params: ['unit'] } };
+        const i18n = service({ [OWN_KEY]: '不能用{{ unit | unt }}。' });
+        const err = await rejectionOf(body(i18n, undefined, refusals, { code: 'VALIDATION_FAILED', params: { unit: 'KGM' } })(planCtx('zh-CN')));
+        const sentence = mapDataError(err, 'plan').body.userMessage;
+        expect(sentence).not.toContain('{{');
+        expect(sentence).not.toContain('KGM');
+        expect(sentence).toMatch(/^Not in .+\.$/);
+    });
+
+    it('a declared sentence that does not render is still served as written — there is nothing further to fall back to', async () => {
+        const { warnings, logger } = logs();
+        const refusals = { VALIDATION_FAILED: { message: 'In {{ state | uper }}.', params: ['state'] } };
+        const err = await rejectionOf(body(service({ [OWN_KEY]: '在{{ state | uper }}。' }), logger, refusals)(planCtx('zh-CN')));
+        expect(mapDataError(err, 'plan').body.userMessage).toBe('In {{ state | uper }}.');
+        expect(warnings.some((w) => w.includes('served as written'))).toBe(true);
     });
 });
 

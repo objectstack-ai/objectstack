@@ -58,6 +58,14 @@
 
 import type { DeclaredDefaultChange } from './authorable-defaults.js';
 
+/** Shared by the switches of #45858 and #46035: declared as on while unset, in the published schema alone. */
+const SWITCH_ON_WHILE_UNSET_REASON =
+  'No behaviour and no parsed value changes. The renderers have always read this switch as on when it '
+  + 'is not set, and the key\'s description said so; now the published schema says it too '
+  + '(`.meta({ default: true })`, #45858), so Studio draws the unset switch on. A parse still writes '
+  + 'nothing: the key stays unset in what is stored and published. There is nothing to write to keep the '
+  + 'old behaviour; write `false` to turn it off, as before.';
+
 /**
  * Shared by the three seed-mode rows below (#30081): the dataset default, the
  * loader configuration's fallback that now IS that default, and the request's
@@ -838,5 +846,46 @@ export const DEFAULT_CHANGES_BY_MAJOR: Readonly<Record<number, readonly Declared
         + 'wording the Studio create seed always pre-filled. The role is shown in the agent picker and '
         + 'is never sent to the model; write `role` to show a different persona.',
     },
+    {
+      key: 'ui/ElementTextProps:align',
+      from: '"left"',
+      to: '(none)',
+      reason:
+        'An `element:text` block that writes no `align` starts on the side the reader\'s language is read '
+        + 'from (#45247): on the right in Arabic, on the left as before in a language read from left to '
+        + 'right. A default of `left` said otherwise, and a parse that filled it in would have pinned the '
+        + 'text to the left in every language. What moves for a consumer: a parsed block with no `align` '
+        + 'carries none, where it carried `left`. A page stores a block\'s properties as they were '
+        + 'written, so no stored page changes. To keep a text on the left in every language, write '
+        + '`align: \'left\'`.',
+    },
+    {
+      key: 'api/BatchEndpointsConfig:maxBatchSize',
+      from: '200',
+      to: '501',
+      reason:
+        'One bulk request may carry 501 records or operations where it carried 200: a record and the '
+        + '500 lines the console\'s line table loads and lets a person change (#45419). It holds for '
+        + 'every bulk route (`POST /batch`, and `batch`, `createMany`, `updateMany` and `deleteMany` of '
+        + 'an object). Only a host that constructs the REST server can write this key, so no stored '
+        + 'metadata changes; a server started by the CLI takes the new value. A save in a short '
+        + 'transaction (remote Turso) still takes at most 50. What moves for a consumer: a request of '
+        + '201 to 501 records is stored where it was refused with `BATCH_TOO_LARGE`, and on SQLite, '
+        + 'which has one connection, everybody else waits until it is done. A host that wants the old '
+        + 'limit writes `batch: { maxBatchSize: 200 }`.',
+    },
+    { key: 'data/Field:showOnCreate', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'data/Object:pinOverview', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/GanttConfig:autoZoomToFilter', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/GanttConfig:dependencyTypes', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/InterfacePageConfig:showRecordCount', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/KanbanConfig:hideEmptyFields', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/KanbanConfig:showFieldLabels', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ListView:compactToolbar', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ListView:resizable', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ListView:showRecordCount', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ObjectListView:compactToolbar', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ObjectListView:resizable', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
+    { key: 'ui/ObjectListView:showRecordCount', from: '(none)', to: 'true', reason: SWITCH_ON_WHILE_UNSET_REASON },
   ],
 };

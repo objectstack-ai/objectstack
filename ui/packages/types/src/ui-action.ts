@@ -1280,8 +1280,34 @@ export interface ActionContext {
    */
   reportsRefusal?: boolean;
 
+  /**
+   * The caller reports a successful run itself, so the runner raises no
+   * success toast and answers the action's own success report on
+   * {@link ActionResult.successReport} instead. Set for one dispatch, through
+   * `ActionRunner.execute`'s `callContext`, by a caller that already has a
+   * result surface open: the grid's `execution: 'aggregate'` bulk run. Unset,
+   * the runner toasts the way it always has.
+   */
+  reportsSuccess?: boolean;
+
+  /**
+   * The record the action was pressed on, `null` for none. Set for one
+   * dispatch, through `ActionRunner.execute`'s `callContext`, by the surface
+   * that draws that record. The page a `type: 'modal'` action opens reads it,
+   * and never `record`: another block of the page may have written that.
+   */
+  actionRecord?: ActionRecord | null;
+
   /** Additional context data */
   [key: string]: any;
+}
+
+/** A record, named by its object and its id. */
+export interface ActionRecord {
+  /** The object's machine name, e.g. `crm_order`. */
+  objectName: string;
+  /** The record's id. */
+  recordId: string;
 }
 
 /**
@@ -1373,6 +1399,14 @@ export interface ActionResult {
   error?: string;
 
   /**
+   * The locale-pack key `error` is the English source of, when the sentence is
+   * the console's own and not the server's (a crash the server withholds,
+   * objectstack#42846). A host that shows `error` to the user translates it
+   * through this key; with no key, `error` is shown as it is.
+   */
+  errorKey?: string;
+
+  /**
    * The per-field entries of a refused write, as the server answered them
    * (`error.details.fields`): one per failed rule, located on the field it
    * names. Set only on a failed result whose refusal carried such a list, so
@@ -1397,6 +1431,14 @@ export interface ActionResult {
    * `error`, which stay the whole text.
    */
   refusals?: ActionRefusalLine[];
+
+  /**
+   * The refusal's code was `RECORD_NOT_FOUND`: a record the call names does
+   * not exist, or the caller may not read it. Set only on a failed result.
+   * Which record it is, the refusal does not say: one of a selection
+   * (`params._selectedIds`), or one a parameter names.
+   */
+  recordNotFound?: true;
 
   /** Whether the caller should reload its data after the action */
   reload?: boolean;
@@ -1453,6 +1495,23 @@ export interface ActionResult {
    * reports the waiting ones in its own result.
    */
   paused?: { runId: string };
+
+  /**
+   * What the person would have been told of this success, for a caller that
+   * set {@link ActionContext.reportsSuccess}:
+   *
+   * - `message`: the author's own success copy, composed exactly as the
+   *   success toast's text is, with the tone that toast would have taken;
+   * - `resultDialog`: the action's `resultDialog` was shown and acknowledged.
+   *   It replaces the message, as it replaces the toast.
+   *
+   * Absent when the action declares no success copy, or when the run would
+   * have raised no success toast ({@link ActionResult.silent}, the action's
+   * `toast.showOnSuccess: false`): the caller then uses its own words.
+   */
+  successReport?:
+    | { kind: 'message'; message: string; tone: 'success' | 'info' | 'warning' | 'error' }
+    | { kind: 'resultDialog' };
 
   /**
    * An undoable operation captured by the handler (e.g. an `undoable` update

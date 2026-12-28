@@ -533,6 +533,38 @@ describe('#16317 — the transcriptions in generate.ts are the driver\'s own', (
   });
 
   /**
+   * ADR-0120's per-company key folds `owning_company_id` in an EXPRESSION, which
+   * neither format spells. The bare columns under the driver's name would be a
+   * weaker constraint the driver then takes for its own, so the index is left to
+   * the platform's first start and named, by the driver's own identifier.
+   */
+  it.each([
+    ['with no organization column', {}],
+    ['beside an organization column', { organization_id: ORG }],
+  ])("`unique: 'company'` is named and not emitted, %s", (_what, extra) => {
+    const object = { name: 'c_probe', fields: { ...extra, owning_company_id: KEYED, f: { ...KEYED, unique: 'company' } } };
+    const [want] = driverIndexes(oracle, object);
+    expect(want.nullSafeColumns).toEqual(['owning_company_id']);
+    const sql = generateMigrationSql(configFor(object));
+    const ts = generateMigrationTs(configFor(object));
+    expect(sql).toContain(`-- NOT EMITTED: UNIQUE index "${want.name}" on (${want.columns.join(', ')}) — its company part is COALESCE(owning_company_id, '__none__')`);
+    expect(ts).toContain(`// NOT EMITTED: UNIQUE index '${want.name}' on (${want.columns.join(', ')}) — its company part is`);
+    expect(sql).not.toContain('UNIQUE (');
+    expect(ts).not.toContain('table.unique(');
+  });
+
+  it.each([
+    ['written by the platform', {}, 'the platform builds it at its first start'],
+    ['withheld', { ownership: 'org' }, "the platform writes no company on this object's records, so it builds no such index and the rule is not enforced"],
+    ['withheld on a synced object', { managedBy: 'synced' }, 'so it builds no such index and the rule is not enforced'],
+  ])('the note says what the platform does where the company is %s', (_what, declared, said) => {
+    const object = { name: 'c_probe', ...declared, fields: { f: { ...KEYED, unique: 'company' } } };
+    for (const text of [generateMigrationSql(configFor(object)), generateMigrationTs(configFor(object))]) {
+      expect(text.split('\n').find((line) => line.includes('NOT EMITTED: UNIQUE index'))).toContain(said);
+    }
+  });
+
+  /**
    * The `__global__` sentinel retired with the ADR-0120 D3 expression key part
    * (ADR-0131 D1), and with it the NOT EMITTED note that printed it. What is
    * left to pin is that the generators stopped announcing the organization

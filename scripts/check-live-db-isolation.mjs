@@ -9,9 +9,9 @@
 //
 // ## The property, and why it needs a REPO-WIDE watcher
 //
-// CI provisions ONE Postgres and ONE MySQL for the whole `temporal-conformance`
-// job, and points every live leg at them through `OS_TEST_POSTGRES_URL` /
-// `OS_TEST_MYSQL_URL`. Two suites that name the same database therefore meet on
+// CI provisions ONE Postgres and ONE MySQL for each of its two live jobs
+// (`temporal-conformance`, `dogfood-live-databases`), and points every live leg
+// of a job at them through `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL`. Two suites that name the same database therefore meet on
 // a real server, and every live suite in this repo issues `drop database` (or
 // `drop schema`) when it is done. So a shared name is not contention, it is
 // destruction: the loser's tables vanish mid-run, or -- when the shared name is

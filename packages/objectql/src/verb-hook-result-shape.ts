@@ -87,6 +87,9 @@
  * there", "no rows matched"). The predicates below are `typeof` tests for that
  * reason.
  *
+ * `insert` declares `Promise<any>` and has no refusal: a value that is no
+ * record is answered with the stored record instead ({@link answerStoredRecord}).
+ *
  * ## Why `500`, and why REGISTERED ADR-0112 codes
  *
  * Both answers are `find-hook-result-shape.ts`'s, unchanged: the request was
@@ -108,6 +111,7 @@
  * @see find-hook-result-shape.ts — the #15823 original this mirrors.
  */
 
+import type { Logger } from '@objectstack/spec/contracts';
 import { describeFindHookResult } from './find-hook-result-shape.js';
 
 /**
@@ -316,6 +320,48 @@ export class DeleteHookResultNotWriteShapeError extends Error {
       `replacing 'ctx.result' with a record or an envelope is refused. Branch on ` +
       `\`code === '${DELETE_HOOK_RESULT_NOT_WRITE_SHAPE_CODE}'\` (ADR-0112) to detect this.`;
   }
+}
+
+// ---------------------------------------------------------------------------
+// insert
+// ---------------------------------------------------------------------------
+
+/** The name of an object's kind: `Object` for a record, `Date`, `Map`, `Promise` and so on for the others. */
+const kindOf = (value: unknown): string => Object.prototype.toString.call(value).slice('[object '.length, -1);
+
+/**
+ * Answer the record the insert stored where its `afterInsert` hooks left none.
+ *
+ * An insert is not refused for its shape: the record is stored, and most callers
+ * succeed with whatever a hook leaves. A value that is no record is of no use to
+ * any of them, so it is replaced: `null`, `undefined`, a text, a number, a
+ * boolean, a list, a `Date`. A record of another shape is a record, also one
+ * without an `id`, and is answered as the hook left it.
+ *
+ * `stored` is what the engine had put on `context.result` for this row, the very
+ * object the hooks were handed. So a key that a hook took out of it stays out,
+ * and whatever shapes or masks an answer after this point meets the same object
+ * it meets on any insert. Call it once the last hook has run: until then a later
+ * hook reads what an earlier one left.
+ *
+ * `left` gains one word for what was replaced. The value itself is not kept: it
+ * may hold what the log must not.
+ */
+export function answerStoredRecord(context: { result?: unknown }, stored: unknown, left: string[]): void {
+  const { result } = context;
+  if (result === stored || stored == null || (isRecordShape(result) && kindOf(result) === 'Object')) return;
+  left.push(isRecordShape(result) ? kindOf(result) : describeHookResult(result));
+  context.result = stored;
+}
+
+/** Tell the hook's author, once for one insert however many rows it had. `left` has one word for each row that was replaced. */
+export function warnInsertLeftWithoutRecord(logger: Pick<Logger, 'warn'>, object: string, left: string[]): void {
+  const kinds = [...new Set(left)];
+  logger.warn(
+    `[hook] an 'afterInsert' hook on '${object}' left no record on ctx.result (it left: ${kinds.join(', ')}), so the insert answers the record it stored. ` +
+      'To take a field out of the answer, remove it from the record the hook is given.',
+    { object, rows: left.length, left: kinds },
+  );
 }
 
 // ---------------------------------------------------------------------------

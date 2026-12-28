@@ -38,7 +38,7 @@ export function SettingsPageNotFound({ namespace, onBack }: { namespace: string;
   return (
     <div className="p-6 max-w-3xl">
       <Button variant="ghost" size="sm" onClick={onBack}>
-        <ArrowLeft className="h-4 w-4 mr-1" /> {t('console.settingsView.back')}
+        <ArrowLeft className="h-4 w-4 me-1" /> {t('console.settingsView.back')}
       </Button>
       <Card className="mt-3" data-testid="settings-page-not-found">
         <CardContent className="py-8 text-center text-sm">

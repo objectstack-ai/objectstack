@@ -3,8 +3,10 @@
 /**
  * A position's Members tab: add several people at once (mockup `addMem`).
  * The people offered are the ones the server would accept as holders (the
- * active organization's members who do not hold the position yet); each is
- * added long-term or until an end day, that day included, with an optional
+ * active organization's members). A person who holds the position already may
+ * be added in another department (objectstack#44073); in the department chosen
+ * here they are listed as holding it and cannot be picked. Each is added
+ * long-term or until an end day, that day included, with an optional
  * department anchor and note. The write is the caller's; a refusal is shown
  * here in the server's words and the dialog stays open.
  */
@@ -22,10 +24,13 @@ import {
   Label,
   RadioGroup,
   RadioGroupItem,
+  cn,
 } from '@object-ui/components';
 import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { Loader2 } from 'lucide-react';
 import { useMembersCopy } from './membersCopy.js';
+import { CoverageOfChoice } from '../../companies/CompanyCoverageLine.js';
+import { sentenceGap } from '../positionsCopy.js';
 import { dayOf, isPickableEndDay, matchesSearch } from './membersModel.js';
 import type { MemberCandidates, MemberUnit } from './membersReads.js';
 
@@ -46,6 +51,11 @@ export interface AddMembersDialogProps {
   zone: string;
   nowMs: number;
   loadCandidates: () => Promise<MemberCandidates>;
+  /**
+   * Whether a person holds the position already in a department (`null`: with no
+   * department named). Left out where no holder is among the candidates.
+   */
+  holdsIn?: (userId: string, unitId: string | null) => boolean;
   /** Reads the departments an add may anchor at; absent where the composition has none. */
   loadUnits?: () => Promise<MemberUnit[]>;
   /**
@@ -72,6 +82,7 @@ export function AddMembersDialog({
   zone,
   nowMs,
   loadCandidates,
+  holdsIn,
   loadUnits,
   unitRequired = false,
   organizationMembersOnly,
@@ -80,7 +91,7 @@ export function AddMembersDialog({
   onClose,
   said,
 }: AddMembersDialogProps): React.ReactElement {
-  const { c } = useMembersCopy();
+  const { locale, c } = useMembersCopy();
   const [candidates, setCandidates] = React.useState<MemberCandidates | null>(null);
   const [candidatesFailed, setCandidatesFailed] = React.useState<string | null>(null);
   const [units, setUnits] = React.useState<MemberUnit[] | null>(null);
@@ -125,7 +136,11 @@ export function AddMembersDialog({
   );
   const endDayValid = validity === 'longTerm' || isPickableEndDay(endDay, nowMs, zone);
   const anchorValid = (anchor === 'follow' && !unitRequired) || unitId !== '';
-  const canSubmit = picked.length > 0 && endDayValid && anchorValid && !busy;
+  const chosenUnit = anchor === 'pick' || unitRequired ? unitId : null;
+  // A pick stays while another department is chosen, and counts again once it can be added there.
+  const holds = (id: string) => holdsIn?.(id, chosenUnit) === true;
+  const adding = picked.filter((id) => !holds(id));
+  const canSubmit = adding.length > 0 && endDayValid && anchorValid && !busy;
 
   const toggle = (id: string, on: boolean) =>
     setPicked((prev) => (on ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id)));
@@ -135,12 +150,12 @@ export function AddMembersDialog({
     setError(null);
     try {
       const refusal = await onAdd({
-        userIds: picked,
+        userIds: adding,
         endDay: validity === 'until' ? endDay : null,
-        businessUnitId: anchor === 'pick' || unitRequired ? unitId : null,
+        businessUnitId: chosenUnit,
         reason,
         labels: Object.fromEntries(
-          (candidates?.people ?? []).filter((p) => picked.includes(p.id)).map((p) => [p.id, p.label]),
+          (candidates?.people ?? []).filter((p) => adding.includes(p.id)).map((p) => [p.id, p.label]),
         ),
       });
       if (refusal === null) onClose();
@@ -153,7 +168,7 @@ export function AddMembersDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="sm:max-w-lg" data-testid="position-members-add-dialog">
-        <DialogHeader>
+        <DialogHeader className="px-6 sm:ps-0">
           <DialogTitle>{c('add.title', { position: positionLabel })}</DialogTitle>
         </DialogHeader>
 
@@ -187,25 +202,32 @@ export function AddMembersDialog({
               ) : (
                 shown.map((p) => {
                   const unit = p.unitId ? candidates.units.get(p.unitId) : undefined;
+                  const held = holds(p.id);
+                  const detail = held ? c('move.holds') : unit ?? p.email;
                   return (
                     <label
                       key={p.id}
-                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50"
+                      className={cn(
+                        'flex items-center gap-2 rounded px-2 py-1.5 text-sm',
+                        held ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-muted/50',
+                      )}
                       data-testid="position-members-add-option"
                       data-user={p.id}
                     >
-                      <Checkbox checked={picked.includes(p.id)} onCheckedChange={(v) => toggle(p.id, v === true)} />
+                      <Checkbox
+                        checked={!held && picked.includes(p.id)}
+                        disabled={held}
+                        onCheckedChange={(v) => toggle(p.id, v === true)}
+                      />
                       <span className="min-w-0 truncate">{p.label}</span>
-                      {(unit || p.email) && (
-                        <span className="min-w-0 truncate text-xs text-muted-foreground">{unit ?? p.email}</span>
-                      )}
+                      {detail && <span className="min-w-0 truncate text-xs text-muted-foreground">{detail}</span>}
                     </label>
                   );
                 })
               )}
             </div>
             {candidates?.truncated && (
-              <p className="text-xs text-muted-foreground">{c('add.truncated', { n: candidates.people.length })}</p>
+              <p className="text-xs text-muted-foreground">{c('add.truncated', { count: candidates.people.length })}</p>
             )}
           </div>
 
@@ -286,6 +308,7 @@ export function AddMembersDialog({
               <p className="text-xs text-muted-foreground">
                 {c(unitRequired ? 'add.departmentHintDelegate' : 'add.departmentHint')}
               </p>
+              <CoverageOfChoice unitId={chosenUnit} />
               {unitRequired && units !== null && units.length === 0 && (
                 <p className="text-xs text-destructive" role="alert" data-testid="position-members-add-no-unit">
                   {c('add.departmentNoneDelegate')}
@@ -314,7 +337,7 @@ export function AddMembersDialog({
           {administrator && <AdministratorCapabilityNotice />}
           <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
             {c(unitRequired ? 'add.whereDelegate' : 'add.where')}
-            {organizationMembersOnly ? c('add.whereOrganization') : ''}
+            {organizationMembersOnly ? `${sentenceGap(locale)}${c('add.whereOrganization')}` : ''}
           </p>
 
           {error && (

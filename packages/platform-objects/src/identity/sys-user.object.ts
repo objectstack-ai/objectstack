@@ -271,15 +271,17 @@ export const SysUser = ObjectSchema.create({
         // `member` alone. Declared on the param, not inherited from the
         // field, so the gate narrows this dialog and no other picker.
         { field: 'role', objectOverride: 'sys_member', required: true, options: [...INVITATION_ROLE_OPTIONS], helpText: MEMBERSHIP_ROLE_PARAM_HELP },
-        // [ADR-0105 D8] Optional placement: unit + positions, both or neither,
+        // [ADR-0105 D8] Optional placement: a unit, with or without positions,
         // narrowed by the console to what this caller may delegate (#39629).
         ...INVITE_PLACEMENT_PARAMS,
       ],
-      // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
+      // ADR-0011 identity-actions note, bucket E: exposed, with the
+      // confirmation that bucket leaves to the author (maintainer ruling).
       ai: {
         exposed: true,
         description:
           'Invite a person by email address to join the current organization with a role (params: email, role). They join when they accept the invitation. Use when the user asks to invite someone who is not a member yet; the role options are only the roles the caller may grant.' + ' ' + INVITE_PLACEMENT_AI_CLAUSE,
+        requiresConfirmation: true,
       },
     },
 
@@ -1561,7 +1563,9 @@ export const SysUser = ObjectSchema.create({
       group: 'Admin',
       // ADR-0068 D2 stopped writing this scalar; the reference stays here, not in the copy.
       description:
-        'Legacy better-auth role scalar (admin, user, …). ObjectStack no longer writes it. To grant platform-admin standing, list the user\'s verified email in `OS_PLATFORM_OWNER_EMAIL`; under the `single` tenancy posture an unscoped `admin_full_access` assignment in `sys_user_permission_set` also confers it.',
+        'The role text of an earlier version. ObjectStack no longer writes it. To make a user a platform ' +
+        'administrator, add their verified email to `OS_PLATFORM_OWNER_EMAIL`. In single-tenant mode, ' +
+        'assigning them the permission set “Administrator — Full Access” without a scope does it too.',
     }),
 
     banned: Field.boolean({
@@ -1644,7 +1648,9 @@ export const SysUser = ObjectSchema.create({
       required: false,
       readonly: true,
       group: 'Admin',
-      description: 'Timestamp of the last password change. Backs password_expiry_days; system-managed.',
+      description:
+        'When the password was last changed. The setting “Password expiry (days)” counts from this time. ' +
+        'Maintained by the system.',
     }),
 
     // #2766 V1.5 — phone-number sign-in identifier (better-auth phoneNumber
@@ -1732,7 +1738,9 @@ export const SysUser = ObjectSchema.create({
       required: false,
       readonly: true,
       group: 'Admin',
-      description: 'When enforced MFA first applied to this user (grace-period clock). Backs mfa_required; system-managed.',
+      description:
+        'When the setting “Require multi-factor authentication” first applied to this user. The grace ' +
+        'period counts from this time. Maintained by the system.',
     }),
 
     // ADR-0069 D7 — login audit. Stamped on every successful `/sign-in/email`
@@ -1765,9 +1773,9 @@ export const SysUser = ObjectSchema.create({
       // @objectstack/security-enterprise AiSeatPlugin. Owned by objectql
       // (better-auth is oblivious to this column).
       description:
-        'Whether this user holds an AI seat. A seat grants the `ai_seat` ' +
-        'capability, which opens the AI assistants in the app (build and ask). ' +
-        'How many users can hold one is limited by the seats your license includes.',
+        'Whether this user holds an AI seat. A seat grants the capability that opens the AI assistants in ' +
+        'the app, for building and for asking questions. How many users can hold one is limited by the ' +
+        'seats your license includes.',
     }),
 
     // ── Principal kind (ADR-0151 D1) ─────────────────────────────
@@ -1883,7 +1891,7 @@ export const SysUser = ObjectSchema.create({
       required: false,
       readonly: true, // ADR-0092 — drives own_and_reports RLS scope; org-structure maintenance is its own surface
       group: 'Organization',
-      // ADR-0057 / @objectstack/security-enterprise walk this chain.
+      // ADR-0057: the hierarchy resolver of @objectstack/plugin-sharing walks this chain.
       description: "This user's direct manager. Forms the reporting chain that approval routing and managers' record access follow.",
     }),
 
@@ -1893,7 +1901,10 @@ export const SysUser = ObjectSchema.create({
       readonly: true, // ADR-0092 — denormalised projection maintained by plugin-sharing; never hand-edited
       group: 'Organization',
       // ADR-0057 addendum D12 — the projection's design reference.
-      description: "The user's primary business unit — a denormalised projection of sys_business_unit_member.is_primary, maintained by plugin-sharing. Lets a user-lookup filter candidates by business unit without traversing the membership junction. Do not edit directly; set it via business-unit membership.",
+      description:
+        "The user's primary business unit, copied from the business unit membership marked “Primary " +
+        'Assignment”, so that people can be filtered by business unit. Do not edit it here; set it in the ' +
+        'membership.',
     }),
 
     // ── System (auto-managed, hidden from create/edit forms) ─────
@@ -1928,7 +1939,7 @@ export const SysUser = ObjectSchema.create({
         // `idp_provisioned` (`plugin-auth` `pending-sso-marker.ts`).
         { label: 'Pending SSO Sign-In', value: 'idp_pending' },
       ],
-      description: 'How this identity was created — idp_provisioned (federated SSO JIT or SCIM directory provisioning), env_native (local signup, a local password, or an app end-user), or idp_pending (added on a managed environment and waiting for the first sign-in through the hosting organisation identity provider). System-managed; do not edit.',
+      description: 'How this identity was created: IdP-Provisioned (federated SSO just in time, or a SCIM directory), Local Account (local sign-up, a local password, or an app end user), or Pending SSO Sign-In (added on a managed environment, waiting for the first sign-in through the hosting organisation\'s identity provider). System-managed; do not edit.',
     }),
 
     id: Field.text({

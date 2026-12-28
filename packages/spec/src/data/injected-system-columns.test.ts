@@ -21,10 +21,10 @@ describe('resolveInjectedSystemColumns — the injected columns, so author-time 
 
   it('gives a default business object every system column', () => {
     const plan = resolveInjectedSystemColumns(business);
-    expect(plan).toMatchObject({ tenant: true, audit: true, owner: true, owningBusinessUnit: true, queue: true });
+    expect(plan).toMatchObject({ tenant: true, audit: true, owner: true, owningCompany: true, queue: true });
     expect([...plan.names].sort()).toEqual([
       'created_at', 'created_by', 'id', 'organization_id', 'owner_id',
-      'owning_business_unit_id', 'queue', 'updated_at', 'updated_by',
+      'owning_company_id', 'queue', 'updated_at', 'updated_by',
     ]);
   });
 
@@ -37,12 +37,13 @@ describe('resolveInjectedSystemColumns — the injected columns, so author-time 
   // The whole reason the derivation is conditional rather than a blanket union:
   // a consumer resolving `record.owner_id` on one of these objects must still
   // report it, because the column genuinely is not there.
-  it.each(['org', 'none'])("withholds BOTH ownership anchors for ownership: '%s'", (ownership) => {
+  it.each(['business_unit', 'org', 'none'])("withholds every ownership anchor for ownership: '%s'", (ownership) => {
     const plan = resolveInjectedSystemColumns({ ...business, ownership });
     expect(plan.owner).toBe(false);
-    expect(plan.owningBusinessUnit).toBe(false);
     expect(plan.names.has('owner_id')).toBe(false);
     expect(plan.names.has('owning_business_unit_id')).toBe(false);
+    expect(plan.owningCompany).toBe(false);
+    expect(plan.names.has('owning_company_id')).toBe(false);
     // [ADR-0142 D3] The queue column rides with owner_id: no user owner, no queue.
     expect(plan.queue).toBe(false);
     expect(plan.names.has('queue')).toBe(false);
@@ -51,16 +52,18 @@ describe('resolveInjectedSystemColumns — the injected columns, so author-time 
     for (const f of AUDIT_PROVENANCE_FIELDS) expect(plan.names.has(f)).toBe(true);
   });
 
-  // [ADR-0117 D1 / #5677] The tier the engine recognises before `ObjectSchema`
-  // can emit it: an owning UNIT, deliberately no owning person.
-  it("gives ownership: 'business_unit' the unit anchor but NOT owner_id", () => {
-    const plan = resolveInjectedSystemColumns({ ...business, ownership: 'business_unit' });
-    expect(plan.owner).toBe(false);
-    expect(plan.owningBusinessUnit).toBe(true);
-    expect(plan.names.has('owner_id')).toBe(false);
-    expect(plan.names.has('owning_business_unit_id')).toBe(true);
-    expect(plan.names.has('queue')).toBe(false);
-  });
+  // [ADR-0117] The ruling of 2026-12-25: no object gets the column, whatever it
+  // declares. `ownership: 'business_unit'` still answers "no owner_id", which is
+  // what refuses a private object whose records have no owner.
+  it.each([undefined, 'user', 'business_unit', 'org', 'none', 'some_later_value'])(
+    'adds no owning_business_unit_id for ownership: %s',
+    (ownership) => {
+      const plan = resolveInjectedSystemColumns({ ...business, ownership });
+      expect(plan.names.has('owning_business_unit_id')).toBe(false);
+      expect(injectedSystemColumnDefs({ ...business, ownership })).not.toHaveProperty('owning_business_unit_id');
+      expect(plan.owner).toBe(ownership === undefined || ownership === 'user');
+    },
+  );
 
   it.each([
     ['a sys_* name', { name: 'sys_thing', fields: {} }],
@@ -68,7 +71,6 @@ describe('resolveInjectedSystemColumns — the injected columns, so author-time 
   ])('makes %s ineligible for ownership, keeping tenant + audit', (_label, def) => {
     const plan = resolveInjectedSystemColumns(def);
     expect(plan.owner).toBe(false);
-    expect(plan.owningBusinessUnit).toBe(false);
     expect(plan.tenant).toBe(true);
     expect(plan.audit).toBe(true);
   });
@@ -104,7 +106,7 @@ describe('resolveInjectedSystemColumns — the injected columns, so author-time 
       tenancy: { enabled: false },
       fields: {},
     });
-    expect(apiKeyShape).toMatchObject({ tenant: false, audit: false, owner: false, owningBusinessUnit: false });
+    expect(apiKeyShape).toMatchObject({ tenant: false, audit: false, owner: false, owningCompany: false });
     expect([...apiKeyShape.names]).toEqual(['id']);
 
     // The bail is the reason, not the `enabled: false`: the same object WITHOUT
@@ -133,7 +135,7 @@ describe('resolveInjectedSystemColumns — the injected columns, so author-time 
     ["managedBy: 'better-auth'", { ...business, managedBy: 'better-auth' }],
   ])('injects nothing for %s', (_label, def) => {
     const plan = resolveInjectedSystemColumns(def);
-    expect(plan).toMatchObject({ tenant: false, audit: false, owner: false, owningBusinessUnit: false });
+    expect(plan).toMatchObject({ tenant: false, audit: false, owner: false, owningCompany: false });
     // …except the primary key, which is the DRIVER's and survives both opt-outs.
     expect([...plan.names]).toEqual(['id']);
   });
@@ -176,10 +178,10 @@ describe('resolveInjectedSystemColumns — the deployment\'s platform-global dec
     expect(plan.tenant).toBe(false);
     expect(plan.names.has('organization_id')).toBe(false);
     // Every other decision is the authored one.
-    expect({ audit: plan.audit, owner: plan.owner, owningBusinessUnit: plan.owningBusinessUnit }).toEqual({
+    expect({ audit: plan.audit, owner: plan.owner, owningCompany: plan.owningCompany }).toEqual({
       audit: authored.audit,
       owner: authored.owner,
-      owningBusinessUnit: authored.owningBusinessUnit,
+      owningCompany: authored.owningCompany,
     });
     expect([...plan.names].sort()).toEqual([...authored.names].filter((n) => n !== 'organization_id').sort());
   });
@@ -243,7 +245,7 @@ describe("resolveInjectedSystemColumns — the sync-in provenance columns of a m
 
   it('a synced object keeps tenant and audit, and gets no ownership anchor', () => {
     expect(resolveInjectedSystemColumns(synced)).toMatchObject({
-      tenant: true, audit: true, owner: false, owningBusinessUnit: false, queue: false, sync: true,
+      tenant: true, audit: true, owner: false, owningCompany: false, queue: false, sync: true,
     });
   });
 

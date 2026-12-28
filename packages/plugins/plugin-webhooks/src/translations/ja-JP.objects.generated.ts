@@ -21,7 +21,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     description: "組織がここまたは API で作成する送信 HTTP Webhook。アプリに組み込まれた Webhook はここには表示されません。どちらも同じ配信キューを通じて送信されます。",
     fields: {
       id: {
-        label: "Webhook ID"
+        label: "ウェブフック ID"
       },
       name: {
         label: "名前",
@@ -33,6 +33,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       object_name: {
         label: "オブジェクト",
         help: "レコードが変更されたときにこの Webhook を送信するオブジェクト。"
+      },
+      record_company_id: {
+        label: "会社",
+        help: "この会社に属するレコードの変更だけを送信します。配下の会社のレコードは含みません。空のままにすると、すべてのレコードの変更を送信します。グループの最上位のユニットは選択できません。"
       },
       triggers: {
         label: "トリガー",
@@ -125,7 +129,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       active_webhook_has_trigger: {
-        message: "Choose at least one trigger. An active webhook with no trigger never sends anything. To keep it without triggers, switch Active off."
+        message: "トリガーを 1 つ以上選択してください。トリガーのない有効な Webhook は何も送信しません。トリガーなしのまま残す場合は、「有効」をオフにしてください。"
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "会社を限定した Webhook では一括のトリガーを使用できません。一括の変更が伝えるのは変更された件数だけで、どの会社のレコードかは伝えません。一括のトリガーを外すか、「会社」を空にしてください。"
       }
     },
     _relatedLists: {

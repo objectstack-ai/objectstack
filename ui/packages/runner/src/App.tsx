@@ -158,7 +158,7 @@ export default function RunnerApp() {
   if (!appConfig && loading) {
     return (
       <div className="flex h-screen items-center justify-center text-slate-400">
-         <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-slate-600 mr-2" />
+         <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-slate-600 me-2" />
          Loading App...
       </div>
     );
@@ -171,7 +171,7 @@ export default function RunnerApp() {
      // Page transition loading - shows INSIDE layout
      mainContent = (
       <div className="flex flex-col items-center justify-center h-full text-slate-400 min-h-[50vh]">
-         <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-slate-600 mr-2" />
+         <div className="h-6 w-6 animate-spin rounded-full border-2 border-slate-200 border-t-slate-600 me-2" />
          Loading Page...
       </div>
      );

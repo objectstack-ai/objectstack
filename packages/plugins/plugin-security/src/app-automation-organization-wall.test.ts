@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { markAppAutomationElevation, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest } from '@objectstack/core';
+import { appAuthoredSystemContext, markAppAutomationElevation, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest } from '@objectstack/core';
 import type { TenantLayer0Verdict } from '@objectstack/spec/security';
 
 import {
@@ -794,6 +794,23 @@ describe('an app-authored elevation is judged by its caller’s organization wal
         expect(opCtx.ast.where).toBeUndefined();
       }
       expect(deps.callerLayer0).not.toHaveBeenCalled();
+    });
+
+    it('a job acts for no caller, so its reads and writes are unjudged by the wall, whatever the wall would say, with a declared organization and with none', async () => {
+      for (const verdict of [DENY, ORG_A, UNION, NONE]) {
+        for (const context of [appAuthoredSystemContext('job'), appAuthoredSystemContext('job', { tenantId: 'org_a' })]) {
+          const deps = depsFor(verdict);
+          expect(appAutomationWallCaller(context)).toBeUndefined();
+          for (const operation of ['find', 'count', 'aggregate', 'insert', 'update', 'delete', 'purge']) {
+            const opCtx: any = { object: 'task', operation, context, data: { name: 'x', organization_id: 'org_c' }, ast: { object: 'task', where: { a: 1 } } };
+            await expect(applyAppAutomationOrganizationWall(opCtx, deps)).resolves.toBeUndefined();
+            expect(opCtx.ast.where).toEqual({ a: 1 });
+            expect(opCtx.tenantLayer0Verdict).toBeUndefined();
+          }
+          expect(deps.callerLayer0).not.toHaveBeenCalled();
+          expect(deps.completeCaller).not.toHaveBeenCalled();
+        }
+      }
     });
 
     it('a decided segment of a run that began for no caller stays unjudged, though it names its decider', async () => {

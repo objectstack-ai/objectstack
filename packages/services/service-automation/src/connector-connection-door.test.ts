@@ -244,7 +244,7 @@ async function dataEngine(): Promise<ObjectQL> {
  */
 async function boot(
     declared: unknown[] = [crm()],
-    opts: { redirectUri?: string | null; cluster?: unknown; noData?: boolean; registry?: SchemaRegistry } = {},
+    opts: { redirectUri?: string | null; cluster?: unknown; noData?: boolean; registry?: SchemaRegistry; credentialHandle?: boolean } = {},
 ) {
     const ql = await dataEngine();
     const provider = grantedProvider();
@@ -268,7 +268,7 @@ async function boot(
             ctx.registerService('objectql', { registry });
             if (!opts.noData) ctx.registerService('data', ql);
             if (opts.cluster) ctx.registerService('cluster', opts.cluster);
-            ctx.getService('automation').registerConnectorProvider('granted', provider.factory, { credentialHandle: true });
+            ctx.getService('automation').registerConnectorProvider('granted', provider.factory, { credentialHandle: opts.credentialHandle ?? true });
         },
         async start() {},
     } as never);
@@ -418,6 +418,49 @@ describe('ADR-0143 D4/D5 — connect an instance nobody authorized yet', () => {
         // The loopback token endpoint of `crm()` itself is accepted.
         await expect(engine.getConnectorConnection({ connector: 'crm', context: ADMIN_A as never }))
             .resolves.toMatchObject({ status: 'not_connected' });
+    });
+
+    it("⛔ the door refuses an instance whose provider does not ask the credential handle, with the bring-up's reason, on read and connect", async () => {
+        const { engine, ql } = await boot([crm()], { credentialHandle: false });
+        const held = engine.getConnectorDegradedReason('crm');
+        expect(held).toContain("provider 'granted' does not yet ask the per-dispatch credential handle");
+        const request = { connector: 'crm', context: ADMIN_A as never };
+        const refusal = { status: 400, code: 'VALIDATION_ERROR', message: held };
+        await expect(engine.getConnectorConnection(request)).rejects.toMatchObject(refusal);
+        await expect(engine.beginConnectorConnection(request)).rejects.toMatchObject(refusal);
+        expect(await rowsOf(ql)).toHaveLength(0);
+
+        // Two faults at once: the door names the one the bring-up names.
+        const both = await boot([crm({ auth: { ...crm().auth, authorizationUrl: 'http://idp.example.com/authorize' } })], { credentialHandle: false });
+        await expect(both.engine.getConnectorConnection(request))
+            .rejects.toMatchObject({ status: 400, message: both.engine.getConnectorDegradedReason('crm') });
+
+        // No factory at all is another fault, not a provider that asks no handle.
+        engine.unregisterConnectorProvider('granted');
+        await expect(engine.getConnectorConnection(request)).resolves.toMatchObject({ status: 'not_connected' });
+    });
+
+    it('a provider that stops asking the handle: a waiting callback is refused before its code is used; a stored connection is still read and revoked', async () => {
+        const declared = [crm()];
+        const { engine, connect, provider, ql, reload } = await boot(declared);
+        const request = { connector: 'crm', context: ADMIN_A as never };
+        await (await connect()).done();
+        const waiting = await connect();
+        engine.registerConnectorProvider('granted', provider.factory);
+        // An unchanged live instance is left as it is: the edit makes the reconcile judge it again.
+        declared.splice(0, 1, crm({ label: 'CRM (edited)' }));
+        await reload();
+        const refusal = { status: 400, code: 'VALIDATION_ERROR', message: engine.getConnectorDegradedReason('crm') };
+        expect(refusal.message).toContain('does not yet ask the per-dispatch credential handle');
+
+        await expect(waiting.done()).rejects.toMatchObject(refusal);
+        expect(idp.requests).toHaveLength(1);
+        await expect(engine.beginConnectorConnection(request)).rejects.toMatchObject(refusal);
+
+        await expect(engine.getConnectorConnection(request)).resolves.toMatchObject({ status: 'connected' });
+        await expect(engine.revokeConnectorConnection(request)).resolves.toMatchObject({ status: 'not_connected' });
+        expect(await rowsOf(ql)).toHaveLength(0);
+        await expect(engine.getConnectorConnection(request)).rejects.toMatchObject(refusal);
     });
 
     it('⛔ a store this deployment cannot read is a 503 at the door, never "not connected"', async () => {

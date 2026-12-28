@@ -2,6 +2,11 @@
   "$comment": "GENERATED — the RETAINED ledger of check-engine-double-contract.mjs (#9680). Regenerate with `node scripts/check-engine-double-contract.mjs --write`; never hand-edit. Each row is one (file, verb) whose engine double routes through the producer's dispatch predicate. This is the OPPOSITE polarity to engine-double-contract.baseline.json: that ledger records DEBT and may only shrink, this one records COVERAGE and may only grow. A row that disappears is a pinned double that left the population — the blind spot #9680 measured, where deleting a double's delete() member took 319 pinned to 318 with the gate green. Read a removal in this file's diff as a coverage loss and check it was intended.",
   "entries": [
     {
+      "file": "packages/cli/src/commands/migrate/recompute-base-quantities.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/cli/src/commands/migrate/recompute-home-amounts.test.ts",
       "verb": "update",
       "pinned": 1
@@ -24,6 +29,11 @@
     {
       "file": "packages/cli/src/utils/organization-ownership-apply.test.ts",
       "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/cli/src/utils/sealed-object-run.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {
@@ -83,6 +93,11 @@
     },
     {
       "file": "packages/core/src/security/change-record-owner.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/core/src/security/move-record-company.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -267,6 +282,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/mcp/src/stdio-data-bridge.undeclared-field-tool-refusal.pin.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/mcp/src/stdio-tenancy-posture-api-key-matrix.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -392,6 +412,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/package-unmanaged-install-public-form-43630.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/package-unmanaged-install-public-form-43630.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/package-unmanaged-install-public-form-43630.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/package-unmanaged-install.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -468,6 +503,21 @@
     },
     {
       "file": "packages/metadata-protocol/src/protocol-package-commits.seed-copy.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-package-move-in.revert.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-package-move-in.revert.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-package-move-in.revert.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -1509,6 +1559,21 @@
     {
       "file": "packages/metadata-protocol/src/protocol.item-read-overlay-cache.test.ts",
       "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.item-rows-two-reads-44844.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.item-rows-two-reads-44844.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.item-rows-two-reads-44844.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {
@@ -2882,6 +2947,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/reference-sites-permission-sets-44489.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/search-clone-schema-conformance.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -3337,6 +3407,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/sweep-r6-39769.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sweep-r6-39769.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sweep-r6-39769.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/sys-metadata-event-seq.live-mysql-postgres.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3532,6 +3617,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.newest-history-number-44844.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.newest-history-number-44844.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.newest-history-number-44844.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/sys-metadata-repository.package-writability.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3573,6 +3673,21 @@
     },
     {
       "file": "packages/metadata-protocol/src/sys-metadata-repository.restore-and-publish-drained-keys.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.stored-row-pick-cases-44844.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.stored-row-pick-cases-44844.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository.stored-row-pick-cases-44844.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -4572,6 +4687,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-auth/src/admin-import-users-business-unit.test.ts",
+      "verb": "update",
+      "pinned": 2
+    },
+    {
       "file": "packages/plugins/plugin-auth/src/admin-import-users-existing.test.ts",
       "verb": "update",
       "pinned": 1
@@ -5072,6 +5192,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-auth/src/service-account-doors.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-auth/src/session-heartbeat-default-config.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -5207,6 +5332,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/boot-reads-together-46223.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/boot-reads-together-46223.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/bootstrap-platform-admin-existing-holder-scan.test.ts",
       "verb": "update",
       "pinned": 2
@@ -5250,6 +5385,11 @@
       "file": "packages/plugins/plugin-security/src/claim-seed-ownership.test.ts",
       "verb": "update",
       "pinned": 5
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/company-naming-gate.test.ts",
+      "verb": "findOne",
+      "pinned": 1
     },
     {
       "file": "packages/plugins/plugin-security/src/controlled-by-parent-chain.test.ts",
@@ -5332,6 +5472,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/explain-row-rule-sets.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/explain-self-direct-grant.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -5408,6 +5553,11 @@
     },
     {
       "file": "packages/plugins/plugin-security/src/metadata-family-data-door-gate.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/move-owning-company-gate.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
@@ -5727,6 +5877,26 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-backfill.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-backfill.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-recipient-check.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/declared-rule-recipient-check.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-sharing/src/federated-phantom-owner-scoping.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5852,6 +6022,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-sharing/src/withdrawal-failure.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/withdrawal-failure.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-sharing/src/write-denial-user-copy.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5863,6 +6043,16 @@
     },
     {
       "file": "packages/plugins/plugin-sharing/src/write-denial-user-copy.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/zone-change-recompute.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-sharing/src/zone-change-recompute.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -6007,6 +6197,21 @@
       "pinned": 2
     },
     {
+      "file": "packages/rest/src/meta-delete-beside-disabled-row.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-delete-beside-disabled-row.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-delete-beside-disabled-row.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/rest/src/meta-destructive-still-shown-by-flat-issues.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -6117,8 +6322,28 @@
       "pinned": 1
     },
     {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/meta-shipped-beside-disabled-row.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/rest/src/meta-view-label-not-invented.test.ts",
       "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/rest/src/move-company-routes.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {
@@ -6882,6 +7107,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-automation/src/flow-rounds-46524.integration.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-automation/src/flow-rounds-46524.integration.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-automation/src/read-dispatches-45602.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-automation/src/record-lookup-expand.integration.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -7027,7 +7267,22 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-job/src/failing-job-notice.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-job/src/job-run-context.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-job/src/rejecting-handler-keeps-ticking-45515.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-job/src/run-again-45722.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -7488,6 +7743,11 @@
     },
     {
       "file": "packages/services/service-storage/src/tombstone-download-live-reference.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/triggers/trigger-schedule/src/failed-sweep-record-45602.test.ts",
       "verb": "update",
       "pinned": 1
     }

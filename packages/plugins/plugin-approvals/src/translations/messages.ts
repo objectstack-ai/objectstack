@@ -114,10 +114,24 @@
  * The served `viewer.can_send_back` hides Send back on such a step, so a
  * caller meets this only through a door the page does not gate.
  *
+ * [#45905] `jobName_approvals-sla-escalation` is what Setup's Job Runs list
+ * calls the job this plugin schedules: `jobName_` and the job's stored name
+ * (`ESCALATION_JOB_NAME`), looked up by the console's `job-ref` cell. No holes.
+ *
  * `approvalActionNoNextStep` is the refusal of an approve, a reject, a
  * send-back past the revision limit or a resubmit whose step has no branch for
  * it, as the person who asked reads it (the thrown error's `userMessage`,
  * `approval-service/decision-branch.ts`). No holes.
+ *
+ * `approvalResubmitRefusedNewerDecided` is the resubmit door's refusal once a
+ * newer approval was decided on the record, as the submitter reads it (the
+ * thrown error's `userMessage`, `approval-service/newer-approval.ts`). No holes.
+ * `approvalStoppedByNewer*` is what the submitter and the organization's
+ * administrators are told where a later step of an approval opened no request
+ * for the same reason (`approval-service/stopped-approval.ts`).
+ * `approvalFlowStoppedByNewer*` is what they are told where the flow after an
+ * approval goes no further because a newer one opened on the record
+ * (`approval-service/flow-after-approval.ts`).
  *
  * ## The record-deleted cancellation
  *
@@ -147,6 +161,14 @@
  * the line of one whose write a rule or a hook of the app refused, and
  * `approvalActivityRestoreRefused{Unreadable,KeptChanging,Unguarded}` the
  * lines of the platform's three causes, none of which is the app's.
+ * `approvalActivityReassigned*` is the line of a pending step handed to
+ * someone else, 「审批已由 A 转给 B」: `{{from}}` the slot handed over and
+ * `{{to}}` the slot it went to, by display name (an account's name, a
+ * position's label), never an id; `…FromToBy` names `{{by}}`, who moved it,
+ * when the slot they took is not the one handed over; `…To` is the line of a
+ * hand-off whose earlier holder has no name (an id no account answers to any
+ * more), and the bare line one whose new holder has none either. Each has its
+ * `…Step` twin.
  * `approvalRestoreRefused*` is the notice the administrators get of a refused
  * restore where nobody is at the door (`restore-refused-notice.ts`): `…Body`
  * for a rule or a hook of the app, with its `{{reason}}`, and one body per
@@ -163,6 +185,7 @@ type Messages = NonNullable<TranslationData['messages']>;
 
 /** The authored ids, as `en` spells them — every other locale carries exactly these. */
 const enSentences = {
+  'jobName_approvals-sla-escalation': 'Handle overdue approvals',
   approvalRequestedTitle: 'Approval requested',
   approvalRequestedBody: 'A decision on {{object}} {{record}} is waiting on you.',
   approvalReminderTitle: 'Approval reminder',
@@ -189,6 +212,8 @@ const enSentences = {
   approvalOpeningMapApproval: 'The map node {{node}} of flow {{flow}} runs an approval step for each item, and the node does not show that no item is a record; an approval of another record would hold {{object}} between two steps.',
   approvalOpeningUnreadableFlow: 'Flow {{flow}}, which the approval runs, could not be read, so the approval cannot be checked.',
   approvalOpeningNoJobService: '{{object}} declares closedStates, and this host runs no job service, so nothing would end an approval nobody finishes; install a job service.',
+  approvalHeldForAutomation: "The outcome of the approval of this {{object}} has not taken effect yet, so it cannot be changed now. Try again after the approval's outcome has taken effect.",
+  approvalHeldForAutomationUnlabeled: "The outcome of the approval of this record has not taken effect yet, so it cannot be changed now. Try again after the approval's outcome has taken effect.",
   approvalSlaBreachedSubmitterTitle: 'Your approval request breached its SLA',
   approvalSlaBreachedSubmitterBody: "{{object}} {{record}}: escalation action '{{action}}' was taken.",
   approvalApprovedTitle: 'Request approved',
@@ -210,6 +235,10 @@ const enSentences = {
   approvalAbandonedTitle: 'Approval did not finish',
   approvalAbandonedBody: 'The approval of your {{object}} {{record}} stopped between two of its steps, so it did not finish and the record was put back to an open status. Submit it again when it is ready.',
   approvalAbandonedStatusLeftBody: 'The approval of your {{object}} {{record}} stopped between two of its steps, so it did not finish. Another approval is on the record, so its status was left to that one.',
+  approvalStoppedByNewerTitle: 'Approval did not go on',
+  approvalStoppedByNewerBody: 'The approval of {{object}} {{record}} does not go on, because a newer approval was decided on the record. What the flow already did stays done, and the status of the record was left as it is.',
+  approvalFlowStoppedByNewerTitle: 'The flow after an approval did not go on',
+  approvalFlowStoppedByNewerBody: 'The approval of {{object}} {{record}} is over, but the flow after it does not go on, because a newer approval was opened on the record. What was already done stays done.',
   approvalOutcomeNotWrittenTitle: 'Approval outcome was not written on the record',
   approvalOutcomeNotWrittenBody: 'The approval of {{object}} {{record}} is over, but its outcome was not written on the record, because the record may hold a change that was not approved. Check the record; its submitter can submit it again.',
   approvalOutcomeNotWrittenFieldsBody: 'The approval of {{object}} {{record}} is over, but its outcome was not written on the record, because it changed while another approval stood on it and no approval approved the change: {{fields}}. Check the record; its submitter can submit it again.',
@@ -217,6 +246,7 @@ const enSentences = {
   approvalRecalledTitle: 'Approval request recalled',
   approvalRecalledBody: '{{person}} recalled the approval request for {{object}} {{record}}. It no longer needs your decision.',
   approvalRecalledNoActorBody: 'The approval request for {{object}} {{record}} was recalled. It no longer needs your decision.',
+  approvalRecalledForSubmitterBody: '{{person}} recalled your approval request for {{object}} {{record}}. Submit it again when it is ready.',
   approvalFlowNotContinuedTitle: 'Approval flow could not be seen through to its end',
   approvalFlowNotContinuedBody: 'The approval of {{object}} {{record}} was decided at its last step and the decision was written, but its flow could not be seen through to its end after that step, so the steps that follow it may not have run. Check the approval\'s flow run: where it is still paused, continue or cancel it; where it has ended or no run is left, check that the steps after the decision were done.',
   approvalFlowNotContinuedNotWrittenBody: 'The approval of {{object}} {{record}} was decided at its last step but the decision was not written on the record, and its flow could not be seen through to its end after that step, so the steps that follow it may not have run. Check the approval\'s flow run: where it is still paused, continue or cancel it; where it has ended or no run is left, check that the steps after the decision were done.',
@@ -266,6 +296,7 @@ const enSentences = {
   approvalRemindThrottled: 'A reminder for this request was already sent recently. You can send the next one in {{wait}}.',
   approvalSendBackUnsupported: 'This approval step cannot be sent back for revision. Approve or reject it instead.',
   approvalActionNoNextStep: 'This approval step has no next step for this action, so nothing was recorded. Choose another action or contact an administrator.',
+  approvalResubmitRefusedNewerDecided: 'A newer approval was decided on this record, so this request cannot be submitted again. You can recall it.',
   approvalRemindWaitHoursMinutes: '{{hours}} h {{minutes}} min',
   approvalRemindWaitHours: '{{hours}} h',
   approvalRemindWaitMinutes: '{{minutes}} min',
@@ -288,6 +319,14 @@ const enSentences = {
   approvalActivityRestoreRefusedKeptChanging: 'The values before submission were not put back: the record kept changing',
   approvalActivityRestoreRefusedUnguarded: 'The values before submission were not put back: a value could not be written safely',
   approvalActivityRestoreUnchanged: 'No value was put back to before submission',
+  approvalActivityReassigned: 'Approval reassigned',
+  approvalActivityReassignedStep: 'Approval reassigned · {{step}}',
+  approvalActivityReassignedFromTo: 'Approval reassigned from {{from}} to {{to}}',
+  approvalActivityReassignedFromToStep: 'Approval reassigned from {{from}} to {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Approval reassigned from {{from}} to {{to}} by {{by}}',
+  approvalActivityReassignedFromToByStep: 'Approval reassigned from {{from}} to {{to}} by {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Approval reassigned to {{to}}',
+  approvalActivityReassignedToStep: 'Approval reassigned to {{to}} · {{step}}',
 } as const satisfies Messages;
 
 /** An authored sentence's id: one every pack below spells by hand. */
@@ -354,6 +393,7 @@ export type ApprovalMessageId = keyof typeof enMessages;
 type ShippedMessages = Readonly<Record<ApprovalMessageId, string>>;
 
 export const zhCNMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': '处理逾期审批',
   approvalRequestedTitle: '新的审批请求',
   approvalRequestedBody: '{{object}} {{record}} 正在等待您的审批决定。',
   approvalReminderTitle: '审批提醒',
@@ -380,6 +420,8 @@ export const zhCNMessages: ApprovalMessages = {
   approvalOpeningMapApproval: '流程 {{flow}} 的 map 节点 {{node}} 为每一项运行一个审批步骤，而该节点无法表明所有项都不是记录；另一条记录的审批会让 {{object}} 停在两个步骤之间。',
   approvalOpeningUnreadableFlow: '审批要运行的流程 {{flow}} 无法读取，因此无法检查这次审批。',
   approvalOpeningNoJobService: '{{object}} 声明了 closedStates，而本宿主没有运行 job 服务，没人完成的审批将无法结束；请安装 job 服务。',
+  approvalHeldForAutomation: '这条{{object}}的审批结果尚未生效，现在不能修改。请在审批结果生效后重试。',
+  approvalHeldForAutomationUnlabeled: '这条记录的审批结果尚未生效，现在不能修改。请在审批结果生效后重试。',
   approvalSlaBreachedSubmitterTitle: '您的审批请求已超出时限',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}：已执行升级操作「{{action}}」。',
   approvalApprovedTitle: '请求已批准',
@@ -401,6 +443,10 @@ export const zhCNMessages: ApprovalMessages = {
   approvalAbandonedTitle: '审批未能完成',
   approvalAbandonedBody: '您的{{object}} {{record}} 的审批在两个步骤之间停止，未能完成，记录已恢复为未关闭的状态。准备好后请重新提交。',
   approvalAbandonedStatusLeftBody: '您的{{object}} {{record}} 的审批在两个步骤之间停止，未能完成。该记录上还有另一个审批，记录的状态由那个审批决定。',
+  approvalStoppedByNewerTitle: '审批不再继续',
+  approvalStoppedByNewerBody: '{{object}} {{record}} 的审批不再继续，因为该记录上已有一个更新的审批作出决定。流程已经完成的操作保持不变，记录的状态也未作更改。',
+  approvalFlowStoppedByNewerTitle: '审批后的流程不再继续',
+  approvalFlowStoppedByNewerBody: '{{object}} {{record}} 的审批已结束，但其后的流程不再继续，因为该记录上已发起一个更新的审批。已完成的内容保持不变。',
   approvalOutcomeNotWrittenTitle: '审批结果未写入记录',
   approvalOutcomeNotWrittenBody: '{{object}} {{record}} 的审批已结束，但结果未写入记录，因为记录上可能有未经批准的改动。请检查该记录；提交人可以重新提交。',
   approvalOutcomeNotWrittenFieldsBody: '{{object}} {{record}} 的审批已结束，但结果未写入记录，因为在另一个审批期间记录有改动，且该改动未经任何审批批准：{{fields}}。请检查该记录；提交人可以重新提交。',
@@ -408,6 +454,7 @@ export const zhCNMessages: ApprovalMessages = {
   approvalRecalledTitle: '审批请求已撤回',
   approvalRecalledBody: '{{person}} 撤回了{{object}} {{record}} 的审批请求，无需您再作决定。',
   approvalRecalledNoActorBody: '{{object}} {{record}} 的审批请求已撤回，无需您再作决定。',
+  approvalRecalledForSubmitterBody: '{{person}} 撤回了您提交的{{object}} {{record}} 的审批请求。准备好后请重新提交。',
   approvalFlowNotContinuedTitle: '无法确认审批流程已执行到结束',
   approvalFlowNotContinuedBody: '{{object}} {{record}} 的审批已在最后一步作出决定，决定也已写入，但无法确认其流程在该步之后已执行到结束，之后的步骤可能没有执行。请检查该审批的流程运行：若仍处于暂停，请继续或取消它；若运行已结束或已无运行记录，请核对该决定之后的步骤是否已完成。',
   approvalFlowNotContinuedNotWrittenBody: '{{object}} {{record}} 的审批已在最后一步作出决定，但决定未写入记录，也无法确认其流程在该步之后已执行到结束，之后的步骤可能没有执行。请检查该审批的流程运行：若仍处于暂停，请继续或取消它；若运行已结束或已无运行记录，请核对该决定之后的步骤是否已完成。',
@@ -457,6 +504,7 @@ export const zhCNMessages: ApprovalMessages = {
   approvalRemindThrottled: '此请求刚刚已发送过催办。{{wait}}后可再次催办。',
   approvalSendBackUnsupported: '此审批步骤不支持退回修改。请批准或驳回。',
   approvalActionNoNextStep: '此审批步骤没有为该操作设置后续步骤，因此未记录任何内容。请选择其他操作，或联系管理员。',
+  approvalResubmitRefusedNewerDecided: '该记录上已有一个更新的审批作出决定，因此不能再次提交此请求。您可以撤回它。',
   approvalRemindWaitHoursMinutes: '{{hours}} 小时 {{minutes}} 分钟',
   approvalRemindWaitHours: '{{hours}} 小时',
   approvalRemindWaitMinutes: '{{minutes}} 分钟',
@@ -479,9 +527,18 @@ export const zhCNMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: '未能恢复为提交前的值：记录一直在变化',
   approvalActivityRestoreRefusedUnguarded: '未能恢复为提交前的值：有值无法安全写入',
   approvalActivityRestoreUnchanged: '没有字段恢复为提交前的值',
+  approvalActivityReassigned: '审批已转交',
+  approvalActivityReassignedStep: '审批已转交 · {{step}}',
+  approvalActivityReassignedFromTo: '审批已由 {{from}} 转给 {{to}}',
+  approvalActivityReassignedFromToStep: '审批已由 {{from}} 转给 {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}} 将审批由 {{from}} 转给 {{to}}',
+  approvalActivityReassignedFromToByStep: '{{by}} 将审批由 {{from}} 转给 {{to}} · {{step}}',
+  approvalActivityReassignedTo: '审批已转给 {{to}}',
+  approvalActivityReassignedToStep: '审批已转给 {{to}} · {{step}}',
 };
 
 export const jaJPMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': '期限を過ぎた承認の処理',
   approvalRequestedTitle: '承認依頼',
   approvalRequestedBody: '{{object}} {{record}} について、あなたの承認判断が必要です。',
   approvalReminderTitle: '承認のリマインダー',
@@ -508,6 +565,8 @@ export const jaJPMessages: ApprovalMessages = {
   approvalOpeningMapApproval: 'フロー {{flow}} の map ノード {{node}} は項目ごとに承認ステップを実行しますが、どの項目もレコードでないことをノードが示していません。別のレコードの承認により {{object}} が二つのステップの間で保留されます。',
   approvalOpeningUnreadableFlow: '承認が実行するフロー {{flow}} を読み取れなかったため、承認を確認できません。',
   approvalOpeningNoJobService: '{{object}} は closedStates を宣言していますが、このホストでは job サービスが動いていないため、誰も完了しない承認を終わらせるものがありません。job サービスをインストールしてください。',
+  approvalHeldForAutomation: 'この{{object}}の承認結果はまだ反映されていないため、今は変更できません。承認結果が反映されてから、もう一度お試しください。',
+  approvalHeldForAutomationUnlabeled: 'このレコードの承認結果はまだ反映されていないため、今は変更できません。承認結果が反映されてから、もう一度お試しください。',
   approvalSlaBreachedSubmitterTitle: 'あなたの承認申請が期限を超過しました',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}：エスカレーション操作「{{action}}」が実行されました。',
   approvalApprovedTitle: '申請が承認されました',
@@ -529,6 +588,10 @@ export const jaJPMessages: ApprovalMessages = {
   approvalAbandonedTitle: '承認が完了しませんでした',
   approvalAbandonedBody: 'あなたの{{object}} {{record}} の承認は 2 つのステップの間で停止したため完了せず、レコードは閉じていないステータスに戻されました。準備ができたら再度申請してください。',
   approvalAbandonedStatusLeftBody: 'あなたの{{object}} {{record}} の承認は 2 つのステップの間で停止したため完了しませんでした。このレコードには別の承認があるため、ステータスはその承認に委ねられています。',
+  approvalStoppedByNewerTitle: '承認は続行されません',
+  approvalStoppedByNewerBody: '{{object}} {{record}} の承認は続行されません。このレコードでより新しい承認が決定されたためです。フローがすでに行った処理はそのまま残り、レコードのステータスは変更されていません。',
+  approvalFlowStoppedByNewerTitle: '承認後のフローは続行されません',
+  approvalFlowStoppedByNewerBody: '{{object}} {{record}} の承認は終了しましたが、このレコードでより新しい承認が開始されたため、その後のフローは続行されません。すでに行われた処理はそのまま残ります。',
   approvalOutcomeNotWrittenTitle: '承認の結果はレコードに書き込まれませんでした',
   approvalOutcomeNotWrittenBody: '{{object}} {{record}} の承認は終了しましたが、承認されていない変更がレコードに残っている可能性があるため、結果はレコードに書き込まれませんでした。レコードを確認してください。申請者は再度申請できます。',
   approvalOutcomeNotWrittenFieldsBody: '{{object}} {{record}} の承認は終了しましたが、別の承認の間にレコードが変更され、その変更がどの承認でも承認されていないため、結果はレコードに書き込まれませんでした: {{fields}}。レコードを確認してください。申請者は再度申請できます。',
@@ -536,6 +599,7 @@ export const jaJPMessages: ApprovalMessages = {
   approvalRecalledTitle: '承認申請が取り消されました',
   approvalRecalledBody: '{{person}} が {{object}} {{record}} の承認申請を取り消しました。判断は不要になりました。',
   approvalRecalledNoActorBody: '{{object}} {{record}} の承認申請は取り消されました。判断は不要になりました。',
+  approvalRecalledForSubmitterBody: '{{person}} があなたの{{object}} {{record}} の承認申請を取り消しました。準備ができたら再度申請してください。',
   approvalFlowNotContinuedTitle: '承認フローが最後まで実行されたか確認できません',
   approvalFlowNotContinuedBody: '{{object}} {{record}} の承認は最後のステップで決定され、その決定は書き込まれましたが、フローがそのステップの後に最後まで実行されたことを確認できないため、後続のステップが実行されていない可能性があります。承認のフロー実行を確認してください。まだ一時停止中であれば続行またはキャンセルし、実行が終了しているか残っていなければ、決定の後のステップが行われたかを確認してください。',
   approvalFlowNotContinuedNotWrittenBody: '{{object}} {{record}} の承認は最後のステップで決定され、その決定はレコードに書き込まれておらず、フローがそのステップの後に最後まで実行されたことを確認できないため、後続のステップが実行されていない可能性があります。承認のフロー実行を確認してください。まだ一時停止中であれば続行またはキャンセルし、実行が終了しているか残っていなければ、決定の後のステップが行われたかを確認してください。',
@@ -585,6 +649,7 @@ export const jaJPMessages: ApprovalMessages = {
   approvalRemindThrottled: 'このリクエストのリマインダーは最近送信済みです。次のリマインダーは{{wait}}後に送信できます。',
   approvalSendBackUnsupported: 'この承認ステップは差し戻しに対応していません。承認または却下してください。',
   approvalActionNoNextStep: 'この承認ステップには、この操作に続くステップがないため、何も記録されませんでした。別の操作を選ぶか、管理者に連絡してください。',
+  approvalResubmitRefusedNewerDecided: 'このレコードではより新しい承認が決定されたため、この申請を再提出できません。取り下げることはできます。',
   approvalRemindWaitHoursMinutes: '{{hours}} 時間 {{minutes}} 分',
   approvalRemindWaitHours: '{{hours}} 時間',
   approvalRemindWaitMinutes: '{{minutes}} 分',
@@ -607,9 +672,18 @@ export const jaJPMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: '提出前の値に戻せませんでした：レコードが変更され続けました',
   approvalActivityRestoreRefusedUnguarded: '提出前の値に戻せませんでした：安全に書き込めない値がありました',
   approvalActivityRestoreUnchanged: '提出前の値に戻した項目はありません',
+  approvalActivityReassigned: '承認が引き継がれました',
+  approvalActivityReassignedStep: '承認が引き継がれました · {{step}}',
+  approvalActivityReassignedFromTo: '承認が {{from}} から {{to}} に引き継がれました',
+  approvalActivityReassignedFromToStep: '承認が {{from}} から {{to}} に引き継がれました · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}} が承認を {{from}} から {{to}} に引き継ぎました',
+  approvalActivityReassignedFromToByStep: '{{by}} が承認を {{from}} から {{to}} に引き継ぎました · {{step}}',
+  approvalActivityReassignedTo: '承認が {{to}} に引き継がれました',
+  approvalActivityReassignedToStep: '承認が {{to}} に引き継がれました · {{step}}',
 };
 
 export const esESMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Gestionar las aprobaciones vencidas',
   approvalRequestedTitle: 'Aprobación solicitada',
   approvalRequestedBody: 'Una decisión sobre {{object}} {{record}} está pendiente de usted.',
   approvalReminderTitle: 'Recordatorio de aprobación',
@@ -636,6 +710,8 @@ export const esESMessages: ApprovalMessages = {
   approvalOpeningMapApproval: 'El nodo map {{node}} del flujo {{flow}} ejecuta un paso de aprobación por cada elemento, y el nodo no muestra que ningún elemento sea un registro; la aprobación de otro registro retendría {{object}} entre dos pasos.',
   approvalOpeningUnreadableFlow: 'No se pudo leer el flujo {{flow}}, que la aprobación ejecuta, así que no se puede comprobar la aprobación.',
   approvalOpeningNoJobService: '{{object}} declara closedStates y este host no ejecuta ningún servicio job, así que nada terminaría una aprobación que nadie complete; instale un servicio job.',
+  approvalHeldForAutomation: 'El resultado de la aprobación de este registro de {{object}} aún no ha surtido efecto, por lo que no se puede modificar ahora. Inténtelo de nuevo cuando el resultado haya surtido efecto.',
+  approvalHeldForAutomationUnlabeled: 'El resultado de la aprobación de este registro aún no ha surtido efecto, por lo que no se puede modificar ahora. Inténtelo de nuevo cuando el resultado haya surtido efecto.',
   approvalSlaBreachedSubmitterTitle: 'Su solicitud de aprobación ha superado su plazo',
   approvalSlaBreachedSubmitterBody: "{{object}} {{record}}: se ha ejecutado la acción de escalado '{{action}}'.",
   approvalApprovedTitle: 'Solicitud aprobada',
@@ -657,6 +733,10 @@ export const esESMessages: ApprovalMessages = {
   approvalAbandonedTitle: 'La aprobación no terminó',
   approvalAbandonedBody: 'La aprobación de su {{object}} {{record}} se detuvo entre dos de sus pasos, así que no terminó y el registro volvió a un estado abierto. Envíelo de nuevo cuando esté listo.',
   approvalAbandonedStatusLeftBody: 'La aprobación de su {{object}} {{record}} se detuvo entre dos de sus pasos, así que no terminó. Hay otra aprobación sobre el registro, y su estado depende de ella.',
+  approvalStoppedByNewerTitle: 'La aprobación no continúa',
+  approvalStoppedByNewerBody: 'La aprobación de {{object}} {{record}} no continúa, porque se decidió una aprobación más reciente sobre el registro. Lo que el flujo ya hizo se mantiene, y el estado del registro no se modificó.',
+  approvalFlowStoppedByNewerTitle: 'El flujo posterior a una aprobación no continúa',
+  approvalFlowStoppedByNewerBody: 'La aprobación de {{object}} {{record}} ha terminado, pero el flujo que la sigue no continúa, porque se abrió una aprobación más reciente sobre el registro. Lo que ya se hizo se mantiene.',
   approvalOutcomeNotWrittenTitle: 'El resultado de la aprobación no se escribió en el registro',
   approvalOutcomeNotWrittenBody: 'La aprobación de {{object}} {{record}} ha terminado, pero su resultado no se escribió en el registro, porque puede contener un cambio que no fue aprobado. Revise el registro; quien lo envió puede enviarlo de nuevo.',
   approvalOutcomeNotWrittenFieldsBody: 'La aprobación de {{object}} {{record}} ha terminado, pero su resultado no se escribió en el registro, porque este cambió mientras había otra aprobación sobre él y ninguna aprobó el cambio: {{fields}}. Revise el registro; quien lo envió puede enviarlo de nuevo.',
@@ -664,6 +744,7 @@ export const esESMessages: ApprovalMessages = {
   approvalRecalledTitle: 'Solicitud de aprobación retirada',
   approvalRecalledBody: '{{person}} retiró la solicitud de aprobación de {{object}} {{record}}. Ya no necesita su decisión.',
   approvalRecalledNoActorBody: 'La solicitud de aprobación de {{object}} {{record}} se retiró. Ya no necesita su decisión.',
+  approvalRecalledForSubmitterBody: '{{person}} retiró su solicitud de aprobación de {{object}} {{record}}. Vuelva a enviarla cuando esté lista.',
   approvalFlowNotContinuedTitle: 'No se pudo comprobar que el flujo de la aprobación llegara al final',
   approvalFlowNotContinuedBody: 'La aprobación de {{object}} {{record}} se decidió en su último paso y la decisión se escribió, pero no se pudo comprobar que su flujo continuara hasta el final después de ese paso, así que es posible que los pasos siguientes no se hayan ejecutado. Revise la ejecución del flujo de la aprobación: si sigue en pausa, continúela o cancélela; si ya terminó o no queda ninguna ejecución, compruebe que se hicieron los pasos posteriores a la decisión.',
   approvalFlowNotContinuedNotWrittenBody: 'La aprobación de {{object}} {{record}} se decidió en su último paso pero la decisión no se escribió en el registro, y no se pudo comprobar que su flujo continuara hasta el final después de ese paso, así que es posible que los pasos siguientes no se hayan ejecutado. Revise la ejecución del flujo de la aprobación: si sigue en pausa, continúela o cancélela; si ya terminó o no queda ninguna ejecución, compruebe que se hicieron los pasos posteriores a la decisión.',
@@ -713,6 +794,7 @@ export const esESMessages: ApprovalMessages = {
   approvalRemindThrottled: 'Ya se envió un recordatorio de esta solicitud hace poco. Podrá enviar el siguiente dentro de {{wait}}.',
   approvalSendBackUnsupported: 'Este paso de aprobación no admite devolver la solicitud para su revisión. Apruébela o recházela.',
   approvalActionNoNextStep: 'Este paso de aprobación no tiene un paso siguiente para esta acción, por lo que no se registró nada. Elija otra acción o contacte con un administrador.',
+  approvalResubmitRefusedNewerDecided: 'Se decidió una aprobación más reciente sobre este registro, por lo que esta solicitud no se puede volver a enviar. Puede retirarla.',
   approvalRemindWaitHoursMinutes: '{{hours}} h {{minutes}} min',
   approvalRemindWaitHours: '{{hours}} h',
   approvalRemindWaitMinutes: '{{minutes}} min',
@@ -735,9 +817,18 @@ export const esESMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'No se restablecieron los valores anteriores al envío: el registro siguió cambiando',
   approvalActivityRestoreRefusedUnguarded: 'No se restablecieron los valores anteriores al envío: un valor no se pudo escribir de forma segura',
   approvalActivityRestoreUnchanged: 'No se restableció ningún valor anterior al envío',
+  approvalActivityReassigned: 'Aprobación reasignada',
+  approvalActivityReassignedStep: 'Aprobación reasignada · {{step}}',
+  approvalActivityReassignedFromTo: 'Aprobación reasignada de {{from}} a {{to}}',
+  approvalActivityReassignedFromToStep: 'Aprobación reasignada de {{from}} a {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Aprobación reasignada de {{from}} a {{to}} por {{by}}',
+  approvalActivityReassignedFromToByStep: 'Aprobación reasignada de {{from}} a {{to}} por {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Aprobación reasignada a {{to}}',
+  approvalActivityReassignedToStep: 'Aprobación reasignada a {{to}} · {{step}}',
 };
 
 export const zhHantMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': '處理逾期核准',
   approvalRequestedTitle: '已要求核准',
   approvalRequestedBody: '{{object}} {{record}} 正在等待你的核准決定。',
   approvalReminderTitle: '核准提醒',
@@ -764,6 +855,8 @@ export const zhHantMessages: ApprovalMessages = {
   approvalOpeningMapApproval: '流程 {{flow}} 的 map 節點 {{node}} 為每一項執行一個核准步驟，而該節點無法表明所有項目都不是記錄；另一筆記錄的核准會讓 {{object}} 停在兩個步驟之間。',
   approvalOpeningUnreadableFlow: '核准要執行的流程 {{flow}} 無法讀取，因此無法檢查這次核准。',
   approvalOpeningNoJobService: '{{object}} 宣告了 closedStates，而本主機沒有執行 job 服務，沒有人完成的核准將無法結束；請安裝 job 服務。',
+  approvalHeldForAutomation: '這筆{{object}}的核准結果尚未生效，現在不能修改。請在核准結果生效後重試。',
+  approvalHeldForAutomationUnlabeled: '這筆記錄的核准結果尚未生效，現在不能修改。請在核准結果生效後重試。',
   approvalSlaBreachedSubmitterTitle: '你的核准請求已逾時',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}：已執行升級動作「{{action}}」。',
   approvalApprovedTitle: '請求已核准',
@@ -785,6 +878,10 @@ export const zhHantMessages: ApprovalMessages = {
   approvalAbandonedTitle: '核准未能完成',
   approvalAbandonedBody: '你的{{object}} {{record}} 的核准在兩個步驟之間停止，未能完成，記錄已恢復為未關閉的狀態。準備好後請重新送出。',
   approvalAbandonedStatusLeftBody: '你的{{object}} {{record}} 的核准在兩個步驟之間停止，未能完成。該記錄上還有另一個核准，記錄的狀態由那個核准決定。',
+  approvalStoppedByNewerTitle: '核准不再繼續',
+  approvalStoppedByNewerBody: '{{object}} {{record}} 的核准不再繼續，因為該記錄上已有一個較新的核准作出決定。流程已經完成的操作保持不變，記錄的狀態也未作變更。',
+  approvalFlowStoppedByNewerTitle: '核准後的流程不再繼續',
+  approvalFlowStoppedByNewerBody: '{{object}} {{record}} 的核准已結束，但其後的流程不再繼續，因為該記錄上已發起一個較新的核准。已完成的內容保持不變。',
   approvalOutcomeNotWrittenTitle: '核准結果未寫入記錄',
   approvalOutcomeNotWrittenBody: '{{object}} {{record}} 的核准已結束，但結果未寫入記錄，因為記錄上可能有未經核准的變更。請檢查該記錄；提交人可以重新送出。',
   approvalOutcomeNotWrittenFieldsBody: '{{object}} {{record}} 的核准已結束，但結果未寫入記錄，因為在另一個核准期間記錄有變更，且該變更未經任何核准：{{fields}}。請檢查該記錄；提交人可以重新送出。',
@@ -792,6 +889,7 @@ export const zhHantMessages: ApprovalMessages = {
   approvalRecalledTitle: '核准請求已撤回',
   approvalRecalledBody: '{{person}} 撤回了{{object}} {{record}} 的核准請求，無需你再作決定。',
   approvalRecalledNoActorBody: '{{object}} {{record}} 的核准請求已撤回，無需你再作決定。',
+  approvalRecalledForSubmitterBody: '{{person}} 撤回了你送出的{{object}} {{record}} 的核准請求。準備好後請重新送出。',
   approvalFlowNotContinuedTitle: '無法確認核准流程已執行到結束',
   approvalFlowNotContinuedBody: '{{object}} {{record}} 的核准已在最後一步作出決定，決定也已寫入，但無法確認其流程在該步之後已執行到結束，之後的步驟可能沒有執行。請檢查該核准的流程執行：若仍處於暫停，請繼續或取消它；若執行已結束或已無執行記錄，請核對該決定之後的步驟是否已完成。',
   approvalFlowNotContinuedNotWrittenBody: '{{object}} {{record}} 的核准已在最後一步作出決定，但決定未寫入記錄，也無法確認其流程在該步之後已執行到結束，之後的步驟可能沒有執行。請檢查該核准的流程執行：若仍處於暫停，請繼續或取消它；若執行已結束或已無執行記錄，請核對該決定之後的步驟是否已完成。',
@@ -841,6 +939,7 @@ export const zhHantMessages: ApprovalMessages = {
   approvalRemindThrottled: '此請求剛剛已傳送過催辦。{{wait}}後可再次催辦。',
   approvalSendBackUnsupported: '此核准步驟不支援退回修改。請核准或駁回。',
   approvalActionNoNextStep: '此核准步驟沒有為該操作設定後續步驟，因此未記錄任何內容。請選擇其他操作，或聯絡管理員。',
+  approvalResubmitRefusedNewerDecided: '該記錄上已有一個較新的核准作出決定，因此不能再次提交此請求。你可以撤回它。',
   approvalRemindWaitHoursMinutes: '{{hours}} 小時 {{minutes}} 分鐘',
   approvalRemindWaitHours: '{{hours}} 小時',
   approvalRemindWaitMinutes: '{{minutes}} 分鐘',
@@ -863,9 +962,18 @@ export const zhHantMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: '未能還原為提交前的值：記錄一直在變化',
   approvalActivityRestoreRefusedUnguarded: '未能還原為提交前的值：有值無法安全寫入',
   approvalActivityRestoreUnchanged: '沒有欄位還原為提交前的值',
+  approvalActivityReassigned: '審批已轉交',
+  approvalActivityReassignedStep: '審批已轉交 · {{step}}',
+  approvalActivityReassignedFromTo: '審批已由 {{from}} 轉給 {{to}}',
+  approvalActivityReassignedFromToStep: '審批已由 {{from}} 轉給 {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}} 將審批由 {{from}} 轉給 {{to}}',
+  approvalActivityReassignedFromToByStep: '{{by}} 將審批由 {{from}} 轉給 {{to}} · {{step}}',
+  approvalActivityReassignedTo: '審批已轉給 {{to}}',
+  approvalActivityReassignedToStep: '審批已轉給 {{to}} · {{step}}',
 };
 
 export const arMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'معالجة الموافقات المتأخرة',
   approvalRequestedTitle: 'مطلوب موافقتك',
   approvalRequestedBody: 'قرار بشأن {{object}} {{record}} بانتظارك.',
   approvalReminderTitle: 'تذكير بالموافقة',
@@ -892,6 +1000,8 @@ export const arMessages: ApprovalMessages = {
   approvalOpeningMapApproval: 'عقدة map {{node}} في التدفق {{flow}} تشغّل خطوة موافقة لكل عنصر، والعقدة لا تُظهر أن أي عنصر ليس سجلًا؛ موافقة سجل آخر ستحتجز {{object}} بين خطوتين.',
   approvalOpeningUnreadableFlow: 'تعذّرت قراءة التدفق {{flow}} الذي تشغّله الموافقة، لذا لا يمكن فحص الموافقة.',
   approvalOpeningNoJobService: 'يصرّح {{object}} بـ closedStates، وهذا المضيف لا يشغّل خدمة job، فلا شيء سينهي موافقة لا يكملها أحد؛ ثبّت خدمة job.',
+  approvalHeldForAutomation: 'لم تصبح نتيجة الموافقة على سجل {{object}} هذا سارية بعد، لذلك لا يمكن تغييره الآن. حاول مرة أخرى بعد سريان نتيجة الموافقة.',
+  approvalHeldForAutomationUnlabeled: 'لم تصبح نتيجة الموافقة على هذا السجل سارية بعد، لذلك لا يمكن تغييره الآن. حاول مرة أخرى بعد سريان نتيجة الموافقة.',
   approvalSlaBreachedSubmitterTitle: 'تجاوز طلب الموافقة الخاص بك مهلته',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}: نُفِّذ إجراء التصعيد «{{action}}».',
   approvalApprovedTitle: 'تمت الموافقة على الطلب',
@@ -913,6 +1023,10 @@ export const arMessages: ApprovalMessages = {
   approvalAbandonedTitle: 'لم تكتمل الموافقة',
   approvalAbandonedBody: 'توقفت الموافقة على {{object}} {{record}} بين خطوتين من خطواتها، فلم تكتمل وأُعيد السجل إلى حالة مفتوحة. أعد إرساله عندما يكون جاهزًا.',
   approvalAbandonedStatusLeftBody: 'توقفت الموافقة على {{object}} {{record}} بين خطوتين من خطواتها، فلم تكتمل. وتوجد موافقة أخرى على السجل، لذا تُركت حالته لها.',
+  approvalStoppedByNewerTitle: 'لن تستمر الموافقة',
+  approvalStoppedByNewerBody: 'لن تستمر الموافقة على {{object}} {{record}}، لأن موافقة أحدث حُسمت على السجل. يبقى ما أنجزه التدفق كما هو، ولم تتغير حالة السجل.',
+  approvalFlowStoppedByNewerTitle: 'لن يستمر التدفق الذي يلي الموافقة',
+  approvalFlowStoppedByNewerBody: 'انتهت الموافقة على {{object}} {{record}}، لكن التدفق الذي يليها لن يستمر، لأن موافقة أحدث فُتحت على السجل. يبقى ما أُنجز كما هو.',
   approvalOutcomeNotWrittenTitle: 'لم تُكتب نتيجة الموافقة في السجل',
   approvalOutcomeNotWrittenBody: 'انتهت الموافقة على {{object}} {{record}}، لكن نتيجتها لم تُكتب في السجل لأنه قد يحتوي على تغيير لم تتم الموافقة عليه. راجع السجل؛ ويمكن لمقدّمه إرساله من جديد.',
   approvalOutcomeNotWrittenFieldsBody: 'انتهت الموافقة على {{object}} {{record}}، لكن نتيجتها لم تُكتب في السجل لأنه تغيّر أثناء وجود موافقة أخرى عليه ولم تعتمد أي موافقة هذا التغيير: {{fields}}. راجع السجل؛ ويمكن لمقدّمه إرساله من جديد.',
@@ -920,6 +1034,7 @@ export const arMessages: ApprovalMessages = {
   approvalRecalledTitle: 'سُحب طلب الموافقة',
   approvalRecalledBody: 'سحب {{person}} طلب الموافقة على {{object}} {{record}}، فلم يعد بحاجة إلى قرارك.',
   approvalRecalledNoActorBody: 'سُحب طلب الموافقة على {{object}} {{record}}، فلم يعد بحاجة إلى قرارك.',
+  approvalRecalledForSubmitterBody: 'سحب {{person}} طلب الموافقة الذي قدّمته على {{object}} {{record}}. أعد تقديمه عندما يصبح جاهزًا.',
   approvalFlowNotContinuedTitle: 'تعذّر التأكد من أن مسار الموافقة استمر حتى نهايته',
   approvalFlowNotContinuedBody: 'تم البت في الموافقة على {{object}} {{record}} في خطوتها الأخيرة وكُتب القرار، لكن تعذّر التأكد من أن مسارها استمر حتى نهايته بعد تلك الخطوة، لذا ربما لم تُنفَّذ الخطوات التي تليها. راجع تشغيل مسار الموافقة: إن كان لا يزال متوقفًا مؤقتًا فتابعه أو ألغِه، وإن كان قد انتهى أو لم يبقَ له تشغيل فتحقّق من أن الخطوات التي تلي القرار قد نُفّذت.',
   approvalFlowNotContinuedNotWrittenBody: 'تم البت في الموافقة على {{object}} {{record}} في خطوتها الأخيرة لكن القرار لم يُكتب في السجل، وتعذّر التأكد من أن مسارها استمر حتى نهايته بعد تلك الخطوة، لذا ربما لم تُنفَّذ الخطوات التي تليها. راجع تشغيل مسار الموافقة: إن كان لا يزال متوقفًا مؤقتًا فتابعه أو ألغِه، وإن كان قد انتهى أو لم يبقَ له تشغيل فتحقّق من أن الخطوات التي تلي القرار قد نُفّذت.',
@@ -969,6 +1084,7 @@ export const arMessages: ApprovalMessages = {
   approvalRemindThrottled: 'أُرسل تذكير بهذا الطلب مؤخرًا. يمكنك إرسال التذكير التالي بعد {{wait}}.',
   approvalSendBackUnsupported: 'لا تدعم خطوة الموافقة هذه إعادة الطلب للمراجعة. وافق عليه أو ارفضه بدلًا من ذلك.',
   approvalActionNoNextStep: 'لا تتضمن خطوة الموافقة هذه خطوة تالية لهذا الإجراء، لذلك لم يُسجَّل أي شيء. اختر إجراءً آخر أو تواصل مع أحد المسؤولين.',
+  approvalResubmitRefusedNewerDecided: 'حُسمت موافقة أحدث على هذا السجل، لذا لا يمكن إعادة تقديم هذا الطلب. يمكنك سحبه.',
   approvalRemindWaitHoursMinutes: '{{hours}} س {{minutes}} د',
   approvalRemindWaitHours: '{{hours}} س',
   approvalRemindWaitMinutes: '{{minutes}} د',
@@ -991,9 +1107,18 @@ export const arMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'لم تُستعد القيم السابقة للإرسال: ظل السجل يتغيّر',
   approvalActivityRestoreRefusedUnguarded: 'لم تُستعد القيم السابقة للإرسال: تعذّرت كتابة قيمة بأمان',
   approvalActivityRestoreUnchanged: 'لم تُستعد أي قيمة سابقة للإرسال',
+  approvalActivityReassigned: 'أُعيد إسناد الموافقة',
+  approvalActivityReassignedStep: 'أُعيد إسناد الموافقة · {{step}}',
+  approvalActivityReassignedFromTo: 'أُعيد إسناد الموافقة من {{from}} إلى {{to}}',
+  approvalActivityReassignedFromToStep: 'أُعيد إسناد الموافقة من {{from}} إلى {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'أعاد {{by}} إسناد الموافقة من {{from}} إلى {{to}}',
+  approvalActivityReassignedFromToByStep: 'أعاد {{by}} إسناد الموافقة من {{from}} إلى {{to}} · {{step}}',
+  approvalActivityReassignedTo: 'أُعيد إسناد الموافقة إلى {{to}}',
+  approvalActivityReassignedToStep: 'أُعيد إسناد الموافقة إلى {{to}} · {{step}}',
 };
 
 export const frMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Traiter les approbations en retard',
   approvalRequestedTitle: 'Approbation demandée',
   approvalRequestedBody: 'Une décision sur {{object}} {{record}} vous attend.',
   approvalReminderTitle: 'Rappel d’approbation',
@@ -1020,6 +1145,8 @@ export const frMessages: ApprovalMessages = {
   approvalOpeningMapApproval: 'Le nœud map {{node}} du flux {{flow}} exécute une étape d\'approbation pour chaque élément, et le nœud ne montre pas qu\'aucun élément n\'est un enregistrement ; l\'approbation d\'un autre enregistrement retiendrait {{object}} entre deux étapes.',
   approvalOpeningUnreadableFlow: 'Le flux {{flow}}, que l\'approbation exécute, n\'a pas pu être lu ; l\'approbation ne peut donc pas être vérifiée.',
   approvalOpeningNoJobService: '{{object}} déclare closedStates et cet hôte n\'exécute aucun service job : rien ne terminerait une approbation que personne n\'achève ; installez un service job.',
+  approvalHeldForAutomation: 'Le résultat de l’approbation de cet enregistrement {{object}} n’a pas encore pris effet, il ne peut donc pas être modifié maintenant. Réessayez une fois que ce résultat a pris effet.',
+  approvalHeldForAutomationUnlabeled: 'Le résultat de l’approbation de cet enregistrement n’a pas encore pris effet, il ne peut donc pas être modifié maintenant. Réessayez une fois que ce résultat a pris effet.',
   approvalSlaBreachedSubmitterTitle: 'Votre demande d’approbation a dépassé son délai',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}} : l’action d’escalade « {{action}} » a été exécutée.',
   approvalApprovedTitle: 'Demande approuvée',
@@ -1041,6 +1168,10 @@ export const frMessages: ApprovalMessages = {
   approvalAbandonedTitle: 'L’approbation n’a pas abouti',
   approvalAbandonedBody: 'L’approbation de votre {{object}} {{record}} s’est arrêtée entre deux de ses étapes : elle n’a pas abouti et l’enregistrement est revenu à un statut ouvert. Soumettez-le à nouveau lorsqu’il est prêt.',
   approvalAbandonedStatusLeftBody: 'L’approbation de votre {{object}} {{record}} s’est arrêtée entre deux de ses étapes et n’a pas abouti. Une autre approbation porte sur l’enregistrement : son statut dépend de celle-ci.',
+  approvalStoppedByNewerTitle: 'L’approbation ne se poursuit pas',
+  approvalStoppedByNewerBody: 'L’approbation de {{object}} {{record}} ne se poursuit pas, car une approbation plus récente a été décidée sur l’enregistrement. Ce que le flux a déjà fait reste acquis, et le statut de l’enregistrement n’a pas été modifié.',
+  approvalFlowStoppedByNewerTitle: 'Le flux qui suit une approbation ne se poursuit pas',
+  approvalFlowStoppedByNewerBody: 'L’approbation de {{object}} {{record}} est terminée, mais le flux qui la suit ne se poursuit pas, car une approbation plus récente a été ouverte sur l’enregistrement. Ce qui a déjà été fait reste acquis.',
   approvalOutcomeNotWrittenTitle: 'Le résultat de l’approbation n’a pas été écrit sur l’enregistrement',
   approvalOutcomeNotWrittenBody: 'L’approbation de {{object}} {{record}} est terminée, mais son résultat n’a pas été écrit sur l’enregistrement, car celui-ci contient peut-être une modification qui n’a pas été approuvée. Vérifiez l’enregistrement ; la personne qui l’a soumis peut le soumettre à nouveau.',
   approvalOutcomeNotWrittenFieldsBody: 'L’approbation de {{object}} {{record}} est terminée, mais son résultat n’a pas été écrit sur l’enregistrement, car celui-ci a changé pendant qu’une autre approbation y était en cours et aucune approbation n’a approuvé la modification : {{fields}}. Vérifiez l’enregistrement ; la personne qui l’a soumis peut le soumettre à nouveau.',
@@ -1048,6 +1179,7 @@ export const frMessages: ApprovalMessages = {
   approvalRecalledTitle: 'Demande d’approbation retirée',
   approvalRecalledBody: '{{person}} a retiré la demande d’approbation de {{object}} {{record}}. Votre décision n’est plus nécessaire.',
   approvalRecalledNoActorBody: 'La demande d’approbation de {{object}} {{record}} a été retirée. Votre décision n’est plus nécessaire.',
+  approvalRecalledForSubmitterBody: '{{person}} a retiré votre demande d’approbation de {{object}} {{record}}. Soumettez-la de nouveau lorsqu’elle sera prête.',
   approvalFlowNotContinuedTitle: 'Le flux de l’approbation n’a pas pu être vérifié jusqu’à son terme',
   approvalFlowNotContinuedBody: 'L’approbation de {{object}} {{record}} a été décidée à sa dernière étape et la décision a été écrite, mais il n’a pas pu être vérifié que son flux s’est poursuivi jusqu’à son terme après cette étape : les étapes suivantes n’ont peut-être pas été exécutées. Vérifiez l’exécution du flux de l’approbation : si elle est encore en pause, poursuivez-la ou annulez-la ; si elle est terminée ou s’il n’en reste aucune, vérifiez que les étapes qui suivent la décision ont été faites.',
   approvalFlowNotContinuedNotWrittenBody: 'L’approbation de {{object}} {{record}} a été décidée à sa dernière étape mais la décision n’a pas été écrite sur l’enregistrement, et il n’a pas pu être vérifié que son flux s’est poursuivi jusqu’à son terme après cette étape : les étapes suivantes n’ont peut-être pas été exécutées. Vérifiez l’exécution du flux de l’approbation : si elle est encore en pause, poursuivez-la ou annulez-la ; si elle est terminée ou s’il n’en reste aucune, vérifiez que les étapes qui suivent la décision ont été faites.',
@@ -1097,6 +1229,7 @@ export const frMessages: ApprovalMessages = {
   approvalRemindThrottled: 'Un rappel a déjà été envoyé récemment pour cette demande. Vous pourrez envoyer le suivant dans {{wait}}.',
   approvalSendBackUnsupported: 'Cette étape d’approbation ne permet pas de renvoyer la demande pour révision. Approuvez-la ou rejetez-la.',
   approvalActionNoNextStep: 'Cette étape d’approbation n’a pas d’étape suivante pour cette action ; rien n’a donc été enregistré. Choisissez une autre action ou contactez un administrateur.',
+  approvalResubmitRefusedNewerDecided: 'Une approbation plus récente a été décidée sur cet enregistrement ; cette demande ne peut donc pas être soumise à nouveau. Vous pouvez la retirer.',
   approvalRemindWaitHoursMinutes: '{{hours}} h {{minutes}} min',
   approvalRemindWaitHours: '{{hours}} h',
   approvalRemindWaitMinutes: '{{minutes}} min',
@@ -1119,9 +1252,18 @@ export const frMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'Les valeurs d’avant la soumission n’ont pas été rétablies : l’enregistrement a continué de changer',
   approvalActivityRestoreRefusedUnguarded: 'Les valeurs d’avant la soumission n’ont pas été rétablies : une valeur n’a pas pu être écrite en sécurité',
   approvalActivityRestoreUnchanged: 'Aucune valeur d’avant la soumission n’a été rétablie',
+  approvalActivityReassigned: 'Approbation réattribuée',
+  approvalActivityReassignedStep: 'Approbation réattribuée · {{step}}',
+  approvalActivityReassignedFromTo: 'Approbation réattribuée de {{from}} à {{to}}',
+  approvalActivityReassignedFromToStep: 'Approbation réattribuée de {{from}} à {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Approbation réattribuée de {{from}} à {{to}} par {{by}}',
+  approvalActivityReassignedFromToByStep: 'Approbation réattribuée de {{from}} à {{to}} par {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Approbation réattribuée à {{to}}',
+  approvalActivityReassignedToStep: 'Approbation réattribuée à {{to}} · {{step}}',
 };
 
 export const ptBRMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Tratar aprovações atrasadas',
   approvalRequestedTitle: 'Aprovação solicitada',
   approvalRequestedBody: 'Uma decisão sobre {{object}} {{record}} está aguardando você.',
   approvalReminderTitle: 'Lembrete de aprovação',
@@ -1148,6 +1290,8 @@ export const ptBRMessages: ApprovalMessages = {
   approvalOpeningMapApproval: 'O nó map {{node}} do fluxo {{flow}} executa uma etapa de aprovação para cada item, e o nó não mostra que nenhum item é um registro; a aprovação de outro registro reteria {{object}} entre duas etapas.',
   approvalOpeningUnreadableFlow: 'O fluxo {{flow}}, que a aprovação executa, não pôde ser lido, então a aprovação não pode ser verificada.',
   approvalOpeningNoJobService: '{{object}} declara closedStates e este host não executa nenhum serviço job, então nada encerraria uma aprovação que ninguém conclua; instale um serviço job.',
+  approvalHeldForAutomation: 'O resultado da aprovação deste registro de {{object}} ainda não entrou em vigor, por isso ele não pode ser alterado agora. Tente novamente depois que o resultado entrar em vigor.',
+  approvalHeldForAutomationUnlabeled: 'O resultado da aprovação deste registro ainda não entrou em vigor, por isso ele não pode ser alterado agora. Tente novamente depois que o resultado entrar em vigor.',
   approvalSlaBreachedSubmitterTitle: 'Sua solicitação de aprovação estourou o prazo',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}: a ação de escalonamento "{{action}}" foi executada.',
   approvalApprovedTitle: 'Solicitação aprovada',
@@ -1169,6 +1313,10 @@ export const ptBRMessages: ApprovalMessages = {
   approvalAbandonedTitle: 'A aprovação não foi concluída',
   approvalAbandonedBody: 'A aprovação de {{object}} {{record}} parou entre duas de suas etapas, por isso não foi concluída e o registro voltou a um status aberto. Envie-o novamente quando estiver pronto.',
   approvalAbandonedStatusLeftBody: 'A aprovação de {{object}} {{record}} parou entre duas de suas etapas, por isso não foi concluída. Há outra aprovação no registro, e o status dele depende dela.',
+  approvalStoppedByNewerTitle: 'A aprovação não continua',
+  approvalStoppedByNewerBody: 'A aprovação de {{object}} {{record}} não continua, porque uma aprovação mais recente foi decidida no registro. O que o fluxo já fez permanece, e o status do registro não foi alterado.',
+  approvalFlowStoppedByNewerTitle: 'O fluxo após uma aprovação não continua',
+  approvalFlowStoppedByNewerBody: 'A aprovação de {{object}} {{record}} terminou, mas o fluxo que a segue não continua, porque uma aprovação mais recente foi aberta no registro. O que já foi feito permanece.',
   approvalOutcomeNotWrittenTitle: 'O resultado da aprovação não foi gravado no registro',
   approvalOutcomeNotWrittenBody: 'A aprovação de {{object}} {{record}} terminou, mas o resultado não foi gravado no registro, porque ele pode conter uma alteração que não foi aprovada. Verifique o registro; quem o enviou pode enviá-lo novamente.',
   approvalOutcomeNotWrittenFieldsBody: 'A aprovação de {{object}} {{record}} terminou, mas o resultado não foi gravado no registro, porque ele mudou enquanto havia outra aprovação sobre ele e nenhuma aprovação aprovou a alteração: {{fields}}. Verifique o registro; quem o enviou pode enviá-lo novamente.',
@@ -1176,6 +1324,7 @@ export const ptBRMessages: ApprovalMessages = {
   approvalRecalledTitle: 'Solicitação de aprovação retirada',
   approvalRecalledBody: '{{person}} retirou a solicitação de aprovação de {{object}} {{record}}. Sua decisão não é mais necessária.',
   approvalRecalledNoActorBody: 'A solicitação de aprovação de {{object}} {{record}} foi retirada. Sua decisão não é mais necessária.',
+  approvalRecalledForSubmitterBody: '{{person}} retirou sua solicitação de aprovação de {{object}} {{record}}. Envie-a novamente quando estiver pronta.',
   approvalFlowNotContinuedTitle: 'Não foi possível confirmar que o fluxo da aprovação foi até o fim',
   approvalFlowNotContinuedBody: 'A aprovação de {{object}} {{record}} foi decidida em sua última etapa e a decisão foi gravada, mas não foi possível confirmar que o fluxo continuou até o fim depois dessa etapa, então as etapas seguintes podem não ter sido executadas. Verifique a execução do fluxo da aprovação: se ainda estiver pausada, continue-a ou cancele-a; se já tiver terminado ou não restar nenhuma execução, confira se as etapas após a decisão foram feitas.',
   approvalFlowNotContinuedNotWrittenBody: 'A aprovação de {{object}} {{record}} foi decidida em sua última etapa mas a decisão não foi gravada no registro, e não foi possível confirmar que o fluxo continuou até o fim depois dessa etapa, então as etapas seguintes podem não ter sido executadas. Verifique a execução do fluxo da aprovação: se ainda estiver pausada, continue-a ou cancele-a; se já tiver terminado ou não restar nenhuma execução, confira se as etapas após a decisão foram feitas.',
@@ -1225,6 +1374,7 @@ export const ptBRMessages: ApprovalMessages = {
   approvalRemindThrottled: 'Um lembrete desta solicitação já foi enviado recentemente. Você poderá enviar o próximo em {{wait}}.',
   approvalSendBackUnsupported: 'Esta etapa de aprovação não permite devolver a solicitação para revisão. Aprove-a ou rejeite-a.',
   approvalActionNoNextStep: 'Esta etapa de aprovação não tem uma próxima etapa para esta ação, por isso nada foi registrado. Escolha outra ação ou fale com um administrador.',
+  approvalResubmitRefusedNewerDecided: 'Uma aprovação mais recente foi decidida neste registro, por isso esta solicitação não pode ser enviada novamente. Você pode retirá-la.',
   approvalRemindWaitHoursMinutes: '{{hours}} h {{minutes}} min',
   approvalRemindWaitHours: '{{hours}} h',
   approvalRemindWaitMinutes: '{{minutes}} min',
@@ -1247,9 +1397,18 @@ export const ptBRMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'Os valores anteriores ao envio não foram restaurados: o registro continuou mudando',
   approvalActivityRestoreRefusedUnguarded: 'Os valores anteriores ao envio não foram restaurados: um valor não pôde ser gravado com segurança',
   approvalActivityRestoreUnchanged: 'Nenhum valor anterior ao envio foi restaurado',
+  approvalActivityReassigned: 'Aprovação reatribuída',
+  approvalActivityReassignedStep: 'Aprovação reatribuída · {{step}}',
+  approvalActivityReassignedFromTo: 'Aprovação reatribuída de {{from}} para {{to}}',
+  approvalActivityReassignedFromToStep: 'Aprovação reatribuída de {{from}} para {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Aprovação reatribuída de {{from}} para {{to}} por {{by}}',
+  approvalActivityReassignedFromToByStep: 'Aprovação reatribuída de {{from}} para {{to}} por {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Aprovação reatribuída para {{to}}',
+  approvalActivityReassignedToStep: 'Aprovação reatribuída para {{to}} · {{step}}',
 };
 
 export const ruMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Просроченные согласования',
   approvalRequestedTitle: 'Требуется согласование',
   approvalRequestedBody: 'Решение по {{object}} {{record}} ждёт вас.',
   approvalReminderTitle: 'Напоминание о согласовании',
@@ -1276,6 +1435,8 @@ export const ruMessages: ApprovalMessages = {
   approvalOpeningMapApproval: 'Узел map {{node}} процесса {{flow}} запускает шаг согласования для каждого элемента, и узел не показывает, что ни один элемент не является записью; согласование другой записи задержит {{object}} между двумя шагами.',
   approvalOpeningUnreadableFlow: 'Не удалось прочитать процесс {{flow}}, который запускает согласование, поэтому согласование нельзя проверить.',
   approvalOpeningNoJobService: '{{object}} объявляет closedStates, а на этом хосте не работает служба job, поэтому согласование, которое никто не завершит, ничто не закончит; установите службу job.',
+  approvalHeldForAutomation: 'Результат согласования этой записи ({{object}}) ещё не вступил в силу, поэтому сейчас её нельзя изменить. Повторите попытку после того, как результат согласования вступит в силу.',
+  approvalHeldForAutomationUnlabeled: 'Результат согласования этой записи ещё не вступил в силу, поэтому сейчас её нельзя изменить. Повторите попытку после того, как результат согласования вступит в силу.',
   approvalSlaBreachedSubmitterTitle: 'Ваш запрос на согласование нарушил срок',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}: выполнено действие эскалации «{{action}}».',
   approvalApprovedTitle: 'Запрос одобрен',
@@ -1297,6 +1458,10 @@ export const ruMessages: ApprovalMessages = {
   approvalAbandonedTitle: 'Согласование не завершено',
   approvalAbandonedBody: 'Согласование {{object}} {{record}} остановилось между двумя шагами, поэтому не завершилось, и запись возвращена в открытый статус. Отправьте её снова, когда она будет готова.',
   approvalAbandonedStatusLeftBody: 'Согласование {{object}} {{record}} остановилось между двумя шагами и не завершилось. По записи есть другое согласование, и её статус зависит от него.',
+  approvalStoppedByNewerTitle: 'Согласование не продолжается',
+  approvalStoppedByNewerBody: 'Согласование {{object}} {{record}} не продолжается, потому что по записи принято решение в более новом согласовании. То, что процесс уже выполнил, остаётся в силе, а статус записи не изменён.',
+  approvalFlowStoppedByNewerTitle: 'Процесс после согласования не продолжается',
+  approvalFlowStoppedByNewerBody: 'Согласование {{object}} {{record}} завершено, но следующий за ним процесс не продолжается, потому что по записи открыто более новое согласование. Уже выполненное остаётся в силе.',
   approvalOutcomeNotWrittenTitle: 'Результат согласования не записан в запись',
   approvalOutcomeNotWrittenBody: 'Согласование {{object}} {{record}} завершено, но его результат не записан в запись: в ней может быть изменение, которое не было согласовано. Проверьте запись; отправитель может отправить её снова.',
   approvalOutcomeNotWrittenFieldsBody: 'Согласование {{object}} {{record}} завершено, но его результат не записан в запись: она изменилась, пока по ней шло другое согласование, и ни одно согласование не одобрило это изменение: {{fields}}. Проверьте запись; отправитель может отправить её снова.',
@@ -1304,6 +1469,7 @@ export const ruMessages: ApprovalMessages = {
   approvalRecalledTitle: 'Запрос на согласование отозван',
   approvalRecalledBody: '{{person}} отозвал(а) запрос на согласование {{object}} {{record}}. Ваше решение больше не требуется.',
   approvalRecalledNoActorBody: 'Запрос на согласование {{object}} {{record}} отозван. Ваше решение больше не требуется.',
+  approvalRecalledForSubmitterBody: '{{person}} отозвал(а) ваш запрос на согласование {{object}} {{record}}. Отправьте его снова, когда он будет готов.',
   approvalFlowNotContinuedTitle: 'Не удалось убедиться, что процесс согласования дошёл до конца',
   approvalFlowNotContinuedBody: 'Согласование {{object}} {{record}} было решено на последнем шаге, и решение записано, но не удалось убедиться, что процесс после этого шага дошёл до конца, поэтому следующие шаги могли не выполниться. Проверьте запуск процесса согласования: если он ещё приостановлен, продолжите или отмените его; если он завершился или запуска уже нет, проверьте, что шаги после решения выполнены.',
   approvalFlowNotContinuedNotWrittenBody: 'Согласование {{object}} {{record}} было решено на последнем шаге, но решение не записано в запись, и не удалось убедиться, что процесс после этого шага дошёл до конца, поэтому следующие шаги могли не выполниться. Проверьте запуск процесса согласования: если он ещё приостановлен, продолжите или отмените его; если он завершился или запуска уже нет, проверьте, что шаги после решения выполнены.',
@@ -1353,6 +1519,7 @@ export const ruMessages: ApprovalMessages = {
   approvalRemindThrottled: 'Напоминание по этому запросу уже недавно отправлено. Следующее можно будет отправить через {{wait}}.',
   approvalSendBackUnsupported: 'Этот шаг согласования не позволяет вернуть запрос на доработку. Одобрите или отклоните его.',
   approvalActionNoNextStep: 'На этом шаге согласования для этого действия нет следующего шага, поэтому ничего не записано. Выберите другое действие или обратитесь к администратору.',
+  approvalResubmitRefusedNewerDecided: 'По этой записи принято решение в более новом согласовании, поэтому этот запрос нельзя отправить повторно. Вы можете отозвать его.',
   approvalRemindWaitHoursMinutes: '{{hours}} ч {{minutes}} мин',
   approvalRemindWaitHours: '{{hours}} ч',
   approvalRemindWaitMinutes: '{{minutes}} мин',
@@ -1375,9 +1542,18 @@ export const ruMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'Значения до отправки не восстановлены: запись продолжала меняться',
   approvalActivityRestoreRefusedUnguarded: 'Значения до отправки не восстановлены: значение нельзя было безопасно записать',
   approvalActivityRestoreUnchanged: 'Ни одно значение до отправки не восстановлено',
+  approvalActivityReassigned: 'Согласование передано',
+  approvalActivityReassignedStep: 'Согласование передано · {{step}}',
+  approvalActivityReassignedFromTo: 'Согласование передано: от {{from}} к {{to}}',
+  approvalActivityReassignedFromToStep: 'Согласование передано: от {{from}} к {{to}} · {{step}}',
+  approvalActivityReassignedFromToBy: 'Согласование передано: от {{from}} к {{to}}, передал(а) {{by}}',
+  approvalActivityReassignedFromToByStep: 'Согласование передано: от {{from}} к {{to}}, передал(а) {{by}} · {{step}}',
+  approvalActivityReassignedTo: 'Согласование передано: к {{to}}',
+  approvalActivityReassignedToStep: 'Согласование передано: к {{to}} · {{step}}',
 };
 
 export const deMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': 'Überfällige Genehmigungen',
   approvalRequestedTitle: 'Genehmigung angefordert',
   approvalRequestedBody: 'Eine Entscheidung zu {{object}} {{record}} wartet auf Sie.',
   approvalReminderTitle: 'Genehmigungserinnerung',
@@ -1404,6 +1580,8 @@ export const deMessages: ApprovalMessages = {
   approvalOpeningMapApproval: 'Der map-Knoten {{node}} des Flows {{flow}} führt für jedes Element einen Genehmigungsschritt aus, und der Knoten zeigt nicht, dass kein Element ein Datensatz ist; die Genehmigung eines anderen Datensatzes würde {{object}} zwischen zwei Schritten festhalten.',
   approvalOpeningUnreadableFlow: 'Der Flow {{flow}}, den die Genehmigung ausführt, konnte nicht gelesen werden, daher kann die Genehmigung nicht geprüft werden.',
   approvalOpeningNoJobService: '{{object}} deklariert closedStates, und dieser Host betreibt keinen job-Dienst, sodass nichts eine Genehmigung beenden würde, die niemand abschließt; installieren Sie einen job-Dienst.',
+  approvalHeldForAutomation: 'Das Ergebnis der Genehmigung dieses Datensatzes ({{object}}) ist noch nicht wirksam, daher kann er jetzt nicht geändert werden. Versuchen Sie es erneut, sobald das Ergebnis wirksam ist.',
+  approvalHeldForAutomationUnlabeled: 'Das Ergebnis der Genehmigung dieses Datensatzes ist noch nicht wirksam, daher kann er jetzt nicht geändert werden. Versuchen Sie es erneut, sobald das Ergebnis wirksam ist.',
   approvalSlaBreachedSubmitterTitle: 'Ihre Genehmigungsanfrage hat ihre Frist überschritten',
   approvalSlaBreachedSubmitterBody: '{{object}} {{record}}: Die Eskalationsaktion „{{action}}“ wurde ausgeführt.',
   approvalApprovedTitle: 'Anfrage genehmigt',
@@ -1425,6 +1603,10 @@ export const deMessages: ApprovalMessages = {
   approvalAbandonedTitle: 'Genehmigung nicht abgeschlossen',
   approvalAbandonedBody: 'Die Genehmigung zu {{object}} {{record}} hat zwischen zwei ihrer Schritte angehalten. Sie wurde nicht abgeschlossen, und der Datensatz wurde auf einen offenen Status zurückgesetzt. Reichen Sie ihn erneut ein, wenn er bereit ist.',
   approvalAbandonedStatusLeftBody: 'Die Genehmigung zu {{object}} {{record}} hat zwischen zwei ihrer Schritte angehalten und wurde nicht abgeschlossen. Für den Datensatz gibt es eine andere Genehmigung, die seinen Status bestimmt.',
+  approvalStoppedByNewerTitle: 'Genehmigung wird nicht fortgesetzt',
+  approvalStoppedByNewerBody: 'Die Genehmigung zu {{object}} {{record}} wird nicht fortgesetzt, weil für den Datensatz eine neuere Genehmigung entschieden wurde. Was der Ablauf bereits erledigt hat, bleibt bestehen, und der Status des Datensatzes wurde nicht geändert.',
+  approvalFlowStoppedByNewerTitle: 'Ablauf nach einer Genehmigung wird nicht fortgesetzt',
+  approvalFlowStoppedByNewerBody: 'Die Genehmigung zu {{object}} {{record}} ist beendet, aber der Ablauf danach wird nicht fortgesetzt, weil für den Datensatz eine neuere Genehmigung gestartet wurde. Bereits Erledigtes bleibt bestehen.',
   approvalOutcomeNotWrittenTitle: 'Ergebnis der Genehmigung nicht in den Datensatz geschrieben',
   approvalOutcomeNotWrittenBody: 'Die Genehmigung zu {{object}} {{record}} ist beendet, aber ihr Ergebnis wurde nicht in den Datensatz geschrieben, weil er eine Änderung enthalten kann, die nicht genehmigt wurde. Prüfen Sie den Datensatz; wer ihn eingereicht hat, kann ihn erneut einreichen.',
   approvalOutcomeNotWrittenFieldsBody: 'Die Genehmigung zu {{object}} {{record}} ist beendet, aber ihr Ergebnis wurde nicht in den Datensatz geschrieben, weil er sich während einer anderen Genehmigung geändert hat und keine Genehmigung die Änderung genehmigt hat: {{fields}}. Prüfen Sie den Datensatz; wer ihn eingereicht hat, kann ihn erneut einreichen.',
@@ -1432,6 +1614,7 @@ export const deMessages: ApprovalMessages = {
   approvalRecalledTitle: 'Genehmigungsanfrage zurückgezogen',
   approvalRecalledBody: '{{person}} hat die Genehmigungsanfrage zu {{object}} {{record}} zurückgezogen. Ihre Entscheidung wird nicht mehr benötigt.',
   approvalRecalledNoActorBody: 'Die Genehmigungsanfrage zu {{object}} {{record}} wurde zurückgezogen. Ihre Entscheidung wird nicht mehr benötigt.',
+  approvalRecalledForSubmitterBody: '{{person}} hat Ihre Genehmigungsanfrage zu {{object}} {{record}} zurückgezogen. Reichen Sie sie erneut ein, wenn sie bereit ist.',
   approvalFlowNotContinuedTitle: 'Der Ablauf der Genehmigung ließ sich nicht bis zum Ende nachvollziehen',
   approvalFlowNotContinuedBody: 'Die Genehmigung zu {{object}} {{record}} wurde in ihrem letzten Schritt entschieden und die Entscheidung geschrieben, aber es ließ sich nicht feststellen, dass ihr Ablauf nach diesem Schritt bis zum Ende fortgesetzt wurde, sodass die folgenden Schritte möglicherweise nicht ausgeführt wurden. Prüfen Sie den Ablauf der Genehmigung: Ist er noch pausiert, setzen Sie ihn fort oder brechen Sie ihn ab; ist er beendet oder kein Lauf mehr vorhanden, prüfen Sie, ob die Schritte nach der Entscheidung erledigt wurden.',
   approvalFlowNotContinuedNotWrittenBody: 'Die Genehmigung zu {{object}} {{record}} wurde in ihrem letzten Schritt entschieden die Entscheidung aber nicht in den Datensatz geschrieben, und es ließ sich nicht feststellen, dass ihr Ablauf nach diesem Schritt bis zum Ende fortgesetzt wurde, sodass die folgenden Schritte möglicherweise nicht ausgeführt wurden. Prüfen Sie den Ablauf der Genehmigung: Ist er noch pausiert, setzen Sie ihn fort oder brechen Sie ihn ab; ist er beendet oder kein Lauf mehr vorhanden, prüfen Sie, ob die Schritte nach der Entscheidung erledigt wurden.',
@@ -1481,6 +1664,7 @@ export const deMessages: ApprovalMessages = {
   approvalRemindThrottled: 'Für diese Anfrage wurde kürzlich bereits eine Erinnerung gesendet. Die nächste können Sie in {{wait}} senden.',
   approvalSendBackUnsupported: 'Dieser Genehmigungsschritt erlaubt kein Zurücksenden zur Überarbeitung. Genehmigen oder lehnen Sie die Anfrage ab.',
   approvalActionNoNextStep: 'Dieser Genehmigungsschritt hat keinen nächsten Schritt für diese Aktion, daher wurde nichts gespeichert. Wählen Sie eine andere Aktion oder wenden Sie sich an einen Administrator.',
+  approvalResubmitRefusedNewerDecided: 'Für diesen Datensatz wurde eine neuere Genehmigung entschieden, daher kann diese Anfrage nicht erneut eingereicht werden. Sie können sie zurückziehen.',
   approvalRemindWaitHoursMinutes: '{{hours}} Std. {{minutes}} Min.',
   approvalRemindWaitHours: '{{hours}} Std.',
   approvalRemindWaitMinutes: '{{minutes}} Min.',
@@ -1503,9 +1687,18 @@ export const deMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: 'Die Werte vor der Einreichung wurden nicht wiederhergestellt: Der Datensatz hat sich weiter geändert',
   approvalActivityRestoreRefusedUnguarded: 'Die Werte vor der Einreichung wurden nicht wiederhergestellt: Ein Wert konnte nicht sicher geschrieben werden',
   approvalActivityRestoreUnchanged: 'Kein Wert wurde auf den Stand vor der Einreichung zurückgesetzt',
+  approvalActivityReassigned: 'Genehmigung übergeben',
+  approvalActivityReassignedStep: 'Genehmigung übergeben · {{step}}',
+  approvalActivityReassignedFromTo: 'Genehmigung von {{from}} an {{to}} übergeben',
+  approvalActivityReassignedFromToStep: 'Genehmigung von {{from}} an {{to}} übergeben · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}} hat die Genehmigung von {{from}} an {{to}} übergeben',
+  approvalActivityReassignedFromToByStep: '{{by}} hat die Genehmigung von {{from}} an {{to}} übergeben · {{step}}',
+  approvalActivityReassignedTo: 'Genehmigung an {{to}} übergeben',
+  approvalActivityReassignedToStep: 'Genehmigung an {{to}} übergeben · {{step}}',
 };
 
 export const koMessages: ApprovalMessages = {
+  'jobName_approvals-sla-escalation': '기한이 지난 승인 처리',
   approvalRequestedTitle: '승인 요청',
   approvalRequestedBody: '{{object}} {{record}}에 대한 결정이 회원님을 기다리고 있습니다.',
   approvalReminderTitle: '승인 알림',
@@ -1532,6 +1725,8 @@ export const koMessages: ApprovalMessages = {
   approvalOpeningMapApproval: '흐름 {{flow}}의 map 노드 {{node}}는 항목마다 승인 단계를 실행하며, 노드는 어떤 항목도 레코드가 아님을 보여 주지 않습니다. 다른 레코드의 승인이 {{object}}를 두 단계 사이에 붙잡아 둘 수 있습니다.',
   approvalOpeningUnreadableFlow: '승인이 실행하는 흐름 {{flow}}을 읽을 수 없어 승인을 확인할 수 없습니다.',
   approvalOpeningNoJobService: '{{object}}는 closedStates를 선언하지만 이 호스트는 job 서비스를 실행하지 않아, 아무도 끝내지 않는 승인을 종료할 수단이 없습니다. job 서비스를 설치하세요.',
+  approvalHeldForAutomation: '이 {{object}}의 승인 결과가 아직 적용되지 않아 지금은 변경할 수 없습니다. 승인 결과가 적용된 후 다시 시도하세요.',
+  approvalHeldForAutomationUnlabeled: '이 레코드의 승인 결과가 아직 적용되지 않아 지금은 변경할 수 없습니다. 승인 결과가 적용된 후 다시 시도하세요.',
   approvalSlaBreachedSubmitterTitle: '승인 요청이 기한을 넘겼습니다',
   approvalSlaBreachedSubmitterBody: "{{object}} {{record}}: 에스컬레이션 작업 '{{action}}'이(가) 실행되었습니다.",
   approvalApprovedTitle: '요청 승인됨',
@@ -1553,6 +1748,10 @@ export const koMessages: ApprovalMessages = {
   approvalAbandonedTitle: '승인이 완료되지 않았습니다',
   approvalAbandonedBody: '{{object}} {{record}}의 승인이 두 단계 사이에서 멈춰 완료되지 않았고, 레코드는 열린 상태로 되돌아갔습니다. 준비가 되면 다시 제출하세요.',
   approvalAbandonedStatusLeftBody: '{{object}} {{record}}의 승인이 두 단계 사이에서 멈춰 완료되지 않았습니다. 레코드에 다른 승인이 있으므로 상태는 그 승인에 맡겨졌습니다.',
+  approvalStoppedByNewerTitle: '승인이 더 진행되지 않음',
+  approvalStoppedByNewerBody: '{{object}} {{record}}의 승인은 더 진행되지 않습니다. 이 레코드에서 더 새로운 승인이 결정되었기 때문입니다. 흐름이 이미 처리한 내용은 그대로 유지되며, 레코드의 상태는 변경되지 않았습니다.',
+  approvalFlowStoppedByNewerTitle: '승인 이후의 흐름이 더 진행되지 않음',
+  approvalFlowStoppedByNewerBody: '{{object}} {{record}}의 승인은 끝났지만, 이 레코드에서 더 새로운 승인이 시작되어 그 이후의 흐름은 더 진행되지 않습니다. 이미 처리된 내용은 그대로 유지됩니다.',
   approvalOutcomeNotWrittenTitle: '승인 결과가 레코드에 기록되지 않았습니다',
   approvalOutcomeNotWrittenBody: '{{object}} {{record}}의 승인이 끝났지만, 레코드에 승인되지 않은 변경이 남아 있을 수 있어 결과가 레코드에 기록되지 않았습니다. 레코드를 확인하세요. 제출자가 다시 제출할 수 있습니다.',
   approvalOutcomeNotWrittenFieldsBody: '{{object}} {{record}}의 승인이 끝났지만, 다른 승인이 진행되는 동안 레코드가 변경되었고 어떤 승인도 그 변경을 승인하지 않아 결과가 레코드에 기록되지 않았습니다: {{fields}}. 레코드를 확인하세요. 제출자가 다시 제출할 수 있습니다.',
@@ -1560,6 +1759,7 @@ export const koMessages: ApprovalMessages = {
   approvalRecalledTitle: '승인 요청이 회수되었습니다',
   approvalRecalledBody: '{{person}}님이 {{object}} {{record}}의 승인 요청을 회수했습니다. 더 이상 결정하지 않아도 됩니다.',
   approvalRecalledNoActorBody: '{{object}} {{record}}의 승인 요청이 회수되었습니다. 더 이상 결정하지 않아도 됩니다.',
+  approvalRecalledForSubmitterBody: '{{person}}님이 회원님의 {{object}} {{record}} 승인 요청을 회수했습니다. 준비되면 다시 제출하세요.',
   approvalFlowNotContinuedTitle: '승인 흐름이 끝까지 진행되었는지 확인할 수 없습니다',
   approvalFlowNotContinuedBody: '{{object}} {{record}}의 승인은 마지막 단계에서 결정되었고 결정도 기록되었지만, 그 단계 이후 흐름이 끝까지 진행되었는지 확인할 수 없어 이후 단계가 실행되지 않았을 수 있습니다. 승인의 흐름 실행을 확인하세요. 아직 일시 중지되어 있으면 계속하거나 취소하고, 실행이 끝났거나 남은 실행이 없으면 결정 이후의 단계가 수행되었는지 확인하세요.',
   approvalFlowNotContinuedNotWrittenBody: '{{object}} {{record}}의 승인은 마지막 단계에서 결정되었지만 결정이 레코드에 기록되지 않았고, 그 단계 이후 흐름이 끝까지 진행되었는지 확인할 수 없어 이후 단계가 실행되지 않았을 수 있습니다. 승인의 흐름 실행을 확인하세요. 아직 일시 중지되어 있으면 계속하거나 취소하고, 실행이 끝났거나 남은 실행이 없으면 결정 이후의 단계가 수행되었는지 확인하세요.',
@@ -1609,6 +1809,7 @@ export const koMessages: ApprovalMessages = {
   approvalRemindThrottled: '이 요청의 알림은 최근에 이미 전송되었습니다. 다음 알림은 {{wait}} 후에 보낼 수 있습니다.',
   approvalSendBackUnsupported: '이 승인 단계는 수정 요청을 지원하지 않습니다. 승인하거나 반려하세요.',
   approvalActionNoNextStep: '이 승인 단계에는 이 작업에 대한 다음 단계가 없어 아무것도 기록되지 않았습니다. 다른 작업을 선택하거나 관리자에게 문의하세요.',
+  approvalResubmitRefusedNewerDecided: '이 레코드에서 더 새로운 승인이 결정되어 이 요청을 다시 제출할 수 없습니다. 요청을 회수할 수는 있습니다.',
   approvalRemindWaitHoursMinutes: '{{hours}}시간 {{minutes}}분',
   approvalRemindWaitHours: '{{hours}}시간',
   approvalRemindWaitMinutes: '{{minutes}}분',
@@ -1631,6 +1832,14 @@ export const koMessages: ApprovalMessages = {
   approvalActivityRestoreRefusedKeptChanging: '제출 전 값으로 복원하지 못함: 레코드가 계속 변경됨',
   approvalActivityRestoreRefusedUnguarded: '제출 전 값으로 복원하지 못함: 안전하게 쓸 수 없는 값이 있음',
   approvalActivityRestoreUnchanged: '제출 전 값으로 복원된 필드가 없음',
+  approvalActivityReassigned: '승인 재할당됨',
+  approvalActivityReassignedStep: '승인 재할당됨 · {{step}}',
+  approvalActivityReassignedFromTo: '승인이 {{from}}에서 {{to}}(으)로 재할당됨',
+  approvalActivityReassignedFromToStep: '승인이 {{from}}에서 {{to}}(으)로 재할당됨 · {{step}}',
+  approvalActivityReassignedFromToBy: '{{by}}님이 승인을 {{from}}에서 {{to}}(으)로 재할당함',
+  approvalActivityReassignedFromToByStep: '{{by}}님이 승인을 {{from}}에서 {{to}}(으)로 재할당함 · {{step}}',
+  approvalActivityReassignedTo: '승인이 {{to}}(으)로 재할당됨',
+  approvalActivityReassignedToStep: '승인이 {{to}}(으)로 재할당됨 · {{step}}',
 };
 
 /** The shipped locales, keyed as the bundle beside this file keys them. */

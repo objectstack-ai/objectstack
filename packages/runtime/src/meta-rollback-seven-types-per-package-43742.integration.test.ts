@@ -34,6 +34,12 @@
  * package and is not back-filled (ruling 7517889498). It is restorable while
  * one row holds the name, and nobody's while two do.
  *
+ * [ADR-0150 D7] A `position`'s name has one definition per environment, so no
+ * door opens a second holder. Its two-holder state is laid into the store, as a
+ * database that holds one has it: the reads and the removal answer per package
+ * as every type's do, and a write that keeps two is refused
+ * (`422 NAMESPACE_CONFLICT`).
+ *
  * ## The three conditions `PACKAGE_ADDRESSED_HISTORY_META_TYPES` states
  *
  * The describe block "what a type needs before it joins the list" measures
@@ -104,6 +110,8 @@ const CASES: Record<string, Case> = {
   },
 };
 const TYPES = Object.keys(CASES);
+/** [ADR-0150 D7] A name of this type has one definition: a write that keeps two is refused. */
+const hasOneDefinition = (type: string): boolean => type === 'position';
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -185,11 +193,11 @@ async function boot(type: string, environmentId: string | undefined) {
     save: (packageId: string, content: string, extra: Row = {}) => protocol.saveMetaItem({ type, name, item: body(content), packageId, ...extra }),
     remove: (packageId: string) => protocol.deleteMetaItem({ type, name, packageId }),
     /** The environment's own row, or `packageId`'s, laid straight into the store: the save door opens none. */
-    lay: (content: string, packageId: string | null = null) => {
+    lay: (content: string, packageId: string | null = null, version = 1) => {
       const now = new Date().toISOString();
       return (engine as any).insert('sys_metadata', {
         id: `seed_${packageId ?? 'environment'}`, type, name, package_id: packageId, state: 'active',
-        metadata: JSON.stringify(body(content)), checksum: hashSpec(body(content), type), version: 1, created_at: now, updated_at: now,
+        metadata: JSON.stringify(body(content)), checksum: hashSpec(body(content), type), version, created_at: now, updated_at: now,
       }, SYSTEM);
     },
     /** A version of the item as the store records it: `packageId` the package it names, `null` for one saved before this change. */
@@ -254,6 +262,8 @@ function expectRefusedNamingBoth(answer: Answer) {
   expectRefused(answer, 'RESOURCE_CONFLICT', 409);
   expect(answer.body.details.candidates.map((c: Row) => c.packageId ?? c.kind).sort()).toEqual([CRM, HR]);
 }
+/** The refusal of a write that keeps two definitions of one name. */
+const expectSecondRefused = (answer: Answer) => expectRefused(answer, 'NAMESPACE_CONFLICT', 422);
 /** Nothing at that version for the package. */
 const expectNotFound = (answer: Answer) => expectRefused(answer, 'VERSION_NOT_FOUND', 404);
 
@@ -262,7 +272,11 @@ const BOTH = [`${CRM}:active:crm v2`, `${HR}:active:hr v2`];
 async function bothHold(type: string, environmentId: string | undefined): Promise<Booted> {
   const p = await boot(type, environmentId);
   for (const text of ['crm v1', 'crm v2']) await p.save(CRM, text);
-  for (const text of ['hr v1', 'hr v2']) await p.save(HR, text);
+  if (hasOneDefinition(type)) {
+    await expect(p.save(HR, 'hr v1')).rejects.toMatchObject({ code: 'NAMESPACE_CONFLICT', status: 422 });
+    for (const [version, text] of [[3, 'hr v1'], [4, 'hr v2']] as const) await p.laidVersion(version, text, HR);
+    await p.lay('hr v2', HR, 4);
+  } else for (const text of ['hr v1', 'hr v2']) await p.save(HR, text);
   expect(await p.rowsOf()).toEqual(BOTH);
   return p;
 }
@@ -301,6 +315,12 @@ for (const type of TYPES) for (const [kernel, environmentId] of KERNELS) {
         const changed = (await p.door('GET', '/diff', { package: packageId })).body.changed as Row[];
         const entry = changed.find((c) => c.path === key);
         expect([JSON.stringify(entry?.from), JSON.stringify(entry?.to)]).toEqual([expect.stringContaining(`${holder} v1`), expect.stringContaining(`${holder} v2`)]);
+      }
+      if (hasOneDefinition(type)) {
+        expectSecondRefused(await rollback(p, 3, HR));
+        expectSecondRefused(await rollback(p, 1, CRM));
+        expect(await p.rowsOf()).toEqual(BOTH);
+        return;
       }
       expectOk(await rollback(p, 3, HR));
       expect(await p.rowsOf()).toEqual([`${CRM}:active:crm v2`, `${HR}:active:hr v1`]);
@@ -378,6 +398,20 @@ for (const type of TYPES) for (const [kernel, environmentId] of KERNELS) {
   describe(`what a type needs before it joins the list, measured for ${type} · ${kernel}`, () => {
     it('one stored row per package for a name, and every /meta write door names the package: the save, the draft, the publish, the delete and the rollback', async () => {
       const p = await bothHold(type, environmentId);
+      if (hasOneDefinition(type)) {
+        await expect(p.save(HR, 'hr draft', { mode: 'draft' })).rejects.toMatchObject({ code: 'NAMESPACE_CONFLICT', status: 422 });
+        expectSecondRefused(await rollback(p, 3, HR));
+        expect(await p.rowsOf()).toEqual(BOTH);
+        await p.remove(HR);
+        // One definition is left, and each door names its package.
+        await p.save(CRM, 'crm draft', { mode: 'draft' });
+        await p.protocol.publishMetaItem({ type, name: CASES[type]!.name, packageId: CRM });
+        expect(await p.rowsOf()).toEqual([`${CRM}:active:crm draft`]);
+        expectOk(await rollback(p, 1, CRM));
+        expect(await p.rowsOf()).toEqual([`${CRM}:active:crm v1`]);
+        expect((await p.recorded()).slice(4).map((entry) => entry.slice(entry.indexOf(':') + 1))).toEqual([HR, CRM, CRM, CRM]);
+        return;
+      }
       await p.save(HR, 'hr draft', { mode: 'draft' });
       expect(await p.rowsOf()).toEqual([...BOTH, `${HR}:draft:hr draft`].sort());
       await p.protocol.publishMetaItem({ type, name: CASES[type]!.name, packageId: HR });
@@ -403,7 +437,11 @@ for (const type of TYPES) for (const [kernel, environmentId] of KERNELS) {
     it('a package\'s row beside the environment\'s own is two holders: refused, and the package named reads its own version', async () => {
       const p = await boot(type, environmentId);
       await p.lay('environment');
-      await p.save(HR, 'hr v1');
+      if (hasOneDefinition(type)) {
+        await expect(p.save(HR, 'hr v1')).rejects.toMatchObject({ code: 'NAMESPACE_CONFLICT', status: 422 });
+        await p.laidVersion(1, 'hr v1', HR);
+        await p.lay('hr v1', HR);
+      } else await p.save(HR, 'hr v1');
       expect(await p.rowsOf()).toEqual([':active:environment', `${HR}:active:hr v1`]);
       expectRefused(await p.door('GET', '/history'), 'RESOURCE_CONFLICT', 409);
       expect(await consoleHistory(p, HR)).toEqual([1]);

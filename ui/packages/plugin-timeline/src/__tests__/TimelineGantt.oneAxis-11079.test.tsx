@@ -73,10 +73,10 @@ function draw(schema: Record<string, unknown>): Drawn {
   );
   const drawn: Drawn = {
     columns: Array.from(
-      container.querySelectorAll<HTMLElement>('.border-r.text-xs.font-medium.text-center'),
+      container.querySelectorAll<HTMLElement>('.border-e.text-xs.font-medium.text-center'),
     ).map((n) => ({ label: n.textContent ?? '', width: n.style.width })),
     bars: Array.from(container.querySelectorAll<HTMLElement>('.absolute.h-8.rounded-md')).map((b) => ({
-      left: b.style.left,
+      left: b.style.insetInlineStart,
       width: b.style.width,
     })),
   };

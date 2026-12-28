@@ -58,7 +58,9 @@ function panel(panelSchema: Record<string, unknown>, ds: unknown) {
   );
 }
 
-const banner = () => document.body.querySelector('p.text-destructive');
+/** The texts of the notice a failed first read leaves in the grid's place, in order. */
+const failedRead = () =>
+  Array.from(screen.queryByTestId('md-lines-load-failed')?.querySelectorAll('span, button') ?? []).map((el) => el.textContent);
 
 describe('line-items chrome with no i18n provider (objectui#11145)', () => {
   it('a panel with no parent record bound reads the English sentence', async () => {
@@ -89,16 +91,16 @@ describe('line-items chrome with no i18n provider (objectui#11145)', () => {
   it('a failed load the server did not describe reads `Failed to load line items`', async () => {
     panel(PANEL, { getObjectSchema: vi.fn().mockResolvedValue(null), find: vi.fn().mockRejectedValue({}) });
 
-    await waitFor(() => expect(banner()?.textContent).toBe('Failed to load line items'));
+    await waitFor(() => expect(failedRead()).toEqual(['Failed to load line items', 'Retry']));
   });
 
-  it('a failed load the server described reads the server\'s words', async () => {
+  it('a failed load the server described adds the server\'s words', async () => {
     panel(PANEL, {
       getObjectSchema: vi.fn().mockResolvedValue(null),
-      find: vi.fn().mockRejectedValue(new Error('po_line is not readable')),
+      find: vi.fn().mockRejectedValue(Object.assign(new Error('po_line is not readable'), { httpStatus: 503 })),
     });
 
-    await waitFor(() => expect(banner()?.textContent).toBe('po_line is not readable'));
+    await waitFor(() => expect(failedRead()).toEqual(['Failed to load line items', 'po_line is not readable', 'Retry']));
   });
 
   it('a panel with no `childObject` reads the English hint, byte for byte, with the property as code', async () => {

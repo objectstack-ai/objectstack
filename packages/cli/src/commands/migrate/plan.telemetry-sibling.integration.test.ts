@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
+import { ONE_UTC_DAY } from '../../utils/__tests__/utc-day.js';
 
 /**
  * [#22579] `os migrate plan` / `apply` plan every object against the database
@@ -47,6 +48,10 @@ import Database from 'better-sqlite3';
  * pins `NODE_ENV=development`: a development boot on both sides, as `os dev`
  * followed by `os migrate plan` in that environment is. Development is the
  * mode that used to default the sibling on, so the control is read there.
+ *
+ * Every child reads one UTC day ({@link ONE_UTC_DAY}): `sys_activity` keeps one
+ * table per UTC day, so a midnight between a boot and the plan after it would
+ * leave the new day's table rightly pending.
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -116,6 +121,7 @@ function childEnv(f: Fixture, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv 
     OS_TELEMETRY_DISABLED: '1',
     OS_AUTH_SECRET: 'os22579-sibling-secret-at-least-32-characters',
     OS_LOG_LEVEL: 'warn',
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, ONE_UTC_DAY].filter(Boolean).join(' '),
     ...extra,
   };
 }

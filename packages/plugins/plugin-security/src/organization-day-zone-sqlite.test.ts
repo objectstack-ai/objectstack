@@ -20,11 +20,16 @@
  * - A caller judged through the `security` service with no zone on their context
  *   is completed by the engine's step (`engine-context-timezone.ts`), and so is
  *   a person explained in no organization.
+ * - The write check asked without a write, by the service's `canWriteObject`
+ *   and by the `validate()` preview, reads a field permission's `when` on the
+ *   day the insert reads it.
+ * - Both, and the service's other answers, come back inside a transaction the
+ *   context names only by its handle, on SQLite's one connection.
  * - Item 20's year edge: `1000-01-01` east of UTC is anchored in year 999.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { EngineAggregateOptions, EngineQueryOptions, FilterCondition } from '@objectstack/spec/data';
 import { TEMPORAL_CASES, TEMPORAL_NOW, TEMPORAL_ROWS, TEMPORAL_ZONE_AXIS } from '@objectstack/spec/data';
@@ -37,6 +42,7 @@ import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.j
 
 const OBJECT = 'qa_zone_event';
 const ROSTER = 'qa_zone_roster';
+const LOCKED = 'qa_zone_locked';
 const EAST = 'Asia/Shanghai';
 const WEST = 'America/New_York';
 
@@ -80,6 +86,17 @@ async function bootEngine() {
           since: { name: 'since', type: 'datetime' },
         },
         membershipKeys: { zone_event_ids: { userField: 'user', valueField: 'event', filter: "since >= '2026-07-29'", label: 'Events' } },
+      },
+      {
+        name: LOCKED, label: 'Locked', tenancy: { enabled: false },
+        fields: {
+          id: { name: 'id', type: 'text', primaryKey: true },
+          at: { name: 'at', type: 'datetime' },
+          note: { name: 'note', type: 'text' },
+          roster: { name: 'roster', type: 'lookup', reference: ROSTER },
+        },
+        // The preview resolves this related read only for a caller its write gate admits.
+        validations: [{ type: 'script', name: 'qa_zone_roster_open', message: 'closed', condition: "record.roster.user == 'nobody'" }],
       },
     ],
   } as never);
@@ -162,13 +179,18 @@ const KEY_SET = PermissionSetSchema.parse({
   rowLevelSecurity: [{ name: 'qa_zone_key_rule', object: OBJECT, operation: 'select', using: 'id in current_user.zone_event_ids' }],
 }) as PermissionSet;
 
+const LOCK_SET = PermissionSetSchema.parse({
+  name: 'qa_zone_lock', label: 'Lock', objects: { [LOCKED]: FULL, [ROSTER]: FULL },
+  fields: { [`${LOCKED}.note`]: { readable: true, editable: false, when: DAY_RULE } },
+}) as PermissionSet;
+
 const ADMIN_SET = PermissionSetSchema.parse({
   name: 'qa_zone_admin', label: 'Admin', objects: {}, systemPermissions: ['manage_users'],
 }) as PermissionSet;
 
 async function bootSecured(baseline: string | null = null) {
   const { engine, driver } = await bootEngine();
-  const sets = [DAY_SET, KEY_SET, ADMIN_SET];
+  const sets = [DAY_SET, KEY_SET, LOCK_SET, ADMIN_SET];
   const services: Record<string, unknown> = {
     manifest: { register: vi.fn() },
     objectql: engine,
@@ -278,5 +300,73 @@ describe('row access reads the day in the organization\'s zone', () => {
       ...member(ADMIN_SET.name, WEST), tenantId: 'org_west', systemPermissions: ['manage_users'],
     });
     expect(JSON.stringify(explained.readFilter)).toContain(eastStart);
+  });
+
+  it('the write check asked without a write answers what the insert answers, for a caller without a zone', async () => {
+    const { engine, security, table } = await bootSecured();
+    (engine as unknown as Record<symbol, unknown>)[Symbol.for('objectstack.objectql.contextTimezone')] =
+      async (context: { tenantId?: string }) => ({ ...context, timezone: context.tenantId === 'org_west' ? WEST : EAST });
+    await table(ROSTER).insert([{ id: 'r1', user: 'u_y', event: 'd_mid' }]);
+    // `note` is locked on the 28th. Each instant is on the 28th in one or two of the three zones.
+    const INSTANTS = ['2026-07-27T18:00:00.000Z', '2026-07-28T02:00:00.000Z', '2026-07-28T21:40:00.000Z', '2026-07-29T02:00:00.000Z'];
+    const caller = member(LOCK_SET.name);
+    let n = 0;
+    for (const [name, context, admits] of [
+      ['no zone, the deployment is on Shanghai', caller, [false, false, true, true]],
+      ['no zone, the organization is on New York', { ...caller, tenantId: 'org_west' }, [true, true, false, false]],
+      ['its own zone, UTC', { ...caller, timezone: 'UTC' }, [true, false, false, true]],
+    ] as const) {
+      for (const [i, at] of INSTANTS.entries()) {
+        const row = { at, note: 'x', roster: 'r1' };
+        const inserted = await engine.insert(LOCKED, { id: `l_${n++}`, ...row }, { context: { ...context } } as never)
+          .then(() => true, (e: { code?: string }) => { expect(e.code).toBe('PERMISSION_DENIED'); return false; });
+        const preview = await engine.validate(LOCKED, row, { mode: 'insert', context: { ...context } } as never);
+        expect({
+          inserted, service: await security.canWriteObject(LOCKED, 'insert', { ...context }, row), preview: preview.valid,
+        }, `${name}: ${at}`).toEqual({ inserted: admits[i], service: admits[i], preview: admits[i] });
+      }
+    }
+  });
+
+  it('a caller without a zone is answered inside a transaction named only by its handle, on one connection', async () => {
+    const { engine, security, table } = await bootSecured();
+    // The step as `ObjectQLPlugin` wires it, over settings that read the database.
+    let zoneReads = 0;
+    const settings = {
+      getMany: async () => {
+        zoneReads++;
+        await engine.find(ROSTER, { context: { isSystem: true } } as EngineQueryOptions);
+        return { timezone: { value: EAST } };
+      },
+      get: async () => undefined,
+    };
+    await new ObjectQLPlugin(engine).init({
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      registerService: vi.fn(), hook: vi.fn(), trigger: vi.fn(),
+      getService: (name: string) => {
+        if (name !== 'settings') throw new Error(`service not registered: ${name}`);
+        return settings;
+      },
+    } as never);
+    await table(ROSTER).insert([{ id: 'r1', user: 'u_y', event: 'd_mid' }]);
+    // The 29th in Shanghai, still the 28th in UTC: only the zone admits it.
+    const row = { at: '2026-07-28T21:40:00.000Z', note: 'x', roster: 'r1' };
+    const scoped = engine.createContext(member(LOCK_SET.name) as never);
+    const trx = await scoped.beginTransaction();
+    try {
+      // A person of their own for each answer: a zone is read once per person, then remembered.
+      const context = (set: string, userId: string) => ({ ...member(set), userId, transaction: trx?.handle });
+      const within = (answer: Promise<unknown>) => Promise.race([
+        answer, new Promise((resolve) => { setTimeout(() => resolve('waited for the connection'), 1_000); }),
+      ]);
+      expect({
+        service: await within(security.canWriteObject(LOCKED, 'insert', context(LOCK_SET.name, 'u_1'), row)),
+        preview: await within(engine.validate(LOCKED, row, { mode: 'insert', context: context(LOCK_SET.name, 'u_2') } as never).then((r) => r.valid)),
+        filter: JSON.stringify(await within(security.getReadFilter(OBJECT, context(DAY_SET.name, 'u_3')))),
+      }).toEqual({ service: true, preview: true, filter: expect.stringContaining('2026-07-27T16:00:00.000Z') });
+      expect(zoneReads).toBe(3);
+    } finally {
+      await scoped.rollbackTransaction(trx?.handle);
+    }
   });
 });

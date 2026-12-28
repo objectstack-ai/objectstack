@@ -102,6 +102,11 @@ export interface BackfillOptions {
   /** Write the conversions. Omit for a dry run (the default). */
   apply?: boolean;
   maxRecordsPerObject?: number;
+  /**
+   * Records whose file values the caller may not rewrite: read and counted,
+   * never converted, and no byte of theirs is uploaded.
+   */
+  leaveRecords?: ReadonlyArray<{ readonly object: string; readonly recordId: string }>;
 }
 
 export interface BackfillLogger {
@@ -260,6 +265,7 @@ export async function backfillFileReferences(
 ): Promise<BackfillReport> {
   const apply = options.apply === true;
   const maxPerObject = options.maxRecordsPerObject ?? 100_000;
+  const left = new Set((options.leaveRecords ?? []).map((r) => JSON.stringify([r.object, r.recordId])));
   const actions: BackfillAction[] = [];
   let scannedRecords = 0;
   let truncated = false;
@@ -309,6 +315,7 @@ export async function backfillFileReferences(
         const recordId = record?.id;
         if (recordId == null) continue;
         scannedRecords++;
+        if (left.has(JSON.stringify([object, String(recordId)]))) continue;
         // The organization of the record that HOLDS these bytes. Null on an
         // unwalled object, and on a legacy row that itself carries none — in
         // which case the new file stays unstamped rather than being invented

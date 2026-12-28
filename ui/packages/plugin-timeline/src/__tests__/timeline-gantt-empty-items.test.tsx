@@ -108,7 +108,7 @@ const EMPTY_GANTT = { type: 'timeline', variant: 'gantt', items: [] };
 
 /** The axis header cells the gantt branch emits, in order. */
 const axisOf = (container: HTMLElement): string[] =>
-  Array.from(container.querySelectorAll('.border-r.text-xs.font-medium.text-center')).map(
+  Array.from(container.querySelectorAll('.border-e.text-xs.font-medium.text-center')).map(
     (n) => n.textContent ?? '',
   );
 
@@ -260,9 +260,9 @@ describe('pin 4 — a NON-empty gantt is untouched by the empty-state guards (ob
     // short-circuited the normal arithmetic would still pass a tolerance
     // assertion and fail this one.
     expect(barStylesOf(container)).toEqual([
-      'left: 0%; width: 34.065934065934066%;',
-      'left: 34.065934065934066%; width: 65.93406593406593%;',
-      'left: 15.384615384615385%; width: 35.16483516483517%;',
+      'inset-inline-start: 0%; width: 34.065934065934066%;',
+      'inset-inline-start: 34.065934065934066%; width: 65.93406593406593%;',
+      'inset-inline-start: 15.384615384615385%; width: 35.16483516483517%;',
     ]);
 
     expect(rowLabelsOf(container)).toEqual(['Backend Development', 'Frontend Development']);
@@ -319,7 +319,7 @@ describe('pin 5b — `calculateBarDimensions` on a degenerate range (objectui#67
       <TimelineRenderer schema={{ type: 'timeline', variant: 'gantt', items: SAME_DAY } as any} />,
     );
 
-    expect(barStylesOf(container)).toEqual(['left: 0%; width: 3.225806451612903%;']);
+    expect(barStylesOf(container)).toEqual(['inset-inline-start: 0%; width: 3.225806451612903%;']);
     // The axis is still real, and still one bucket wide.
     expect(axisOf(container)).toEqual(['May 2024']);
   });
@@ -347,7 +347,7 @@ describe('pin 5b — `calculateBarDimensions` on a degenerate range (objectui#67
       />,
     );
 
-    expect(barStylesOf(container)).toEqual(['left: -58.620689655172406%; width: 110.34482758620689%;']);
+    expect(barStylesOf(container)).toEqual(['inset-inline-start: -58.620689655172406%; width: 110.34482758620689%;']);
     expect(axisOf(container)).toEqual(['Feb 2024']);
   });
 });

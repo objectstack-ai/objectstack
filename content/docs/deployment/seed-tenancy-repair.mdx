@@ -71,8 +71,8 @@ Two triggers, not one. Both call the same repair with the same guards.
 The second trigger is the one most operators will meet first, and it is not a
 boot at all. At `kernel:ready` on a fresh install no organization exists yet, so
 the boot hook can do nothing; the earliest it could act is the *next* restart —
-by which time the duplicates of this session have already been minted, and per
-the ruling they are not the platform's to renumber. `sys_organization` gaining
+by which time the duplicates of this session have already been minted, and
+they are not the platform's to renumber. `sys_organization` gaining
 its first row is exactly the event that makes the answer derivable, so the
 repair runs there too.
 
@@ -80,7 +80,7 @@ repair runs there too.
 `os migrate *` and `os meta *` boot the same stack, but they declare
 themselves out of this repair (`runPlatformMigrations: false`) — so a dry-run
 report cannot destroy the evidence it was run to collect. Only a boot that
-STARTS THE SERVER repairs. Before #9380 no self-hosted boot ran the repair at
+STARTS THE SERVER repairs. In earlier releases no self-hosted boot ran the repair at
 all: the hook was gated on the kernel having no environment id, and the
 standalone stack stamps `proj_local` on every boot, so the gate never opened.
 </Callout>
@@ -263,7 +263,7 @@ The log is the live view, and there are exactly three lines to look for.
 **It repaired something** — `info`:
 
 ```
-[metadata-protocol] seed/API tenancy split repaired for 3 object(s) (#8686):
+[metadata-protocol] seed/API tenancy split repaired for 3 object(s):
 untenanted seed rows adopted organization org_… and the '__global__' counter was
 merged into the organization-scoped one.
 ```

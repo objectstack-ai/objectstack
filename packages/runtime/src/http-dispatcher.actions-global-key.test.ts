@@ -182,7 +182,7 @@ describe('REST /actions — object-less ("global") action key (#3913)', () => {
         const res = await dispatcher.handleActions('/global/log_call', 'POST', {}, ctx());
 
         expect(res.response.status).toBe(404);
-        expect(res.response.body.error.message).toMatch(/has no declaration/i);
+        expect(res.response.body.error.message).toMatch(/^There is no action 'log_call' on 'global' that you can run\./);
         expect(executeAction).not.toHaveBeenCalled();
     });
 

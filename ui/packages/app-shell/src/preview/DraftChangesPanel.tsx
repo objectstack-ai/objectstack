@@ -123,11 +123,11 @@ import { readDraftChecks, type DraftCheck } from './flowDraftChecks.js';
 import { clearPublishChecksShown, markPublishChecksShown } from './publishChecksShown.js';
 // objectstack#27835 — a property by its label on the item type's form.
 import { formKeyLabel, labelSpellsKey } from './changeKeyLabels.js';
-import { createAuthenticatedFetch } from '@object-ui/auth';
+import { consoleApiFetch } from '../views/metadata-admin/metadataClientFactory.js';
 
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
+/** The console's shared fetch, authenticated: a read met by a starting system waits, a write is sent once. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
+  return consoleApiFetch()(input, init);
 }
 
 export interface DraftChangeEntry {
@@ -161,10 +161,10 @@ export interface DraftChangeEntry {
 }
 
 /** Pending drafts straight from the ADR-0033 `_drafts` endpoint. */
-async function listPendingDrafts(packageId?: string | null): Promise<DraftChangeEntry[]> {
+async function listPendingDrafts(packageId: string | null | undefined, signal: AbortSignal): Promise<DraftChangeEntry[]> {
   // Shared fetch (objectui#5801); the fold below stays HERE because this module
   // builds `/meta` item URLs from the type.
-  const rows = await fetchPendingDrafts(packageId);
+  const rows = await fetchPendingDrafts(packageId, signal);
   return rows
     .map((d) => ({
       // The one fold, at the one boundary where a stored spelling enters this
@@ -1133,7 +1133,7 @@ function ListEntryRows({
   const entryKeys = (keys: readonly string[]) =>
     keys.map((key) => formKeyLabel(type, `${listKey}.${key}`, locale) ?? key).join(', ');
   return (
-    <div className="ml-3 flex flex-col gap-0.5">
+    <div className="ms-3 flex flex-col gap-0.5">
       {diff.added.map((e) => (
         <FieldRow key={`+${e.id}`} kind="added" name={e.id} label={e.label} testId="draft-list-entry-row" />
       ))}
@@ -1340,7 +1340,7 @@ function EntryDetail({
             {backfill && candidate ? (
               // objectui#12929 — unchecked until the author checks it: nothing
               // is backfilled that was not asked for.
-              <div className="ml-3 flex items-center gap-1.5 py-0.5" data-testid="draft-backfill-option">
+              <div className="ms-3 flex items-center gap-1.5 py-0.5" data-testid="draft-backfill-option">
                 <Checkbox
                   id={id}
                   className="h-3.5 w-3.5"
@@ -1446,7 +1446,7 @@ function GeneratedGroup({
         })}
       </button>
       {open && (
-        <div className="ml-4 flex flex-col gap-0.5 opacity-80">
+        <div className="ms-4 flex flex-col gap-0.5 opacity-80">
           {rows.map((row) =>
             row.scope === 'field' ? (
               <FieldRow key={`g${row.kind}${row.name}`} kind={row.kind} name={row.name} label={labels?.get(row.name)} />
@@ -1568,11 +1568,10 @@ export function DraftChangesPanel({
   /**
    * The new-vs-update reads of the latest load are in flight
    * (objectstack-ai/objectstack#25894): a drill-in holds its published read
-   * until its entry is classified or they settle. Keyed by load generation, so
-   * an earlier load settling late does not end a later one's.
+   * until its entry is classified or they settle. A load that was ended leaves
+   * it alone, so an earlier load settling late does not end a later one's.
    */
   const [classifying, setClassifying] = useState(false);
-  const loadGenRef = useRef(0);
   /**
    * Author-time security findings that the publish door would REFUSE
    * (`7a90afdf9`). Surfaced here, next to the button, so the refusal is
@@ -1676,8 +1675,7 @@ export function DraftChangesPanel({
     });
   };
 
-  const load = useCallback(async () => {
-    const gen = ++loadGenRef.current;
+  const load = useCallback(async (signal: AbortSignal) => {
     setClassifying(true);
     setEntries(null);
     setError(null);
@@ -1687,7 +1685,8 @@ export function DraftChangesPanel({
     setBackfill(new Map());
     setNote('');
     try {
-      const listed = await listPendingDrafts(packageId);
+      const listed = await listPendingDrafts(packageId, signal);
+      if (signal.aborted) return;
       const drafts = include ? listed.filter(include) : listed;
       setEntries(drafts);
       // Mirror the publish door's own security-posture rule over these drafts.
@@ -1712,7 +1711,7 @@ export function DraftChangesPanel({
         language: language || (typeof document !== 'undefined' ? document.documentElement.lang : '') || undefined,
       }).then(
         (found) => {
-          if (loadGenRef.current === gen) setChecks(found);
+          if (!signal.aborted) setChecks(found);
         },
         () => undefined,
       );
@@ -1797,14 +1796,18 @@ export function DraftChangesPanel({
         }),
       ]);
     } catch (e) {
-      setError((e as Error).message);
+      if (!signal.aborted) setError((e as Error).message);
     } finally {
-      if (loadGenRef.current === gen) setClassifying(false);
+      if (!signal.aborted) setClassifying(false);
     }
   }, [packageId, include, language]);
 
   useEffect(() => {
-    if (open) void load();
+    if (!open) return;
+    // A close, another scope and a reload end the load, and its wait for a starting system.
+    const gone = new AbortController();
+    void load(gone.signal);
+    return () => gone.abort();
   }, [open, load, reloadKey]);
 
   /**
@@ -1937,7 +1940,7 @@ export function DraftChangesPanel({
                         onClick={() => toggleExpanded(key)}
                         aria-expanded={isExpanded}
                         title={isUnchanged ? noChangeText : undefined}
-                        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-muted/50"
+                        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-start hover:bg-muted/50"
                         data-testid="draft-entry-toggle"
                       >
                         {isExpanded ? (
@@ -2052,7 +2055,7 @@ export function DraftChangesPanel({
                   ) : (
                     <span className="text-[11px] font-medium text-amber-900 dark:text-amber-200">{heading}</span>
                   )}
-                  <ul className="mt-0.5 flex list-disc flex-col gap-1 pl-4">
+                  <ul className="mt-0.5 flex list-disc flex-col gap-1 ps-4">
                     {items.map((c, i) => (
                       <li
                         key={i}
@@ -2200,9 +2203,9 @@ export function DraftChangesPanel({
             data-testid="draft-changes-publish"
           >
             {publishing ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Rocket className="mr-1.5 h-3.5 w-3.5" />
+              <Rocket className="me-1.5 h-3.5 w-3.5" />
             )}
             {t('preview.changes.publishConfirm', { defaultValue: 'Publish all' })}
           </Button>

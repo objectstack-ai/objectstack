@@ -44,6 +44,7 @@ const MANIFEST = {
       acme_code: { type: 'text', label: 'Code', unique: true },
       acme_ro: { type: 'text', label: 'Read only', readonly: true },
       acme_lock: { type: 'text', label: 'Lock' },
+      business_unit: { type: 'text', label: 'Cost centre' },
     },
   }],
   permissions: [
@@ -179,7 +180,20 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     }
   });
 
-  it('a field added through the interface is not written, and is named', async () => {
+  it('[#44451] a field an administrator adds in the interface is saved like a package\'s', async () => {
+    const org = 'com.objectstack.organization-customization';
+    expect((await call(admin, 'POST', '/packages/ensure-organization-customization', {})).status).toBe(201);
+    const extension = { extend: 'sys_user', fields: { number__c: { type: 'text', label: 'Employee number' }, level__c: { type: 'number', label: 'Level' } } };
+    expect((await call(admin, 'PUT', `/meta/object_extension/sys_user?package=${org}`, extension)).status).toBe(200);
+    const { summary } = await importUsers({
+      mode: 'upsert', rows: ['old1', 'iface'].map((n) => ({ email: mail(n), number__c: `E-${n}`, level__c: '3', acme_badge: 'both' })),
+    });
+    expect(summary).toMatchObject({ created: 1, updated: 1, errors: 0, addedFields: { saved: 6, refused: 0 } });
+    expect(summary.ignoredColumns ?? []).toEqual([]);
+    for (const n of ['old1', 'iface']) expect(await user(n)).toMatchObject({ number__c: `E-${n}`, level__c: 3, acme_badge: 'both' });
+  });
+
+  it('a stored extension\'s field in any package but the organization\'s is not written, and is named', async () => {
     const custom = `${APP}.custom`;
     ql.registry.registerObject(
       { name: 'sys_user', _provenance: 'org', fields: { zz_stored: { type: 'text', label: 'Stored' } } }, custom, undefined, 'extend', 400,
@@ -241,6 +255,18 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     expect((await user('lock')).acme_lock).toBe('L');
   });
 
+  it('a package field named business_unit keeps the column: it is saved, and places nobody in a unit (#44077)', async () => {
+    const unit = await call(admin, 'POST', '/data/sys_business_unit', { name: 'Headquarters', code: 'HQ' });
+    expect(unit.status).toBe(201);
+    const { rows, summary } = await importUsers({ rows: [{ email: mail('centre'), business_unit: 'HQ' }] });
+    expect(rows[0]).toMatchObject({ action: 'created', addedFields: [{ field: 'business_unit', outcome: 'saved' }] });
+    expect(rows[0]).not.toHaveProperty('businessUnit');
+    expect(summary).toMatchObject({ ignoredColumns: [], businessUnits: { assigned: 0, unresolved: 0, refused: 0 } });
+    const row = await user('centre');
+    expect(row.business_unit).toBe('HQ');
+    expect(await ql.find('sys_business_unit_member', { where: { user_id: row.id }, context: SYS })).toEqual([]);
+  });
+
   it('a person who is no administrator, and a caller who is not signed in, are refused and nothing is written', async () => {
     const rows = [{ email: mail('intruder'), acme_badge: 'x' }, { email: mail('new1'), acme_badge: 'x' }];
     expect(await call(member, 'POST', IMPORT, { mode: 'upsert', passwordPolicy: 'none', rows }))
@@ -257,5 +283,8 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     expect((await call(admin, 'DELETE', `${INSTALL}/${APP}`)).status).toBe(200);
     const { summary } = await importUsers({ mode: 'upsert', rows: [{ email: mail('new1'), acme_badge: 'late' }] });
     expect(summary).toMatchObject({ updated: 1, addedFields: { saved: 0, refused: 0 }, ignoredColumns: [{ column: 'acme_badge', rows: 1 }] });
+    // And business_unit names a department again.
+    const { rows } = await importUsers({ mode: 'upsert', rows: [{ email: mail('centre'), business_unit: 'HQ' }] });
+    expect(rows[0]).toMatchObject({ action: 'updated', businessUnit: { businessUnit: 'HQ', outcome: 'assigned' } });
   }, 60_000);
 });

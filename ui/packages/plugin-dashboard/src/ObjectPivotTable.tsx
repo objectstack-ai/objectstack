@@ -126,6 +126,23 @@ export interface ObjectPivotTableProps {
 }
 
 /**
+ * The pivot's own filter as a cell's drill states it, so the rows counted and
+ * the rows listed are read by one filter: `find` drops a bare `null` of the
+ * object form, which the drill's composition says as "has no value". The array
+ * form loses nothing there and goes as it was written, as does a filter the
+ * composition cannot say.
+ */
+function asDrilled(filter: unknown): unknown {
+  if (Array.isArray(filter)) return filter;
+  try {
+    return composeDrillFilter(filter, undefined) ?? filter;
+  } catch (error) {
+    if (!(error instanceof FilterOperatorError)) throw error;
+    return filter;
+  }
+}
+
+/**
  * ObjectPivotTable — Async-aware wrapper around PivotTable.
  *
  * When `objectName` is provided and a `dataSource` is available via context
@@ -144,6 +161,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
 
   const [fetchedData, setFetchedData] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  // The read's own message; `''` when it threw something that carries none.
   const [error, setError] = useState<string | null>(null);
   // Per-field value→label maps and field-name→display-label mapping derived
   // from the referenced object's schema. Lets the pivot table render
@@ -167,7 +185,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
   // standard object/field translation conventions.
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
   const { objectLabel } = useObjectLabel();
-  const { language } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
 
   useEffect(() => {
     if (!dataSource || !schema.objectName) return;
@@ -254,7 +272,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
 
         if (typeof dataSource.find === 'function') {
           const results = await dataSource.find(schema.objectName, {
-            $filter: resolveFilterPlaceholders(schema.filter, filterScope),
+            $filter: resolveFilterPlaceholders(asDrilled(schema.filter), filterScope),
           });
           data = extractRecords(results);
         } else {
@@ -267,7 +285,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
       } catch (e) {
         console.error('[ObjectPivotTable] Fetch error:', e);
         if (isMounted) {
-          setError(e instanceof Error ? e.message : 'Failed to load data');
+          setError(e instanceof Error ? e.message : '');
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -353,7 +371,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
   }
 
   // Error state
-  if (error) {
+  if (error !== null) {
     return (
       <div className={cn('overflow-auto', className)} data-testid="pivot-error">
         {schema.title && (
@@ -365,7 +383,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
             <line x1="12" y1="8" x2="12" y2="12" />
             <line x1="12" y1="16" x2="12.01" y2="16" />
           </svg>
-          <p className="text-xs">{error}</p>
+          <p className="text-xs">{error || t('dashboard.dataLoadFailed', { defaultValue: 'Failed to load data' })}</p>
         </div>
       </div>
     );
@@ -379,7 +397,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
           <h3 className="text-sm font-semibold mb-2">{schema.title}</h3>
         )}
         <div className="flex flex-col items-center justify-center py-8 text-muted-foreground">
-          <p className="text-xs">No data source available for &ldquo;{schema.objectName}&rdquo;</p>
+          <p className="text-xs">{t('dashboard.noDataSourceFor', { defaultValue: 'No data source available for' })} &ldquo;{schema.objectName}&rdquo;</p>
         </div>
       </div>
     );
@@ -432,7 +450,7 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
     // repo's single filter sink `mergeFilterNodes`); it is not decided here.
     // `ObjectChart` was routed through the same seam by objectui#8944.
     const merged = drillComposition.filter;
-    const title = resolveDrillTitle(drillDown, drillEvent, schema.title || 'Details');
+    const title = resolveDrillTitle(drillDown, drillEvent, schema.title || t('dashboard.details', { defaultValue: 'Details' }));
     return (
       <DrillDownDrawer
         open

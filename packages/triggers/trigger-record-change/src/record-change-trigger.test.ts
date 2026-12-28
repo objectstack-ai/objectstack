@@ -29,6 +29,7 @@ interface RegisteredHook {
     handler: (ctx: HookContext) => unknown | Promise<unknown>;
     object?: string | string[];
     packageId?: string;
+    accessReads?: () => readonly unknown[];
 }
 
 /** Fake ObjectQL engine: records registerHook calls + supports unregister. */
@@ -36,7 +37,7 @@ function fakeEngine() {
     const hooks: RegisteredHook[] = [];
     const engine: RecordChangeDataEngine = {
         registerHook(event, handler, options) {
-            hooks.push({ event, handler, object: options?.object, packageId: options?.packageId });
+            hooks.push({ event, handler, object: options?.object, packageId: options?.packageId, accessReads: options?.accessReads });
         },
         unregisterHooksByPackage(packageId: string) {
             const before = hooks.length;
@@ -985,5 +986,30 @@ describe('RecordChangeTrigger materializes declared fields (#4953, services half
         // previous is still folded in as the base layer (that part doesn't
         // need field declarations) — only the null-fill step is skipped.
         expect(record.a).toBe('orig');
+    });
+});
+
+// ─── What a flow's hooks say of record access (#44353) ──────────────
+
+describe('RecordChangeTrigger tells the engine which of its hooks change no access', () => {
+    const answers = (event: string, over: Partial<RecordChangeDataEngine> = {}, bind: Partial<FlowTriggerBinding> = {}) => {
+        const { engine, hooks } = fakeEngine();
+        new RecordChangeTrigger(Object.assign(engine, over), silentLogger()).start(binding({ event, ...bind }), async () => {});
+        return Object.fromEntries(hooks.map((h) => [h.event, h.accessReads?.()]));
+    };
+    const runAwaitedAfterOpenUnitsCommit = (body: () => Promise<void>) => body();
+
+    it('an after-event flow runs once the unit has committed, so it changes none inside it', () => {
+        expect(answers('record-after-write', { runAwaitedAfterOpenUnitsCommit })).toEqual({ afterInsert: [], afterUpdate: [] });
+    });
+
+    it('on an engine without that seam it runs at once and says nothing', () => {
+        expect(answers('record-after-update')).toEqual({ afterUpdate: undefined });
+    });
+
+    it('a before-event flow may set any field, so it says nothing; the guard beside it only refuses', () => {
+        expect(answers('record-before-update', { runAwaitedAfterOpenUnitsCommit })).toEqual({ beforeUpdate: undefined });
+        expect(answers('record-after-update', { runAwaitedAfterOpenUnitsCommit }, { refuseWrite: () => undefined }))
+            .toEqual({ beforeUpdate: [], afterUpdate: [] });
     });
 });

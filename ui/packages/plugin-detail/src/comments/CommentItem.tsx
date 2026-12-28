@@ -7,13 +7,20 @@
  */
 
 import * as React from 'react';
-import { Button, Textarea, cn } from '@object-ui/components';
+import { Badge, Button, Textarea, cn } from '@object-ui/components';
 import { useDisplayLocale } from '@object-ui/i18n';
 import type { FeedItem } from '@object-ui/types';
 import { useDetailTranslation } from '../useDetailTranslation';
 import { CommentAuthorAvatar } from '../CommentAuthorAvatar';
 import { formatCommentTime } from './commentTime';
 import { CommentText } from './CommentText';
+
+/**
+ * What a surface says about a comment beside its time, such as the version of
+ * the file it was written on: every {@link CommentItem} under it draws the
+ * answer as a badge, and nothing for `undefined`.
+ */
+export const CommentMarkContext = React.createContext<(item: FeedItem) => string | undefined>(() => undefined);
 
 export interface CommentItemProps {
   item: FeedItem;
@@ -71,6 +78,7 @@ export const CommentItem: React.FC<CommentItemProps> = ({
   const { t } = useDetailTranslation();
   const locale = useDisplayLocale();
   const reactions = item.reactions ?? [];
+  const mark = React.useContext(CommentMarkContext)(item);
   return (
     <div
       {...(editing ? undefined : interactionProps)}
@@ -84,16 +92,21 @@ export const CommentItem: React.FC<CommentItemProps> = ({
       data-comment-id={String(item.id)}
       data-comment-target={targeted ? 'true' : undefined}
     >
-      <div className="flex min-h-5 items-center gap-2 pr-1">
+      <div className="flex min-h-5 items-center gap-2 pe-1">
         <CommentAuthorAvatar name={item.actor} avatarUrl={item.actorAvatarUrl} />
         <span className="truncate text-sm font-medium text-foreground">{item.actor}</span>
         <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-comment-when="">
           {formatCommentTime(item.createdAt, t, locale)}
         </span>
+        {mark && (
+          <Badge variant="secondary" className="shrink-0 whitespace-nowrap px-1.5 py-0 font-normal" data-comment-mark="">
+            {mark}
+          </Badge>
+        )}
         {item.edited && <span className="shrink-0 text-xs italic text-muted-foreground">{t('detail.edited')}</span>}
       </div>
       {actions}
-      <div className="pl-7">
+      <div className="ps-7">
         {editing && onSaveEdit ? (
           <CommentEditor
             initial={item.body ?? ''}
@@ -152,7 +165,13 @@ const CommentEditor: React.FC<{
   // traps the focus, and the trap takes it back. The effect runs after the
   // trap has let go.
   const box = React.useRef<HTMLTextAreaElement>(null);
-  React.useEffect(() => box.current?.focus(), []);
+  React.useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.focus();
+    // At the end of the comment: a box focused by script starts at its first letter.
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
   const [draft, setDraft] = React.useState(initial);
   const [saving, setSaving] = React.useState(false);
   const trimmed = draft.trim();

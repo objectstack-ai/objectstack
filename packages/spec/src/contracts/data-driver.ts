@@ -2,6 +2,7 @@
 
 import type { DriverOptions, DriverCapabilities } from '../data/driver.zod.js';
 import type { QueryAST } from '../data/query.zod.js';
+import type { IsolationLevel } from '../shared/enums.zod.js';
 import type { IntrospectedSchema } from './schema-diff-service.js';
 
 /**
@@ -94,6 +95,61 @@ export interface DriverIncrement {
   max?: number;
 }
 
+/**
+ * How firmly {@link IDataDriver.rowHoldFor} holds a row until the transaction
+ * ends.
+ *
+ * - `keep`: the row stays. Any number of transactions hold it so at the same
+ *   time, and an update of the row goes on beside them; a delete of it waits.
+ *   An update that changes a value under a unique index may wait like a delete.
+ * - `change`: this transaction updates the row later. Another update, `change`
+ *   and `remove` wait; `keep` does not.
+ * - `remove`: this transaction is about to delete the row. Everything waits,
+ *   `keep` too.
+ */
+export type DriverRowHold = 'keep' | 'change' | 'remove';
+
+/**
+ * How {@link IDataDriver.objectLockFor} takes the lock of an object. Any number
+ * of transactions hold it `shared` at the same time. `exclusive` is held alone:
+ * it waits for every other holder, and every other request waits for it.
+ */
+export type DriverObjectLockMode = 'shared' | 'exclusive';
+
+/** One request for the lock of an object. */
+export interface DriverObjectLockRequest {
+  mode: DriverObjectLockMode;
+  /** The open transaction that takes the lock and holds it to its end. */
+  transaction: unknown;
+  /**
+   * How long to wait for the lock, in milliseconds. `0` asks without waiting, and
+   * the answer may then be that it was not had. Any other wait that ends without
+   * the lock throws `LOCK_CONFLICT` (409). On PostgreSQL that is a refused
+   * statement: the transaction takes no further one until it is rolled back,
+   * wholly or to a savepoint. So wait inside a unit or a savepoint that is then
+   * undone, and send the whole operation again.
+   */
+  waitMs: number;
+}
+
+/**
+ * The answer to a {@link DriverObjectLockRequest}.
+ *
+ * - `held`: the transaction holds the lock. `isolationLevel` is the level it
+ *   runs at. What another holder committed before is seen by a later statement
+ *   of this transaction at `read_committed` alone, so a caller that reads after
+ *   the lock must look at it.
+ * - `not-needed`: this database keeps the writers in order without a lock, and
+ *   none was taken. A driver may answer so only where a transaction that wrote,
+ *   or read with a lock, keeps every other writer out to its end, as SQLite's
+ *   does. Where a caller cannot take that lock first, answer `undefined`.
+ * - `not-had`: somebody else holds it, or waits for it. Only for `waitMs: 0`.
+ */
+export type DriverObjectLockAnswer =
+  | { readonly lock: 'held'; readonly isolationLevel: IsolationLevel }
+  | { readonly lock: 'not-needed' }
+  | { readonly lock: 'not-had' };
+
 /** What {@link IDataDriver.incrementById} writes on one row, in one statement. */
 export interface DriverIncrementChange {
   /** The number fields to change, each by its amount. At least one. */
@@ -102,6 +158,26 @@ export interface DriverIncrementChange {
   set?: Record<string, unknown>;
   /** A condition the stored row must also meet, in the form `updateMany()` takes. */
   where?: DriverQuery['where'];
+}
+
+/** One record a save has written: which one, and what was done to it. No field values. */
+export interface StoredSaveRecord {
+  object: string;
+  id: string;
+  action: string;
+}
+
+/**
+ * [ADR-0119 D4] What a save that may be sent twice hands to
+ * {@link IDataDriver.beginShortTransaction}.
+ */
+export interface SaveReceipt {
+  /** Stands for the caller's key. Two saves with the same `id` are one save. */
+  id: string;
+  /** Stands for the content. The same `id` with another fingerprint is refused. */
+  fingerprint: string;
+  /** Read just before COMMIT, for the answer to a save that comes again. */
+  records?(): readonly StoredSaveRecord[];
 }
 
 /**
@@ -346,8 +422,8 @@ export interface IDataDriver {
    *   passes `min: 0`. A database that stores a float (SQLite) is exact while
    *   the stored number, the amount and the result have at most 15 digits,
    *   counted at the longer scale: 12.5 less 0.0000001 has 9.
-   * - **The number written is the number judged.** A driver refuses a column
-   *   it knows would round the result away (`NOT_IMPLEMENTED` / 501), such as a
+   * - **A change is not rounded away unseen.** A driver refuses a column
+   *   whose type it finds would do that (`NOT_IMPLEMENTED` / 501), such as a
    *   4-byte float, which stores 20000000 less 1 as 20000000. Past 2^53
    *   (9007199254740992) a JavaScript number, and an 8-byte float column, no
    *   longer hold every whole number, so an amount can be lost there: adding 1
@@ -361,6 +437,81 @@ export interface IDataDriver {
    * its declaration allows, is the caller's to settle before the call.
    */
   incrementById?(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null>;
+
+  /**
+   * A read of `object` that also holds the rows it returns until
+   * `options.transaction` ends, as firmly as `hold` says ({@link DriverRowHold}).
+   *
+   * A delete looks for the records that refer to it and then removes the
+   * record; a save checks that the records its links name exist and then
+   * writes. Without a hold the one can pass between the look and the write of
+   * the other, and a link to a deleted record is stored. So the engine takes
+   * `remove` before a delete looks, and `keep` before a save writes, each in the
+   * transaction of its own write.
+   *
+   * - **Inside a transaction only.** The read refuses options that carry none
+   *   (`PRECONDITION_REQUIRED` / 428): nothing would end the hold.
+   * - **Waits, then answers what is there.** A read that meets a hold it cannot
+   *   stand beside waits for that transaction to end. A row that was deleted by
+   *   then is not in the answer.
+   * - **A wait that fails throws**, and never answers without the rows: the
+   *   engine reads a missing row as a deleted record. A deadlock, or a lock that
+   *   is not free in time, is `LOCK_CONFLICT` (409); any other end of the wait,
+   *   such as a statement timeout, is the read's own fault. The engine ends the
+   *   transaction and does not try again; the caller sends the operation again.
+   * - **Assumes `READ COMMITTED`**: a later statement of the same transaction
+   *   sees what the transaction it waited for has committed. The delete relies
+   *   on it, because it looks for referring records after the wait. In a
+   *   transaction at `REPEATABLE READ` or `SERIALIZABLE` the hold is taken all
+   *   the same, but the look reads the older state and can miss the record that
+   *   a save has just committed.
+   * - **Answers `undefined`** when it cannot promise the hold for this object:
+   *   a database without such a lock, a table that is a view over parts. The
+   *   member itself is optional for the same reason. The engine then goes on
+   *   with the statements it would send without it, and the two can pass each
+   *   other as described above.
+   *
+   * `DriverOptions.lockRows` cannot say this: it is a yes or no, and its lock
+   * is the one of `change`.
+   *
+   * With `DriverOptions.skipLockedRows` in its options the read does not wait: it
+   * leaves out the rows its own hold would wait for. On SQLite it takes the
+   * file's write lock, for `keep` too, so there it answers every row or none.
+   * Only a direct caller can ask for that; the engine sends the option to no
+   * driver.
+   */
+  rowHoldFor?(
+    object: string,
+    hold: DriverRowHold,
+  ): ((query: DriverQuery, options: DriverOptions) => Promise<Record<string, unknown>[]>) | undefined;
+
+  /**
+   * A lock that is named by `object` and held by a transaction to its end, to
+   * keep two kinds of writers in order where no row stands for both (ADR-0172
+   * D2). A record write takes it `shared` before it reads the sharing rules of
+   * its object, and a write of such a rule takes it `exclusive`. When both have
+   * committed, one of them has seen the other.
+   *
+   * It locks no row and no table: a writer that does not ask is not stopped. The
+   * name is all that counts, and every process on one database, of whatever
+   * release, must make the same lock of the same name.
+   *
+   * - **Inside a transaction only.** A request without one is refused
+   *   (`PRECONDITION_REQUIRED` / 428). Rolling back a savepoint in which it was
+   *   taken may give it up or keep it, depending on the database.
+   * - **Served in turn.** A request waits for the holders and for those that
+   *   asked before it, and for none that asks later, so a stream of `shared`
+   *   requests does not keep an `exclusive` one waiting for good. A transaction
+   *   that holds the lock has it again at once.
+   * - **Two statements.** What the lock protects is read in a statement sent
+   *   after the answer. Asked for in one statement with the lock, a read answers
+   *   from before the wait.
+   *
+   * **`undefined`, or no such member, means that this database cannot keep the
+   * order**, and the caller must not serve what depends on it. A database that
+   * keeps it without a lock says so in its answer (`not-needed`).
+   */
+  objectLockFor?(object: string): ((request: DriverObjectLockRequest) => Promise<DriverObjectLockAnswer>) | undefined;
 
   /** Delete multiple records matching a query (optional) */
   deleteMany?(object: string, query: DriverQuery, options?: DriverOptions): Promise<number>;
@@ -414,6 +565,22 @@ export interface IDataDriver {
     options?: DriverOptions,
     afterCollision?: unknown,
   ): Promise<string[][]>;
+
+  /**
+   * Whether the database makes the key of a new row of `object` that is sent
+   * without an `id`, so that no key the caller makes up would be stored: an
+   * identity or auto-increment column, a `serial`, SQLite's
+   * `INTEGER PRIMARY KEY`. It answers what `create()` does with such a row.
+   *
+   * A bulk writer asks before it writes. Where the answer is `false` it may
+   * name each row itself, and after a lost answer ask by that name which rows
+   * were stored. Where it is `true` nothing tells its row from another's, so
+   * it must not send the row a second time.
+   *
+   * Optional: a driver that omits it takes the caller's key on every object it
+   * serves, and callers read "absent" as `false`.
+   */
+  databaseMakesKey?(object: string, options?: DriverOptions): Promise<boolean>;
 
   // ===========================================================================
   // Temporal Storage Convention (ADR-0053 D-A1/D-A2, #3912)
@@ -473,9 +640,46 @@ export interface IDataDriver {
    * instead of calling this. `driverSupportsTransactions()` in
    * `data/driver.zod.ts` is the one predicate that answers the question.
    *
+   * [#44872] `isolationLevel` is a request the driver answers for. The
+   * transaction runs at that level, or at a stricter one where the database has
+   * only that (SQLite is always serializable). A level the driver cannot give is
+   * refused with `NOT_IMPLEMENTED` / 501 before anything is opened, never
+   * replaced by a weaker one. Without the option the database's own default
+   * applies, and that differs: read committed on PostgreSQL, repeatable read on
+   * MySQL, where a plain read after a lock can then answer older data.
+   *
+   * The engine asks for `read_committed`. The in-memory driver has no isolation
+   * at all and takes every request.
+   *
    * @returns A transaction handle to pass via `options.transaction`.
    */
-  beginTransaction(options?: { isolationLevel?: string }): Promise<unknown>;
+  beginTransaction(options?: { isolationLevel?: IsolationLevel }): Promise<unknown>;
+
+  /**
+   * [ADR-0119 D4] Open a short write transaction for ONE save, on a transport
+   * that has no ordinary one. `commit` and `rollback` end it, and the handle
+   * travels in `options.transaction` like any other.
+   *
+   * Called only where `supports.shortTransactions` is set
+   * (`driverSupportsShortTransactions()`). A driver that implements it:
+   *
+   *  - ends the transaction by itself after a few seconds, because every other
+   *    write to the database waits meanwhile;
+   *  - gives up when the database was not free within `maxWaitMs`;
+   *  - refuses every later statement of one that has ended, and never sends it
+   *    outside the transaction;
+   *  - answers a COMMIT whose outcome it does not know with the code
+   *    `ERR_TRANSACTION_OUTCOME_UNKNOWN`, never as rolled back;
+   *  - with a `receipt`, stores one save per `receipt.id`. When it is stored
+   *    already, this call throws and nothing runs: an error that carries the
+   *    stored records in `storedSaveRecords`, or `ERR_IDEMPOTENCY_KEY_REUSED`
+   *    when the content differs. `commit` throws the same, with this save rolled
+   *    back, when its own COMMIT was lost and another save took the key meanwhile;
+   *  - when it ended by itself, says why in the handle's `endedEarly`, an
+   *    `Error`. The engine answers the save with that, and not with what a
+   *    check inside made of a read that was refused.
+   */
+  beginShortTransaction?(options?: { maxWaitMs?: number; receipt?: SaveReceipt }): Promise<unknown>;
 
   /** Commit the transaction */
   commit(transaction: unknown): Promise<void>;
@@ -534,8 +738,9 @@ export interface IDataDriver {
    * budget, so registration has to be pure in-memory bookkeeping. Idempotent —
    * the engine re-drives it after every metadata reload.
    *
-   * Optional: drivers whose encoding does not depend on declared field types
-   * (memory, mongodb) simply omit it, and the engine skips them.
+   * Optional: a driver that needs nothing from the declaration on such a start
+   * (memory) simply omits it, and the engine skips it. `driver-mongodb` takes
+   * only the objects it does not serve from it (`unique: 'company'`).
    */
   registerObjectMetadata?(schemas: unknown[]): void | Promise<void>;
 

@@ -35,6 +35,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// The source reaches it through a dynamic import; its first load is paid here, not
+// in a clocked window (`pnpm check:test-source-alias`).
+import '@objectstack/driver-sql';
 import type { IntrospectedSchema } from '@objectstack/spec/contracts';
 import { injectedSystemColumnDefs } from '@objectstack/spec/data';
 import {
@@ -43,7 +46,7 @@ import {
   type ObjectLike,
 } from '../external-datasource-service.js';
 
-const ANCHORS = ['organization_id', 'created_by', 'updated_by', 'owner_id', 'owning_business_unit_id'];
+const ANCHORS = ['organization_id', 'created_by', 'updated_by', 'owner_id'];
 
 const remoteSchema = (): IntrospectedSchema =>
   ({

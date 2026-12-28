@@ -191,9 +191,9 @@ describe('「Compare with previous period」 on a report (objectstack-ai/objects
   it.each([['bar'], ['line']])(
     'is not offered on a %s chart whose x axis is the window\'s own date dimension',
     async (type) => {
-      // The earlier window is the same number of days just before; on its own
-      // date axis its buckets would pair by position and can land on the
-      // wrong period, so the switch is not drawn and nothing is compared.
+      // On the window's own date axis the two windows' buckets pair by position
+      // and can land on the wrong period (a hand-picked range by month), so the
+      // switch is not drawn and nothing is compared.
       const src = makeSource();
       renderReport(
         {
@@ -303,6 +303,25 @@ describe('「Compare with previous period」 on a report (objectstack-ai/objects
     fireEvent.click(compareSwitch());
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('compareTo needs a dated window to shift');
+  });
+
+  // objectstack#45811 — the words a dashboard tile over the same window shows.
+  it.each([
+    ['this_month', 'en', 'Amount · vs previous month'],
+    ['last_quarter', 'en', 'Amount · vs previous quarter'],
+    ['this_quarter', 'zh-CN', 'Amount · 较上季度'],
+    ['this_week', 'en', 'Amount · vs previous period'],
+  ])('over %s (%s) the comparison series reads "%s"', async (defaultRange, language, words) => {
+    const src = makeSource();
+    renderReport(
+      { ...BASE, dateRange: { dimension: 'close_date', defaultRange }, chart: { type: 'bar', xAxis: 'stage', yAxis: 'amount' } },
+      src,
+      { language },
+    );
+    await waitFor(() => expect(chartProps?.schema?.series).toBeDefined());
+    fireEvent.click(compareSwitch());
+    await waitFor(() => expect(chartProps!.schema.series).toHaveLength(2));
+    expect(chartProps!.schema.series[1].label).toBe(words);
   });
 
   it('reads 「和上一期对比」 on a zh-CN console', async () => {

@@ -388,13 +388,15 @@ const SITES = [
     // The first two were added to the spec object at 17.5.0 and attached by objectui#11073;
     // the third is `checkDashboardWidgetChartMeasureArity` (the 17.6.0 dimensionless check,
     // renamed and given its single-series arm by objectstack `32d57690` in 17.7.0), attached
-    // by objectui#11717 for objectui#11334 / objectui#11417. Each reads only `type`,
-    // `options.stageOrder` / `dimensions` / `values` and `id`, the spec's own fields on this
+    // by objectui#11717 for objectui#11334 / objectui#11417; the fourth joined with the widget's
+    // `emptyState` (objectstack#44680). Each reads only `type`,
+    // `options.stageOrder` / `dimensions` / `values` / `emptyState` and `id`, the spec's own fields on this
     // node.
     attached: [
       'checkDashboardWidgetStageOrder',
       'checkDashboardWidgetMetricMeasureArity',
       'checkDashboardWidgetChartMeasureArity',
+      'checkDashboardWidgetEmptyState',
     ],
     // EMPTY since objectui#11717. It held `checkDashboardWidgetDimensionlessMeasureArity`,
     // OWED TO objectui#11334 (booked by objectui#11438 ruling A″, record 5968177777), until

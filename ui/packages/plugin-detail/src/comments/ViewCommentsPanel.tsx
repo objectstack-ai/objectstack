@@ -200,7 +200,7 @@ export const ViewCommentsPanel: React.FC<ViewCommentsPanelProps> = ({
               onClick={onLoadMore}
               data-view-comments-load-more=""
             >
-              {loadingMore && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+              {loadingMore && <Loader2 className="me-1.5 h-3.5 w-3.5 animate-spin" />}
               {loadMoreFailed ? t('detail.retryLoadFeed') : t('detail.viewCommentsLoadMore')}
             </Button>
           </div>
@@ -290,7 +290,7 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
       {onOpenRecord ? (
         <button
           type="button"
-          className="min-w-0 truncate rounded-sm text-left text-xs font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-w-0 truncate rounded-sm text-start text-xs font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={recordLabel}
           aria-label={recordLabel}
           onClick={() => onOpenRecord(thread.recordId)}
@@ -302,7 +302,7 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
         <span className="min-w-0 truncate text-xs font-medium text-foreground">{recordName}</span>
       )}
       {resolved && (
-        <span className="ml-auto flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground" data-comment-resolved-mark="">
+        <span className="ms-auto flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground" data-comment-resolved-mark="">
           <Check className="h-3.5 w-3.5" aria-hidden="true" />
           {t('detail.threadResolved')}
         </span>
@@ -325,7 +325,7 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
       <button
         type="button"
         aria-expanded={false}
-        className="mt-2 block w-full rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="mt-2 block w-full rounded-sm text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={onExpand}
         data-view-comment-expand=""
       >
@@ -338,7 +338,7 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
           </span>
         </span>
         {comment.body && (
-          <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words pl-7 text-sm leading-5 text-foreground" data-comment-body="">
+          <span className="mt-0.5 line-clamp-3 block whitespace-pre-wrap break-words ps-7 text-sm leading-5 text-foreground" data-comment-body="">
             <CommentText text={comment.body ?? ''} mentionLabels={mentionLabels} inline />
           </span>
         )}
@@ -346,7 +346,7 @@ const ViewCommentCard: React.FC<ViewCommentCardProps> = ({
       {replyCount > 0 && (
         <button
           type="button"
-          className="ml-7 mt-1.5 inline-flex h-6 items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="ms-7 mt-1.5 inline-flex h-6 items-center gap-1.5 rounded-sm text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-expanded={false}
           onClick={onExpand}
           data-comment-replies-summary=""

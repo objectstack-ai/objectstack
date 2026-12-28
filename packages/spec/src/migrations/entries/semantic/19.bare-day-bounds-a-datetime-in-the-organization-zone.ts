@@ -31,14 +31,14 @@ export const entry: SemanticMigration = {
     + 'alike. Where neither names a zone, or the effective zone is UTC, every filter answers as before. It is one '
     + 'day for a request, a flow, a calendar feed, a report and a sharing rule alike; a report that names a time zone of its '
     + 'own reads the day there, as its buckets do; work that names no organization reads the '
-    + 'deployment\'s day (under the single tenancy posture with exactly one organization, that organization\'s), an anonymous request stays on UTC, and today() in a flow\'s CEL expression still names the UTC day. ADR-0053 D-D1, amended 2026-12-23.',
+    + 'deployment\'s day (under the single tenancy posture with exactly one organization, that organization\'s), and an anonymous request stays on UTC. ADR-0053 D-D1, amended 2026-12-23.',
   acceptanceCriteria:
     'Read the effective time zone first: the organization\'s localization setting, else the deployment\'s default. An '
     + 'organization with no setting of its own still has one when the deployment\'s default is not UTC. If the effective '
     + 'zone is UTC, nothing to check. Otherwise find the filters, bulk updates, '
     + 'bulk deletes, row-level security policies, sharing rule criteria, flow filters and report filters that compare a datetime field '
     + 'with a bare day, and confirm that each means the organization\'s day; check first the policies and the bulk deletes, where a moved bound changes '
-    + 'who sees a record or which records go. Sharing rules with such criteria are evaluated once at the first start after the upgrade; evaluate '
-    + 'them again after a later change of the time zone. A list filtered to one day shows the records whose displayed date is '
+    + 'who sees a record or which records go. Sharing rules with such criteria are evaluated once at the first start after the upgrade, '
+    + 'and again whenever the time zone changes. A list filtered to one day shows the records whose displayed date is '
     + 'that day.',
 };

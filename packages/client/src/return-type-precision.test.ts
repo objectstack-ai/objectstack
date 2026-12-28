@@ -86,6 +86,7 @@ import type {
     AnalyticsResult,
     AutomationResult,
     DelegableScope,
+    CompanyCoverageAnswer,
     EffectiveAccess,
     FlowRuntimeState,
     FlowUnboundCause,
@@ -95,6 +96,7 @@ import type {
     SearchResult,
     ShareLink,
     SharingRuleRow,
+    ScheduledWorkState,
 } from '@objectstack/spec/contracts';
 import type { ActionDescriptor, ExecutionLog, FlowParsed } from '@objectstack/spec/automation';
 import type { ExplainDecision } from '@objectstack/spec/security';
@@ -145,6 +147,8 @@ export async function returnTypePrecisionPins(): Promise<void> {
     expectTypeOf(await client.security.describeDelegableScope()).toEqualTypeOf<DelegableScope>();
     // `res.json(await svc.describeEffectiveAccess(id, context))` — no envelope.
     expectTypeOf(await client.security.describeEffectiveAccess('u1')).toEqualTypeOf<EffectiveAccess>();
+    // `res.json(await svc.describeCompanyCoverage(body, context))` — no envelope.
+    expectTypeOf(await client.security.describeCompanyCoverage({ unitIds: ['bu_1'] })).toEqualTypeOf<CompanyCoverageAnswer>();
 
     // ── shape class 2: contract type inside a route-built ENVELOPE ───────
     // The census's highest-risk band: `sendOk(res, { tables })` means the
@@ -1457,6 +1461,7 @@ export async function returnTypePrecisionPins23859(): Promise<void> {
     expectTypeOf(await client.automation.getRuntimeStatus()).toEqualTypeOf<{
         flows: FlowRuntimeState[];
         total: number;
+        scheduledWork?: ScheduledWorkState;
     }>();
 
     // ── the optional fields a caller can now read, with the contract's own

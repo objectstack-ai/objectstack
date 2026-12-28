@@ -41,8 +41,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Die Organisation, zu der diese Gewährung gehört."
       },
       permission_set_package: {
-        label: "Permission Set Package",
-        help: "The app the permission set comes from. A grant names it to choose between apps that provide a set of the same name; otherwise the platform fills it in. Empty when the set was created here, or when more than one app provides a set of that name and the grant names none."
+        label: "App des Berechtigungssatzes",
+        help: "Die App, aus der der Berechtigungssatz stammt. Eine Gewährung nennt sie, um zwischen Apps zu wählen, die einen Satz gleichen Namens bereitstellen; andernfalls füllt die Plattform das Feld aus. Leer, wenn der Satz hier erstellt wurde oder wenn mehrere Apps einen Satz dieses Namens bereitstellen und die Gewährung keine nennt."
       },
       granted_by: {
         label: "Gewährt von",
@@ -132,7 +132,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "Delegiert von",
-        help: "Der Delegierende, dessen Befugnis diese Zeile trägt (职务代理). Eine Zeile mit gesetztem delegated_from ist selbst weder delegierbar noch selbst verlängerbar — Ketten werden in beide Richtungen abgeschnitten."
+        help: "Die Person, deren Befugnisse diese Zuweisung trägt, während jemand sie vertritt. Die Vertretung kann sie weder weiter delegieren noch selbst verlängern."
       },
       last_certified_at: {
         label: "Zuletzt zertifiziert am",
@@ -195,7 +195,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "Entscheidung für die Bereitstellung",
-        help: "True, wenn jemand mit manage_metadata den Vorschlag für die gesamte Bereitstellung angenommen oder ausgeblendet hat. Nur eine angenommene Zeile mit dieser Markierung erweitert die Position „Alle“; eine erledigte Zeile ohne sie wurde vom System vorgefunden oder von einem Mandantenadministrator entschieden, bevor die Annahme für die ganze Bereitstellung galt, und wird wieder geöffnet, sofern die Grundausstattung den Satz nicht schon enthält."
+        help: "True, wenn jemand, der Metadaten verwalten darf, den Vorschlag für die gesamte Bereitstellung angenommen oder ausgeblendet hat. Nur eine angenommene Zeile mit dieser Markierung erweitert die Position „Alle“; eine erledigte Zeile ohne sie wurde vom System vorgefunden oder von einem Mandantenadministrator entschieden, bevor die Annahme für die ganze Bereitstellung galt, und wird wieder geöffnet, sofern die Grundausstattung den Satz nicht schon enthält."
       },
       resolved_by: {
         label: "Entschieden von",

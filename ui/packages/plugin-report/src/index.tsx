@@ -29,6 +29,10 @@ export type {
   ExcelColumnConfig,
   ScheduleTriggerCallback,
 } from './LiveReportExporter';
+// objectstack#45170 — the report page's CSV/XLSX writer, for a table another
+// page has drawn (an action's result dialog).
+export { downloadDrawnTables } from './ReportExport';
+export type { DrawnTable, ReportExportCell, ReportTableExportFormat } from './ReportExport';
 
 // `mergeFilters` — the scope-filter combinator shared by the dataset report
 // path. The pre-9.0 client-side aggregation pipeline (`useReportData` + its

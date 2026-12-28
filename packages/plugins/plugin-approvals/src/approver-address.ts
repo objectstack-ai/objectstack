@@ -229,6 +229,20 @@ export function actingAddresses(caller: ActingCaller): string[] {
 }
 
 /**
+ * The position under which the default actor `caller` acts at `address`, or
+ * `undefined` where the address names no position they hold. Read where such a
+ * slot is then asked about by the company of the request's record
+ * (`ApproverHolders.positionSlotsOpenTo`): holding the position is what makes
+ * the slot reachable, and in an organization with several companies it is not
+ * all that decides.
+ */
+export function heldPositionAt(address: string, caller: ActingCaller | null | undefined): string | undefined {
+  const position = addressedPosition(address);
+  if (position === undefined) return undefined;
+  return (caller?.positions ?? []).some((held) => positionAddresses(held).includes(address)) ? position : undefined;
+}
+
+/**
  * The addresses ONE actor acts under, `actorId` exactly as `resolveActor`
  * returned it (so already proven to be the caller's own):
  *

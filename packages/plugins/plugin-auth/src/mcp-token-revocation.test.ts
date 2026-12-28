@@ -43,7 +43,8 @@
  *    the claim its authorization server signs in: in the second of a change,
  *    a token minted after it is admitted and one minted before it refused; a
  *    token with no claim, or an unreadable one, keeps the whole-second
- *    refusal.
+ *    refusal, and a claim later than the second of `iat` (a mint that crossed
+ *    a second boundary) reads as that second's last millisecond.
  */
 
 import { createRequire } from 'node:module';
@@ -529,14 +530,108 @@ describe("the password-change rule reads an MCP token's issue time in millisecon
     for (const claim of [
       String(second + 900), // not a number
       second + 900.5, // not whole milliseconds
-      second + 1_900, // outside the second its `iat` names, later
-      second - 100, // outside it, earlier
+      second + 1_900.5, // later than the second its `iat` names, and not whole milliseconds
+      String(second + 1_900), // later than it, and not a number
+      second - 100, // earlier than the second its `iat` names
+      second - 1, // earlier by one millisecond
       Number.NaN,
       Number.POSITIVE_INFINITY,
       null,
       {},
     ]) {
       expect(await admitsWithClaim(after, claim), `claim ${JSON.stringify(claim)}`).toBe(false);
+    }
+  }, 60_000);
+
+  /**
+   * One refresh whose mint crosses a second boundary: the provider reads the
+   * clock for `iat` at `iatMs`, and the clock moves to `claimMs` while it
+   * awaits its read of the resource policy, before it asks for the claims.
+   * `during` runs at that same await, before the clock moves.
+   */
+  async function refreshAcross(
+    r: Awaited<ReturnType<typeof rig>>, clientId: string, refreshToken: string, iatMs: number, claimMs: number,
+    during?: () => Promise<void>,
+  ): Promise<{ access_token: string; refresh_token: string }> {
+    const driver = r.driver as any;
+    const findOne = driver.findOne;
+    let crossed = 0;
+    driver.findOne = async function (object: string, ...rest: unknown[]) {
+      const row = await findOne.call(this, object, ...rest);
+      if (object === 'sys_oauth_resource' && crossed++ === 0) {
+        await during?.();
+        vi.setSystemTime(claimMs);
+      }
+      return row;
+    };
+    try {
+      vi.setSystemTime(iatMs);
+      const refreshed = await r.refresh(clientId, refreshToken);
+      expect(refreshed.status, JSON.stringify(refreshed.body)).toBe(200);
+      expect(crossed, 'the provider read the resource policy').toBeGreaterThan(0);
+      expect(decodeJwt(refreshed.body.access_token), 'the clock moved between the two reads')
+        .toMatchObject({ iat: Math.floor(iatMs / 1000), [MCP_ISSUED_AT_MS_CLAIM]: claimMs });
+      return refreshed.body;
+    } finally {
+      driver.findOne = findOne;
+    }
+  }
+
+  /** A connected client, `Date` frozen, a whole second a little ahead, and the password change as a step. */
+  async function frozen() {
+    const r = await rig();
+    const { clientId, cookie, refresh_token } = await r.connect();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const second = (Math.floor(Date.now() / 1000) + 3) * 1000;
+    const changePasswordAt = async (ms: number) => {
+      vi.setSystemTime(ms);
+      const changed = await r.postJson('/change-password', { currentPassword: PASSWORD, newPassword: `${PASSWORD}-changed` }, cookie);
+      expect(changed.status, await changed.clone().text()).toBe(200);
+      const auth: any = await (r.manager as any).getAuthContext();
+      const userId = String((await r.rowsAtRest('sys_user'))[0]!.id);
+      expect(await readCredentialChangedAt(auth.internalAdapter, userId), 'the change, in ms').toBe(ms);
+    };
+    return { r, clientId, refresh_token, second, changePasswordAt };
+  }
+
+  it.each([
+    ['just past the second of its `iat`', 1_000],
+    ['several seconds past it, on a loaded server', 4_250],
+  ])('⭐ a token minted after the change, whose claim is %s, is admitted', async (_where, claimOffset) => {
+    const { r, clientId, refresh_token, second, changePasswordAt } = await frozen();
+    await changePasswordAt(second + 289);
+    const minted = await refreshAcross(r, clientId, refresh_token, second + 995, second + claimOffset);
+    expect(await r.manager.verifyMcpAccessToken(minted.access_token), 'minted after the change').toMatchObject({ clientId });
+  }, 60_000);
+
+  it('⭐ the change in the last millisecond of the second still admits it, and a change one millisecond later refuses it', async () => {
+    const last = await frozen();
+    await last.changePasswordAt(last.second + 999);
+    const after = await refreshAcross(last.r, last.clientId, last.refresh_token, last.second + 999, last.second + 1_000);
+    expect(await last.r.manager.verifyMcpAccessToken(after.access_token), 'minted after the change').not.toBeNull();
+
+    // The change is in the next second, before the claim was written: the
+    // claim is never read as late as it is.
+    const next = await frozen();
+    const crossing = await refreshAcross(next.r, next.clientId, next.refresh_token, next.second + 995, next.second + 1_500,
+      () => next.changePasswordAt(next.second + 1_000));
+    expect(await next.r.manager.verifyMcpAccessToken(crossing.access_token), 'the change is in a later second than `iat`').toBeNull();
+  }, 60_000);
+
+  it('⭐ a token whose mint crossed a second BEFORE the change is refused', async () => {
+    const { r, clientId, refresh_token, second, changePasswordAt } = await frozen();
+    const minted = await refreshAcross(r, clientId, refresh_token, second + 995, second + 1_000);
+    expect(await r.manager.verifyMcpAccessToken(minted.access_token), 'control: no change yet').toMatchObject({ clientId });
+    await changePasswordAt(second + 1_001);
+    expect(await r.manager.verifyMcpAccessToken(minted.access_token), 'minted before the change').toBeNull();
+  }, 60_000);
+
+  it('a mint already running when the password changed is judged on its claim, in one second or across two', async () => {
+    for (const claimOffset of [900, 1_000]) {
+      const { r, clientId, refresh_token, second, changePasswordAt } = await frozen();
+      const minted = await refreshAcross(r, clientId, refresh_token, second + 100, second + claimOffset,
+        () => changePasswordAt(second + 400));
+      expect(await r.manager.verifyMcpAccessToken(minted.access_token), `claim at +${claimOffset} ms`).toMatchObject({ clientId });
     }
   }, 60_000);
 
@@ -574,6 +669,19 @@ describe("the password-change rule reads an MCP token's issue time in millisecon
     expect(issuedAtMsAccessTokenClaim({ grantType: undefined }, () => 1_700_000_000_123)).toEqual({});
     expect(mcpTokenIssuedAtMs(1_700_000_000, 1_700_000_000_123)).toBe(1_700_000_000_123);
     expect(mcpTokenIssuedAtMs(1_700_000_000, undefined)).toBe(1_700_000_000_000);
+  });
+
+  it.each([
+    ['the first millisecond of the second', 1_700_000_000_000, 1_700_000_000_000],
+    ['the last millisecond of the second', 1_700_000_000_999, 1_700_000_000_999],
+    ['the next second', 1_700_000_001_000, 1_700_000_000_999],
+    ['a much later second', 1_700_000_900_000, 1_700_000_000_999],
+    ['one millisecond before the second', 1_699_999_999_999, 1_700_000_000_000],
+    ['later, but not whole milliseconds', 1_700_000_001_000.5, 1_700_000_000_000],
+    ['later, but a string', '1700000001000', 1_700_000_000_000],
+    ['past the safe integers', Number.MAX_SAFE_INTEGER + 1, 1_700_000_000_000],
+  ])('the claim is held inside the second its `iat` names: %s', (_claim, claim, readAs) => {
+    expect(mcpTokenIssuedAtMs(1_700_000_000, claim)).toBe(readAs);
   });
 });
 

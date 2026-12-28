@@ -472,6 +472,70 @@ const sidebarLogicalInsetPatches = [
 }));
 
 /**
+ * The rows of the sidebar read with the page (objectstack#44676).
+ *
+ * The panel already sits on the side a right-to-left document starts from
+ * (`sidebarLogicalInsetPatches`), but upstream writes what is inside a row with
+ * physical sides: the text aligns `left`, so in Arabic an entry's name stood at
+ * the far end of its row, away from its icon; the action and the badge lie at
+ * `right-*`, over the icon; the line of a sub-menu runs along its far edge.
+ * Every one takes the logical name. In a left-to-right document each computes to
+ * the physical side it replaces, so nothing moves there.
+ *
+ * @type {LocalPatch[]}
+ */
+const sidebarReadingSidePatches = [
+  {
+    id: 'sidebar-reading-side-row-text',
+    reason: "Starts an entry's name beside its icon in either direction.",
+    find: 'overflow-hidden rounded-md p-2 text-left text-sm',
+    replace: 'overflow-hidden rounded-md p-2 text-start text-sm',
+  },
+  {
+    id: 'sidebar-reading-side-row-action-room',
+    reason: "Keeps the room for an entry's action at the end of the row, where the action lies.",
+    find: 'group-has-[[data-sidebar=menu-action]]/menu-item:pr-8',
+    replace: 'group-has-[[data-sidebar=menu-action]]/menu-item:pe-8',
+  },
+  {
+    id: 'sidebar-reading-side-group-action',
+    reason: "Puts a group's action at the end of its heading.",
+    find: '"absolute right-3 top-3.5 flex',
+    replace: '"absolute end-3 top-3.5 flex',
+  },
+  {
+    id: 'sidebar-reading-side-row-action',
+    reason: "Puts an entry's action at the end of its row, not over its icon.",
+    find: '"absolute right-1 top-1.5 flex',
+    replace: '"absolute end-1 top-1.5 flex',
+  },
+  {
+    id: 'sidebar-reading-side-row-badge',
+    reason: "Puts an entry's badge at the end of its row, not over its icon.",
+    find: '"pointer-events-none absolute right-1 flex h-5',
+    replace: '"pointer-events-none absolute end-1 flex h-5',
+  },
+  {
+    id: 'sidebar-reading-side-sub-menu',
+    reason: 'Draws the line of a sub-menu on the side its entries start from; its one-pixel shift is mirrored with it.',
+    find: 'translate-x-px flex-col gap-1 border-l border-sidebar-border',
+    replace: 'translate-x-px rtl:-translate-x-px flex-col gap-1 border-s border-sidebar-border',
+  },
+  {
+    id: 'sidebar-reading-side-sub-menu-row',
+    reason: "Mirrors the sub-menu entry's shift back over that line.",
+    find: '"flex h-7 min-w-0 -translate-x-px items-center',
+    replace: '"flex h-7 min-w-0 -translate-x-px rtl:translate-x-px items-center',
+  },
+  {
+    id: 'sidebar-reading-side-inset-gap',
+    reason: 'Keeps the gap between a collapsed panel and an `inset` page on the side the panel is.',
+    find: 'peer-data-[variant=inset]:ml-2 md:peer-data-[variant=inset]:ml-0',
+    replace: 'peer-data-[variant=inset]:ms-2 md:peer-data-[variant=inset]:ms-0',
+  },
+].map((patch) => ({ ...patch, issue: 'objectstack#44676', marker: patch.replace, occurrences: 1 }));
+
+/**
  * The sidebar phone-drawer accessible-name patches (objectstack#37018).
  *
  * Below the mobile breakpoint `Sidebar` renders a Sheet, a dialog whose `sr-only`
@@ -858,6 +922,41 @@ const calendarDisplayLocalePatches = [
     occurrences: 1,
   },
 ];
+
+/**
+ * The sides of the calendar follow the reading direction (objectstack#44676).
+ * In a right-to-left page a week starts on the right, so the physical corners
+ * rounded the inner edges of a range. Left to right each class computes to the
+ * side it replaces.
+ *
+ * @type {LocalPatch[]}
+ */
+const calendarReadingSidePatches = [
+  {
+    id: 'calendar-reading-side-caption-control',
+    reason: 'Puts the padding of the month and year boxes in the caption on the side the week is read from.',
+    find: 'items-center gap-1 rounded-md pl-2 pr-1 text-sm',
+    replace: 'items-center gap-1 rounded-md ps-2 pe-1 text-sm',
+  },
+  {
+    id: 'calendar-reading-side-week-ends',
+    reason: 'Puts the round corners at the two ends of a selected week on the side the week is read from.',
+    find: '[&:first-child[data-selected=true]_button]:rounded-l-md [&:last-child[data-selected=true]_button]:rounded-r-md',
+    replace: '[&:first-child[data-selected=true]_button]:rounded-s-md [&:last-child[data-selected=true]_button]:rounded-e-md',
+  },
+  {
+    id: 'calendar-reading-side-range-start',
+    reason: 'Puts the round corners of the first day of a range on the side the week is read from.',
+    find: '"bg-accent rounded-l-md"',
+    replace: '"bg-accent rounded-s-md"',
+  },
+  {
+    id: 'calendar-reading-side-range-end',
+    reason: 'Puts the round corners of the last day of a range on the side the week is read from.',
+    find: '"bg-accent rounded-r-md"',
+    replace: '"bg-accent rounded-e-md"',
+  },
+].map((patch) => ({ ...patch, issue: 'objectstack#44676', marker: patch.replace, occurrences: 1 }));
 
 /** The phone-only classes the close-touch-target family adds (objectstack#29107). */
 const PHONE_CLOSE_TOUCH_TARGET =
@@ -1334,6 +1433,15 @@ const drawerSurfacePatches = [
     marker: 'flex-col rounded-t-[1.25rem] border',
     occurrences: 1,
   },
+  {
+    id: 'drawer-header-reading-side',
+    issue: 'objectstack#44676',
+    reason: 'Starts the title of a drawer on the right in a right-to-left page; left to right it computes to the same side.',
+    find: 'grid gap-1.5 p-4 text-center sm:text-left',
+    replace: 'grid gap-1.5 p-4 text-center sm:text-start',
+    marker: 'grid gap-1.5 p-4 text-center sm:text-start',
+    occurrences: 1,
+  },
 ];
 
 /** Upstream's sheet overlay class string, and the same string patched. */
@@ -1348,6 +1456,31 @@ const SHEET_OVERLAY_PATCHED =
  *
  * @type {LocalPatch[]}
  */
+/**
+ * A sheet opens from the reader's side (objectstack#45420): `right` is the end of
+ * the page and `left` its start, so in a right-to-left page they trade places, the
+ * slide with them. A side an AUTHOR wrote is turned back where it is read
+ * (`renderers/overlay/sheet.tsx`, `DrawerForm`, `useActionModal`).
+ */
+const sheetReadingSidePatches = [
+  {
+    id: 'sheet-reading-side-left',
+    reason: 'Puts a `left` sheet at the start of the page, with its border and its slide.',
+    find: 'inset-y-0 left-0 h-full w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm',
+    replace:
+      'inset-y-0 start-0 h-full w-3/4 border-e data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left ' +
+      'rtl:data-[state=closed]:slide-out-to-right rtl:data-[state=open]:slide-in-from-right sm:max-w-sm',
+  },
+  {
+    id: 'sheet-reading-side-right',
+    reason: 'Puts a `right` sheet at the end of the page, with its border and its slide.',
+    find: 'inset-y-0 right-0 h-full w-3/4  border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm',
+    replace:
+      'inset-y-0 end-0 h-full w-3/4  border-s data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right ' +
+      'rtl:data-[state=closed]:slide-out-to-left rtl:data-[state=open]:slide-in-from-left sm:max-w-sm',
+  },
+].map((patch) => ({ ...patch, issue: 'objectstack#45420', marker: patch.replace, occurrences: 1 }));
+
 const sheetOverlaySurfacePatches = [
   {
     id: 'sheet-overlay-import',
@@ -1597,6 +1730,7 @@ export const LOCAL_PATCHES = {
     ...sheetCloseTouchTargetPatches,
     ...titleLinePatches('sheet', 'flex flex-col space-y-2 text-center sm:text-left'),
     ...sheetOverlaySurfacePatches,
+    ...sheetReadingSidePatches,
   ],
   dialog: [
     ...i18nCloseLabelPatches('Dialog'),
@@ -1618,10 +1752,11 @@ export const LOCAL_PATCHES = {
     ...sidebarOptionalContextPatches,
     ...sidebarOffcanvasStateQualifierPatches,
     ...sidebarLogicalInsetPatches,
+    ...sidebarReadingSidePatches,
     ...sidebarDrawerLabelPatches,
   ],
   slider: sliderThumbPassThroughPatches,
-  calendar: calendarDisplayLocalePatches,
+  calendar: [...calendarDisplayLocalePatches, ...calendarReadingSidePatches],
   'dropdown-menu': [
     ...menuRowStartPatches('dropdown-menu', { marks: 2, insets: 3 }),
     ...dropdownMenuRowTouchTargetPatches,

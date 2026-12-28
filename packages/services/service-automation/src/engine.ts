@@ -6,8 +6,8 @@ import type {
     ActionDescriptor,
     FlowRunSummary,
 } from '@objectstack/spec/automation';
-import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, SyncPurgeRequest, SyncPurgeStarted, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
-import type { FlowRegistration, RecordUpdateStart } from '@objectstack/spec/api';
+import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, ConnectorSourceTrialInput, SyncPurgeRequest, SyncPurgeStarted, SyncRunStarted, ScheduledWorkState, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
+import type { ConnectorSourceTrialReport, FlowRegistration, RecordUpdateStart } from '@objectstack/spec/api';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 // [ADR-0126 §7.3, #20761] "Does a code package ship this flow?" is NOT read
@@ -71,7 +71,7 @@ import type {
     FlowFunctionResolver,
     FlowObjectSchemaResolver,
     FlowUserGrantsResolver,
-    FlowTenantCurrencyResolver,
+    FlowTenantCurrencyResolver, FlowTimezoneResolver,
     FlowOrganizationLocaleResolver,
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
@@ -89,7 +89,7 @@ export {
     type FlowObjectSchemaResolver,
     type FlowUserGrants,
     type FlowUserGrantsResolver,
-    type FlowTenantCurrencyResolver,
+    type FlowTenantCurrencyResolver, type FlowTimezoneResolver,
     type FlowOrganizationLocaleResolver,
     type FlowRecordExpander,
 } from './engine-extension-contracts.js';
@@ -201,11 +201,11 @@ import {
 // [#38905 item 9] The flow slots own their state; the engine delegates to them.
 import { FlowSlotsModule, bindFlowSlots } from './engine-flow-slots.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
-import { ConnectorDoorsModule, type ConnectorPullSource, type SyncPurgeSource } from './engine-connector-doors.js';
+import { ConnectorDoorsModule, type ConnectorPullSource, type ConnectorPullStartSource, type SyncPullStartRequest, type SyncPurgeSource } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
 import { DispatchModule } from './engine-dispatch.js';
 // [#38905 item 3] The plugin extension registries own their state; the engine delegates to them.
-import { ExtensionsModule } from './engine-extensions.js';
+import { ExtensionsModule, type DeclaredConnectorSources } from './engine-extensions.js';
 // [#38905 item 4] Running a flow and the run log own their state; the engine delegates to them.
 import { RunModule } from './engine-run.js';
 // [#38905 item 5] Suspensions and resume own their state; the engine delegates to them.
@@ -373,6 +373,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.slots.refuseUnpackagedDefaultActive(...a),
             (...a) => this.extensions.activateFlowTrigger(...a),
             (...a) => this.extensions.deactivateFlowTrigger(...a),
+            (...a) => this.extensions.keepFlowTrigger(...a),
             (...a) => this.extensions.deriveTriggerBinding(...a),
             (...a) => this.extensions.resolveTriggerBinding(...a),
             (...a) => this.getActionDescriptor(...a),
@@ -445,7 +446,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.extensions.resolveCanonicalDescriptor(...a),
             (...a) => this.extensions.releaseSuspension(...a),
             (...a) => this.extensions.settleUnresumableSuspension(...a),
-            (...a) => this.extensions.executeNode(...a),
+            () => this.extensions,
         );
         this.run = new RunModule(
             options,
@@ -494,7 +495,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.enablement.isFlowEnabled(...a),
             (...a) => this.catalog.collectUndeclaredConfigKeys(...a),
             (...a) => this.suspension.resolveSuspendedNodeType(...a),
-            (...a) => this.suspension.claimAdvance(...a),
+            (...a) => this.suspension.claimMarkedAdvance(...a),
             (...a) => this.suspension.evictConsumedSuspension(...a),
             (...a) => this.suspension.forgetSuspendedRun(...a),
             (...a) => this.run.recordLog(...a),
@@ -602,14 +603,14 @@ export class AutomationEngine implements IAutomationService {
     /**
      * Read one dispatch claim (#14501): `null` when the key was never claimed.
      *
-     * A ledger that cannot answer — none attached, one predating #14501, or a
-     * read that throws — reports the key as UNCLAIMED rather than guessing.
-     * That is the availability-over-strict-once direction this ledger already
-     * takes everywhere else: the caller re-runs, it never refuses on a reading
-     * it could not make.
+     * A ledger that cannot answer reports the key as UNCLAIMED, never a guess.
      */
     readDispatch(key: string): Promise<FlowDispatchClaim | null> {
         return this.dispatch.readDispatch(key);
+    }
+    /** Many claims, in one read where the ledger can; a key never claimed is left out, `null` is "no outcome can be read". */
+    readDispatches(keys: readonly string[]): Promise<FlowDispatchClaim[] | null> {
+        return this.dispatch.readDispatches(keys);
     }
 
     /**
@@ -933,9 +934,9 @@ export class AutomationEngine implements IAutomationService {
      * carries only a currency its trigger supplied, and such a hole refuses
      * without one.
      */
-    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void {
-        return this.evaluation.setTenantCurrencyResolver(resolver);
-    }
+    setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void { return this.evaluation.setTenantCurrencyResolver(resolver); }
+    /** Wire the reading of a run's time zone; the contract is on `FlowEvaluation#setTimezoneResolver` (`./engine-evaluation.ts`). */
+    setTimezoneResolver(resolver: FlowTimezoneResolver | null): void { return this.evaluation.setTimezoneResolver(resolver); }
 
     /**
      * Wire the engine to the host's reader of the organization's language, the
@@ -968,9 +969,9 @@ export class AutomationEngine implements IAutomationService {
      * nodes use, scoped by the run's identity. Passing `null` detaches it (lookup
      * traversal in templates then stays unresolved).
      */
-    setRecordExpander(expander: FlowRecordExpander | null): void {
-        return this.evaluation.setRecordExpander(expander);
-    }
+    setRecordExpander(expander: FlowRecordExpander | null): void { return this.evaluation.setRecordExpander(expander); }
+    /** Wire the reading of whether a run stands in an open transaction; the contract is on `FlowEvaluation#setOpenTransactionProbe` (`./engine-evaluation.ts`). */
+    setOpenTransactionProbe(probe: (() => boolean) | null): void { return this.evaluation.setOpenTransactionProbe(probe); }
 
     /**
      * Resolve a named function for a `script` node, normalized to
@@ -1062,6 +1063,9 @@ export class AutomationEngine implements IAutomationService {
         return this.extensions.unregisterConnectorProvider(providerKey);
     }
 
+    /** What the automation plugin knows of its declared instances: which provider made one (served on its descriptor), and the test read of one. */ setDeclaredConnectorSources(sources: DeclaredConnectorSources | undefined): void { return this.extensions.setDeclaredConnectorSources(sources); }
+    /** `IAutomationService.trialConnectorSource`. Rejects on an engine no plugin attached {@link setDeclaredConnectorSources} to. */ trialConnectorSource(request: ConnectorSourceTrialInput): Promise<ConnectorSourceTrialReport> { return this.extensions.trialConnectorSource(request); }
+
     /** Resolve a provider factory by key, or `undefined` when none is installed. */
     getConnectorProvider(providerKey: string): ConnectorProviderFactory | undefined {
         return this.extensions.getConnectorProvider(providerKey);
@@ -1073,11 +1077,8 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Get a designer-facing descriptor for every registered connector — its
-     * identity plus the actions it exposes (input/output JSON Schema). Backs
-     * `GET /api/v1/automation/connectors` so the designer can fill the
-     * `connector_action` node's connector / action / input pickers (ADR-0022).
-     * Handlers are omitted — they are runtime code, not metadata.
+     * A designer-facing descriptor of every registered connector: its identity and its actions, without handlers. Backs
+     * `GET /api/v1/automation/connectors`, from which a designer fills the `connector_action` pickers (ADR-0022).
      */
     getConnectorDescriptors(): ConnectorDescriptor[] {
         return this.extensions.getConnectorDescriptors();
@@ -1251,11 +1252,10 @@ export class AutomationEngine implements IAutomationService {
      * @param options [#39282] `posture`, `strict` when omitted: the definition is refused for every rule,
      *   as at a write door. The automation plugin's arming steps pass `at-rest` for a body already
      *   published or stored, which arms past the rules of `AT_REST_TOLERATED_RULES` with findings,
-     *   warned once and served on {@link getFlowRegistration}.
+     *   warned once and served on {@link getFlowRegistration}. `keepUnchanged` keeps a held body this one only
+     *   repeats, and its trigger armed if that answers `isArmed` with `true`; any other is stopped and started.
      */
-    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed {
-        return this.catalog.registerFlow(name, definition, armedFrom, options);
-    }
+    registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed { return this.catalog.registerFlow(name, definition, armedFrom, options); }
 
     /** [#41942] {@link registerFlow}'s verdict on a write door's body, registering nothing; contract: `FlowCatalogModule.judgeFlowWrite`. */
     judgeFlowWrite(name: string, definition: unknown): FlowParsed { return this.catalog.judgeFlowWrite(name, definition); }
@@ -1890,12 +1890,12 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [#20281 stage ③] Attach the connector sync executor served as {@link pullConnectorSource}. The
+     * [#20281 stage ③] Attach the connector sync executor served as {@link pullConnectorSource}, and its `start`. The
      * automation plugin attaches it at `init()`, before it registers the engine as the `automation`
      * service: the executor resolves connectors against the instances the PLUGIN materialized.
      */
-    setConnectorPullSource(source: ConnectorPullSource | undefined): void {
-        return this.connectorDoors.setConnectorPullSource(source);
+    setConnectorPullSource(source: ConnectorPullSource | undefined, start?: ConnectorPullStartSource): void {
+        return this.connectorDoors.setConnectorPullSource(source, start);
     }
 
     /**
@@ -1905,6 +1905,9 @@ export class AutomationEngine implements IAutomationService {
     pullConnectorSource(request: ConnectorSourcePullRequest): Promise<ConnectorSourcePullResult> {
         return this.connectorDoors.pullConnectorSource(request);
     }
+
+    /** [ADR-0153 D7] Two members of `IAutomationService`: start a pull and answer its run; whether the schedules run here. */ startConnectorSourcePull(request: SyncPullStartRequest): Promise<SyncRunStarted> { return this.connectorDoors.startConnectorSourcePull(request); }
+    getScheduledWorkState(): ScheduledWorkState { return this.dispatch.getScheduledWorkState(); }
 
     /** [ADR-0153 D4] Attach the purge served as {@link purgeSyncedRows}, as {@link setConnectorPullSource} does the pull. */
     setSyncPurgeSource(source: SyncPurgeSource | undefined): void {
@@ -2298,7 +2301,7 @@ export class AutomationEngine implements IAutomationService {
         return this.suspension.hasSuspendedRun(runId);
     }
     /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); } /** [ADR-0093 D8.1] The organization a paused run belongs to, for the same doors. */ suspendedRunOrganization(runId: string) { return this.suspension.suspendedRunOrganization(runId); } /** [ADR-0093 D8.1] The run reads within `organizations`: `IAutomationService.runReadsWithin`. */ runReadsWithin(organizations: ReadonlyArray<string | null>) { return this.run.runReadsWithin(organizations); }
-    /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); }
+    /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); } /** Whether a paused run only needs to be continued: `IAutomationService.isSuspendedRunReadyToContinue`. */ isSuspendedRunReadyToContinue(runId: string, screenNodeId?: string) { return this.suspension.isSuspendedRunReadyToContinue(runId, screenNodeId); }
     /** [#43126] {@link suspendedRunFlow} for many runs, in one store read: see `SuspensionModule#suspendedRunFlows`. */ suspendedRunFlows(runIds: readonly string[]) { return this.suspension.suspendedRunFlows(runIds); }
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its
@@ -2639,10 +2642,10 @@ export class AutomationEngine implements IAutomationService {
      * Best-effort by design: a store outage reads as "no such run" (`null`),
      * matching the 404 this backs. A caller that must distinguish "gone" from
      * "unknown" before writing anything wants {@link hasSuspendedRun}, which
-     * throws instead.
+     * throws instead, or `options.strict`: see `SuspendedRunsModule#getSuspendedScreen`.
      */
-    getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
-        return this.suspension.getSuspendedScreen(runId);
+    getSuspendedScreen(runId: string, options?: { strict?: boolean }): Promise<ScreenSpec | null> {
+        return this.suspension.getSuspendedScreen(runId, options);
     }
 
     // ── DAG Traversal Core ──────────────────────────────────

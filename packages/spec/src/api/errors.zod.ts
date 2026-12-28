@@ -234,6 +234,10 @@ export const FieldErrorCode = z.enum([
   // ADDS work for someone who cannot sign in, so it is refused (a value the
   // row already stores is not the write's, as for `reference_not_found`).
   'reference_user_banned',
+  // an import cell that names more than one unit of measure. Not
+  // `reference_ambiguous`: a unit is no record, and the way out is to write
+  // one unit's code, never a record id.
+  'unit_ambiguous',
   // declarative rules layered above the field's own type
   'rule_violation',             // a validation rule said no
   'json_schema_violation',      // a declared JSON Schema said no

@@ -2,7 +2,9 @@
 
 /**
  * Commit 2d8b92ff1 — the Phase 3a-destructive gate's REACHABLE TYPE SET is `object`
- * alone, and this file is the measurement that says so.
+ * and `object_extension` (§5), never `field`, and this file is the measurement
+ * that says so. An extension is the one other body that holds a `fields` map
+ * whose entries are columns; `field` is not, for the two reasons below.
  *
  * ## Why a type set needs a pin at all
  *
@@ -17,7 +19,7 @@
  *
  * Deleting the limb fixes the reading once. This file is what stops it
  * growing back, because a condition is not self-documenting: the next author
- * to see `singularType === 'object'` next to a detector that says "field" in
+ * to see a condition without `field` next to a detector that says "field" in
  * every message has an obvious-looking one-word repair available.
  *
  * ## The two independent reasons, each with its own section
@@ -160,7 +162,7 @@ const objectRow = (name: string, fields: readonly string[]): Row => row({
     }),
 });
 
-function makeKernel(seed: Row[] = [], artifacts: Record<string, unknown> = {}) {
+function makeKernel(seed: Row[] = [], artifacts: Record<string, unknown> = {}, packages: Record<string, unknown> = {}) {
     const rows = new Map<string, Row>();
     for (const r of seed) rows.set(r.id, r);
     /** Every `sys_metadata` mutation the engine was asked for, in order. */
@@ -204,6 +206,9 @@ function makeKernel(seed: Row[] = [], artifacts: Record<string, unknown> = {}) {
             getItem: () => undefined,
             // A hit here means the name is shipped by a code package.
             getArtifactItem: (t: string, n: string) => artifacts[`${t}|${n}`],
+            // The installed packages; none unless a case names some.
+            getPackage: (id: string) => packages[id],
+            getAllPackages: () => Object.values(packages),
             removeRuntimeShadow: () => false, removeOverlayEntry: () => {}, uninstallPackage: () => {},
         },
     };
@@ -618,5 +623,50 @@ describe('[#24411 §4] the destructive diff reads the field\'s own storage decla
         expect(err.code).toBe('DESTRUCTIVE_CHANGE');
         expect(err.status).toBe(409);
         expect(err.issues).toEqual([expect.objectContaining({ code: 'field_type_change', field: 'notes' })]);
+    });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// 5. `object_extension` reaches the gate, judged on its own live fields
+// ═══════════════════════════════════════════════════════════════════════════
+
+describe('[§5] an `object_extension` save is judged against the live extension', () => {
+    // The door's behaviour over a real store is pinned in
+    // `packages/runtime/src/domains/meta-object-extension-item.test.ts`; here,
+    // that the type reaches this gate and what the comparison is made of.
+    const PAIR = 'com.acme.crm.custom';
+    const fieldsMap = (fields: readonly string[]) => Object.fromEntries(fields.map((f) => [f, { type: 'text', label: f }]));
+    const extensionRow = (fields: readonly string[], packageId = PAIR) => row({
+        id: `row_ext_${packageId}`, type: 'object_extension', name: PARENT, package_id: packageId,
+        metadata: JSON.stringify({ extend: PARENT, fields: fieldsMap(fields) }),
+    });
+    const saveExtension = (protocol: any, fields: readonly string[], extra: Record<string, unknown> = {}) => save(protocol, {
+        type: 'object_extension', name: PARENT, packageId: PAIR, item: { extend: PARENT, fields: fieldsMap(fields) }, ...extra,
+    });
+    /** The pair, installed and writable, as the store's package door leaves it. */
+    const pairKernel = (seed: Row[]) => makeKernel(seed, {}, {
+        [PAIR]: { manifest: { id: PAIR, name: 'crm-custom', version: '0.1.0', type: 'app', namespace: 'crm_custom' }, enabled: true },
+    });
+    const codeOf = (r: Awaited<ReturnType<typeof save>>) => (r.outcome === 'threw' ? r.error.code : undefined);
+
+    it('refuses a dropped live field with the object save\'s envelope, and writes nothing', async () => {
+        const { protocol, writes } = pairKernel([extensionRow(['a__c', 'b__c'])]);
+        const r = await saveExtension(protocol, ['a__c']);
+
+        expect(r.outcome).toBe('threw');
+        const err = (r as { error: any }).error;
+        expect({ code: err.code, status: err.status }).toEqual({ code: 'DESTRUCTIVE_CHANGE', status: 409 });
+        expect(err.issues).toEqual([expect.objectContaining({ code: 'field_removed', field: 'b__c' })]);
+        expect(metadataWrites(writes)).toEqual([]);
+    });
+
+    it('is not asked about a field that another package\'s extension holds', async () => {
+        const { protocol } = pairKernel([extensionRow(['a__c']), extensionRow(['theirs'], 'com.acme.other')]);
+        expect(codeOf(await saveExtension(protocol, ['a__c']))).not.toBe('DESTRUCTIVE_CHANGE');
+    });
+
+    it('`force` carries the same save past the gate', async () => {
+        const { protocol } = pairKernel([extensionRow(['a__c', 'b__c'])]);
+        expect(codeOf(await saveExtension(protocol, ['a__c'], { force: true }))).not.toBe('DESTRUCTIVE_CHANGE');
     });
 });

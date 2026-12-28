@@ -145,6 +145,50 @@ Both `DatasetMeasureSchema` and `DatasetDimensionSchema` gain two optional keys.
 - Output: the `AnalyticsResult` (`rows`, `fields` with `label` and `type`, the drill sidecars as they are) plus a **`provenance`** block the tool composes from the dataset it resolved — `{ kind: 'dataset', dataset: { name, label }, measures: [{ name, label, description? }], dimensions: [{ name, label }], runtimeFilter?: <the caller's, echoed as sent> }` — and `rowCount`, `truncated`. The dataset's intrinsic `filter` is **not** echoed: it can name fields the caller was never admitted to read, and the 口径 it encodes is what the dataset's and the measure's `description` state in words — which is what D1 asks those sentences for. If the bridge's `diagnoseDelegation(object)` reports a narrowing, the statement rides along, as `query_records` carries it.
 - Refusals answer in the ADR-0112 envelope with the codes the door already uses: `NOT_FOUND`, `PERMISSION_DENIED`, `INVALID_FIELD`, `DATASET_INVALID`, and the 503 admission-unresolved shape. The tool invents no code.
 
+> **Note (2026-12-25, card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883); built by PR
+> [#43703](https://github.com/objectstack-ai/objectstack/pull/43703) for
+> [#43411](https://github.com/objectstack-ai/objectstack/issues/43411), merge `3894020fc`, PR
+> [#43923](https://github.com/objectstack-ai/objectstack/pull/43923) for
+> [#43847](https://github.com/objectstack-ai/objectstack/issues/43847), merge `d5e607ef6`, PR
+> [#45338](https://github.com/objectstack-ai/objectstack/pull/45338) for
+> [#45042](https://github.com/objectstack-ai/objectstack/issues/45042), merge `727fbf199`, and PR
+> [#45536](https://github.com/objectstack-ai/objectstack/pull/45536) for
+> [#45369](https://github.com/objectstack-ai/objectstack/issues/45369), merge `8d9aaa052`) — the `provenance` block of
+> a `query_dataset` answer carries three members beside the ones the literal above lists: `scope`, `dateRanges` and
+> `filterFields`.** The literal is left as written. The contract is
+> `packages/spec/src/ai/dataset-tools.zod.ts#DatasetProvenanceSchema`, and the block is composed in
+> `packages/services/service-analytics/src/dataset-tools.ts#composeProvenance`.
+>
+> - **`scope`: whose records the figures cover.** `visible_to_you` when a row-level restriction applied to this caller
+>   on an object the query read, or could not be ruled out; `all_records` only when the service answered that none
+>   applied (`packages/services/service-analytics/src/dataset-row-restriction.ts`). It says that a restriction applied
+>   or may have, never which one nor how many records it left out. The schema keeps the member optional, for an answer
+>   stored before it existed and for a producer that does not judge it; absence claims neither value.
+>
+> - **`dateRanges`: which date windows bound the figures.** One entry per `selection.timeDimensions[]` entry that
+>   carries a `dateRange`: the dimension's name and label, and the range as sent, a preset name or the two bounds,
+>   never resolved to the dates the query read. This also qualifies the literal's `dimensions`: that list holds the
+>   dimensions the figures are grouped by. A dimension that only bounds them by a date window is in `dateRanges` and
+>   not there, and one that does both is in both.
+>
+> - **`filterFields`: the labels the runtime filter may be shown by.** One entry per field `runtimeFilter` names that
+>   has a label to be shown by: a field that a dimension this caller may use labels, with that label, and, since PR
+>   #45536, a select field that stores several values, which no dimension can group by, under its own label. A select
+>   field's entry also lists the stored values the filter names, each with its option's label (`options`): a value
+>   compared by equality or by a list, and, on a field that stores several values, the member a `$contains` or
+>   `$notContains` names. `runtimeFilter` itself is still the caller's own, echoed as sent.
+>
+> - **Each of the three is left out when it has nothing to say**, never `null` and never an empty list, so an answer
+>   without them parses as before.
+>
+> - **What stands.** The dataset's own `filter` is still not echoed. The three members are facts for a reader to draw
+>   in its own words, and the spec declares no sentence for them, so M1 stands. The M1 amendment note of 2026-11-17
+>   says that the executor composes `sourceLine` from the answer's `provenance`. Between PR
+>   [#43348](https://github.com/objectstack-ai/objectstack/pull/43348) (merge `66abe4e29`) and PR #43703 the line
+>   stated a row restriction and the date windows, which the block did not carry. Since PR #43703 the line is composed
+>   from `provenance` alone (`packages/services/service-analytics/src/dataset-next-step.ts#composeDatasetSourceLine`),
+>   so that sentence holds as written, and the line and the block state one thing. No decision changes.
+
 ### D3 — The selection rule, and provenance the model cannot invent
 
 The rule is stated once here and carried in three places: the tool descriptions (for MCP clients), cloud's planner (the product's enforcement), and the D5 evaluation (the measurement).

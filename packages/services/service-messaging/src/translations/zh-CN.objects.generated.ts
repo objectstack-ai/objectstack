@@ -126,7 +126,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "投递 ID"
       },
       display_title: {
-        label: "Title",
+        label: "标题",
         help: "记录标题:投递通道及其所针对的人员;接收方不是用户时为该地址(读取时计算)"
       },
       notification_id: {
@@ -140,6 +140,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       recipient_user_id: {
         label: "接收用户",
         help: "此投递所针对的用户。接收方是没有对应用户的电子邮件地址或电话号码时为空。"
+      },
+      recipient_address: {
+        label: "接收地址",
+        help: "此投递发送到的电子邮件地址或电话号码。接收方是用户时为空(读取时计算)。"
       },
       channel: {
         label: "通道"
@@ -218,7 +222,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "偏好 ID"
       },
       display_title: {
-        label: "Title",
+        label: "标题",
         help: "记录标题:此开关适用的人员(或 All users)、主题和通道(读取时计算)"
       },
       user_id: {
@@ -347,7 +351,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "来源",
-        help: "来源域,如 'webhook' | 'flow'。UNIQUE(source, dedup_key)。"
+        help: "发出此请求的来源，例如 Webhook 或流程。"
       },
       ref_id: {
         label: "引用 ID",
@@ -355,7 +359,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "去重键",
-        help: "UNIQUE(source, dedup_key) 保证至多入队一次"
+        help: "用于保证同一请求只入队一次。在同一「来源」内唯一。"
       },
       label: {
         label: "标签",
@@ -383,7 +387,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       headers_json: {
         label: "请求头 JSON",
-        help: "Authored request headers for this delivery — the ordinary place a credential goes, so never returned on the generic data path. The dispatcher recovers it through the engine's privileged accessor on the claim path."
+        help: "为本次投递编写的请求头——凭据通常就放在这里，因此通用数据路径从不返回它。分发器在认领路径上通过引擎的特权访问器取回它。"
       },
       signature: {
         label: "HMAC 签名",
@@ -397,7 +401,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "分区",
-        help: "hash(ref_id) mod partitionCount——预计算以便低成本过滤"
+        help: "此次投递属于队列的哪个分区。提前算好，便于每个处理进程快速找到自己的投递。"
       },
       status: {
         label: "状态",
@@ -434,7 +438,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       error: {
         label: "错误",
-        help: "Why this row is not a delivered callout: the last transport error, or — on a row with 0 attempts — why the delivery could never be prepared."
+        help: "此行为何不是一次已送达的调用：最后一次传输错误；或者，对于尝试次数为 0 的行，投递为何始终无法准备好。"
       },
       record_change_chain: {
         label: "记录变更链",
@@ -492,12 +496,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         options: {
           ios: "iOS",
           android: "Android",
-          web: "Web"
+          web: "网页"
         }
       },
       app_id: {
         label: "应用 ID",
-        help: "令牌签发给的 iOS Bundle ID 或 Android 应用 ID。"
+        help: "令牌所属应用的标识：iOS 的套装 ID 或 Android 的应用 ID。"
       },
       locale: {
         label: "语言区域",

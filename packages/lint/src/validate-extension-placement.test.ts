@@ -123,6 +123,11 @@ describe('validateExtensionPlacement — a list the object already covers (#4166
     expect(findings[0].message).toContain(`its relatedLists names it as ${as}, so this entry's label / columns are not applied`);
   });
 
+  it('names a recordLink that is not applied beside the label / columns (#46178)', () => {
+    const [finding] = validateExtensionPlacement(stackWith([{ list: 'contract.account_id', recordLink: { recordId: 'owner_id' } }], account({ relatedLists: ['contract'] })));
+    expect(finding.message).toContain("so this entry's label / columns / recordLink are not applied");
+  });
+
   it('names nothing for a covered list with no label / columns, nor for one the object names by the same name (control)', () => {
     expect(validateExtensionPlacement(stackWith([{ list: 'contract.account_id' }], account({ relatedLists: ['contract'] })))).toEqual([]);
     expect(validateExtensionPlacement(stackWith([{ list: 'contract', label: 'Contracts' }], account({ relatedLists: ['contract'] })))).toEqual([]);

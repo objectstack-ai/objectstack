@@ -55,6 +55,18 @@
  * still give; it does not re-derive what current rows give, because that is
  * every dated membership there is.
  *
+ * ## What an administrator sees while dates wait
+ *
+ * A scheduled run that left people behind, or could not finish, is a FAILED run
+ * of the job ({@link passedDatesJobOutcome}), so the platform shows it as it
+ * shows any failing job: in Setup under Job Runs, with since when and for how
+ * many people, and in one notice to the administrators once it keeps failing.
+ * The next complete run is a `success`, and nothing waits any more.
+ *
+ * The catch-up run at boot is not a run of the job, so it has no row there. It
+ * needs none: the first scheduled run comes one interval later, takes the same
+ * dates again, and says what still waits.
+ *
  * ## One node of a cluster
  *
  * The job service leader-elects each scheduled fire, so one node runs it. The
@@ -64,7 +76,7 @@
  */
 
 import { isGrantActive, isUnitMembershipActive } from '@objectstack/core';
-import type { SharingRuleRow } from '@objectstack/spec/contracts';
+import type { JobRunOutcome, SharingRuleRow } from '@objectstack/spec/contracts';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { reprojectPrimaryBu } from './primary-bu-projection.js';
@@ -137,7 +149,8 @@ export interface PassedDateEngine {
 
 export interface PassedDateRecomputeDeps {
   engine: PassedDateEngine;
-  rules: RecipientMembershipRuleService;
+  /** `storesUnitRows`: does the rule store rows that name its unit? Absent, none does. */
+  rules: RecipientMembershipRuleService & { storesUnitRows?(rule: SharingRuleRow): boolean };
   queues?: QueueLookThrough;
   logger?: OptionalSharingLogger;
   /**
@@ -155,6 +168,8 @@ export interface PassedDateRecomputeDeps {
 export interface PassedDateRecomputeReport {
   /** `false` when the run could not be completed (stopped, a read failed, rules not all listed): the watermark did not move. */
   readonly completed: boolean;
+  /** `true` when the run ended because the process is stopping. */
+  readonly stopped: boolean;
   readonly rows: number;
   readonly people: number;
   readonly grantsCreated: number;
@@ -163,6 +178,43 @@ export interface PassedDateRecomputeReport {
   readonly primaryUnitsChanged: number;
   /** People whose recompute failed; the next run takes them again. */
   readonly failed: number;
+  /**
+   * Since when dates wait, ISO-8601. After a completed run, the earliest date
+   * that passed for a person who failed; after one that was not completed, the
+   * instant up to which every date is applied. `null` when nothing waits, or
+   * when no such instant is known (a first run).
+   */
+  readonly waitingSince: string | null;
+}
+
+/**
+ * What the job's run history records for a run. Nothing waits: `success`. A run
+ * that left people behind or could not finish THROWS, which is how a job says
+ * `failed`: a date that keeps waiting is then counted as a job that keeps
+ * failing, and the administrators are told. The schedule carries no retry
+ * policy, so the throw repeats nothing before the next interval. A run that the
+ * stopping process ended is `degraded`: it says nothing about the dates.
+ *
+ * The text is read by whoever may read the run history: it says since when and
+ * for how many people, and ⛔ names no person and no rule. The log line of the
+ * failure names them.
+ */
+export function passedDatesJobOutcome(report: PassedDateRecomputeReport): JobRunOutcome | undefined {
+  if (report.completed && report.failed === 0) return undefined;
+  const people = report.failed === 0 ? '' : ` for ${report.completed ? '' : 'at least '}${report.failed} ${report.failed === 1 ? 'person' : 'people'}`;
+  const since = report.waitingSince ? ` since ${report.waitingSince.slice(0, 16).replace('T', ' ')} (UTC)` : '';
+  const waiting = `Waiting${people}${since}`;
+  if (report.completed) {
+    throw new Error(
+      `${waiting}: the records shared with them and their primary unit do not follow the dates of a unit membership or `
+        + 'position assignment yet. The next run tries again. The server log says why it failed.',
+    );
+  }
+  const reason = `${waiting}: ${report.stopped ? 'the server stopped during the run' : 'the run could not finish'}. The records `
+    + 'shared with a person and their primary unit may not follow a unit membership or position assignment date that '
+    + `passed${since ? ' after that' : ''}. The next run starts from the same point.`;
+  if (report.stopped) return { outcome: 'degraded', reason };
+  throw new Error(`${reason} The server log says why it failed.`);
 }
 
 interface DatedRow {
@@ -170,7 +222,7 @@ interface DatedRow {
   /** The unit, or the position's name. */
   readonly recipient: string;
   readonly organizationId: string | null;
-  /** The earliest of its dates in the window, epoch ms. */
+  /** The earliest of its dates in the window, epoch ms; on a first run infinite for a row none of whose dates passed. */
   readonly passedAt: number;
 }
 
@@ -179,6 +231,9 @@ const text = (value: unknown): string | null => {
   const s = String(value);
   return s === '' ? null : s;
 };
+
+/** An instant as ISO-8601; `null` for none. */
+const isoOf = (at: number | null): string | null => (at !== null && Number.isFinite(at) ? new Date(at).toISOString() : null);
 
 const epochOf = (value: unknown): number => (
   value === null || value === undefined || value === '' ? Number.NaN : new Date(value as string | number | Date).getTime()
@@ -217,7 +272,8 @@ export class PassedDateRecompute {
   private async runOnce(): Promise<PassedDateRecomputeReport> {
     const { logger } = this.deps;
     const report = {
-      completed: false, rows: 0, people: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, primaryUnitsChanged: 0, failed: 0,
+      completed: false, stopped: false, rows: 0, people: 0, grantsCreated: 0, grantsUpdated: 0, grantsRevoked: 0, primaryUnitsChanged: 0,
+      failed: 0, waitingSince: null as string | null,
     };
     const cutoff = this.now();
     let failedAt = Number.POSITIVE_INFINITY;
@@ -228,6 +284,7 @@ export class PassedDateRecompute {
       // clock, so the dates between them are taken when they pass again.
       const after = watermark === null ? null : Math.min(watermark, cutoff) - PASSED_DATES_OVERLAP_MS;
       const people = new Set<string>();
+      const failedPeople = new Set<string>();
       for (const source of SOURCES) {
         const unitsAbove = new UnitsAbove(this.deps.engine);
         for await (const rows of this.datedRows(source, after, cutoff)) {
@@ -237,13 +294,15 @@ export class PassedDateRecompute {
             people.add(row.userId);
             if (failures.has(row.userId)) failedAt = Math.min(failedAt, row.passedAt);
           }
-          report.failed += failures.size;
+          for (const userId of failures) failedPeople.add(userId);
+          report.failed = failedPeople.size;
         }
       }
       report.people = people.size;
       report.completed = true;
     } catch (err: any) {
-      if (err instanceof PassStopped) return report;
+      report.waitingSince = isoOf(watermark);
+      if (err instanceof PassStopped) return { ...report, stopped: true };
       logger?.warn?.(
         '[sharing-rule] the pass over the unit memberships and position assignments whose dates passed could not be '
           + 'completed — until it is, a person whose membership or assignment ended may keep the sharing-rule access '
@@ -254,7 +313,8 @@ export class PassedDateRecompute {
     }
 
     // Judged after the work: rules listed short at any moment of it are owed.
-    if (this.deps.everyRuleListed?.() === false) return { ...report, completed: false };
+    if (this.deps.everyRuleListed?.() === false) return { ...report, completed: false, waitingSince: isoOf(watermark) };
+    report.waitingSince = isoOf(failedAt);
     if (report.failed === 0) await this.writeWatermark(cutoff);
     // Nothing before the earliest date that failed is owed again. A first run
     // has no window to fall back to, so it is repeated whole.
@@ -297,7 +357,7 @@ export class PassedDateRecompute {
             userId,
             recipient,
             organizationId: text(row.organization_id),
-            passedAt: dates.length > 0 ? Math.min(...dates) : (after ?? 0),
+            passedAt: dates.length > 0 ? Math.min(...dates) : (after ?? Number.POSITIVE_INFINITY),
           });
         }
         if (rows.length > 0) yield rows;
@@ -330,7 +390,7 @@ export class PassedDateRecompute {
         failures.add(userId);
         logger?.warn?.(
           '[sharing-rule] a membership or assignment date passed and the person\'s access could not be recomputed — it '
-            + 'stays as it was until the next run of the pass, which takes the person again',
+            + 'may not match that date until the next run of the pass, which takes the person again',
           { user: userId, object: source.object, ...what, error: err?.message ?? String(err) },
         );
       }
@@ -363,14 +423,17 @@ export class PassedDateRecompute {
     const chains = await unitsAbove.of(units);
     const chainOf = (unit: string): ReadonlySet<string> => chains.get(unit) ?? new Set([unit]);
     const every = new Set([...units].flatMap((unit) => [...chainOf(unit)]));
+    // [ADR-0170 D5] Left out where their rows name the unit: the date is asked for when a record is read.
+    const namingPeople = async (recipientType: 'business_unit' | 'unit_and_subordinates', recipientIds: ReadonlySet<string>) =>
+      (await rules.listEveryRule({ recipientType, recipientIds }, SYSTEM_CTX)).filter((rule) => !rules.storesUnitRows?.(rule));
     return [
       ...peopleOf(
-        await rules.listEveryRule({ recipientType: 'business_unit', recipientIds: units }, SYSTEM_CTX),
+        await namingPeople('business_unit', units),
         rows,
         (rule, row) => rule.recipient_id === row.recipient,
       ),
       ...peopleOf(
-        await rules.listEveryRule({ recipientType: 'unit_and_subordinates', recipientIds: every }, SYSTEM_CTX),
+        await namingPeople('unit_and_subordinates', every),
         rows,
         (rule, row) => chainOf(row.recipient).has(rule.recipient_id),
       ),

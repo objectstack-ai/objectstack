@@ -34,6 +34,9 @@ vi.mock('../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
   useCanAuthorMetadata: () => viewer.canAuthor,
 }));
 
+// Pay the source's dynamic import at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { AppNoAccessEmptyState, storedMenuIsEmpty } from '../AppNoAccessEmptyState';
 
 const PKG = 'com.example.visits';
@@ -58,11 +61,17 @@ function renderState(props: Partial<ComponentProps<typeof AppNoAccessEmptyState>
   );
 }
 
+/** The answer's own status region: the loading one stands there until the read lands. */
+async function answered() {
+  await screen.findByTestId('app-no-access-empty-state');
+  return screen.getByRole('status');
+}
+
 describe('an empty stored menu is said as such, not as missing access (objectstack#36748)', () => {
   it('a caller who can grant: the stored menu is read; empty ⇒ the empty-menu answer, opening Studio', async () => {
     const fetchMock = stubLayers(200, { effective: { name: 'visits', navigation: [] }, code: null });
     renderState();
-    const status = await screen.findByRole('status');
+    const status = await answered();
     expect(status).toHaveAttribute('data-reason', 'empty-menu');
     expect(status).toHaveTextContent('has nothing in its menu yet');
     expect(status).not.toHaveTextContent(/grant access/i);
@@ -77,7 +86,7 @@ describe('an empty stored menu is said as such, not as missing access (objectsta
     // read for (below), since `/layers` would serve them the pruned app.
     stubLayers(200, { effective: { navigation: [{ id: 'n', type: 'object', objectName: 'secret' }] } });
     renderState();
-    const status = await screen.findByRole('status');
+    const status = await answered();
     expect(status).toHaveAttribute('data-reason', 'no-navigation');
     expect(screen.getByTestId('app-no-access-open-setup')).toHaveAttribute('href', '/setup');
   });
@@ -85,7 +94,7 @@ describe('an empty stored menu is said as such, not as missing access (objectsta
   it('a failed read keeps the access answer', async () => {
     stubLayers(403, { success: false });
     renderState();
-    expect(await screen.findByRole('status')).toHaveAttribute('data-reason', 'no-navigation');
+    expect(await answered()).toHaveAttribute('data-reason', 'no-navigation');
   });
 
   it('a caller who cannot grant is never read for: the ask-an-administrator answer', () => {
@@ -106,6 +115,21 @@ describe('an empty stored menu is said as such, not as missing access (objectsta
     expect(screen.getByTestId('app-no-access-open-setup')).toHaveAttribute('href', '/setup');
     expect(screen.queryByTestId('app-empty-menu-open-studio')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  // objectstack#44777: a new blank app opens on this screen, and it drew nothing
+  // at all while the read was out.
+  it('while the stored menu is being read, the page says it is loading', async () => {
+    let answer: (res: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))));
+    renderState();
+    // One status region, whose text is on screen and not only in its name.
+    const loading = screen.getByRole('status');
+    expect(screen.getByTestId('app-no-access-pending')).toContainElement(loading);
+    expect(loading).toHaveTextContent('Loading…');
+    answer(new Response(JSON.stringify({ effective: { navigation: [] } }), { status: 200 }));
+    expect(await answered()).toHaveAttribute('data-reason', 'empty-menu');
+    expect(screen.queryByTestId('app-no-access-pending')).toBeNull();
   });
 
   it('storedMenuIsEmpty reads navigation and every area', () => {

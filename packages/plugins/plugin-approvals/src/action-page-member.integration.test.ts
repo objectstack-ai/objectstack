@@ -23,7 +23,9 @@
  *     consumed is consumed through the member twice over;
  *  4. the token is the only credential: no cookie or `Authorization` read;
  *  5. the composition: the member is on the started service, the mount is
- *     registered once where a raw app exists, and its absence is logged.
+ *     registered once where a raw app exists, and its absence is logged;
+ *  6. [#42846] the confirm page names the approver at both doors, and shows no
+ *     user id and no e-mail address, a reader of the page having no session.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -35,7 +37,7 @@ import type { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import type { ApprovalService } from './approval-service.js';
-import { REJECT_REASON_REQUIRED_COPY, renderConfirmPage, renderResultPage } from './action-link-pages.js';
+import { REJECT_REASON_REQUIRED_COPY, UNNAMED_APPROVER_COPY, renderConfirmPage, renderResultPage } from './action-link-pages.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 // Clocked windows measure behaviour, never loading. On an `ObjectKernel` the
 // core `i18n` fallback is present, so the plugin's `kernel:ready` hook imports
@@ -510,7 +512,7 @@ describe('the reject link asks for a reason — a blank one is refused on the pa
     const { reject } = await svc.issueActionTokens(requestId, APPROVER);
     const row = (await svc.getRequest(requestId, SYSTEM))!;
     const refusal = renderConfirmPage({
-      request: row, action: 'reject', approverId: APPROVER, token: reject, actPath: ACT_PATH, refusal: 'reason_required',
+      request: row, action: 'reject', approverName: undefined, token: reject, actPath: ACT_PATH, refusal: 'reason_required',
     });
     expect(refusal).toContain(REJECT_REASON_REQUIRED_COPY);
 
@@ -697,5 +699,63 @@ describe('a link is spent by a decision and by nothing else', () => {
     expect(page.status).toBe(200);
     expect(text(page)).toBe(renderResultPage('not_pending', (await svc.getRequest(requestId, SYSTEM))!));
     expect(await statusOf(requestId)).toBe('rejected');
+  });
+});
+
+describe('[#42846] the confirm page names the approver, and shows no id and no address', () => {
+  /** A directory where each account has the name given, and an address. */
+  async function withAccounts(objectql: ObjectQL, names: Record<string, string | null>) {
+    const text = (name: string) => ({ name, label: name, type: 'text' });
+    objectql.registry.registerObject(
+      { name: 'sys_user', label: 'User', fields: { name: text('name'), email: text('email') } } as any,
+      'approvals-test', 'approvals-test',
+    );
+    await (objectql as any).syncSchemas();
+    for (const [id, name] of Object.entries(names)) {
+      await objectql.insert('sys_user', { id, name, email: `${id}@example.com` }, { context: SYSTEM } as any);
+    }
+  }
+
+  /** Every confirm page of one request: both links opened, and a reject sent with no reason, at both doors. */
+  async function confirmPages(stack: Awaited<ReturnType<typeof bootStack>>, requestId: string) {
+    const { approve, reject } = await stack.svc.issueActionTokens(requestId, APPROVER);
+    const pages: string[] = [];
+    for (const request of [() => getRequest(approve), () => getRequest(reject), () => postRequest(rejectForm(reject, ' '))]) {
+      const member = await snapshot(await stack.svc.handleActionPage(request()));
+      expect(await snapshot(await stack.app!.fetch(request()))).toEqual(member);
+      pages.push(text(member));
+    }
+    return pages;
+  }
+
+  it('shows the names of the approver and the requester, escaped, on every confirm page', async () => {
+    const stack = await bootStack({ rawApp: true });
+    await withAccounts(stack.objectql, { [APPROVER]: 'Ann <Lee>', u_submitter: 'Bo Chen' });
+    const pages = await confirmPages(stack, await stack.openRequest());
+    for (const page of pages) {
+      expect(page).toContain('<b>Ann &lt;Lee&gt;</b>');
+      expect(page).toContain('<b>Bo Chen</b>');
+      expect(page).not.toMatch(/u_approver|u_submitter|@example\.com/);
+    }
+  });
+
+  it('an account with no name is told in words, never by its id or its address', async () => {
+    const stack = await bootStack({ rawApp: true });
+    await withAccounts(stack.objectql, { [APPROVER]: null, u_submitter: null });
+    const pages = await confirmPages(stack, await stack.openRequest());
+    for (const page of pages) {
+      expect(page).toContain(`<b>${UNNAMED_APPROVER_COPY}</b>`);
+      expect(page).not.toMatch(/u_approver|u_submitter|@example\.com/);
+    }
+  });
+
+  it('a spent link names no approver', async () => {
+    const { svc, objectql, openRequest } = await bootStack({ rawApp: false });
+    await withAccounts(objectql, { [APPROVER]: 'Ann Lee', u_submitter: 'Bo Chen' });
+    const { approve } = await svc.issueActionTokens(await openRequest(), APPROVER);
+    const decided = await snapshot(await svc.handleActionPage(postRequest(tokenForm(approve))));
+    const spent = await snapshot(await svc.handleActionPage(getRequest(approve)));
+    expect(text(spent)).toBe(renderResultPage('consumed'));
+    for (const page of [decided, spent]) expect(text(page)).not.toContain('Ann Lee');
   });
 });

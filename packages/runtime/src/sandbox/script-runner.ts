@@ -39,6 +39,7 @@ import type { HookBody, ScriptBody, ExpressionBody, HookContext } from '@objects
 import type { AgentChain } from '@objectstack/spec/kernel';
 import type { ActionSession } from '@objectstack/spec/ui';
 
+import type { ScriptBatchRecord, ScriptBatchRecordWrite } from './batch-records.js';
 import type { ActorUser } from '../security/actor-user.js';
 
 /**
@@ -217,10 +218,15 @@ export interface ScriptContext {
    * [#44366] The effective time zone of the organization the body runs for, an
    * IANA name: the environment's pin, the organization's Localization setting,
    * the deployment's, `UTC`. Every hook, action and job body has it
-   * (`bodyTimezone`, `body-runner.ts`); a plain string the body can only read:
+   * (`bodyLocalization`, `body-runner.ts`); a plain string the body can only read:
    * nothing it assigns here leaves the VM.
    */
   timezone?: string;
+  /**
+   * [#45099] The default currency of that organization, an ISO 4217 code read
+   * with the time zone. Absent when nobody set one.
+   */
+  currency?: string;
   /**
    * The engine's dispatch marker, marshalled for the HOOK face (#11552) — how
    * this hook call relates to the caller's write. `'per-row'` means one of N
@@ -455,7 +461,7 @@ export interface ScriptContext {
    * JSON-representable; `ctx.title() ?? '…'` reads the same either way, and
    * `=== undefined` does not, so the VM-facing contract is stated as `null`.
    */
-  title?: (field: string | undefined, api: unknown) => Promise<string | undefined>;
+  title?: (field: string | undefined, api: unknown, at?: number) => Promise<string | undefined>;
   /**
    * [#34374, ruling 6913660232 parameter 7] `ctx.text(key, params?)` for the
    * HOOK face and (#34374 PR2) the ACTION face — a sentence the hook declared
@@ -487,7 +493,16 @@ export interface ScriptContext {
    * non-empty string (a `TypeError` relayed into the VM). Absent on `find` /
    * `delete` dispatches and on the action and job faces.
    */
-  notice?: (message: string) => void;
+  notice?: (message: string, at?: number) => void;
+  /**
+   * [#46004] The records of one insert, for a hook with `batch: true`. Its
+   * `input`, `previous`, `result` and `dispatch` are then absent, reading one on
+   * `ctx` throws, and {@link title} and {@link notice} are handed the position
+   * of the record they are about (`batch-records.ts`).
+   */
+  records?: readonly ScriptBatchRecord[];
+  /** [#46004] The members `ctx` does not have beside {@link records}, each with what reading it throws. */
+  recordRefusals?: Readonly<Record<string, string>>;
   /**
    * Host-provided log seam for the `['log']` capability — four levels, matching
    * the four `installCtx` (quickjs-runner.ts) wires onto the VM's `ctx.log` and
@@ -543,6 +558,8 @@ export interface ScriptContext {
  */
 export interface ScriptResult {
   value: unknown;
+  /** [#46004] What a batch hook did to each of {@link ScriptContext.records}, in their order. */
+  mutatedRecords?: readonly ScriptBatchRecordWrite[];
   /** Total wall-clock time inside the sandbox, milliseconds. */
   durationMs: number;
   /**
@@ -614,6 +631,16 @@ export interface ScriptResult {
    * record was present and untouched.
    */
   droppedRecordWrites?: string[];
+  /**
+   * Under {@link ScriptRunOptions.resultChange} `'carry'`: what the body did to
+   * `ctx.result`, worked out in full and not applied yet. `commit()` replays it
+   * onto the objects the context was built from, all of it or (by throwing) none
+   * of it, and answers the new `ctx.result`. `undefined` when the body changed
+   * nothing. A change that cannot be carried rejects the run instead.
+   */
+  resultChange?: { commit(): unknown };
+  /** Under {@link ScriptRunOptions.resultChange} `'detect'`: did the body change `ctx.result`? */
+  resultChanged?: boolean;
 }
 
 export interface ScriptRunOptions {
@@ -626,6 +653,12 @@ export interface ScriptRunOptions {
    * is the only explicit value and it decides the budget alone.
    */
   timeoutMs?: number;
+  /**
+   * How a change the script makes to `ctx.result` is treated: `'carry'` hands it
+   * back ({@link ScriptResult.resultChange}), `'detect'` only says whether there
+   * was one. Absent, `ctx.result` is a copy and a change to it goes nowhere.
+   */
+  resultChange?: 'carry' | 'detect';
   /** Optional abort signal from the surrounding kernel. */
   signal?: AbortSignal;
 }

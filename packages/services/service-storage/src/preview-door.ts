@@ -48,7 +48,7 @@
  * the conditions below. A converter that is busy (its 503) or unreachable is
  * NOT recorded: that is the converter's state at this moment, not the file's,
  * and recording it would leave a good file unpreviewable until the converter
- * is upgraded.
+ * is upgraded. The same holds for a used-up allowance (its 402).
  *
  * A `ready` or `failed` record holds for the recipe it was made with
  * ({@link previewRecipe}: the converter version and the limits in force). A
@@ -237,6 +237,14 @@ const REFUSALS: Record<PreviewRefusalCode, { status: number; message: string }> 
     message:
       'The preview converter is busy (it answered 503 or 429, or too many conversions are waiting here). Try again shortly.',
   },
+  // Not a 402 or a 429: those are the converter's words to this server. The
+  // person cannot pay or wait a moment here; the download is what is left.
+  PREVIEW_LIMIT_REACHED: {
+    status: 403,
+    message:
+      'The converter refused the conversion because this deployment has used up its preview allowance for the month (it answered 402). ' +
+      'Files that already have a preview still open.',
+  },
   PREVIEW_CONVERTER_TIMEOUT: {
     status: 504,
     message: 'The conversion ran past the preview timeout (OS_STORAGE_PREVIEW_TIMEOUT_SECONDS).',
@@ -265,6 +273,7 @@ const FAILURE_CODES: Record<ConversionFailure, PreviewRefusalCode> = {
   conversion_failed: 'PREVIEW_CONVERSION_FAILED',
   timeout: 'PREVIEW_CONVERTER_TIMEOUT',
   busy: 'PREVIEW_CONVERTER_BUSY',
+  limit_reached: 'PREVIEW_LIMIT_REACHED',
   unreachable: 'PREVIEW_CONVERTER_UNREACHABLE',
 };
 

@@ -1284,7 +1284,7 @@ function declaredColumn(
 }
 
 /** One side of a refused comparison: its class, or why it has none. */
-function sidePhrase(verdict: CrossFieldColumnVerdict): string {
+export function sidePhrase(verdict: CrossFieldColumnVerdict): string {
   if (verdict.kind === 'class') return CLASS_PHRASE[verdict.class];
   return verdict.reason === 'list-or-object' ? 'a list or an object' : NO_CLASS_NOUN[verdict.reason];
 }

@@ -20,6 +20,7 @@ export const ru: TranslationData = {
         nav_workbench_tasks: { label: 'Задачи' },
         nav_workbench_notes: { label: 'Заметки' },
         nav_workbench_approvals: { label: 'Согласования' },
+        nav_workbench_people: { label: 'Сотрудники' },
       },
     },
     account: {
@@ -135,6 +136,8 @@ export const ru: TranslationData = {
         nav_search_terms: { label: 'Поисковые термины' },
         nav_settings_lifecycle: { label: 'Хранение данных', keywords: ['Жизненный цикл данных'] },
         nav_recycle_bin: { label: 'Корзина' },
+        nav_job_runs: { label: 'Запуски заданий' },
+        nav_settings_failing_jobs: { label: 'Сбои заданий' },
         nav_public_forms: { label: 'Публичные формы' },
         nav_notification_preferences: { label: 'Настройки уведомлений' },
         nav_notification_templates: { label: 'Шаблоны уведомлений' },
@@ -206,6 +209,11 @@ export const ru: TranslationData = {
     'com.objectstack.organization-customization': { name: 'Настройки организации' },
   },
 
+  books: {
+    setup_manual: { label: 'Руководство по настройке', groups: { all: { label: 'Документация' } } },
+    studio_manual: { label: 'Руководство по App Studio', groups: { all: { label: 'Документация' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'Обзор системы',
@@ -232,6 +240,7 @@ export const ru: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'Показатели пользователей',
       measures: {
         user_count: {
           label: 'Число пользователей',
@@ -240,6 +249,7 @@ export const ru: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'Показатели организаций',
       measures: {
         org_count: {
           label: 'Число организаций',
@@ -248,6 +258,7 @@ export const ru: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'Показатели сеансов',
       measures: {
         session_count: {
           label: 'Число сеансов',
@@ -256,6 +267,7 @@ export const ru: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'Показатели установок пакетов',
       measures: {
         package_count: {
           label: 'Число установок',
@@ -264,6 +276,7 @@ export const ru: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'Показатели журнала аудита',
       dimensions: {
         action: {
           label: 'Тип действия',

@@ -213,13 +213,15 @@ export class RestoreFacet {
     this.restorePoint?.note(`object\u0000${fqn}`, () => {
       const list = this.objectContributors.get(fqn);
       if (!list) return () => this.closeObjectEntry(fqn);
-      // The late-install branch re-classifies a sitting contributor in place,
-      // so its ownership and priority are kept beside the reference.
-      const saved = list.map((c) => ({ c, ownership: c.ownership, priority: c.priority }));
+      // The late-install branch re-classifies a sitting contributor in place and
+      // `markObjectExtensionUnread` swaps its `definition` in place, so ownership,
+      // priority and the definition reference are kept beside the contributor.
+      const saved = list.map((c) => ({ c, ownership: c.ownership, priority: c.priority, definition: c.definition }));
       return () => {
         for (const s of saved) {
           s.c.ownership = s.ownership;
           s.c.priority = s.priority;
+          s.c.definition = s.definition;
         }
         list.splice(0, list.length, ...saved.map((s) => s.c));
         this.mergedObjectCache.delete(fqn);

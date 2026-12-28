@@ -985,7 +985,7 @@ export function GanttView({
     );
   }, [markersProp, tzShift]);
 
-  const { t } = useGanttTranslation();
+  const { t, direction } = useGanttTranslation();
   // Locale for every user-facing date label: the DISPLAY locale, never the UI
   // language, and never the machine's locale (objectui#10668). The hook owns
   // the last resort, so no fallback belongs here. `ObjectGantt`'s tooltips and
@@ -2085,6 +2085,9 @@ export function GanttView({
     }
     if (idx < 0) return;
     const row = rows[idx];
+    // The key toward a row's end opens its group, the other one closes it.
+    const [openKey, closeKey] =
+      direction === 'rtl' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
     if (e.key === 'Enter') {
       e.preventDefault();
       onTaskClick?.(row.task);
@@ -2093,14 +2096,14 @@ export function GanttView({
         e.preventDefault();
         onTaskDelete(row.task);
       }
-    } else if (e.key === 'ArrowRight' && row.hasChildren && collapsedIds.has(String(row.task.id))) {
+    } else if (e.key === openKey && row.hasChildren && collapsedIds.has(String(row.task.id))) {
       e.preventDefault();
       toggleCollapsed(row.task.id);
-    } else if (e.key === 'ArrowLeft' && row.hasChildren && !collapsedIds.has(String(row.task.id))) {
+    } else if (e.key === closeKey && row.hasChildren && !collapsedIds.has(String(row.task.id))) {
       e.preventDefault();
       toggleCollapsed(row.task.id);
     }
-  }, [rows, selectedTaskId, onTaskClick, onTaskDelete, collapsedIds, toggleCollapsed, rowHeight, undo, redo]);
+  }, [rows, selectedTaskId, onTaskClick, onTaskDelete, collapsedIds, toggleCollapsed, rowHeight, undo, redo, direction]);
 
   // Calculate timeline range
   const timelineRange = React.useMemo(() => {
@@ -3838,7 +3841,7 @@ export function GanttView({
         {!taskListCollapsed && taskListWidth > 0 && (
           <div
             className="absolute top-0 bottom-0 z-30 group/splitter"
-            style={{ left: taskListWidth - 3, width: 7, cursor: 'col-resize' }}
+            style={{ insetInlineStart: taskListWidth - 3, width: 7, cursor: 'col-resize' }}
             data-testid="gantt-list-resize"
             role="separator"
             aria-orientation="vertical"
@@ -3847,9 +3850,11 @@ export function GanttView({
               e.preventDefault();
               const startX = e.clientX;
               const startW = taskListWidth;
+              // The list starts the row, so it widens to the left in a right-to-left page.
+              const outward = getComputedStyle(e.currentTarget).direction === 'rtl' ? -1 : 1;
               const maxW = Math.max(TASK_LIST_MIN_W, effectiveWidth - 200);
               const onMove = (ev: PointerEvent) => {
-                const next = Math.max(TASK_LIST_MIN_W, Math.min(startW + (ev.clientX - startX), maxW));
+                const next = Math.max(TASK_LIST_MIN_W, Math.min(startW + outward * (ev.clientX - startX), maxW));
                 setTaskListWidthOverride(next);
               };
               const onUp = () => {
@@ -3899,8 +3904,9 @@ export function GanttView({
           </div>
           
           {/* Timeline Header — two scale rows: group (month/year) over units */}
-          <div className="flex-1 overflow-hidden" ref={headerRef}>
-            <div className="flex flex-col h-full" style={{ width: totalWidth }}>
+          {/* `dir="ltr"` as on the timeline below, whose scroll position this copies. */}
+          <div className="flex-1 overflow-hidden" ref={headerRef} dir="ltr">
+            <div className="flex flex-col h-full" dir={direction} style={{ width: totalWidth }}>
               <div className="relative border-b" style={{ height: '45%' }} data-testid="gantt-header-groups">
                 {headerGroups.slice(groupWindow.start, groupWindow.end).map((group) => (
                   <div
@@ -4177,8 +4183,12 @@ export function GanttView({
             onTouchMove={onTouchMove}
             onTouchEnd={onTouchEnd}
             data-testid="gantt-timeline"
+            // objectstack#44633 — every offset on the axis is measured from the
+            // left, so `scrollLeft` counts from the left in a right-to-left page too.
+            dir="ltr"
           >
-            <div className="relative" style={{ width: totalWidth }}>
+            {/* What is written on the axis still reads the way the page does. */}
+            <div className="relative" dir={direction} style={{ width: totalWidth }}>
               {/* Today vertical marker — sticky inside the scroll area, in front of grid + bars */}
               {todayLeftPx != null && (
                 <div
@@ -5202,7 +5212,7 @@ export function GanttView({
           <div
             ref={hTrackRef}
             className="relative"
-            style={{ marginLeft: taskListWidth, height: 14 }}
+            style={{ marginInlineStart: taskListWidth, height: 14 }}
             onPointerDown={onHTrackPointerDown}
             role="scrollbar"
             aria-controls="gantt-timeline"
@@ -5231,7 +5241,7 @@ export function GanttView({
         const task = tasks.find((tk) => String(tk.id) === String(ctxMenu.taskId));
         if (!task) return null;
         const row = rows.find((r) => String(r.task.id) === String(ctxMenu.taskId));
-        const itemCls = "w-full text-left px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none";
+        const itemCls = "w-full text-start px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none";
         return (
           <div
             ref={ctxMenuRef}
@@ -5322,7 +5332,7 @@ export function GanttView({
         const source = tasks.find((tk) => String(tk.id) === String(linkCtxMenu.sourceId));
         const target = tasks.find((tk) => String(tk.id) === String(linkCtxMenu.targetId));
         if (!source || !target) return null;
-        const itemCls = "w-full text-left px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none";
+        const itemCls = "w-full text-start px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none";
         const LINK_TYPES: GanttLinkType[] = ['fs', 'ss', 'ff', 'sf'];
         // The dependency list lives on the TARGET (successor) record — a locked
         // target means every menu action writes a record the user can't edit,
@@ -5392,7 +5402,7 @@ export function GanttView({
       {depPicker && onDependencyCreate && (() => {
         const anchor = tasks.find((tk) => String(tk.id) === String(depPicker.taskId));
         if (!anchor) return null;
-        const itemCls = "w-full text-left px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none truncate";
+        const itemCls = "w-full text-start px-3 py-1.5 hover:bg-accent focus:bg-accent outline-none truncate";
         // Existing links so we hide candidates already connected this way.
         const existing = new Set(
           links.map((l) => `${String(l.sourceId)}->${String(l.targetId)}`),

@@ -17,7 +17,24 @@ import {
   type ErrorCodeFields,
 } from '../../utils/format.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
+import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
+import { bootSchemaStack, compositionBeforeWriting, type SchemaStack } from '../../utils/schema-migrate.js';
+import { engineOf, OwnBoot, QUIET, runWithSealedObjects, SEALED_ROWS_LEFT, type SealedRunPass } from '../../utils/sealed-object-run.js';
+import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
+import {
+  engineWithinReach,
+  installedPackagesOf,
+  objectsUnreached,
+  printInstalledPackages,
+  flushBeforeWriting,
+  refuseWithoutAppObjects,
+  rewritingBoot,
+  unexaminedFields,
+  verifiedRunIncomplete,
+  verifiedRunRecordedOver,
+  verifiedRunRefusal,
+} from '../../utils/installed-packages-reading.js';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
@@ -27,7 +44,7 @@ import {
   runFileColumnMove,
   type FileColumnMoveResult,
 } from '../../utils/file-column-move.js';
-import type { IObjectQLEngine } from '@objectstack/spec/contracts';
+import type { IObjectQLEngine, IStorageService } from '@objectstack/spec/contracts';
 import type { SqlDriverLike } from '../../utils/schema-migrate.js';
 import type { MediaColumnMoveScan, SqlDialectName } from '@objectstack/driver-sql';
 
@@ -83,6 +100,9 @@ async function confirm(question: string): Promise<boolean> {
   }
 }
 
+/** The file store of a pass that only learns what the run would write. */
+const STORES_NOTHING = { upload: async (): Promise<void> => {} } as unknown as IStorageService;
+
 /**
  * `os migrate files-to-references` — the ADR-0104 D3 data migration, with its
  * self-check gate (#3617).
@@ -105,6 +125,21 @@ async function confirm(question: string): Promise<boolean> {
  * retypes every media column in the database on the strength of the gate,
  * does not run. A name the deployment does not declare is refused
  * (`OBJECT_NOT_FOUND`) rather than scanned as nothing.
+ *
+ * The apps installed on the deployment (`os package install`, Setup) are
+ * composed as the served boot registers them, and their records are converted
+ * and checked with the rest. A full-scope `--apply` is refused, naming the app,
+ * while one of them could not be read: the flag would vouch for its records,
+ * and the column step would retype its columns. The refusal is given on a boot
+ * that writes nothing, before the boot that writes. With neither a config nor a
+ * compiled artifact the installed apps are converted and checked alone, and
+ * `--apply` is refused while the database holds rows in a table that nothing
+ * composed declares: they may be a project's, run from elsewhere. Where an
+ * object made in Studio is loaded too, that `--apply` records the flag, as it
+ * did before, over such a table and over an app this release does not load, and
+ * names what it did not examine. An object kept in a datasource that could not be
+ * connected is treated as such an app is, and is never read elsewhere. An install record that cannot be read at all is
+ * refused over there as well.
  */
 export default class MigrateFilesToReferences extends Command {
   static override description =
@@ -151,9 +186,18 @@ export default class MigrateFilesToReferences extends Command {
       default: false,
     }),
     json: Flags.boolean({ description: 'Output as JSON (implies non-interactive; requires --yes to apply)' }),
+    'sealer-stopped': sealerStoppedFlag,
   };
 
+  /** This command's own boot, and the process exit when a sealed object made it load the host. */
+  private readonly own = new OwnBoot();
+
   async run(): Promise<void> {
+    await this.migrate();
+    await this.own.leave();
+  }
+
+  private async migrate(): Promise<void> {
     const { flags } = await this.parse(MigrateFilesToReferences);
     const timer = createTimer();
     const apply = flags.apply;
@@ -228,19 +272,60 @@ export default class MigrateFilesToReferences extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
     }
 
-    let stack;
+    // The flag and the column step vouch for every table, the installed apps'
+    // included. Asked twice: before the writing boot, when nothing was written,
+    // and after it, when its schema flush may have created missing tables and columns.
+    type Composition = Awaited<ReturnType<typeof compositionBeforeWriting>>;
+    const refusal = (composition: Composition, beforeWriting: boolean) =>
+      apply && !narrowed
+        ? verifiedRunRefusal(composition, 'their records cannot be checked, and the flag and the column step would vouch for them.',
+            describeUnloadableHostConfig(composition, { noDdlExecuted: beforeWriting }),
+            beforeWriting
+              ? 'Nothing was written.'
+              : 'No value was converted, no column was moved and no flag was recorded; the boot before this check may have '
+                + 'created missing tables and columns.')
+        : null;
+    const refuse = async (refused: { error: string; message: string }, composition: Composition): Promise<void> => {
+      if (flags.json) {
+        await emitJson({ ...refused, installedPackages: installedPackagesOf(composition) }, 0, { compact: true });
+      } else {
+        printInstalledPackages(composition, 'Its records are not converted or checked.');
+        printError(refused.message);
+      }
+      this.exit(1);
+    };
+
+    let stack: SchemaStack;
     try {
+      // The deployment's composition with the apps installed on it, whose
+      // datasources are connected as `os serve` connects them. Without a config
+      // or a compiled artifact the installed apps are composed alone.
+      const composed = {
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        composeHostStack: true,
+        composeInstalledPackages: true,
+        composeDeclaredDatasources: true,
+      };
+      if (apply && !narrowed) {
+        const composition = await compositionBeforeWriting(composed);
+        const refused = refusal(composition, true);
+        if (refused !== null) { await refuse(refused, composition); return; }
+      }
       // [#21391] The dry run boots READ-ONLY, the boot `os migrate plan`
       // takes: `deferSchemaDdl` holds schema DDL back on every SQL datasource,
       // and `readOnlyProbe` keeps a missing sqlite file from being created.
-      // `--apply` keeps the plain boot: the tables must exist before it writes.
-      stack = await bootSchemaStack({
-        jsonOutput: flags.json,
-        databaseUrl: flags['database-url'],
+      // `--apply` holds its DDL back too and runs it before it reads or writes
+      // (`rewritingBoot`, `flushBeforeWriting`): the tables must exist then, and
+      // only a boot that holds DDL back binds an installed app's objects to the
+      // driver, so their JSON columns read back as JSON, not as the stored text.
+      stack = await this.own.start(async () => flushBeforeWriting(await bootSchemaStack({
+        ...composed,
         extraPlugins: await buildDataMigrationPlugins({ storage: true }),
-        ...(apply ? {} : { deferSchemaDdl: true, readOnlyProbe: true }),
-      });
+        ...rewritingBoot(apply),
+      }), apply));
     } catch (error: any) {
+      if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
@@ -248,7 +333,7 @@ export default class MigrateFilesToReferences extends Command {
     }
 
     try {
-      const engine: any = stack.kernel.getService('objectql');
+      let engine: any = stack.kernel.getService('objectql');
       if (typeof engine?.getObject !== 'function' || !engine.getObject('sys_file')) {
         throw new Error(
           'sys_file is not registered on this stack — the storage service objects are required. ' +
@@ -261,24 +346,22 @@ export default class MigrateFilesToReferences extends Command {
       // rather than "verify" a database the scan never actually looked at.
       const loadedObjects: string[] =
         typeof engine.getConfigs === 'function' ? Object.keys(engine.getConfigs()) : [];
-      if (!loadedObjects.some((name) => !name.startsWith('sys_'))) {
-        throw new Error(
-          'No app objects are loaded, so the scan would examine nothing. ' +
-            'Run "os build" in your project root first (the migration reads dist/objectstack.json), then re-run.',
-        );
-      }
+      refuseWithoutAppObjects(stack.composition, loadedObjects, 'scan');
       // [#21644] Before anything is converted: the scan keeps only the
       // candidates it covers, so a name this registry does not declare would
       // be dropped without a word, and the run would read as clean.
       refuseUndeclaredObjects(flags.object, loadedObjects);
+      // Asked again of what this boot read, before the first conversion: the ledger may have changed since.
+      const refused = refusal(stack.composition, false);
+      if (refused !== null) { await refuse(refused, stack.composition); return; }
       const narrowedNote = isNarrowedRun(flags.object)
         ? narrowedFlagNote('files-to-references', flags.object, apply)
         : null;
-      const getStorage = () => {
+      const storageOf = (walked: SchemaStack) => () => {
         try {
           // Canonical slot since #9683 (service-storage also registers the
           // deprecated `file-storage` alias with the same instance in v17).
-          return stack.kernel.getService('storage');
+          return walked.kernel.getService('storage');
         } catch {
           return null;
         }
@@ -295,12 +378,57 @@ export default class MigrateFilesToReferences extends Command {
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
 
-      const result = await runFilesToReferencesMigration(engine, getStorage, logger, {
+      // An object whose datasource could not be connected is left out, and the answer names it.
+      const migrate = (pass: SealedRunPass, leaveRecords: SealedRunPass['refused'] = []) =>
+        runFilesToReferencesMigration(engineWithinReach(pass.engine, pass.stack.composition), storageOf(pass.stack), logger, {
+          apply,
+          objects: flags.object,
+          maxRecordsPerObject: flags['max-records'],
+          includeUnreferenced: flags['include-unreferenced'],
+          leaveRecords,
+        });
+      const result = await runWithSealedObjects({
+        command: 'os migrate files-to-references',
+        own: this.own,
+        candidates: flags.object ?? loadedObjects,
         apply,
-        objects: flags.object,
-        maxRecordsPerObject: flags['max-records'],
-        includeUnreferenced: flags['include-unreferenced'],
+        sealerStopped: flags['sealer-stopped'],
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        plugins: { storage: true },
+        warn: (line) => logger.warn(line),
+        walk: (pass) => migrate(pass),
+        // The conversion alone: the check, the flag and the column step are the whole deployment's.
+        walkSealed: async ({ engine: sealing, stack: walked, apply: writes, objects, rehearsal, refused }) => {
+          const { backfillFileReferences } = await import('@objectstack/service-storage');
+          return backfillFileReferences(
+            engineWithinReach(sealing, walked.composition),
+            rehearsal && storageOf(walked)() ? () => STORES_NOTHING : storageOf(walked),
+            rehearsal ? QUIET : logger,
+            { apply: writes, objects: objects ?? flags.object, maxRecordsPerObject: flags['max-records'], leaveRecords: refused },
+          );
+        },
+        // The bytes of a row that is then refused must not be uploaded.
+        decideFirst: true,
+        finish: async (pass, sealedRows, refused) => {
+          const whole = await migrate(pass, refused);
+          if (!apply) return whole;
+          // The sealed rows' values are references by now, so this run read them as such.
+          const actions = sealedRows.actions.filter((a) => a.kind === 'resolved_local_url' || a.kind === 'uploaded_inline_data');
+          const { backfill } = whole;
+          return {
+            ...whole,
+            backfill: {
+              ...backfill,
+              converted: backfill.converted + actions.length,
+              alreadyReferences: Math.max(0, backfill.alreadyReferences - actions.length),
+              actions: [...actions, ...backfill.actions],
+            },
+          };
+        },
       });
+      stack = this.own.stack;
+      engine = engineOf(stack);
 
       // ── The COLUMN step (#15989, sequencing step 2 of ADR-0104's 2026-09-05 addendum) ──
       //
@@ -323,10 +451,21 @@ export default class MigrateFilesToReferences extends Command {
         json: flags.json,
       });
 
+      // A host config that could not be loaded leaves the answer as incomplete as an unread app does.
+      const incomplete = verifiedRunIncomplete(stack.composition, 'The self-check passed',
+        describeUnloadableHostConfig(stack.composition));
+      const recordedOver = verifiedRunRecordedOver(stack.composition,
+        'Self-check passed over what was examined, and the deployment flag was recorded (adr-0104-file-references).');
+
       if (flags.json) {
         if (narrowedNote) logger.info(narrowedNote);
         await emitJson({
           database: stack.dbLabel,
+          installedPackages: installedPackagesOf(stack.composition),
+          // What the check did not cover, or `null`: a full-scope `--apply` is refused over it, except where
+          // an object made in Studio is loaded without a project (`verifiedRunRefusal`).
+          incomplete: incomplete?.error ?? null,
+          ...unexaminedFields(stack.composition),
           apply,
           // [#21644] Recorded in the document, so a narrowed run cannot be
           // mistaken for a full one (the shape `os migrate duplicates` keeps).
@@ -355,29 +494,37 @@ export default class MigrateFilesToReferences extends Command {
           },
           gatePassed: result.gatePassed,
           gateFailures: result.gateFailures,
+          // The rows of sealed objects that hold a legacy value, when there are any.
+          ...(result.sealed ? { sealed: result.sealed } : {}),
           flag: result.flag,
           columnMove: columnMove.report,
           columnsMovedAt: columnMove.stampedAt,
           columnMoveRefused: columnMove.planRefusal ?? null,
           duration: timer.elapsed(),
         });
-        if (!result.gatePassed || columnMove.failed) this.exit(1);
+        if (!result.gatePassed || columnMove.failed || sealedRowsFail(result)) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
+      printInstalledPackages(stack.composition, 'Its records were not converted or checked.');
       console.log('');
       console.log(formatBackfillReport(result.backfill));
       console.log('');
       console.log(formatFileReferenceReport(result.verify));
       console.log('');
+      printSealedRows({ applied: apply, sealed: result.sealed });
+      if (sealedRowsFail(result)) printWarning(SEALED_ROWS_LEFT);
 
       if (narrowedNote) {
         // [#21644] Every sentence below would promise the flag or the
         // enforcement it turns on, and a narrowed run records neither.
+        const unreached = objectsUnreached(stack.composition, flags.object);
         if (!result.gatePassed) {
           for (const failure of result.gateFailures) printError(`Gate not passed: ${failure}`);
           printWarning('Fix the records listed above, then re-run.');
+        } else if (unreached !== null) {
+          printWarning(`Not converted or checked: ${unreached}. The self-check passed over any other object named.`);
         } else if (apply) {
           printSuccess('Self-check passed over the named object(s); their conversions are written.');
         } else if (result.backfill.converted > 0) {
@@ -389,13 +536,17 @@ export default class MigrateFilesToReferences extends Command {
         }
         printInfo(narrowedNote);
       } else if (result.gatePassed) {
-        if (apply) {
+        if (apply && recordedOver !== null) {
+          printWarning(recordedOver);
+        } else if (apply) {
           printSuccess(
             'Self-check passed — deployment flag recorded (adr-0104-file-references). ' +
               'Media value shapes are now ENFORCED on this deployment: a malformed ' +
               'file/image value is rejected rather than warned about. ' +
               '(Set OS_ALLOW_LAX_MEDIA_VALUES=1 to re-open leniency while diagnosing.)',
           );
+        } else if (incomplete !== null) {
+          printWarning(`${incomplete.answer} ${incomplete.refused}`);
         } else if (result.backfill.converted > 0) {
           printInfo(
             `Dry run only — ${result.backfill.converted} value(s) would be converted. ` +
@@ -413,21 +564,23 @@ export default class MigrateFilesToReferences extends Command {
         printWarning(
           apply
             ? 'The migration flag was recorded as NOT verified — collection and strict enforcement stay closed. Fix the records listed above and re-run.'
-            : 'Fix the records listed above, then re-run (and finally with --apply).',
+            : incomplete !== null
+              ? `Fix the records listed above, then re-run. ${incomplete.refused}`
+              : 'Fix the records listed above, then re-run (and finally with --apply).',
         );
       }
-      this.renderColumnStep(columnMove);
+      this.renderColumnStep(columnMove, incomplete?.refused ?? null);
 
       console.log(chalk.dim(`  ${timer.display()}`));
       console.log('');
-      if (!result.gatePassed || columnMove.failed) this.exit(1);
+      if (!result.gatePassed || columnMove.failed || sealedRowsFail(result)) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
     } finally {
-      await stack.shutdown();
+      await this.own.stop();
     }
   }
 
@@ -555,8 +708,11 @@ export default class MigrateFilesToReferences extends Command {
     };
   }
 
-  /** The human-mode half of {@link runColumnStep}. JSON mode reports the same facts. */
-  private renderColumnStep(outcome: ColumnStepOutcome): void {
+  /**
+   * The human-mode half of {@link runColumnStep}. JSON mode reports the same facts.
+   * `applyRefused` says what a full-scope `--apply` waits for, when it would be refused.
+   */
+  private renderColumnStep(outcome: ColumnStepOutcome, applyRefused: string | null): void {
     if (outcome.skipped === 'gate_not_passed' || outcome.report === null) {
       if (outcome.skipped === 'narrowed_run') {
         printInfo(
@@ -616,7 +772,7 @@ export default class MigrateFilesToReferences extends Command {
     } else if (!report.apply) {
       printInfo(
         `Dry run — every abort pre-check passed and nothing was executed. ${report.outcomes.length} ` +
-          'column(s) would move. Take a backup, then re-run with --apply.',
+          `column(s) would move. ${applyRefused ?? 'Take a backup, then re-run with --apply.'}`,
       );
     } else if (outcome.stampError) {
       printError(

@@ -50,6 +50,7 @@ import { ObjectStackProtocolImplementation } from './protocol.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
 import type { MetadataAuthoringChannel } from './protocol.js';
 import { SDUI_MANIFEST_SERVICE } from './index.js';
+import { EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED } from './external-object-scope-gaps.js';
 import { RLS_MEMBERSHIP_RESOLVER_SERVICE } from '@objectstack/spec/contracts';
 import {
     HIERARCHY_SCOPE_CAPABILITY_REQUIRED,
@@ -205,12 +206,17 @@ function makeStubEngine() {
     return { engine, rows };
 }
 
+/** [#44031] A served object, for a page whose block must bind one that exists. */
+const servedObject = (name: string) => ({ name, label: name, fields: { name: { type: 'text', label: 'Name' } } });
+
 /**
  * A protocol on the ordinary tenant posture: an environment id AND the default
- * (undeclared ⇒ `'environment'`) authoring channel.
+ * (undeclared ⇒ `'environment'`) authoring channel. `serves` replaces the stub's
+ * object universe.
  */
-function makeProtocol() {
+function makeProtocol(serves?: readonly unknown[]) {
     const { engine, rows } = makeStubEngine();
+    if (serves) engine.registry.listItems = (type: string) => (type === 'object' ? serves : []);
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test');
     return { protocol: protocol as any, rows };
 }
@@ -3696,7 +3702,7 @@ describe('runtime authoring gate on APP and PAGE writes — nav `visible` syntax
     }
 
     it('[#28725] a page whose `source` names its picker and whose predicate reads a declared variable saves', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows } = makeProtocol([servedObject('qa_note')]);
 
         await expect(protocol.saveMetaItem({ packageId: TEST_PKG,
             type: 'page', name: 'vars_page', item: referencing('project_picker', "page.picked != ''"),
@@ -3902,7 +3908,7 @@ describe('runtime authoring gate on PAGE writes — a component `data` naming th
 
     it('the control: the same page with the `object` or `value` provider saves, one row', async () => {
         for (const data of [{ provider: 'object', object: 'crm_case' }, { provider: 'value', items: [{ name: 'a' }] }]) {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows } = makeProtocol([servedObject('crm_case')]);
             await expect(savePage(protocol, page([block('object-grid', data)]))).resolves.toMatchObject({ success: true });
             expect(activePageRows(rows), JSON.stringify(data)).toHaveLength(1);
         }
@@ -3914,6 +3920,7 @@ describe('runtime authoring gate on PAGE writes — a component `data` naming th
         engine.registry.registerItem = (type: string, item: { name?: unknown }) => {
             registered.push({ type, name: item?.name });
         };
+        engine.registry.listItems = (type: string) => (type === 'object' ? [servedObject('crm_case')] : []);
         const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_test') as any;
         const stored = page([block('object-grid', RETIRED_BINDING)]);
         rows.set(keyOf({ type: 'page', name: 'partner_page', organization_id: null, state: 'active' }), {
@@ -5036,7 +5043,7 @@ describe('runtime authoring gate on PERMISSION writes — hierarchy scope withou
             severity: 'error',
             path: 'permissions.sales_manager.objects.leave_request.readScope',
         })]);
-        expect((findings[0] as any).message).toContain('`hierarchy-security`');
+        expect((findings[0] as any).message).toContain('@objectstack/plugin-sharing');
         expect(rowsOf(rows, 'active')).toHaveLength(0);
     });
 
@@ -5068,7 +5075,7 @@ describe('runtime authoring gate on PERMISSION writes — hierarchy scope withou
             const findings = hierarchyFindings(list) as Array<{ message?: string; userMessage?: string }>;
             expect(findings).toHaveLength(1);
             expect(findings[0]!.userMessage).toMatch(/^权限集“Sales Manager”中“leave_request”的“记录范围（看）”设为“本部门及下级”，当前环境不支持这一档：/);
-            expect(findings[0]!.message).toContain('`hierarchy-security`');
+            expect(findings[0]!.message).toContain('@objectstack/plugin-sharing');
         }
     });
 
@@ -5719,11 +5726,14 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
         }
     });
 
-    it('leaves a block on an object the save cannot see unjudged', async () => {
-        const { protocol } = host();
-        const result = await savePage(protocol, { type: 'object-grid', properties: { objectName: 'other_thing', columns: ['subjcet'] } });
-        expect(result).toMatchObject({ success: true });
-        expect((result.advisories ?? []).filter((a: any) => String(a.rule).startsWith('page-field-'))).toEqual([]);
+    // [#44031] The object is the one finding; its fields are not judged as well.
+    it('refuses a block on an object the save cannot see for that object alone', async () => {
+        const { protocol, rows } = host();
+        const err = await savePage(protocol, { type: 'object-grid', properties: { objectName: 'other_thing', columns: ['subjcet'] } })
+            .catch((e: any) => e);
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect((err.issues ?? []).map((i: any) => i.rule)).toEqual(['page-object-outside-closure']);
+        expect(activePages(rows)).toEqual([]);
     });
 });
 
@@ -6364,5 +6374,53 @@ describe('runtime authoring gate on OBJECT and OBJECT_EXTENSION writes — a fie
 
         expect(result.success).toBe(true);
         expect(ticketRows(rows)).toEqual(['object_extension|active']);
+    });
+});
+
+/**
+ * [ADR-0015 §10] The save door reads the tenancy posture the way the boot that
+ * refuses an undeclared external object reads it: the `tenancy` service first,
+ * its `isolationActive` where it names no posture, and `org-scoping` where no
+ * `tenancy` service is registered.
+ */
+describe('runtime authoring gate on an external object with no organization scope — the posture the boot reads (ADR-0015 §10)', () => {
+    const save = (services: Record<string, unknown>) => {
+        const { engine, rows } = makeStubEngine();
+        engine.registry.getItem = ((type: string, name: string) =>
+            type === 'datasource' && name === 'erp' ? { name, driver: 'sqlite', schemaMode: 'external' } : undefined) as never;
+        const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(Object.entries(services)), 'env_test') as any;
+        const outcome = protocol.saveMetaItem({
+            packageId: TEST_PKG,
+            type: 'object',
+            name: 'test_customer',
+            item: {
+                name: 'test_customer',
+                label: 'Customer',
+                datasource: 'erp',
+                external: { remoteName: 'customers' },
+                sharingModel: 'public_read',
+                fields: { name: { type: 'text', label: 'Name' } },
+            },
+        }).catch((e: any) => e);
+        return { outcome, rows };
+    };
+
+    it.each<[string, Record<string, unknown>]>([
+        ['`tenancy` names a walled posture', { tenancy: { posture: 'isolated' } }],
+        ['`tenancy` names none and says isolation is active', { tenancy: { isolationActive: true } }],
+        ['no `tenancy` service, `org-scoping` registered', { 'org-scoping': {} }],
+    ])('refused, and nothing lands: %s', async (_label, services) => {
+        const { outcome, rows } = save(services);
+        const err = await outcome;
+        expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        expect(err.issues.map((issue: { rule: string }) => issue.rule)).toEqual([EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED]);
+        expect(rows.size).toBe(0);
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+        ['`tenancy` names `single`, whatever else is registered', { tenancy: { posture: 'single' }, 'org-scoping': {} }],
+        ['neither service is registered', {}],
+    ])('control, saved: %s', async (_label, services) => {
+        await expect(save(services).outcome).resolves.toMatchObject({ success: true });
     });
 });

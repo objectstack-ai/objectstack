@@ -467,7 +467,7 @@ function SettingsPageBody() {
             <AlertDialogDescription>
               {t('organization.settings.leaveConfirmDescription', {
                 defaultValue:
-                  'Are you sure you want to leave {{name}}? You will lose access immediately.',
+                  'Are you sure you want to leave {{name}}? You will lose access immediately. Your API keys, calendar links and connected apps for this organization stop working for good: if you join again, you must set these up again.',
                 name: org.name,
               })}
             </AlertDialogDescription>

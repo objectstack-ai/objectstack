@@ -395,3 +395,43 @@ describe('a refused type change names the list-view filters whose operator no lo
         }]);
     });
 });
+
+/** [#45477] A list view whose filter compares two fields of the record. */
+describe('a view filter that compares two fields names both of them', () => {
+    const fields = { ...FIELDS, left: { name: 'left', type: 'number' }, on_order: { name: 'on_order', type: 'number' } };
+    const object = row('object', 'crm_lead', { name: 'crm_lead', label: 'Lead', fields });
+    const shortList = row('view', 'crm_lead_short', {
+        name: 'crm_lead_short',
+        viewKind: 'list',
+        object: 'crm_lead',
+        type: 'grid',
+        data: { provider: 'object', object: 'crm_lead' },
+        columns: ['name'],
+        filter: [{ field: 'left', operator: 'greater_than', value: { $field: 'on_order' } }],
+    });
+    const shown = async (next: Record<string, unknown>, code: string, field: string) => {
+        const err = await refusal([object, shortList], next);
+        return err.issues.find((i: any) => i.code === code && i.field === field).stillShownBy;
+    };
+
+    it('a removal of either field names the rule', async () => {
+        const { left, on_order, ...rest } = fields;
+        const at = [{ type: 'view', name: 'crm_lead_short', where: ['filter[0]'] }];
+        expect(await shown({ ...rest, left }, 'field_removed', 'on_order')).toEqual(at);
+        expect(await shown({ ...rest, on_order }, 'field_removed', 'left')).toEqual(at);
+    });
+
+    it('a type change of either field names the rule when the two no longer compare', async () => {
+        for (const field of ['left', 'on_order']) {
+            const next = { ...fields, [field]: { name: field, type: 'date' } };
+            const err = await refusal([object, shortList], next);
+            const finding = err.issues.find((i: any) => i.code === 'field_type_change' && i.field === field);
+            // No `operator`: `greater_than` fits a date, the pair is what stops comparing.
+            expect(finding.stillShownBy, field).toEqual([{ type: 'view', name: 'crm_lead_short', where: ['filter[0]'] }]);
+            expect(finding.message, field).toContain(
+                'Still compared with a field its new type cannot be compared with in: view "crm_lead_short" (filter[0]);',
+            );
+            expect(finding.message, field).not.toContain('operator');
+        }
+    });
+});

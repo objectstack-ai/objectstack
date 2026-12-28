@@ -155,6 +155,8 @@
     "ModelRegistrySchema": "ai/ModelRegistry",
     "ModelSelectionCriteria": "ai/ModelSelectionCriteria",
     "ModelSelectionCriteriaSchema": "ai/ModelSelectionCriteria",
+    "NotAnOption": "ai/NotAnOption",
+    "NotAnOptionSchema": "ai/NotAnOption",
     "ObjectKnowledgeSource": "ai/ObjectKnowledgeSource",
     "ObjectKnowledgeSourceSchema": "ai/ObjectKnowledgeSource",
     "ObjectQuerySource": "ai/ObjectQuerySource",

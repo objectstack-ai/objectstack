@@ -662,7 +662,9 @@ export function LocationField({
 
   const [latText, lngText] = draftHalves(draft);
   const domProps = toDomProps(props) as Record<string, unknown> & { id?: string; disabled?: boolean };
-  const { className: _className, id, disabled: domDisabled, ...rest } = domProps;
+  // Two boxes, each with a name of its own ("Latitude", "Longitude"), so a label
+  // given by IDREF names the pair, as in `AddressField` and `GeolocationField`.
+  const { className: _className, id, disabled: domDisabled, 'aria-labelledby': groupLabelledBy, ...rest } = domProps;
   const disabled = !!(readonly || props.disabled || domDisabled);
   const invalid = !!error || !!refusalError;
   const box = cn('w-32', PHONE_TOUCH_HEIGHT, refusalError ? 'border-red-500 focus-visible:ring-red-500' : '');
@@ -675,7 +677,12 @@ export function LocationField({
   };
 
   return (
-    <div className={cn('space-y-1', props.className)} data-slot="location-field">
+    <div
+      role={groupLabelledBy ? 'group' : undefined}
+      aria-labelledby={groupLabelledBy as string | undefined}
+      className={cn('space-y-1', props.className)}
+      data-slot="location-field"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <Input
           // DOM pass-through onto the first focusable control (objectui#3318):

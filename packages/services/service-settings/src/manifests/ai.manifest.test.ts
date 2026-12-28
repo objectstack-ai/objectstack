@@ -26,6 +26,7 @@ import {
   type AiProviderId,
 } from './ai-models.js';
 import { settingsBuiltinTranslations } from '../translations/index.js';
+import { bootSettingsDoor } from '../__tests__/settings-door.testkit.js';
 
 /**
  * #8026 — the write-door cases below save a complete `openai` provider config,
@@ -52,11 +53,11 @@ describe('aiSettingsManifest', () => {
     expect(() => SettingsManifestSchema.parse(aiSettingsManifest)).not.toThrow();
   });
 
-  it('declares namespace=ai, scope=global, version=1', () => {
+  it('declares namespace=ai, scope=global, version=2', () => {
     const parsed = SettingsManifestSchema.parse(aiSettingsManifest);
     expect(parsed.namespace).toBe('ai');
     expect(parsed.scope).toBe('global');
-    expect(parsed.version).toBe(1);
+    expect(parsed.version).toBe(2);
   });
 
   it('exposes provider select with gateway + SDK + OpenAI-compatible presets', () => {
@@ -255,26 +256,101 @@ describe('aiSettingsManifest — temperature declares a window, not a grid (#655
   });
 });
 
-describe('aiSettingsManifest — the log_prompts PII warning is an info_banner', () => {
-  const specs = aiSettingsManifest.specifiers as any[];
-  const sectionOf = (i: number) => specs.slice(0, i + 1).reverse().find((s) => s.type === 'group')?.id;
+describe('aiSettingsManifest — max output tokens and request timeout act only once somebody sets them', () => {
+  const LIMITS = ['max_tokens', 'request_timeout_ms'] as const;
+  const envOf = { max_tokens: 'OS_AI_MAX_TOKENS', request_timeout_ms: 'OS_AI_REQUEST_TIMEOUT_MS' } as const;
+  const boot = (env: Record<string, string> = {}, errors: string[] = []) => {
+    const svc = new SettingsService({ env, logger: { error: (m: string) => void errors.push(m) } });
+    svc.registerManifest(aiSettingsManifest);
+    return svc;
+  };
 
-  it('declares it as a warning-severity info_banner with an id, a title and a body', () => {
-    const banners = specs.filter((s) => s.type === 'info_banner');
-    expect(banners.map((b) => [b.id, b.bannerSeverity])).toEqual([['log_prompts_warning', 'warning']]);
-    expect(typeof banners[0].label).toBe('string');
-    expect(banners[0].label.length).toBeGreaterThan(0);
-    expect(banners[0].bannerText.length).toBeGreaterThan(0);
+  it('untouched, neither key carries a number: the AI runtime keeps its own limits', async () => {
+    const payload = await boot().getNamespace('ai');
+    for (const key of LIMITS) expect(payload.values[key], key).toMatchObject({ value: null, source: 'default' });
   });
 
-  it('places it in the Observability section, directly under the log_prompts toggle', () => {
-    const i = specs.findIndex((s) => s.id === 'log_prompts_warning');
-    expect(sectionOf(i)).toBe('observability');
-    expect(specs[i - 1].key).toBe('log_prompts');
+  it('a saved value reads as set, the numbers the page used to show included; clearing it unsets it', async () => {
+    const svc = boot();
+    const saved = { max_tokens: 4096, request_timeout_ms: 60000 };
+    await svc.setMany('ai', saved);
+    for (const key of LIMITS) expect(await svc.get('ai', key), key).toMatchObject({ value: saved[key], source: 'global' });
+    await svc.setMany('ai', { max_tokens: null, request_timeout_ms: null });
+    for (const key of LIMITS) expect(await svc.get('ai', key), key).toMatchObject({ value: null, source: 'default' });
   });
 
-  it('carries the warning glyph nowhere — the banner severity is the only warning marker', () => {
-    expect(JSON.stringify(aiSettingsManifest)).not.toContain('⚠');
+  it('the environment variable is served as a number, and one outside the window is ignored loudly', async () => {
+    const errors: string[] = [];
+    const svc = boot({ [envOf.max_tokens]: '8192', [envOf.request_timeout_ms]: '500' }, errors);
+    expect(await svc.get('ai', 'max_tokens')).toMatchObject({ value: 8192, source: 'env', locked: true });
+    expect(await svc.get('ai', 'request_timeout_ms')).toMatchObject({ value: null, source: 'default', locked: false });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(envOf.request_timeout_ms);
+  });
+
+  it('the help of both says, in every language, what a blank row means', () => {
+    const texts = (key: string) => [
+      (aiSettingsManifest.specifiers as any[]).find((s) => s.key === key).description,
+      ...Object.values(settingsBuiltinTranslations).map((b) => (b as any).settings.ai.keys[key].help),
+    ];
+    const BLANK = /blank|留空|空欄|비워|Leer|vide|blanco|branco|пустым|فارغ/;
+    for (const key of LIMITS) for (const text of texts(key)) expect(text, key).toMatch(BLANK);
+  });
+});
+
+describe('aiSettingsManifest — the two recording switches are gone', () => {
+  const RETIRED = ['trace_enabled', 'log_prompts'] as const;
+
+  /** An environment that saved both switches on an earlier version. */
+  const bootWithRetiredRows = async () => {
+    const door = await bootSettingsDoor(aiSettingsManifest);
+    door.seed({ id: 'ps_trace', namespace: 'ai', key: 'trace_enabled', value: false });
+    door.seed({ id: 'ps_prompts', namespace: 'ai', key: 'log_prompts', value: true });
+    door.seed({ id: 'ps_title', namespace: 'ai', key: 'title_max_length', value: 24 });
+    return door;
+  };
+
+  it('no row, section, banner or translation names them', () => {
+    const specs = aiSettingsManifest.specifiers as any[];
+    expect(specs.filter((s) => s.type === 'info_banner')).toEqual([]);
+    expect(JSON.stringify(aiSettingsManifest)).not.toMatch(/trace_enabled|log_prompts|observability|⚠/);
+    for (const [locale, bundle] of Object.entries(settingsBuiltinTranslations)) {
+      expect(JSON.stringify((bundle as any).settings.ai), locale).not.toMatch(/trace_enabled|log_prompts|observability/);
+    }
+  });
+
+  it('the page still loads beside their stored rows, and serves neither', async () => {
+    const { request } = await bootWithRetiredRows();
+    const page = await request('GET /api/settings/:namespace', { namespace: 'ai' });
+    expect(page.status).toBe(200);
+    const values = page.body?.data?.values ?? {};
+    expect(values.title_max_length).toMatchObject({ value: 24, source: 'global' });
+    for (const key of RETIRED) expect(values, key).not.toHaveProperty(key);
+  });
+
+  it('another key saves beside the stored rows, which stay; a write naming a retired key is refused whole', async () => {
+    const { save, stored } = await bootWithRetiredRows();
+    expect((await save({ title_max_length: 30 })).status).toBe(200);
+    for (const key of RETIRED) {
+      const write = await save({ [key]: true, title_max_length: 40 });
+      expect(write.status, key).toBe(400);
+      expect(write.body?.error?.code, key).toBe('UNKNOWN_KEY');
+    }
+    expect(stored('title_max_length')).toMatchObject({ value: 30 });
+    expect(stored('trace_enabled')).toMatchObject({ value: false });
+    expect(stored('log_prompts')).toMatchObject({ value: true });
+  });
+
+  it('their environment variables are not read and stop nothing at start', async () => {
+    const errors: string[] = [];
+    const svc = new SettingsService({
+      env: { OS_AI_TRACE_ENABLED: 'false', OS_AI_LOG_PROMPTS: 'true' },
+      logger: { error: (m: string) => void errors.push(m) },
+    });
+    svc.registerManifest(aiSettingsManifest);
+    const { values } = await svc.getNamespace('ai');
+    for (const key of RETIRED) expect(values, key).not.toHaveProperty(key);
+    expect(errors).toEqual([]);
   });
 });
 
@@ -496,7 +572,7 @@ describe('aiSettingsManifest — no provider is presented until one is configure
     await expect(svc.getMany('ai', ['provider', 'temperature'])).resolves.toBeDefined();
     // Unrelated keys still save; re-writing memory is refused; a real provider
     // replaces it; a reset clears the namespace.
-    await expect(svc.setMany('ai', { trace_enabled: false })).resolves.toBeDefined();
+    await expect(svc.setMany('ai', { title_generation_enabled: false })).resolves.toBeDefined();
     await expect(svc.setMany('ai', { provider: 'memory' })).rejects.toMatchObject({
       code: 'SETTINGS_VALIDATION',
       fields: [{ field: 'provider', code: 'invalid_option' }],
@@ -519,10 +595,10 @@ describe('aiSettingsManifest — no provider is presented until one is configure
     expect(r.source).toBe('global');
   });
 
-  it('provider is not required: with nothing stored, an embedder-only save and a trace-only save resolve', async () => {
+  it('provider is not required: with nothing stored, an embedder-only save and a title-only save resolve', async () => {
     // The console blocks a page save on any visible required key that reads
     // empty, so an unset provider must not be a required one: the Embedder and
-    // Observability sections save on their own, and a provider configured by
+    // Conversation titles sections save on their own, and a provider configured by
     // boot environment variables keeps working with nothing stored here.
     expect(providerSpec().required).toBe(false);
     const parsed = SettingsManifestSchema.parse(aiSettingsManifest) as any;
@@ -531,10 +607,10 @@ describe('aiSettingsManifest — no provider is presented until one is configure
     await expect(
       svc.setMany('ai', { embedder_provider: 'openai', embedder_api_key: 'k', embedder_model: 'text-embedding-3-small' }),
     ).resolves.toBeDefined();
-    await expect(svc.setMany('ai', { trace_enabled: false })).resolves.toBeDefined();
+    await expect(svc.setMany('ai', { title_generation_enabled: false })).resolves.toBeDefined();
     await expect(svc.setMany('ai', { temperature: 0.3 })).resolves.toBeDefined();
     expect((await svc.get('ai', 'embedder_provider')).value).toBe('openai');
-    expect((await svc.get('ai', 'trace_enabled')).value).toBe(false);
+    expect((await svc.get('ai', 'title_generation_enabled')).value).toBe(false);
     expect((await svc.get('ai', 'provider')).value).toBeNull();
   });
 
@@ -542,7 +618,7 @@ describe('aiSettingsManifest — no provider is presented until one is configure
     const svc = aiSvc();
     await svc.setMany('ai', { provider: 'openai', openai_api_key: 'sk-test' });
     // `null` is a clear: the key falls back to the default rung, which is unset.
-    await expect(svc.setMany('ai', { provider: null, trace_enabled: true })).resolves.toBeDefined();
+    await expect(svc.setMany('ai', { provider: null, title_generation_enabled: true })).resolves.toBeDefined();
     const cleared = await svc.get('ai', 'provider');
     expect(cleared.value).toBeNull();
     expect(cleared.source).toBe('default');
@@ -889,7 +965,7 @@ describe('aiSettingsManifest — no prefill or help text names a retired model',
     'claude-sonnet-4-20250514', 'claude-3-5-sonnet', 'claude-3.5-sonnet',
     'gemini-2.0-flash',
     'gpt-4o', 'gpt-4o-mini',
-    'qwen-turbo', 'qwen3-max',
+    'qwen-turbo', 'qwen3-max', 'qwen-plus',
     'Meta-Llama-3.1-8B-Instruct',
   ];
   type Copy = { title?: string; description?: string; label?: string; help?: string };

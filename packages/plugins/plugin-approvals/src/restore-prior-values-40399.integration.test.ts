@@ -30,6 +30,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import type { EngineAggregateOptions, EngineQueryOptions } from '@objectstack/spec/data';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
+import { SysUnit } from '@objectstack/platform-objects/system';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
@@ -548,5 +549,272 @@ describe('#40399 the restore is the approval\'s own write: its own flow does not
     await until(async () => (await requests()).some((r) => r.status === 'pending'));
     expect(tallies.filter((f) => f === 'discount_review')).toHaveLength(1);
     expect((await requests()).map((r) => r.status)).toEqual(['pending']);
+  });
+});
+
+/**
+ * [ADR-0019 amendment R8, #46056] A number and its unit come back from one
+ * moment: a load saved from 500 to 600 gram, which a step of the approval's
+ * own flow rewrites to 0.6 kilogram, holds 500 gram again once the approval
+ * ends without approving.
+ */
+describe('#46056 a number and its unit are put back together', () => {
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let svc: ApprovalService;
+
+  const load = {
+    name: 'wh_load',
+    label: 'Load',
+    fields: {
+      weight: { name: 'weight', label: 'Weight', type: 'number', scale: 3, unitConfig: { unitMode: 'record', unitField: 'weight_unit', unitDimension: 'mass' } },
+      weight_unit: { name: 'weight_unit', label: 'Weight Unit', type: 'text', unitConfig: { unitMode: 'code' } },
+      note: { name: 'note', label: 'Note', type: 'text' },
+      approval_status: { name: 'approval_status', label: 'Approval Status', type: 'text' },
+    },
+  };
+  /** The same, with one of the two locked while the other holds a value: only the write itself can tell. */
+  const lockedLoad = (name: string, field: 'weight' | 'weight_unit', readonlyWhen: string) => ({
+    ...load, name, fields: { ...load.fields, [field]: { ...load.fields[field], readonlyWhen: { dialect: 'cel', source: readonlyWhen } } },
+  });
+  /** A quantity in packs, with the app's factor of its unit. */
+  const pack = {
+    name: 'wh_pack', label: 'Pack',
+    fields: {
+      quantity: {
+        name: 'quantity', label: 'Quantity', type: 'number',
+        unitConfig: { unitMode: 'record', unitField: 'unit', baseQuantity: { field: 'pieces', factorField: 'per_unit', factorUsedField: 'factor_used' } },
+      },
+      unit: { name: 'unit', label: 'Unit', type: 'text' },
+      per_unit: { name: 'per_unit', label: 'Per Unit', type: 'number' },
+      pieces: { name: 'pieces', label: 'Pieces', type: 'number', scale: 0, readonly: true, unitConfig: { unitMode: 'fixed', unit: 'H87' } },
+      factor_used: { name: 'factor_used', label: 'Factor Used', type: 'number', scale: 12, readonly: true },
+      note: load.fields.note, approval_status: load.fields.approval_status,
+    },
+  };
+  const approval = (id: string) => ({
+    id, type: 'approval', label: id,
+    config: { approvers: [{ type: 'user', value: 'approver' }], approvalStatusField: 'approval_status' },
+  });
+  /** Two steps, and the flow's own rewrite before the first one or between them. */
+  const review = (name: string, order: string[], object = 'wh_load', fields: Record<string, unknown> = { weight: 0.6, weight_unit: 'KGM' }) => ({
+    name, label: name, type: 'record_change', runAs: 'system',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: { objectName: object, triggerType: 'record-after-update', condition: `note == "${name}" && previous.note != note` } },
+      {
+        id: 'to_kilogram', type: 'update_record', label: 'To Kilogram',
+        config: { objectName: object, filter: { id: { dialect: 'cel', source: 'record.id' } }, fields },
+      },
+      approval('first'), approval('second'),
+      { id: 'revise', type: 'approval_revise', label: 'Revise' },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+      ...order.slice(1).map((target, i) => ({ id: `n${i}`, source: order[i], target, ...(['first', 'second'].includes(order[i]) ? { label: 'approve' } : {}) })),
+      { id: 'r1', source: 'first', target: 'end', label: 'reject' },
+      { id: 'r2', source: 'second', target: 'end', label: 'reject' },
+      { id: 'v1', source: 'first', target: 'revise', label: 'revise' },
+      { id: 'v2', source: 'revise', target: 'first', label: 'resubmit', type: 'back' },
+    ],
+  });
+
+  afterEach(async () => {
+    try { await kernel?.shutdown(); } catch { /* noop */ }
+  });
+
+  beforeEach(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new RecordChangeTriggerPlugin());
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    const automation = kernel.getService<AutomationEngine>('automation');
+    const driver = makeSqliteDriver();
+    noise.captureDriver(driver);
+    await driver.connect();
+    ql.registerDriver(driver, true);
+    noise.captureEngine(ql);
+    for (const def of [
+      load, pack, lockedLoad('wh_unit_locked', 'weight_unit', 'record.weight == 500'), lockedLoad('wh_weight_locked', 'weight', 'record.weight_unit == "GRM"'),
+      { ...pack, name: 'wh_pack_locked', fields: { ...pack.fields, per_unit: { ...pack.fields.per_unit, readonlyWhen: { dialect: 'cel', source: 'record.quantity == 1' } } } },
+      SysUnit, SysApprovalRequest, SysApprovalAction, SysApprovalApprover,
+    ]) {
+      ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+    }
+    for (const o of authzResolverObjects) ql.registry.registerObject(o.def as any, o.owner);
+    ql.registry.registerObject(
+      { name: 'sys_organization', label: 'Organization', managedBy: 'better-auth', fields: { name: { type: 'text', label: 'Name' }, slug: { type: 'text', label: 'Slug' } } } as any,
+      '@objectstack/plugin-auth',
+    );
+    await ql.syncSchemas();
+    await ql.insert('sys_organization', { id: 'org_default', name: 'Default Organization', slug: 'default' }, { context: { isSystem: true } });
+    ql.registry.registerObject(SysApprovalDelegation as any, 'approvals-test', 'approvals-test');
+    for (const id of ['owner', 'approver']) await ql.insert('sys_user', { id, email: `${id}@example.test` }, { context: { isSystem: true } });
+
+    const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+    svc = new ApprovalService({ engine: ql, logger: quiet as any });
+    svc.attachAutomation(automation as any);
+    registerApprovalNode(automation as any, svc, quiet as any);
+    automation.registerFlow('converts_first', review('converts_first', ['start', 'to_kilogram', 'first', 'second', 'end']) as any);
+    automation.registerFlow('converts_between', review('converts_between', ['start', 'first', 'to_kilogram', 'second', 'end']) as any);
+    automation.registerFlow('converts_never', review('converts_never', ['start', 'first', 'second', 'end']) as any);
+    await ql.insert('wh_load', { id: 'l1', weight: 500, weight_unit: 'GRM', note: 'old', approval_status: 'draft' }, { context: { isSystem: true } });
+  });
+
+  const automationOf = () => kernel.getService<AutomationEngine>('automation');
+  const SYSTEM = { isSystem: true } as any;
+  const OWNER = { userId: 'owner', isSystem: true, positions: [], permissions: [] } as any;
+  const read = async () => {
+    const { weight, weight_unit } = (await ql.find('wh_load', { where: { id: 'l1' }, context: SYSTEM }))[0] as any;
+    return `${Number(weight)} ${weight_unit}`;
+  };
+  const write = (values: Record<string, unknown>) => ql.update('wh_load', values, { where: { id: 'l1' }, context: SYSTEM });
+  /** The request at `status`, waited for: the record-change trigger starts the flow after the save. */
+  const at = async (status: string): Promise<string> => {
+    for (let i = 0; i < 60; i++) {
+      const found = (await ql.find('sys_approval_request', { where: { record_id: 'l1', status }, context: SYSTEM })) as any[];
+      if (found[0]) return String(found[0].id);
+      await sleep(25);
+    }
+    throw new Error(`no ${status} request`);
+  };
+  const submit = async (flow: string) => {
+    await ql.update('wh_load', { weight: 600, note: flow }, { where: { id: 'l1' }, context: OWNER });
+    await at('pending');
+  };
+  const decide = async (decision: 'approve' | 'reject') => svc.decide(await at('pending'), { decision, actorId: 'approver', comment: 'read' }, APPROVER);
+  const sendBack = async () => svc.sendBack(await at('pending'), { actorId: 'approver' } as any, APPROVER);
+  const resubmit = async () => svc.resubmit(await at('returned'), { actorId: 'owner' } as any, { userId: 'owner', positions: [], permissions: [] } as any);
+  const recall = async () => svc.recall(await at('returned'), { actorId: 'owner' }, { userId: 'owner', positions: [], permissions: [] } as any);
+
+  const revise = async () => { await sendBack(); await write({ weight: 600, weight_unit: 'GRM' }); };
+  const BOTH = { weight: 0.6, weight_unit: 'KGM' };
+
+  it.each<[how: string, flow: string, steps: () => Promise<unknown>]>([
+    ['sent back, revised, approved and rejected at the next step', 'converts_first', async () => { await revise(); await resubmit(); await decide('approve'); await decide('reject'); }],
+    ['sent back, revised and rejected', 'converts_first', async () => { await revise(); await resubmit(); await decide('reject'); }],
+    ['sent back, revised and recalled', 'converts_first', async () => { await revise(); await recall(); }],
+    ['sent back and recalled at once', 'converts_first', async () => { await sendBack(); await recall(); }],
+    ['sent back, submitted again as it was, and rejected', 'converts_first', async () => { await sendBack(); await resubmit(); await decide('reject'); }],
+    ['rejected at the first step', 'converts_first', async () => { await decide('reject'); }],
+    ['rewritten between the steps and rejected at the second', 'converts_between', async () => { await decide('approve'); await decide('reject'); }],
+    ['rewritten by somebody else while pending, sent back, revised and rejected', 'converts_never', async () => { await write(BOTH); await revise(); await resubmit(); await decide('reject'); }],
+    ['rewritten by somebody else while pending, sent back, submitted again as it was, and rejected', 'converts_never', async () => { await write(BOTH); await sendBack(); await resubmit(); await decide('reject'); }],
+    ['rewritten in the revise window and rejected', 'converts_never', async () => { await sendBack(); await write(BOTH); await resubmit(); await decide('reject'); }],
+  ])('500 gram comes back: %s', async (_how, flow, steps) => {
+    await submit(flow);
+    await steps();
+    expect(await read()).toBe('500 GRM');
+  });
+
+  it.each<[what: string, values: Record<string, unknown>, stays: string]>([
+    ['both', BOTH, '0.6 KGM'],
+    ['the unit alone', { weight_unit: 'KGM' }, '600 KGM'],
+  ])('what somebody else changed while the request was pending stays whole: %s', async (_what, values, stays) => {
+    await submit('converts_never');
+    await write(values);
+    await decide('reject');
+    expect(await read()).toBe(stays);
+  });
+
+  it('puts neither back where a rule of the app refuses the unit, and the request stays rejected', async () => {
+    ql.registerHook('beforeUpdate', async (ctx: any) => {
+      if (ctx.input?.data?.weight_unit === 'GRM') throw new Error('the unit may not go back');
+    }, { object: 'wh_load', packageId: 'approvals-test' } as any);
+    await submit('converts_first');
+    const request = await at('pending');
+    await decide('reject');
+    expect(await read()).toBe('0.6 KGM');
+    expect((await ql.find('sys_approval_request', { where: { id: request }, context: SYSTEM }))[0]).toMatchObject({ status: 'rejected' });
+    const [row] = await ql.find('sys_approval_action', { where: { request_id: request, action: 'restore' }, context: SYSTEM }) as any[];
+    expect(row.comment).toBe('The values before submission were not put back: the write was refused.');
+  });
+
+  it.each<[what: string, save: Record<string, unknown>]>([
+    ['the quantity', { quantity: 2 }],
+    ['the factor', { per_unit: 100 }],
+  ])('one pack of 200 comes back with its factor, and so does the note: the save changed %s, and the flow wrote pieces', async (_what, save) => {
+    automationOf().registerFlow('counts', review('counts', ['start', 'to_kilogram', 'first', 'second', 'end'], 'wh_pack', { quantity: 400, unit: 'H87', per_unit: 1 }) as any);
+    await ql.insert('wh_pack', { id: 'l1', quantity: 1, unit: 'XBX', per_unit: 200, note: 'old' }, { context: SYSTEM });
+    await ql.update('wh_pack', { ...save, note: 'counts' }, { where: { id: 'l1' }, context: OWNER });
+    await at('pending');
+    expect((await ql.find('wh_pack', { where: { id: 'l1' }, context: SYSTEM }))[0]).toMatchObject({ quantity: 400, unit: 'H87', per_unit: 1, pieces: 400 });
+
+    await decide('reject');
+
+    expect((await ql.find('wh_pack', { where: { id: 'l1' }, context: SYSTEM }))[0]).toMatchObject({
+      quantity: 1, unit: 'XBX', per_unit: 200, pieces: 200, factor_used: 200, note: 'old',
+    });
+  });
+
+  /** What the restore of `request` recorded of each field. */
+  const recordedOf = async (request: string) => {
+    const [row] = await ql.find('sys_approval_action', { where: { request_id: request, action: 'restore' }, context: SYSTEM }) as any[];
+    return JSON.parse(String((await ql.resolveInternalField('sys_approval_action', [row.id], 'restore_outcome')).get(row.id)));
+  };
+  const recordOf = async (object: string) => (await ql.find(object, { where: { id: 'l1' }, context: SYSTEM }))[0];
+
+  it.each(['wh_unit_locked', 'wh_weight_locked'])('a lock on one half keeps both, and the note goes back: %s', async (object) => {
+    automationOf().registerFlow('locks', review('locks', ['start', 'to_kilogram', 'first', 'second', 'end'], object) as any);
+    // The lock holds once both are back, not on the record as it is.
+    await ql.insert(object, { id: 'l1', weight: 500, weight_unit: 'GRM', note: 'old' }, { context: SYSTEM });
+    await ql.update(object, { weight: 600, weight_unit: 'TNE', note: 'locks' }, { where: { id: 'l1' }, context: OWNER });
+    const request = await at('pending');
+    await decide('reject');
+    expect(await recordOf(object)).toMatchObject({ weight: 0.6, weight_unit: 'KGM', note: 'old' });
+    expect(await recordedOf(request)).toEqual({ weight: 'not_landed', weight_unit: 'not_landed', note: 'restored' });
+  });
+
+  it('a lock on the factor keeps the unit and the number, also where the factor holds its value', async () => {
+    automationOf().registerFlow('counts', review('counts', ['start', 'to_kilogram', 'first', 'second', 'end'], 'wh_pack_locked', { quantity: 3, unit: 'XPK', per_unit: 200 }) as any);
+    await ql.insert('wh_pack_locked', { id: 'l1', quantity: 1, unit: 'XBX', per_unit: 200, note: 'old' }, { context: SYSTEM });
+    await ql.update('wh_pack_locked', { quantity: 2, note: 'counts' }, { where: { id: 'l1' }, context: OWNER });
+    const request = await at('pending');
+    await decide('reject');
+    expect(await recordOf('wh_pack_locked')).toMatchObject({ quantity: 3, unit: 'XPK', per_unit: 200, note: 'old' });
+    expect(await recordedOf(request)).toEqual({ quantity: 'not_landed', unit: 'not_landed', pieces: 'not_landed', note: 'restored' });
+  });
+
+  it.each(['converts_first', 'converts_never'])('a unit of the organization that was retired since keeps the number and the unit, and the note goes back: %s', async (flow) => {
+    const own = { ...SYSTEM, tenantId: 'org_default' };
+    await ql.insert('sys_unit', { id: 'u1', code: 'JIN1', label: 'Jin', dimension: 'mass', ratio: 0.5, organization_id: 'org_default' }, { context: own });
+    await ql.update('wh_load', { weight_unit: 'JIN1' }, { where: { id: 'l1' }, context: own });
+    await ql.update('wh_load', { weight: 600, note: flow }, { where: { id: 'l1' }, context: { ...OWNER, tenantId: 'org_default' } });
+    const request = await at('pending');
+    const before = await recordOf('wh_load');
+    await ql.update('sys_unit', { id: 'u1', retired: true }, { context: own });
+
+    await decide('reject');
+
+    expect(await recordOf('wh_load')).toMatchObject({ weight: before.weight, weight_unit: before.weight_unit, note: 'old' });
+    expect(await recordedOf(request)).toEqual({
+      weight: 'closed_value', note: 'restored', ...(flow === 'converts_first' ? { weight_unit: 'closed_value' } : {}),
+    });
+  });
+
+  it('takes the unit from the approval whose save its number goes back before, where two overlap', async () => {
+    // Sent back, the first approval does not hold the record: the second one opens there.
+    await submit('converts_never');
+    await sendBack();
+    await ql.update('wh_load', { weight: 700, note: 'converts_first' }, { where: { id: 'l1' }, context: OWNER });
+    const second = await at('pending');
+    expect(await read()).toBe('0.6 KGM');
+    await svc.recall(await at('returned'), { actorId: 'owner' }, { userId: 'owner', positions: [], permissions: [] } as any);
+    await svc.decide(second, { decision: 'reject', actorId: 'approver', comment: 'read' }, APPROVER);
+    expect(await read()).toBe('500 GRM');
+  });
+
+  it('puts what a revise window changed back to before the save, where another approval was opened over it in that window', async () => {
+    // The save changes the note alone; the flow then writes the load as 0.6 kilogram.
+    await ql.update('wh_load', { note: 'converts_first' }, { where: { id: 'l1' }, context: OWNER });
+    await at('pending');
+    await sendBack();
+    await write({ weight: 700, weight_unit: 'GRM' });
+    await ql.update('wh_load', { note: 'converts_never' }, { where: { id: 'l1' }, context: OWNER });
+    const second = await at('pending');
+    await recall();
+    await svc.decide(second, { decision: 'reject', actorId: 'approver', comment: 'read' }, APPROVER);
+    expect(await read()).toBe('500 GRM');
   });
 });

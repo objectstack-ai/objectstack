@@ -96,6 +96,8 @@
  * silent about depth as no ceiling at all (`intersectDelegatedScope`). So
  * `own` set where none was widens nothing, `unit` set where none was widens
  * the member's reads, and any scope taken off widens a delegated read.
+ * `company` goes by a record's company and the unit scopes by its owner, so
+ * each reaches records the other does not: a change between them widens.
  *
  * ## Refused here (ADR-0168 D3.3 rules 3–5, D5)
  *
@@ -137,8 +139,10 @@ type Definition = Record<string, unknown>;
 const isRecord = (value: unknown): value is Definition =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The record scopes, narrowest first. */
-const SCOPE_ORDER: readonly string[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+/** The record scopes, narrowest first; `company` is beside the three before it ({@link recordScopeGivesMore}). */
+const SCOPE_ORDER: readonly string[] = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'];
+/** The scopes that go by a record's owner. `company` goes by the record's company, so neither covers the other. */
+const OWNER_SCOPES: ReadonlySet<string> = new Set(['own_and_reports', 'unit', 'unit_and_below']);
 const SCOPE_CELLS: ReadonlySet<string> = new Set(['readScope', 'writeScope']);
 /** The tab visibilities by merge rank, narrowest first. */
 const TAB_RANK: Readonly<Record<string, number>> = { hidden: 0, default_off: 1, visible: 2, default_on: 3 };
@@ -237,12 +241,13 @@ const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON
 
 const has = (map: Readonly<Definition>, key: string): boolean => Object.prototype.hasOwnProperty.call(map, key);
 
-/** A record scope's rank under each reading of unset (module doc): the owner-only baseline, and no ceiling. */
-const scopeRank = (scope: string | undefined, unset: 'own' | 'org'): number => SCOPE_ORDER.indexOf(scope ?? unset);
+/** Does the record scope `to` reach a record `from` may not? Two of which neither covers the other each do. */
+export const recordScopeGivesMore = (from: string, to: string): boolean =>
+  SCOPE_ORDER.indexOf(to) > SCOPE_ORDER.indexOf(from) || (from === 'company' && OWNER_SCOPES.has(to));
 
-/** Does a record scope going from `from` to `to` give more, under either reading of unset? */
+/** Does a record scope going from `from` to `to` give more, under each reading of unset (module doc): the owner-only baseline, and no ceiling? */
 const scopeWidens = (from: string | undefined, to: string | undefined): boolean =>
-  from !== to && (scopeRank(to, 'own') > scopeRank(from, 'own') || scopeRank(to, 'org') > scopeRank(from, 'org'));
+  from !== to && (recordScopeGivesMore(from ?? 'own', to ?? 'own') || recordScopeGivesMore(from ?? 'org', to ?? 'org'));
 
 /**
  * The object cells that give more going from `now` to `after`, both read as
@@ -268,9 +273,9 @@ function objectWidenings(object: string, now: Definition, after: Definition | un
 function shapeRefusal(object: string, issue: { path: readonly PropertyKey[]; message: string } | undefined) {
   const at = issue?.path.map(String).filter((p) => p !== '') ?? [];
   const cell = at[0];
-  if ((cell === 'allowEdit' || cell === 'allowDelete') && /without read/.test(issue?.message ?? '')) {
+  if ((cell === 'allowEdit' || cell === 'allowDelete' || cell === 'allowDeleteOwn') && /without read/.test(issue?.message ?? '')) {
     return refusal('shape', `objects.${object}.allowRead`,
-      `Object '${object}': read is unticked while ${cell === 'allowEdit' ? 'edit' : 'delete'} stays ticked. A permission set `
+      `Object '${object}': read is unticked while ${cell === 'allowEdit' ? 'edit' : cell === 'allowDelete' ? 'delete' : 'delete of own records'} stays ticked. A permission set `
       + 'never edits or deletes records it cannot read, so the set\'s own check refuses the entry: untick edit as well '
       + '(and delete, if ticked), or keep read ticked. Nothing was saved.');
   }
@@ -314,6 +319,11 @@ export function derivePermissionSetAdjustment(input: {
     const parsed = ObjectPermissionSchema.safeParse(rawEntry);
     if (!parsed.success) return shapeRefusal(object, parsed.error.issues[0]);
     const want = parsed.data as Definition;
+    if (object === '*' && want.allowDeleteOwn === true) {
+      return refusal('shape', 'objects.*.allowDeleteOwn',
+        'Object \'*\': delete of own records is granted object by object, never on the \'*\' entry (ADR-0090 D5). '
+        + 'Tick it on each object whose owner may delete their own records. Nothing was saved.');
+    }
     const inApp = Object.prototype.hasOwnProperty.call(appObjects, object);
     const appValues = objectEntryValues(appObjects[object]);
     const nowValues = objectEntryValues(inForceObjects[object]);

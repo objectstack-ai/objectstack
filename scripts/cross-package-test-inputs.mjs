@@ -954,6 +954,11 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // producer reads of `analytics.query`. A real input, so a changed call
       // count re-runs this suite.
       'packages/rest/src/analytics-nested-relation-filter.test.ts',
+      // [#46507] Its neighbour, declared by name for the same reason: the ledger
+      // carries a NOT_SDK row for `@objectstack/rest`'s pin for a stored metadata
+      // table reached through a reference field, which calls `analytics.query(`
+      // once on the real AnalyticsService (receiver `service`).
+      'packages/rest/src/analytics-stored-metadata-relation-filter.test.ts',
       // [#20897] Declared by name for the same reason: the census LEDGER
       // carries a row for driver-memory's `$exists` refusal suite, which calls
       // `analytics.query(` on its own `MemoryAnalyticsService` (receiver
@@ -1438,6 +1443,12 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // print-service-render.dogfood.test.ts runs only where the Console bundle is built.
       'packages/console/dist/index.html',
       'packages/services/service-realtime/src/**',
+      'packages/services/service-cache/src/**',
+      'packages/services/service-i18n/src/**',
+      'packages/services/service-job/src/**',
+      'packages/services/service-package/src/**',
+      'packages/services/service-queue/src/**',
+      'packages/services/service-settings/src/**',
       // The three ledgers test/route-ledger-live-mount-parity.dogfood.test.ts
       // IMPORTS, which no read named and nothing declared until #10452 taught
       // this gate specifiers. That test mounts the live app and asserts every
@@ -1631,6 +1642,7 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'skills/objectstack-automation/SKILL.md',
       'packages/types/src/data-error-classification.ts',
       'packages/core/src/utils/import-runner.ts',
+      'packages/core/src/utils/import-documents.ts',
       'examples/app-crm/src/objects/index.ts',
       'examples/app-crm/src/forms/lead.form.ts',
       'content/**',

@@ -19,7 +19,7 @@
  * driver to group by `undefined` and the second collapses the object into a
  * single `'Unknown'` bar — and WHICH of those a reader saw was decided by the
  * data source, not by the component. The component's only loud states were a
- * fetch `error` (`chart-error`) and a generic "No data yet"; neither is a
+ * fetch `error` (`chart-error`) and a generic "Nothing to show"; neither is a
  * statement about an absent binding. `ObjectCalendar`, `ObjectGantt` and
  * `ObjectTimeline` each carry a refusal screen for their own axis; this
  * renderer was the fourth, with none.

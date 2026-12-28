@@ -84,10 +84,10 @@ import { isListComparandOperator } from '@objectstack/spec/data';
 // compiles the same operator independently and calls the same two functions.
 // [#20041] And the U+0000 gate beside the dangling-escape one, for the same reason.
 import { hasDanglingLikeEscape, hasNulInLikePattern } from '@objectstack/spec/data';
-import type { DriverAggregateQuery, DriverIncrementChange, DriverQuery, IDataDriver } from '@objectstack/spec/contracts';
+import type { DriverAggregateQuery, DriverIncrementChange, DriverQuery, DriverRowHold, IDataDriver } from '@objectstack/spec/contracts';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { StorageNameMapping, SystemObjectName } from '@objectstack/spec/system';
-import { ExternalSchemaModeViolationError } from '@objectstack/spec/shared';
+import { ExternalSchemaModeViolationError, type IsolationLevel } from '@objectstack/spec/shared';
 import { UnsupportedDialectEmissionError } from './dialect-emission-refusal.js';
 import { OrganizationlessCounterRefusal } from './organizationless-counter-refusal.js';
 import {
@@ -166,21 +166,18 @@ import {
 // (`applyNullSafeUniquePreflight`, `syncDeclaredIndexes`, `createNullSafeUniqueIndex`).
 // [#25521 cut 10] And the drift pipeline that drives them (`detectTableDrift`, `detectTableIndexDrift`,
 // `detectManagedDrift`, `planMediaColumnMove`, `reconcileAndWarnDrift`, `applyMigrationEntries`).
-// [#25521 cut 12] And the canonical-encoding convergence schema sync runs at init (the SQLite
-// backfills, and the MySQL widening's column reads and ALTER runner, `runWideningAlters`).
-// [#25521 cut 17] And the data-lifecycle rotation sub-banner's shard path (`ensureRotation`, `rotationShardKey`,
-// `rotationColumnList`), the builtin-column collision warning (`warnBuiltinColumnCollisions`) and the DDL-free
-// federated registration `registerExternalObject`.
-// [#25521 cut 18] And the deferred-DDL previews (`previewDeferredSchemaWork`, `previewDatetimeConvergence`,
-// `previewTimeConvergence`): the read-only plan of what the deferred schema sync would do.
-// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`):
-// what a field's `defaultValue` becomes in the DDL of a fresh or rebuilt column.
+// [#25521 cut 12] And the canonical-encoding convergence at init (the SQLite backfills, the MySQL widening).
+// [#25521 cut 17] And the data-lifecycle rotation's shard path, the builtin-column collision warning
+// (`warnBuiltinColumnCollisions`) and the DDL-free federated registration `registerExternalObject`.
+// [#25521 cut 18] And the deferred-DDL previews: the read-only plan of what the deferred schema sync would do.
+// [#25521 cut 19] And the declared column DEFAULT emission (`nowColumnDefault`, `applyDeclaredColumnDefault`).
 import { applyDeclaredColumnDefault, applyDriftOpInPlace, applyIndexDriftOp, applyMigrationEntries, applyMigrationEntriesKeepingDeferral, applyNullSafeUniquePreflight, applyPublishedColumnChanges, backfillCanonicalBooleans, backfillCanonicalDatetimes, backfillCanonicalJsonEncoding, backfillCanonicalTimes, convergeJsonColumn, countNonTemporalTextRows, createNullSafeUniqueIndex, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS, detectManagedDrift, detectTableDrift, detectTableIndexDrift, ensureRotation, legacyMysqlTimeColumns, legacyMysqlTimestampColumns, nowColumnDefault, planMediaColumnMove, previewBooleanConvergence, previewDatetimeConvergence, previewDeferredSchemaWork, previewTimeConvergence, rebuildSqliteTablePatched, reconcileAndWarnDrift, registerExternalObject, relaxDeclaredNotNull, restoreBareIndexAfterFailedTighten, rotationColumnList, rotationShardKey, runWideningAlters, syncDeclaredIndexes, warnBuiltinColumnCollisions } from './sql-driver-schema-sync.js';
 import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
 // [#25521 cut 11] The autonumber sequence path (`getNextSequenceValue`, `fillAutoNumberFields`,
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
 // and `resyncSequenceToDataMax`); the methods of the same names below hand each body the members it reads
 // (`AutonumberHost`).
+import { databaseMakesKey } from './sql-driver-database-key.js';
 import { collidingAutoNumberReservations, fillAutoNumberFields, getNextSequenceValue, issueAutonumbers, maxAutonumberCounter, resyncSequenceToDataMax } from './sql-driver-autonumber.js';
 // [#25521 cut 13] The cross-field and now-anchored comparison compile (`applyCrossFieldComparison`,
 // `applyNowAnchorComparison`, and the operand builders `nowAnchorBaseExpr` and `crossFieldOffsetExpr`);
@@ -257,9 +254,12 @@ import { LifecycleFacet } from './sql-driver-lifecycle.js';
 import { CrudFacet } from './sql-driver-crud.js';
 // [#29520 codemod] The sequence semantics a second face shares, stated once: the methods of the same names below hand the bodies what they read (`SequenceSemanticsHost`).
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
+import { serverProductOf, skipsLockedRows } from './sql-driver-skip-locked.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
 import { incrementById } from './sql-driver-increment.js';
+import { rowHoldFor } from './sql-driver-read-statement.js';
+import { objectLockFor } from './sql-driver-object-lock.js';
 // [#29520 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
 import { TransactionsSectionFacet } from './sql-driver-transactions-section.js';
 // [#29520 codemod] Aggregation: the methods of the same names below hand the bodies what they read (`AggregationHost`).
@@ -396,13 +396,11 @@ export class SqlDriver implements IDataDriver {
       // collation's, as for this datasource's `where` (the latitude the bit's
       // TSDoc in `data/driver.zod.ts` states, measured dialects named there).
       aggregationFilter: true,
-      // `find()` honours `DriverOptions.lockRows` inside a transaction
-      // (`lockRowsIfAsked`): measured on PostgreSQL, MySQL and SQLite only, not
-      // on SQL Server or Oracle (the bit's TSDoc in `data/driver.zod.ts`). A
-      // subclass whose transport takes no transaction handle (TursoDriver's
-      // remote mode, `transactionsUnsupported`) is never sent the key: the
-      // engine sends it only inside a transaction.
-      lockRows: true,
+      // `find()` honours `DriverOptions.lockRows` inside a transaction (`lockRowsIfAsked`), and `incrementById()` is one atomic change:
+      // measured on PostgreSQL, MySQL and SQLite only, not on SQL Server or Oracle. Those two, SQLite through node-sqlite3 and CockroachDB
+      // refuse `skipLockedRows` (`sql-driver-skip-locked.ts`). A transport with no transaction handle (TursoDriver's remote mode) is never sent it.
+      lockRows: true, skipLockedRows: skipsLockedRows(this.knex),
+      atomicIncrement: this.isPostgres || this.isMysql || this.isSqlite,
       // [#33697] ADR-0053 Phase 2 D2 as amended: PostgreSQL buckets a
       // non-UTC reference zone in the database (`AT TIME ZONE` over the
       // server's tz database, `buildDateBucketExpr`). SQLite has no tz
@@ -416,10 +414,10 @@ export class SqlDriver implements IDataDriver {
       // here. Every dialect; `SqliteWasmDriver` and `TursoDriver` inherit it
       // (Turso's remote transport compiles the leaf with its own compiler).
       readableIdsLeaf: true,
-      // [ADR-0155 D4] One subquery per `SharedRecordIds` leaf (`applyFilterCondition`)
+      // [ADR-0155 D4, ADR-0170 D3] One subquery per fixed-read leaf (`applyFilterCondition`)
       // on every dialect; same rows as the id list measured on SQLite, PostgreSQL, Oracle
       // (RAW(16), NUMBER) (O2: `fixed-read-leaf-key-type.ts`, `oracleUuidRawProjection`). Turso: its own.
-      fixedReadLeaves: ['SharedRecordIds' as const],
+      fixedReadLeaves: ['SharedRecordIds' as const, 'UnitSharedRecordIds' as const],
     };
   }
 
@@ -687,7 +685,7 @@ export class SqlDriver implements IDataDriver {
    */
   protected autoNumberFields: Record<
     string,
-    Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null }>
+    Array<{ name: string; format: string; tokens: AutonumberToken[]; tenantField: string | null; unique: boolean }>
   > = {};
 
   /** Whether the sequences table has been ensured this process. */
@@ -2445,12 +2443,11 @@ export class SqlDriver implements IDataDriver {
    * the full rendered prefix bootstraps the counter from existing data, and the
    * tenant scopes it for isolation.
    *
-   * Returns one {@link AutoNumberReservation} per field it actually generated —
-   * the collision path in `create()` needs to know which values on the row are
-   * this driver's own and which the caller supplied, and under what scan
-   * coordinates a stale counter would be re-seeded (#5495). A field the caller
-   * filled is not reported, because a duplicate on it is the caller's 409 to
-   * receive, not a sequence to re-seed.
+   * Returns one {@link AutoNumberReservation} per field it generated: what the
+   * collision path in `create()` may re-seed (#5495). A field the caller filled
+   * is not reported; a duplicate on it is the caller's 409 to receive.
+   * Inside a caller's transaction, which no retry can follow a refusal in, a
+   * unique number is looked up first and a stale counter re-seeded (#44558).
    */
   protected fillAutoNumberFields(
     object: string,
@@ -2462,8 +2459,10 @@ export class SqlDriver implements IDataDriver {
     const readPhysicalTableByObject = () => this.physicalTableByObject;
     const host: ThisParameterType<typeof fillAutoNumberFields> = {
       get autoNumberFields() { return readAutoNumberFields(); },
+      autoNumberValueExists: (...a) => this.autoNumberValueExists(...a),
       getNextSequenceValue: (...a) => this.getNextSequenceValue(...a),
       get physicalTableByObject() { return readPhysicalTableByObject(); },
+      resyncSequenceToDataMax: (...a) => this.resyncSequenceToDataMax(...a),
     };
     return fillAutoNumberFields.call(host, object, row, options);
   }
@@ -2544,8 +2543,8 @@ export class SqlDriver implements IDataDriver {
    * card required and the reason a blanket "retry any unique violation" is
    * wrong.
    *
-   * Costs one indexed lookup, on the failure path only. The happy path is
-   * unchanged.
+   * Costs one indexed lookup: on the failure path, and once per unique number
+   * inside a caller's transaction (#44558).
    *
    * The partition matches {@link scanMaxNumericTail} exactly — same tenant
    * column, same tenant value — so "exists here" and "would be re-seeded from
@@ -2608,12 +2607,11 @@ export class SqlDriver implements IDataDriver {
    * engine's seeding path is that a read failure must be type-discriminated
    * (`isMissingTableError`) and never folded into `0` or a stale value — the
    * #5979 family. Here the stronger form is available: there is nothing to
-   * discriminate, because a scan failure simply propagates. Note also that the
-   * benign case that rule exists for cannot arise on this path — we are here
-   * *because* an INSERT into this very table was refused by a constraint, so
-   * the table demonstrably exists.
+   * discriminate, because a scan failure simply propagates. The benign case
+   * that rule exists for cannot arise here: the number was found stored, or
+   * refused, in this very table. `parentTrx`: the caller's transaction (#44558).
    */
-  protected resyncSequenceToDataMax(reservation: AutoNumberReservation): Promise<void> {
+  protected resyncSequenceToDataMax(reservation: AutoNumberReservation, parentTrx?: Knex.Transaction): Promise<void> {
     // [#25521 cut 11] The body moved to `sql-driver-autonumber.ts` (see `AutonumberHost`).
     const readKnex = () => this.knex;
     const readSequencesHasKeyHash = () => this.sequencesHasKeyHash;
@@ -2625,7 +2623,7 @@ export class SqlDriver implements IDataDriver {
       sequenceKeyHash: (...a) => this.sequenceKeyHash(...a),
       get sequencesHasKeyHash() { return readSequencesHasKeyHash(); },
     };
-    return resyncSequenceToDataMax.call(host, reservation);
+    return resyncSequenceToDataMax.call(host, reservation, parentTrx);
   }
 
   /**
@@ -3308,24 +3306,26 @@ export class SqlDriver implements IDataDriver {
   // ===================================
 
   /**
-   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it: the inserted
-   * rows, each through `formatOutput()` for read-back parity with
-   * {@link create}. The annotation used to be an explicit `Promise<any>`, which
-   * erased both the array and the row shape on the published `.d.ts`; it is the
-   * contract's type now, pinned by `sql-driver-doors-declared-types.test.ts`.
+   * [#15267] Declared as `IDataDriver.bulkCreate()` declares it, pinned by
+   * `sql-driver-doors-declared-types.test.ts`: the inserted rows, each through
+   * `formatOutput()` for read-back parity with {@link create}.
    */
   bulkCreate(object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.bulkCreate.call(bulkOperationsHost.of(this), object, data, options);
   }
 
+  /** [#44981] `IDataDriver.databaseMakesKey`, answered by the reading {@link create} acts on. */
+  databaseMakesKey(object: string, options?: DriverOptions): Promise<boolean> {
+    return databaseMakesKey(bulkOperationsHost.of(this), object, options);
+  }
+
   /**
    * Batch-update multiple records by ID — atomically, as ONE unit.
    *
-   * [#13854] The loop itself is unchanged, and deliberately so: each id carries
-   * its OWN patch, so there is no single statement that expresses N different
-   * SET lists (the reason `bulkCreate`'s "send it as one INSERT" shape does not
-   * transfer). What this card changed is the transaction boundary around it.
+   * [#44290] On PostgreSQL one statement for the entries that write the same columns, its rows locked in the
+   * order its plan reads them and not in the batch's (`sql-driver-update-each.ts`); else one `update` for each id.
+   * [#13854] The loop runs in one transaction.
    *
    * ## The defect
    *
@@ -3445,7 +3445,8 @@ export class SqlDriver implements IDataDriver {
     return BulkOperationsFacet.updateMany.call(bulkOperationsHost.of(this), object, query, data, options);
   }
   incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> { return incrementById.call(sequenceSemanticsHost.of(this), bulkOperationsHost.of(this), aggregationHost.of(this), object, id, change, options); }
-
+  rowHoldFor(object: string, hold: DriverRowHold): ReturnType<NonNullable<IDataDriver['rowHoldFor']>> { return rowHoldFor.call(sequenceSemanticsHost.of(this), this, object, hold); }
+  objectLockFor(object: string): ReturnType<NonNullable<IDataDriver['objectLockFor']>> { return objectLockFor.call(sequenceSemanticsHost.of(this), crudHost.of(this), classHeadHost.of(this), this, object); }
   deleteMany(object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.deleteMany.call(bulkOperationsHost.of(this), object, query, options);
@@ -3668,7 +3669,7 @@ export class SqlDriver implements IDataDriver {
   // Transactions
   // ===================================
 
-  beginTransaction(): Promise<Knex.Transaction> {
+  beginTransaction(options?: { isolationLevel?: IsolationLevel }): Promise<Knex.Transaction> {
     // [#25521 cut 3] The body moved to `sql-driver-transactions.ts` (see `TransactionHost`).
     const readActiveTransactions = () => this.activeTransactions;
     const writeActiveTransactions = (v: SqlDriver['activeTransactions']) => { this.activeTransactions = v; };
@@ -3680,7 +3681,7 @@ export class SqlDriver implements IDataDriver {
       get knex() { return readKnex(); },
       get openTransactions() { return readOpenTransactions(); },
     };
-    return beginTransaction.call(host);
+    return beginTransaction.call(host, options);
   }
 
   /** Idempotently drop a transaction from the open-count (safe on double close). */
@@ -5473,7 +5474,7 @@ export class SqlDriver implements IDataDriver {
     // [#29520 codemod] The body moved to `sql-driver-managed-drift.ts` (see `ManagedDriftHost`).
     return ManagedDriftFacet.dialectName.call(managedDriftHost.of(this));
   }
-
+  /** [#45965] The product behind a MySQL client once connected, else `undefined`; read structurally by `plugin-sharing`. */ public get serverProduct() { return serverProductOf(this.knex); }
   /** [#41874] The exact text collation a table created now names (MySQL family), else `null`; read structurally by `service-package`. */
   public textCollationForNewTables(): Promise<string | null> {
     return RotationFacet.textCollationForNewTables.call(rotationHost.of(this));
@@ -6318,18 +6319,16 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Raw DDL for an organization-scoped unique index (ADR-0120 D3): knex's
-   * schema builder cannot express an expression key part, so the CREATE is
-   * spelled out. SQLite and Postgres take the function call as a key part
-   * directly; MySQL requires functional key parts to be parenthesized.
+   * Raw DDL for a unique index with a NULL-safe key part (ADR-0120 D1, D3):
+   * knex's schema builder has no expression key part, so the CREATE is spelled
+   * out. MySQL wants a functional key part in parentheses.
    *
-   * On a MySQL that predates functional key parts (< 8.0.13) or MariaDB, the
-   * expression form is rejected — degrade to the BARE composite so non-NULL
-   * rows keep their constraint, and say at `error` level exactly what is not
-   * enforced (the NULL-organization bucket) and what fixes it. A silent bare
-   * fallback would re-open #5030 unnamed; failing the boot would brick every
-   * such deployment for every unique field. The drift differ keeps reporting
-   * the tightening for the day the server is upgraded.
+   * MySQL < 8.0.13 and MariaDB refuse the expression form. A `'company'` key
+   * then goes into a generated column; where that fails too it is not built and
+   * is said at `error`. An organization key degrades to the BARE composite, so
+   * non-NULL rows keep their constraint, and `error` says what is not enforced
+   * and what fixes it: a silent fallback would re-open #5030, and failing the
+   * boot would brick every such deployment. The differ keeps reporting it.
    */
   protected createNullSafeUniqueIndex(
     tableName: string,
@@ -6341,6 +6340,7 @@ export class SqlDriver implements IDataDriver {
     const readIsMysql = () => this.isMysql;
     const readKnex = () => this.knex;
     const host: ThisParameterType<typeof createNullSafeUniqueIndex> = {
+      createHashShadowUniqueIndex: (...a) => this.createHashShadowUniqueIndex(...a),
       get isMysql() { return readIsMysql(); },
       get knex() { return readKnex(); },
       logDurabilityFailure: (...a) => this.logDurabilityFailure(...a),
@@ -8357,19 +8357,19 @@ export class SqlDriver implements IDataDriver {
    * that names the columns at fault and the remedy that actually applies
    * (commits d0e3a885b and ebcc34e89).
    *
-   * ## TWO remedies, because the refusal has two causes
+   * ## One remedy per cause
    *
    * | path | the fact | what fixes it |
    * |---|---|---|
    * | **create** | the field declares no usable `maxLength` | declare one — the next create emits `varchar(n)` |
-   * | **upgrade** | the field declares one; the COLUMN predates it and is still TEXT | convert the column by hand |
+   * | **upgrade** | the field declares one; the COLUMN predates it and is still TEXT | `os migrate apply` converts it |
+   * | **too long** | every column has a length, and together they pass the bytes one key may take | shorten a column, or key fewer (`mysql-key-length.ts`, #43192) |
    *
-   * One message served both until commit ebcc34e89, and on the upgrade path both of its
-   * halves were false: it diagnosed a missing declaration that was present, and
-   * prescribed a declaration that was already made. That is not merely
-   * imprecise — it fires once per boot on a production upgrade and reads as the
-   * release that added the bound being broken, so the operator's next move is to
-   * doubt a correct fix. The second cause exists at all because the additive
+   * One message served the first two until commit ebcc34e89, and on the upgrade path
+   * both of its halves were false: it diagnosed a missing declaration that was present,
+   * and prescribed one already made. It fires once per boot on a production upgrade and
+   * reads as the release that added the bound being broken, so the operator's next move
+   * is to doubt a correct fix. The second cause exists at all because the additive
    * sync is additive: it adds columns and indexes and never rewrites a column's
    * type (#3728), by design — the rewrite needs an exclusive metadata lock
    * (see the `lock_wait_timeout` note this file opens with), which is a manual
@@ -9210,7 +9210,7 @@ export class SqlDriver implements IDataDriver {
 
   protected formatInput(object: string, data: any): any {
     // [#29520 codemod] The body moved to `sql-driver-sqlite-serialisation.ts` (see `SqliteSerialisationHost`).
-    return SqliteSerialisationFacet.formatInput.call(sqliteSerialisationHost.of(this), object, data);
+    return SqliteSerialisationFacet.formatInput.call(sqliteSerialisationHost.of(this), object, FilterHelpersFacet.bindExternalBooleans(this, object, data));
   }
 
   protected formatOutput(object: string, data: any): any {

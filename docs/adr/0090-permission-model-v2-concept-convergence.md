@@ -5,6 +5,7 @@
 · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3/D13) — two of the row objects D3 renames into, `sys_position` and `sys_position_permission_set`, and the `sys_capability` D5 names, are retired by #15204 stage 8 (`66949b7729`, 2026-10-13): a position is a metadata-registry definition that names its sets in `PositionSchema.permissionSets`; `sys_user_position` stays. See the notes under D3, D5 and D8.
 · **Amended** (2026-10-14, ruling of record 6159300530 on #23268, letter A) — D11's external org-wide default is retired: external visibility is the [ADR-0095](./0095-authz-kernel-tenant-layer-and-posture-ladder.md) `EXTERNAL` rung, explicitly shared rows only. See the note under D11.
 · **Re-amended** (2026-10-23, ruling of record 6355206139 on #25233, letter B) — D11: externals are a population inside the member pool, by role, and reach rows through explicit grants, sharing rules and held grants' RLS included. See the second note under D11.
+· **Amended** (2026-12-24, ruling of 2026-12-23T23:57Z, #44503) — D11: an external member reads and writes a record without an owner only by a row rule. See the third note under D11.
 · **Amended** (2026-10-15, ruling of record 6181988435 on #23488, letter A) — D12's position↔set binding right and its environment-set authoring right are retired (`AdminScope.manageBindings` and `AdminScope.authorEnvironmentSets`, ADR-0049 enforce-or-remove): a position's sets and a permission set's body are environment definitions, and the definition write is `manage_metadata`'s per [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3, never a delegate scope's. D12's *what* is user↔position assignments (and direct set grants) inside the subtree; read its bindings and authoring clauses as superseded by this line.
 · **Amended** (2026-10-14, [ADR-0138](./0138-guest-model-anonymous-principal-doors-grants-and-organization.md) D3 item 5, ruling C of record 6159279205 on #23267) — D9's last bullet holds for `everyone` alone: a package suggests `everyone` bindings and the admin confirms each, while no door binds a set to `guest` (no package suggestion, no confirmation, no operator bind) until ADR-0138 D3 item 5's bind door is built, an act of the environment's administrator, never of a package. Read that bullet's `guest` half as superseded by this line.
 · **Amended** (2026-10-17, ruling of record 6228728551 on #23960, letter B) — D12 names three kinds of administrator, tenant-level, organization-level and delegated: an organization administrator (`organization_admin` / `organization_admin_no_bypass` for the organization, not a platform administrator) creates and removes `sys_user_position` / `sys_user_permission_set` rows for that organization's members when every set the row distributes has no `*` wildcard superuser bit, no `adminScope` and only `scope: 'org'` capabilities; `admin_full_access`, platform sets, `organization_admin` itself and every delegated set stay outside, and organization-administrator status is conferred by membership grade only. Strict containment and the `everyone` / `guest` anchors are unchanged. See the note under D12.
@@ -12,8 +13,13 @@
 · **Amended** (2026-11-08, [ADR-0151](./0151-ai-service-account-a-headless-agent-is-a-registered-principal-of-its-own.md), proposed, adopted by its merge) — D10 gains a second provenance for an agent principal: a registered **AI service account**, a `sys_user` row of kind `agent` that is its own authorization subject. It holds its own grants under rule 2's ceiling, enforced at evaluation, and authenticates with its own API keys; rule 1's intersection does not apply because it acts for nobody; rule 4 records it as `user_id` and leaves `performedBy` to the OAuth client. The 2026-09-16 note stands: a person's key stays that person's credential. See the note under D10.
 · **Amended** (2026-11-20, [#35731](https://github.com/objectstack-ai/objectstack/issues/35731)) — dated notes under D9 (the platform baseline contribution channel is for always-on platform services only) and under D10 (`performedBy` has a second producer, the in-product AI path). D9 and D10 are left as written.
 · **Amended** (2026-11-24, [#36086](https://github.com/objectstack-ai/objectstack/issues/36086)) — dated notes under D5 (`viewAllFields` joins the high-privilege bits refused on an anchor binding) and under D12 (condition (a) of the organization boundary also refuses `viewAllFields` on `'*'`), both built by [#36085](https://github.com/objectstack-ai/objectstack/pull/36085). D5 and D12 are left as written.
+· **Amended** (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588), maintainer, verbatim: 「认所有者，配套恢复」) — dated note under D5: a member's own-row delete may be granted by its own bit, `allowDeleteOwn`, which a set bound to `everyone` may carry, and the record's detail lines go with it (「连明细一起删」, 2026-12-24); `allowDelete` stays refused there. D5 is left as written.
+· **Amended** (2026-12-26, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — the note of 2026-12-24 under D5 is corrected in place to match the code that builds the bit ([#45782](https://github.com/objectstack-ai/objectstack/pull/45782)). Two bullets are reworded: "The whole set is judged before the first row goes" and "A failure after that point". One is added: "Only where the store deletes by a condition". Each carries this date. D5 and what the maintainer ruled are left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
+· **Amended** (2026-12-27, #46263) — a dated note under D5: `manageRecycleBin` joins the high-privilege bits refused on an anchor binding, beside `allowDelete` and `allowTransfer`, built by [#45008](https://github.com/objectstack-ai/objectstack/pull/45008) (maintainer, 2026-12-25 「不能,已采纳的也停用」); `allowRestoreOwnDeleted` is not one. D5 is left as written.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
+· **Amended** (2026-12-24, [#44124](https://github.com/objectstack-ai/objectstack/pull/44124), on the maintainer's choice of 2026-12-23, 「先收可见和可改范围」) — dated note under item 1 of the 2026-07-09 addendum: a record depth is read post by post, and a unit depth applies in the post's own unit.
+· **Amended** (2026-12-27, group topic [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling record [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706)) — dated note under D4: three more values of `sharingModel` are proposed, not ruled, for "own company" on who reads and on who changes. They land with [#46270](https://github.com/objectstack-ai/objectstack/issues/46270), and the rule is in [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) D3.1, note of this date. D4 is left as written.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove),
 [ADR-0056](./0056-permission-model-landing-verification.md) (permission-model landing verification),
@@ -238,6 +244,19 @@ enum** — authoring rejects them with a fix-it message; no lenient parse, no no
 normalization ObjectUI shipped defensively in objectui#2348 becomes dead code and is removed there.)
 The grandfathering pass in D1 rewrites any stored alias to its canonical value.
 
+> **Note (2026-12-27, group topic [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)) — three more values are
+> proposed.** The maintainer ruled that an object's default visibility gains "own company" on who reads and
+> on who changes (ruling record
+> [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706)).
+> How the pair is stored is proposed, not ruled, and approving the pull request that carries this note
+> approves it: three more values, `company_read`, `company_read_write` and `public_read_company_write`,
+> beside the four above. An object's own `sharingModel` may declare them, and so may the key by which a
+> customer adjusts an installed app's object. Nothing has landed: the values land with
+> [#46270](https://github.com/objectstack-ai/objectstack/issues/46270), and until then the enum is the four. What
+> each value means, and every rule about them, is in
+> [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)
+> D3.1, note of this date. The removal of the aliases stands, and D4 is left as written.
+
 ### D5 — The built-in `everyone` position carries default grants
 
 Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's default-profile flag as
@@ -327,6 +346,121 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > it is refused on an `everyone` or `guest` binding, exactly as a set that carries `viewAllRecords`
 > is (`packages/spec/src/security/high-privilege.ts#describeHighPrivilegeBits`). The bullet is left
 > as written; read its list with this note.
+
+> **Note (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — a member's own-row delete may be
+> granted, by its own bit.** The maintainer, 2026-12-09, verbatim: 「认所有者，配套恢复」: "own" is the
+> record's owner, and the grant is paired with restoring what one deleted. On 2026-12-24 he was asked
+> 「员工删自己的单据时,可以连明细行一起删吗?」 and chose 「连明细一起删」 (ruling record
+> [`8035501209`](https://github.com/objectstack-ai/objectstack/issues/40588#issuecomment-8035501209)):
+> the detail lines go with the record. The rest of this note is the design that carries those words,
+> accepted when this note lands.
+>
+> `allowDeleteOwn` admits a by-id delete of a row whose `owner_id` names the caller and nothing else: no
+> write depth, share or queue; nothing on a `controlled_by_parent` detail or an object without an owner
+> column; into the recycle bin. It is not a high-privilege bit on `everyone` (refused on `guest`), and
+> `allowDelete` implies it. Like `allowDelete`, it is bounded by read on the same object.
+>
+> This note declares the key and implements nothing. The key ships with its reader (ADR-0049), under the
+> same card.
+>
+> What it changes in this record:
+>
+> - **The lint bullet above.** Its list keeps every entry. `allowDelete` stays refused on `everyone`,
+>   because its reach follows the widest write depth a member holds across all their sets, which a check
+>   of one set cannot see. `allowDeleteOwn` does not join the list.
+> - **The note of 2026-11-14.** An own-row delete door is no longer the only route. The doors it names
+>   stay, and stay the route for an object whose owner column is not `owner_id`. Its "not by
+>   `allowDelete` on a set bound to `everyone`" stands.
+>
+> What it changes in [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md):
+> the closed list of operation bits in its D3 gains `allowDeleteOwn`, so a customer adjusts it on an
+> installed app's set as they adjust `allowDelete`. That record gets its own dated note no later than the
+> key ships. Turning `allowDelete` off on a line's object does not keep a line from going with its
+> record; the cell that does is `allowDeleteOwn` on the record's object.
+>
+> D9's `guest` tier, D10's agent rules and the non-goal "Per-privilege depth" stand as written:
+> `allowDeleteOwn` is one fixed reach, not a depth for delete. Under D10's ceiling an agent may hold a
+> delete and never the restore. What it deletes for a person is that person's to restore, with the entry id
+> the agent's delete answered, since no Undo is offered there; what an AI service account deletes, a bin
+> admin restores.
+>
+> How to read the bit:
+>
+> - **The owner is judged on the stored row, on a private and on a public object alike.** A public
+>   object, a row rule or View All widens nothing, and a row without an owner is nobody's own.
+> - **By id only, and per object.** A delete by filter is refused through it. The key is written on a named
+>   object's entry: `allowDeleteOwn: true` on a `'*'` entry is refused where the set is parsed, whether or
+>   not the set is bound to an anchor, and a stored `'*'` entry that carries it grants nothing through it.
+>   `allowDelete` on a `'*'` entry still implies the bit on each object that entry reaches. A customer's
+>   adjustment cannot put the key there either; ADR-0168's note says how that save is refused.
+> - **It opens the grant and nothing past it.** Whatever refuses the delete to a holder of `allowDelete`
+>   refuses it here too: the organization wall, row rules, required permissions, a closed record or a
+>   locked line, a `restrict` reference.
+> - **The record's own detail lines go with it.** "Nothing on a `controlled_by_parent` detail" is said of a
+>   delete that names the detail: this bit still deletes no line by itself. When the bit admits the delete
+>   of a record, a `controlled_by_parent` line that the engine's own cascade deletes with it needs no
+>   `allowDelete` on the line's object. Five limits hold:
+>   - the line's one master, the one its access derives from (ADR-0055), is a row this same delete removes:
+>     the record itself, or a line of it that goes by this same rule, level by level. A second
+>     `master_detail` parent is not that master;
+>   - only the cascade the engine issues counts, never a delete a caller, a hook or a flow issues;
+>   - the caller's right to edit the master is asked of each line as today, and so is everything else that
+>     refuses a line's delete, a lock on it included;
+>   - a line that the record's own entry would not hold does not go by this rule;
+>   - it needs the key itself, granted on the record's object. A person who holds only `allowDelete` there,
+>     which implies the bit, deletes a record with lines exactly as today. A person who holds both is
+>     judged by this rule on a record they own.
+>
+>   So a line a colleague added to the record is deleted with it, whoever owns the line. It is in the one
+>   entry the delete leaves and comes back with the record.
+> - **No other cascade is widened.** Any other row that a cascading relation deletes with the record is
+>   judged, as today, by the caller's own right to delete it, and this bit is no such right.
+> - **The whole set is judged before the first row goes.** The engine collects every row a delete would
+>   remove before it writes. For a delete that the key itself admits, not `allowDelete` alone, two kinds of
+>   refusal are made there, by reading alone, before the first row is removed. One is the permission
+>   verdict on each of those rows, for the caller and for the person the caller acts for (D10). The other
+>   is a `restrict` that a row outside the set holds on any of them; a required lookup that cannot be
+>   emptied counts as one. They come after the refusals the engine already makes at that point, an
+>   in-cascade `restrict` and a closed record
+>   ([ADR-0162](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md)
+>   D6). One refused, a line or any other, refuses the delete with nothing removed, on a store that cannot
+>   roll back too. The refusal is the one that row's own leg answers today and names nothing more, and each
+>   leg is still judged as it goes (reworded 2026-12-26).
+> - **A failure after that point ends as in every cascade today.** A hook may refuse, the clear of a reference
+>   may, and so may a check on a row's delete that is neither of the two above, such as the run limit of a
+>   flow that a roll-up starts. When only the key admits the delete, one more is possible: the record is
+>   given to somebody else while the delete runs. That can happen only where the store does not hold the
+>   record for the delete, and the record then stays. In each case, where the delete and its cascade are one
+>   unit of work, nothing is removed. Elsewhere, on a store that cannot roll back or in a cascade that
+>   crosses two datasources, the rows already removed stay removed and a reference already cleared stays
+>   cleared, with no entry (reworded 2026-12-26).
+> - **Never past the bin.** The bit never admits a permanent delete, and where the bin would not keep the
+>   row ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D4, D5)
+>   it admits nothing.
+> - **Only where the store deletes by a condition.** Where the driver of the store that keeps the record
+>   offers the engine no delete by a condition (`deleteMany`), the bit has no say in that record's delete,
+>   which then needs `allowDelete`. That includes a record on any external datasource that a driver plugin
+>   serves, OData for example. Only the record's own store is asked: a line kept on such a store still goes
+>   with a record the bit admits (added 2026-12-26).
+> - **No answer without the row.** The bit never makes a person's `allowDelete` true. A reader that holds
+>   no row answers from `allowDelete` alone and may name the own bit beside it. A reader that holds a row
+>   answers "may delete" for this bit only when that row's owner is the caller. A reader that would answer
+>   it for another person's row is a fault to close before the key ships, never an accepted gap.
+>
+> The paired grant is `allowRestoreOwnDeleted`, which a set bound to `everyone` may carry. It reads who
+> deleted the row, not who owns it, and a member reaches it through the Undo the delete offers (ADR-0148
+> D2, note of this date).
+
+> **Note (2026-12-25, [#45008](https://github.com/objectstack-ai/objectstack/pull/45008)), on the
+> maintainer's answer of 2026-12-25T02:44Z 「不能,已采纳的也停用」 — `manageRecycleBin` is a high-privilege
+> bit.** The lint bullet's list gains one entry: `manageRecycleBin`, the grant that empties the recycle
+> bin ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D5),
+> is refused on an `everyone` or `guest` binding, beside `allowDelete` and `allowTransfer`
+> (`packages/spec/src/security/high-privilege.ts#describeHighPrivilegeBits`). A set already accepted for
+> `everyone` that carries it is withheld whole from the next start or publish, as one that carries
+> `allowDelete` is. `allowRestoreOwnDeleted`, the restore grant paired with `allowDeleteOwn` (note of
+> 2026-12-24 above), is not a high-privilege bit and may sit in a set every member holds. The bullet is
+> left as written; read its list with this note.
 
 ### D6 — Explain engine is P0; access-matrix snapshots gate publishes
 
@@ -829,6 +963,18 @@ code, as the ruling orders.
 > property of the principal, so a metadata-only matrix has no column to fill. The EXTERNAL rung's
 > cells live in the authorization matrix gate (#25541).
 
+> **Amended 2026-12-24 (the maintainer's ruling of 2026-12-23T23:57Z, 「默认看不到，要写规则才开放」,
+> #44503).** An external member reads and writes a record of a business object without an owner
+> only by a row rule (`rowLevelSecurity`) in a permission set or position they hold, on every
+> `sharingModel`. Record shares and sharing rules do not apply to such a record. An all-records
+> grant that a set the person holds declares (View All, Modify All, the `org` depth) opens it as it
+> opens any record, and the pending approver of a record reads it while the step waits on them.
+> The rule covers reading, editing and deleting a record, not creating one. Three things stay
+> outside it: a platform object (a `sys_` name, or `isSystem: true`), whose access is what the
+> object and its grants say; a `controlled_by_parent` detail, which follows its master; and an
+> object without an owner that the deployment lists in the sharing plugin's `bypassObjects`,
+> which record sharing scopes for nobody, external members included.
+
 Portal and partner scenarios need the Salesforce insight: internal and external record baselines
 are **two different dials, and external must never be wider**. Decision:
 
@@ -1114,6 +1260,33 @@ Two clarifications from review discussion, recorded here rather than as a new AD
    Prior art: Dataverse assigns security roles per-BU at the assignment level;
    NetSuite's subsidiary-restricted roles are the same shape. Semantics land
    with the delegated-admin phase (P3); the column may be written earlier.
+
+   > **Note (2026-12-24, PR [#44124](https://github.com/objectstack-ai/objectstack/pull/44124)) —
+   > the depth anchor, post by post.** The maintainer's choice of 2026-12-23:
+   > 「先收可见和可改范围」. A post is one position held in one business unit, or
+   > held without one. A person's direct permission set grants, the `everyone`
+   > baseline and each membership role are posts without a unit.
+   >
+   > - Each post brings the widest `readScope` / `writeScope` its own
+   >   permission sets declare on the object. What the posts bring adds up.
+   > - A `unit` / `unit_and_below` depth applies in the post's unit, and for a
+   >   post without a unit in every unit the person belongs to.
+   >   `own_and_reports` follows the manager chain and stands beside it. `org`
+   >   depth, View All and Modify All are organization-wide and ignore the unit.
+   > - A post's write depth counts only where the post's sets, together with the
+   >   direct grants and the `everyone` baseline, grant a write on the object.
+   >   A read depth has no such condition.
+   > - An assignment that has ended brings no depth, also for a flow run that
+   >   waited and goes on. One stored form is not covered: a run stored with the
+   >   names of its permission sets and no addresses for them.
+   >
+   > "Capability bits are never BU-scoped" stands: permission bits combine
+   > across every post, and only the depth is read post by post. The platform
+   > decides which depths count. The `hierarchy-scope-resolver` service applies
+   > them unit by unit where it declares `appliesDepthLegs`; one that does not
+   > applies the scope as a whole, and the server log says so. Enforced by
+   > `packages/plugins/plugin-security/src/record-depth.ts#resolveRecordDepth`.
+
 2. **Scale benchmark recalibrated to the real deployment topology.** Group
    deployments are multi-org (one org per legal entity; every record carries
    `organization_id`, which prunes first). The P4 gate benchmark therefore

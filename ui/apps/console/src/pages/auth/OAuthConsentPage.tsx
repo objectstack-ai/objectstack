@@ -454,11 +454,11 @@ export function OAuthConsentPage() {
               onClick={() => handleDecision(false)}
               disabled={submitting}
             >
-              <X className="mr-2 h-4 w-4" />
+              <X className="me-2 h-4 w-4" />
               {t('oauth.consent.deny', { defaultValue: 'Deny' })}
             </Button>
             <Button onClick={() => handleDecision(true)} disabled={submitting || !confirmed}>
-              <Check className="mr-2 h-4 w-4" />
+              <Check className="me-2 h-4 w-4" />
               {submitting
                 ? t('oauth.consent.submitting', { defaultValue: 'Authorizing…' })
                 : t('oauth.consent.authorize', { defaultValue: 'Authorize' })}

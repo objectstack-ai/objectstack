@@ -81,11 +81,11 @@ function DefaultErrorFallback({
           </div>
         </Empty>
         {import.meta.env.DEV && (
-          <details className="mt-6 text-left">
+          <details className="mt-6 text-start">
             <summary className="cursor-pointer text-xs text-muted-foreground">
               {t('console.errors.errorDetails')}
             </summary>
-            <pre className="mt-2 max-h-60 overflow-auto rounded-md border bg-muted p-3 text-xs">
+            <pre dir="ltr" className="mt-2 max-h-60 overflow-auto rounded-md border bg-muted p-3 text-xs">
               {error.stack}
             </pre>
           </details>
@@ -109,6 +109,12 @@ interface ErrorBoundaryProps {
    * Omitted: {@link defaultReloadFor}, a plain reload for a chunk fetch error.
    */
   reloadFor?: (error: Error) => (() => void) | undefined;
+  /**
+   * What the children draw, such as the page's path. A new value while the
+   * fallback is shown clears the error and draws the children again
+   * (objectstack#46520). Omitted: only Try Again clears it.
+   */
+  resetKey?: string;
 }
 
 /** A plain page reload, run only from the fallback's Refresh click. */
@@ -144,6 +150,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     // Best-effort: report to Sentry if initialized. No-op when DSN absent.
     captureError(error, { componentStack: errorInfo.componentStack });
     this.props.onError?.(error, errorInfo);
+  }
+
+  componentDidUpdate(prevProps: ErrorBoundaryProps, prevState: ErrorBoundaryState) {
+    // An error caught in the same update as the new key belongs to the new
+    // children, so only one that was already shown is cleared.
+    if (this.state.hasError && prevState.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.resetErrorBoundary();
+    }
   }
 
   resetErrorBoundary = () => {

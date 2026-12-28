@@ -83,6 +83,7 @@ const ar = {
         runFlow: 'تشغيل التدفق',
         failed: 'فشل',
         waitingForInput: 'في انتظار الإدخال',
+        completedWithFailures: 'مكتمل، الخطوات الفاشلة: {{failed}}',
         result: 'النتيجة',
         pausedAtScreen: 'هذا التشغيل متوقف مؤقتًا عند الشاشة {{node}}.',
         continueRun: 'متابعة التشغيل',

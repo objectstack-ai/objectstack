@@ -104,32 +104,12 @@ Principles the ratchet's invariants encode:
 
 `pnpm check:cross-package-test-inputs` sees only the spellings it knows
 ([why](docs/agents/build-and-test.md#why-the-cross-package-gate-needs-a-spelling-it-knows)). Seed from
-`import.meta.url`, `__dirname` or a `findUp` walk, and write the escaping path as one of:
+`import.meta.url`, `__dirname` or a `findUp` walk, and write the escaping path as one of
+`RECOGNISED_PATH_SPELLINGS` in `scripts/check-cross-package-test-inputs.mjs`.
 
-```ts
-const HERE = dirname(fileURLToPath(import.meta.url));   // seed (ESM)
-const HERE = __dirname;                                  // seed (CJS)
-const HERE = import.meta.dirname;       // and dirname(import.meta.filename)
-const HERE = resolve(fileURLToPath(import.meta.url), '..');  // seed, walked
-                                        // from the FILE instead of named;
-                                        // import.meta.filename works too
-const P = resolve(HERE, '<rel>');       // join() and the path.* forms too
-const P = fileURLToPath(new URL('<rel>', import.meta.url));
-const P = new URL('<rel>', import.meta.url);
-readFileSync(resolve(HERE, '<rel>'))    // the same expressions in argument
-readFileSync(new URL('<rel>', import.meta.url))              // position
-const PKG = findUp((dir) => JSON.parse(readFileSync(join(dir, 'package.json'))).name
-                           === '<the name of THIS package>');   // -> package root
-const REPO = findUp((dir) => existsSync(join(dir, 'pnpm-workspace.yaml')));
-                                        // -> repo root
-  ⛔ NOT a manifest name belonging to some OTHER package -- that root cannot
-     be located from here, so the escape is flagged and the path is NOT named
-```
-
-The gate prints this list in its failure text, and `check-published-list-mirrors` holds
-the block above equal to it; this file is governed, so that gate can only ever go red.
-Need a spelling that is not here? **Extend the detector, add a `--self-test` case, and
-correct the block in the same edit** — ⛔ never route around it. What it deliberately does not flag:
+The gate prints this list in its failure text.
+Need a spelling that is not on it? **Extend the detector, add a `--self-test` case, and
+correct the list in the same edit** — ⛔ never route around it. What it deliberately does not flag:
 [why](docs/agents/build-and-test.md#what-the-cross-package-gate-deliberately-does-not-flag).
 
 Clocked windows measure behaviour, never loading — a test that boots a real plugin chain
@@ -171,17 +151,9 @@ The Studio/Console UI lives in this workspace under `ui/` (`@object-ui/*`; the C
 and `ui/AGENTS.md` adds that tree's own rules to this file's. `pnpm console:build` builds the Console and copies its
 dist into `packages/console/` (`packages/console/build-dist.sh`). ⛔ Never hand-edit `packages/console/dist/`.
 
-**A registry change has a second half: regenerate the committed manifest** with
-`node scripts/gen-sdui-manifest-node.mjs`, which builds the registry under `ui/`, enumerates it from `ui/apps/console`
-(never an npm install) and takes no arguments; commit what it writes
-([what CI does with it](docs/agents/build-and-test.md#the-sdui-manifest-in-ci)). Full procedure:
-`docs/releases-maintenance.md`.
-
-**Fast iteration on `ui/` src (no rebuild loop):** run the Console dev server —
-`pnpm --filter @object-ui/console dev` (Vite on **:5180**, HMR). Its `/api` proxy targets
-`DEV_PROXY_TARGET || http://localhost:3000`, so **run the backend you're testing on :3000** (`OS_PORT=3000 pnpm dev`
-for showcase) and browse `:5180` ([why](docs/agents/build-and-test.md#which-console-3001_console-serves)).
-See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
+`ui/AGENTS.md` §9 covers two more things: a component-registry change also regenerates the committed
+`sdui.manifest.json`, and the Console dev server (**:5180**) shows local `ui/` edits without a rebuild, while
+`/_console` serves the built Console.
 
 ---
 ## Prime Directives
@@ -242,9 +214,8 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     `.claude/hooks/guard-main-checkout-bash.sh` blocks the identical write arriving through **Bash** (`>`/`>>`
     redirection, `sed -i`, `perl -i`, `tee`, `cp`, `mv`, `rm`, `touch`) — and both check the **target file's own
     repo**, so sibling repos (`cloud`, `hotcrm`) you touch are covered too (deliberate non-task override:
-    `OS_ALLOW_MAIN_EDITS=1`, one switch for both). The Bash guard is precision-first: it never blocks reads, and any
-    shape it cannot resolve with confidence (`bash -c …`, `xargs`, `node -e`, a `$VAR`/glob target) is allowed through
-    — the rule still outranks the hook. **A worktree isolates neither the stash nor the build cache** — another
+    `OS_ALLOW_MAIN_EDITS=1`, one switch for both). The Bash guard's header lists what it lets through; the rule still
+    outranks the hook. **A worktree isolates neither the stash nor the build cache** — another
     hook (`guard-shared-stash.sh`, `OS_ALLOW_STASH=1`) and the replacements live in Multi-agent discipline below.
 12. **Contract-first — fix the metadata, not the runtime.** `packages/spec` is the one contract between metadata
     *producers* and the runtime/renderers that *consume* it. When metadata "doesn't work," ask **first**:
@@ -317,26 +288,25 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     without a PASS record is a seat violation, filed and rolled back. No seat judges this.
 
 15. **⛔ A version release is performed by the maintainer, by hand — no AI seat publishes, tags, cuts a Release, or
-    triggers a release, and none merges the Version Packages PR.** **Release-adjacent work stays open to every
-    seat**: the release board, version reconciliation, writing changesets, compiling release notes when asked,
-    *verifying* release state (`npm view`, `git ls-remote --tags`) and the relay's `version_pr_runs_approve` stroke
-    on that PR's held runs are ordinary tasks. What is reserved is the
-    **release act itself**: ⛔ running `changeset publish` / `pnpm run release`, ⛔ pushing a version tag, ⛔
-    cutting a GitHub Release, ⛔ pushing a runtime image, ⛔ `workflow_dispatch`-ing `release.yml` in any lane but
-    the fleet-write relay's refresh stroke (`refresh_version_pr: true` alone), or any other publish-capable workflow,
-    ⛔ **approving a pending `release` environment deployment** (ADR-0125: that click IS the publish authorisation,
-    and a deployment waiting for hours is the system working, not a state you clear), and ⛔ merging — or queueing,
-    or arming auto-merge on — the **Version Packages** PR (`chore: version packages`). That PR is bot-authored and
-    standing-open by design: it is regenerated six-hourly by `release.yml`'s `version-pr` job — never on a push to
-    `main`; push drives the publish lane — so "green, current, and nobody has objected" is its permanent resting
-    state, not a signal that it is due. When you find a publish nobody ordered — a tag or an npm version that simply
-    appeared — ⛔ do not "repair" it with a counter-publish: file it as an incident for the maintainer.
+    triggers a release, and none merges the Version Packages PR.** Except: the scheduled `next` snapshot publishes
+    through `environment: npm-next` while `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` is on (ADR-0125); ⛔ no seat sets that
+    switch or edits either environment. **Release-adjacent work stays open to every seat**: the release board, version
+    reconciliation, writing changesets, compiling release notes when asked, *verifying* release state (`npm view`, `git
+    ls-remote --tags`) and the relay's `version_pr_runs_approve` stroke on that PR's held runs are ordinary tasks.
+    Reserved is the **release act itself**: ⛔ running `changeset publish` / `pnpm run release`, ⛔ pushing a version
+    tag, ⛔ cutting a GitHub Release, ⛔ pushing a runtime image, ⛔ `workflow_dispatch`-ing `release.yml` in any lane but
+    the fleet-write relay's refresh stroke (`refresh_version_pr: true` alone), or any other publish-capable workflow, ⛔
+    **approving a pending `release` environment deployment** (ADR-0125: that click IS the authorisation; one waiting
+    for hours is the system working, not a state you clear), and ⛔ merging — or queueing, or arming auto-merge on — the
+    **Version Packages** PR (`chore: version packages`). That PR is bot-authored and regenerated six-hourly by design,
+    so "green, current, and nobody has objected" is its permanent resting state, not a signal that it is due. When you
+    find a publish nobody ordered — a tag or an npm version that appeared, and is not that snapshot — ⛔ do not "repair"
+    it with a counter-publish: file it as an incident for the maintainer.
 
-    **The existence of a path to a release is not authorization to walk it, and the YAML is not a barrier that
-    holds against you.** The publish job is triggered by the **push that lands the Version Packages PR** and held at
-    `environment: release` until a required reviewer approves — a **repo setting** no file here can assert. So
-    merging `chore: version packages` is the release trigger: it **queues a deployment in the maintainer's name** —
-    the single most load-bearing prohibition in this directive.
+    **The existence of a path to a release is not authorization to walk it, and the YAML is not a barrier that holds
+    against you.** The publish job is triggered by the **push that lands the Version Packages PR** and held at
+    `environment: release` until a required reviewer approves — a **repo setting** no file here can assert. So merging
+    `chore: version packages` is the release trigger: it **queues a deployment in the maintainer's name**.
 
 ---
 ## Multi-agent working discipline
@@ -347,10 +317,8 @@ mandatory, hook-enforced, and specified in **Prime Directive #11**. What it does
 **⛔ `git stash` is the sharpest thing the worktree does NOT isolate — never run a bare
 `git stash push`/`pop`** ([why](docs/agents/multi-agent-discipline.md#the-shared-stash)). A PreToolUse hook
 (`.claude/hooks/guard-shared-stash.sh`; details and the `OS_ALLOW_STASH=1` escape in its
-header, self-test alongside) blocks the mutating forms — including `stash@{N}`, a
-*position* in a stack you don't own — allows `list`/`show`/`create` and `apply`/`store`
-pinned to a literal hex object id, and fails open on shapes it cannot parse, so the rule
-still outranks the hook. The collision-free replacements, all inside your own worktree:
+header, self-test alongside) blocks the mutating forms, and the rule still outranks the
+hook. The collision-free replacements, all inside your own worktree:
 
 ```
 git diff > /tmp/wip.patch && git checkout -- <paths>    # then: git apply /tmp/wip.patch
@@ -379,12 +347,8 @@ touched, unrepaired by a plain rebuild because that rebuild is a cache **HIT** �
 that package. Ablating a build tool is a sanctioned producer; `--force` writes the whole closure.
 
 **Doing reverse verification ("revert the fix, watch the diagnostics")? Commit the fix
-FIRST.** Committed, restoring is `git checkout <your-branch> -- <path>`, out of a real
-commit ([why](docs/agents/multi-agent-discipline.md#reverse-verification-against-an-uncommitted-edit)).
-Prove any retyped change identical
-with `git diff` against a saved patch or `git hash-object <path>` (a matching `--stat`
-insertion count is **not** byte-identity), then re-run from the committed state so your
-red/green numbers hold.
+FIRST** ([why](docs/agents/multi-agent-discipline.md#reverse-verification-against-an-uncommitted-edit)).
+The procedure, restore and proof included: `.claude/skills/pm-dispatch/references/dev-ablation.md`.
 
 **⛔ And `git checkout <ref> -- <path>` STAGES what it retrieves — putting the file back
 with `cp` undoes only half of it**
@@ -511,45 +475,20 @@ Even inside your own worktree, operate defensively:
    sized by its locale files, no governed surface: its seat lands it on ACCEPT.
    Read the PR's file list (`get_files`), **its author and its size** before you arm anything.
 
-   **Green means the gate-carrying jobs' `conclusion` is `success`** — `in_progress` is not a pass, and
-   arming a red PR hides it ([why](docs/agents/multi-agent-discipline.md#arming-a-red-pr-hides-it)). Always
-   read *two* things: the queue branch **and** `origin/main`. And **the queue enforces only the required set**:
-   `Lint & Repo Gates` (all `check:*` gates), `TypeScript Type Check`, `Test Core`, `Build Core`,
-   `Governed Surface Queue Guard`, `Lint UI`, `Type Check UI`, `Test UI`, `Build & E2E UI`, `Live E2E UI`,
-   `Dogfood Regression Gate` and `Temporal Conformance (live PG + MySQL)`; any other check is advisory
-   ([why](docs/agents/multi-agent-discipline.md#advisory-checks-ride-through)). A required context is matched by
-   check-run name, so a rename detaches its gate silently — treat those names as contract. **Two speeds** —
-   PR runs carry the fast set (a draft's, so its arming green, without `Test Core` and `Test UI`: marking it ready starts both, an armed
-   PR waits), queue runs add the dogfood shards and, of both, only runtime's; `main`'s scheduled runs carry the full
-   battery, a push run both suites and the main-only jobs
-   ([detail](docs/agents/multi-agent-discipline.md#two-speeds-which-runs-carry-which-battery)). **Main-red:** a
-   full-battery red is its lane's first work — triage files it under the main-red convention, the lane's next PR fixes
-   it, and ⛔ no lane PR arms the queue meanwhile.
-
-   **Re-arm awareness** ([measured](docs/agents/multi-agent-discipline.md#re-arm-awareness)): a red queue build
-   ejects your entry and drops auto-merge, and collateral eviction is silent — neither on `main` nor in the
-   queue means dropped; diagnose against `merge-queue-triage.yml`'s comment, then re-arm once, never
-   reflexively; ready *first*, arm *second* (back to draft drops an unqueued PR's auto-merge); a red after ready
-   ⇒ draft *before* the fix is pushed, then review again; a stale red clears only with a new commit (`git merge origin/main`), never by
-   re-running; ⛔ never probe whether a direct `gh pr merge` is refused.
-
-   **Fallback, when the queue is unavailable:** merge serially, only after remote CI is
-   fully green, rebasing other open branches before merging the next
-   ([why](docs/agents/multi-agent-discipline.md#the-serial-merge-fallback)).
+   **Before you arm, re-arm or merge, read
+   [`landing-operations.md`](.claude/skills/pm-dispatch/references/landing-operations.md)**: what green means, the
+   required set, the two speeds, main-red, re-arming and the fallback when the queue is unavailable.
 8. **Testing needs a server? Start your own temporary one — never stop someone else's**
-   ([why](docs/agents/multi-agent-discipline.md#why-you-never-stop-someone-elses-server)). Spin up your own
-   instance on a
-   random high port (`pnpm dev -- --fresh -p <random>`) and **shut it down yourself when
-   the task is done** (`kill $(lsof -ti tcp:<port>)`). ⛔ One process table per container: **kill only a PID you
-   recorded, and wait only on one, never a name** — `pgrep -f` matches the asking shell (`guard-process-kill.sh`).
+   ([why](docs/agents/multi-agent-discipline.md#why-you-never-stop-someone-elses-server)). ⛔ One process
+   table per container: **kill only a PID you recorded, and wait only on one, never a name** — `pgrep -f` matches the
+   asking shell (`guard-process-kill.sh`).
 9. **After pulling `main` into a long-lived worktree, refresh its build state before you
-   trust a single test or gate**
+   trust a test or gate**
    ([why](docs/agents/multi-agent-discipline.md#stale-build-state-after-a-merge-the-artefacts-that-lie)).
    So after any `git merge origin/main`:
-   `pnpm install --frozen-lockfile && pnpm build && rm -rf packages/runtime/.objectstack`.
-   Note `OS_SKIP_DTS=1` keeps
-   a build fast but leaves no `.d.ts`, so `gen:api-surface` cannot run at all under it —
-   that one needs a real build.
+   `pnpm install --frozen-lockfile && pnpm --filter '<pkg>...' build && rm -rf packages/runtime/.objectstack`,
+   per package your diff touches or a gate reads built (`^...` skips `<pkg>`).
+   `gen:api-surface` reads `.d.ts`: no `OS_SKIP_DTS=1`.
 10. **A clean merge is not a working merge — but scope the re-check to the overlap**
    ([why](docs/agents/multi-agent-discipline.md#why-a-clean-merge-is-not-a-working-merge)). **Before opening a PR, pull
    `main`, refresh build state (§9), and run targeted gates; CI runs the full suite.** After the PR is open, merge
@@ -567,20 +506,10 @@ Even inside your own worktree, operate defensively:
    (`pnpm check:merge-driver` reconciles both directions); the driver does **not** regenerate — it records
    each path in `$GIT_DIR/os-regen-pending` and `pre-commit` refuses the commit until those artifacts
    check clean ([why](docs/agents/multi-agent-discipline.md#generated-artifacts-and-the-merge-driver)).
-   Sequence after a merge unchanged from §9: rebuild, then `check:generated --fix`. Worth knowing:
-   - **The MERGE commit itself is the one exemption, and it is a deferral, not a pass.**
-     `scripts/pm/os-regen-merge.sh` is the in-repo authority for landing one onto `main`,
-     and its step 3 commits the merge **before** regenerating on purpose. ⛔ So this step never needs
-     `--no-verify`, which skips *every* pre-commit check, not this one.
-   - **Corollary — a local `merge-tree` is NOT GitHub's mergeability**: probe from a throwaway bare
-     clone with no driver registered that FETCHES both commits (recipe: `os-regen-merge.sh`'s header). ⛔ Never
-     with `-c merge.os-regen.driver=` or `-c merge.os-regen.driver=false`, neither of which
-     disables the driver: git runs the configured program, it fails, and every routed path
-     is reported conflicted, including ones that text-merge cleanly.
-   - **The ratchet baselines are deliberately excluded**: recomputing a shrink-only
-     ratchet can *widen* it, laundering a new exemption in as merge noise — those
-     conflicts are yours to read (`NOT_DRIVER_MANAGED` in `scripts/regen-artifacts.mjs`
-     says why, per path).
+   Sequence after a merge unchanged from §9: rebuild, then `check:generated --fix`. Merge
+   `main` over them with `scripts/pm/os-regen-merge.sh`, whose header is the authority: the merge commit is a deferral,
+   ⛔ never a reason for `--no-verify`; a local `merge-tree` is NOT GitHub's mergeability; a conflict in a ratchet
+   baseline is yours to read (`NOT_DRIVER_MANAGED` in `scripts/regen-artifacts.mjs` says why, per path).
 
 ---
 ## Kernel
@@ -613,16 +542,7 @@ Each checked-in generated artifact of `packages/spec` has its own CI
 gate. All of them live in one job — `TypeScript Type Check` in `lint.yml`, which is
 required and has no paths filter, so no gate can go dormant on the PR that breaks it.
 Its lanes run every gate even after an earlier one is red, so one run reports every stale
-artifact, each still a CI round-trip. Match the change to the gate and regenerate up front:
-
-| You changed | Gate that fails | Regenerate with `pnpm --filter @objectstack/spec …` |
-|:---|:---|:---|
-| A `.describe()` / TSDoc on any schema | `check:docs` | `gen:schema && gen:docs` |
-| A public export (added / removed / renamed) | `check:api-surface` | `gen:api-surface` |
-| An authorable key on a metadata schema | `check:authorable-surface` | `gen:schema` |
-| An ADR-0087 conversion / migration registry entry | `check:spec-changes`, `check:upgrade-guide` — in memory, red only when the registries do not project | nothing to commit — `gen:migration-registry` (install, build and test run it too) writes the gitignored `registry.ts` |
-| A `SKILL.md` (frontmatter or body) | `check:skill-docs`, `check:skill-refs` | `gen:skill-docs`, `gen:skill-refs` |
-| The react-blocks contract | `check:react-blocks` | `gen:react-blocks` |
+artifact, each still a CI round-trip.
 
 Don't match by hand — one command runs **every** gate and reports **all** stale
 artifacts at once:
@@ -633,40 +553,9 @@ pnpm --filter @objectstack/spec check:generated   # every gate; the first failur
 pnpm --filter @objectstack/spec check:generated --fix   # regenerate ONLY the ones it proved stale
 ```
 
-Principles the wrapper encodes (its own output is the authority on detail):
-
-- **`--fix` is deliberately narrow.** Regenerating the whole set on principle rewrites
-  artifacts whose staleness you never saw, so a real semantic change lands silently
-  inside a mechanical diff. Let the check say which are stale, regenerate those.
-- **No `check:` script regenerates anything** — a gate that regenerates edits your
-  working tree and reports nothing. Generation belongs to the **caller** (`pnpm build`,
-  or the `check:authorable-surface` gate whose `--check` mode writes only the
-  gitignored tree). Consequence: `check:docs` is not self-sufficient — run the `build`
-  line first; `build-docs.ts` refuses loudly on a missing or stale tree.
-- **The gate → generator ledger self-reconciles against `package.json`** on every run
-  and on every PR (`--reconcile-only` in lint.yml's required typecheck job): a new
-  `check:`/`gen:` script nobody classified fails its own PR instead of quietly dropping
-  out of coverage.
-- **`check:api-surface` and `check:exported-any` read the built `dist/*.d.ts`, not
-  `src/`.** A stale `dist` makes the first report *other people's* exports as
-  **removed** ("N breaking (removed/narrowed)") when nothing was removed at all —
-  rebuild before you believe it, and before you file a bug about `main` being red.
-- **The pure source audits** (`check:liveness`, `check:empty-state`,
-  `check:skill-examples`, `check:exported-any`, `check:dual-source-exports`) have no
-  generator — a failure there is a real finding to fix, never an artifact to
-  regenerate; `check:generated` names them as deliberately not run, so its "all up to
-  date" never reads as "everything passed". `check:exported-any` exists because the
-  `api-surface/` snapshot records that an export *exists*, never what it *resolves to*
-  — a recursive Zod schema annotated `z.ZodType<any>` compiles, validates, and silently
-  throws the type away; annotate with the real type (`QueryAST` in
-  `src/data/query.zod.ts` is the pattern). `check:dual-source-exports` asks whether a
-  name on two entries is one declaration re-exported (fine) or two declarations sharing
-  a name, with accepted cases in the shrink-only, hand-edited
-  `dual-source-exports.baseline.json`.
-
-Some generators have **no** gate at all. Nothing verifies `gen:openapi` and `gen:sbom`
-are current, and `gen:migration-registry` writes gitignored output that install, build and
-test regenerate; the wrapper reports each of them every run rather than staying silent.
+Rebuild before you believe a "removed" export: a stale `dist` reports other people's as gone. Regenerate only what
+the check proved stale. A red source audit has no generator: it is a finding to fix
+([why, and which generators have no gate](docs/agents/build-and-test.md#what-the-checkgenerated-wrapper-encodes)).
 
 ---
 ## Context Routing — apply the right role per path
@@ -678,7 +567,7 @@ test regenerate; the wrapper reports each of them every run rather than staying 
 | `packages/spec/src/ui/**` | UI Protocol Designer | View types, SDUI patterns |
 | `packages/spec/src/automation/**` | Automation Architect | Flow/Workflow state machines |
 | `packages/spec/src/ai/**` | AI Protocol Designer | Agent/Tool/Skill schemas |
-| `packages/spec/src/system/**` | System Architect | Manifest, datasource, i18n |
+| `packages/spec/src/system/**` | System Architect | Settings, auth, jobs, i18n |
 | `packages/spec/src/kernel/**` | Kernel Engineer | Plugin lifecycle, PluginContext |
 | `packages/spec/src/security/**` | Security Architect | RBAC, policies |
 | `packages/core/**` | Kernel Engineer | Runtime logic OK here |
@@ -774,31 +663,9 @@ zero rows, and no status, header or field distinguishes either from a real answe
 AI caller cannot see it at all. This is review-enforceable: a PR adding a `GET` route
 that reads `req.query` without declaring a closed set is incomplete.
 
-Get these right:
-
-- ⛔ **Measure the set from the handler's ACTUAL read points, never from the docs or
-  the card.** It is not "the filters" — it is paging, ordering, format, alias spellings
-  and anything middleware reads. **Forgetting `limit` trades a silent-widening bug for
-  a loud pagination outage**, which is worse than the defect. **Read the helpers the
-  handler calls, not just the handler**: a parameter such as the export route's
-  `?locale=` is read a frame down (`extractLocale`), never in the handler body. Pin
-  **both halves** per route: a refusal pin (status + nested `error.code` + **the service
-  was never called**) beside a preservation pin (**the arguments the service actually
-  received**). Neither half is optional, and a bare status assertion is not a pin —
-  "still 200" is exactly what the defect looked like.
-- ⛔ **Routes whose parameter set is genuinely OPEN are excluded, by name.**
-  `GET /data/:object` hands its whole query to the normalizer, which lowers every
-  leftover key into an implicit field filter (`?status=open` *is* the filter) — the
-  valid names are the object's own fields, so any list here would be wrong. It is
-  already gated one layer down, against the right authority: an unknown **field** is
-  refused there with `400 INVALID_FIELD`, judged against the object's real field map
-  (the registry's, including the audit/tenant/owner columns it injects — not the
-  author's declaration). The test: *if an unrecognised name has a defined meaning on
-  this route, the set is open* — gate it where the authority for the name lives.
-- **Existing routes convert per lane, ⛔ never as one sweep** (data read routes first).
-
-Recognition runs **before** the arity gate (`refuseRepeatedQueryParams`); both answer
-the same nested ADR-0112 `VALIDATION_ERROR`, so composing them adds no dialect.
+Measure the set from the handler's actual read points, never from the docs; recognition runs
+before arity; pin both halves per route, refusal and preservation; a route whose parameter
+set is genuinely open is excluded by name. The `query-allowlist.ts` header says how.
 
 **Verifying any of this:** "who serves this path" is a question about the composed,
 *provisioned* runtime — not about which plugin declares it, not about registration
@@ -842,22 +709,9 @@ degradation, not once per failed write.
 to skim `error`. An `if (!service)` composition branch is usually functional and belongs
 at `warn`; a `catch` around a write, a DDL call, or a store initialization is where this
 rule bites. **And a failure handed to the CALLER is not a degradation at all** — the
-third legal answer: a `catch` that answers `errorFromThrown(e, 400)`, or a batch whose
-contract IS a per-item outcome report, does not look normal from the outside — the
-requester was told. Do **not** bolt a `logger.error` onto such a site; declare **how it
-delivers** instead — and which declaration exists depends on how the failure leaves the
-`catch`. Delivered by CALLING something: name that callee, repo-wide in
-`FAILURE_PROPAGATION_CALLEES` or function-scoped in `FAILURE_PROPAGATION_SITES`, and the
-checker then proves structurally that *every* path out of the `catch` reaches it.
-Delivered by **RETURNING** an outcome object — `return { ok: false, error }`, a `failed`
-receipt — there is **no callee to declare**: the delivery IS the constructed value, and
-both maps key on a name. ⛔ Never add such a seam to `DURABILITY_CRITICAL_CALLEES` or to
-either `FAILURE_PROPAGATION_*` map, ⛔ never baseline it, ⛔ never bolt on a
-`logger.error` to green the checker: the shape is outside its reach by construction. Pin
-it in **its own file's test** asserting the returned failure outcome (the
-`failed`-receipt case is the reference shape), and read its population from
-`scripts/measure-return-propagating-durability-seams.mjs`. ⭐ The invariant does not
-move: silent data loss must be loud, so what this checker cannot see, that test holds.
+third legal answer: it does not look normal from the outside — the requester was told. Do
+**not** bolt a `logger.error` onto such a site; declare **how it delivers**, or, for an
+outcome RETURNED as a value, pin it in its own file's test. The gate's header says how.
 
 **It has teeth**: `pnpm check:durability-log-level`
 (`scripts/check-durability-degradation-log-level.mjs`; its header is the authority)
@@ -870,29 +724,10 @@ baseline (`scripts/durability-degradation.baseline.json`) is shrink-only and cur
 a site the gate cannot classify; a caller-propagating seam is declared via the
 propagation vocabulary, not baselined.
 
-**The same command has a SECOND set of teeth — the read-seam invention rule.** The
-log-level axis is structurally blind to reads: `catch { return []; }` has no log to
-grade. The second rule asks — **the read did not happen; did you make an answer up
-anyway, and tell nobody?** — and goes red only when every part holds: the `try`
-performs a storage read (`IDataDriver` read methods or a same-file wrapper), the
-`catch` logs nothing at any level, some path out of it returns an **invented answer**
-(an empty/zero value, or an enclosing function's own parameter handed straight back —
-for an enrichment function the un-enriched input is byte-identical to a successful
-read with nothing to hydrate), and that path was never reached by discriminating the
-error's **type**. What it protects is DISTINGUISHABILITY, not the spelling of the
-returned value: fix by asking the error's type or reporting the failure once — never
-by inventing a different empty. Its scan surface is deliberately narrow —
-`packages/metadata/src`, `packages/metadata-protocol/src`, `packages/objectql/src`
-only: the persistence layer first, widening is its own issue — which is also what
-lets names as generic as `find`/`findOne`/`count` mean "a storage seam" at all.
-Benign read failures are proven by the declared `READ_FAILURE_DISCRIMINATORS`
-predicates (today `isMissingTableError`) — a hand-rolled `if (e.code === '42P01')` is
-flagged on purpose; ask the shared predicate rather than growing a second vocabulary.
-Reviewed-legitimate seams go in this rule's OWN shrink-only ledger,
-`scripts/durability-read-invention.baseline.json` (**not** the empty one above); its
-steady state is *not* empty — read the entries and their reasons, never the count.
-The two rules share one script, one CI step and one AST pass, and share no vocabulary,
-no baseline and no verdict.
+**The same command has a SECOND set of teeth — the read-seam invention rule**: when a
+storage read fails, never answer with an invented value in silence; ask the error's type or
+report the failure once. Its scope, predicates and own ledger: READ-SEAM INVENTION RULE in
+that script.
 
 ---
 
@@ -910,17 +745,8 @@ Decide with **one question**, the counterpart of the degradation-log-level one:
 > outlives the moment?**
 > **Yes and yes → defect.**
 
-Three parts, all three or it is not a finding:
-
-1. a read of a registry that is still filling — the service registry during `init()`,
-   or a plugin-extensible capability registry before it is sealed;
-2. a terminal conclusion drawn from "absent";
-3. that conclusion **recorded** — cached in an instance field or module binding,
-   asserted in a `warn`, or persisted.
-
-Part 3 is what makes this a rule and not noise. **A read-only probe is completely
-legal**: `AutomationEngine.getUnknownNodeTypeAudit()` reads the executor registry on
-every call, records nothing, and is correct.
+It is a finding only when all three parts of the shape in the header of
+`scripts/check-startup-registry-verdict.mjs` hold; a read-only probe that records nothing is legal.
 
 **The three cures, in preference order:**
 

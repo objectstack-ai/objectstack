@@ -28,11 +28,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       notification_id: {
         label: "通知事件",
-        help: "本訊息所投遞的通知。將訊息標記為已讀時,已讀狀態記錄在該通知上。"
+        help: "本訊息所傳送的通知。將訊息標記為已讀時,已讀狀態記錄在該通知上。"
       },
       delivery_id: {
         label: "傳送紀錄",
-        help: "本訊息的投遞記錄。站內訊息不填寫此項。"
+        help: "本訊息的傳送記錄。站內訊息不填寫此項。"
       },
       actor_id: {
         label: "觸發人",
@@ -63,7 +63,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       keyed_text: {
         label: "文字鍵",
-        help: "投遞時渲染標題與內文所用的目錄鍵與參數。讀取時依讀者的語言以它們重新渲染標題與內文;通知未帶鍵時為空,此時依儲存原樣傳回標題與內文。"
+        help: "傳送時渲染標題與內文所用的目錄鍵與參數。讀取時依讀者的語言以它們重新渲染標題與內文;通知未帶鍵時為空,此時依儲存原樣傳回標題與內文。"
       }
     },
     _views: {
@@ -90,7 +90,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       delivery_id: {
         label: "傳送紀錄",
-        help: "本回執所屬的投遞記錄。目前不填寫。"
+        help: "本回執所屬的傳送記錄。目前不填寫。"
       },
       user_id: {
         label: "收件使用者"
@@ -131,7 +131,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       notification_id: {
         label: "通知事件",
-        help: "本投遞所發送的通知。"
+        help: "此傳送所送出的通知。"
       },
       recipient_id: {
         label: "收件者",
@@ -140,6 +140,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       recipient_user_id: {
         label: "收件使用者",
         help: "此傳送的對象使用者。收件者是沒有對應使用者的電子郵件地址或電話號碼時為空。"
+      },
+      recipient_address: {
+        label: "收件地址",
+        help: "此傳送寄往的電子郵件地址或電話號碼。收件者是使用者時為空（讀取時計算）。"
       },
       channel: {
         label: "通道"
@@ -174,7 +178,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       claimed_by: {
         label: "認領節點",
-        help: "in_flight 期間的節點 ID"
+        help: "「傳送中」期間的節點 ID"
       },
       claimed_at: {
         label: "認領時間（毫秒）"
@@ -347,7 +351,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "來源",
-        help: "來源網域，例如 'webhook' | 'flow'。UNIQUE(source, dedup_key)。"
+        help: "發出此要求的來源，例如 Webhook 或流程。"
       },
       ref_id: {
         label: "參照 ID",
@@ -355,7 +359,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       dedup_key: {
         label: "去重鍵",
-        help: "UNIQUE(source, dedup_key)，確保至多入佇列一次"
+        help: "用於保證同一要求只排入佇列一次。在同一「來源」內唯一。"
       },
       label: {
         label: "標籤",
@@ -397,7 +401,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       partition_key: {
         label: "分割區",
-        help: "hash(ref_id) mod partitionCount——預先計算以利低成本 WHERE"
+        help: "此次投遞屬於佇列的哪個分割區。提前算好，便於每個處理程序快速找到自己的投遞。"
       },
       status: {
         label: "狀態",
@@ -497,7 +501,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       app_id: {
         label: "應用程式 ID",
-        help: "權杖所核發給的 iOS Bundle ID 或 Android 應用程式 ID。"
+        help: "權杖所屬應用程式的識別碼：iOS 的套裝 ID 或 Android 的應用程式 ID。"
       },
       locale: {
         label: "地區語言",

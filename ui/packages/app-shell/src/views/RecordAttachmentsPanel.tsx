@@ -14,12 +14,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  FileTypeIcon,
   Input,
   Label,
 } from '@object-ui/components';
@@ -35,20 +37,21 @@ import {
   RefreshCw,
   MoreVertical,
   Pencil,
-  File as FileIcon,
-  FileText,
-  FileImage,
-  FileSpreadsheet,
-  FileArchive,
   CheckCircle2,
+  MessageSquare,
+  ArrowUpToLine,
+  History,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
+import { usePreviewMode } from '@object-ui/react';
+import { completeAttachmentVersion, createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged } from '@object-ui/react';
+import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useMetadata, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
+import type { UploadOptions } from '@object-ui/types';
 import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
+import { useRecordCounts } from '@object-ui/plugin-detail/core';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
 import {
   NATIVE_FILE_MAX_BYTES,
@@ -58,9 +61,31 @@ import {
   nativeOpenFile,
   type NativeFile,
 } from '@object-ui/mobile';
+import { readObjectsByName } from '../hooks/useObjectPresence.js';
+import { AttachmentLinkContext, RecordNotEditableContext, recordRef } from './attachmentLink.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from './ActionConfirmDialog.js';
-import { AttachmentDropHint, AttachmentUploadRow, useAttachmentUploads } from './AttachmentUploadRows.js';
+import {
+  AttachmentDropHint,
+  AttachmentUploadRow,
+  useAttachmentUploads,
+  type AttachmentVersionTarget,
+  type UploadedVersion,
+} from './AttachmentUploadRows.js';
+import type { AttachmentVersion, VersionedAttachment } from './AttachmentVersionDialogs.js';
 import { RECORD_PAGE_ATTACHMENT_ROWS, recordAttachmentsCountField } from './recordPagePayload.js';
+import { useDesignModeActive } from '../layout/designMode.js';
+
+/** A file's comments, with the comment surfaces they are drawn with: loaded when first opened. */
+const AttachmentComments = React.lazy(() => import('./AttachmentComments.js'));
+
+/** The version dialogs, one chunk: loaded when the first of them opens. */
+const versionDialogs = () => import('./AttachmentVersionDialogs.js');
+const UploadVersionDialog = React.lazy(() => versionDialogs().then((m) => ({ default: m.UploadVersionDialog })));
+const VersionHistoryDialog = React.lazy(() => versionDialogs().then((m) => ({ default: m.VersionHistoryDialog })));
+const VersionChangedDialog = React.lazy(() => versionDialogs().then((m) => ({ default: m.VersionChangedDialog })));
+const PreviewVersionMenu = React.lazy(() => versionDialogs().then((m) => ({ default: m.PreviewVersionMenu })));
+const PreviewVersionNotice = React.lazy(() => versionDialogs().then((m) => ({ default: m.PreviewVersionNotice })));
+const SameNameDialog = React.lazy(() => versionDialogs().then((m) => ({ default: m.SameNameDialog })));
 
 /**
  * RecordAttachmentsPanel — generic record Attachments surface (objectstack-ai/objectstack#2727,
@@ -88,7 +113,24 @@ import { RECORD_PAGE_ATTACHMENT_ROWS, recordAttachmentsCountField } from './reco
  * The list read expands `uploaded_by` (the record page payload's attachments
  * part does the same), so the uploader column names whoever uploaded a row
  * when the reader may read that user; a reader who may not gets the bare id
- * back and the column stays blank, never showing the id. A row's Rename sends
+ * back and the column stays blank, never showing the id.
+ *
+ * Each file has its own discussion (objectstack#46129): the comments of its
+ * `sys_attachment` row. The row's comment button carries how many of its
+ * threads are open and opens the preview with the comments beside the file
+ * (`AttachmentComments`), for a file the preview cannot draw as well. It
+ * follows the record's own discussion: an object with `enable.feeds: false`
+ * offers none, and a caller who may not read `sys_comment` sees none.
+ *
+ * An attachment can have versions (objectstack#46526). Its row stays one row and
+ * names the current file; from the second version on it carries the version's
+ * number, which opens the history. A new version is uploaded like any file and
+ * completed with `newVersionOf` over the file the user saw, so one that somebody
+ * else replaced meanwhile is never replaced unseen. The history and a restore go
+ * through the attachment's own doors, `/api/v1/attachments/:id/versions`. The
+ * row's uploader and date stay those of the first upload.
+ *
+ * A row's Rename sends
  * the new name to the attachment rename door, `PATCH /api/v1/attachments/:id`
  * (service-storage), which renames by the attachment delete rule. The caller's
  * own upload is deleted through the removal door at the same path
@@ -104,6 +146,41 @@ interface AttachmentRow {
   created_at?: string | null;
   /** The uploader's user id, or the user row where a read expanded it. */
   uploaded_by?: string | { id?: string; name?: string | null } | null;
+  /** The number of the current version; empty until the first new version. */
+  version_number?: number | null;
+}
+
+/** What opening or downloading a file needs to know of it. */
+type AttachmentFile = Pick<AttachmentRow, 'file_id' | 'file_name' | 'mime_type' | 'size'>;
+
+const versionOfRow = (row: AttachmentRow): number => row.version_number ?? 1;
+
+/** The attachment of `row`, at the version the list shows. */
+const attachmentOfRow = (row: AttachmentRow): VersionedAttachment => ({
+  id: row.id,
+  name: row.file_name || row.file_id,
+  fileId: row.file_id,
+  versionNumber: versionOfRow(row),
+});
+
+const targetOf = (attachment: VersionedAttachment, note?: string): AttachmentVersionTarget => ({
+  attachmentId: attachment.id,
+  name: attachment.name,
+  expectedFileId: attachment.fileId,
+  ...(note ? { note } : {}),
+});
+
+/**
+ * The picked files that are named like a listed attachment, each with the
+ * newest such attachment no other picked file took. Only the rows the list
+ * holds are compared; macOS writes accents decomposed, so names are normalized.
+ */
+function sameNameMatches(files: File[], rows: AttachmentRow[]): Array<{ file: File; attachment: VersionedAttachment }> {
+  const free = [...rows];
+  return files.flatMap((file) => {
+    const at = free.findIndex((row) => row.file_name?.normalize('NFC') === file.name.normalize('NFC'));
+    return at < 0 ? [] : [{ file, attachment: attachmentOfRow(free.splice(at, 1)[0]!) }];
+  });
 }
 
 /** The uploader's user id of `row`, whether the read expanded `uploaded_by` or not. */
@@ -191,16 +268,6 @@ function formatSize(bytes?: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** A file row's type mark, by its MIME type. */
-function fileTypeIcon(mime?: string | null): React.ElementType {
-  const type = (mime ?? '').toLowerCase();
-  if (type.startsWith('image/')) return FileImage;
-  if (type.includes('spreadsheet') || type.includes('excel') || type === 'text/csv') return FileSpreadsheet;
-  if (type.includes('zip') || type.includes('compressed') || type.includes('tar')) return FileArchive;
-  if (type.startsWith('text/') || type === 'application/pdf' || type.includes('word') || type.includes('document')) return FileText;
-  return FileIcon;
-}
-
 /** Whether a drag carries files (a dragged text selection or link does not). */
 function dragHasFiles(e: React.DragEvent): boolean {
   return Array.from(e.dataTransfer?.types ?? []).includes('Files');
@@ -222,7 +289,7 @@ function dragHasFiles(e: React.DragEvent): boolean {
  * the call. ⛔ The signed URL is a credential: only bytes cross the
  * bridge, never the URL.
  */
-async function openInNativeShell(target: string, row: AttachmentRow): Promise<boolean> {
+async function openInNativeShell(target: string, row: AttachmentFile): Promise<boolean> {
   if (!nativeHostCan(getNativeHost(), 'openFile')) return false;
   if (typeof row.size === 'number' && row.size > NATIVE_FILE_MAX_BYTES) return false;
   let file: NativeFile;
@@ -318,7 +385,17 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * record, which this verdict cannot see.
    */
   const perms = usePermissions();
-  const canUpload = resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
+  /**
+   * On a design or preview surface (the Studio page editor) the record is a
+   * sample, and real. An upload, the caller's own delete and every rename go
+   * through the storage routes, past the data source that surface hands down,
+   * so the panel offers none of its writes there, nor a file's comments (a
+   * place to write one): it lists the files.
+   */
+  // Nor in the app's Design mode, where nothing on the page is saved (objectstack#46438).
+  const inDesignMode = useDesignModeActive();
+  const previewing = usePreviewMode() || inDesignMode;
+  const canUpload = !previewing && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
   const canDelete = resolveAffordance('attachmentDelete', { objectName: 'sys_attachment', perms }).allowed;
   /**
    * Rename follows the rename door's two limbs. The door renames the caller's
@@ -334,8 +411,10 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const callerId = user?.id ?? currentUserId ?? null;
   /** Whether the caller uploaded `row`: the comparison both storage doors make on `uploaded_by`. */
   const isOwnUpload = (row: AttachmentRow): boolean => !!callerId && uploaderIdOf(row) === callerId;
-  const canDeleteRow = (row: AttachmentRow): boolean => isOwnUpload(row) || canDelete;
-  const canRename = (row: AttachmentRow): boolean => isOwnUpload(row) || canEditAttachments;
+  /** Whether the caller uploaded the file `row` names: past the first version the row's uploader does not say. */
+  const isOwnFile = (row: AttachmentRow): boolean => isOwnUpload(row) && versionOfRow(row) === 1;
+  const canDeleteRow = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canDelete);
+  const canRename = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canEditAttachments);
 
   // Same base-URL convention as RecordDetailView's raw API fetches: the
   // Vite dev console proxies same-origin `/api` unless VITE_SERVER_URL
@@ -357,6 +436,18 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       }),
     [baseUrl, authFetch, objectName, recordId],
   );
+  const uploadVersion = React.useCallback(
+    async (file: File, { name: _name, ...newVersionOf }: AttachmentVersionTarget, options: UploadOptions) =>
+      (
+        await createObjectStackUploadAdapter({ baseUrl, scope: 'attachments', fetchImpl: authFetch, newVersionOf }).upload(file, options)
+      ).meta ?? {},
+    [baseUrl, authFetch],
+  );
+  const completeVersion = React.useCallback(
+    (fileId: string, { name: _name, ...newVersionOf }: AttachmentVersionTarget) =>
+      completeAttachmentVersion({ baseUrl, fetchImpl: authFetch }, fileId, newVersionOf),
+    [baseUrl, authFetch],
+  );
 
   /** Map the server's fail-closed 40x codes (objectstack-ai/objectstack#2755, objectstack-ai/objectstack#2970) to friendly copy. */
   const friendlyError = React.useCallback(
@@ -369,6 +460,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           defaultValue: 'Only the uploader or someone who can edit this record may delete this attachment.',
         });
       }
+      if (has('ATTACHMENT_VERSION_CHANGED')) {
+        return t('detail.attachmentVersionChanged', { defaultValue: 'Someone just updated this attachment' });
+      }
       if (has('ATTACHMENT_PARENT_ACCESS')) {
         return t('detail.attachmentParentAccessDenied', {
           defaultValue: "You don't have access to attach files to this record.",
@@ -377,6 +471,11 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       if (has('ATTACHMENT_DOWNLOAD_DENIED')) {
         return t('detail.attachmentDownloadDenied', {
           defaultValue: "You don't have access to download this attachment.",
+        });
+      }
+      if (has('FILE_DOWNLOAD_NOT_PERMITTED')) {
+        return t('detail.attachmentViewOnly', {
+          defaultValue: 'You can view this attachment, but you do not have permission to download it.',
         });
       }
       if (has('AUTH_REQUIRED')) {
@@ -394,7 +493,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [t],
   );
 
-  const refresh = React.useCallback(async () => {
+  // `quietly` (objectstack#45464): the rows or the state on screen stand until
+  // the answer lands, and a failed read leaves them.
+  const refresh = React.useCallback(async (quietly = false) => {
     // No data source / no record yet: no read is ISSUED, so `status` stays at
     // whatever it was — `loading` on first mount. Deliberately not forced to
     // `loaded` (that would assert an empty record from zero evidence) and not
@@ -408,7 +509,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     const seq = ++refreshSeqRef.current;
     const isCurrent = () => refreshSeqRef.current === seq;
     if (!dataSource || !objectName || !recordId) return;
-    setStatus('loading');
+    if (!quietly) setStatus('loading');
     try {
       // objectstack#28470 — the record page payload carries this read's
       // answer on the record's open (`seedRecordPageReaders`, under the key
@@ -432,7 +533,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       const items: AttachmentRow[] = Array.isArray(res) ? res : res?.data ?? [];
       // objectui#10684 — a superseded answer is dropped on arrival.
       if (!isCurrent()) return;
-      setRows(items);
+      setRows((shown) => (quietly && sameRelatedRows({ rows: shown }, { rows: items }) ? shown : items));
       // The read ANSWERED — only now is `rows.length === 0` a fact about the
       // record rather than an absence of information, and only now may the
       // empty state below speak.
@@ -440,7 +541,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     } catch (err) {
       // objectui#10684 — and so is a superseded failure: it describes a read
       // for inputs that no longer apply, so it may not end `loading` either.
-      if (!isCurrent()) return;
+      if (!isCurrent() || quietly) return;
       setRows([]);
       // The read did NOT answer. Which of the three unknown states applies
       // turns on two questions, checked in order — is the object's API
@@ -490,6 +591,20 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     void refresh();
   }, [refresh]);
 
+  // objectstack#45464 — the record page asks this after a write nobody can name
+  // (the assistant's). The panel takes its rows from the page's one request, or
+  // sends its own query again. No other part shows them, so it draws them itself
+  // and names no object.
+  useRelatedReader({
+    windows: () => (dataSource && objectName && recordId
+      ? [{ object: 'sys_attachment', field: recordAttachmentsCountField(objectName), top: RECORD_PAGE_ATTACHMENT_ROWS }]
+      : []),
+    readAgain: async () => {
+      if (status !== 'loading') await refresh(true);
+      return [];
+    },
+  });
+
   /**
    * objectstack#39274 — each dropped or picked file gets its own row at the
    * top of the list, with its progress, a cancel, and on failure its reason
@@ -512,16 +627,51 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     },
     [friendlyError, t],
   );
+  /** The version dialog that is open. A new version's own dialog opens over the history. */
+  const [versionStep, setVersionStep] = React.useState<
+    | { kind: 'history'; attachment: VersionedAttachment }
+    | { kind: 'sameName'; files: File[]; matches: ReturnType<typeof sameNameMatches> }
+    | { kind: 'changed'; uploadKey: string }
+    | null
+  >(null);
+  const [newVersion, setNewVersion] = React.useState<{ attachment: VersionedAttachment; file: File } | null>(null);
+  React.useEffect(
+    () => () => {
+      setVersionStep(null);
+      setNewVersion(null);
+    },
+    [objectName, recordId],
+  );
+  const announceUploaded = (attachmentId: string, count: number, version?: UploadedVersion) => {
+    notifyDataChanged({ objectName: 'sys_attachment', recordId: attachmentId });
+    if (version) {
+      toast.success(
+        t('detail.attachmentVersionNow', {
+          defaultValue: '{{name}} is now version {{version}}',
+          name: version.fileName,
+          version: version.versionNumber,
+        }),
+      );
+    } else if (count > 0) {
+      toast.success(t('detail.attachmentsUploaded', { count, defaultValue: '{{count}} attachments uploaded' }));
+    }
+  };
   const uploadQueue = useAttachmentUploads({
     adapter,
+    uploadVersion,
+    completeVersion,
+    onVersionChanged: (uploadKey) => {
+      setVersionStep({ kind: 'changed', uploadKey });
+      void refresh(true);
+    },
     scope: `${objectName}/${recordId}`,
     describeFailure: describeUploadFailure,
-    onUploaded: (attachmentId) => {
+    onUploaded: (attachmentId, version) => {
       // objectstack#36423 — the upload writes `sys_attachment` through the
       // storage route, not the data source, so no mutation event carries
       // it: announce it, for a reader that counts this record's files (a
-      // board card's footer).
-      notifyDataChanged({ objectName: 'sys_attachment', recordId: attachmentId });
+      // board card's footer). A batch of new attachments has one toast, below.
+      announceUploaded(attachmentId, 0, version);
       void refresh();
     },
     onBatchSettled: (count) => {
@@ -529,10 +679,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     },
     // Dropped on an earlier record, or before the panel closed: it is attached
     // there. Announced and toasted (the toaster is the console's), not re-read here.
-    onUploadedElsewhere: (attachmentId) => {
-      notifyDataChanged({ objectName: 'sys_attachment', recordId: attachmentId });
-      toast.success(t('detail.attachmentsUploaded', { count: 1, defaultValue: '{{count}} attachments uploaded' }));
-    },
+    onUploadedElsewhere: (attachmentId, version) => announceUploaded(attachmentId, 1, version),
   });
   const uploading = uploadQueue.activeCount > 0;
   const startUploads = uploadQueue.start;
@@ -542,10 +689,21 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       if (inputRef.current) inputRef.current.value = '';
       if (picked.length === 0 || !dataSource || !objectName || !recordId) return;
       setError(null);
-      startUploads(picked);
+      const matches = sameNameMatches(picked, rows);
+      if (matches.length > 0) setVersionStep({ kind: 'sameName', files: picked, matches });
+      else startUploads(picked.map((file) => ({ file })));
     },
-    [dataSource, objectName, recordId, startUploads],
+    [dataSource, objectName, recordId, startUploads, rows],
   );
+
+  // A new version's file is picked first, then its dialog opens; "Choose another
+  // file" in that dialog comes back here with the same attachment.
+  const versionInputRef = React.useRef<HTMLInputElement | null>(null);
+  const versionTargetRef = React.useRef<VersionedAttachment | null>(null);
+  const pickNewVersion = (attachment: VersionedAttachment) => {
+    versionTargetRef.current = attachment;
+    versionInputRef.current?.click();
+  };
 
   /**
    * objectui#12248 — a delete asks first, through the console's ordinary
@@ -567,12 +725,12 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   /**
    * One call to the storage service's attachment doors at
    * `/api/v1/attachments/:id` (the removal door's `DELETE`, the rename door's
-   * `PATCH`): answers the response body's `data`, or throws the door's refusal
+   * `PATCH`, the version doors under it): answers the response body's `data`, or throws the door's refusal
    * as an error carrying its `code`, for `friendlyError` to name.
    */
   const callAttachmentDoor = React.useCallback(
-    async (rowId: string, init: RequestInit, failure: string): Promise<Record<string, unknown> | undefined> => {
-      const res = await authFetch(`${baseUrl}/api/v1/attachments/${encodeURIComponent(rowId)}`, init);
+    async (rowId: string, init: RequestInit, failure: string, path = ''): Promise<Record<string, unknown> | undefined> => {
+      const res = await authFetch(`${baseUrl}/api/v1/attachments/${encodeURIComponent(rowId)}${path}`, init);
       let body: { data?: Record<string, unknown>; error?: { code?: string; message?: string } } | null = null;
       try {
         body = await res.json();
@@ -670,7 +828,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * preview go through. Throws the server's code on a refusal.
    */
   const doorAnswerFor = React.useCallback(
-    async (row: AttachmentRow, door: '/url' | '/preview/url'): Promise<any> => {
+    async (row: Pick<AttachmentFile, 'file_id'>, door: '/url' | '/preview/url'): Promise<any> => {
       // The stable `/files/:fileId` endpoint now requires an authenticated
       // session for attachments-scope files (objectstack-ai/objectstack#2970) — an <a href> can't
       // carry the Bearer token. Fetch a short-lived signed URL with auth,
@@ -721,45 +879,150 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [baseUrl],
   );
   const signedUrlFor = React.useCallback(
-    async (row: AttachmentRow): Promise<string> => linkIn(await doorAnswerFor(row, '/url')).url,
+    async (row: Pick<AttachmentFile, 'file_id'>): Promise<string> => linkIn(await doorAnswerFor(row, '/url')).url,
     [doorAnswerFor, linkIn],
   );
 
+  // Where the organization restricts downloads (objectstack#46121), the answer
+  // hangs on the right to edit this record and on who uploaded the file, so one
+  // file somebody else uploaded is asked about for the menus of them all, not a
+  // signed link per row. Download waits for a yes. A file another record holds
+  // too may be answered differently: the preview asks for the very file it
+  // shows, and a refused download says why. A row past its first version may name
+  // a file the caller uploaded, so it is asked about only when no other can be.
+  const restricted = perms.fileDownloadsRestricted === true;
+  const askedRow = restricted
+    ? rows.find((row) => !isOwnUpload(row) && versionOfRow(row) === 1) ?? rows.find((row) => !isOwnFile(row))
+    : undefined;
+  const askedFileId = askedRow?.file_id;
+  const [servedFileId, setServedFileId] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!askedRow) return;
+    let live = true;
+    void signedUrlFor(askedRow).then(
+      () => live && setServedFileId(askedRow.file_id),
+      () => live && setServedFileId(null),
+    );
+    return () => {
+      live = false;
+    };
+    // Keyed on the file's id, never on the row object (ui/AGENTS.md #10).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedFileId, signedUrlFor]);
+  const mayDownloadOthers = !askedFileId || servedFileId === askedFileId;
+
+  const downloadFile = React.useCallback(
+    async (file: AttachmentFile) => {
+      const target = await signedUrlFor(file);
+      if (await openInNativeShell(target, file)) return;
+      window.open(target, '_blank', 'noopener,noreferrer');
+    },
+    [signedUrlFor],
+  );
   const handleDownload = React.useCallback(
-    async (row: AttachmentRow) => {
+    async (row: AttachmentFile) => {
       setError(null);
       try {
-        const target = await signedUrlFor(row);
-        if (await openInNativeShell(target, row)) return;
-        window.open(target, '_blank', 'noopener,noreferrer');
+        await downloadFile(row);
       } catch (err: any) {
         setError(friendlyError(err));
       }
     },
-    [signedUrlFor, friendlyError],
+    [downloadFile, friendlyError],
   );
 
+  const loadVersions = React.useCallback(
+    async (attachmentId: string): Promise<AttachmentVersion[]> => {
+      const data = await callAttachmentDoor(attachmentId, {}, 'Reading the versions failed', '/versions');
+      if (!Array.isArray(data?.versions)) throw new Error('The server did not answer the versions of the attachment');
+      return data.versions as AttachmentVersion[];
+    },
+    [callAttachmentDoor],
+  );
+  const restoreVersion = async (
+    attachment: VersionedAttachment,
+    version: AttachmentVersion,
+    current: AttachmentVersion | undefined,
+    note: string,
+  ): Promise<void> => {
+    try {
+      const data = await callAttachmentDoor(
+        attachment.id,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ note, expectedFileId: current?.fileId ?? attachment.fileId }),
+        },
+        'Restore failed',
+        `/versions/${version.versionNumber}/restore`,
+      );
+      announceUploaded(attachment.id, 0, {
+        fileName: version.fileName ?? attachment.name,
+        versionNumber: Number(data?.versionNumber),
+      });
+    } finally {
+      // After a refusal too: the attachment may have moved on.
+      void refresh(true);
+    }
+  };
+  /**
+   * The versions of one attachment are on one record, so one file that somebody
+   * else uploaded answers for them all. A file's uploader is who added the first
+   * version that names it: a restore names an older file again, for another person.
+   */
+  const downloadableVersions = async (versions: AttachmentVersion[]) => {
+    if (!restricted) return () => true;
+    const oldestFirst = [...versions].sort((a, b) => a.versionNumber - b.versionNumber);
+    const own = (version: AttachmentVersion) =>
+      !!callerId && oldestFirst.find((v) => v.fileId === version.fileId)?.uploadedBy === callerId;
+    const other = versions.find((version) => !own(version));
+    const served = !!other && (await signedUrlFor({ file_id: other.fileId }).then(() => true, () => false));
+    return (version: AttachmentVersion) => served || own(version);
+  };
+
   // The in-page preview (objectstack#36442): the row whose name was clicked,
-  // and the rows as the dialog's set, so previous / next walk the list.
-  const [previewIndex, setPreviewIndex] = React.useState<number | null>(null);
-  const previewFiles: FilePreviewItem[] = rows.map((row) => ({
-    id: row.file_id,
-    name: row.file_name || row.file_id,
-    mimeType: row.mime_type ?? undefined,
-    size: row.size ?? undefined,
-  }));
+  // and the rows as the dialog's set, so previous / next walk the list. Held by
+  // its id: a read while it is open can put rows before it.
+  const [previewId, setPreviewId] = React.useState<string | null>(null);
+  // The comments beside the previewed file, kept open while walking the list.
+  const [commentsOpen, setCommentsOpen] = React.useState(false);
+  // The file the page's address names (a comment notice's link): opened with its
+  // comments once the list holds it, and once per link; gone from the address
+  // (Back), the file closes. One the list does not hold (deleted since, or past
+  // the rows it reads) opens nothing.
+  const link = React.useContext(AttachmentLinkContext);
+  const linkKey = link ? JSON.stringify([link.attachmentId, link.threadId, link.commentId]) : null;
+  const [openedLink, setOpenedLink] = React.useState<string | null>(null);
+  const linkListed = !!link && rows.some((row) => row.id === link.attachmentId);
+  if (linkKey !== openedLink && (linkKey === null || linkListed)) {
+    setOpenedLink(linkKey);
+    setPreviewId(link?.attachmentId ?? null);
+    setCommentsOpen(linkKey !== null);
+  }
+  // Read by name: reading `objects` would load the whole registry onto a record's open.
+  const metadata = useMetadata();
+  const parentObject = readObjectsByName(metadata, rows.length > 0 ? [objectName] : []).find(
+    (o) => (o as { name?: unknown } | null)?.name === objectName,
+  ) as { enable?: { feeds?: boolean } } | undefined;
+  const feedsOn = parentObject?.enable?.feeds !== false;
+  const commentsOffered = !previewing && feedsOn && !!callerId && !!dataSource && perms.can('sys_comment', 'read');
+  const { comments: openThreads } = useRecordCounts({
+    dataSource,
+    objectName: 'sys_attachment',
+    recordIds: rows.map((row) => row.id),
+    comments: commentsOffered,
+    attachments: false,
+  });
   const previewSignedUrl = React.useCallback(
     async (file: FilePreviewItem): Promise<string> => {
-      const row = rows.find((r) => r.file_id === file.id);
-      if (!row) throw new Error(t('fields.filePreview.loadFailed', { defaultValue: 'The preview could not be loaded.' }));
       try {
-        return await signedUrlFor(row);
+        return await signedUrlFor({ file_id: file.id! });
       } catch (err) {
         // The download's own copy for the download's own refusal.
         throw Object.assign(new Error(friendlyError(err)), { cause: err });
       }
     },
-    [rows, signedUrlFor, friendlyError, t],
+    [signedUrlFor, friendlyError],
   );
   /**
    * An Office file's PDF copy (objectstack#42549), minted by the storage
@@ -771,10 +1034,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    */
   const previewCopyUrl = React.useCallback(
     async (file: FilePreviewItem): Promise<FilePreviewCopy | FilePreviewGenerating> => {
-      const row = rows.find((r) => r.file_id === file.id);
-      if (!row) throw new Error(t('fields.filePreview.loadFailed', { defaultValue: 'The preview could not be loaded.' }));
       try {
-        const body = await doorAnswerFor(row, '/preview/url');
+        const body = await doorAnswerFor({ file_id: file.id! }, '/preview/url');
         return body?.data?.status === 'generating' ? (body.data as FilePreviewGenerating) : linkIn(body);
       } catch (err: any) {
         if (typeof err?.code === 'string' && err.code.startsWith('PREVIEW_')) throw err;
@@ -786,16 +1047,21 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         throw Object.assign(new Error(friendlyError(err)), { cause: err });
       }
     },
-    [rows, doorAnswerFor, linkIn, friendlyError, t],
+    [doorAnswerFor, linkIn, friendlyError],
   );
 
+  // Nor to a reader the page already knows may not edit this record: the server
+  // takes a file only from who may (objectstack#46527).
+  const recordNotEditable = React.useContext(RecordNotEditableContext) === recordRef(objectName, recordId);
   // Upload is offered (the header's 「+ 上传」, the empty line's 「选择文件」 and
   // a drop anywhere on the panel) only to a caller holding the `create` grant
   // and only on a list that answered or is still loading — see the comment on
   // the header's button below.
   const uploadOffered =
-    canUpload && status !== 'denied' && status !== 'api-unavailable' && status !== 'unavailable';
+    canUpload && !recordNotEditable && status !== 'denied' && status !== 'api-unavailable' && status !== 'unavailable';
   const pickFiles = () => inputRef.current?.click();
+  const changedUpload =
+    versionStep?.kind === 'changed' ? uploadQueue.uploads.find((upload) => upload.key === versionStep.uploadKey) : undefined;
   // A finished upload's own row gives way to the list's row for it.
   const listedIds = new Set(rows.map((row) => row.id));
   const visibleUploads = uploadQueue.uploads.filter(
@@ -808,23 +1074,110 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     if (by && typeof by === 'object') return by.name ?? '';
     return by && user?.id === by ? user?.name ?? '' : '';
   };
-  const whenOf = (row: AttachmentRow): string => {
-    if (!row.created_at || Number.isNaN(new Date(row.created_at).getTime())) return '';
-    return formatDate(row.created_at, undefined, { locale: displayLocale });
+  const dayOf = (at: string | null | undefined): string =>
+    !at || Number.isNaN(new Date(at).getTime()) ? '' : formatDate(at, undefined, { locale: displayLocale });
+  const whenOf = (row: AttachmentRow): string => dayOf(row.created_at);
+  const previewIndex = previewId === null ? -1 : rows.findIndex((row) => row.id === previewId);
+  const previewRow = rows[previewIndex];
+  const previewFiles: FilePreviewItem[] = rows.map((row) => ({
+    id: row.file_id,
+    name: row.file_name || row.file_id,
+    mimeType: row.mime_type ?? undefined,
+    size: row.size ?? undefined,
+    detail: [uploaderOf(row), whenOf(row)].filter(Boolean).join(' · ') || undefined,
+  }));
+  // The previewed attachment's versions (objectstack#46527): one read for the
+  // menu and for the marks on its comments, and none for a file with a single
+  // version. Read again when the list shows another version of it.
+  const [readVersions, setReadVersions] = React.useState<{ attachmentId: string; versions: AttachmentVersion[] } | null>(null);
+  const versionedId = previewRow && versionOfRow(previewRow) > 1 ? previewRow.id : undefined;
+  const versionedNumber = previewRow && versionOfRow(previewRow);
+  React.useEffect(() => {
+    if (!versionedId) return;
+    let live = true;
+    loadVersions(versionedId).then(
+      (versions) => live && setReadVersions({ attachmentId: versionedId, versions }),
+      // The file still shows, without the menu; the history says what went wrong.
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [versionedId, versionedNumber, loadVersions]);
+  const previewVersions = versionedId && readVersions?.attachmentId === versionedId ? readVersions.versions : undefined;
+  // The old version looked at, and what a refused restore of it said. Once
+  // restored, it is looked at until the list has a newer version than the one
+  // it was restored over: the latest known before that is the replaced one.
+  const [look, setLook] = React.useState<{
+    attachmentId: string;
+    versionNumber: number;
+    problem?: string;
+    restoredOver?: number;
+  } | null>(null);
+  // An answer that arrives after the reader moved to another attachment is not that one's.
+  const ofPreviewed = (said: { problem?: string; restoredOver?: number }) =>
+    setLook((prev) => (prev && prev.attachmentId === previewRow?.id ? { ...prev, ...said } : prev));
+  const currentVersion = previewVersions?.find((version) => version.current);
+  const looking =
+    look?.attachmentId === versionedId && (look?.restoredOver === undefined || look.restoredOver === currentVersion?.versionNumber);
+  const shownVersion =
+    (looking ? previewVersions?.find((version) => version.versionNumber === look?.versionNumber) : undefined) ?? currentVersion;
+  const oldVersion = shownVersion?.current ? undefined : shownVersion;
+  const closePreview = () => {
+    setPreviewId(null);
+    setLook(null);
+    setCommentsOpen(false);
+    link?.onClosed();
   };
+  // Deleted while it was open: the preview closes, and shows no neighbour.
+  const previewGone = previewId !== null && !previewRow && status === 'loaded';
+  const close = React.useRef(closePreview);
+  React.useLayoutEffect(() => {
+    close.current = closePreview;
+  });
+  React.useEffect(() => {
+    if (previewGone) close.current();
+  }, [previewGone]);
+  // Somebody added a version since the list was read: read the list again.
+  const listBehind = !!currentVersion && !!versionedNumber && currentVersion.versionNumber > versionedNumber;
+  React.useEffect(() => {
+    if (listBehind) void refresh(true);
+  }, [listBehind, refresh]);
+  if (previewRow && shownVersion) {
+    const file = previewFiles[previewIndex]!;
+    previewFiles[previewIndex] = {
+      ...file,
+      // The version's own file, for the current one too: it can be newer than
+      // the row. When the row is at it, the row's name is the one after a rename.
+      ...(oldVersion || shownVersion.fileId !== file.id
+        ? {
+            id: shownVersion.fileId,
+            name: shownVersion.fileName ?? file.name,
+            mimeType: shownVersion.mimeType ?? undefined,
+            size: shownVersion.size ?? undefined,
+          }
+        : {}),
+      // Of the version, not of the attachment's first upload.
+      detail: [shownVersion.uploadedByName, dayOf(shownVersion.uploadedAt)].filter(Boolean).join(' · ') || undefined,
+    };
+  }
   // A drop anywhere on the panel uploads, like 「+ 上传」. While files are
   // uploading the Upload button is disabled and a drop is taken (so the browser
   // does not open the file) but not uploaded, and no drop hint is offered.
+  // A dialog of the panel is elsewhere in the page and its events still come
+  // here: a file dropped on one never uploads behind it. The dialog of a new
+  // version takes it as its file.
+  const onPanel = (e: React.DragEvent<HTMLDivElement>) => e.currentTarget.contains(e.target as Node);
   const dropHandlers = uploadOffered
     ? {
         onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
           if (!dragHasFiles(e)) return;
           e.preventDefault();
-          if (uploading) {
+          if (uploading || (!onPanel(e) && !newVersion)) {
             e.dataTransfer.dropEffect = 'none';
             return;
           }
-          if (!dragOver) setDragOver(true);
+          if (onPanel(e) && !dragOver) setDragOver(true);
         },
         onDragLeave: (e: React.DragEvent<HTMLDivElement>) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
@@ -833,7 +1186,10 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           if (!dragHasFiles(e)) return;
           e.preventDefault();
           setDragOver(false);
-          if (!uploading) handleFiles(e.dataTransfer.files);
+          if (uploading) return;
+          const file = e.dataTransfer.files[0];
+          if (onPanel(e)) handleFiles(e.dataTransfer.files);
+          else if (newVersion && file) setNewVersion({ ...newVersion, file });
         },
       }
     : {};
@@ -866,6 +1222,17 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
               multiple
               className="hidden"
               onChange={(e) => handleFiles(e.target.files)}
+            />
+            <input
+              ref={versionInputRef}
+              type="file"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file && versionTargetRef.current) setNewVersion({ attachment: versionTargetRef.current, file });
+              }}
+              data-attachment-version-input=""
             />
             <Button
               variant="ghost"
@@ -926,7 +1293,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
               key={upload.key}
               upload={upload}
               onCancel={() => uploadQueue.cancel(upload.key)}
-              onRetry={() => uploadQueue.retry(upload.key)}
+              onRetry={() =>
+                upload.pendingFileId ? setVersionStep({ kind: 'changed', uploadKey: upload.key }) : uploadQueue.retry(upload.key)
+              }
               onRemove={() => uploadQueue.remove(upload.key)}
               formatBytes={formatSize}
               t={t}
@@ -1002,6 +1371,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         // that came back — a genuine 200-with-zero-rows.
         // An upload-capable reader gets one dashed line to drop on or pick
         // from, never a large card; a reader who cannot upload, the sentence.
+        // On a design or preview surface that sentence would ask for an upload
+        // nobody can make there, so the count stands in.
         <div
           className="flex min-h-10 flex-wrap items-center justify-center gap-x-1 rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground"
           data-attachments-empty=""
@@ -1018,15 +1389,18 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 {t('detail.attachmentsChooseFile', { defaultValue: 'choose a file' })}
               </button>
             </>
+          ) : previewing ? (
+            t('detail.attachmentCount', { count: 0, defaultValue: '{{count}} attachment' })
           ) : (
             t('detail.noAttachments', { defaultValue: 'No attachments yet. Upload a file to get started.' })
           )}
         </div>
       ) : (
         <ul className="divide-y border-t">
-          {rows.map((row, index) => {
-            const TypeIcon = fileTypeIcon(row.mime_type);
+          {rows.map((row) => {
             const name = row.file_name || row.file_id;
+            const mayDownload = mayDownloadOthers || isOwnFile(row);
+            const version = versionOfRow(row);
             const uploader = uploaderOf(row);
             return (
               // One 33 px row: type mark, name, size, uploader, date, ⋮. Size
@@ -1039,16 +1413,36 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 )}
                 data-attachment-row=""
               >
-                <TypeIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 truncate text-start hover:underline focus-visible:underline focus-visible:outline-none"
-                  title={name}
-                  onClick={() => setPreviewIndex(index)}
-                  data-attachment-preview=""
-                >
-                  {name}
-                </button>
+                <FileTypeIcon mimeType={row.mime_type} name={row.file_name} />
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <button
+                    type="button"
+                    className={cn(
+                      'min-w-0 truncate text-start hover:underline focus-visible:underline focus-visible:outline-none',
+                      version < 2 && 'flex-1',
+                    )}
+                    title={name}
+                    onClick={() => setPreviewId(row.id)}
+                    data-attachment-preview=""
+                  >
+                    {name}
+                  </button>
+                  {version >= 2 && (
+                    <button
+                      type="button"
+                      className="relative shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:before:absolute max-sm:before:-inset-y-3 max-sm:before:inset-x-0"
+                      aria-label={t('detail.attachmentVersionOpen', {
+                        defaultValue: 'Version {{version}} of {{name}}: show version history',
+                        version,
+                        name,
+                      })}
+                      onClick={() => setVersionStep({ kind: 'history', attachment: attachmentOfRow(row) })}
+                      data-attachment-version-mark=""
+                    >
+                      {t('detail.attachmentVersion', { defaultValue: 'Version {{version}}', version })}
+                    </button>
+                  )}
+                </span>
                 <span className="hidden w-16 shrink-0 text-end text-xs text-muted-foreground tabular-nums @md:inline">
                   {formatSize(row.size)}
                 </span>
@@ -1065,6 +1459,25 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                   </span>
                 )}
                 <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums">{whenOf(row)}</span>
+                {commentsOffered && (
+                  <Button
+                    variant="ghost"
+                    className="h-11 w-12 shrink-0 justify-start gap-1 px-1.5 text-xs tabular-nums text-muted-foreground sm:h-7 sm:w-11"
+                    aria-label={[
+                      t('detail.attachmentComments', { defaultValue: 'Comments on {{name}}', name }),
+                      openThreads?.[row.id] ? `(${openThreads[row.id]})` : '',
+                    ].join(' ').trim()}
+                    title={t('detail.comments', { defaultValue: 'Comments' })}
+                    onClick={() => {
+                      setCommentsOpen(true);
+                      setPreviewId(row.id);
+                    }}
+                    data-attachment-comments=""
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" aria-hidden />
+                    {openThreads?.[row.id] ? <span aria-hidden="true">{openThreads[row.id]}</span> : null}
+                  </Button>
+                )}
                 {/* objectui#12248: `data-fab-yield` on the row's actions. It
                     sits at the panel's right edge, and when the panel is the
                     page's last content the last row lands in the bottom-right
@@ -1084,10 +1497,12 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => void handleDownload(row)}>
-                      <Download className="me-2 h-4 w-4" />
-                      {t('detail.downloadAttachment', { defaultValue: 'Download' })}
-                    </DropdownMenuItem>
+                    {mayDownload && (
+                      <DropdownMenuItem onSelect={() => void handleDownload(row)}>
+                        <Download className="me-2 h-4 w-4" />
+                        {t('detail.downloadAttachment', { defaultValue: 'Download' })}
+                      </DropdownMenuItem>
+                    )}
                     {canRename(row) && (
                       <DropdownMenuItem
                         onSelect={() => {
@@ -1099,14 +1514,27 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                         {t('detail.renameAttachment', { defaultValue: 'Rename' })}
                       </DropdownMenuItem>
                     )}
-                    {canDeleteRow(row) && (
-                      <DropdownMenuItem
-                        className="text-destructive focus:text-destructive"
-                        onSelect={() => void handleDelete(row)}
-                      >
-                        <Trash2 className="me-2 h-4 w-4" />
-                        {t('detail.deleteAttachment', { defaultValue: 'Delete attachment' })}
+                    {uploadOffered && (
+                      <DropdownMenuItem disabled={uploading} onSelect={() => pickNewVersion(attachmentOfRow(row))}>
+                        <ArrowUpToLine className="me-2 h-4 w-4" />
+                        {t('detail.uploadAttachmentVersion', { defaultValue: 'Upload new version' })}
                       </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem onSelect={() => setVersionStep({ kind: 'history', attachment: attachmentOfRow(row) })}>
+                      <History className="me-2 h-4 w-4" />
+                      {t('detail.attachmentVersionHistory', { defaultValue: 'Version history' })}
+                    </DropdownMenuItem>
+                    {canDeleteRow(row) && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          className="text-destructive focus:text-destructive"
+                          onSelect={() => void handleDelete(row)}
+                        >
+                          <Trash2 className="me-2 h-4 w-4" />
+                          {t('detail.deleteAttachment', { defaultValue: 'Delete attachment' })}
+                        </DropdownMenuItem>
+                      </>
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -1121,21 +1549,174 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           if (!open) setConfirmState((s) => ({ ...s, open: false }));
         }}
       />
-      {previewIndex !== null && previewIndex < rows.length && (
+      {previewRow && (
         <FilePreviewDialog
           files={previewFiles}
           index={previewIndex}
           open
-          onOpenChange={(open) => !open && setPreviewIndex(null)}
-          onIndexChange={setPreviewIndex}
+          onOpenChange={(open) => {
+            if (!open) closePreview();
+          }}
+          onIndexChange={(index) => {
+            setLook(null);
+            setPreviewId(rows[index]?.id ?? null);
+          }}
+          fileControl={
+            previewVersions && shownVersion && previewVersions.length > 1 ? (
+              <React.Suspense fallback={null}>
+                <PreviewVersionMenu
+                  key={previewRow.id}
+                  versions={previewVersions}
+                  shown={shownVersion}
+                  onShow={(version) =>
+                    setLook(version.current ? null : { attachmentId: previewRow.id, versionNumber: version.versionNumber })
+                  }
+                  restore={(version, current, note) => restoreVersion(attachmentOfRow(previewRow), version, current, note)}
+                  canChange={uploadOffered && !uploading && look?.restoredOver === undefined}
+                  confirm={confirmDelete}
+                  onRestored={() => ofPreviewed({ problem: undefined, restoredOver: currentVersion?.versionNumber })}
+                  onProblem={(problem) => ofPreviewed({ problem })}
+                  describeError={friendlyError}
+                  t={t}
+                />
+              </React.Suspense>
+            ) : undefined
+          }
+          fileNotice={
+            previewVersions && oldVersion ? (
+              <React.Suspense fallback={null}>
+                <PreviewVersionNotice
+                  key={`${previewRow.id} ${oldVersion.versionNumber}`}
+                  version={oldVersion}
+                  problem={look?.problem}
+                  onShowLatest={() => setLook(null)}
+                  t={t}
+                />
+              </React.Suspense>
+            ) : undefined
+          }
           resolveUrl={previewSignedUrl}
           resolvePreviewUrl={previewCopyUrl}
-          onDownload={(_file, index) => {
-            const row = rows[index];
-            if (row) void handleDownload(row);
-          }}
+          onDownload={(file) =>
+            void handleDownload({ file_id: file.id!, file_name: file.name, mime_type: file.mimeType ?? null, size: file.size ?? null })
+          }
+          panel={
+            commentsOffered
+              ? {
+                  label: t('detail.comments', { defaultValue: 'Comments' }),
+                  icon: <MessageSquare className="size-4" aria-hidden="true" />,
+                  count: openThreads?.[previewRow.id],
+                  open: commentsOpen,
+                  onOpenChange: setCommentsOpen,
+                  render: (close, overFile) => (
+                    <React.Suspense
+                      fallback={
+                        <div className="flex h-full items-center justify-center text-muted-foreground">
+                          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                        </div>
+                      }
+                    >
+                      <AttachmentComments
+                        key={link?.attachmentId === previewRow.id ? `${previewRow.id} ${linkKey}` : previewRow.id}
+                        focusThreadId={link?.attachmentId === previewRow.id ? link.threadId : null}
+                        focusCommentId={link?.attachmentId === previewRow.id ? link.commentId : null}
+                        attachmentId={previewRow.id}
+                        fileName={previewRow.file_name || previewRow.file_id}
+                        parentObject={objectName}
+                        parentId={recordId}
+                        dataSource={dataSource}
+                        currentUser={{ id: callerId!, name: user?.name ?? '', avatar: user?.image ?? undefined }}
+                        confirmHandler={confirmDelete}
+                        t={t}
+                        overFile={overFile}
+                        versions={previewVersions}
+                        onClose={close}
+                      />
+                    </React.Suspense>
+                  ),
+                }
+              : undefined
+          }
         />
       )}
+      <React.Suspense fallback={null}>
+        {versionStep?.kind === 'history' && (
+          <VersionHistoryDialog
+            attachment={versionStep.attachment}
+            loadVersions={loadVersions}
+            restore={(version, current, note) => restoreVersion(versionStep.attachment, version, current, note)}
+            download={(version) =>
+              downloadFile({ file_id: version.fileId, file_name: version.fileName, mime_type: version.mimeType, size: version.size })
+            }
+            mayDownload={downloadableVersions}
+            canChange={uploadOffered && !uploading}
+            confirm={confirmDelete}
+            describeError={friendlyError}
+            onUploadNew={pickNewVersion}
+            onClose={() => setVersionStep(null)}
+            formatBytes={formatSize}
+            t={t}
+          />
+        )}
+        {newVersion && (
+          <UploadVersionDialog
+            attachment={newVersion.attachment}
+            file={newVersion.file}
+            onChangeFile={() => pickNewVersion(newVersion.attachment)}
+            onUpload={(note) => {
+              // The list shows the upload, so the history gives way to it.
+              setVersionStep(null);
+              setNewVersion(null);
+              setError(null);
+              startUploads([{ file: newVersion.file, versionOf: targetOf(newVersion.attachment, note) }]);
+            }}
+            onClose={() => setNewVersion(null)}
+            formatBytes={formatSize}
+            t={t}
+          />
+        )}
+        {versionStep?.kind === 'sameName' && (
+          <SameNameDialog
+            matches={versionStep.matches}
+            onUpload={(asVersion) => {
+              const { files, matches } = versionStep;
+              setVersionStep(null);
+              startUploads(
+                files.map((file) => {
+                  const match = asVersion.has(file) ? matches.find((m) => m.file === file) : undefined;
+                  return match ? { file, versionOf: targetOf(match.attachment) } : { file };
+                }),
+              );
+            }}
+            onClose={() => setVersionStep(null)}
+            formatBytes={formatSize}
+            t={t}
+          />
+        )}
+        {changedUpload?.versionOf && (
+          <VersionChangedDialog
+            key={changedUpload.key}
+            attachmentId={changedUpload.versionOf.attachmentId}
+            loadVersions={loadVersions}
+            onDiscard={() => {
+              setVersionStep(null);
+              uploadQueue.remove(changedUpload.key);
+            }}
+            onView={() => {
+              setVersionStep(null);
+              const row = rows.find(({ id }) => id === changedUpload.versionOf?.attachmentId);
+              if (row) setPreviewId(row.id);
+            }}
+            onUploadNext={(current) => {
+              setVersionStep(null);
+              uploadQueue.resume(changedUpload.key, current.fileId);
+            }}
+            onClose={() => setVersionStep(null)}
+            formatBytes={formatSize}
+            t={t}
+          />
+        )}
+      </React.Suspense>
       <AttachmentRenameDialog
         row={renaming}
         onOpenChange={(open) => {

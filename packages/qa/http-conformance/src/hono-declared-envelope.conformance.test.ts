@@ -565,3 +565,67 @@ describe('[#23365] a real createHonoApp host: the auth-mount arm renders a decla
         expect(JSON.stringify(answer.body)).not.toContain(CAUSE_TEXT);
     }, 60_000);
 });
+
+/**
+ * [#44992] A list filtered by a related object that is not served names THAT
+ * object in `error.details.object`, as `RestServer`'s flat `object` does. The
+ * answer carried no `object` on this host, so the console's list took it for a
+ * refusal of its own object. A refusal of the LISTED object still names no
+ * other: this host states no object for it, which the console reads as the
+ * list's own. The rule's REST half: `packages/rest`'s
+ * `data-closed-related-object-named-44992.test.ts`.
+ */
+describe('[#44992] a real createHonoApp host: a refused related object is named', () => {
+    const OFF_PACKAGE = 'com.test.crn-off';
+    const text = { name: 'name', type: 'text' as const, label: 'Name' };
+    const lookup = (field: string, reference: string) => ({ name: field, type: 'lookup' as const, reference, label: field });
+
+    async function bootClosed() {
+        const host = await boot();
+        host.ql.registry.installPackage({ id: OFF_PACKAGE, name: OFF_PACKAGE, version: '1.0.0', type: 'app' } as any, 'code');
+        host.ql.registry.registerObject({ name: 'crn_off', label: 'Off', fields: { name: text } } as any, OFF_PACKAGE, undefined, 'own');
+        for (const object of [
+            { name: 'crn_hidden', label: 'Hidden', enable: { apiEnabled: false }, fields: { name: text } },
+            { name: 'crn_getonly', label: 'Get only', enable: { apiMethods: ['get'] }, fields: { name: text } },
+            { name: 'crn_deal', label: 'Deal', fields: { name: text, hidden: lookup('hidden', 'crn_hidden'), getonly: lookup('getonly', 'crn_getonly'), off: lookup('off', 'crn_off') } },
+        ]) host.ql.registerObject(object as any);
+        for (const object of ['crn_off', 'crn_hidden', 'crn_getonly', 'crn_deal']) await host.ql.syncObjectSchema(object);
+        host.ql.registry.disablePackage(OFF_PACKAGE);
+        return host;
+    }
+    const named = (a: Answer) => ({ ...envelope(a), object: a.body?.error?.details?.object });
+
+    it('the related object, closed or of a disabled package, by the list and the query route', async () => {
+        const host = await bootClosed();
+        for (const [field, status, code] of [
+            ['hidden', 404, 'OBJECT_API_DISABLED'],
+            ['getonly', 405, 'OBJECT_API_METHOD_NOT_ALLOWED'],
+            ['off', 404, 'OBJECT_PACKAGE_DISABLED'],
+        ] as const) {
+            const where = { [field]: { name: 'x' } };
+            for (const answer of [
+                await host.send('GET', `/data/crn_deal?filter=${encodeURIComponent(JSON.stringify(where))}`),
+                await host.send('POST', '/data/crn_deal/query', { body: { where } }),
+            ]) {
+                expect(named(answer), JSON.stringify(answer.body)).toEqual({ status, success: false, code, object: `crn_${field}` });
+            }
+        }
+        // The effective set rides beside the name, as it does on `RestServer`.
+        const listed = await host.send('GET', `/data/crn_deal?filter=${encodeURIComponent('{"getonly":{"name":"x"}}')}`);
+        expect(listed.body.error.details).toEqual({ object: 'crn_getonly', allowed: ['get'] });
+    }, 60_000);
+
+    it('CONTROL: a refusal of the listed object itself names no other object', async () => {
+        const host = await bootClosed();
+        for (const [object, status, code] of [
+            ['crn_hidden', 404, 'OBJECT_API_DISABLED'],
+            ['crn_getonly', 405, 'OBJECT_API_METHOD_NOT_ALLOWED'],
+            ['crn_off', 404, 'OBJECT_PACKAGE_DISABLED'],
+        ] as const) {
+            const answer = await host.send('GET', `/data/${object}`);
+            expect(envelope(answer), JSON.stringify(answer.body)).toEqual({ status, success: false, code });
+            expect([undefined, object]).toContain(answer.body.error.details?.object);
+        }
+        expect((await host.send('GET', '/data/crn_deal')).status).toBe(200);
+    }, 60_000);
+});

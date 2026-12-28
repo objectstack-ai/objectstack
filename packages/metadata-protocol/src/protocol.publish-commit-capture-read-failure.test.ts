@@ -277,7 +277,7 @@ describe('[#8896] publishPackageDrafts — a failed pre-publish capture must not
 
         expect(res.publishedCount).toBe(1);
         expect(storedCommitItems(stub.sideTables)).toEqual([
-            [{ type: 'object', name: 'solo_ticket', existedBefore: false, prevVersion: null }],
+            [{ type: 'object', name: 'solo_ticket', existedBefore: false, prevVersion: null, writtenVersion: 2 }],
         ]);
     });
 
@@ -299,7 +299,7 @@ describe('[#8896] publishPackageDrafts — a failed pre-publish capture must not
         // THIS is the value the fabricated entry destroyed: the second commit
         // must revert by RESTORING version 2, not by soft-removing the object.
         expect(storedCommitItems(stub.sideTables)[1]).toEqual([
-            { type: 'object', name: 'solo_ticket', existedBefore: true, prevVersion: 2 },
+            { type: 'object', name: 'solo_ticket', existedBefore: true, prevVersion: 2, writtenVersion: 4 },
         ]);
     });
 
@@ -381,7 +381,7 @@ describe('[#8896] publishPackageDrafts — a failed pre-publish capture must not
         expect(res.success).toBe(true);
         expect(res.publishedCount).toBe(1);
         expect(storedCommitItems(stub.sideTables)).toEqual([
-            [{ type: 'object', name: 'solo_ticket', existedBefore: false, prevVersion: null }],
+            [{ type: 'object', name: 'solo_ticket', existedBefore: false, prevVersion: null, writtenVersion: 2 }],
         ]);
         // Proof the benign branch was actually EXERCISED — the capture ran and
         // threw. Without this, the passing publish above would be consistent

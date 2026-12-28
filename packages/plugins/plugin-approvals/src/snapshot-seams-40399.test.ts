@@ -243,9 +243,9 @@ async function served(rows: ApprovalRequestRow[], context: unknown, source?: () 
 
 describe('#40399 the service door narrows the readings with the snapshot, by one answer', () => {
   it('a restricted reader is served the readings without the withheld fields, as the snapshot is', async () => {
-    const [row] = await served([rowFromRequest(stored({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK }))], RESTRICTED);
-    for (const key of ['prior_values', 'opening_reading', 'send_back_reading'] as const) {
-      for (const name of WITHHELD) expect(row[key]).not.toHaveProperty(name);
+    const [row] = await served([rowFromRequest(stored({ prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK }))], RESTRICTED);
+    for (const key of ['prior_values', 'prior_values_from_send_back', 'opening_reading', 'send_back_reading'] as const) {
+      for (const name of WITHHELD) expect(JSON.stringify(row[key])).not.toContain(name);
     }
     expect(row.prior_values).toEqual({ discount: 20 });
     expect(row.opening_reading).toEqual({ id: 'co_1', name: 'Acme', discount: 25 });
@@ -254,7 +254,7 @@ describe('#40399 the service door narrows the readings with the snapshot, by one
   });
 
   it('a reader served every field is served the readings whole', async () => {
-    const [row] = await served([rowFromRequest(stored({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK }))], FULL);
+    const [row] = await served([rowFromRequest(stored({ prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK }))], FULL);
     expect(row.prior_values).toEqual(PRIOR);
     expect(row.opening_reading).toEqual(OPENING);
     expect(row.send_back_reading).toEqual(SEND_BACK);
@@ -271,7 +271,7 @@ describe('#40399 the service door narrows the readings with the snapshot, by one
     expect(holdsNone).toHaveProperty('prior_values', null);
     expect(holdsNone.opening_reading).toEqual({ id: 'co_1', name: 'Acme', discount: 25 });
     expect(holdsNone).not.toHaveProperty('send_back_reading');
-    for (const key of ['prior_values', 'opening_reading', 'send_back_reading']) expect(notRecorded).not.toHaveProperty(key);
+    for (const key of ['prior_values', 'prior_values_from_send_back', 'opening_reading', 'send_back_reading']) expect(notRecorded).not.toHaveProperty(key);
   });
 
   const unavailable: Array<[string, () => unknown]> = [
@@ -288,17 +288,17 @@ describe('#40399 the service door narrows the readings with the snapshot, by one
   for (const [how, source] of unavailable) {
     it(`prior values are withheld whenever the reader's field answer is unavailable: ${how}`, async () => {
       const [row] = await served(
-        [rowFromRequest(stored({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK }))],
+        [rowFromRequest(stored({ prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK }))],
         RESTRICTED,
         source,
       );
-      for (const key of ['prior_values', 'opening_reading', 'send_back_reading']) expect(row).not.toHaveProperty(key);
+      for (const key of ['prior_values', 'prior_values_from_send_back', 'opening_reading', 'send_back_reading']) expect(row).not.toHaveProperty(key);
       expect(row.id).toBe('req_40399');
     });
 
     it(`a system reader is served the readings whole whatever the field answer: ${how}`, async () => {
       const [row] = await served(
-        [rowFromRequest(stored({ prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK }))],
+        [rowFromRequest(stored({ prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK }))],
         { isSystem: true },
         source,
       );
@@ -310,8 +310,8 @@ describe('#40399 the service door narrows the readings with the snapshot, by one
 });
 
 describe('the service door withholds the snapshot where a field-visibility source is installed and has no answer for the reader', () => {
-  const HELD = { prior_values: PRIOR, opening_reading: OPENING, send_back_reading: SEND_BACK };
-  const READINGS = ['prior_values', 'opening_reading', 'send_back_reading'] as const;
+  const HELD = { prior_values: PRIOR, prior_values_from_send_back: ['credit_limit'], opening_reading: OPENING, send_back_reading: SEND_BACK };
+  const READINGS = ['prior_values', 'prior_values_from_send_back', 'opening_reading', 'send_back_reading'] as const;
   /** A source is installed, and has no answer for the reader. */
   const installedNoAnswer: Array<[string, () => unknown]> = [
     ['the field answer is undefined', () => ({

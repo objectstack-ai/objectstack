@@ -148,6 +148,17 @@ const FIXTURE_APP = [
     },
     indexes: [{ fields: ['status'], unique: false }],
   },
+  {
+    // S15 — one holder per company the record names (the note of 2026-12-27):
+    // each company of a group counts its own invoices, and the records without
+    // a company are one group.
+    name: 'crm_invoice',
+    fields: {
+      organization_id: { type: 'string' },
+      owning_company_id: { type: 'string' },
+      number: { type: 'string', unique: 'company' },
+    },
+  },
 ] as const;
 
 /**
@@ -170,6 +181,12 @@ const EXPECTED_UNIQUE_KEY_PARTS: Record<string, Record<string, string[]>> = {
   crm_team: { uniq_crm_team_name_organization_id: ['name', 'organization_id'] },
   crm_product: { uniq_crm_product_organization_id_code: ['organization_id', 'code'] },
   crm_registry: { uniq_crm_registry_slug: ['slug'] },
+  // The company part IS folded: a record may stay without a company.
+  crm_invoice: {
+    uniq_crm_invoice_organization_id_owning_company_id_number: [
+      'organization_id', 'COALESCE(owning_company_id)', 'number',
+    ],
+  },
 };
 
 const REJECTED = /UNIQUE constraint failed|duplicate key value/;
@@ -378,6 +395,17 @@ describe('ADR-0120 — one app package, three tenancy postures (S13/S14 acceptan
         await driver.create('crm_event', { organization_id: 'org_a', status: 'open' });
         await expect(driver.create('crm_event', { organization_id: 'org_a', status: 'open' }))
           .resolves.toBeTruthy();
+      });
+
+      it('S15 — one holder per company, a company under it included, and one without a company', async () => {
+        const invoice = (company?: string) =>
+          driver.create('crm_invoice', { organization_id: 'org_a', owning_company_id: company, number: 'INV-001' });
+        await invoice('bu_north');
+        await expect(invoice('bu_south')).resolves.toBeTruthy();
+        await expect(invoice('bu_north')).rejects.toThrow(REJECTED);
+        await expect(invoice('bu_north_branch')).resolves.toBeTruthy();
+        await expect(invoice()).resolves.toBeTruthy();
+        await expect(invoice()).rejects.toThrow(REJECTED);
       });
 
       it('the app is converged on arrival — zero drift right after registration', async () => {

@@ -208,6 +208,8 @@ export interface ApprovalRequestLite {
     can_act: boolean;
     is_submitter: boolean;
     can_override?: boolean;
+    /** objectstack#46496: the viewer may take the request back because they may edit the record. */
+    can_recall_as_editor?: boolean;
   };
   /** ADR-0044 revision round on this (run, node): absent/1 = first round. */
   round?: number;
@@ -298,8 +300,8 @@ export interface ApprovalDecisionProgress {
   got: number;
   /** Approvals required — total GROUPS when `behavior` is `per_group`. */
   need: number;
-  /** Per-group tally, `per_group` only. */
-  groups?: Array<{ group: string; got: number; need: number; satisfied: boolean }>;
+  /** Per-group tally, `per_group` only. `label` is the group's name in the reader's locale, where the app names it. */
+  groups?: Array<{ group: string; label?: string; got: number; need: number; satisfied: boolean }>;
 }
 
 /**

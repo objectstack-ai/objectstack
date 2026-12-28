@@ -13,13 +13,12 @@ an unset ref leaves its instance degraded until set. Keep `automation` in
 
 - Actions come from the upstream (an OpenAPI `operationId`, an MCP tool name,
   the `rest` provider's single `request`) — authored on the entry, they are refused.
-- `connectorConfig.input` is a value-slot map: a top-level CEL envelope is evaluated, any other value kept as written,
-  so a value from the record is a CEL envelope. The pre-dispatch `inputSchema`
-  judgement refuses an undeclared key, honours OpenAPI `nullable`, reads `null` on an optional parameter
+- `connectorConfig.input` is a value-slot map: only a top-level CEL envelope is evaluated. The pre-dispatch `inputSchema`
+  judgement honours OpenAPI `nullable`, reads `null` on an optional parameter
   as absent and names each breached path. Text is never converted: cast a
   string-held id, `path: { dialect: 'cel', source: '{"petId": int(record.vendor_id)}' }`.
 - The answer lands as `<nodeId>.<key>` (`rest` / `openapi`: `{ status, ok, body }`;
-  `mcp`: `{ ok, content, structuredContent? }`), read from a later node's value slot.
+  `mcp`: `{ ok, content, structuredContent? }`).
 - `auth`, each variant with a `credentialRef`: `bearer`; `api-key` (`headerName`,
   or `paramName` for a query-string key); `basic`;
   `signed` on `openapi` / `rest` (`scheme`
@@ -31,7 +30,9 @@ an unset ref leaves its instance degraded until set. Keep `automation` in
 
 ## 1 · OpenAPI document, static key — Stripe balance, nightly
 
+<!-- os:check -->
 ```ts
+import { defineConnector, defineFlow } from '@objectstack/spec';
 // Trim the vendor's OpenAPI 3.x document to the operations the app calls.
 export const StripeConnector = defineConnector({
   name: 'stripe', label: 'Stripe', type: 'api', provider: 'openapi',
@@ -40,7 +41,7 @@ export const StripeConnector = defineConnector({
 });
 // crm_account gains `stripe_available` (currency) and `stripe_synced_at` (datetime).
 export const StripeBalanceSweep = defineFlow({
-  name: 'crm_stripe_balance_sweep', label: 'Stripe balance → house account',
+  name: 'crm_stripe_balance_sweep', label: 'Stripe balance sync',
   type: 'schedule', runAs: 'system',
   nodes: [
     { id: 'start', type: 'start', label: 'Nightly',
@@ -50,11 +51,11 @@ export const StripeBalanceSweep = defineFlow({
     { id: 'write', type: 'update_record', label: 'Write', config: {
       objectName: 'crm_account', filter: { is_house_account: true },
       fields: { stripe_available: { dialect: 'cel', source: 'bal.body.available[0].amount / 100.0' },
-                stripe_synced_at: { dialect: 'cel', source: 'isoDatetime(now())' } } } },
+        stripe_synced_at: { dialect: 'cel', source: 'isoDatetime(now())' } } } },
     { id: 'end', type: 'end', label: 'End' },
   ],
   edges: [{ id: 'e1', source: 'start', target: 'bal' }, { id: 'e2', source: 'bal', target: 'write' },
-          { id: 'e3', source: 'write', target: 'end' }],
+    { id: 'e3', source: 'write', target: 'end' }],
 });
 ```
 
@@ -67,12 +68,14 @@ fatal).
 
 ## 2 · Remote MCP server, static header — GitHub
 
+<!-- os:check -->
 ```ts
+import { defineConnector } from '@objectstack/spec';
 export const GitHubMcp = defineConnector({
-  name: 'github_mcp', label: 'GitHub (remote MCP)', type: 'api', provider: 'mcp',
+  name: 'github_mcp', label: 'GitHub MCP', type: 'api', provider: 'mcp',
   providerConfig: {
-    transport: { kind: 'http', url: 'https://api.githubcopilot.com/mcp/',  // `stdio` needs the host's allowlist
-                 headers: { 'X-MCP-Readonly': 'true' } },
+    transport: { kind: 'http', url: 'https://api.githubcopilot.com/mcp/', // `stdio` needs the host's allowlist
+      headers: { 'X-MCP-Readonly': 'true' } },
     include: ['search_issues'],
   },
   auth: { type: 'bearer', credentialRef: 'GITHUB_MCP_TOKEN' },
@@ -94,9 +97,11 @@ the credential path when the instance's credential reached the server, as this
 set it again, or update the pin — and `CONNECTOR_UPSTREAM_CHANGED` otherwise. Rest:
 https://objectstack.ai/docs/automation/connectors#pinning-tools-toolssnapshot.
 
-## 3 · Plain REST API — `provider: 'rest'`, the one `request` action
+## 3 · Plain REST API — `provider: 'rest'`
 
+<!-- os:check -->
 ```ts
+import { defineConnector } from '@objectstack/spec';
 export const WarehouseApi = defineConnector({
   name: 'warehouse_api', label: 'Warehouse API', type: 'api', provider: 'rest',
   providerConfig: { baseUrl: 'https://wms.example.com' },
@@ -105,7 +110,7 @@ export const WarehouseApi = defineConnector({
 // connector_action { connectorId: 'warehouse_api', actionId: 'request',
 //   input: { method: 'GET', path: '/v1/stock/low' } } → create_record `stock_alert`
 //   fields: { lines: { dialect: 'cel', source: 'low.body' } }.
-// To let an agent run the sweep on request: objectstack-ai § Actions as AI Tools.
+// To let an agent run the sweep on request: objectstack-ai § Actions and flows as AI tools.
 ```
 
 ## 4 · Vendor callback — an `api` flow with `secretRef`
@@ -128,7 +133,7 @@ export const CarrierCallback = defineFlow({
 });
 ```
 
-`requires: ['automation', 'triggers']`; signing: *Signature* bullet below.
+Signing: *Signature* bullet below.
 A vendor's own header adds `signature`, keyed by `secretRef`. Raw body
 (DocuSign Connect): `{ signs: 'body', header: 'X-DocuSign-Signature-1',
 algorithm: 'hmac-sha256', encoding: 'base64' }`. A `t=…,v1=…` header (Stripe):
@@ -146,11 +151,10 @@ export const LegacyErp = defineConnector({
     openapi: '3.0.3', info: { title: 'Legacy ERP', version: '1' },
     servers: [{ url: 'https://erp.example.com' }],
     paths: { '/v2/open-orders': { get: { operationId: 'listOpenOrders',
-             responses: { '200': { description: 'Open orders' } } } } },
+      responses: { '200': { description: 'Open orders' } } } } },
   } },
   auth: { type: 'basic', username: 'svc_objectstack', credentialRef: 'ERP_SVC_PASSWORD' },
 });
-// connector_action { connectorId: 'legacy_erp', actionId: 'listOpenOrders', input: {} }
 ```
 
 `provider: 'rest'` instead when the path is per call.
@@ -163,15 +167,19 @@ credentialRef }` in the variable `transport.credentialEnv` names, never a
 literal in `transport.env`): the token is fetched per dispatch; no metadata
 key holds it.
 
+<!-- os:check -->
 ```ts
-// PKCE always on; the ref is the client secret, omitted for a public client.
-auth: { type: 'oauth2', grant: 'authorization_code', authorizationUrl: 'https://account.docusign.com/oauth/auth',
-        tokenUrl: 'https://account.docusign.com/oauth/token', scopes: ['signature'],
-        clientId: 'objectstack-prod', credentialRef: 'DOCUSIGN_CLIENT_SECRET' }
-// Or clientSource: 'installer' in place of clientId + credentialRef.
-// Server to server: grant: 'client_credentials' with tokenUrl, clientId, credentialRef (`resource` optional).
-// Vendor app id + app secret (`vendor`: `feishu` / `dingtalk` / `wecom`):
-auth: { type: 'app-credential', vendor: 'feishu', appId: 'cli_a1b2', credentialRef: 'FEISHU_APP_SECRET' }
+import type { Connector } from '@objectstack/spec/integration';
+const auth: Connector['auth'][] = [
+  // PKCE always on; the ref is the client secret, omitted for a public client.
+  { type: 'oauth2', grant: 'authorization_code', authorizationUrl: 'https://account.docusign.com/oauth/auth',
+    tokenUrl: 'https://account.docusign.com/oauth/token', scopes: ['signature'],
+    clientId: 'objectstack-prod', credentialRef: 'DOCUSIGN_CLIENT_SECRET' },
+  // Or clientSource: 'installer' in place of clientId + credentialRef.
+  // Server to server: grant: 'client_credentials' with tokenUrl, clientId, credentialRef (`resource` optional).
+  // Vendor app id + app secret (`vendor`: `feishu` / `dingtalk` / `wecom`):
+  { type: 'app-credential', vendor: 'feishu', appId: 'cli_a1b2', credentialRef: 'FEISHU_APP_SECRET' },
+];
 ```
 
 `authorization_code` is degraded "not connected" until an administrator holding

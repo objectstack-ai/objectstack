@@ -24,7 +24,9 @@ import { F } from '@objectstack/spec';
  * rows are live resumable state and are never pruned. While a run that a
  * `subflow` node called is being resumed, a `running` row marks it (id =
  * `adv_`-prefixed, `correlation` = `advancing:<runId>`): no run of its own,
- * written and removed by the resume (./called-run-mark.ts). `correlation` ties back
+ * written and removed by the resume (./called-run-mark.ts). The same row marks
+ * a run that is still on its way to its pause after a run it started has parked
+ * (./parent-run-mark.ts). `correlation` ties back
  * to the pausing node's external state (e.g. `sys_approval_request.id`,
  * mirrored by `sys_approval_request.flow_run_id`).
  *
@@ -297,7 +299,10 @@ export const SysAutomationRun = ObjectSchema.create({
       label: 'Trigger Type',
       required: false,
       maxLength: 255,
-      description: 'What fired this run — the runtime trigger event (record-after-update / schedule / api / time_relative / manual / …). Null on rows written before run history recorded its trigger (they were not backfilled), which is NOT the same as "no trigger": every run has one.',
+      description:
+        'What started this run, such as a record change, a schedule, an API call, a date on a record, or a ' +
+        'person. Empty on older entries, which did not store it; that does not mean nothing started the ' +
+        'run.',
       group: 'Trigger',
     }),
 

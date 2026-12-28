@@ -98,6 +98,11 @@ import {
     agentSkillPackageOf,
 } from '@objectstack/metadata-core';
 import { objectBodyAsJudged } from './object-write-own-extensions.js';
+import {
+    EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED,
+    findExternalObjectScopeGaps,
+    judgesExternalObjectScope,
+} from './external-object-scope-gaps.js';
 import { hierarchyScopeUserMessage } from './runtime-authoring-gate.user-text.js';
 
 /**
@@ -639,15 +644,14 @@ export function findFlowCycleGaps(args: { type: string; name: string; body: unkn
  *
  * ## The defect this closes
  *
- * `own_and_reports` / `unit` / `unit_and_below` are enforced only by the
- * enterprise hierarchy resolver (the `hierarchy-scope-resolver` service that
- * `@objectstack/security-enterprise` registers, capability `hierarchy-security`,
- * ADR-0057). Without it the open sharing service fails closed to owner-only. So
+ * `own_and_reports` / `unit` / `unit_and_below` are enforced only through a
+ * hierarchy resolver (the `hierarchy-scope-resolver` service, ADR-0057), which
+ * `@objectstack/plugin-sharing` brings. A runtime without one enforces them as
+ * owner-only. So
  * a permission set granting one of them on such a runtime is metadata that says
  * one thing while the runtime does another — the inert declaration ADR-0078
- * forbids and ADR-0049 calls worse than absent. `defineStack` already refuses
- * the same grant at authoring time (`STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED`);
- * a runtime save accepted it with no word.
+ * forbids and ADR-0049 calls worse than absent. A runtime save accepted it
+ * with no word.
  *
  * ## Why it is gate-local, and why a draft hears it too
  *
@@ -658,11 +662,11 @@ export function findFlowCycleGaps(args: { type: string; name: string; body: unkn
  * refusal waits for the publish, the verb that would make the grant live.
  *
  * The scope list and the opening sentence are `@objectstack/spec`'s
- * {@link findHierarchyScopeGrants}, the ones `defineStack` reads.
+ * {@link findHierarchyScopeGrants}, the ones the adjustment door reads too.
  */
 export const HIERARCHY_SCOPE_CAPABILITY_REQUIRED = 'hierarchy-scope-capability-required';
 
-/** The kernel service the enterprise hierarchy resolver registers under (ADR-0057). */
+/** The kernel service a hierarchy resolver registers under (ADR-0057). */
 export const HIERARCHY_SCOPE_RESOLVER_SERVICE = 'hierarchy-scope-resolver' as const;
 
 /**
@@ -674,9 +678,8 @@ export const HIERARCHY_SCOPE_RESOLVER_SERVICE = 'hierarchy-scope-resolver' as co
  * each appending its own remedy.
  */
 export function hierarchyScopeUnenforcedSentence(finding: string): string {
-    return `${finding}. No hierarchy resolver is mounted on this runtime: hierarchy scopes require the ` +
-        `enterprise capability \`hierarchy-security\` (@objectstack/security-enterprise), so this grant ` +
-        `would be enforced as 'own' (owner-only).`;
+    return `${finding}. No hierarchy resolver is mounted on this runtime (@objectstack/plugin-sharing ` +
+        `brings one), so this grant would be enforced as 'own' (owner-only).`;
 }
 
 /**
@@ -691,8 +694,7 @@ export function hierarchyScopeUnenforcedSentence(finding: string): string {
  * there the object is named by API name.
  *
  * PURE — resolver presence arrives as an argument. Absent (a host with no
- * service registry, such as the CLI) nothing is judged: `defineStack` is that
- * host's door.
+ * service registry, such as the CLI) nothing is judged.
  */
 export function findHierarchyScopeCapabilityGaps(args: {
     /** Singular metadata type of the item being written. */
@@ -720,8 +722,8 @@ export function findHierarchyScopeCapabilityGaps(args: {
         path: `permissions.${setName}.objects.${g.object}.${g.key}`,
         message: hierarchyScopeUnenforcedSentence(g.finding),
         hint:
-            `Set ${g.key} to 'own' or 'org', or publish this permission set on a runtime that mounts the ` +
-            `enterprise hierarchy resolver (\`hierarchy-security\`).`,
+            `Set ${g.key} to 'own' or 'org', or publish this permission set on a runtime that mounts a ` +
+            `hierarchy resolver (@objectstack/plugin-sharing).`,
         userMessage: hierarchyScopeUserMessage({
             permissionSet: labelOf(body, setName),
             object: labelOf(args.objects?.find((o) => isRec(o) && o.name === g.object), g.object),
@@ -798,6 +800,14 @@ export type RuntimePendingDeclarations = RuntimeStackContext & {
      * own sibling.
      */
     skills?: readonly unknown[];
+    /**
+     * The batch's `position` drafts, collected only for a batch carrying a
+     * `flow` or a `permission` draft. Not a context collection: they join the
+     * served positions those writes read (`servedPositions`), so a package
+     * publishing an approval beside the position it names is judged against the
+     * sets that position gives.
+     */
+    positions?: readonly unknown[];
 };
 
 /**
@@ -835,6 +845,10 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // the batch publishes, or the same package install writes, resolves as a
     // subflow target ({@link withPendingFlowNames}).
     flow: 'flows',
+    // [#41954] A batch's hook drafts, read for the same subtraction on an
+    // OBJECT write of the same batch ({@link objectWriteHookSubjects}) and for
+    // nothing else; never folded in as subjects themselves.
+    hook: 'hooks',
     // [#33152] A batch's extension drafts, folded onto their targets in
     // `objects` ({@link foldPendingObjectExtensions}), never a context
     // collection of their own (see {@link RuntimePendingDeclarations}).
@@ -851,6 +865,10 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // write of the same batch is judged against, never a context collection
     // (see {@link RuntimePendingDeclarations}).
     skill: 'skills',
+    // A batch's position drafts, joined into the served positions a flow or a
+    // permission-set write of the same batch reads, never a context collection
+    // (see {@link RuntimePendingDeclarations}).
+    position: 'positions',
 } as const satisfies Readonly<Record<string, keyof RuntimePendingDeclarations>>;
 
 /**
@@ -1062,9 +1080,9 @@ function objectExtensionWriteTarget(type: string, name: string, body: unknown): 
 }
 
 /**
- * [#32666] The flows an OBJECT write is judged against as subjects
- * (`RuntimeStackContext.flows`): the written package's live flows, minus every
- * flow this write's own batch redrafts.
+ * [#32666] The flows an OBJECT or PERMISSION-SET write is judged against as
+ * subjects (`RuntimeStackContext.flows`): the written package's live flows,
+ * minus every flow this write's own batch redrafts.
  *
  * A redrafted flow is not left live by the batch, and its draft is judged on
  * its own write against the batch's objects, where a conflict with a readonly
@@ -1074,20 +1092,45 @@ function objectExtensionWriteTarget(type: string, name: string, body: unknown): 
  * in the batch is the same flow write's to answer for, so pending flows are
  * never added here — only subtracted.
  *
- * `undefined` for every write type but `object`: no other write carries flows.
+ * `undefined` for every write type but `object` and `permission`: no other
+ * write carries flows.
  */
 export function objectWriteFlowSubjects(
     type: string,
     liveFlows: readonly unknown[] | undefined,
     pendingFlows: readonly unknown[] | undefined,
 ): readonly unknown[] | undefined {
-    if (type !== 'object' || liveFlows === undefined) return undefined;
-    if (!pendingFlows || pendingFlows.length === 0) return liveFlows;
+    if ((type !== 'object' && type !== 'permission') || liveFlows === undefined) return undefined;
+    return withoutRedrafted(liveFlows, pendingFlows);
+}
+
+/**
+ * [#41954] The hooks an OBJECT write is judged against as subjects
+ * (`RuntimeStackContext.hooks`): the written package's live hooks, minus every
+ * hook this write's own batch redrafts, for the reasons
+ * {@link objectWriteFlowSubjects} states. A redrafted hook is judged on its own
+ * write against the batch's objects, so a batch that rewrites the condition
+ * and makes the field a reference is the way out, not a refusal.
+ *
+ * `undefined` for every write type but `object`: no other write carries hooks.
+ */
+export function objectWriteHookSubjects(
+    type: string,
+    liveHooks: readonly unknown[] | undefined,
+    pendingHooks: readonly unknown[] | undefined,
+): readonly unknown[] | undefined {
+    if (type !== 'object' || liveHooks === undefined) return undefined;
+    return withoutRedrafted(liveHooks, pendingHooks);
+}
+
+/** The live entries whose name no pending draft carries. */
+function withoutRedrafted(live: readonly unknown[], pending: readonly unknown[] | undefined): readonly unknown[] {
+    if (!pending || pending.length === 0) return live;
     const redrafted = new Set<string>();
-    for (const entry of pendingFlows) {
+    for (const entry of pending) {
         if (isRec(entry) && typeof entry.name === 'string' && entry.name !== '') redrafted.add(entry.name);
     }
-    return liveFlows.filter((entry) => !(isRec(entry) && typeof entry.name === 'string' && redrafted.has(entry.name)));
+    return live.filter((entry) => !(isRec(entry) && typeof entry.name === 'string' && redrafted.has(entry.name)));
 }
 
 /**
@@ -1333,7 +1376,7 @@ export function stampHtmlPageRequires(type: string, body: unknown, sduiManifest:
  * Present only when the rule authors a sentence for this finding; the six
  * other keys are copied as before.
  */
-const issueOf = (locales: readonly (string | undefined)[]) => (f: AuthoringFinding): RuntimeAuthoringIssue => {
+export const issueOf = (locales: readonly (string | undefined)[]) => (f: AuthoringFinding): RuntimeAuthoringIssue => {
     const userMessage = findingUserMessage(f, locales);
     return {
         rule: f.rule,
@@ -1411,6 +1454,15 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     permissions?: readonly unknown[];
     /**
+     * On a `permission` write: `permissions` with what an administrator changed
+     * in Setup on an installed app's sets joined in, as the impure caller read
+     * them (`accessInForce`). Only the flows the write is judged for are judged
+     * by these; the set's own rules keep `permissions`. The written set is as
+     * listed there. Ignored on every other write type. Absent, the flows are
+     * judged by `permissions`.
+     */
+    permissionsInForce?: readonly unknown[];
+    /**
      * [#8309] Live documentation-book declarations, so a `book` write is
      * judged with its siblings present and book-derived findings cancel in
      * the gate's differential for every other write type.
@@ -1427,12 +1479,22 @@ export function evaluateRuntimeAuthoringGate(args: {
     datasets?: readonly unknown[];
     /**
      * [#32666] The written package's live flow declarations, stated by the
-     * host on an OBJECT write only — the subjects `flow-update-readonly-field`
-     * judges against the written object (`RuntimeStackContext.flows`). Ignored
+     * host on an OBJECT write, whose subjects `flow-update-readonly-field`
+     * judges against the written object, and on a PERMISSION-SET write, whose
+     * subjects `flow-decider-write-ungranted` judges against the written set
+     * (`RuntimeStackContext.flows`). Ignored
      * on every other write type; the batch's flow drafts are subtracted, never
      * added ({@link objectWriteFlowSubjects}).
      */
     flows?: readonly unknown[];
+    /**
+     * [#41954] The written package's live hook declarations, stated by the
+     * host on an OBJECT write, whose subjects the hook condition traversal
+     * check judges against the written object (`RuntimeStackContext.hooks`).
+     * Ignored on every other write type; the batch's hook drafts are
+     * subtracted, never added ({@link objectWriteHookSubjects}).
+     */
+    hooks?: readonly unknown[];
     /**
      * [#10377] The declarations this write's own BATCH is publishing alongside
      * it — folded into the five collections above by
@@ -1504,6 +1566,15 @@ export function evaluateRuntimeAuthoringGate(args: {
      * walled deployment the two differ, and each is the input its rule names.
      */
     tenancyPostureInForce?: TenancyPosture;
+    /**
+     * [ADR-0015 §10] The tenancy posture the boot refuses an undeclared external
+     * object by, read off the services as the boot reads it
+     * (`bootTenancyPostureOf`). A fact only the host holds, of the #6285
+     * kind. It arms {@link findExternalObjectScopeGaps}, which must agree with
+     * the boot and not with the form doors {@link tenancyPostureInForce} speaks
+     * for. Absent (a host without a service registry), nothing is judged.
+     */
+    bootTenancyPosture?: TenancyPosture;
     /**
      * [#20158] The host engine's judge-only filter admission
      * (`IObjectQLEngine.judgeFilter`, #19995 ruling C), BOUND to that engine.
@@ -1630,6 +1701,16 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     servedApps?: readonly unknown[];
     /**
+     * On a `flow` or `permission` write: the positions the host serves, as the
+     * impure caller read them, with the sets each gives after what was changed
+     * in Setup. The batch's own position drafts
+     * (`pending.positions`) are folded in by name before the rules run, and the
+     * result is handed to the shared rules as `servedPositions`, where
+     * `flow-decider-write-ungranted` reads the permission sets an approver named
+     * by position holds. Ignored on every other write type.
+     */
+    servedPositions?: readonly unknown[];
+    /**
      * [ADR-0109 M2 publish half, ruled A′ on objectstack#40552] On a `tool`
      * write: the packages' targets as the impure caller read them, the batch's
      * own action, flow and object drafts already folded in
@@ -1715,8 +1796,10 @@ export function evaluateRuntimeAuthoringGate(args: {
         args.pending?.objectExtensions,
         extensionWriteTarget,
     );
-    // [#32666] The flows an object write judges as subjects; none on any other type.
-    const objectWriteFlows = objectWriteFlowSubjects(args.type, args.flows, args.pending?.flows);
+    // [#32666] The flows an object or permission-set write judges as subjects; none on any other type.
+    const subjectFlows = objectWriteFlowSubjects(args.type, args.flows, args.pending?.flows);
+    // [#41954] …and the hooks an object write judges as subjects.
+    const subjectHooks = objectWriteHookSubjects(args.type, args.hooks, args.pending?.hooks);
     // [#32666] …and, on that write, the objects the SUBJECT differential judges
     // them against: the fold WITHOUT the written object's own draft. The item
     // IS that draft, so with it folded in the gate's stored universe was the
@@ -1732,26 +1815,34 @@ export function evaluateRuntimeAuthoringGate(args: {
     // against it (`LIVE_SELF_PASS_ENTRIES` in `@objectstack/lint`), so an edit
     // that newly leaves a stored dataset's total ungrouped is this write's at
     // "Publish all" and the package-bound draft verdict, as at the item doors.
-    const subjectObjects = (objectWriteFlows !== undefined && objectWriteFlows.length > 0)
-        || (args.type === 'object' && carriesWrittenItem(args.pending?.objects, args.name))
+    const subjectObjects = args.type === 'object'
+        && ((subjectFlows !== undefined && subjectFlows.length > 0)
+            || (subjectHooks !== undefined && subjectHooks.length > 0)
+            || carriesWrittenItem(args.pending?.objects, args.name))
         ? foldPendingObjectExtensions(
             mergePendingDeclarations(args.objects ?? [], withoutWrittenItem(args.pending?.objects, args.name)),
             args.pending?.objectExtensions,
         )
         : undefined;
+    // The same for a permission-set write that carries subjects: its stored
+    // self is the LIVE set, so a right this draft takes away is its own.
+    const subjectPermissions = args.type === 'permission' && subjectFlows !== undefined && subjectFlows.length > 0
+        ? mergePendingDeclarations(args.permissionsInForce ?? args.permissions ?? [], withoutWrittenItem(args.pending?.permissions, args.name))
+        : undefined;
 
+    // [#33378] An object write is judged with its own package's extension
+    // of it folded on (published, or this batch's draft), as the build
+    // judges it; the stored body is the body as written.
+    const judgedBody = objectBodyAsJudged(
+        args.type,
+        args.name,
+        args.body,
+        args.ownObjectExtensionFields,
+        args.pending?.objectExtensions,
+    );
     const ruled = runRuntimeAuthoringRules({
         type: args.type,
-        // [#33378] An object write is judged with its own package's extension
-        // of it folded on (published, or this batch's draft), as the build
-        // judges it; the stored body is the body as written.
-        item: objectBodyAsJudged(
-            args.type,
-            args.name,
-            args.body,
-            args.ownObjectExtensionFields,
-            args.pending?.objectExtensions,
-        ),
+        item: judgedBody,
         ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
         // [#10377] Live universe + this batch's own pending drafts, folded per
         // collection. Uniform across all five on purpose: the closure ruling
@@ -1764,9 +1855,11 @@ export function evaluateRuntimeAuthoringGate(args: {
             permissions: mergePendingDeclarations(args.permissions ?? [], args.pending?.permissions),
             books: mergePendingDeclarations(args.books ?? [], args.pending?.books),
             datasets: mergePendingDeclarations(args.datasets ?? [], args.pending?.datasets),
-            ...(objectWriteFlows !== undefined ? { flows: objectWriteFlows } : {}),
+            ...(subjectFlows !== undefined ? { flows: subjectFlows } : {}),
+            ...(subjectHooks !== undefined ? { hooks: subjectHooks } : {}),
         },
         ...(subjectObjects !== undefined ? { subjectObjects } : {}),
+        ...(subjectPermissions !== undefined ? { subjectPermissions } : {}),
         ...(args.sduiManifest !== undefined ? { sduiManifest: args.sduiManifest } : {}),
         ...(args.judgeFilter !== undefined ? { judgeFilter: args.judgeFilter } : {}),
         ...(args.restoredCredentialPaths !== undefined
@@ -1794,6 +1887,11 @@ export function evaluateRuntimeAuthoringGate(args: {
         // against, with the batch's app drafts replacing their live selves.
         ...(args.type === 'translation' && args.servedApps !== undefined
             ? { servedApps: mergePendingDeclarations(args.servedApps, args.pending?.apps) }
+            : {}),
+        // The positions an approval names, with the batch's position drafts
+        // replacing their live selves.
+        ...((args.type === 'flow' || args.type === 'permission') && args.servedPositions !== undefined
+            ? { servedPositions: mergePendingDeclarations(args.servedPositions, args.pending?.positions) }
             : {}),
         // [ADR-0109 M2 publish half] The packages' targets a tool record binds.
         ...(args.type === 'tool' && args.toolRecordReach !== undefined
@@ -1879,11 +1977,20 @@ export function evaluateRuntimeAuthoringGate(args: {
     // [#29025] The engine's registration refusal of an undeclared cycle, asked
     // of the same judge so the publish and the registration cannot disagree.
     const flowCycleGaps = findFlowCycleGaps({ type: args.type, name: args.name, body: args.body });
+    // [ADR-0015 §10] The gate-local refusal of an external object that states no
+    // organization scope on a walled deployment, which the next boot refuses.
+    const externalScopeGaps = findExternalObjectScopeGaps({
+        type: args.type,
+        name: args.name,
+        body: judgedBody,
+        ...(args.bootTenancyPosture !== undefined ? { bootTenancyPosture: args.bootTenancyPosture } : {}),
+    });
     const localIssues = [
         ...flowCycleGaps,
         ...scheduleOrgGaps,
         ...packagedRuleCopyGaps,
         ...hierarchyScopeGaps,
+        ...externalScopeGaps,
         ...(pageSourceFindings ?? []).filter((f) => f.severity === 'error').map(toIssue),
     ];
     const advisoryFindings = [
@@ -1950,6 +2057,9 @@ export function evaluateRuntimeAuthoringGate(args: {
             : []),
         ...(pageSourceFindings !== null ? [HTML_PAGE_SOURCE_COMPILE, PAGE_REQUIRES_DISAGREES_WITH_SOURCE] : []),
         ...(args.type === 'object' && args.packagedRuleCopyRefusal !== undefined ? [VALIDATION_RULE_COPY_CHANGED] : []),
+        ...(judgesExternalObjectScope(args.type, args.bootTenancyPosture)
+            ? [EXTERNAL_OBJECT_ORGANIZATION_SCOPE_UNDECLARED]
+            : []),
     ];
 
     if (unlintedWritesAllowed()) {

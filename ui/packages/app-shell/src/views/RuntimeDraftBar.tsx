@@ -253,7 +253,7 @@ export function RuntimeDraftBar({
 
   return (
     <div
-      className="mr-auto flex items-center gap-2"
+      className="me-auto flex items-center gap-2"
       data-testid="runtime-draft-bar"
     >
       <span
@@ -291,7 +291,7 @@ export function RuntimeDraftBar({
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
         ) : (
           <>
-            <Send className="h-3.5 w-3.5 mr-1" />
+            <Send className="h-3.5 w-3.5 me-1" />
             {t('engine.edit.publish', locale)}
           </>
         )}

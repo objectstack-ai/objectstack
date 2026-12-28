@@ -29,7 +29,8 @@
  */
 
 import { StandardErrorCode } from '@objectstack/spec/api';
-import { oracleDayBinding } from './sql-driver-oracle-dialect.js';
+import { oracleDayBinding, oracleRaw16AsUuid } from './sql-driver-oracle-dialect.js';
+import { binaryUuidColumns } from './sql-driver-federated-key-text.js';
 import {
   AUDIT_TIMESTAMP_COLUMNS, canonicalTimeOfDay, normalizeSqliteDatetimeOutput, presentAuditTimestampOutput,
 } from './sql-driver-top-level.js';
@@ -56,6 +57,9 @@ import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-map
  * the row read, the filter and the write agree on every spelling. Any other
  * string keeps the `Boolean(value)` reading it had.
  *
+ * [#45794] Bytes read as `true` when any bit is set. `mysql2` answers a `BIT`
+ * column as a `Buffer`, and `Boolean()` of a buffer is `true` whatever it holds.
+ *
  * [#34974] `presentReadValue`'s `'boolean'` arm calls this same function, so
  * `distinct()` and an `aggregate()` group key read a stored value as `find()` does.
  */
@@ -64,7 +68,18 @@ export function presentStoredBoolean(value: unknown): boolean {
     const spelled = SQLITE_BOOLEAN_TEXT_READINGS.get(value);
     if (spelled !== undefined) return spelled;
   }
+  if (value instanceof Uint8Array) return value.some((byte) => byte !== 0);
   return Boolean(value);
+}
+
+/**
+ * [#45794] The boolean a PostgreSQL `bit` column's value reads as in a declared
+ * `Field.boolean`. The client answers the column as its digits, `'0'` or `'1'`,
+ * and both are truthy text. Wider bits read as `true` when any bit is set, as
+ * on MySQL. Any other value, a real `boolean` included, is handed on as it is.
+ */
+export function presentBitText(value: unknown): unknown {
+  return typeof value === 'string' && /^[01]+$/.test(value) ? value.includes('1') : value;
 }
 
 /**
@@ -211,7 +226,7 @@ export interface SqliteSerialisationHost {
 /** The bodies of the "SQLite serialisation" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class SqliteSerialisationFacet {
   /** The body of `SqlDriver#formatInput`; the method's docblock there is its contract. */
-  static formatInput(this: Pick<SqliteSerialisationHost, 'booleanFields' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'datetimeFields' | 'fileColumnsMoved' | 'isMysql' | 'isOracle' | 'isSqlite' | 'jsonFields' | 'mediaFields' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'storageDatetimeValue' | 'timeFields' | 'toDateOnly' | 'undeclaredAuditTimestampFields'>, object: string, data: any): any {
+  static formatInput(this: Pick<SqliteSerialisationHost, 'booleanFields' | 'dateFields' | 'dateFieldsOnInstantColumn' | 'datetimeFields' | 'fileColumnsMoved' | 'isMysql' | 'isOracle' | 'isSqlite' | 'jsonFields' | 'knex' | 'mediaFields' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'storageDatetimeValue' | 'timeFields' | 'toDateOnly' | 'undeclaredAuditTimestampFields'>, object: string, data: any): any {
     let copy: any = data;
     let copied = false;
 
@@ -426,6 +441,18 @@ export class SqliteSerialisationFacet {
       }
     }
 
+    // [#43139] MySQL: a field over a `BINARY(16)` column is written as the 16
+    // bytes its uuid names, and a value that names none is refused. The binding
+    // decides per field, so a field of another column keeps its value.
+    if (this.isMysql && copy && typeof copy === 'object' && binaryUuidColumns(this.knex.client, object) !== undefined) {
+      for (const field of Object.keys(copy)) {
+        const bound = this.oracleUuidBinding(object, field, copy[field], 'write');
+        if (bound === copy[field]) continue;
+        if (!copied) { copy = { ...copy }; copied = true; }
+        copy[field] = bound;
+      }
+    }
+
     if (!this.isSqlite) return copy;
 
     // [#35341] A declared scalar boolean is bound as the text `'1'` / `'0'`.
@@ -465,6 +492,15 @@ export class SqliteSerialisationFacet {
   /** The body of `SqlDriver#formatOutput`; the method's docblock there is its contract. */
   static formatOutput(this: Pick<SqliteSerialisationHost, 'booleanFields' | 'columnFieldByObject' | 'dateFields' | 'datetimeFields' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'jsonFields' | 'knex' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'timeFields' | 'toDateOnly' | 'toTimeOnly'>, object: string, data: any): any {
     if (!data) return data;
+
+    // [#43139] MySQL: a `BINARY(16)` column's bytes as uuid text, while the row's
+    // keys are still the remote columns the catalog names.
+    const uuidColumns = this.isMysql ? binaryUuidColumns(this.knex.client, object) : undefined;
+    if (uuidColumns && typeof data === 'object') {
+      for (const column of Object.keys(data)) {
+        if (uuidColumns.has(column.toLowerCase())) data[column] = oracleRaw16AsUuid(data[column]);
+      }
+    }
 
     // External columnMap (ADR-0015): rename physical remote-column keys to local
     // field names BEFORE coercion (which is keyed by local field). No-op for
@@ -722,6 +758,12 @@ export class SqliteSerialisationFacet {
             data[field] = presentStoredBoolean(data[field]);
           }
         }
+      }
+    } else {
+      // [#45794] PostgreSQL parses a real `boolean` itself, but answers a `bit(1)`
+      // column as the text `'0'` or `'1'`.
+      for (const field of this.booleanFields[object] ?? []) {
+        if (typeof data[field] === 'string') data[field] = presentBitText(data[field]);
       }
     }
 

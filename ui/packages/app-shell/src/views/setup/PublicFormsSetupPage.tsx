@@ -375,7 +375,7 @@ function PublicFormsSetupBody() {
       data-testid="public-forms-refresh"
     >
       <RefreshCw className={`h-3.5 w-3.5 ${read.kind === 'loading' ? 'animate-spin' : ''}`} />
-      <span className="ml-1.5">{t('publicFormsSetup.refresh')}</span>
+      <span className="ms-1.5">{t('publicFormsSetup.refresh')}</span>
     </Button>
   );
 
@@ -423,7 +423,7 @@ function PublicFormsSetupBody() {
                 <TableHead>{t('publicFormsSetup.columnObject')}</TableHead>
                 <TableHead>{t('publicFormsSetup.columnAddress')}</TableHead>
                 <TableHead>{t('publicFormsSetup.columnStatus')}</TableHead>
-                <TableHead className="text-right">{t('publicFormsSetup.columnActions')}</TableHead>
+                <TableHead className="text-end">{t('publicFormsSetup.columnActions')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -472,7 +472,7 @@ function PublicFormsSetupBody() {
                         </span>
                       </div>
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-end">
                       <div className="inline-flex gap-1">
                         <Button
                           variant="ghost"

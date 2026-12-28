@@ -1082,3 +1082,267 @@ describe('a batch object edit that newly leaves a stored dataset\'s record-mode 
         expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 1 });
     });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// `flow-decider-write-ungranted`: the step after an approval runs as the
+// approver, and an approver named by position holds the sets the position
+// names. The host states the served positions on a FLOW write and on a
+// PERMISSION-SET write, with the package's live flows as the second one's
+// subjects; the batch's own position drafts are folded in. An advisory: every
+// publish below succeeds.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const purchase = () => ({
+    name: 'shyx_purchase', label: 'Purchase', sharingModel: 'public_read_write',
+    fields: { title: { type: 'text', label: 'Title' }, status: { type: 'text', label: 'Status' } },
+});
+const financeSet = (allowEdit: boolean) => ({
+    name: 'shyx_finance_set', label: 'Finance', objects: { shyx_purchase: { allowRead: true, allowEdit } },
+});
+const financePosition = () => ({ name: 'shyx_finance', label: 'Finance lead', permissionSets: ['shyx_finance_set'] });
+const purchaseApproval = (over: Record<string, unknown> = {}) => ({
+    name: 'shyx_purchase_approval', label: 'Purchase approval', version: 1, status: 'active', type: 'autolaunched', variables: [],
+    nodes: [
+        { id: 'start', type: 'start', label: 'Created', config: { objectName: 'shyx_purchase', triggerType: 'record-after-create' } },
+        { id: 'ask', type: 'approval', label: 'Finance approval', config: { approvers: [{ type: 'position', value: 'shyx_finance' }] } },
+        { id: 'done', type: 'update_record', label: 'Set approved', config: { objectName: 'shyx_purchase', filter: { id: 'x' }, fields: { status: 'approved' } } },
+        { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [
+        { id: 'e1', source: 'start', target: 'ask' },
+        { id: 'e2', source: 'ask', target: 'done', label: 'approve' },
+        { id: 'e3', source: 'ask', target: 'end', label: 'reject' },
+        { id: 'e4', source: 'done', target: 'end' },
+    ],
+    ...over,
+});
+
+describe('an approval whose approver may not write the record is advised at both doors', () => {
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+    afterEach(() => {
+        warn.mockRestore();
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+
+    const RULE = 'flow-decider-write-ungranted';
+    const publish = async (protocol: ObjectStackProtocolImplementation, ...drafts: Array<[string, { name: string }]>) => {
+        for (const [type, item] of drafts) await stageDraft(protocol, type, item);
+        const res = await protocol.publishPackageDrafts({ packageId: PKG });
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, publishedCount: drafts.length });
+        return res;
+    };
+    const advisoryOf = (res: any, name: string) =>
+        (res.published.find((p: any) => p.name === name)?.advisories ?? []).filter((a: any) => a.rule === RULE);
+
+    it('a flow in the same batch as its position and set: named by the position the batch publishes', async () => {
+        const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
+        const res = await publish(protocol,
+            ['object', purchase()], ['flow', purchaseApproval()], ['permission', financeSet(false)], ['position', financePosition()]);
+        const [advisory, ...rest] = advisoryOf(res, 'shyx_purchase_approval');
+        expect(rest).toEqual([]);
+        expect(advisory).toMatchObject({ severity: 'warning', path: 'flows[0].nodes[2]' });
+        expect(advisory.message).toContain('position "shyx_finance"');
+        // The batch redrafts the flow, so its own write answers for it.
+        expect(advisoryOf(res, 'shyx_finance_set')).toEqual([]);
+    });
+
+    it('a flow saved against live positions and sets, and silent once it runs as the system', async () => {
+        const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
+        await publish(protocol, ['object', purchase()], ['permission', financeSet(false)], ['position', financePosition()]);
+        expect(advisoryOf(await publish(protocol, ['flow', purchaseApproval()]), 'shyx_purchase_approval')).toHaveLength(1);
+        const elevated = await publish(protocol, ['flow', purchaseApproval({ runAs: 'system' })]);
+        expect(advisoryOf(elevated, 'shyx_purchase_approval')).toEqual([]);
+    });
+
+    it('a permission set that takes the right away: named by the live flow, and only once', async () => {
+        const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
+        const live = await publish(protocol,
+            ['object', purchase()], ['permission', financeSet(true)], ['position', financePosition()], ['flow', purchaseApproval()]);
+        expect(advisoryOf(live, 'shyx_purchase_approval')).toEqual([]);
+
+        const taken = await publish(protocol, ['permission', financeSet(false)]);
+        expect(advisoryOf(taken, 'shyx_finance_set')).toEqual([
+            expect.objectContaining({ severity: 'warning', path: 'flows.shyx_purchase_approval.nodes[2]' }),
+        ]);
+
+        const relabelledSet = { ...financeSet(false), label: 'Finance team' };
+        const relabelled = await publish(protocol, ['permission', relabelledSet]);
+        expect(advisoryOf(relabelled, 'shyx_finance_set')).toEqual([]);
+    });
+
+    it.each([['by position', { type: 'position', value: 'shyx_finance' }], ['as the manager', { type: 'manager' }]])(
+        'the same when no other set allows the write either, for an approver named %s', async (_name, approver) => {
+            const protocol = new ObjectStackProtocolImplementation(makeStubEngine().engine);
+            const asking = { name: 'shyx_member_set', label: 'Member', objects: { shyx_purchase: { allowRead: true, allowCreate: true } } };
+            const flow = purchaseApproval();
+            (flow.nodes[1] as { config: unknown }).config = { approvers: [approver] };
+            const live = await publish(protocol, ['object', purchase()], ['permission', asking], ['permission', financeSet(true)],
+                ['position', financePosition()], ['flow', flow]);
+            expect(advisoryOf(live, 'shyx_purchase_approval')).toEqual([]);
+
+            const taken = await publish(protocol, ['permission', financeSet(false)]);
+            expect(advisoryOf(taken, 'shyx_finance_set')).toEqual([
+                expect.objectContaining({ severity: 'warning', path: 'flows.shyx_purchase_approval.nodes[2]' }),
+            ]);
+            const relabelledSet = { ...financeSet(false), label: 'Finance team' };
+            expect(advisoryOf(await publish(protocol, ['permission', relabelledSet]), 'shyx_finance_set')).toEqual([]);
+        });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#41954] The same reverse order on a HOOK: its `condition` reads
+// `record.x.name` and goes live while `x` is text, then the OBJECT makes `x` a
+// lookup. The condition gate loads no related record, so every later write that
+// sets `x` would be aborted; the hook's own write refuses exactly that. The
+// object write is judged against the package's live hooks
+// (`RuntimeStackContext.hooks`) and refused for the conflict it ADDS.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The object with `x` of the given shape, plus a label. */
+const dealWith = (x: Record<string, unknown>, label = 'Deal') => ({
+    name: 'shyx_deal',
+    label,
+    sharingModel: 'private',
+    fields: { title: { type: 'text', label: 'Title' }, x: { label: 'X', ...x } },
+});
+const X_TEXT = { type: 'text' };
+const X_LOOKUP = { type: 'lookup', reference: 'shyx_customer' };
+
+const dealGate = (condition: string, label = 'Deal gate') => ({
+    name: 'shyx_deal_gate',
+    label,
+    object: 'shyx_deal',
+    events: ['beforeInsert', 'beforeUpdate'],
+    condition,
+    body: { language: 'js', source: 'return;' },
+});
+const READS_THROUGH_X = "record.x != null && record.x.name == 'Acme'";
+const READS_X_ITSELF = "record.x != null && record.x == 'acc_1'";
+
+const traversalIssues = (issues: any[] | undefined) =>
+    (issues ?? []).filter((i: any) => String(i.message).includes('never reads the related record'));
+
+/** The refusal an object write carries for the hook, located on the hook by name. */
+const expectHookSubjectIssue = (issues: any[] | undefined) => {
+    const found = traversalIssues(issues);
+    expect(found, JSON.stringify(issues)).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+        severity: 'error', rule: 'expression-invalid', path: 'hooks.shyx_deal_gate.condition',
+    });
+    expect(found[0].message).toContain('through `record.x`, a `lookup` field');
+};
+
+describe('[#41954] an object write that makes a field a reference is judged against the live hooks that read through it', () => {
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+    afterEach(() => {
+        warn.mockRestore();
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+
+    const publish = (protocol: ObjectStackProtocolImplementation) => protocol.publishPackageDrafts({ packageId: PKG });
+
+    /** The object with `x` as text and the hook, both live. */
+    async function liveTextWithHook(condition = READS_THROUGH_X) {
+        const { engine, rows } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await stageDraft(protocol, 'object', dealWith(X_TEXT));
+        await stageDraft(protocol, 'hook', dealGate(condition));
+        const res = await publish(protocol);
+        expect(res, JSON.stringify(res.failed)).toMatchObject({ outcome: 'published', publishedCount: 2 });
+        return { protocol, rows };
+    }
+
+    it('publish-drafts: the field made a lookup after the hook went live is refused 422', async () => {
+        const { protocol } = await liveTextWithHook();
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+
+        const res = await publish(protocol);
+
+        expect(res).toMatchObject({ success: false, outcome: 'refused', publishedCount: 0 });
+        const causal = res.failed.find((f) => f.name === 'shyx_deal')!;
+        expect(causal?.code, JSON.stringify(res.failed)).toBe('INVALID_METADATA');
+        expectHookSubjectIssue((causal as any).issues);
+    });
+
+    it('the live save door: the same object saved active is refused 422', async () => {
+        const { protocol } = await liveTextWithHook();
+
+        const object = dealWith(X_LOOKUP);
+        const err: any = await (protocol as any)
+            .saveMetaItem({ type: 'object', name: object.name, item: object, packageId: PKG })
+            .then(() => null, (e: unknown) => e);
+
+        expect({ code: err?.code, status: err?.status }, String(err?.message)).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expectHookSubjectIssue(err?.issues);
+    });
+
+    it('CONTROL: the same retype publishes when the hook\'s condition stays valid', async () => {
+        const { protocol } = await liveTextWithHook(READS_X_ITSELF);
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+
+        const res = await publish(protocol);
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 1 });
+    });
+
+    it('the way out in ONE batch: the redrafted hook replaces its live copy as the subject', async () => {
+        const { protocol } = await liveTextWithHook();
+        // The object staged first, so it is judged while the live row is still
+        // the hook that reads through `x`.
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+        await stageDraft(protocol, 'hook', dealGate(READS_X_ITSELF));
+
+        const res = await publish(protocol);
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 2 });
+    });
+
+    it('a hook redrafted UNFIXED in the same batch is refused on its own hook write', async () => {
+        const { protocol } = await liveTextWithHook();
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+        await stageDraft(protocol, 'hook', dealGate(READS_THROUGH_X, 'Deal gate (renamed)'));
+
+        const res = await publish(protocol);
+
+        expect(res).toMatchObject({ success: false, outcome: 'refused', publishedCount: 0 });
+        const causal = res.failed.find((f: any) => f.code !== 'BATCH_ABORTED')!;
+        expect(causal, JSON.stringify(res.failed)).toMatchObject({ name: 'shyx_deal_gate', code: 'INVALID_METADATA' });
+        expect(traversalIssues((causal as any).issues)).toHaveLength(1);
+    });
+
+    it('a hook already broken on the tenant is not charged to an unrelated object write', async () => {
+        const { protocol } = await liveTextWithHook();
+        process.env.OS_ALLOW_UNLINTED_METADATA_WRITES = '1';
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+        expect(await publish(protocol)).toMatchObject({ outcome: 'published' });
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP, 'Deal (renamed)'));
+        const res = await publish(protocol);
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 1 });
+    });
+
+    it('a hook of ANOTHER package is out of scope', async () => {
+        const { protocol, rows } = await liveTextWithHook();
+        for (const r of rows.values()) if (r.type === 'hook') r.package_id = 'app.other';
+        await stageDraft(protocol, 'object', dealWith(X_LOOKUP));
+
+        const res = await publish(protocol);
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 1 });
+    });
+});

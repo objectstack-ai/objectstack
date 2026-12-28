@@ -20,6 +20,7 @@ export const ar: TranslationData = {
         nav_workbench_tasks: { label: 'المهام' },
         nav_workbench_notes: { label: 'الملاحظات' },
         nav_workbench_approvals: { label: 'الموافقات' },
+        nav_workbench_people: { label: 'الزملاء' },
       },
     },
     account: {
@@ -134,6 +135,8 @@ export const ar: TranslationData = {
         nav_search_terms: { label: 'مصطلحات البحث' },
         nav_settings_lifecycle: { label: 'الاحتفاظ بالبيانات', keywords: ['دورة حياة البيانات'] },
         nav_recycle_bin: { label: 'سلة المحذوفات' },
+        nav_job_runs: { label: 'عمليات تشغيل المهام' },
+        nav_settings_failing_jobs: { label: 'المهام المتعثرة' },
         nav_public_forms: { label: 'النماذج العامة' },
         nav_notification_preferences: { label: 'تفضيلات الإشعارات' },
         nav_notification_templates: { label: 'قوالب الإشعارات' },
@@ -205,6 +208,11 @@ export const ar: TranslationData = {
     'com.objectstack.organization-customization': { name: 'تخصيصات المؤسسة' },
   },
 
+  books: {
+    setup_manual: { label: 'دليل الإعداد', groups: { all: { label: 'الوثائق' } } },
+    studio_manual: { label: 'دليل App Studio', groups: { all: { label: 'الوثائق' } } },
+  },
+
   dashboards: {
     system_overview: {
       label: 'نظرة عامة على النظام',
@@ -231,6 +239,7 @@ export const ar: TranslationData = {
 
   datasets: {
     sys_user_metrics: {
+      label: 'مقاييس المستخدمين',
       measures: {
         user_count: {
           label: 'المستخدمون',
@@ -239,6 +248,7 @@ export const ar: TranslationData = {
       },
     },
     sys_organization_metrics: {
+      label: 'مقاييس المؤسسات',
       measures: {
         org_count: {
           label: 'المؤسسات',
@@ -247,6 +257,7 @@ export const ar: TranslationData = {
       },
     },
     sys_session_metrics: {
+      label: 'مقاييس الجلسات',
       measures: {
         session_count: {
           label: 'الجلسات',
@@ -255,6 +266,7 @@ export const ar: TranslationData = {
       },
     },
     sys_package_installation_metrics: {
+      label: 'مقاييس تثبيت الحزم',
       measures: {
         package_count: {
           label: 'عمليات التثبيت',
@@ -263,6 +275,7 @@ export const ar: TranslationData = {
       },
     },
     sys_audit_log_metrics: {
+      label: 'مقاييس سجل التدقيق',
       dimensions: {
         action: {
           label: 'الإجراء',

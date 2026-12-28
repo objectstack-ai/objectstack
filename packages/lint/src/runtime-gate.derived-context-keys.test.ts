@@ -77,8 +77,8 @@ describe('the derived context-collection set (#13977)', () => {
     // way #13216's addition was.
     //
     // [#32666] `flows` joins LAST, as judged subjects of an object write; the
-    // four ahead of it keep their positions.
-    expect(carriedStackKeys()).toEqual(['objects', 'permissions', 'books', 'datasets', 'flows']);
+    // four ahead of it keep their positions. [#41954] `hooks` after it, the same way.
+    expect(carriedStackKeys()).toEqual(['objects', 'permissions', 'books', 'datasets', 'flows', 'hooks']);
   });
 
   it('derives the same set whatever the write is, since the write does not choose it', () => {
@@ -118,6 +118,7 @@ describe('the derived context-collection set (#13977)', () => {
       books: [{ name: 'handbook' }],
       datasets: [{ name: 'revenue' }],
       flows: [{ name: 'acme_flow' }],
+      hooks: [{ name: 'acme_hook' }],
       pages: [{ name: 'home' }],
     };
     // [#32666] A `view` write, a type outside every context collection: on a

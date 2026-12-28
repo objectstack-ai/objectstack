@@ -10,7 +10,7 @@ description: Collect web-to-lead, contact and intake submissions from anonymous 
 
 ## Recommended solution
 
-**Declare a public form; the submit route derives a narrow authorization from that declaration.** No `guest` profile, no broad grant — and it works even under secure-by-default auth (ADR-0056 Option A).
+**Declare a public form; the submit route derives a narrow authorization from that declaration.** No `guest` profile, no broad grant — and it works even under secure-by-default auth.
 
 ### 1. Declare a public form
 
@@ -75,7 +75,7 @@ The whitelist cannot hold a file field (`file`, `image`, `avatar`, `video`, `aud
 
 The submit's execution context also names a `guest_portal` permission set. That name authorizes nothing: the grant is decided before any permission set resolves, so the form works the same whether or not a set of that name exists, and such a set's object permissions (`allowCreate`, `allowRead`, …) are not read on this path. Where a deployment registers one, only its field permissions, and the capabilities it holds against a field's `requiredPermissions`, are read, to mask the created record the server hands back to the route. The visitor never sees that record: the submit answers with the new record's `id`, plus only the engine-generated fields (an `autonumber` case number) the form's thank-you panel names.
 
-System-managed anchors (`owner_id`, `organization_id`, audit columns, `id`) are **never** accepted from a public submission — not even when a section declares them, and not through the zero-sections all-fields fallback. The route filter and the data layer enforce the same set (`PUBLIC_FORM_SERVER_MANAGED_FIELDS` from `@objectstack/spec/security`), so an anonymous visitor cannot forge record ownership or tenant placement regardless of how the form is declared (#3022).
+System-managed anchors (`owner_id`, `organization_id`, audit columns, `id`) are **never** accepted from a public submission — not even when a section declares them, and not through the zero-sections all-fields fallback. The route filter and the data layer enforce the same set (`PUBLIC_FORM_SERVER_MANAGED_FIELDS` from `@objectstack/spec/security`), so an anonymous visitor cannot forge record ownership or tenant placement regardless of how the form is declared.
 
 ### 3. Keep the object private once inside
 
@@ -85,7 +85,7 @@ Set `sharingModel: 'private'` on the object so submissions are staff-scoped afte
 
 To stop taking submissions, keep the form's `publicLink` and set a switch to `false`: `enabled: false` or `allowAnonymous: false`. Both anonymous endpoints then answer `404 FORM_NOT_FOUND`, and nothing is created.
 
-A withdrawal is a kill switch across metadata layers. The anonymous endpoints read the form layered: the Default Organization's legacy copy of the view, if one exists, is preferred for the form's body, while a withdrawal in either layer closes the form, fail-closed. An organization copy is a legacy row stored before [ADR-0131](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0131-total-organization-ownership-no-null-organization-id.md) D6. No write can edit it now: every organization-scoped save or publish is refused with `403 NOT_OVERRIDABLE`. Its withdrawal still closes the form. The environment-wide definition is the one switch an author edits. An environment-wide withdrawal closes the form even beneath an open legacy copy. To publish the form again, save it environment-wide with both switches on; a form a legacy copy withdraws stays closed. The promotion ceremony (ADR-0131 C7) carries the legacy layer to the environment layer.
+A withdrawal is a kill switch across metadata layers. The anonymous endpoints read the form layered: the Default Organization's legacy copy of the view, if one exists, is preferred for the form's body, while a withdrawal in either layer closes the form, fail-closed. An organization copy is a legacy row stored by an earlier release. No write can edit it now: every organization-scoped save or publish is refused with `403 NOT_OVERRIDABLE`. Its withdrawal still closes the form. The environment-wide definition is the one switch an author edits. An environment-wide withdrawal closes the form even beneath an open legacy copy. To publish the form again, save it environment-wide with both switches on; a form a legacy copy withdraws stays closed. The promotion ceremony carries the legacy layer to the environment layer.
 
 **What counts as a withdrawal.** Only an explicit `false` withdraws, on a sharing that keeps its `publicLink`. A switch that is simply absent is not a withdrawal. Removing the `sharing` block, clearing the `publicLink`, or deleting the form at one layer does not withdraw the form at the other layers.
 
@@ -114,6 +114,5 @@ Authorization is **derived from the declaration**, not configured separately —
 
 ## See also
 
-- Decision record: **ADR-0056** (public forms — Option A).
 - Guide: [Forms (Public + Internal)](/docs/ui/forms).
 - Reference: [Sharing](/docs/references/ui/sharing), [View / FormView schema](/docs/references/ui/view).

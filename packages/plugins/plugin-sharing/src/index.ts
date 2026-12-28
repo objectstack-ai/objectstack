@@ -150,9 +150,12 @@ export {
 } from './assignment-rule-hooks.js';
 export {
   SharingServicePlugin,
+  // [#44727] How a host that owns the HTTP socket mounts this package's doors.
+  SHARING_HTTP_DOORS_SERVICE,
   buildSharingMiddleware,
   backfillRuleGrants,
   backfillRetiredAccessLevels,
+  type SharingHttpDoors,
   type SharingPluginOptions,
 } from './sharing-plugin.js';
 export {

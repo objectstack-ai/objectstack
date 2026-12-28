@@ -148,7 +148,7 @@ export function WorkbenchStartWizard({ noProductApp, setupPath }: WorkbenchStart
           onClick={() => remember('expanded')}
           data-testid="workbench-start-wizard-expand"
         >
-          <ChevronDown className="mr-1 size-4" aria-hidden />
+          <ChevronDown className="me-1 size-4" aria-hidden />
           {t('workbench.startWizard.expand', { defaultValue: 'Show' })}
         </Button>
         {!noProductApp && (
@@ -312,7 +312,7 @@ function ExpandedWizard({
           onClick={onCollapse}
           data-testid="workbench-start-wizard-collapse"
         >
-          <ChevronUp className="mr-1 size-4" aria-hidden />
+          <ChevronUp className="me-1 size-4" aria-hidden />
           {t('workbench.startWizard.collapse', { defaultValue: 'Collapse' })}
         </Button>
       </div>
@@ -385,7 +385,7 @@ function ExpandedWizard({
                 className="max-sm:h-11"
               >
                 <Link to={entry.to} onClick={addAppEntryClick(entry)} data-testid={`workbench-add-apps-${entry.key}`}>
-                  <entry.icon className="mr-2 h-4 w-4" />
+                  <entry.icon className="me-2 h-4 w-4" />
                   {entry.label}
                 </Link>
               </Button>
@@ -434,7 +434,7 @@ function ScenarioCard({
       aria-busy={installing || undefined}
       data-testid={`workbench-start-scenario-${scenario.packageId}`}
       className={cn(
-        'group flex h-full w-full flex-col gap-2 rounded-lg border bg-background p-3 text-left transition-colors',
+        'group flex h-full w-full flex-col gap-2 rounded-lg border bg-background p-3 text-start transition-colors',
         'hover:border-primary/60 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         'disabled:cursor-not-allowed disabled:opacity-60',
       )}

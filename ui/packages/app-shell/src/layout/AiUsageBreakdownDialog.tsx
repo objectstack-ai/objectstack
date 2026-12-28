@@ -59,7 +59,7 @@ function ShareRow({ label, detail, credits, total, language, testId }: RowProps)
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="min-w-0 truncate">
           {label}
-          {detail ? <span className="ml-1.5 text-xs text-muted-foreground">{detail}</span> : null}
+          {detail ? <span className="ms-1.5 [unicode-bidi:isolate] text-xs text-muted-foreground">{detail}</span> : null}
         </span>
         <span className="shrink-0 tabular-nums text-muted-foreground" data-testid={`${testId}-credits`}>
           {formatCredits(credits, language)}

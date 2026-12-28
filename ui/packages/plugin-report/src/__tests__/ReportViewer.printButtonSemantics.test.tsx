@@ -48,7 +48,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { en } from '@object-ui/i18n';
+import { en, I18nProvider } from '@object-ui/i18n';
 import { ReportViewer } from '../ReportViewer';
 
 const schema: any = {
@@ -117,5 +117,40 @@ describe('ReportViewer — Print button semantics (objectui#4462)', () => {
     expect(cluster).not.toBeNull();
     expect(cluster).toContainElement(printButton());
     expect(cluster).not.toContainElement(screen.getByText('Pipeline by stage'));
+  });
+});
+
+describe('ReportViewer speaks the reader’s language (objectstack#42555)', () => {
+  const draw = (viewer: any) =>
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }} persistLanguage={false}>
+        <ReportViewer schema={viewer} />
+      </I18nProvider>,
+    );
+
+  it('the toolbar, its accessible names included', () => {
+    draw({ ...schema, report: { ...schema.report, refreshIntervalSeconds: 60 } });
+    expect(screen.getByText('刷新')).toBeInTheDocument();
+    const print = screen.getByText('打印').closest('button')!;
+    expect(print.getAttribute('aria-label')).toMatch(/^打印: /);
+    expect(print.getAttribute('aria-label')).not.toMatch(/print/i);
+  });
+
+  it('no report', () => {
+    draw({ ...schema, report: undefined });
+    expect(screen.getByText('没有可显示的报表')).toBeInTheDocument();
+  });
+
+  it('a group of rows without a value', () => {
+    draw({
+      ...schema,
+      data: [{ stage: null, name: 'A' }],
+      report: {
+        ...schema.report,
+        groupBy: [{ field: 'stage', label: '阶段' }],
+        sections: [{ type: 'table', columns: [{ name: 'name', label: '名称' }] }],
+      },
+    });
+    expect(screen.getByText('阶段: (未指定) (1)')).toBeInTheDocument();
   });
 });

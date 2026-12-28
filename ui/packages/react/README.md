@@ -297,23 +297,33 @@ loading panel stands in place of the node; a refused binding, a failed read or
 an empty `path` draws an error panel there. That is the default face,
 `face: 'panel'`, which an omitted `face` draws; it is unchanged.
 
+Under its title, a failed read shows the sentence the server marked for the
+person (`userMessage` in the error answer), word for word. Without one it says
+why in the page's language: signed out (401), no permission (403), not found
+(404, 410), or not reachable right now (no answer, 408, 429, 5xx). Any other
+failure shows the title alone. The line for the developer, which names the
+endpoint and its status, is a `console.warn`, and design and preview surfaces
+(`PreviewModeProvider`) also draw it after the sentence.
+
 `face: 'quiet'` draws an inline muted dash (—) in the node's place instead, with
 no loading panel and no error panel. On
-a refused binding or a failed read the dash carries the panel's title and the
-reason as its hover `title` and its `sr-only` text, in the page's language;
+a refused binding or a failed read the dash carries the panel's title and text
+as its hover `title` and its `sr-only` text, in the page's language;
 while the read is in flight it is a polite busy status. A block whose
 registration declares `drawsQuietFace: true` (`RegistryComponentMeta`,
 `@object-ui/core`) is drawn there instead, unevaluated and in the node's own
 frame (scoped class and `responsiveStyles`, aria props, `data-obj-*`,
 `data-testid`, error boundary), and handed
 `elementApiPending: ElementApiPending` — `{ state, message, face }` — to draw
-`face` where its bound figure goes. The console's `stat` declares it: its label
+`face` where its bound figure goes; `message` is the developer's line and is
+not for drawing. The console's `stat` declares it: its label
 and hint stay and only its value is the dash; a label or hint holding a `${…}`
 hole is left out, and on a refused binding or a failed read it stays out. Both
 faces are drawn before `visibleWhen` is decided.
 
 `useElementApiDataSource(schema)` is the hook behind it, exported for renderers
-that need the same reading; `selectElementApiPath` and `readElementApi` are its
+that need the same reading: on `error`, `error` is the developer's line and
+`failure` (`{ kind, userMessage? }`) is what to tell the person; `selectElementApiPath` and `readElementApi` are its
 pure halves.
 
 Elements reading the same URL at the same time share one request. To share one
@@ -579,6 +589,16 @@ Keep what the person typed and do not send the save again by yourself. Ask only
 about the error of the write, not about a read made after it. A request that got
 no answer (a dropped connection, a timeout) and a plain `503` are never this
 answer: the server may have written the record.
+
+### saveTooLargeMessage
+
+A record and its lines are saved as one batch, all or nothing. A batch with more
+operations than the server takes is refused whole (`400 BATCH_TOO_LARGE`).
+`saveTooLargeMessage(error, t)` returns the sentence for that refusal, with the
+server's own numbers and what to do next, or `null` for every other failure. The
+line table on a record page, the record form and the record page's edit state ask
+it. Do not send the same operations again in parts: a part refused after another
+was written leaves half a document.
 
 ### RelatedRecordActionsProvider / useRelatedRecordActions
 

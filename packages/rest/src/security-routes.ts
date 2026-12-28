@@ -145,6 +145,12 @@ export const EXPLAIN_REQUEST_KEYS: readonly string[] = ['object', 'operation', '
 export const EFFECTIVE_ACCESS_QUERY_PARAMS: readonly string[] = [];
 
 /**
+ * [ADR-0117 D6] `POST {basePath}/security/company-coverage` takes its request in
+ * the body and reads no query parameter: its closed set is empty.
+ */
+export const COMPANY_COVERAGE_QUERY_PARAMS: readonly string[] = [];
+
+/**
  * [#41279] `GET {basePath}/security/positions/:name/object-access` reads one
  * query parameter, `includeEveryone` (`true` or `false`): its closed set
  * (AGENTS.md, route rule 5).
@@ -474,8 +480,8 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
      *   GET {basePath}/security/my-delegable-scope
      *
      * The read half of the delegated-admin gate, shaped for a picker: the
-     * business units the caller may place people into and the positions
-     * they may assign. A scoped-invitation form narrows its options with
+     * business units the caller may place people into, the positions they
+     * may assign, and which assignments they may take away. A scoped-invitation form narrows its options with
      * this instead of listing the whole tree and letting the user find the
      * boundary by being refused.
      *
@@ -519,7 +525,7 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
         path: `${basePath}/security/my-delegable-scope`,
         handler: delegableHandler,
         metadata: {
-            summary: "The caller's delegable scope: business units they may place into and positions they may assign (ADR-0090 D12 / ADR-0105 D8)",
+            summary: "The caller's delegable scope: business units they may place into, positions they may assign and assignments they may take away (ADR-0090 D12 / ADR-0105 D8)",
             tags: ['security'],
         },
     });
@@ -592,6 +598,82 @@ export function registerSecurityExplainEndpoints(this: SecurityExplainRouteHost,
         handler: effectiveAccessHandler,
         metadata: {
             summary: "A user's effective permission sets, each with its origin: default binding, position, direct grant or derived standing (ADR-0090 D6/D12)",
+            tags: ['security'],
+        },
+    });
+
+    /**
+     * [ADR-0117 D6] Which companies the posts of the caller's organization
+     * cover, for the screens that assign a post and show a person's access.
+     *
+     *   POST {basePath}/security/company-coverage
+     *
+     * A read; POST because it names up to 200 units and 200 people. The body is
+     * `CompanyCoverageRequestSchema`, which refuses a key it does not have.
+     * Relays the security service's `describeCompanyCoverage`, whose docblock is
+     * the contract: who is told about which unit and which person is decided
+     * there, and what the caller is not told answers `null`, everything for a
+     * caller with no active organization. So this door has no `403` of its own.
+     */
+    const companyCoverageHandler = async (req: any, res: any) => {
+        try {
+            const environmentId = isScoped ? req.params?.environmentId : undefined;
+            const context = await this.resolveExecCtx(environmentId, req);
+            if (this.enforceAuth(req, res, context)) return;
+            if (!context?.userId) {
+                return respondError(
+                    res, 401, 'UNAUTHORIZED',
+                    'The company-coverage endpoint requires an authenticated caller.',
+                );
+            }
+            const unknownQuery = unknownQueryParamRefusalMessage(req.query, COMPANY_COVERAGE_QUERY_PARAMS);
+            if (unknownQuery !== undefined) return respondError(res, 400, 'VALIDATION_ERROR', unknownQuery);
+            const { CompanyCoverageRequestSchema } = await import('@objectstack/spec/security');
+            const parsed = CompanyCoverageRequestSchema.safeParse(req.body ?? {});
+            if (!parsed.success) {
+                return respondError(
+                    res, 400, 'VALIDATION_FAILED',
+                    `Invalid company-coverage request — ${parsed.error.issues
+                        .map((issue) => (issue.path.length > 0 ? `${issue.path.join('.')}: ${issue.message}` : issue.message))
+                        .join('; ')}`,
+                );
+            }
+
+            const svc = await resolveService(environmentId, req);
+            if (!svc || typeof svc.describeCompanyCoverage !== 'function') {
+                return respondError(
+                    res, 501, 'NOT_IMPLEMENTED',
+                    'Company coverage is not available on this deployment (no security service with describeCompanyCoverage).',
+                );
+            }
+
+            res.json(await svc.describeCompanyCoverage(parsed.data, context));
+        } catch (error: any) {
+            if (respondUnresolvable(res, error)) return;
+            const refusal = classifiedRefusalAnswer(error);
+            if (refusal) {
+                const code = typeof refusal.body.code === 'string'
+                    ? refusal.body.code as ErrorCode
+                    : standardErrorCodeForHttpStatus(refusal.status);
+                return respondError(res, refusal.status, code, String(refusal.body.error ?? ''));
+            }
+            logError('[REST] Company coverage error:', error);
+            // A fault's own words stay in the log.
+            const fault = sandboxFaultAnswer(error);
+            if (fault) {
+                const nested = nestedRefusalEnvelope(fault);
+                return respondError(res, nested.status, nested.code, nested.message);
+            }
+            respondError(res, 500, 'INTERNAL_ERROR', 'Internal server error');
+        }
+    };
+
+    this.routeManager.register({
+        method: 'POST',
+        path: `${basePath}/security/company-coverage`,
+        handler: companyCoverageHandler,
+        metadata: {
+            summary: "Which companies the posts of the caller's organization cover, by business unit and by person (ADR-0117 D6)",
             tags: ['security'],
         },
     });

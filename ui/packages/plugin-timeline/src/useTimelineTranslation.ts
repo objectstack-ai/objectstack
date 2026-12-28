@@ -27,6 +27,11 @@ export const TIMELINE_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'timeline.bucket.later': 'Later',
   'timeline.bucket.noDate': 'No date',
   'timeline.bucket.unassigned': 'Unassigned',
+  'timeline.loadError': 'Error loading timeline: {{message}}',
+  'timeline.loading': 'Loading timeline…',
+  'timeline.itemTitle': 'Timeline Item',
+  'list.pullToRefresh': 'Pull to refresh',
+  'list.refreshing': 'Refreshing…',
   // `d9580f464` — the five `timeline.relative.*` rows are retired as residue.
   // They had no `en` leaf and no call site anywhere in the tree, so `fallbackT`
   // could never be asked for one: they rendered for nobody. Day-granularity

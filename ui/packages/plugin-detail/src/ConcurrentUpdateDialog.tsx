@@ -31,6 +31,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { AlertTriangle } from 'lucide-react';
+import { formatDateTime, toDisplayDate } from '@object-ui/core';
 import { interpolateNames, useDisplayLocale } from '@object-ui/i18n';
 import { useDetailTranslation } from './useDetailTranslation';
 
@@ -96,19 +97,21 @@ const formatValue = (value: unknown): string => {
   }
 };
 
+/**
+ * A version with a clock and no zone, `YYYY-MM-DD HH:mm:ss.SSS`. It is UTC, as
+ * the server reads the same shape; `Date` alone would read the browser's zone.
+ */
+const ZONELESS_VERSION_RE = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
+
+/**
+ * The other save's time, in the face every `datetime` cell on the page behind
+ * the dialog draws, so the two read the same: the display zone the host
+ * declared, and the DECLARED `locale`, never the machine's (objectui#9786).
+ */
 const formatTimestamp = (raw: unknown, locale: string): string | null => {
   if (typeof raw !== 'string' || raw.length === 0) return null;
-  // Backend ships SQL-style "YYYY-MM-DD HH:mm:ss.SSS"; normalise so Date parses it cross-browser.
-  const iso = /\d{4}-\d{2}-\d{2}[ T]/.test(raw) ? raw.replace(' ', 'T') : raw;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  try {
-    // The tag is DECLARED (objectui#9786) — a bare call formats in the
-    // machine's locale, which is neither the tenant's nor the user's channel.
-    return d.toLocaleString(locale);
-  } catch {
-    return d.toISOString();
-  }
+  const date = toDisplayDate(raw.replace(ZONELESS_VERSION_RE, '$1T$2Z'));
+  return Number.isNaN(date.getTime()) ? null : formatDateTime(date, { locale, style: 'compact' });
 };
 
 export const ConcurrentUpdateDialog: React.FC<ConcurrentUpdateDialogProps> = ({

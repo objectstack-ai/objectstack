@@ -25,6 +25,12 @@
 //       the stable sweep reads release.yml's runs (release-pending-publish.mjs
 //       `collectWaitingRuns` and `collectPublishRuns`). Reads only; a read it
 //       cannot complete is NOT MEASURED, never "clear".
+//   node scripts/ci/snapshot-next.mjs name-version
+//       right before `changeset version --snapshot next`: reads every member's
+//       versions on npm, names the day's next free number, and writes the
+//       `snapshot` block that makes the version step write
+//       `X.Y.Z-next.YYYYMMDD.N` (header, "The version"). Workspace only; the
+//       lane commits none of it.
 //   node scripts/ci/snapshot-next.mjs record-commit --commit SHA
 //       after `changeset version --snapshot next`, before the guard: writes
 //       `gitHead: SHA` into every publishable manifest, the way TypeScript's
@@ -38,12 +44,13 @@
 //       packed manifests, since pnpm substitutes `workspace:*` at pack time --
 //       when a packed manifest still carries a `workspace:` range or a range on
 //       a group member that the snapshot version does not satisfy, or (with
-//       `--commit`) records a `gitHead` other than SHA.
+//       `--commit`) records a `gitHead` other than SHA. It also asks npm once
+//       more, and fails when any member already has the snapshot version there.
 //   node scripts/ci/snapshot-next.mjs verify --record FILE --version V
 //       after the publish: every member's `next` is V and `latest` did not move.
 //   node scripts/ci/snapshot-next.mjs dry-run [--main-ref REF] [--keep]
 //       the rehearsal: the registry reading of `preflight` (reported, not
-//       stopped on), then the bare `changeset version --snapshot next`, then
+//       stopped on), then `name-version`, the bare `changeset version --snapshot next`,
 //       `guard` with the pack, then the tree put back. Publishes nothing and
 //       needs no npm token. Run locally or by the lane before the approval.
 //       It refuses a dirty tree and owns the tree while it runs: the restore
@@ -60,6 +67,11 @@
 //       untouched), never the calling run. A read the API would not answer
 //       after the retries defers to tomorrow's run: nothing judged, nothing
 //       cancelled, a warning. `--dry-run` prints the verdict and sends no POST.
+//   node scripts/ci/snapshot-next.mjs publish-mode
+//       the preflight's last step: answers `automatic` or `approval` (header,
+//       "The publish mode"). Reads AUTOPUBLISH_SWITCH, GITHUB_EVENT_NAME and
+//       GITHUB_RUN_ATTEMPT, and
+//       -- on the schedule with the switch on -- both environments' protection.
 //   node scripts/ci/snapshot-next.mjs --self-test
 //
 //   SNAPSHOT_NEXT_ROOT=DIR  the tree every mode reads and versions, when this
@@ -135,6 +147,31 @@
 // refused. The hour itself is release.yml's to argue, at its `schedule:` block;
 // nothing here spells it.
 //
+// ## The version (ADR-0125, amendment of 2026-12-28, #46435)
+//
+// `X.Y.Z-next.YYYYMMDD.N`, say `19.1.0-next.20261228.1`: the stable version the
+// pending changesets add up to (the number the Version Packages PR shows), the
+// UTC date `name-version` reads, and the day's number, from 1. Changesets has no
+// date-only placeholder, so `name-version` writes the date and the number into
+// the `snapshot` block of the runner's `.changeset/config.json`.
+//
+// N is one more than the highest N ANY member has on npm for that date, over
+// every X.Y.Z. A publish that stopped half way has therefore used its number,
+// and the snapshot that repairs it gets a new one. That matters because
+// `changeset publish` skips a version npm already has: a second build under a
+// used number would complete the first one's group with other code. A read can
+// be minutes old, and the build runs in between, so `guard` asks npm again and
+// refuses a version any member already has.
+//
+// `X.Y.Z-next.N`, a release-candidate cycle's version, has one number after
+// `next` and never matches SNAPSHOT_VERSION. ⚠️ Semver puts a snapshot of a
+// version ABOVE that version's candidates (20261228 > 0), so a caret range on
+// a candidate can resolve to an older snapshot. Some of ours are carets: 27
+// published members name others as `workspace:^`, packed as `^<version>`. The
+// same carets let a snapshot's dependencies move to later snapshots and then to
+// stable releases. Both are accepted costs of the amendment; the guard asks
+// that a range admits THIS snapshot, not that it admits nothing else.
+//
 // ## Where the tooling runs from
 //
 // The preflight selects a commit OLDER than main's tip by construction (the
@@ -188,22 +225,69 @@
 // `snapshotCardIdentity`, the full-run card's own filer and de-dup -- no second
 // filer). The same card files on a publish that fails AFTER the approval, a
 // half-finished publish included: the fix is a fresh complete snapshot with a
-// new timestamp, never a republish into it and never a touch of `latest`. A
+// new number, never a republish into it and never a touch of `latest`. A
 // success files nothing; a quiet skip files nothing; GitHub mails a scheduled
 // run's failure to the cron's author alone, so nothing here relies on that mail.
+//
+// ## The publish mode (ADR-0125, amendment of 2026-12-28)
+//
+// `approval` holds the snapshot job at `release`, as the lines above describe.
+// `automatic` runs it in NEXT_ENVIRONMENT, which has no reviewer, and with no npm
+// token: the job proves to npm who it is (below). `judgePublishMode` answers `automatic` only for the
+// FIRST attempt of a SCHEDULED run (a re-run is a person's act, and an old run
+// could put older code on `next`) with the switch exactly `true`, once the settings were read and
+// hold:
+//   - NEXT_ENVIRONMENT exists and admits the branch `main` alone. A job that
+//     names an environment that does not exist CREATES it, with no protection,
+//     so "missing" must be found here and not by the job;
+//   - `release` still has a required reviewer (ADR-0125 D3). The two are read
+//     together because the settings are edited together: reviewers taken off
+//     the wrong environment would release stable versions by themselves.
+// A setting that does not hold, and one that could not be read, is an UNEXPECTED
+// refusal: nothing is published, by either mode, and the card files. It never
+// falls back to `approval` in silence, which would read as a lane that works.
+//
+// The snapshot job's guard step asks for the event, the attempt and the switch
+// again (AUTOMATIC_GUARD): "Re-run failed jobs" carries the mode of the
+// first attempt, and a job can queue while somebody turns the switch off.
+//
+// `releaseGateWiring` holds the other half in CI, over every workflow of the
+// repository: `publish` stays at the literal `environment: release`, and nothing
+// but the snapshot job names NEXT_ENVIRONMENT, may ask GitHub for an identity
+// (`id-token: write`), or picks its environment by an expression (one could
+// evaluate to NEXT_ENVIRONMENT). npm cannot hold a trusted publisher to one
+// dist-tag, so this is what stands between the unattended publish and `latest`,
+// with `guard` and the review of workflow changes.
+//
+// ## Publishing without a token (ADR-0125, amendment of 2026-12-28, #46481)
+//
+// In the automatic mode npm's own command exchanges GitHub's identity of the job
+// for a credential that is good for one package, where npm has the job
+// registered for it (npm's "trusted publishing"; scripts/ci/npm-trust-next.mjs
+// registers). When npm refuses the exchange its command says nothing and goes on
+// with whatever token it finds, so two things are checked in the job BEFORE the
+// version step, by `trusted-publishing`:
+//   - nothing else could publish: no npm token in the environment or in an
+//     `.npmrc`; and the tools and manifests are what npm asks for (its version,
+//     Node's, a runner of GitHub's own, `repository.url`);
+//   - npm grants a credential for EVERY member of the group. One that is not
+//     registered, or whose registration has lapsed, would be found half way
+//     through the publish otherwise. All refused members are named at once.
+// It publishes nothing, and it never prints an identity or a credential.
 //
 // ⛔ Nothing here publishes, tags, pushes or writes a dist-tag. `dry-run` runs the
 // version step, `record-commit` and `changeset pack` in the working tree and puts
 // the tree back; `supersede` cancels one kind of waiting run and writes nothing
 // else; `stable-lane` reads and cannot write (its client refuses every non-GET).
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import semver from 'semver';
+import YAML from 'yaml';
 import { boardReadBudget } from '../board-read.mjs';
 import { EXIT_FINDINGS, EXIT_PREREQUISITE_NOT_MET } from '../import-prerequisite.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
@@ -215,6 +299,7 @@ import { ANCHOR_PACKAGE } from '../release-verify-npm.mjs';
 // The five expected refusals, spelled ONCE, where the card's case judgement
 // reads them too (header, "The quiet skip").
 import { SNAPSHOT_EXPECTED_REFUSALS } from './scheduled-full-run.mjs';
+import { atLeast, environmentProblems, isOurTrust, main as trustMain, membersToRegister, parseTrustList, TRUST, TRUST_NPM_MIN, TRUST_SCRIPT, trustArgs } from './npm-trust-next.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The tree this script reads and versions (header, "Where the tooling runs
@@ -226,7 +311,8 @@ export function laneRoot(env = process.env) {
   return env[ROOT_ENV] ? resolve(env[ROOT_ENV]) : resolve(HERE, '../..');
 }
 const REPO_ROOT = laneRoot();
-const RELEASE_WORKFLOW = resolve(HERE, '../../.github/workflows/release.yml');
+const WORKFLOWS_DIR = resolve(HERE, '../../.github/workflows');
+const RELEASE_WORKFLOW = join(WORKFLOWS_DIR, 'release.yml');
 const PUBLISH_SCRIPT = resolve(HERE, '../release-snapshot-publish.sh');
 
 // The one dist-tag this lane writes, and the one command that writes it -- the
@@ -242,12 +328,11 @@ export const PUBLISH_SCRIPT_CALL = 'bash scripts/release-snapshot-publish.sh';
 export const PUBLISH_LINE = `${PUBLISH_COMMAND} || publish_status=$?`;
 export const VERSION_COMMAND = 'changeset version --snapshot next';
 
-// The version `changeset version --snapshot next` writes with this repository's
-// `.changeset/config.json` (no `snapshot` block): `0.0.0-<tag>-<UTC datetime>`,
-// the template-less default of @changesets/assemble-release-plan. `0.0.0` puts a
-// snapshot below every stable version, which is what lets the stable lane's
-// dist-tag step move `next` up to each new stable (ADR-0125 amendment, line 7).
-export const SNAPSHOT_VERSION = /^0\.0\.0-next-\d{14}$/;
+// The version the version step writes once `name-version` has run (header, "The
+// version"). A snapshot sits below the stable version it leads up to, so the
+// stable lane's dist-tag step (scripts/release-dist-tags.mjs) moves `next` up
+// when that version ships, and leaves alone a `next` that is already ahead of it.
+export const SNAPSHOT_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-next\.(\d{8})\.([1-9]\d*)$/;
 
 // The @changesets/cli major whose publish rule (point 1 of the header) was read.
 export const CHANGESETS_CLI_MAJOR = 3;
@@ -276,6 +361,7 @@ export const LANE_TOOLING_CALL = `node "${LANE_TOOLING_DIR}/scripts/ci/snapshot-
 export const ROOT_ENV_LINE = `${ROOT_ENV}: \${{ github.workspace }}`;
 // The preflight job's other two refusing calls, and the recorded commit.
 export const STABLE_LANE_CALL = `${LANE_TOOLING_CALL} stable-lane --workflow release.yml`;
+export const NAME_VERSION_CALL = `${LANE_TOOLING_CALL} name-version`;
 export const RECORD_COMMIT_CALL = `${LANE_TOOLING_CALL} record-commit --commit "$COMMIT"`;
 // The quiet skip's switch, and how release.yml spells it on the preflight job's
 // refusing steps: present on the schedule, absent on a dispatch, by one
@@ -293,6 +379,53 @@ export const DAILY_CRON = /^\d{1,2} \d{1,2} \* \* \*$/;
 // find a waiting snapshot prompt; the self-test holds release.yml's `name:` to
 // render inside it and outside PUBLISH_JOB_NAME.
 export const SNAPSHOT_JOB_NAME = /^Snapshot next of main ([0-9a-f]{12}) \(awaiting approval\)$/;
+// The publish mode (header): the two environments, the approved mode's token,
+// the switch, and how release.yml spells each on the snapshot job. ⛔ Only the
+// exact word `automatic` leaves `release`, so an empty mode is held.
+export const STABLE_ENVIRONMENT = 'release';
+export const NEXT_ENVIRONMENT = TRUST.environment;
+export const AUTOPUBLISH_VARIABLE = 'OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED';
+export const PUBLISH_JOB = 'publish';
+const MODE_OUTPUT = `needs.${PREFLIGHT_JOB}.outputs.publish-mode`;
+export const ENVIRONMENT_LINE = `environment: \${{ ${MODE_OUTPUT} == 'automatic' && '${NEXT_ENVIRONMENT}' || '${STABLE_ENVIRONMENT}' }}`;
+export const SNAPSHOT_NAME_LINE = `name: Snapshot next of main \${{ needs.${PREFLIGHT_JOB}.outputs.commit-short }} \${{ ${MODE_OUTPUT} == 'automatic' && '(automatic)' || '(awaiting approval)' }}`;
+export const TOKEN_LINE = `NPM_TOKEN: \${{ ${MODE_OUTPUT} != 'automatic' && secrets.NPM_TOKEN || '' }}`;
+// The guard step's condition, and the step env it reads.
+export const AUTOMATIC_GUARD = Object.freeze([
+  `if [ "\${PUBLISH_MODE}" = 'automatic' ]; then`,
+  `if [ "\${EVENT_NAME}" != 'schedule' ] || [ "\${RUN_ATTEMPT}" != '1' ]; then`,
+  'echo "refusal=automatic-withheld" >> "$GITHUB_OUTPUT"',
+  '<error>',
+  'exit 1',
+  'fi',
+  `if [ "\${AUTOPUBLISH_SWITCH}" != 'true' ]; then`,
+  '<error>',
+  'exit 1',
+  'fi',
+  'fi',
+]);
+export const AUTOMATIC_GUARD_ENV = Object.freeze([
+  `PUBLISH_MODE: \${{ ${MODE_OUTPUT} }}`,
+  `AUTOPUBLISH_SWITCH: \${{ vars.${AUTOPUBLISH_VARIABLE} }}`,
+  'RUN_ATTEMPT: ${{ github.run_attempt }}',
+  'EVENT_NAME: ${{ github.event_name }}',
+]);
+export const PUBLISH_MODE_CALL = `${LANE_TOOLING_CALL} publish-mode`;
+// Publishing without a token (header): the check, the condition release.yml puts
+// on it, and the publish step's shell, which hands each mode its own way in.
+export const TRUSTED_CALL = `${LANE_TOOLING_CALL} trusted-publishing`;
+export const TRUSTED_IF = `if: ${MODE_OUTPUT} == 'automatic'`;
+export const PUBLISH_STEP_RUN = Object.freeze([
+  'set -euo pipefail',
+  `if [ "\${PUBLISH_MODE}" != 'automatic' ]; then`,
+  'unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN',
+  `printf '//registry.npmjs.org/:_authToken=%s\\n' "$NPM_TOKEN" >> "$HOME/.npmrc"`,
+  'fi',
+  PUBLISH_SCRIPT_CALL,
+]);
+// npm's documented floors for trusted publishing (docs.npmjs.com/trusted-publishers).
+export const TRUSTED_NPM_MIN = '11.5.1';
+export const TRUSTED_NODE_MIN = '22.14.0';
 // The stable lane's jobs that a snapshot dispatch must not start.
 export const STABLE_JOBS = Object.freeze(['release-integrity', 'full-battery', 'publish', 'docker']);
 // Every job the daily snapshot cron must leave skipped: the stable lane, the
@@ -305,6 +438,7 @@ const PRE_JSON = '.changeset/pre.json';
 
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org';
 const REQUEST_TIMEOUT_MS = 15_000;
+const REGISTRY_ATTEMPTS = 3;
 const DEP_FIELDS = Object.freeze(['dependencies', 'peerDependencies', 'optionalDependencies']);
 const ALL_DEP_FIELDS = Object.freeze([...DEP_FIELDS, 'devDependencies']);
 
@@ -487,6 +621,33 @@ export function writeStepOutputs(outputs, env = process.env) {
   return true;
 }
 
+/** The UTC date a snapshot carries: `YYYYMMDD`. */
+export function snapshotDate(now) {
+  return new Date(now).toISOString().slice(0, 10).replaceAll('-', '');
+}
+
+/**
+ * The day's next free number (header, "The version") -- pure. `states` is the
+ * group as read from npm, a member never published being `null`.
+ */
+export function nextSnapshotNumber(states, date) {
+  let highest = 0;
+  for (const state of Object.values(states)) {
+    for (const version of state?.versionList ?? []) {
+      const m = SNAPSHOT_VERSION.exec(version);
+      if (m && m[1] === date) highest = Math.max(highest, Number(m[2]));
+    }
+  }
+  return highest + 1;
+}
+
+/** The members that already have `version` on npm: publishing it again would mix two builds. */
+export function takenVersionProblems(states, version) {
+  const taken = Object.keys(states).filter((name) => states[name]?.versionList?.includes(version)).sort();
+  if (taken.length === 0) return [];
+  return [`${version} is already on npm for ${taken.length} of ${Object.keys(states).length} member(s) (${taken.slice(0, 3).join(', ')}${taken.length > 3 ? ', ...' : ''}). \`changeset publish\` would skip those and add this build's packages beside them. Start a new snapshot; it takes the next number.`];
+}
+
 /** The versions the snapshot step wrote, judged as ONE snapshot of the whole group. */
 export function versionProblems(packages) {
   const problems = [];
@@ -494,7 +655,7 @@ export function versionProblems(packages) {
   for (const { name, version } of packages) {
     versions.add(version);
     if (!SNAPSHOT_VERSION.test(String(version))) {
-      problems.push(`${name}@${version} is not a \`next\` snapshot version (expected 0.0.0-next-YYYYMMDDHHMMSS). Either the version step did not run, or it found no changeset to version.`);
+      problems.push(`${name}@${version} is not a \`next\` snapshot version (expected X.Y.Z-next.YYYYMMDD.N). Either the version step did not run, it ran without \`name-version\`, or it found no changeset to version.`);
     }
   }
   if (packages.length === 0) problems.push('no publishable package was found, so there is nothing to judge -- refusing to pass over nothing');
@@ -573,7 +734,8 @@ export function packedManifestProblems(manifest, { name, version, fixedNames, co
       }
       if (!DEP_FIELDS.includes(field) || !fixed.has(dep)) continue;
       internal += 1;
-      if (!semver.validRange(range) || !semver.satisfies(version, range, { includePrerelease: true })) {
+      // npm's own reading, so no `includePrerelease`: `^18.0.0` never installs 18.4.0-next.*.
+      if (!semver.validRange(range) || !semver.satisfies(version, range)) {
         problems.push(`${name}: ${field}.${dep} is ${JSON.stringify(range)}, which the snapshot ${version} does not satisfy -- an install of ${name}@next would not resolve ${dep}@next`);
       }
     }
@@ -586,23 +748,36 @@ export function packedManifestProblems(manifest, { name, version, fixedNames, co
 // ---------------------------------------------------------------------------
 
 /**
- * One package's registry state: `{ distTags, versions }`, `null` when the
+ * One GET of the registry. A request that got no answer at all is sent again,
+ * twice at most. The dry run needs it (#46544, the first run of the #46435
+ * format): it reads npm, holds the event loop for minutes in the version step,
+ * and reads again, and the first request on each pooled connection npm has
+ * closed meanwhile fails with `fetch failed`. ⛔ An HTTP status is an answer
+ * and is never asked twice; a request that ran out of time is not repeated.
+ */
+async function registryGet(url, accept, { fetchImpl, timeoutMs, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetchImpl(url, { headers: { Accept: accept, 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      if (attempt === REGISTRY_ATTEMPTS || err?.name === 'TimeoutError') {
+        throw new RegistryUnreadable(`GET ${url} -- ${err.message}${err.cause?.code ? ` (${err.cause.code})` : ''}, attempt ${attempt} of ${REGISTRY_ATTEMPTS}`);
+      }
+      await sleep(attempt * 500);
+    }
+  }
+}
+
+/**
+ * One package's registry state: `{ distTags, versions, versionList }`, `null` when the
  * package has never been published (the abbreviated packument answers 404),
  * and a `RegistryUnreadable` throw when the registry did not answer. The
  * dist-tags endpoint is not used: for a scoped package that was never
  * published it answers 401, which cannot be told from a refusal to read.
  */
-export async function readRegistryState(name, { registry = DEFAULT_REGISTRY, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+export async function readRegistryState(name, { registry = DEFAULT_REGISTRY, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS, sleep } = {}) {
   const url = `${registry.replace(/\/$/, '')}/${name.replace('/', '%2F')}`;
-  let res;
-  try {
-    res = await fetchImpl(url, {
-      headers: { Accept: 'application/vnd.npm.install-v1+json', 'Cache-Control': 'no-cache' },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    throw new RegistryUnreadable(`GET ${url} -- ${err.message}`);
-  }
+  const res = await registryGet(url, 'application/vnd.npm.install-v1+json', { fetchImpl, timeoutMs, sleep });
   if (res.status === 404) return null;
   if (!res.ok) throw new RegistryUnreadable(`GET ${url} -> HTTP ${res.status}`);
   let body;
@@ -614,7 +789,7 @@ export async function readRegistryState(name, { registry = DEFAULT_REGISTRY, fet
   if (!body || typeof body !== 'object' || typeof body['dist-tags'] !== 'object' || typeof body.versions !== 'object') {
     throw new RegistryUnreadable(`GET ${url} -> no dist-tags / versions in the answer`);
   }
-  return { distTags: { ...body['dist-tags'] }, versions: Object.keys(body.versions).length };
+  return { distTags: { ...body['dist-tags'] }, versions: Object.keys(body.versions).length, versionList: Object.keys(body.versions) };
 }
 
 /**
@@ -625,14 +800,9 @@ export async function readRegistryState(name, { registry = DEFAULT_REGISTRY, fet
  * answer, or answered something other than that version's document -- a
  * version the dist-tags name but the registry will not serve is not an answer.
  */
-export async function readPublishedCommit(name, version, { registry = DEFAULT_REGISTRY, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+export async function readPublishedCommit(name, version, { registry = DEFAULT_REGISTRY, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS, sleep } = {}) {
   const url = `${registry.replace(/\/$/, '')}/${name.replace('/', '%2F')}/${encodeURIComponent(String(version))}`;
-  let res;
-  try {
-    res = await fetchImpl(url, { headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(timeoutMs) });
-  } catch (err) {
-    throw new RegistryUnreadable(`GET ${url} -- ${err.message}`);
-  }
+  const res = await registryGet(url, 'application/json', { fetchImpl, timeoutMs, sleep });
   if (!res.ok) throw new RegistryUnreadable(`GET ${url} -> HTTP ${res.status}`);
   let body;
   try {
@@ -746,6 +916,26 @@ export async function preflight({
 }
 
 /**
+ * `name-version` (header, "The version"): the `snapshot` block the version step
+ * reads, written into the tree's `.changeset/config.json`. A workspace edit the
+ * lane never commits. A member npm did not answer for throws: its number could
+ * be a used one.
+ */
+export async function nameVersion({ root = REPO_ROOT, read = readRegistryState, now = Date.now() } = {}) {
+  const path = join(root, '.changeset/config.json');
+  const config = readJson(path);
+  const group = fixedGroup(config);
+  if (group.problem) throw new Error(group.problem);
+  const { states, unread } = await readGroupStates(group.names, { read });
+  if (unread.length > 0) throw new RegistryUnreadable(`the versions of ${unread.length} member(s) were not read, so which number is free today is unknown: ${unread.slice(0, 3).join('; ')}`);
+  const date = snapshotDate(now);
+  const number = nextSnapshotNumber(states, date);
+  config.snapshot = { useCalculatedVersion: true, prereleaseTemplate: `{tag}.${date}.${number}` };
+  writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+  return { date, number, members: group.names.length };
+}
+
+/**
  * `record-commit` (header, check 5): `gitHead` -- the commit the snapshot is
  * cut from -- written into every publishable manifest after the version step,
  * the way TypeScript's nightly records its commit. A workspace edit the lane
@@ -787,8 +977,8 @@ function npmrcFiles(root, publishable) {
   return out;
 }
 
-/** After the version step: the static checks, the plan, and (with `packDir`) the packed manifests -- their recorded `gitHead` too, with `commit`. */
-export async function guard({ root = REPO_ROOT, packDir = null, env = process.env, commit = null } = {}) {
+/** After the version step: the static checks, the version still free on npm, the plan, and (with `packDir`) the packed manifests -- their recorded `gitHead` too, with `commit`. */
+export async function guard({ root = REPO_ROOT, packDir = null, env = process.env, commit = null, read = readRegistryState } = {}) {
   const problems = [];
   const pre = preModeRefusal(readOptional(join(root, '.changeset/pre.json')));
   if (pre) problems.push(pre);
@@ -806,6 +996,11 @@ export async function guard({ root = REPO_ROOT, packDir = null, env = process.en
 
   const report = { ok: false, version, tag: SNAPSHOT_TAG, members: group.names.length, planned: 0, packed: 0, internalRanges: 0, packages: [], problems };
   if (problems.length > 0 || !version) return report;
+
+  const { states, unread } = await readGroupStates(group.names, { read });
+  if (unread.length > 0) throw new RegistryUnreadable(`whether ${version} is already on npm was not read for ${unread.length} member(s): ${unread.slice(0, 3).join('; ')}`);
+  problems.push(...takenVersionProblems(states, version));
+  if (problems.length > 0) return report;
 
   const scratch = mkdtempSync(join(tmpdir(), 'snapshot-next-plan-'));
   try {
@@ -914,9 +1109,9 @@ function restoreTree(root, untrackedBefore) {
 /**
  * The dry run's early returns -- a reason recorded for every one, as the catch
  * path records it, so the card never says "no reason was recorded by the run".
- * `pre`, `tree`, `hasChangeset` and `env` are injectable for the self-test.
+ * `pre`, `tree`, `hasChangeset`, `name` and `env` are injectable for the self-test.
  */
-export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegistryState, mainRef = MAIN_REF, quietSkip = false, env = process.env, pre: runPreflight = preflight, tree = treeState, hasChangeset = (r) => existsSync(changesetBin(r)) } = {}) {
+export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegistryState, mainRef = MAIN_REF, quietSkip = false, env = process.env, pre: runPreflight = preflight, tree = treeState, hasChangeset = (r) => existsSync(changesetBin(r)), name = nameVersion } = {}) {
   console.log(`snapshot-next dry-run: nothing is published, tagged or pushed; no npm token is read.`);
   const head = run('git', ['rev-parse', 'HEAD'], { cwd: root }).stdout.trim();
   console.log(`tree: ${root} at ${head}`);
@@ -941,6 +1136,8 @@ export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegist
   const packDir = mkdtempSync(join(tmpdir(), 'snapshot-next-pack-'));
   let report;
   try {
+    const named = await name({ root, read });
+    console.log(`name-version: number ${named.number} of ${named.date} (UTC) is free on every member.`);
     console.log(`version: ${VERSION_COMMAND} (bare; never \`pnpm run version\`)`);
     const v = run(changesetBin(root), ['version', '--snapshot', SNAPSHOT_TAG], { cwd: root });
     if (v.status !== 0) {
@@ -958,7 +1155,7 @@ export async function dryRun({ root = REPO_ROOT, keep = false, read = readRegist
     }
     console.log(`version step moved ${moved.length} path(s): ${kinds.manifest} package.json, ${kinds.changelog} CHANGELOG.md, ${kinds.changeset} .changeset/ file(s), ${kinds.other.length} other${kinds.other.length ? ` (${kinds.other.slice(0, 5).join(', ')})` : ''} -- none of it is ever committed.`);
     console.log(`record-commit: gitHead ${head} written into ${recorded} manifest(s) (never committed); the guard reads it back from every packed manifest.`);
-    report = await guard({ root, packDir, commit: head });
+    report = await guard({ root, packDir, commit: head, read });
   } finally {
     if (!keep) restoreTree(root, before);
     rmSync(packDir, { recursive: true, force: true });
@@ -1045,8 +1242,43 @@ export function snapshotWiring(yamlText, publishScriptText) {
     findings.push(`\`${SNAPSHOT_JOB}\`'s name must say it is a \`next\` snapshot and name the main commit from the preflight (got ${JSON.stringify(name)})`);
   }
   if (PUBLISH_JOB_NAME.test(rendered)) findings.push(`\`${SNAPSHOT_JOB}\`'s name matches the stable prompt shape PUBLISH_JOB_NAME, so it would be read as a stable prompt`);
-  if (!has(snap, /^ {4}environment:\s*release\s*$/)) findings.push(`\`${SNAPSHOT_JOB}\` is not held at \`environment: release\``);
+  if (snap.filter((line) => /^ {4}environment:/.test(line)).join('\n') !== `    ${ENVIRONMENT_LINE}`) findings.push(`\`${SNAPSHOT_JOB}\` is not held at \`environment: release\` outside the automatic mode: its environment must be spelled \`${ENVIRONMENT_LINE}\``);
+  if (nameLine !== `    ${SNAPSHOT_NAME_LINE}`) findings.push(`\`${SNAPSHOT_JOB}\`'s name must say whether it waits for an approval, spelled \`${SNAPSHOT_NAME_LINE}\``);
+  if (snap.filter((line) => /\bNPM_TOKEN:/.test(line)).join('\n') !== `          ${TOKEN_LINE}`) findings.push(`\`${SNAPSHOT_JOB}\` must hand the publish the stable token outside the automatic mode and none in it, spelled \`${TOKEN_LINE}\``);
+  // The guard step, from its name to the next step: the condition, then `exit 1`.
+  const guardStepAt = snap.findIndex((line) => /^ {6}- name: Guard the approved snapshot\b/.test(line));
+  const guardStepEnd = snap.findIndex((line, i) => i > guardStepAt && /^ {6}- /.test(line));
+  const guardStep = guardStepAt === -1 ? [] : snap.slice(guardStepAt, guardStepEnd === -1 ? undefined : guardStepEnd).map((line) => line.trim());
+  const conditionAt = guardStep.indexOf(AUTOMATIC_GUARD[0]);
+  const spelled = guardStep.slice(conditionAt, conditionAt + AUTOMATIC_GUARD.length).map((line) => (/^echo "::error::/.test(line) ? '<error>' : line));
+  if (conditionAt === -1 || spelled.join('\n') !== AUTOMATIC_GUARD.join('\n') || AUTOMATIC_GUARD_ENV.some((line) => !guardStep.includes(line)) || guardStepEnd > snap.findIndex((line) => /setup-workspace\b/.test(line))) findings.push(`\`${SNAPSHOT_JOB}\`'s guard step must refuse an automatic run that is not the first attempt of the schedule with the switch on, before anything is built, spelled as AUTOMATIC_GUARD over ${AUTOMATIC_GUARD_ENV.join(', ')}`);
+  if (!guardStep.includes('id: guard') || !has(snap, /^ {6}refusal: \$\{\{ steps\.guard\.outputs\.refusal \}\}$/)) findings.push(`\`${SNAPSHOT_JOB}\` does not hand on the guard step's \`refusal\`: the card would be rewritten by a run that was withheld`);
+  const modeCalls = pre.map((line, i) => (line.includes(PUBLISH_MODE_CALL) ? i : -1)).filter((i) => i !== -1);
+  if (modeCalls.length !== 1 || modeCalls[0] < pre.findIndex((line) => tooling('dry-run').test(line))) findings.push(`\`${PREFLIGHT_JOB}\` must run \`${PUBLISH_MODE_CALL}\` exactly once, after the dry run`);
+  if (!has(pre, /^ {6}publish-mode: \$\{\{ steps\.publish-mode\.outputs\.publish-mode \}\}$/)) findings.push(`\`${PREFLIGHT_JOB}\` does not hand on the \`publish-mode\` output as its step named it`);
+  if (!has(pre, new RegExp(`^ {10}AUTOPUBLISH_SWITCH: \\$\\{\\{ vars\\.${AUTOPUBLISH_VARIABLE} \\}\\}$`))) findings.push(`\`${PREFLIGHT_JOB}\` does not read the switch from the repository variable \`${AUTOPUBLISH_VARIABLE}\``);
   if (has(pre, /^ {4}environment:/)) findings.push(`\`${PREFLIGHT_JOB}\` carries an environment: its refusals must land before any deployment is queued`);
+
+  // Publishing without a token (header): judged on the parsed job, as GitHub reads it.
+  let job = null;
+  try {
+    job = YAML.parse(String(yamlText)).jobs[SNAPSHOT_JOB];
+  } catch {
+    findings.push('release.yml does not parse, so the steps of the snapshot job are not known');
+  }
+  const steps = job?.steps ?? [];
+  const runOf = (step) => String(step?.run ?? '');
+  const oneLine = (step) => runOf(step).split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+  const holdsPublish = (step) => runOf(step).includes(PUBLISH_SCRIPT_CALL);
+  const publishStep = steps.find(holdsPublish);
+  if (JSON.stringify(Object.entries(job?.permissions ?? {}).sort()) !== JSON.stringify([['contents', 'read'], ['id-token', 'write']])) findings.push(`\`${SNAPSHOT_JOB}\` must hold \`contents: read\` and \`id-token: write\`, and nothing else: without the second the automatic mode cannot publish`);
+  const secretsRead = stringsOf(job).filter((text) => /\$\{\{[\s\S]*\bsecrets\b/i.test(text));
+  if (secretsRead.length !== 1 || secretsRead[0] !== TOKEN_LINE.replace(/^NPM_TOKEN: /, '') || publishStep?.env?.NPM_TOKEN !== secretsRead[0]) findings.push(`\`${SNAPSHOT_JOB}\` must read one secret, in the publish step's \`NPM_TOKEN\`: the automatic mode publishes with no npm token, and npm would fall back to one without a word`);
+  const trustedAt = steps.findIndex((step) => runOf(step).trim() === TRUSTED_CALL);
+  const versionStepAt = steps.findIndex((step) => /\bchangeset version --snapshot next\b/.test(runOf(step)));
+  const installAt = steps.findIndex((step) => /setup-workspace\b/.test(step.uses ?? ''));
+  if (steps.filter((step) => runOf(step).includes('trusted-publishing')).length !== 1 || trustedAt === -1 || `if: ${steps[trustedAt].if}` !== TRUSTED_IF || !(installAt < trustedAt && trustedAt < versionStepAt)) findings.push(`\`${SNAPSHOT_JOB}\` must run \`${TRUSTED_CALL}\` once, under \`${TRUSTED_IF}\`, after the install and before the version step: npm is asked for every package before anything is published`);
+  if (oneLine(publishStep).join('\n') !== PUBLISH_STEP_RUN.join('\n') || publishStep?.env?.PUBLISH_MODE !== `\${{ ${MODE_OUTPUT} }}`) findings.push(`\`${SNAPSHOT_JOB}\`'s publish step must write the token, and give up the job's identity, outside the automatic mode alone, spelled as PUBLISH_STEP_RUN over PUBLISH_MODE`);
 
   // Needs, the status function, the group, the permissions.
   const needs = needsOf(snap);
@@ -1201,7 +1433,7 @@ export function snapshotWiring(yamlText, publishScriptText) {
     const line = pre.find((l) => new RegExp(`^ {6}${key}:`).test(l));
     if (!line) {
       findings.push(`\`${PREFLIGHT_JOB}\` has no \`${key}\` output: the snapshot job, the supersede and the card cannot tell a quiet skip from a pass or a failure`);
-    } else if (['commit', 'stable-lane', 'preflight', 'dry-run'].some((step) => !line.includes(`steps.${step}.outputs.${key}`))) {
+    } else if (['commit', 'stable-lane', 'preflight', 'dry-run', ...(key === 'reason' ? ['publish-mode'] : [])].some((step) => !line.includes(`steps.${step}.outputs.${key}`))) {
       findings.push(`\`${PREFLIGHT_JOB}\`'s \`${key}\` output must read every refusing step (commit, stable-lane, preflight, dry-run): ${line.trim()}`);
     }
   }
@@ -1236,6 +1468,9 @@ export function snapshotWiring(yamlText, publishScriptText) {
       if (!/ --commit /.test(call)) findings.push(`\`${job}\` runs the preflight without \`--commit\` (\`${call.trim()}\`): the same-commit check would not be read`);
     }
   }
+  const nameCalls = snap.filter((line) => line.includes(NAME_VERSION_CALL));
+  const nameAt = at(snap, new RegExp(escapeRe(NAME_VERSION_CALL)));
+  if (nameCalls.length !== 1 || nameAt > versionAt || nameAt < at(snap, tooling('preflight'))) findings.push(`\`${SNAPSHOT_JOB}\` must run \`${NAME_VERSION_CALL}\` exactly once, after its preflight and before the version step (found ${nameCalls.length}): without it the version step writes \`0.0.0-next-<datetime>\``);
   const recordCommitAt = at(snap, new RegExp(escapeRe(RECORD_COMMIT_CALL)));
   if (recordCommitAt === -1) findings.push(`\`${SNAPSHOT_JOB}\` never runs \`${RECORD_COMMIT_CALL}\`: the snapshot would record no commit, and tomorrow's same-commit check could not read it back`);
   else if (!(versionAt < recordCommitAt && recordCommitAt < guardAt)) findings.push(`\`${SNAPSHOT_JOB}\` must run \`record-commit\` after the version step and before the guard`);
@@ -1245,15 +1480,15 @@ export function snapshotWiring(yamlText, publishScriptText) {
   if (!readsRefusal(ifText)) findings.push(`\`${SNAPSHOT_JOB}\`'s \`if:\` does not require \`needs.${PREFLIGHT_JOB}.outputs.refusal == ''\`: a quiet skip is a GREEN preflight, and it would queue a prompt`);
   if (supersedeJob && !readsRefusal(guardClock(supersedeJob).text)) findings.push(`\`${SUPERSEDE_JOB}\`'s \`if:\` does not require \`needs.${PREFLIGHT_JOB}.outputs.refusal == ''\`: a quiet skip would cancel yesterday's prompt with nothing to replace it`);
 
-  // The card (header; ruled item 4): one job, two cases, the full-run card's filer.
+  // The card (header; ruled item 4): one job, three cases, the full-run card's filer.
   if (!cardJob) {
     findings.push(`release.yml has no \`${CARD_JOB}\` job: an unexpected refusal, or a publish that fails after the approval, would reach nobody (GitHub mails a scheduled run's failure to the cron's author alone)`);
   } else {
     const card = codeLines(cardJob);
     const clock = clocks[CARD_JOB];
     if (!/^(always\(\)|!cancelled\(\)) &&/.test(clock.text)) findings.push(`\`${CARD_JOB}\`'s \`if:\` must open with \`always() &&\` (or \`!cancelled() &&\`): it files on a FAILED preflight or snapshot job, which \`success()\` never reaches`);
-    if (!/needs\.snapshot-next-preflight\.result == 'failure'/.test(clock.text) || !readsRefusal(clock.text) || !/needs\.snapshot-next\.result == 'failure'/.test(clock.text)) {
-      findings.push(`\`${CARD_JOB}\`'s \`if:\` must name its two cases -- a failed preflight whose \`refusal\` output is empty (unexpected), or a failed snapshot job (a publish failure after the approval) -- and no other (if: ${clock.text || 'none'})`);
+    if (!/needs\.snapshot-next-preflight\.result == 'failure'/.test(clock.text) || !readsRefusal(clock.text) || !/needs\.snapshot-next\.result == 'failure' && needs\.snapshot-next\.outputs\.refusal == ''/.test(clock.text) || !/needs\.snapshot-next\.result == 'cancelled' && needs\.snapshot-next\.outputs\.version != ''/.test(clock.text)) {
+      findings.push(`\`${CARD_JOB}\`'s \`if:\` must name its three cases -- a failed preflight whose \`refusal\` output is empty (unexpected), or a failed snapshot job whose \`refusal\` output is empty (a publish failure), or one cancelled after its \`version\` output was set -- and no other (if: ${clock.text || 'none'})`);
     }
     const cardNeeds = needsOf(card);
     if ([...cardNeeds].sort().join() !== [PREFLIGHT_JOB, SNAPSHOT_JOB].sort().join()) findings.push(`\`${CARD_JOB}\` must need \`${PREFLIGHT_JOB}\` and \`${SNAPSHOT_JOB}\`, nothing else (needs: ${cardNeeds.join(', ') || 'none'})`);
@@ -1262,7 +1497,7 @@ export function snapshotWiring(yamlText, publishScriptText) {
     if (!has(card, /^ {6}contents:\s*read\s*$/) || has(card, /^ {6}contents:\s*write\b/)) findings.push(`\`${CARD_JOB}\` must hold \`contents: read\` and nothing more for contents`);
     if (has(card, /^ {6}actions:\s*write\b/)) findings.push(`\`${CARD_JOB}\` holds \`actions: write\`: a card filer cancels nothing`);
     if (!has(card, new RegExp(escapeRe(CARD_STEP_MODULE))) || !has(card, new RegExp(`\\b${CARD_STEP}\\b`))) findings.push(`\`${CARD_JOB}\` must file through \`${CARD_STEP}\` of \`${CARD_STEP_MODULE}\` -- the full-run card's own filer and de-dup, never a second filer`);
-    for (const key of ['SNAPSHOT_CARD_PREFLIGHT_RESULT', 'SNAPSHOT_CARD_PREFLIGHT_REFUSAL', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT']) {
+    for (const key of ['SNAPSHOT_CARD_PREFLIGHT_RESULT', 'SNAPSHOT_CARD_PREFLIGHT_REFUSAL', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_SNAPSHOT_REFUSAL', 'SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT', 'SNAPSHOT_CARD_VERSION']) {
       if (!has(card, new RegExp(`^ {10}${key}:`))) findings.push(`\`${CARD_JOB}\` hands the filer no \`${key}\`: the card could not judge its case, or could not give the reason, the run and the candidate commit`);
     }
     if (has(card, /^\s*continue-on-error:\s*true\b/)) findings.push(`\`${CARD_JOB}\` sets continue-on-error, so a card that did not file cannot conclude failure`);
@@ -1271,6 +1506,200 @@ export function snapshotWiring(yamlText, publishScriptText) {
     }
   }
   return findings;
+}
+
+/** Every workflow of the repository, by file name. */
+function readWorkflows(dir = WORKFLOWS_DIR) {
+  return new Map(readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).map((name) => [name, readFileSync(join(dir, name), 'utf8')]));
+}
+
+/** A command that publishes to npm, in a workflow's `run:` text. */
+const PUBLISHING_COMMAND = /\brelease-(snapshot-)?publish\.sh\b|(\bchangeset|@changesets\/cli(@[^\s"']+)?)["']?\s+publish\b|\b(npm|pnpm|yarn|bun)(\s+(run|exec|--?[\w-]+(=\S+|\s+[^\s-]\S*)?))*\s+(publish|release)(?=\s|$|['\";)&|])/m;
+/** Every string under a parsed node, keys left out. */
+const stringsOf = (node) => (typeof node === 'string' ? [node] : node && typeof node === 'object' ? Object.values(node).flatMap(stringsOf) : []);
+/** A `run:` text without its whole-line shell comments and the lines that only print. */
+const commandsOf = (run) => String(run).split('\n').filter((line) => !/^\s*(#|echo\b[^;&|]*$)/.test(line)).join('\n');
+
+/**
+ * The stable gate, over every workflow (header, "The publish mode"): the stable
+ * publish at the literal `environment: release`, and the unattended environment
+ * and GitHub's identity held by the snapshot job alone. Empty means it holds. Judged
+ * on the PARSED documents, so no spelling of a key or a value (a block scalar,
+ * a quoted or escaped name, another indentation, an alias) reads differently
+ * here than it does to GitHub. Environment and secret names are matched without
+ * case, as GitHub matches them. A workflow of another repository is refused
+ * whole: its jobs can name this repository's environments and are not read here.
+ */
+export function releaseGateWiring(workflows) {
+  const findings = [];
+  const parsed = new Map();
+  for (const [file, text] of workflows) {
+    try {
+      const doc = YAML.parse(String(text));
+      if (!doc || typeof doc.jobs !== 'object' || doc.jobs === null) throw new Error('no jobs');
+      parsed.set(file, doc);
+    } catch (err) {
+      findings.push(`${file} could not be read as a workflow, so its environments are not known: ${String(err.message).split('\n')[0]}`);
+    }
+  }
+  const publish = parsed.get('release.yml')?.jobs?.[PUBLISH_JOB];
+  if (!publish) findings.push(`release.yml has no \`${PUBLISH_JOB}\` job`);
+  else if (publish.environment !== STABLE_ENVIRONMENT) findings.push(`\`${PUBLISH_JOB}\` must be held at the literal \`environment: ${STABLE_ENVIRONMENT}\`: it is the stable publish, and no expression may choose its gate`);
+  for (const [file, doc] of parsed) {
+    const { jobs, ...outside } = doc;
+    const secretsIn = (node, where) => {
+      const texts = stringsOf(node).filter((s) => /\$\{\{[\s\S]*\bsecrets\b/i.test(s));
+      if (texts.some((s) => /\bNPM_\w*TOKEN\b/i.test(s))) findings.push(`${where} reads an npm token: only \`${PUBLISH_JOB}\` and \`${SNAPSHOT_JOB}\` may`);
+      if (texts.some((s) => /\btojson\s*\(\s*secrets\s*\)|\bsecrets\s*\.\s*\*|\bsecrets\s*\[(?!\s*'[^']*'\s*\])/i.test(s))) findings.push(`${where} reads its secrets without naming them, so an npm token could be among them`);
+    };
+    // `write-all` holds `id-token: write` too.
+    const identityIn = (permissions, where) => {
+      if (/^write-all$/i.test(String(permissions)) || Object.entries(permissions && typeof permissions === 'object' ? permissions : {}).some(([scope, access]) => /^id-token$/i.test(scope) && !/^(read|none)$/i.test(String(access)))) findings.push(`${where} may ask GitHub for an identity (\`id-token: write\`): only \`${SNAPSHOT_JOB}\` may, whose identity npm publishes with`);
+    };
+    secretsIn(outside, file);
+    identityIn(doc.permissions, `${file}, the whole workflow,`);
+    for (const [job, body] of Object.entries(jobs)) {
+      const where = `${file}, job \`${job}\``;
+      const isSnapshot = file === 'release.yml' && job === SNAPSHOT_JOB;
+      const isStable = file === 'release.yml' && job === PUBLISH_JOB;
+      if (!isSnapshot) identityIn(body?.permissions, where);
+      if (isSnapshot || isStable) {
+        // Their environments and tokens are pinned word for word elsewhere;
+        // here: the snapshot job runs no publish but its own.
+        if (isSnapshot && (body.steps ?? []).some((step) => PUBLISHING_COMMAND.test(commandsOf(step.run ?? '').replaceAll(PUBLISH_SCRIPT_CALL, '')))) findings.push(`${where} runs a publish other than \`${PUBLISH_SCRIPT_CALL}\``);
+        continue;
+      }
+      const environment = body?.environment && typeof body.environment === 'object' ? body.environment.name : body?.environment;
+      if (environment !== undefined && environment !== null && (typeof environment !== 'string' || environment.includes('${{') || environment.trim().toLowerCase() === NEXT_ENVIRONMENT)) findings.push(`${where} picks its environment as ${JSON.stringify(environment)}: outside \`${SNAPSHOT_JOB}\` an environment is a literal, and never \`${NEXT_ENVIRONMENT}\`, which has no reviewer`);
+      if (body?.uses !== undefined && !/^\.\/\.github\/workflows\/[^/]+$/.test(String(body.uses))) findings.push(`${where} calls the workflow ${JSON.stringify(body.uses)} of another repository, whose jobs could name \`${NEXT_ENVIRONMENT}\` unread`);
+      secretsIn(body, where);
+      if ((body?.steps ?? []).some((step) => PUBLISHING_COMMAND.test(commandsOf(step?.run ?? '')))) findings.push(`${where} runs a publishing command: npm is published by \`${PUBLISH_JOB}\`, held at \`${STABLE_ENVIRONMENT}\`, and by \`${SNAPSHOT_JOB}\` alone`);
+    }
+  }
+  return findings;
+}
+
+// ---------------------------------------------------------------------------
+// The publish mode: held for an approval, or automatic through `npm-next`
+// ---------------------------------------------------------------------------
+
+/**
+ * The mode, from the event, the switch and the settings as read -- pure.
+ * `next` and `release` are GitHub's environment documents (`null`: no such
+ * environment), `policies` the branch policies of `next`; one without a `type`
+ * is read as a branch, since GitHub's documented answer may leave it out. Unread settings never
+ * reach here: `publishMode` throws on them.
+ */
+export function judgePublishMode({ event, attempt, switchValue, next = null, policies = [], release = null }) {
+  if (switchValue !== 'true') return { mode: 'approval', why: `the switch \`${AUTOPUBLISH_VARIABLE}\` is ${switchValue ? JSON.stringify(switchValue) : 'unset'}, not \`true\``, problems: [] };
+  if (event !== 'schedule') return { mode: 'approval', why: `started by \`${event}\`: only the daily schedule publishes by itself`, problems: [] };
+  if (attempt !== '1') return { mode: 'approval', why: `attempt ${attempt || 'unknown'} of a scheduled run: a re-run is a person's act and waits for the approval`, problems: [] };
+  const problems = environmentProblems(next, policies);
+  const reviewers = (release?.protection_rules ?? []).filter((rule) => rule.type === 'required_reviewers').flatMap((rule) => rule.reviewers ?? []);
+  if (reviewers.length === 0) problems.push(`the environment \`${STABLE_ENVIRONMENT}\` has no required reviewer, so a stable release would publish by itself (ADR-0125 D3)`);
+  return problems.length ? { mode: null, why: '', problems } : { mode: 'automatic', why: `the switch is on, \`${NEXT_ENVIRONMENT}\` admits \`main\` alone and \`${STABLE_ENVIRONMENT}\` has a required reviewer`, problems };
+}
+
+/** `publish-mode`: read what the mode depends on, then judge. Reads only; throws on a read that did not answer. */
+export async function publishMode({ env = process.env, http = null, sleep } = {}) {
+  const event = env.GITHUB_EVENT_NAME ?? '';
+  const attempt = env.GITHUB_RUN_ATTEMPT ?? '';
+  const switchValue = env.AUTOPUBLISH_SWITCH ?? '';
+  const early = judgePublishMode({ event, attempt, switchValue });
+  if (early.mode === 'approval') return early;
+  const repo = env.GITHUB_REPOSITORY;
+  if (!repo) throw new Error('GITHUB_REPOSITORY is required');
+  if (!http && !env.GITHUB_TOKEN) throw new Error('GITHUB_TOKEN is required');
+  const reads = retryingReads(http ?? githubHttp({ apiUrl: env.GITHUB_API_URL || 'https://api.github.com', token: env.GITHUB_TOKEN, dryRun: true }), boardReadBudget({ sleep }));
+  const environment = async (name) => {
+    const res = await reads('GET', `/repos/${repo}/environments/${name}`);
+    return res.status === 404 ? null : expectOk(res, `reading the environment ${name}`);
+  };
+  const next = await environment(NEXT_ENVIRONMENT);
+  const release = await environment(STABLE_ENVIRONMENT);
+  let policies = [];
+  if (next?.deployment_branch_policy?.custom_branch_policies === true) {
+    const listed = expectOk(await reads('GET', `/repos/${repo}/environments/${NEXT_ENVIRONMENT}/deployment-branch-policies?per_page=100`), `listing the branch rules of ${NEXT_ENVIRONMENT}`);
+    if (!Array.isArray(listed?.branch_policies)) throw new Error(`the branch rules of ${NEXT_ENVIRONMENT} answered no list`);
+    policies = listed.branch_policies;
+  }
+  return judgePublishMode({ event, attempt, switchValue, next, policies, release });
+}
+
+// ---------------------------------------------------------------------------
+// Publishing without a token (header): can this job publish every package?
+// ---------------------------------------------------------------------------
+
+/** What in the job itself stops a publish without a token -- pure. `npmrcs` are `{ path, text }`. */
+export function trustedSetupProblems({ env, node, npm, manifests, npmrcs }) {
+  const problems = [];
+  if (!atLeast(node, TRUSTED_NODE_MIN)) problems.push(`Node ${node || '(no version)'} is too old: publishing without a token needs ${TRUSTED_NODE_MIN} or later (.nvmrc)`);
+  if (!atLeast(npm, TRUSTED_NPM_MIN)) problems.push(`npm ${npm || '(no version)'} is too old: publishing without a token needs ${TRUSTED_NPM_MIN} or later, and an older one would not say so`);
+  if (env.RUNNER_ENVIRONMENT !== 'github-hosted') problems.push(`the runner is ${JSON.stringify(env.RUNNER_ENVIRONMENT ?? '')}, not \`github-hosted\`: npm accepts no other`);
+  if (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) problems.push('GitHub offers this job no identity: it needs `id-token: write`');
+  const named = Object.keys(env).filter((key) => env[key] && (/^(NPM_\w*TOKEN|NODE_AUTH_TOKEN)$/i.test(key) || /^p?npm_config_.*_(authToken|auth|password)$/i.test(key)));
+  if (named.length) problems.push(`an npm token is set in the environment (${named.join(', ')}): npm would publish with it where it refuses the job's identity`);
+  const files = npmrcs.filter(({ text }) => /^\s*(?![;#])[^=\n]*_(authToken|auth|password)\s*=/im.test(text)).map(({ path }) => path);
+  if (files.length) problems.push(`an npm token is configured in ${files.join(', ')}: npm would publish with it where it refuses the job's identity`);
+  const home = `https://github.com/${env.GITHUB_REPOSITORY}`;
+  const elsewhere = manifests.filter(({ repository }) => String(repository?.url ?? repository ?? '').replace(/^git\+/, '').replace(/\.git$/, '') !== home);
+  if (elsewhere.length) problems.push(`\`repository.url\` is not ${home} in ${elsewhere.map((m) => m.name).join(', ')}: npm refuses the publish`);
+  return problems;
+}
+
+/** One HTTP answer, asked again when it did not come or was a 429 or a 5xx; throws `RegistryUnreadable` when it never came. */
+async function askTwiceMore(what, ask, sleep) {
+  let last = '';
+  for (const pause of [0, 2_000, 8_000]) {
+    if (pause) await sleep(pause);
+    try {
+      const res = await ask();
+      if (res.status !== 429 && res.status < 500) return res;
+      last = `HTTP ${res.status}`;
+    } catch (err) {
+      last = err.message;
+    }
+  }
+  throw new RegistryUnreadable(`${what} -- ${last}`);
+}
+
+/**
+ * Ask npm for the credential its own `publish` would ask for, for one package:
+ * a fresh identity from GitHub, exchanged at npm (npm's lib/utils/oidc.js).
+ * `null` when npm grants it, else npm's answer in words. The credential is
+ * dropped, and neither it nor the identity is in what this returns or throws.
+ */
+export async function askForCredential(name, { env, fetchImpl = fetch, sleep, registry = DEFAULT_REGISTRY }) {
+  const signal = () => AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const url = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  url.searchParams.set('audience', `npm:${new URL(registry).hostname}`);
+  const given = await askTwiceMore('GitHub gave no identity', () => fetchImpl(url.href, { headers: { Accept: 'application/json', Authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` }, signal: signal() }), sleep);
+  const identity = given.ok ? (await given.json().catch(() => null))?.value : null;
+  if (!identity) throw new RegistryUnreadable(`GitHub gave no identity -- HTTP ${given.status}`);
+  const res = await askTwiceMore('npm did not answer', () => fetchImpl(`${registry}/-/npm/v1/oidc/token/exchange/package/${name.replace('/', '%2f')}`, { method: 'POST', headers: { Accept: 'application/json', Authorization: `Bearer ${identity}` }, signal: signal() }), sleep);
+  const body = await res.json().catch(() => null);
+  if (res.ok && typeof body?.token === 'string' && body.token) return null;
+  const said = typeof body?.message === 'string' ? body.message.replaceAll(identity, '***').replace(/\s+/g, ' ').slice(0, 160) : '';
+  return `HTTP ${res.status}${said ? `, ${said}` : ''}`;
+}
+
+/** `trusted-publishing`: the setup, then every member of the group. Returns `{ members, problems, unread }`. */
+export async function trustedPublishing({ root = REPO_ROOT, env = process.env, state = null, versions = null, npmrcs = null, fetchImpl = fetch, sleep = (ms) => new Promise((done) => setTimeout(done, ms)) } = {}) {
+  const { group, publishable } = state ?? workspaceState(root);
+  if (group.problem) return { members: 0, problems: [group.problem], unread: [] };
+  const npmSays = (...args) => run('npm', args, { cwd: root, env }).stdout.trim();
+  const { node, npm } = versions ?? { node: process.versions.node, npm: npmSays('--version') };
+  const outside = () => [env.NPM_CONFIG_USERCONFIG || env.npm_config_userconfig || join(homedir(), '.npmrc'), npmSays('config', 'get', 'globalconfig')].filter((path) => path && existsSync(path)).map((path) => ({ path, text: readFileSync(path, 'utf8') }));
+  const manifests = publishable.map((p) => p.manifest ?? readJson(join(p.dir, 'package.json')));
+  const problems = trustedSetupProblems({ env, node, npm, manifests, npmrcs: npmrcs ?? [...npmrcFiles(root, publishable), ...outside()] });
+  if (problems.length) return { members: group.names.length, problems, unread: [] };
+  const { states, unread } = await readGroupStates(group.names, { read: (name) => askForCredential(name, { env, fetchImpl, sleep }) });
+  const refused = group.names.filter((name) => states[name]);
+  if (refused.length) {
+    const all = refused.length === group.names.length;
+    problems.push(`npm gives this job no credential for ${refused.length} of ${group.names.length} package(s): ${refused.map((name) => `${name} (${states[name]})`).join('; ')}. Each needs this workflow and \`${NEXT_ENVIRONMENT}\` registered as its trusted publisher, and a registration lapses when the first publish after it does not follow within two days. The person who holds the npm account registers them, or replaces what has lapsed, with \`node ${TRUST_SCRIPT} --run --renew${all ? '' : ` ${refused.join(' ')}`}\``);
+  }
+  return { members: group.names.length, problems, unread };
 }
 
 // ---------------------------------------------------------------------------
@@ -1605,27 +2034,32 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the RC cycle at both readings: the selected commit and main\'s tip': 8,
   'the fixed group: one group, equal to the publishable set': 5,
   'the debut rule: never published or no latest refuses': 4,
-  'the versions: one 0.0.0-next snapshot of the whole group': 5,
+  'the versions: one X.Y.Z-next.YYYYMMDD.N snapshot of the whole group': 5,
+  'the day\'s number: free on every member, used by a half-finished publish': 12,
   'the tag overrides: publishConfig, .npmrc and the environment': 6,
   'the plan: exactly the group at the snapshot, no git tag': 5,
   'the packed manifests: no workspace range, every intra-group range satisfied': 7,
-  'the registry read: 404 is never published, anything unread is never guessed': 5,
+  'the registry read: 404 is never published, anything unread is never guessed': 8,
   'verify: next names the snapshot, latest never moves to it': 4,
   'the same-commit check: next records the commit it was cut from, read back from npm': 10,
   'the stable lane: a waiting stable prompt or a running stable publish refuses, read as the sweep reads': 16,
   'the quiet skip: each expected kind skips on the schedule and refuses loudly on a dispatch; the unexpected stay red': 13,
   'record-commit: gitHead into every manifest, read back by the guard': 4,
   'dry-run: every early return records its reason': 3,
-  'release.yml: the snapshot wiring': 21,
+  'release.yml: the snapshot wiring': 30,
+  'the publish mode: automatic only on the schedule, switched on, with settings that hold': 13,
+  'every workflow: the stable gate, and one job alone at npm-next': 15,
+  'publishing without a token: the job, then a credential for every package': 11,
+  'npm-trust-next: one registration per package, always with the environment': 15,
   'release.yml: exclusivity, evaluated job by job': 7,
   'release.yml: two clocks on one schedule': 13,
   'release.yml: the daily supersede job': 9,
-  'release.yml: the quiet skip and the card': 20,
+  'release.yml: the quiet skip and the card': 21,
   'release.yml: the lane\'s tooling runs from the workflow\'s own commit': 6,
   'supersede: yesterday\'s scheduled prompt is cancelled, nothing else is': 12,
   'release-snapshot-publish.sh, run with a stubbed changeset: npm\'s answer record': 7,
 });
-const SELF_TEST_BATTERY_FLOOR = 23;
+const SELF_TEST_BATTERY_FLOOR = 28;
 
 export async function selfTest() {
   const seen = new Map();
@@ -1643,7 +2077,7 @@ export async function selfTest() {
       failures.push(`[${open}] ${label} -- threw ${err.message}`);
     }
   };
-  const V = '0.0.0-next-20261106120000';
+  const V = '18.4.0-next.20261106.1';
   const FIXED = ['@objectstack/cli', '@objectstack/spec', '@objectstack/service-push'];
 
   battery('the RC cycle: pre mode refuses, exit and absence pass, the unreadable refuses');
@@ -1727,15 +2161,91 @@ export async function selfTest() {
   await t('a member with versions but no latest refuses', () => debutRefusals({ a: { distTags: { next: '1.0.0-next.0' } } }).length === 1);
   await t('every refusal is listed, in name order', () => debutRefusals({ z: null, a: null }).map((r) => r[0]).join() === 'a,z');
 
-  battery('the versions: one 0.0.0-next snapshot of the whole group');
+  battery('the versions: one X.Y.Z-next.YYYYMMDD.N snapshot of the whole group');
   await t('one snapshot version passes and is returned', () => {
     const r = versionProblems([{ name: 'a', version: V }, { name: 'b', version: V }]);
     return r.problems.length === 0 && r.version === V;
   });
   await t('a stable version refuses (the version step did not run)', () => versionProblems([{ name: 'a', version: '18.3.0' }]).problems.length === 1);
-  await t('a calculated-version snapshot refuses (it would sit above the next patch)', () => versionProblems([{ name: 'a', version: '18.4.0-next-20261106120000' }]).problems.length === 1);
-  await t('two snapshot versions refuse', () => versionProblems([{ name: 'a', version: V }, { name: 'b', version: '0.0.0-next-20261106120001' }]).problems.some((p) => p.includes('2 versions')));
+  await t('changesets\' own shapes, a candidate\'s X.Y.Z-next.N and a missing, zero or padded number each refuse', () => ['0.0.0-next-20261106120000', '18.4.0-next-20261106120000', '18.4.0-next.2', '18.4.0-next.20261106', '18.4.0-next.20261106.0', '18.4.0-next.20261106.01', '18.4.0-dev.20261106.1'].every((version) => versionProblems([{ name: 'a', version }]).problems.length === 1));
+  await t('two snapshot versions refuse', () => versionProblems([{ name: 'a', version: V }, { name: 'b', version: '18.4.0-next.20261106.2' }]).problems.some((p) => p.includes('2 versions')));
   await t('no package refuses rather than passing over nothing', () => versionProblems([]).problems.length === 1);
+
+  battery('the day\'s number: free on every member, used by a half-finished publish');
+  const on = (...versionList) => ({ distTags: { latest: '18.3.0' }, versions: versionList.length, versionList });
+  await t('the date is the UTC one, on both sides of midnight', () => snapshotDate('2026-12-28T23:59:59Z') === '20261228' && snapshotDate('2026-12-28T17:00:00-08:00') === '20261229');
+  await t('a day with nothing on npm starts at 1; the old shape, a candidate and another day count for nothing', () => nextSnapshotNumber({ a: on('18.3.0', '0.0.0-next-20261106120000', '18.4.0-next.7', '18.4.0-next.20261105.4'), b: null }, '20261106') === 1);
+  await t('⭐ a publish that reached ONE member has used its number', () => nextSnapshotNumber({ a: on('18.3.0'), b: on('18.3.0', V), c: on('18.3.0') }, '20261106') === 2);
+  await t('the number counts across X.Y.Z, and as a number (10 after 9)', () => nextSnapshotNumber({ a: on('18.4.0-next.20261106.9', '19.0.0-next.20261106.10') }, '20261106') === 11);
+  await t('⭐ a version any member already has is refused, naming it; a free one passes', () => {
+    const taken = takenVersionProblems({ a: on('18.3.0'), b: on(V), c: null }, V);
+    return taken.length === 1 && taken[0].includes('1 of 3') && taken[0].includes('(b)') && takenVersionProblems({ a: on('18.4.0-next.20261106.2'), c: null }, V).length === 0;
+  });
+  await t('order: a day\'s second above its first, the next day above both, all below the stable they lead up to and above the one before', () => {
+    const line = ['18.3.9', V, '18.4.0-next.20261106.2', '18.4.0-next.20261106.10', '18.4.0-next.20261107.1', '18.4.0'];
+    return line.slice(1).every((v, i) => semver.gt(v, line[i]));
+  });
+  await t('⛔ a stable range never resolves to a snapshot', () => ['^18.3.0', '~18.3.0', '18', '>=18.0.0', '*'].every((range) => semver.maxSatisfying(['18.3.0', V], range) === '18.3.0'));
+  {
+    const box = mkdtempSync(join(tmpdir(), 'snapshot-next-name-'));
+    const config = join(box, '.changeset/config.json');
+    mkdirSync(dirname(config));
+    const write = () => writeFileSync(config, JSON.stringify({ fixed: [FIXED], access: 'public' }));
+    const now = Date.parse('2026-11-06T13:40:00Z');
+    try {
+      await t('name-version writes the calculated version and the literal date and number, and keeps the rest of the config', async () => {
+        write();
+        const named = await nameVersion({ root: box, now, read: async (n) => (n === FIXED[1] ? on(V) : on('18.3.0')) });
+        const c = readJson(config);
+        return named.number === 2 && named.date === '20261106' && c.snapshot.useCalculatedVersion === true && c.snapshot.prereleaseTemplate === '{tag}.20261106.2' && c.access === 'public' && c.fixed[0].length === 3;
+      });
+      await t('one member npm did not answer for stops it, and nothing is written', async () => {
+        write();
+        try {
+          await nameVersion({ root: box, now, read: async (n) => { if (n === FIXED[2]) throw new RegistryUnreadable('boom'); return on('18.3.0'); } });
+          return false;
+        } catch (err) {
+          return err instanceof RegistryUnreadable && !Object.hasOwn(readJson(config), 'snapshot');
+        }
+      });
+      await t('⭐ the installed changesets writes that version from the block: a pending minor on 18.3.0 is 18.4.0-next.20261106.2', async () => {
+        const put = (path, text) => { mkdirSync(dirname(join(box, path)), { recursive: true }); writeFileSync(join(box, path), text); };
+        put('package.json', '{"name":"root","private":true,"version":"0.0.0"}');
+        put('pnpm-workspace.yaml', 'packages:\n  - packages/*\n');
+        put('pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
+        const names = FIXED.map((name) => [name, `packages/${name.split('/')[1]}/package.json`]);
+        for (const [name, path] of names) put(path, JSON.stringify({ name, version: '18.3.0', ...(name === FIXED[0] ? { dependencies: { [FIXED[1]]: 'workspace:*' } } : {}) }));
+        put('.changeset/one.md', `---\n"${FIXED[1]}": minor\n---\n\nOne.\n`);
+        put('.changeset/config.json', JSON.stringify({ changelog: false, commit: false, fixed: [FIXED], access: 'public', baseBranch: 'main' }));
+        const git = (...args) => run('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { cwd: box });
+        git('init', '-q', '-b', 'main');
+        git('add', '-A');
+        git('commit', '-qm', 'c');
+        await nameVersion({ root: box, now, read: async () => on('18.3.0', V) });
+        const res = run(changesetBin(REPO_ROOT), ['version', '--snapshot', SNAPSHOT_TAG], { cwd: box });
+        if (res.status !== 0) throw new Error(`changeset version exited ${res.status}: ${(res.stderr || res.stdout).trim().slice(-300)}`);
+        const judged = versionProblems(names.map(([name, path]) => ({ name, version: readJson(join(box, path)).version })));
+        return judged.problems.length === 0 && judged.version === '18.4.0-next.20261106.2';
+      });
+      // The same tree, versioned: `guard`'s own second read of npm.
+      symlinkSync(join(REPO_ROOT, 'node_modules'), join(box, 'node_modules'));
+      const guarded = (read) => guard({ root: box, env: {}, read });
+      await t('⭐ the guard refuses when ONE member got the version on npm since it was named, before it plans anything', async () => {
+        const r = await guarded(async (n) => (n === FIXED[2] ? on('18.3.0', '18.4.0-next.20261106.2') : on('18.3.0')));
+        return !r.ok && r.planned === 0 && r.problems.length === 1 && r.problems[0].includes('already on npm for 1 of 3');
+      });
+      await t('the guard stops when npm does not answer for a member', async () => {
+        try {
+          await guarded(async () => { throw new RegistryUnreadable('boom'); });
+          return false;
+        } catch (err) {
+          return err instanceof RegistryUnreadable;
+        }
+      });
+    } finally {
+      rmSync(box, { recursive: true, force: true });
+    }
+  }
 
   battery('the tag overrides: publishConfig, .npmrc and the environment');
   await t('none passes', () => tagOverrideProblems({ manifests: [{ name: 'a', manifest: { publishConfig: { access: 'public' } } }], npmrcs: [{ path: '.npmrc', text: 'auto-install-peers=true\n' }], env: {} }).length === 0);
@@ -1774,7 +2284,7 @@ export async function selfTest() {
   await t('404 reads as never published', async () => (await readRegistryState('@o/a', { fetchImpl: answering(404, {}) })) === null);
   await t('200 reads dist-tags and a version count', async () => {
     const s = await readRegistryState('@o/a', { fetchImpl: answering(200, { 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': {} } }) });
-    return s.distTags.latest === '1.0.0' && s.versions === 1;
+    return s.distTags.latest === '1.0.0' && s.versions === 1 && s.versionList.join() === '1.0.0';
   });
   await t('a 401 (the dist-tags endpoint\'s answer for a never-published scoped name) is unreadable, never "absent"', async () => {
     try {
@@ -1800,6 +2310,43 @@ export async function selfTest() {
       },
     });
     return unread.length === 1 && unread[0].startsWith('b:') && !Object.hasOwn(states, 'b') && states.c === null;
+  });
+
+  const failing = (times, err, calls) => async () => {
+    calls.push(1);
+    if (calls.length <= times) throw err;
+    return { status: 200, ok: true, json: async () => ({ 'dist-tags': {}, versions: { [V]: {} } }) };
+  };
+  await t('a request with no answer is sent again, three in all, and then unreadable', async () => {
+    const twice = [];
+    const s = await readRegistryState('@o/a', { fetchImpl: failing(2, new TypeError('fetch failed'), twice), sleep: async () => {} });
+    const always = [];
+    const err = await readRegistryState('@o/a', { fetchImpl: failing(9, new TypeError('fetch failed'), always), sleep: async () => {} }).catch((e) => e);
+    return s.versionList.join() === V && twice.length === 3 && err instanceof RegistryUnreadable && always.length === 3;
+  });
+  await t('⛔ an HTTP status and a timeout are asked once', async () => {
+    let asked = 0;
+    const status = await readRegistryState('@o/a', { fetchImpl: async () => { asked += 1; return { status: 503, ok: false }; }, sleep: async () => {} }).catch((e) => e);
+    const late = [];
+    const timeout = await readRegistryState('@o/a', { fetchImpl: failing(9, new DOMException('late', 'TimeoutError'), late), sleep: async () => {} }).catch((e) => e);
+    return status instanceof RegistryUnreadable && asked === 1 && timeout instanceof RegistryUnreadable && late.length === 1;
+  });
+  await t('⭐ a group read after a long version step answers, although the registry closed the idle connections meanwhile (#46544)', async () => {
+    // Out of this process, because the wait below holds this one's event loop.
+    // Raw sockets: node's http server announces its timeout and npm does not.
+    const body = JSON.stringify({ 'dist-tags': {}, versions: { [V]: {} } });
+    const server = spawn(process.execPath, ['-e', `require('node:net').createServer((s) => { let idle; s.on('error', () => {}); s.on('data', () => { clearTimeout(idle); s.write(${JSON.stringify(`HTTP/1.1 200 OK\r\ncontent-length: ${body.length}\r\nconnection: keep-alive\r\n\r\n${body}`)}); idle = setTimeout(() => s.destroy(), 300); }); }).listen(0, '127.0.0.1', function () { console.log(this.address().port); });`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      const port = String(await new Promise((ok, no) => { server.stdout.once('data', ok); server.once('exit', () => no(new Error('the server did not start'))); })).trim();
+      const names = Array.from({ length: 12 }, (_, i) => `p${i}`);
+      const read = (n) => readRegistryState(n, { registry: `http://127.0.0.1:${port}` });
+      const first = await readGroupStates(names, { read });
+      spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 1000)']);
+      const second = await readGroupStates(names, { read });
+      return first.unread.length === 0 && second.unread.length === 0;
+    } finally {
+      server.kill();
+    }
   });
 
   battery('verify: next names the snapshot, latest never moves to it');
@@ -1841,7 +2388,7 @@ export async function selfTest() {
         return err instanceof RegistryUnreadable;
       }
     };
-    return (await unreadable(versionDoc(404, {}))) && (await unreadable(versionDoc(200, { version: '0.0.0-next-20261105120000', gitHead: C1 })));
+    return (await unreadable(versionDoc(404, {}))) && (await unreadable(versionDoc(200, { version: '18.4.0-next.20261105.1', gitHead: C1 })));
   });
   // The whole preflight on this repository's real group, every member published,
   // `next` on the anchor at the snapshot, the version document stubbed.
@@ -2139,7 +2686,7 @@ export async function selfTest() {
     git('add', 'a');
     git('commit', '-qm', 'c');
     const passPre = async () => ({ ok: true, members: 0, refusals: [], unread: [], next: { anchor: 'x', version: null, commit: null } });
-    const drive = (over) => dryRun({ root: tree, pre: passPre, env: { GITHUB_OUTPUT: out }, ...over });
+    const drive = (over) => dryRun({ root: tree, pre: passPre, name: async () => ({ date: '20261106', number: 1 }), env: { GITHUB_OUTPUT: out }, ...over });
     const recorded = () => (existsSync(out) ? readFileSync(out, 'utf8') : '');
     const mutedLog = console.log;
     const mutedErr = console.error;
@@ -2183,7 +2730,40 @@ export async function selfTest() {
   });
   await t('the approval-screen name renders outside PUBLISH_JOB_NAME', () => !PUBLISH_JOB_NAME.test('Snapshot next of main 0123456789ab (awaiting approval)') && PUBLISH_JOB_NAME.test('Publish 18.3.0 to npm (awaiting approval)'));
   await t('a snapshot job named like a stable prompt is refused', () => fires(yml.replace(/(\n {2}snapshot-next:\n(?: {4}#[^\n]*\n)*) {4}name: [^\n]*/, '$1    name: Publish ${{ needs.snapshot-next-preflight.outputs.commit-short }} to npm (awaiting approval)'), 'stable prompt shape'));
-  await t('a snapshot job without environment: release is refused', () => fires(yml.replace(/(\n {2}snapshot-next:[\s\S]*?\n) {4}environment: release\n/, '$1'), 'environment: release'));
+  await t('a snapshot job without its environment, or with one that leaves release on anything but `automatic`, is refused', () =>
+    fires(yml.replace(`    ${ENVIRONMENT_LINE}\n`, ''), 'environment: release') &&
+    fires(yml.replace(ENVIRONMENT_LINE, `environment: ${NEXT_ENVIRONMENT}`), 'environment: release') &&
+    fires(yml.replace(ENVIRONMENT_LINE, ENVIRONMENT_LINE.replace("== 'automatic' && 'npm-next' || 'release'", "== 'approval' && 'release' || 'npm-next'")), 'environment: release'));
+  await t('a job name that hides the approval, or an approval that hides the automatic mode, is refused', () => fires(yml.replace(SNAPSHOT_NAME_LINE, SNAPSHOT_NAME_LINE.replace("'(awaiting approval)'", "'(automatic)'")), 'waits for an approval'));
+  const inSnapshot = (from, to) => {
+    const at = yml.indexOf(`\n  ${SNAPSHOT_JOB}:\n`);
+    return yml.slice(0, at) + yml.slice(at).replace(from, to);
+  };
+  await t('⭐ an npm token in the automatic mode is refused: in the publish step, in another step, in the job env, under another name', () =>
+    ['NPM_TOKEN: ${{ secrets.NPM_TOKEN }}', "NPM_TOKEN: ${{ secrets.NPM_OTHER_TOKEN || '' }}"].every((line) => fires(yml.replace(TOKEN_LINE, line), 'none in it') && fires(yml.replace(TOKEN_LINE, line), 'must read one secret')) &&
+    fires(inSnapshot('      SNAPSHOT_NEXT_ROOT: ', '      NODE_AUTH_TOKEN: ${{ secrets.ANY }}\n      SNAPSHOT_NEXT_ROOT: '), 'must read one secret') &&
+    fires(inSnapshot('        run: pnpm run build\n', '        env:\n          T: ${{ secrets.NPM_TOKEN }}\n        run: pnpm run build\n'), 'must read one secret') &&
+    fires(inSnapshot('        run: pnpm run build\n', '        run: echo "${{ secrets.NPM_TOKEN }}"\n'), 'must read one secret'));
+  await t('a snapshot job without `id-token: write`, or with any permission more, is refused', () => fires(yml.replace('      id-token: write\n', ''), 'cannot publish') && fires(yml.replace('      id-token: write\n', '      id-token: write\n      packages: write\n'), 'and nothing else'));
+  await t('⭐ a job that does not ask npm for every package, asks under another condition, or asks once the version is named, is refused', () => {
+    const step = /\n {6}- name: Ask npm whether this job may publish every package[^\n]*\n[^\n]*\n[^\n]*\n/.exec(yml)[0];
+    const moved = yml.replace(step, '\n').replace('\n      - name: Build\n', `${step}\n      - name: Build\n`);
+    return [yml.replace(step, '\n'), moved, yml.replace(`        ${TRUSTED_IF}\n`, ''), yml.replace(`        ${TRUSTED_IF}\n`, '        if: false\n'), yml.replace(TRUSTED_CALL, `${TRUSTED_CALL} || true`)].every((text) => fires(text, 'npm is asked for every package'));
+  });
+  await t('a publish step that writes a token in the automatic mode, or keeps the identity in the approved one, is refused', () => [[`if [ "\${PUBLISH_MODE}" != 'automatic' ]; then\n            unset`, 'if true; then\n            unset'], ['            unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN\n', '']].every(([from, to]) => fires(yml.replace(from, to), "publish step must write the token")));
+  await t('a guard step that drops the event, the attempt, the switch, a refusal or its output is refused', () => {
+    const cond = AUTOMATIC_GUARD[1];
+    const at = yml.indexOf(cond);
+    const after = (from, to) => yml.slice(0, at) + yml.slice(at).replace(from, to);
+    return ["[ \"${EVENT_NAME}\" != 'schedule' ] || ", " || [ \"${RUN_ATTEMPT}\" != '1' ]"].every((part) => cond.includes(part) && fires(yml.replace(cond, cond.replace(part, '')), 'guard step must refuse'))
+      && fires(after(AUTOMATIC_GUARD[6], 'if false; then'), 'guard step must refuse') && fires(after('exit 1', 'true'), 'guard step must refuse') && fires(after(AUTOMATIC_GUARD[2], 'true'), 'guard step must refuse');
+  });
+  await t('a snapshot job that does not hand on the refusal, or a card job that does not read it, is refused', () => fires(yml.replace('      refusal: ${{ steps.guard.outputs.refusal }}\n', ''), 'hand on the guard') && fires(yml.replace(" &&\n        needs.snapshot-next.outputs.refusal == ''", ''), 'its three cases'));
+  await t('a guard step reading any of them from elsewhere is refused', () => AUTOMATIC_GUARD_ENV.every((line) => {
+    const at = yml.indexOf('      - name: Guard the approved snapshot');
+    return fires(yml.slice(0, at) + yml.slice(at).replace(line, line.replace(/: .*/, ": 'true'")), 'guard step must refuse');
+  }));
+  await t('a preflight that never names the mode, or reads another switch, is refused', () => fires(yml.replace(PUBLISH_MODE_CALL, 'true'), 'after the dry run') && fires(yml.replace(`vars.${AUTOPUBLISH_VARIABLE}`, 'vars.OTHER'), 'the repository variable'));
   await t('an if: under !cancelled() is refused', () => fires(yml.replace(/(\n {2}snapshot-next:[\s\S]*?\n {4}if: >-\n\s*)success\(\) &&/, '$1!cancelled() &&'), 'success() &&'));
   await t('the stable publish group is refused', () => fires(yml.replace('group: release-snapshot-next-', 'group: release-publish-'), 'concurrency group'));
   await t('contents: write is refused', () => fires(yml.replace(/(\n {2}snapshot-next:[\s\S]*?\n {6})contents: read/, '$1contents: write'), 'contents: read'));
@@ -2205,6 +2785,198 @@ export async function selfTest() {
   await t('a preflight in either job without --main-ref is refused', () => fires(yml.replace(`${LANE_TOOLING_CALL} preflight --main-ref refs/remotes/origin/main --commit`, `${LANE_TOOLING_CALL} preflight --commit`), '--main-ref') && fires(yml.replace(`${LANE_TOOLING_CALL} preflight --main-ref refs/remotes/origin/main --commit "$COMMIT" --record`, `${LANE_TOOLING_CALL} preflight --commit "$COMMIT" --record`), '--main-ref'));
   await t('a dry run without --main-ref is refused', () => fires(yml.replace(/(snapshot-next\.mjs"? dry-run) --main-ref refs\/remotes\/origin\/main/, '$1'), '--main-ref'));
   await t('pnpm run version in the lane is refused', () => fires(yml.replace(/changeset version --snapshot next\s*\n/, 'changeset version --snapshot next\n          pnpm run version\n'), 'pnpm run version'));
+
+  battery('the publish mode: automatic only on the schedule, switched on, with settings that hold');
+  const GATED = { protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User' }] }, { type: 'branch_policy' }] };
+  const MAIN_ONLY = { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true }, protection_rules: [{ type: 'branch_policy' }] };
+  const HELD = { event: 'schedule', attempt: '1', switchValue: 'true', next: MAIN_ONLY, policies: [{ name: 'main', type: 'branch' }], release: GATED };
+  const mode = (over) => judgePublishMode({ ...HELD, ...over });
+  const refusedMode = (over, needle) => mode(over).mode === null && mode(over).problems.some((p) => p.includes(needle));
+  await t('the schedule, the switch on and settings that hold: automatic', () => mode({}).mode === 'automatic' && mode({ policies: [{ name: 'main' }] }).mode === 'automatic');
+  await t('the switch unset, empty, false, 1 or TRUE: approval', () => [undefined, '', 'false', '1', 'TRUE'].every((switchValue) => mode({ switchValue }).mode === 'approval'));
+  await t('a dispatch is held for the approval whatever the switch says', () => mode({ event: 'workflow_dispatch' }).mode === 'approval' && mode({ event: 'push' }).mode === 'approval' && mode({ event: '' }).mode === 'approval');
+  await t('a re-run of a scheduled run, or an attempt not known, is held for the approval', () => ['2', '3', '', undefined].every((attempt) => mode({ attempt }).mode === 'approval'));
+  await t('no npm-next environment: refused, never created by the job', () => refusedMode({ next: null, policies: [] }, 'does not exist'));
+  await t('npm-next with no branch rule, or protected branches: refused', () => refusedMode({ next: { deployment_branch_policy: null }, policies: [] }, 'alone') && refusedMode({ next: { deployment_branch_policy: { protected_branches: true, custom_branch_policies: false } }, policies: [] }, 'alone'));
+  await t('npm-next open to another branch, a pattern or a tag: refused', () => [[{ name: 'main' }, { name: 'dev' }], [{ name: '*' }], [{ name: 'main', type: 'tag' }], []].every((policies) => refusedMode({ policies }, 'alone')));
+  await t('release with no required reviewer, an empty list, or gone: refused (D3)', () => [{ protection_rules: [] }, { protection_rules: [{ type: 'required_reviewers', reviewers: [] }] }, null].every((release) => refusedMode({ release }, 'no required reviewer')));
+  const settings = (answers) => async (method, path) => {
+    if (method !== 'GET') throw new Error('a write');
+    const key = Object.keys(answers).find((k) => path.endsWith(k));
+    return answers[key] ?? { status: 404, body: null };
+  };
+  const GOOD = { '/environments/npm-next': { status: 200, body: MAIN_ONLY }, '/environments/release': { status: 200, body: GATED }, '/deployment-branch-policies?per_page=100': { status: 200, body: { branch_policies: [{ name: 'main' }] } } };
+  const modeEnv = { GITHUB_EVENT_NAME: 'schedule', GITHUB_RUN_ATTEMPT: '1', AUTOPUBLISH_SWITCH: 'true', GITHUB_REPOSITORY: 'o/r' };
+  const live = (answers, env = {}) => publishMode({ env: { ...modeEnv, ...env }, http: settings(answers), sleep: async () => {} });
+  await t('read through the API, settings that hold answer automatic', async () => (await live(GOOD)).mode === 'automatic');
+  await t('an environment the API answers 404 for is missing, not unread', async () => (await live({ ...GOOD, '/environments/npm-next': { status: 404, body: null } })).problems.some((p) => p.includes('does not exist')));
+  const throws = async (fn) => fn().then(() => false, () => true);
+  await t('a refused read of either environment or of the rules throws, never an answer', async () => (await Promise.all(Object.keys(GOOD).map((key) => throws(() => live({ ...GOOD, [key]: { status: 403, body: null } }))))).every(Boolean));
+  await t('with the switch off, or on a dispatch, no setting is read', async () => {
+    const none = async () => { throw new Error('read'); };
+    return (await publishMode({ env: { ...modeEnv, AUTOPUBLISH_SWITCH: '' }, http: none })).mode === 'approval' && (await publishMode({ env: { ...modeEnv, GITHUB_EVENT_NAME: 'workflow_dispatch' }, http: none })).mode === 'approval' && (await publishMode({ env: { ...modeEnv, GITHUB_RUN_ATTEMPT: '2' }, http: none })).mode === 'approval';
+  });
+  await t('the supersede never reads an automatic job as a waiting prompt, and neither is it a stable one', () => !SNAPSHOT_JOB_NAME.test('Snapshot next of main 0123456789ab (automatic)') && !PUBLISH_JOB_NAME.test('Snapshot next of main 0123456789ab (automatic)'));
+
+  battery('every workflow: the stable gate, and one job alone at npm-next');
+  const workflows = readWorkflows();
+  const gate = (file, mutate, needle) => {
+    const text = mutate(workflows.get(file) ?? '');
+    return text !== workflows.get(file) && releaseGateWiring(new Map([...workflows, [file, text]])).some((f) => f.includes(needle));
+  };
+  const otherJob = (body) => () => `on: push\njobs:\n  other:\n    runs-on: ubuntu-latest\n${body}`;
+  await t('the checked-in workflows hold', () => {
+    const f = releaseGateWiring(workflows);
+    if (f.length) failures.push(...f.map((x) => `  gate: ${x}`));
+    return workflows.size > 1 && f.length === 0;
+  });
+  await t('the stable publish at npm-next is refused', () => gate('release.yml', (y) => y.replace('\n    environment: release\n', '\n    environment: npm-next\n'), 'must be held at the literal'));
+  await t('the stable publish with no environment is refused', () => gate('release.yml', (y) => y.replace('\n    environment: release\n', '\n'), 'must be held at the literal'));
+  await t('the stable publish at an environment chosen by an expression is refused', () => gate('release.yml', (y) => y.replace('\n    environment: release\n', `\n    ${ENVIRONMENT_LINE}\n`), 'must be held at the literal'));
+  await t('another job at npm-next is refused, in any case and in the mapping form', () => gate('new.yml', otherJob('    environment: NPM-Next\n'), 'picks its environment') && gate('new.yml', otherJob('    environment:\n      name: npm-next\n'), 'picks its environment'));
+  await t('another job with an environment chosen by an expression is refused, in both forms', () => gate('new.yml', otherJob('    environment: ${{ inputs.where }}\n'), 'picks its environment') && gate('new.yml', otherJob('    environment:\n      url: https://example.com\n      name: ${{ inputs.where }}\n'), 'picks its environment'));
+  await t('another job reading an npm token is refused, the stable one or any other', () => gate('new.yml', otherJob("    env:\n      T: ${{ secrets['NPM_TOKEN'] }}\n"), 'reads an npm token') && gate('new.yml', otherJob('    env:\n      T: ${{ secrets.npm_other_token }}\n'), 'reads an npm token'));
+  await t('⭐ `id-token: write` on another job, on the stable publish, or on a whole workflow is refused, `write-all` too; reading it is not', () =>
+    ['    permissions:\n      id-token: write\n', '    permissions: write-all\n', '    permissions: { "id-token": "write" }\n'].every((body) => gate('new.yml', otherJob(body), 'ask GitHub for an identity')) &&
+    ['permissions:\n  id-token: write\n', 'permissions: write-all\n'].every((head) => gate('release.yml', (y) => y.replace(/^jobs:$/m, `${head}jobs:`), 'the whole workflow, may ask GitHub for an identity')) &&
+    gate('release.yml', (y) => y.replace('      contents: write\n    outputs:\n      published: ', '      contents: write\n      id-token: write\n    outputs:\n      published: '), '`publish` may ask GitHub for an identity') &&
+    releaseGateWiring(new Map([...workflows, ['new.yml', otherJob('    permissions:\n      id-token: none\n      contents: write\n')()]])).length === 0);
+  await t('the stable publish script in any other job, the snapshot job included, is refused', () => gate('new.yml', otherJob('    steps:\n      - run: bash scripts/release-publish.sh\n'), 'runs a publishing command') && gate('release.yml', (y) => y.replace(PUBLISH_SCRIPT_CALL, 'bash scripts/release-publish.sh'), 'runs a publish other than'));
+  await t('an expression or npm-next in a block scalar is refused', () => gate('new.yml', otherJob("    environment: >-\n      ${{ inputs.where }}\n"), 'picks its environment') && gate('new.yml', otherJob('    environment: |\n      npm-next\n'), 'picks its environment'));
+  await t('another indentation, a flow mapping, a quoted key and an escaped name are read as GitHub reads them', () => ['on: push\njobs:\n    other:\n        environment: npm-next\n', 'on: push\njobs: { other: { environment: { name: npm-next } } }\n', 'on: push\njobs:\n  other:\n    "environment": "npm\\x2dnext"\n', 'on: push\nenv:\n  E: &e npm-next\njobs:\n  other:\n    environment: *e\n'].every((text) => gate('new.yml', () => text, 'picks its environment')));
+  await t('a workflow of another repository is refused, one of this repository is not', () => gate('new.yml', () => 'on: push\njobs:\n  other:\n    uses: o/r/.github/workflows/x.yml@main\n', 'of another repository') && releaseGateWiring(new Map([...workflows, ['new.yml', 'on: push\njobs:\n  other:\n    uses: ./.github/workflows/ci.yml\n']])).length === 0);
+  await t('any publishing command in another job is refused, a printed or commented one is not', () => ['pnpm exec changeset publish', 'npm publish', 'pnpm -r publish --tag latest', 'pnpm --filter @objectstack/cli publish', 'pnpm run release', 'pnpm release', 'npx @changesets/cli publish', 'npx @changesets/cli@3 publish', 'echo x && npm publish', 'bash scripts/release-snapshot-publish.sh'].every((c) => gate('new.yml', otherJob(`    steps:\n      - run: |\n          set -e\n          ${c}\n`), 'runs a publishing command')) && releaseGateWiring(new Map([...workflows, ['new.yml', otherJob('    steps:\n      - run: |\n          # npm publish\n          echo "npm publish"\n')()]])).length === 0);
+  await t('secrets read whole or by a computed name, and a file that does not parse, are refused', () => gate('new.yml', otherJob('    env:\n      T: ${{ toJSON(secrets) }}\n'), 'without naming them') && gate('new.yml', otherJob('    env:\n      T: ${{ secrets[inputs.name] }}\n'), 'without naming them') && gate('new.yml', otherJob('    env:\n      T: ${{ join(secrets.*) }}\n'), 'without naming them') && gate('new.yml', () => 'jobs: [', 'could not be read'));
+  await t('an ordinary literal environment is not a finding', () => releaseGateWiring(new Map([...workflows, ['new.yml', otherJob('    environment: staging\n')()]])).length === 0);
+
+  battery('publishing without a token: the job, then a credential for every package');
+  const JOB_ENV = { GITHUB_REPOSITORY: 'o/r', RUNNER_ENVIRONMENT: 'github-hosted', ACTIONS_ID_TOKEN_REQUEST_URL: 'https://github.test/id?v=1', ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'request-secret' };
+  const NAMES = ['@o/a', '@o/b', 'plain'];
+  const MANIFESTS = [{ name: '@o/a', repository: { type: 'git', url: 'git+https://github.com/o/r.git' } }, { name: '@o/b', repository: { url: 'https://github.com/o/r.git' } }, { name: 'plain', repository: 'https://github.com/o/r' }];
+  const HOLDS = { env: JOB_ENV, node: '24.24.0', npm: '11.21.3', manifests: MANIFESTS, npmrcs: [{ path: '.npmrc', text: 'auto-install-peers=true\n# //registry.npmjs.org/:_authToken=x\n' }] };
+  const setupSays = (over, needle) => trustedSetupProblems({ ...HOLDS, ...over }).some((p) => p.includes(needle));
+  await t('a job that has all npm asks for passes', () => trustedSetupProblems(HOLDS).length === 0);
+  await t('an npm or a Node that is too old, or that names no version, is refused with the version it needs', () => ['11.5.0', '10.9.9', ''].every((npm) => setupSays({ npm }, '11.5.1 or later')) && !setupSays({ npm: '11.5.1' }, 'too old') && !setupSays({ npm: '12.0.0' }, 'too old') && ['22.13.9', '20.19.0', ''].every((node) => setupSays({ node }, '22.14.0 or later')));
+  await t('a runner that is not GitHub\'s own, and a job with no identity, are refused', () => setupSays({ env: { ...JOB_ENV, RUNNER_ENVIRONMENT: 'self-hosted' } }, 'github-hosted') && setupSays({ env: { ...JOB_ENV, ACTIONS_ID_TOKEN_REQUEST_URL: '' } }, 'id-token: write') && setupSays({ env: { ...JOB_ENV, ACTIONS_ID_TOKEN_REQUEST_TOKEN: '' } }, 'id-token: write'));
+  await t('⭐ an npm token in the environment or in an .npmrc is refused by its name, never by its value', () =>
+    ['NPM_TOKEN', 'NODE_AUTH_TOKEN', 'NPM_ID_TOKEN', 'npm_config_//registry.npmjs.org/:_authToken', 'NPM_CONFIG__AUTH'].every((key) => trustedSetupProblems({ ...HOLDS, env: { ...JOB_ENV, [key]: 'hidden' } }).some((p) => p.includes(key) && !p.includes('hidden'))) &&
+    ['//registry.npmjs.org/:_authToken=hidden', '_auth = hidden', '//r/:_password=hidden'].every((text) => trustedSetupProblems({ ...HOLDS, npmrcs: [{ path: '/home/x/.npmrc', text: `a=b\n${text}\n` }] }).some((p) => p.includes('/home/x/.npmrc') && !p.includes('hidden'))) &&
+    !setupSays({ env: { ...JOB_ENV, NPM_TOKEN: '' } }, 'token'));
+  await t('a manifest whose repository is another one, or none, is refused by name', () => setupSays({ manifests: [...MANIFESTS, { name: 'x', repository: 'https://github.com/o/other' }, { name: 'y' }] }, 'in x, y'));
+  // GitHub and npm, stubbed: `exchange` answers per package, and every request is kept.
+  const asked = [];
+  const trusted = ({ exchange = () => ({ status: 201, body: { token: 'npm-secret' } }), identity = () => ({ status: 200, body: { value: 'identity-secret' } }), env = JOB_ENV } = {}) => {
+    asked.length = 0;
+    const answer = ({ status, body }) => ({ status, ok: status < 300, json: async () => body });
+    const fetchImpl = async (url, init) => {
+      asked.push({ url, auth: init.headers.Authorization });
+      return answer(url.startsWith('https://github.test/') ? identity() : exchange(decodeURIComponent(url.split('/package/')[1])));
+    };
+    return trustedPublishing({ env, state: { group: { names: NAMES, problem: null }, publishable: MANIFESTS.map((manifest) => ({ name: manifest.name, dir: '/nowhere', manifest })) }, versions: { node: '24.24.0', npm: '11.21.3' }, npmrcs: [], fetchImpl, sleep: async () => {} });
+  };
+  await t('⭐ npm is asked for every package with an identity made for npm, and grants all: pass', async () => {
+    const r = await trusted();
+    const exchanged = asked.filter((a) => a.url.startsWith('https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/'));
+    const identities = asked.filter((a) => a.url === 'https://github.test/id?v=1&audience=npm%3Aregistry.npmjs.org');
+    return r.members === 3 && !r.problems.length && !r.unread.length && exchanged.length === 3 && exchanged.some((a) => a.url.endsWith('/@o%2fa')) && exchanged.every((a) => a.auth === 'Bearer identity-secret') && identities.length === 3 && identities.every((a) => a.auth === 'Bearer request-secret') && asked.length === 6;
+  });
+  await t('⭐ every refused package is named, with npm\'s answer and the command that registers those alone', async () => {
+    const r = await trusted({ exchange: (name) => (name === '@o/a' ? { status: 201, body: { token: 'npm-secret' } } : { status: 404, body: { message: 'no trusted publisher' } }) });
+    return r.problems.length === 1 && ['2 of 3', '@o/b (HTTP 404, no trusted publisher)', 'plain (HTTP 404', `node ${TRUST_SCRIPT} --run --renew @o/b plain`].every((s) => r.problems[0].includes(s)) && !r.problems[0].includes('@o/a');
+  });
+  await t('an answer without a credential is a refusal, never a pass', async () => (await trusted({ exchange: () => ({ status: 200, body: {} }) })).problems[0]?.includes('3 of 3') && (await trusted({ exchange: () => ({ status: 200, body: null }) })).problems.length === 1);
+  await t('no answer from npm or from GitHub is asked again, then NOT MEASURED: neither a pass nor a refusal', async () => {
+    let n = 0;
+    const later = await trusted({ exchange: () => (n++ < 2 ? { status: 503, body: null } : { status: 201, body: { token: 'x' } }) });
+    const never = await trusted({ exchange: () => ({ status: 503, body: null }) });
+    const none = await trusted({ identity: () => ({ status: 403, body: null }) });
+    return !later.unread.length && !later.problems.length && never.unread.length === 3 && !never.problems.length && none.unread.length === 3 && none.unread.every((u) => u.includes('GitHub gave no identity'));
+  });
+  await t('no identity and no credential is in what it says', async () => {
+    const said = JSON.stringify([await trusted(), await trusted({ exchange: () => ({ status: 401, body: { message: 'bad identity-secret', token: 'npm-secret' } }) })]);
+    return !/identity-secret|npm-secret|request-secret/.test(said) && said.includes('bad ***');
+  });
+  await t('a job that does not hold is refused before npm is asked anything', async () => (await trusted({ env: { ...JOB_ENV, NPM_TOKEN: 'x' } })).problems.length === 1 && asked.length === 0);
+
+  battery('npm-trust-next: one registration per package, always with the environment');
+  await t('what is registered is this workflow, this repository and the unattended environment', () => TRUST.environment === NEXT_ENVIRONMENT && NEXT_ENVIRONMENT === 'npm-next' && RELEASE_WORKFLOW.endsWith(`/.github/workflows/${TRUST.file}`) && workspaceState(REPO_ROOT).publishable.every(({ dir }) => { const { repository } = readJson(join(dir, 'package.json')); return String(repository?.url ?? repository).includes(`github.com/${TRUST.repository}.git`); }));
+  await t('⭐ every command names the environment and the publish permission', () => trustArgs('@o/a').join(' ') === 'trust github @o/a --file release.yml --repository objectstack-ai/objectstack --environment npm-next --allow-publish --yes');
+  const CONFIG = { fixed: [NAMES] };
+  const OURS = { id: '1', type: 'github', ...TRUST, permissions: ['createPackage'] };
+  const pretty = (...items) => items.map((item) => `\n${JSON.stringify(item, null, 2)}\n`).join('');
+  // npm, stubbed: `has` is what each package is registered as; a create on one that has any is refused.
+  const driveTrust = async (argv, { has = {}, version = '12.2.3', env = {}, tty = true, list = null, broken = [], brokenRevoke = false, pipedNeedsFactor = false, github = GOOD } = {}) => {
+    const calls = [];
+    const out = [];
+    let factor = !pipedNeedsFactor;
+    const npm = (args, { capture }) => {
+      calls.push(args.join(' '));
+      if (args[0] === '--version') return { status: 0, stdout: `${version}\n` };
+      if (args[1] === 'revoke') return { status: brokenRevoke ? 1 : (delete has[args[2]], 0), stdout: '' };
+      if (args[1] === 'list' && !capture) factor = true;
+      if (args[1] === 'list' && !factor) return { status: 1, stdout: '' };
+      if (args[1] === 'list') return list ?? { status: 0, stdout: pretty(...(has[args[2]] ?? [])) };
+      if (has[args[2]] || broken.includes(args[2])) return { status: 1, stdout: '' };
+      has[args[2]] = [OURS];
+      return { status: 0, stdout: '' };
+    };
+    const say = (line) => out.push(line);
+    const fetchImpl = async (url) => {
+      const { status, body } = await settings(github)('GET', url);
+      return { status, ok: status < 300, json: async () => body };
+    };
+    const exit = await trustMain(argv, { env, npm, fetchImpl, sleep: async () => {}, log: say, error: say, config: CONFIG, tty });
+    return { exit, calls, text: out.join('\n'), creates: calls.filter((c) => c.startsWith('trust github')) };
+  };
+  await t('⭐ with no flag it prints one command per package and runs none', async () => {
+    const r = await driveTrust([]);
+    return r.exit === 0 && r.calls.length === 0 && NAMES.every((name) => r.text.includes(`npm ${trustArgs(name).join(' ')}`)) && r.text.includes('nothing was sent');
+  });
+  await t('--run registers every member once, and a named one alone', async () => {
+    const all = await driveTrust(['--run']);
+    const one = await driveTrust(['--run', '@o/b']);
+    return all.exit === 0 && all.creates.length === 3 && one.exit === 0 && one.creates.length === 1 && one.creates[0].includes(' @o/b ');
+  });
+  await t('⭐ npm-next missing, or open to more than main: nothing is registered', async () => (await Promise.all([{}, { ...GOOD, '/environments/npm-next': { status: 200, body: { deployment_branch_policy: null } } }, { ...GOOD, '/deployment-branch-policies?per_page=100': { status: 200, body: { branch_policies: [{ name: 'main' }, { name: '*' }] } } }].map((github) => driveTrust(['--run'], { github })))).every((r) => r.exit === 1 && r.creates.length === 0 && r.text.includes('npm-next') && r.text.includes('administrator')));
+  await t('⭐ GitHub gives no answer about it: nothing is registered until somebody says they looked, and that never covers settings that do not hold', async () => {
+    const unread = ['/environments/npm-next', '/deployment-branch-policies?per_page=100'].map((key) => ({ ...GOOD, [key]: { status: 403, body: null } }));
+    const stops = await Promise.all(unread.map((github) => driveTrust(['--run'], { github })));
+    const looked = await Promise.all(unread.map((github) => driveTrust(['--run', '--environment-checked'], { github })));
+    const missing = await driveTrust(['--run', '--environment-checked'], { github: {} });
+    return stops.every((r) => r.exit === 1 && r.creates.length === 0 && r.text.includes('must exist and admit the branch main alone')) && looked.every((r) => r.exit === 0 && r.creates.length === 3) && missing.exit === 1 && missing.creates.length === 0;
+  });
+  await t('⭐ started again after a stop, it counts what is registered and goes on with the rest', async () => {
+    const has = {};
+    const first = await driveTrust(['--run'], { has, broken: ['@o/b'] });
+    const second = await driveTrust(['--run'], { has });
+    return first.exit === 1 && first.text.includes('Stopped at @o/b') && !first.creates.some((c) => c.includes('plain')) && second.exit === 0 && second.text.includes('2 registered now, 0 renewed, 1 already registered') && !second.calls.some((c) => c.includes('revoke'));
+  });
+  await t('⭐ a registration with no environment, another one, another workflow or no publish permission is not ours: named, left alone, exit 1', async () => {
+    const others = [{ ...OURS, environment: undefined }, { ...OURS, environment: 'release' }, { ...OURS, file: 'ci.yml' }, { ...OURS, permissions: ['createStagedPackage'] }];
+    const runs = await Promise.all(others.map((other) => driveTrust(['--run'], { has: { '@o/a': [other] } })));
+    return !others.some(isOurTrust) && runs.every((r) => r.exit === 1 && r.text.includes('stands on: @o/a') && r.creates.length === 3 && !r.calls.some((c) => c.includes('revoke')));
+  });
+  await t('⭐ started again where npm wants the second factor for the list, it asks once in the terminal and goes on', async () => {
+    const r = await driveTrust(['--run'], { has: { '@o/a': [OURS], '@o/b': [OURS] }, pipedNeedsFactor: true });
+    return r.exit === 0 && r.text.includes('1 registered now, 0 renewed, 2 already registered') && r.calls.filter((c) => /^trust list \S+$/.test(c)).join() === 'trust list @o/a';
+  });
+  await t('⭐ --renew deletes our registration by its id and makes it again, registers a missing one, and never touches another', async () => {
+    const r = await driveTrust(['--run', '--renew'], { has: { '@o/a': [OURS], '@o/b': [{ ...OURS, id: '7', file: 'ci.yml' }] } });
+    const revokes = r.calls.filter((c) => c.includes('revoke'));
+    return r.exit === 1 && r.text.includes('1 registered now, 1 renewed, 0 already registered, 1 with another') && revokes.join() === 'trust revoke @o/a --id 1' && r.calls[r.calls.indexOf(revokes[0]) + 1] === trustArgs('@o/a').join(' ');
+  });
+  await t('--renew that npm refuses stops the run, and --renew without --run is refused', async () => {
+    const r = await driveTrust(['--run', '--renew'], { has: { '@o/a': [OURS] }, brokenRevoke: true });
+    const alone = await driveTrust(['--renew']);
+    return r.exit === 1 && r.text.includes('Stopped at @o/a') && r.creates.length === 1 && alone.exit === 1 && alone.calls.length === 0;
+  });
+  await t('a list npm did not give, or gave as an error, stops the run', async () => {
+    const answers = [{ status: 1, stdout: '' }, { status: 0, stdout: '' }, { status: 0, stdout: '{\n  "error": {}\n}\n' }, { status: 0, stdout: 'not json' }];
+    return (await Promise.all(answers.map((list) => driveTrust(['--run'], { broken: NAMES, list })))).every((r) => r.exit === 1 && r.creates.length === 1);
+  });
+  await t('two registrations printed one after another are both read', () => parseTrustList(pretty({ ...OURS, file: 'ci.yml' }, OURS))?.length === 2 && parseTrustList('')?.length === 0);
+  await t('an old npm, CI, a pipe, an unknown flag and a package outside the group are refused, and nothing is registered', async () => (await Promise.all([driveTrust(['--run'], { version: '11.14.9' }), driveTrust(['--run'], { env: { CI: 'true' } }), driveTrust(['--run'], { tty: false }), driveTrust(['--run', '--yes']), driveTrust(['--run', 'react'])])).every((r) => r.exit === 1 && r.creates.length === 0) && atLeast(TRUST_NPM_MIN, TRUST_NPM_MIN));
+  await t('the whole group is what it registers', () => membersToRegister(readJson(join(REPO_ROOT, '.changeset/config.json'))).join() === workspaceState(REPO_ROOT).group.names.join());
 
   battery('release.yml: exclusivity, evaluated job by job');
   // fleet-write's evaluator reads every job's `if:` the way GitHub does; imported
@@ -2329,13 +3101,18 @@ export async function selfTest() {
   });
   await t('a select step that no longer classifies by event (the schedule test gone) is refused', () => fires(mutPre(/\n {14}if \[ "\$\{EVENT_NAME\}" = 'schedule' \]; then\n/, '\n              if false; then\n'), 'does not classify'));
   await t('a preflight (either job) without --commit is refused: the same-commit check would not be read', () => fires(mutPre(/(snapshot-next\.mjs"? preflight --main-ref refs\/remotes\/origin\/main) --commit "\$COMMIT"/, '$1'), 'without `--commit`') && fires(mutSnap(/(snapshot-next\.mjs"? preflight --main-ref refs\/remotes\/origin\/main) --commit "\$COMMIT"/, '$1'), 'without `--commit`'));
+  await t('a snapshot job that never names the version, names it after the version step, or names it twice, is refused', () => {
+    const line = new RegExp(`\\n {8}run: ${escapeRe(NAME_VERSION_CALL)}\\n`);
+    const gone = mutSnap(line, '\n        run: true\n');
+    return fires(gone, 'name-version') && fires(mutSnap(line, `\n        run: ${NAME_VERSION_CALL} && ${NAME_VERSION_CALL}\n      - run: ${NAME_VERSION_CALL}\n`), 'exactly once') && fires(gone.replace(/(\n {10}pnpm exec changeset version --snapshot next\n)/, `$1          ${NAME_VERSION_CALL}\n`), 'before the version step');
+  });
   await t('a snapshot job that never records the commit, records it after the guard, or guards without reading it back, is refused', () => fires(mutSnap(new RegExp(`\\n {8}run: ${escapeRe(RECORD_COMMIT_CALL)}\\n`), '\n        run: true\n'), 'never runs') && fires(mutSnap(new RegExp(`\\n {6}- name: [^\\n]*\\n(?: {8}[^\\n]*\\n)*? {8}run: ${escapeRe(RECORD_COMMIT_CALL)}\\n`), '\n').replace(new RegExp(`(\\n {8}run: ${escapeRe(LANE_TOOLING_CALL)} guard[^\\n]*\\n)`), `$1      - run: ${RECORD_COMMIT_CALL}\n`), 'before the guard') && fires(mutSnap(/(snapshot-next\.mjs"? guard --pack-dir "\$\{RUNNER_TEMP\}\/snapshot-next-pack") --commit "\$COMMIT"/, '$1'), 'read the recorded commit back'));
   await t('⛔ a snapshot job, or a supersede, whose if: does not require an empty `refusal` output is refused: a quiet skip is a GREEN preflight', () => fires(mutSnap(/\n {6}needs\.snapshot-next-preflight\.outputs\.refusal == '' &&\n/, '\n'), `\`${SNAPSHOT_JOB}\`'s \`if:\` does not require`) && fires(mutSup(/\n {6}needs\.snapshot-next-preflight\.outputs\.refusal == '' &&\n/, '\n'), `\`${SUPERSEDE_JOB}\`'s \`if:\` does not require`));
-  await t('a card job under success() (which never reaches a failed upstream) is refused, and one that lost a case is refused', () => fires(mutCard(/(\n {4}if: >-\n\s*)always\(\) &&/, '$1success() &&'), 'always()') && fires(mutCard(/ \|\|\n\s*needs\.snapshot-next\.result == 'failure'/, ''), 'two cases'));
+  await t('a card job under success() (which never reaches a failed upstream) is refused, and one that lost a case is refused', () => fires(mutCard(/(\n {4}if: >-\n\s*)always\(\) &&/, '$1success() &&'), 'always()') && fires(mutCard(/ \|\|\n\s*\(needs\.snapshot-next\.result == 'failure' &&\n\s*needs\.snapshot-next\.outputs\.refusal == ''\)/, ''), 'three cases') && fires(mutCard(/ \|\|\n\s*\(needs\.snapshot-next\.result == 'cancelled' &&\n\s*needs\.snapshot-next\.outputs\.version != ''\)/, ''), 'three cases') && fires(mutCard(/ &&\n\s*needs\.snapshot-next\.outputs\.version != ''/, ''), 'three cases'));
   await t('a card job needing the preflight alone, or the supersede too, is refused', () => fires(mutCard(/\n {4}needs: \[snapshot-next-preflight, snapshot-next\]\n/, '\n    needs: [snapshot-next-preflight]\n'), 'nothing else') && fires(mutCard(/\n {4}needs: \[snapshot-next-preflight, snapshot-next\]\n/, '\n    needs: [snapshot-next-preflight, snapshot-next, snapshot-next-supersede]\n'), 'nothing else'));
   await t('a card job without issues: write, with contents: write, with actions: write, or held at an environment is refused', () => fires(mutCard(/\n {6}issues: write\n/, '\n      issues: read\n'), 'issues: write') && fires(mutCard(/(\n {2}snapshot-next-card:[\s\S]*?\n {6})contents: read/, '$1contents: write'), 'contents: read') && fires(mutCard(/(\n {6}issues: write\n)/, '$1      actions: write\n'), 'actions: write') && fires(mutCard(/(\n {4}runs-on: ubuntu-latest\n)/, '$1    environment: release\n'), 'carries an environment'));
   await t('a card job that files through anything but snapshotCardStep of the full-run card module is refused (no second filer)', () => fires(mutCard(new RegExp(escapeRe(CARD_STEP_MODULE), 'g'), 'scripts/ci/snapshot-card.mjs'), 'never a second filer') && fires(mutCard(new RegExp(`\\b${CARD_STEP}\\b`, 'g'), 'fileCardStep'), 'never a second filer'));
-  await t('a card job that hands the filer no reason, no commit or no snapshot result is refused', () => ['SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT', 'SNAPSHOT_CARD_SNAPSHOT_RESULT'].every((key) => fires(mutCard(new RegExp(`\\n {10}${key}: [^\\n]*\\n`), '\n'), key)));
+  await t('a card job that hands the filer no reason, no commit, no snapshot result or no snapshot refusal is refused', () => ['SNAPSHOT_CARD_REASON', 'SNAPSHOT_CARD_COMMIT', 'SNAPSHOT_CARD_SNAPSHOT_RESULT', 'SNAPSHOT_CARD_SNAPSHOT_REFUSAL', 'SNAPSHOT_CARD_VERSION'].every((key) => fires(mutCard(new RegExp(`\\n {10}${key}: [^\\n]*\\n`), '\n'), key)));
   await t('a card job on the bookkeeping cron, or one that lost its dispatch arm, is refused', () => fires(mutCard(new RegExp(`github\\.event\\.schedule == '${escapeRe(snapshotCron)}'`), `github.event.schedule == '${bookkeepingCron}'`), 'snapshot cron') && fires(mutCard(/ \|\|\n\s*\(github\.event_name == 'workflow_dispatch' && inputs\.snapshot_next &&\n\s*!inputs\.refresh_version_pr\)\)/, ')'), 'dispatch arm'));
 
   battery('release.yml: the lane\'s tooling runs from the workflow\'s own commit');
@@ -2355,7 +3132,7 @@ export async function selfTest() {
     return [preLines, snapLines].every((lines) => once(lines, LANE_TOOLING_TAKE) && once(lines, LANE_TOOLING_LINK) && lines.some((l) => l.trim() === ROOT_ENV_LINE) && !lines.some((l) => /\bnode scripts\/ci\/snapshot-next\.mjs\b/.test(l)) && lines.filter((l) => l.includes(LANE_TOOLING_CALL)).length >= 3)
       && idx(preLines, LANE_TOOLING_TAKE) < idx(preLines, 'git checkout --quiet --detach')
       && idx(snapLines, LANE_TOOLING_TAKE) < idx(snapLines, 'uses: ./.github/actions/setup-workspace')
-      && preLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 3 && snapLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 4;
+      && preLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 4 && snapLines.filter((l) => l.includes(LANE_TOOLING_CALL)).length === 6;
   });
   await t('⛔ a call off the selected commit\'s tree, in either job, is refused', () => fires(mutPre(`${LANE_TOOLING_CALL} preflight`, 'node scripts/ci/snapshot-next.mjs preflight'), 'off the selected commit') && fires(mutSnap(`${LANE_TOOLING_CALL} record-commit`, 'node scripts/ci/snapshot-next.mjs record-commit'), 'off the selected commit'));
   await t('a take moved after the detach is refused, and a job that never takes the tooling is refused', () => {
@@ -2378,8 +3155,8 @@ export async function selfTest() {
   });
 
   battery('supersede: yesterday\'s scheduled prompt is cancelled, nothing else is');
-  const NOW = '2026-11-06T01:17:40Z';
-  const YDAY = '2026-11-05T01:17:35Z';
+  const NOW = '2026-11-06T13:17:40Z';
+  const YDAY = '2026-11-05T13:17:35Z';
   const snapJob = (status, sha = '0123456789ab') => ({ name: `Snapshot next of main ${sha} (awaiting approval)`, status });
   const aRun = (id, over = {}) => ({ id, event: 'schedule', status: 'waiting', createdAt: YDAY, jobs: [snapJob('waiting')], environments: ['release'], ...over });
   const judgeRuns = (runs) => judgeSnapshotPrompts({ runs, currentRunId: '200', currentCreatedAt: NOW });
@@ -2401,8 +3178,8 @@ export async function selfTest() {
     return r.cancel.length === 0 && /stable/.test(r.untouched[0].reason) && PUBLISH_JOB_NAME.test('Publish 18.4.0 to npm (awaiting approval)');
   });
   await t('a run waiting on another environment, or with no snapshot job waiting, is untouched', () => judgeRuns([aRun('100', { environments: ['staging'] })]).cancel.length === 0 && judgeRuns([aRun('100', { jobs: [snapJob('completed')] })]).cancel.length === 0);
-  await t('a run no older than the calling one is untouched', () => judgeRuns([aRun('300', { createdAt: '2026-11-07T01:17:35Z' })]).cancel.length === 0);
-  await t('two older unapproved proposals are both cancelled (each judged on its own)', () => judgeRuns([aRun('100'), aRun('101', { createdAt: '2026-11-04T01:17:35Z' })]).cancel.length === 2);
+  await t('a run no older than the calling one is untouched', () => judgeRuns([aRun('300', { createdAt: '2026-11-07T13:17:35Z' })]).cancel.length === 0);
+  await t('two older unapproved proposals are both cancelled (each judged on its own)', () => judgeRuns([aRun('100'), aRun('101', { createdAt: '2026-11-04T13:17:35Z' })]).cancel.length === 2);
   // The live path, with a stubbed Actions API.
   const stubHttp = ({ waiting = [], scheduled = [], runs = {}, cancelStatus = 202, fail = null }) => {
     const seen = [];
@@ -2630,6 +3407,53 @@ async function main(argv = process.argv.slice(2)) {
     for (const a of result.read.anomalies) console.log(`::warning::${a}`);
     return concludeProposal('stable lane', { verdict: proposalVerdict({ refusals: result.refusals, unread: result.unread, quietSkip }), refusals: result.refusals, unread: result.unread });
   }
+  if (mode === 'publish-mode') {
+    let result;
+    try {
+      result = await publishMode();
+    } catch (err) {
+      const reason = `the release settings NOT MEASURED -- ${err.message}`;
+      console.error(`::error::${reason}`);
+      writeStepOutputs({ reason });
+      return EXIT_PREREQUISITE_NOT_MET;
+    }
+    if (result.mode === null) {
+      const reason = `the automatic publish is switched on but the settings do not hold: ${result.problems.join('; ')}. Fix the settings, or turn \`${AUTOPUBLISH_VARIABLE}\` off to wait for approvals again`;
+      console.log(`::error::snapshot refused -- ${reason}`);
+      summary(['### `next` snapshot publish mode: REFUSED (unexpected)', '', ...result.problems.map((p) => `- ${p}`)]);
+      writeStepOutputs({ reason });
+      return EXIT_FINDINGS;
+    }
+    console.log(`snapshot-next publish-mode: ${result.mode} -- ${result.why}.`);
+    summary([`### \`next\` snapshot publish mode: \`${result.mode}\``, '', `- ${result.why}`]);
+    writeStepOutputs({ 'publish-mode': result.mode });
+    return 0;
+  }
+  if (mode === 'trusted-publishing') {
+    let result;
+    try {
+      result = await trustedPublishing();
+    } catch (err) {
+      result = { members: 0, problems: [], unread: [err.message] };
+    }
+    for (const p of result.problems) console.log(`::error::snapshot refused, nothing was published -- ${p}`);
+    if (result.unread.length) console.log(`::error::snapshot refused, NOT MEASURED, nothing was published -- ${result.unread.length} question(s) without an answer: ${result.unread.join('; ')}`);
+    summary([`### Publishing without a token: ${result.problems.length || result.unread.length ? 'REFUSED, nothing was published' : 'pass'}`, '', ...[...result.problems, ...result.unread].map((p) => `- ${p}`)]);
+    if (result.problems.length) return EXIT_FINDINGS;
+    if (result.unread.length) return EXIT_PREREQUISITE_NOT_MET;
+    console.log(`snapshot-next trusted-publishing: npm grants this job a credential for each of the ${result.members} package(s), and no npm token is configured. Nothing was published.`);
+    return 0;
+  }
+  if (mode === 'name-version') {
+    try {
+      const named = await nameVersion();
+      console.log(`snapshot-next name-version: this snapshot is number ${named.number} of ${named.date} (UTC), free on all ${named.members} member(s) -- written into .changeset/config.json, never committed.`);
+      return 0;
+    } catch (err) {
+      console.error(`::error::name-version NOT MEASURED -- ${err.message}`);
+      return EXIT_PREREQUISITE_NOT_MET;
+    }
+  }
   if (mode === 'record-commit') {
     try {
       const commit = argValue(argv, '--commit');
@@ -2699,11 +3523,14 @@ async function main(argv = process.argv.slice(2)) {
   console.error(
     'usage: snapshot-next.mjs preflight [--main-ref REF] [--commit SHA] [--record FILE] [--quiet-skip]\n' +
       '       snapshot-next.mjs stable-lane --workflow release.yml [--quiet-skip]\n' +
+      '       snapshot-next.mjs name-version\n' +
       '       snapshot-next.mjs record-commit --commit SHA\n' +
       '       snapshot-next.mjs guard [--pack-dir DIR] [--commit SHA] [--json-out FILE]\n' +
       '       snapshot-next.mjs verify --record FILE --version V\n' +
       '       snapshot-next.mjs dry-run [--main-ref REF] [--keep] [--quiet-skip]\n' +
       '       snapshot-next.mjs supersede --workflow release.yml [--dry-run]\n' +
+      '       snapshot-next.mjs publish-mode\n' +
+      '       snapshot-next.mjs trusted-publishing\n' +
       '       snapshot-next.mjs --self-test\n' +
       `       (${ROOT_ENV}=DIR names the tree every mode reads, when this file does not sit in it)`,
   );

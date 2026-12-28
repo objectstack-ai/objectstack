@@ -876,7 +876,7 @@ findings to file as issues (see [1b](#release-owned-pages-are-in-scope-and-read-
 Always follow a run with the docs build gate:
 
 ```bash
-pnpm --filter @objectstack/docs build   # must compile all pages clean
+OS_DOCS_CHANNEL=next pnpm --filter @objectstack/docs build   # must compile all pages clean
 ```
 
 ## 4. Scheduled routine — periodic backstop ⛔ NOT RUNNING

@@ -47,6 +47,7 @@
  */
 
 import type { IObjectQLEngine, JobRunTrigger, Logger } from '@objectstack/spec/contracts';
+import type { JobExecutionContext } from './job-execution-context.js';
 
 /**
  * What `AppPlugin` invokes a declarative job's `functions` entry with.
@@ -59,9 +60,9 @@ import type { IObjectQLEngine, JobRunTrigger, Logger } from '@objectstack/spec/c
  * });
  *
  * // the handler — no module-scope global, no onEnable binding seam
- * async function sweep({ jobId, ql, logger }: JobHandlerContext) {
- *   const stale = await ql.find('task', { where: { status: 'open' } });
- *   for (const t of stale) await ql.update('task', { id: t.id, status: 'expired' });
+ * async function sweep({ jobId, ql, logger, executionContext }: JobHandlerContext) {
+ *   const stale = await ql.find('task', { where: { status: 'open' }, context: executionContext });
+ *   for (const t of stale) await ql.update('task', { id: t.id, status: 'expired' }, { context: executionContext });
  *   logger.info('swept', { job: jobId, count: stale.length });
  * }
  * ```
@@ -99,6 +100,11 @@ export interface JobHandlerContext {
      * or `{ isSystem: true }` for a job that declares none. The same envelope a
      * `body` job's `ctx.api` and a `pull` job's reads and writes carry.
      *
+     * It names the write as the app's own automation (the provenance mark of
+     * `@objectstack/core`), so a write made with it follows the same rules as
+     * an action's, a hook's or a flow's: the objects that decide who holds
+     * which authority, and changes to append-only records, are refused.
+     *
      * `ql` is the raw engine and stays so (an existing handler is unchanged byte
      * for byte), so a handler writes as the job's organization by passing this
      * as each call's `context` — `ql.insert('task', row, { context:
@@ -110,7 +116,7 @@ export interface JobHandlerContext {
      * so that code which BUILDS a context (a test calling a handler directly)
      * keeps compiling — the widening stays additive in both directions.
      */
-    executionContext?: { isSystem: true; tenantId?: string };
+    executionContext?: JobExecutionContext;
     /**
      * Why this run started: `'schedule'` on the job's schedule, `'manual'`
      * when someone ran it now. Handed on from the job service's own context

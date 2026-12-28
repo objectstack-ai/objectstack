@@ -114,10 +114,11 @@ import { syntacticDiagnostics } from './emitted-source-parses.js';
 import { forwardingWrapper } from './authored-source-wrappers.js';
 import { SiteFinder, type FoundSite } from './authored-source-site-finder.js';
 import { entryKey, heldPairs, type HeldPair } from './authored-source-write-units.js';
-import { FIELD_CONFIG_ARGUMENT, FIELD_HELPER_KEYS } from './authored-source-field-helpers.js';
+import { fieldConfigArgument, fieldHelperKeys } from './authored-source-field-helpers.js';
 import { SEED_HELPER, seedHelperReads } from './authored-source-seed-helper.js';
 import { moveSource, readPathText, resolvePathSteps } from './authored-source-move-paths.js';
 import { spreadCarries } from './authored-source-spread-keys.js';
+import { arrangeMembers, commentInside, type ArrangedMember } from './authored-source-arrange.js';
 
 type Ts = typeof TS;
 
@@ -317,6 +318,14 @@ export interface AuthoredSourceWriteInput {
   migrated: Record<string, unknown>;
   /** The chain's mechanical applications (`result.applied`), in order. */
   applied: readonly MigrationApplication[];
+  /**
+   * The changes, stated by the caller: no diff of `normalized` and `migrated`
+   * is taken, and `applied[i]` stands for `stated[i]` alone, so each change is
+   * written or refused by itself. `os pull` states what the environment changed
+   * (ADR-0171 D6). A stated change is also never written over a comment, and
+   * may replace a whole field that a `Field.*` call writes from literals.
+   */
+  stated?: readonly StatedChange[];
   /** The declared protocol range the load refuses, when the command owes it an edit (#22219). */
   range?: RangeRewrite;
   /**
@@ -454,6 +463,14 @@ export type StackChange =
   /** Elements dropped from an array; `path` is the array, `indices` are into `before`. */
   | { op: 'remove'; path: Segment[]; indices: number[]; before: unknown[] };
 
+/**
+ * A change a caller states instead of having it read off two stacks
+ * ({@link AuthoredSourceWriteInput.stated}). Beside the diff's own changes it
+ * can say what a diff of values does not: the members of one literal in a new
+ * order (`authored-source-arrange.ts`).
+ */
+export type StatedChange = StackChange | { op: 'arrange'; path: Segment[]; order: readonly ArrangedMember[] };
+
 /** `small` is `big` with some elements taken out, in order — the dropped indices, or null. */
 function droppedIndices(big: readonly unknown[], small: readonly unknown[]): number[] | null {
   const dropped: number[] = [];
@@ -466,7 +483,7 @@ function droppedIndices(big: readonly unknown[], small: readonly unknown[]): num
 }
 
 /** Whether a change only writes something new, so its line is the literal it goes into. */
-function isAddition(change: StackChange): boolean {
+function isAddition(change: StatedChange): boolean {
   return change.op === 'add' || change.op === 'append';
 }
 
@@ -706,6 +723,8 @@ class SourceGraph {
   constructor(
     private readonly ts: Ts,
     readonly projectRoot: string,
+    /** The changes are the caller's own ({@link AuthoredSourceWriteInput.stated}): `Field.select` is followed for these alone. */
+    private readonly stated: boolean,
   ) {}
 
   rel(file: SourceFileRec | string): string {
@@ -956,13 +975,13 @@ class SourceGraph {
     const transparent = target !== undefined
       && ((target.k === 'spec' && DEFINE_HELPER_RE.test(target.name))
         || (target.k === 'specMember' && target.member === 'create'));
-    if (target?.k === 'specMember' && target.owner === 'Field') {
-      const config = args[FIELD_CONFIG_ARGUMENT.get(target.member) ?? args.length];
+    if (target?.k === 'specMember' && target.owner === 'Field' && (this.stated || target.member !== 'select')) {
+      const config = args[fieldConfigArgument(target.member, args[0] !== undefined && ts.isArrayLiteralExpression(this.unwrap(args[0]))) ?? args.length];
       if (config && !args.some((a) => ts.isSpreadElement(a))) {
         const built = this.resolveExpr(file, config, trail);
         if (built.k !== 'object') return built;
         const call = `${this.snippet(file, callee)}(…)`;
-        const own = (FIELD_HELPER_KEYS.get(target.member) ?? []).map((k) => [k, call] as const);
+        const own = fieldHelperKeys(target.member).map((k) => [k, call] as const);
         return { ...built, helperKeys: new Map([...own, ...(built.helperKeys ?? [])]) };
       }
     }
@@ -975,6 +994,17 @@ class SourceGraph {
     }
     const built = this.resolveExpr(file, args[0]!, trail);
     return built.k === 'object' ? { ...built, parsedBy: `${this.snippet(file, callee)}(…)` } : built;
+  }
+
+  /** Whether a call is one of `Field` of `@objectstack/spec`, by its import, whichever helper it names. */
+  isFieldHelper(file: SourceFileRec, call: TS.CallExpression): boolean {
+    try {
+      const target = this.resolveExpr(file, this.unwrap(call.expression), new Trail());
+      return target.k === 'specMember' && target.owner === 'Field';
+    } catch (error) {
+      if (error instanceof Refusal) return false;
+      throw error;
+    }
   }
 
   private objectValues(
@@ -1743,7 +1773,7 @@ function quoteString(value: string, quote: string): string {
   return out + quote;
 }
 
-function keyText(key: string, quote: string): string {
+export function keyText(key: string, quote: string): string {
   return IDENTIFIER_RE.test(key) ? key : quoteString(key, quote);
 }
 
@@ -1829,7 +1859,7 @@ interface TextEdit {
 
 /** A change resolved to the literal it edits. */
 interface Resolved {
-  readonly change: StackChange;
+  readonly change: StatedChange;
   readonly component: number;
   readonly container: Located;
   /** The changed key (object container) or element index (array `set`). */
@@ -1845,6 +1875,8 @@ class Planner {
     private readonly ts: Ts,
     private readonly graph: SourceGraph,
     private readonly locator: Locator,
+    /** The changes are the caller's own ({@link AuthoredSourceWriteInput.stated}). */
+    private readonly stated: boolean,
   ) {}
 
   private lineOf(file: SourceFileRec, pos: number): number {
@@ -1852,10 +1884,11 @@ class Planner {
   }
 
   /** Phase 1: tie one change to the literal it would edit, proving what can be proved. */
-  resolve(change: StackChange, component: number): Resolved {
+  resolve(change: StatedChange, component: number): Resolved {
     const ts = this.ts;
     const g = this.graph;
-    const containerPath = change.op === 'remove' || change.op === 'append' ? change.path : change.path.slice(0, -1);
+    const whole = change.op === 'remove' || change.op === 'append' || change.op === 'arrange';
+    const containerPath = whole ? change.path : change.path.slice(0, -1);
     const container = this.locator.container(containerPath);
     const { node, rt } = container;
     const file = node.file;
@@ -1864,6 +1897,22 @@ class Planner {
       const inside = formatPath(change.path.slice(depth));
       refuse('shared', `\`${binding.name}\` (${g.rel(binding.file)}) is also passed to \`${SEED_HELPER}\`, which reads `
         + `${inside === '' ? 'it' : `\`${inside}\` of it`}, so this edit would change that use too`);
+    }
+
+    if (change.op === 'arrange') {
+      const count = node.k === 'object' ? node.node.properties.length : node.node.elements.length;
+      if (node.k === 'object' && node.node.properties.some((p) => ts.isSpreadAssignment(p) || !p.name || g.propName(p.name) === undefined)) {
+        refuse('spread', `the literal at ${g.at(file, node.node)} does not name each of its keys, so they cannot be put in order`);
+      }
+      if (node.k === 'array' && node.node.elements.some((el) => ts.isSpreadElement(el))) {
+        refuse('spread', `the array at ${g.at(file, node.node)} spreads other values, so its elements cannot be put in order`);
+      }
+      const kept = change.order.flatMap((m) => ('from' in m ? [this.memberIndex(node, m.from)] : []));
+      if (kept.length !== count || new Set(kept).size !== count || kept.includes(-1)) {
+        refuse('mismatch', `the literal at ${g.at(file, node.node)} does not write the members that were loaded`);
+      }
+      for (const m of change.order) if (!('from' in m)) spellValue(m.value, '');
+      return { change, component, container, line: this.lineOf(file, node.node.getStart(file.sf)) };
     }
 
     if (change.op === 'remove') {
@@ -1891,7 +1940,7 @@ class Planner {
       if (change.op !== 'set' || typeof member !== 'number') refuse('mismatch', `the literal at ${g.at(file, node.node)} is an array`);
       const el = node.node.elements[member];
       if (!el) refuse('mismatch', `the array at ${g.at(file, node.node)} has no element ${member}`);
-      this.provenLiteral(file, el, (rt as unknown[])[member]);
+      this.refuseComment(file, this.provenLiteral(file, el, (rt as unknown[])[member]));
       spellValue(change.after, '');
       return { change, component, container, member, line: this.lineOf(file, el.getStart(file.sf)) };
     }
@@ -1913,7 +1962,8 @@ class Planner {
     if (change.op === 'delete') g.refuseReturningSpread(node, member);
     if (change.op === 'set') {
       if (!ts.isPropertyAssignment(prop)) refuse('computed', `\`${member}\` is written as the binding \`${g.snippet(file, prop)}\`, not a literal`);
-      this.provenLiteral(file, prop.initializer, rtObject[member]);
+      const call = this.stated ? this.provenFieldCall(file, prop.initializer) : undefined;
+      this.refuseComment(file, call ?? this.provenLiteral(file, prop.initializer, rtObject[member]));
       spellValue(change.after, '');
     } else if (ts.isPropertyAssignment(prop)) {
       // A delete: a literal value, when there is one, must be the loaded one.
@@ -1926,6 +1976,35 @@ class Planner {
       }
     }
     return { change, component, container, member, line: this.lineOf(file, prop.getStart(file.sf)) };
+  }
+
+  /** The index of the member an {@link ArrangedMember} keeps: its key in an object literal, its index in an array. */
+  private memberIndex(node: Located['node'], from: Segment): number {
+    if (node.k === 'array') return typeof from === 'number' && from < node.node.elements.length ? from : -1;
+    return node.node.properties.findIndex((p) => p.name !== undefined && this.graph.propName(p.name) === from);
+  }
+
+  /** A stated change replaces a value whole, so it never takes a comment with it. */
+  private refuseComment(file: SourceFileRec, value: TS.Node): void {
+    if (this.stated && commentInside(this.ts, file.sf, value)) {
+      refuse('layout', `the value at ${this.graph.at(file, value)} holds a comment, which replacing the value would lose`);
+    }
+  }
+
+  /**
+   * The `Field.*` call that writes the value, when every argument of it is a
+   * literal: the text says all the call builds from, so a new literal may take
+   * its place. Undefined for any other expression.
+   */
+  private provenFieldCall(file: SourceFileRec, expr: TS.Expression): TS.CallExpression | undefined {
+    const ts = this.ts;
+    const g = this.graph;
+    if (!ts.isCallExpression(expr) || !g.isFieldHelper(file, expr)) return undefined;
+    const literals = expr.arguments.every((arg) => {
+      const lit = g.literalNode(arg);
+      return lit !== undefined && lit !== null && g.exactValue(lit) !== UNKNOWN;
+    });
+    return literals ? expr : undefined;
   }
 
   /** The node is a literal whose value is exactly the loaded one; throws otherwise. */
@@ -1979,7 +2058,14 @@ class Planner {
       const addsHere = list.filter((r) => r.change.op === 'add');
       for (const r of list) {
         const c = r.change;
-        if (c.op === 'remove') {
+        if (c.op === 'arrange') {
+          const order = c.order.map((m) => ('from' in m ? { from: this.memberIndex(node, m.from) } : m));
+          const spelled = (m: { key?: string; value: unknown }, indent: string) =>
+            `${m.key === undefined ? '' : `${keyText(m.key, "'")}: `}${spellValue(m.value, indent)}`;
+          const arranged = arrangeMembers(text, open, close, members.map((m) => [m.getStart(file.sf), m.end] as const), order, spelled);
+          if ('refused' in arranged) refuse('layout', `${arranged.refused} in the literal at ${g.at(file, node.node)}`);
+          out.push({ ...arranged, component });
+        } else if (c.op === 'remove') {
           for (const i of c.indices) deleted.set(i, component);
         } else if (c.op === 'append') {
           for (const value of c.elements) adds.push({ value, component });
@@ -1987,7 +2073,7 @@ class Planner {
           const target = node.k === 'array'
             ? node.node.elements[r.member as number]!
             : (members[indexOfKey(r.member!)] as TS.PropertyAssignment).initializer;
-          const lit = g.literalNode(target)!;
+          const lit = g.literalNode(target) ?? target;
           const start = lit.getStart(file.sf);
           out.push({ start, end: lit.end, text: spellValue(c.after, indentAt(text, start), this.quoteOf(file, lit)), component });
         }
@@ -2213,10 +2299,10 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
   const { default: ts } = await import('typescript');
   const configPath = realpathSafe(input.configPath);
   const projectRoot = dirname(configPath);
-  const graph = new SourceGraph(ts, projectRoot);
+  const graph = new SourceGraph(ts, projectRoot, input.stated !== undefined);
   graph.crawl(configPath);
   const locator = new Locator(ts, graph, input.config, input.namedExports, configPath);
-  const planner = new Planner(ts, graph, locator);
+  const planner = new Planner(ts, graph, locator, input.stated !== undefined);
 
   // The declared range joins as the last entry, and its new value joins the
   // migrated stack, so every phase below plans it as it plans a conversion's.
@@ -2229,13 +2315,13 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
     : input.migrated;
 
   // Attribution: each change to the entries that explain it.
-  const changes = diffStacks(input.normalized, migrated);
+  const changes: readonly StatedChange[] = input.stated ?? diffStacks(input.normalized, migrated);
   const appliedPaths = applied.map((a) => parsePath(a.path));
   const destinations = applied.map((a) => moveDestination(a, input.normalized, migrated));
   const sources = applied.map((a) => moveSource(a, input.normalized,
     (path) => !deepEqual(valueAtPath(input.normalized, path), valueAtPath(migrated, path))));
   const moveEnds = applied.map((_, i) => [destinations[i], sources[i]].filter((end): end is Segment[] => !!end));
-  const entriesOf = changes.map((c) => explainingEntries(appliedPaths, c.path, moveEnds));
+  const entriesOf = changes.map((c, i) => (input.stated ? [i] : explainingEntries(appliedPaths, c.path, moveEnds)));
 
   // Components: entries that share a change are written together or not at all.
   const parent = applied.map((_, i) => i);
@@ -2282,12 +2368,12 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
   }
 
   // What the pair check reads: each entry's own changes, and each change's unit.
-  const unitModel = input.rerun
+  const unitModel = input.rerun && !input.stated
     ? {
         applied,
         componentOf,
         entryChanges: applied.map((_, i) => changes.flatMap((_c, ci) => (entriesOf[ci]!.includes(i) ? [ci] : []))),
-        changes,
+        changes: changes as readonly StackChange[],
         changeComponent: entriesOf.map((entries) => (entries.length > 0 ? componentOf(entries[0]!) : -1)),
         normalized: input.normalized,
         uncompared: new Set(rangeIndex >= 0 ? [rangeIndex] : []),

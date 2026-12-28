@@ -2581,7 +2581,7 @@ describe('dashboard-filter-field-unknown — a number or text filter bound to a 
     expect(only(validateWidgetBindings(stack({ field: 'name', type: 'number' }, { filterBindings: { flt: false } })))).toEqual([]);
   });
 
-  it('does not judge a formula field, a field of no declared type, a select or lookup filter, or a filter of no type', () => {
+  it('leaves a formula field to `dashboard-filter-field-virtual`, and does not judge a field of no declared type, a select or lookup filter, or a filter of no type', () => {
     for (const type of ['number', 'text']) {
       expect(only(validateWidgetBindings(stack({ field: 'score', type }))), type).toEqual([]);
       expect(only(validateWidgetBindings(stack({ field: 'untyped', type }))), type).toEqual([]);

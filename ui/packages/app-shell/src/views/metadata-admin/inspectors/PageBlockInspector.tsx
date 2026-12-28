@@ -185,7 +185,7 @@ function FieldListField({ label, objectName, value, onChange, disabled, locale }
       ))}
       {!disabled && (
         <Button type="button" variant="outline" size="sm" onClick={() => onChange([...arr, ''])}>
-          <Plus className="mr-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
+          <Plus className="me-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
         </Button>
       )}
     </LabelledListGroup>
@@ -652,7 +652,8 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
         return (
           <InspectorSelectField key={k} label={fieldLabel(f.label)}
             value={read(f.name) != null ? String(read(f.name)) : undefined}
-            options={optionLabels(f.options)} onCommit={(v) => write(f.name, v)} disabled={readOnly} />
+            // An option without a value takes the property away: the contract has no `''`.
+            options={optionLabels(f.options)} onCommit={(v) => write(f.name, v === '' ? undefined : v)} disabled={readOnly} />
         );
       case 'json':
         // Same editor the "Advanced" section uses, but reachable for a prop the
@@ -684,7 +685,7 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
             ))}
             {!readOnly && (
               <Button type="button" variant="outline" size="sm" onClick={() => write(f.name, [...arr, ''])}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
+                <Plus className="me-1 h-3.5 w-3.5" /> {t('engine.inspector.pageBlock.list.add', locale)}
               </Button>
             )}
           </LabelledListGroup>
@@ -723,7 +724,7 @@ export function PageBlockInspector({ selection, draft, onPatch, onClearSelection
             })}
             {!readOnly && (
               <Button type="button" variant="outline" size="sm" onClick={() => write(f.name, [...arr, {}])}>
-                <Plus className="mr-1 h-3.5 w-3.5" /> {fieldLabel(f.addLabel)}
+                <Plus className="me-1 h-3.5 w-3.5" /> {fieldLabel(f.addLabel)}
               </Button>
             )}
           </LabelledListGroup>
