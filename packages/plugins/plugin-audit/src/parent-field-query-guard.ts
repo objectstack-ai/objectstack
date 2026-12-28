@@ -205,6 +205,11 @@ export interface ParentFieldQueryGuard {
    * keeps one (see {@link storedBodyCopyColumnsRefused}).
    */
   readonly storedBodyCopyColumns?: readonly string[];
+  /**
+   * A capability whose holder reads this object's rows whole, and so is not
+   * refused by {@link storedBodyCopyColumnsRefused} either.
+   */
+  readonly storedBodyCopyServedWholeTo?: string;
 }
 
 const remedy = (what: string, titles = '') =>
@@ -244,6 +249,14 @@ export const AUDIT_LOG_QUERY_GUARD: ParentFieldQueryGuard = Object.freeze({
   remedy: remedy('A ledger snapshot column'),
   // A snapshot holds a reference field's stored id, never the referenced title.
   titleColumns: Object.freeze([]),
+  // The row before and after the write. The ledger's own `metadata` column
+  // holds what else its writers note about a write (who performed it, which
+  // event), no value of the row, and the ledger's default view filters by it.
+  storedBodyCopyColumns: Object.freeze(['old_value', 'new_value']),
+  // `LEDGER_AUDIT_CAPABILITY` (`audit-log-read-visibility.ts`, which imports
+  // this module's users): spelled here, pinned equal in
+  // `stored-item-row-query-guard.test.ts`.
+  storedBodyCopyServedWholeTo: 'view_all_audit_log',
 });
 
 /**
@@ -423,7 +436,9 @@ export function reachesStoredMetadataRow(where: unknown): boolean {
  * aggregates by the column that holds it would answer from the stored text.
  * So for a caller who is no author, such a query is refused whenever it can
  * match one of those rows ({@link reachesStoredMetadataRow}); pinned to other
- * objects it is judged as before, for everyone.
+ * objects it is judged as before, for everyone. A holder of the guard's own
+ * capability (`storedBodyCopyServedWholeTo`: the ledger's audit capability)
+ * reads those rows whole and is not refused.
  *
  * The columns of `named` the rule refuses, by role, or `null` when it refuses
  * none. It asks no security service, so it holds where none is registered.
@@ -442,12 +457,17 @@ export function storedBodyCopyColumnsRefused(
   };
   if (refused.aggregate.length === 0 && refused.predicate.length === 0) return null;
   if (!handlerSourceWithheldFrom(context)) return null;
+  const whole = guard.storedBodyCopyServedWholeTo;
+  const holds = (context as { systemPermissions?: unknown } | null | undefined)?.systemPermissions;
+  if (whole !== undefined && Array.isArray(holds) && holds.includes(whole)) return null;
   return reachesStoredMetadataRow(where) ? refused : null;
 }
 
-const STORED_BODY_COPY_REMEDY =
+const storedBodyCopyRemedy = (guard: ParentFieldQueryGuard): string =>
   ' A row written for a stored metadata item holds a copy of its document, and the source of a handler in it is ' +
-  'served to a caller who may author metadata (manage_metadata or studio.access). Name the other objects the ' +
+  'served to a caller who may author metadata (manage_metadata or studio.access)' +
+  (guard.storedBodyCopyServedWholeTo ? ` or who holds ${guard.storedBodyCopyServedWholeTo}` : '') +
+  '. Name the other objects the ' +
   'query is about by equality on object_name, or leave these columns out of the filter, sort, search, grouping ' +
   'and aggregation.';
 
@@ -805,7 +825,7 @@ function installParentFieldQueryGuard(
       const named = namedValueBearingColumns(ctx.ast, guard.columns);
       if (named.aggregate.length === 0 && named.predicate.length === 0) return next();
       const copies = storedBodyCopyColumnsRefused(guard, ctx.ast.where, named, ctx.context);
-      if (copies) throw parentFieldQueryRefusal(guard, ctx.operation, copies, ctx.context, STORED_BODY_COPY_REMEDY);
+      if (copies) throw parentFieldQueryRefusal(guard, ctx.operation, copies, ctx.context, storedBodyCopyRemedy(guard));
       // No security service: the redaction serves every value whole, so a
       // predicate over it discloses nothing the rows do not.
       const security = getSecurity();
