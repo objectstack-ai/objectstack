@@ -74,6 +74,8 @@ describe('SqlDriver — connection-attempt bound (framework#3769)', () => {
       expect((d as any).knex.client.config.connection).toEqual({
         connectionString: 'postgres://u:p@host:5432/d',
         connectionTimeoutMillis: 10_000,
+        // The socket the attempt runs on: `pg-connection-socket.ts`.
+        stream: expect.any(Function),
       });
     });
 
@@ -126,6 +128,7 @@ describe('SqlDriver — connection-attempt bound (framework#3769)', () => {
       expect((d as any).knex.client.config.connection).toEqual({
         host: 'db.example.com', port: 5432, user: 'admin', database: 'app', ssl: true,
         connectionTimeoutMillis: 10_000,
+        stream: expect.any(Function),
       });
     });
 
@@ -162,12 +165,14 @@ describe('SqlDriver — connection-attempt bound (framework#3769)', () => {
       expect(injected('redshift', 'postgres://u:p@host:5439/d')).toEqual({
         connectionString: 'postgres://u:p@host:5439/d',
         connectionTimeoutMillis: 10_000,
+        stream: expect.any(Function),
       });
       // subject — object form gains the key and disturbs nothing else
       expect(injected('redshift', { host: 'wh.eu-west-1.redshift.amazonaws.com', port: 5439, database: 'dev' }))
         .toEqual({
           host: 'wh.eu-west-1.redshift.amazonaws.com', port: 5439, database: 'dev',
           connectionTimeoutMillis: 10_000,
+          stream: expect.any(Function),
         });
 
       // positive control — a client that already had a row

@@ -47,6 +47,7 @@ import { currentPerfTiming, perfNow } from '@objectstack/observability';
 import type { PerfTiming } from '@objectstack/observability';
 import { serveByArrival } from './connection-line.js';
 import { withExactMysqlIntegers, withExactSqliteIntegers } from './exact-integer-read.js';
+import { withPostgresConnectionSocket } from './pg-connection-socket.js';
 import { withLockWaitLimits } from './sql-driver-lock-wait-limit.js';
 import { resolveSqliteAbsentFileTarget } from './sql-driver-top-level.js';
 import type { SqliteAbsentFileMode } from './sql-driver-top-level.js';
@@ -241,6 +242,9 @@ export class ClassHeadFacet {
       }
       // A function-valued `connection` (knex's per-acquire provider) is left
       // alone: the host is building each connection itself and owns its timeouts.
+    }
+    if (SqlDriver.POSTGRES_WIRE_CLIENTS.has(SqlDriver.clientSpelling(knexConfig))) {
+      bounded.connection = withPostgresConnectionSocket(bounded.connection);
     }
     // [#31327] SQL Server returns a `uniqueidentifier` as UPPER-case text, while
     // it filters and writes by a GUID string in either case: written

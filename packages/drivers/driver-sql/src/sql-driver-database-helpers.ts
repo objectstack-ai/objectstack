@@ -94,8 +94,16 @@ export interface DatabaseHelpersHost {
  * Module-local, not a `SqlDriver` method, so no published entry point moves.
  */
 export function createDatabaseStatement(dialect: 'postgres' | 'mysql', dbName: string): string {
-  if (dialect === 'postgres') return `CREATE DATABASE "${dbName}"`;
-  return `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4`;
+  // The name is an identifier: quoted for its dialect, the quote character
+  // doubled. An empty name, or one holding a NUL character, names no database.
+  if (typeof dbName !== 'string' || dbName === '' || dbName.includes('\0')) {
+    throw new Error(
+      'The database cannot be created: the datasource names no database, or its name holds a NUL character. ' +
+        'Correct `database` in the connection settings, or the database in the connection URL.',
+    );
+  }
+  if (dialect === 'postgres') return `CREATE DATABASE "${dbName.replace(/"/g, '""')}"`;
+  return `CREATE DATABASE IF NOT EXISTS \`${dbName.replace(/`/g, '``')}\` CHARACTER SET utf8mb4`;
 }
 
 /** The bodies of the "Database helpers" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
@@ -118,7 +126,7 @@ export class DatabaseHelpersFacet {
   }
 
   /** The body of `SqlDriver#ensureDatabaseExists`; the method's docblock there is its contract. */
-  static async ensureDatabaseExists(this: Pick<DatabaseHelpersHost, 'createDatabase' | 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex' | 'sqliteFilename'>) {
+  static async ensureDatabaseExists(this: Pick<DatabaseHelpersHost, 'config' | 'createDatabase' | 'isMysql' | 'isPostgres' | 'isSqlite' | 'knex' | 'sqliteFilename'>) {
     // SQLite auto-creates database files but NOT parent directories.
     // Ensure the directory exists so better-sqlite3 can create the file — with
     // a bounded walk, never Node's recursive mkdir, which loops forever on a
@@ -152,6 +160,11 @@ export class DatabaseHelpersFacet {
         e.code === 'ER_BAD_DB_ERROR' ||
         e.errno === 1049
       ) {
+        // A URL beside other settings (`{ connectionString, … }`, `{ uri, … }`)
+        // names its database only inside the URL, which the maintenance
+        // connection cannot replace: the server's own answer stands.
+        const conn = (this.config as any).connection;
+        if (conn && typeof conn === 'object' && !conn.database && (conn.connectionString || conn.uri)) throw e;
         await this.createDatabase();
       } else {
         throw e;
@@ -160,7 +173,7 @@ export class DatabaseHelpersFacet {
   }
 
   /** The body of `SqlDriver#createDatabase`; the method's docblock there is its contract. */
-  static async createDatabase(this: Pick<DatabaseHelpersHost, 'config' | 'isMysql' | 'isPostgres'>) {
+  static async createDatabase(this: Pick<DatabaseHelpersHost, 'config' | 'isMysql' | 'isPostgres' | 'knex'>) {
     const config = this.config as any;
     const connection = config.connection;
     let dbName = '';
@@ -170,7 +183,9 @@ export class DatabaseHelpersFacet {
       // PostgreSQL: connect to the 'postgres' maintenance database
       if (typeof connection === 'string') {
         const url = new URL(connection);
-        dbName = url.pathname.slice(1);
+        // `pg`'s own reading of the URL, so the database created is the one it connects to.
+        const { driver, connectionSettings } = this.knex.client;
+        dbName = url.pathname.slice(1) && new driver.Client(connectionSettings).database;
         url.pathname = '/postgres';
         adminConfig.connection = url.toString();
       } else {
@@ -181,7 +196,7 @@ export class DatabaseHelpersFacet {
       // MySQL: connect without specifying a database
       if (typeof connection === 'string') {
         const url = new URL(connection);
-        dbName = url.pathname.slice(1);
+        dbName = decodeURIComponent(url.pathname.slice(1)); // as mysql2 reads it
         url.pathname = '/';
         adminConfig.connection = url.toString();
       } else {
@@ -193,12 +208,14 @@ export class DatabaseHelpersFacet {
       return; // Unsupported dialect for auto-creation
     }
 
+    // Built first: a name that names no database is refused before a connection opens.
+    const statement = createDatabaseStatement(this.isPostgres ? 'postgres' : 'mysql', dbName);
     // Same connect bound as the main pool (#3769) — this admin connection is
     // opened during boot against the very server we already suspect might be
     // unreachable, so it must not be the one place that waits 30s.
     const adminKnex = knex(SqlDriver.withConnectBound(adminConfig));
     try {
-      await adminKnex.raw(createDatabaseStatement(this.isPostgres ? 'postgres' : 'mysql', dbName));
+      await adminKnex.raw(statement);
     } finally {
       await adminKnex.destroy();
     }

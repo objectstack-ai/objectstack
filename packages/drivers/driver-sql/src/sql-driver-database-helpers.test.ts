@@ -18,7 +18,7 @@ import knexFactory from 'knex';
 import type { Knex } from 'knex';
 import { SqlDriver } from './sql-driver.js';
 import { createDatabaseStatement } from './sql-driver-database-helpers.js';
-import { MYSQL_CELL, declareDialectCell, mysqlUrlForSchema } from './live-dialect-matrix.testkit.js';
+import { MYSQL_CELL, PG_CELL, declareDialectCell, mysqlUrlForSchema } from './live-dialect-matrix.testkit.js';
 import { MARIADB_EXACT_TEXT_COLLATION, MYSQL_EXACT_TEXT_COLLATION } from './mysql-text-collation.js';
 
 describe('createDatabaseStatement', () => {
@@ -28,6 +28,59 @@ describe('createDatabaseStatement', () => {
 
   it('leaves the PostgreSQL statement as it was', () => {
     expect(createDatabaseStatement('postgres', 'acme')).toBe('CREATE DATABASE "acme"');
+  });
+
+  it('quotes the name as one identifier, its quote character doubled', () => {
+    expect(createDatabaseStatement('postgres', 'a"b')).toBe('CREATE DATABASE "a""b"');
+    expect(createDatabaseStatement('postgres', 'my db`1')).toBe('CREATE DATABASE "my db`1"');
+    expect(createDatabaseStatement('mysql', 'a`b')).toBe('CREATE DATABASE IF NOT EXISTS `a``b` CHARACTER SET utf8mb4');
+    expect(createDatabaseStatement('mysql', 'my db"1')).toBe('CREATE DATABASE IF NOT EXISTS `my db"1` CHARACTER SET utf8mb4');
+  });
+
+  it.each(['postgres', 'mysql'] as const)('%s: refuses an empty name and a name with a NUL character', (dialect) => {
+    for (const name of ['', 'a\0b', undefined as unknown as string]) {
+      expect(() => createDatabaseStatement(dialect, name)).toThrow(/names no database, or its name holds a NUL/);
+    }
+  });
+});
+
+describe('the name of a database the driver creates (live postgres)', () => {
+  declareDialectCell(PG_CELL, 'created database name', () => {
+    const NAME = 'os_created "my db" é%41';
+    const quoted = `"${NAME.replace(/"/g, '""')}"`;
+    let admin: Knex;
+    beforeAll(async () => {
+      admin = knexFactory({ client: 'pg', connection: PG_CELL.url!, pool: { min: 0, max: 1 } });
+      await admin.raw(`DROP DATABASE IF EXISTS ${quoted}`);
+    });
+    afterAll(async () => {
+      await admin?.raw(`DROP DATABASE IF EXISTS ${quoted}`).catch(() => {});
+      await admin?.destroy();
+    });
+
+    it('is the name the client itself connects to, in the URL form', async () => {
+      const url = new URL(PG_CELL.url!);
+      url.pathname = `/${encodeURIComponent(NAME)}`;
+      const driver = new SqlDriver({ client: 'pg', connection: url.toString(), pool: { min: 0, max: 1 } });
+      try {
+        await driver.connect();
+        const [row] = rowsOf(await (driver as any).knex.raw('select current_database() as name'));
+        expect(row.name).toBe(NAME);
+      } finally {
+        await driver.disconnect();
+      }
+    });
+
+    it("CONTROL: a URL given beside other settings creates nothing and keeps the server's answer", async () => {
+      const url = new URL(PG_CELL.url!);
+      url.pathname = '/os_created_never';
+      const driver = new SqlDriver({ client: 'pg', connection: { connectionString: url.toString() }, pool: { min: 0, max: 1 } });
+      try {
+        await expect(driver.connect()).rejects.toMatchObject({ code: '3D000' });
+      } finally {
+        await driver.disconnect();
+      }
+    });
   });
 });
 
