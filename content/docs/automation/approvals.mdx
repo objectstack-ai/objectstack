@@ -217,7 +217,9 @@ language, name it in the app's translations under
 
 A single **rejection** always finalizes the node as `rejected` (one veto), in
 every mode. `minApprovals` is clamped to the resolvable approver count / group
-size, so it can never deadlock. A decision may also carry `attachments` (file
+size, so it can never deadlock. (A step that keeps
+[people the record names](#people-who-may-not-approve) from approving counts
+before it takes them off.) A decision may also carry `attachments` (file
 references) recorded on its audit row — e.g. a signed contract — and, when the
 node declares `decisionOutputs`, structured `outputs` the flow receives as
 `<nodeId>.<key>` variables (see [Dynamic approvers](#dynamic-approvers-3447)
@@ -853,13 +855,88 @@ To name the person who should decide instead, declare
 `onEmptyApprovers: 'fallback'` with `fallbackApprovers`. Only an organization
 with no administrator, or a request with no organization, still opens on the
 slate that names no one, and so does a request whose organization's only
-administrator is its submitter on a step that sets `excludeSubmitter`. The
+administrator is its submitter on a step that sets `excludeSubmitter`, or is
+somebody the step's [`excludeUsersInFields`](#people-who-may-not-approve) keeps
+out. The
 server logs a warning, and the request's timeline and a notice to its submitter
 say that no one else can approve it yet and that an organization administrator
 must add a member who can (one who holds the unstaffed position, when the slate
 names one). The timeline's note names that position the way the note above
 does: by its label for a reader, by its name in the text the row stores. Only the
 admin override decides it, and never its submitter's own.
+
+#### Keep people the record names from approving [#people-who-may-not-approve]
+
+`excludeSubmitter: true` keeps the person who submits a record from approving it.
+Often somebody else must not approve it either: the engineer who drew up a change
+order that a colleague submits, the buyer of a purchase order, everyone who
+prepared a tender. Name the fields of the record that hold these people:
+
+```ts
+{ id: 'review', type: 'approval', label: 'Engineering review',
+  config: {
+    approvers: [{ type: 'position', value: 'engineering_lead' }],
+    excludeUsersInFields: ['created_by', 'design_engineer'],
+  } },
+```
+
+Each entry is a field of the record itself that holds users: a `user` field, one
+with several people included, or a lookup to a user such as `created_by`. In
+Studio, select the approval step and fill in **Exclude Users In Fields**.
+
+**When the request opens**, the platform reads these fields from the record as it
+stands then, and takes the people in them off the approvers, the fallback
+approvers and the organization's administrators, whichever way they got there: by
+name, by a position, by an email address, or as somebody's
+[out-of-office substitute](#out-of-office-delegation). A slate that nobody is left
+on goes to the node's `onEmptyApprovers`. The request's timeline says that people
+were removed and who decides instead. It names neither the people nor the field.
+
+**While the request waits**, these people cannot approve it, whatever puts it in
+their hands: an approval by them answers `403 FORBIDDEN`, also as an
+administrator's override, through a link or by an agent acting for them. A
+reassignment to one of them, or to a position only such people hold, answers
+`400 VALIDATION_FAILED`, and an escalation leaves them out. They can still reject
+the request.
+
+**How many approvals the step asks does not change.** With
+`behavior: 'per_group'`, or `behavior: 'quorum'` with `minApprovals`, the number is
+counted before these people are taken off. If too few approvers are left, or a
+group has nobody, `onEmptyApprovers` says who decides in their place:
+
+| `onEmptyApprovers` | A place somebody was taken out of |
+|:---|:---|
+| `admin_rescue` (default) | The organization's administrators are asked for it. |
+| `fallback` | The `fallbackApprovers` are asked for it, and the administrators where that names nobody. |
+| `fail` | The step does not open. |
+
+- One person never counts as two of the approvals a `quorum` step asks. In a
+  `per_group` step somebody may stand in two groups, and then one approval of
+  theirs counts for both, as it does for anybody named in two groups.
+- Where nobody can take the place, it stays open. The timeline says so, and the
+  request does not pass on the approvals of the people who are left: an
+  administrator reassigns it to somebody who can approve it.
+- `unanimous`, and `quorum` without `minApprovals`, ask everybody who may approve:
+  all the people who are left.
+
+What to know before you set it:
+
+- **Make the fields read-only for the people they are meant to keep out.**
+  Whoever can change the field before the request opens decides whom it keeps
+  out. With `lockRecord: false`, and after a request is sent back, the record can
+  be edited, and the round that opens next reads the field again.
+- **The people are read once.** A change of the field while the request waits
+  changes nothing for that request. Requests that were already open when you
+  added the setting are not affected.
+- **A step that cannot find out who they are does not open.** That is so for a
+  field the object does not have, and where the record or the user accounts cannot
+  be read. An empty field keeps nobody out. A value that is no user account keeps
+  nobody out either, and the server logs a warning.
+- **`onEmptyApprovers: 'auto_approve'` is refused beside it**, as it is beside
+  `excludeSubmitter: true`.
+- `os lint` and `os validate` report a field that the object does not have
+  (`approval-exclude-field-unknown`, an error) and one that holds no users
+  (`approval-exclude-field-not-a-user`, a warning).
 
 ### The approver finds it in their queue
 
@@ -1155,7 +1232,8 @@ What to know before you set it:
   change themselves.
 - **The submitter is told.** They get `approval.recalled`, which names the person
   who recalled the request. `outcomeNotice` does not change that: it is about a
-  decision.
+  decision. An administrator's recall of somebody else's request tells the
+  submitter nothing.
 - **After the recall the colleague sees the whole request**, as everyone who
   acted on a request does.
 - **An approver who may edit the record can recall it too**, in place of
@@ -1532,7 +1610,9 @@ service attaches to every request it returns:
   `pending` request despite holding no slot (see the admin-override callout
   below).
 - `can_override_approve` — `can_override`, except on a request the caller
-  submitted: the override never approves its actor's own request. It is added
+  submitted, and on one whose step
+  [keeps the caller from approving](#people-who-may-not-approve): the override
+  never approves its actor's own request. It is added
   beside `can_override`, which keeps its meaning for Reject, Reassign and
   Recall; a client that gates its own Approve control on the override reads
   this flag. A server that predates it does not send it.

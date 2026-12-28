@@ -102,7 +102,7 @@ import {
   type SubmitterExclusionNote,
 } from './submitter-exclusion-note.js';
 import {
-  NO_APPROVER_NOTE_SNAPSHOT_KEY,
+  NO_APPROVER_NOTE_SNAPSHOT_KEY, noApproverNotesOf,
   namesNoOneBut,
   noApproverNoteText,
   noApproverNotice,
@@ -115,7 +115,8 @@ import {
   type SubmitterApprovalRefusal,
 } from './no-approver-note.js';
 import {
-  reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage, type ReassignSubmitterRefusal,
+  reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage, reassignUserExcludedUserMessage,
+  type ReassignSubmitterRefusal,
 } from './reassign-refusal-user-message.js';
 import { RECORD_DELETED_ABANDON_REASON, RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
 import {
@@ -245,6 +246,13 @@ import {
   sameHeldValue,
   storedHeldReadings,
 } from './approval-service/held-readings-store.js';
+import {
+  excludedUserFields, excludedUserIdsOf, excludedUserIdsShown, readExcludedUsers, slotsOfUsers, type ExcludedUsersDeps,
+} from './approval-service/excluded-users.js';
+import {
+  APPROVALS_ASKED_SNAPSHOT_KEY, approvalsAskedAfter, fillPlaces, groupNeeds, openPlacesOf, quorumNeed, STAND_INS_SNAPSHOT_KEY,
+  type CountedStep,
+} from './approval-service/excluded-places.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { BY_COMPANY_SNAPSHOT_KEY, groupedBy, subjectOfRequest, type ApprovalSubject } from './approval-service/approver-company-levels.js';
@@ -653,9 +661,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * the service's own messaging slot and its one display module.
    */
   private readonly notifier: ApprovalNotifier;
+  /** [#46497] What reading the people an `excludeUsersInFields` names needs (`approval-service/excluded-users.ts`). */
+  private readonly excludedUsersDeps: ExcludedUsersDeps;
 
   constructor(opts: ApprovalServiceOptions) {
     this.engine = opts.engine;
+    this.excludedUsersDeps = { engine: opts.engine, systemContext: SYSTEM_CTX, logger: opts.logger };
     // [#42744] Each door that moves a request takes effect by a claim on it, and
     // a door whose claim did not land is run again or refused 409 here, so no
     // door handles that in its own body.
@@ -3899,16 +3910,49 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `onEmptyApprovers` route like any slate that names no one; that route is
     // never `auto_approve`, which the spec refuses beside `excludeSubmitter:
     // true`. Off (the default), no slate is touched and nothing is read.
-    const submitterSlots = await this.actors.excludedSubmitterSlots(input.config, submitterId);
-    /** The slates the exclusion took the submitter off, for the route note. */
+    //
+    // [#46497] `excludeUsersInFields` screens the same slates at the same seam
+    // for the people the record names (`approval-service/excluded-users.ts`).
+    // A submitter those fields name too is one of these people: what the step
+    // asks is counted with them, before they are taken off.
+    const excludedFields = excludedUserFields(input.config);
+    const excludedUsers = excludedFields.length
+      ? await readExcludedUsers(this.excludedUsersDeps, {
+        fields: excludedFields, object: input.object, recordId: input.recordId, nodeId: input.nodeId, record: storedRecord,
+      })
+      : undefined;
+    const excludedSlots = excludedUsers
+      ? await slotsOfUsers(this.excludedUsersDeps, [...new Set(Object.values(excludedUsers).flat())])
+      : [];
+    const submitterSlots = (await this.actors.excludedSubmitterSlots(input.config, submitterId))
+      .filter((slot) => !slotsName(excludedSlots, slot));
+    /** The slates an exclusion took somebody off, for the route note; and those the record's people were taken off. */
     const excludedFrom = new Set<'approvers' | 'fallback' | 'administrators'>();
-    const withoutSubmitter = (
+    const usersExcludedFrom = new Set<'approvers' | 'fallback' | 'administrators'>();
+    /** Every slot an exclusion took off a slate, and the places of the primary slate with the record's people still on it. */
+    const takenOff = new Set<string>();
+    let placesBefore: Record<string, string[]> | undefined;
+    const withoutExcluded = (
       slate: string[], from: 'approvers' | 'fallback' | 'administrators', slateGroups: Record<string, string[]>,
     ): string[] => {
-      const kept = slate.filter((slot) => !submitterSlots.includes(slot));
+      let kept = slate.filter((slot) => !submitterSlots.includes(slot));
       if (kept.length !== slate.length) {
         excludedFrom.add(from);
-        for (const slot of submitterSlots) delete slateGroups[slot];
+        for (const slot of submitterSlots) {
+          delete slateGroups[slot];
+          takenOff.add(slot);
+        }
+      }
+      const users = kept.filter((slot) => slotsName(excludedSlots, slot));
+      if (users.length) {
+        excludedFrom.add(from);
+        usersExcludedFrom.add(from);
+        if (from === 'approvers') placesBefore = { ...slateGroups };
+        for (const slot of users) {
+          delete slateGroups[slot];
+          takenOff.add(slot);
+        }
+        kept = kept.filter((slot) => !users.includes(slot));
       }
       return kept;
     };
@@ -3916,7 +3960,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let slateSource: 'approvers' | 'fallback' | 'administrators' | 'no_one' = 'approvers';
     // `let`, not `const`: the `fallback` empty-slate policy below REPLACES this
     // slate with the node's declared fallback approvers.
-    let approvers = withoutSubmitter(await this.resolver.expandApprovers(
+    let approvers = withoutExcluded(await this.resolver.expandApprovers(
       { approvers: input.config.approvers }, liveRecord, requestOrg, {
         now: nowDate.getTime(), substitutions, groups, origins, originLabels,
         exprCtx,
@@ -3939,6 +3983,46 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Set when the request opens on the slate that names no one: the remedy,
     // written to its timeline and told to its submitter (`no-approver-note.ts`).
     let noApproverNote: NoApproverNote | undefined;
+    /** The declared `fallbackApprovers` as people, through the resolver the primary slate went through. */
+    const expandFallback = async (declared: readonly unknown[], slateGroups: Record<string, string[]>): Promise<string[]> => {
+      const fallbackResolvedFrom: Record<string, unknown> = {};
+      const slate = withoutExcluded(await this.resolver.expandApprovers(
+        { approvers: declared as any }, liveRecord, requestOrg, {
+          now: nowDate.getTime(), substitutions, groups: slateGroups, origins, originLabels,
+          exprCtx,
+          resolvedFrom: fallbackResolvedFrom,
+          callerPackageId, subject,
+        },
+      ), 'fallback', slateGroups);
+      // Keep the primary slate's resolution inputs (they explain WHY the
+      // fallback fired) and namespace the fallback's own, so neither
+      // clobbers the other in the `__resolvedFrom` audit snapshot.
+      for (const [k, v] of Object.entries(fallbackResolvedFrom)) {
+        resolvedFrom[`fallback:${k}`] = v;
+      }
+      return slate;
+    };
+    /** The request organization's administrators as people, with the group each counts for, and why there is none. */
+    const expandAdministrators = async () => {
+      const found = await this.holders.organizationAdministrators(requestOrg);
+      const administrators = 'ids' in found ? found.ids : [];
+      // [#25573] Expanded into collectors of its own, and adopted only when
+      // the slate still names someone once the submitter is off it: an
+      // organization whose only administrator submitted the request has no
+      // one here.
+      const administratorGroups: Record<string, string[]> = {};
+      const administratorSlate = administrators.length
+        ? withoutExcluded(await this.resolver.expandApprovers(
+          {
+            approvers: administrators.map((value) => ({ type: 'user', value, group: ADMIN_RESCUE_GROUP })),
+          },
+          liveRecord, requestOrg, {
+            now: nowDate.getTime(), groups: administratorGroups, exprCtx, slotsFollowDelegation: false,
+          },
+        ), 'administrators', administratorGroups)
+        : [];
+      return { found, administrators, administratorGroups, administratorSlate };
+    };
     if (!slateNamesAPerson(approvers)) {
       const emptyPolicy = (input.config as any).onEmptyApprovers ?? 'admin_rescue';
       // Why a `fallback` node degraded to admin_rescue, for the reason below.
@@ -3946,9 +4030,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       if (emptyPolicy === 'fail') {
         throw new Error(
           `NO_APPROVERS: approval node '${input.nodeId}' on ${input.object}/${input.recordId} resolved to no `
-          + `concrete approver${excludedFrom.has('approvers')
-            ? " other than the request's submitter, whom the node's excludeSubmitter removes,"
-            : ''} and its onEmptyApprovers policy is 'fail'. Check that the approver target(s) `
+          + `concrete approver${usersExcludedFrom.has('approvers')
+            ? " other than people the node's excludeUsersInFields removes,"
+            : excludedFrom.has('approvers')
+              ? " other than the request's submitter, whom the node's excludeSubmitter removes,"
+              : ''} and its onEmptyApprovers policy is 'fail'. Check that the approver target(s) `
           + `are staffed / the routing field or expression yields user ids at node entry.`,
         );
       }
@@ -3978,21 +4064,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // throw: this is a rescue path, and killing the run is the one outcome
         // the policy was chosen to avoid.
         if (Array.isArray(declared) && declared.length) {
-          const fallbackResolvedFrom: Record<string, unknown> = {};
-          const fallbackApprovers = withoutSubmitter(await this.resolver.expandApprovers(
-            { approvers: declared }, liveRecord, requestOrg, {
-              now: nowDate.getTime(), substitutions, groups, origins, originLabels,
-              exprCtx,
-              resolvedFrom: fallbackResolvedFrom,
-              callerPackageId, subject,
-            },
-          ), 'fallback', groups);
-          // Keep the primary slate's resolution inputs (they explain WHY the
-          // fallback fired) and namespace the fallback's own, so neither
-          // clobbers the other in the `__resolvedFrom` audit snapshot.
-          for (const [k, v] of Object.entries(fallbackResolvedFrom)) {
-            resolvedFrom[`fallback:${k}`] = v;
-          }
+          const fallbackApprovers = await expandFallback(declared, groups);
           if (slateNamesAPerson(fallbackApprovers)) {
             this.logger?.warn?.(
               `[approvals] approval node '${input.nodeId}' on ${input.object}/${input.recordId} resolved to no `
@@ -4052,24 +4124,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // Re-tested rather than assumed: a `fallback` that landed people above
       // has already turned this into a normal request.
       if (!slateNamesAPerson(approvers)) {
-        const reason = adminRescueReason(approvers, fallbackDegraded, excludedFrom.has('approvers'));
-        const found = await this.holders.organizationAdministrators(requestOrg);
-        const administrators = 'ids' in found ? found.ids : [];
-        // [#25573] Expanded into collectors of its own, and adopted only when
-        // the slate still names someone once the submitter is off it: an
-        // organization whose only administrator submitted the request has no
-        // one here.
-        const administratorGroups: Record<string, string[]> = {};
-        const administratorSlate = administrators.length
-          ? withoutSubmitter(await this.resolver.expandApprovers(
-            {
-              approvers: administrators.map((value) => ({ type: 'user', value, group: ADMIN_RESCUE_GROUP })),
-            },
-            liveRecord, requestOrg, {
-              now: nowDate.getTime(), groups: administratorGroups, exprCtx, slotsFollowDelegation: false,
-            },
-          ), 'administrators', administratorGroups)
-          : [];
+        const reason = adminRescueReason(
+          approvers, fallbackDegraded,
+          usersExcludedFrom.has('approvers') ? 'users' : excludedFrom.has('approvers') ? 'submitter' : undefined,
+        );
+        const { found, administrators, administratorGroups, administratorSlate } = await expandAdministrators();
         if (slateNamesAPerson(administratorSlate)) {
           // Every per_group tag collected so far describes a slot that is no
           // longer on this request (the primary slate's literals, and a failed
@@ -4092,7 +4151,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             action_id: uid('aact'),
             abandoned: [...approvers],
             ...(fallbackDegraded ? { fallback: fallbackDegraded } : {}),
-            ...(excludedFrom.has('approvers') ? { submitter_excluded: true as const } : {}),
+            ...(usersExcludedFrom.has('approvers')
+              ? { users_excluded: true as const }
+              : excludedFrom.has('approvers') ? { submitter_excluded: true as const } : {}),
             // [#39801] The slate it opens on, so a read can tell a request
             // still waiting on the administrators from one handed on.
             opened_on: [...administratorSlate],
@@ -4111,8 +4172,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           const why = 'failure' in found
             ? `the administrators of organization '${requestOrg}' could not be read (${found.failure})`
             : administrators.length
-              ? `every administrator of organization '${requestOrg}' resolves to the request's submitter, whom `
-                + `the node's excludeSubmitter removes`
+              ? usersExcludedFrom.has('administrators')
+                ? `every administrator of organization '${requestOrg}' is somebody the node keeps from approving`
+                : `every administrator of organization '${requestOrg}' resolves to the request's submitter, whom `
+                  + `the node's excludeSubmitter removes`
               : requestOrg
               ? `organization '${requestOrg}' has no administrator`
               : 'the request has no organization, so it has no organization administrators';
@@ -4125,6 +4188,54 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           );
         }
       }
+    }
+
+    // [#46497] What the step asks is counted before the people its record names
+    // were taken off, and the places they leave are filled by the same
+    // `onEmptyApprovers` route (`approval-service/excluded-places.ts`).
+    const asked = placesBefore && approvalsAskedAfter(
+      input.config, placesBefore, Object.keys(placesBefore).filter((slot) => slotsName(excludedSlots, slot)),
+      { everyGroup: slateSource !== 'approvers' },
+    );
+    /** The people on the slate only because somebody was taken off it, and which slate they come from. */
+    let standIns: string[] = [];
+    let standInsFrom: 'fallback' | 'administrators' | 'no_one' | undefined;
+    if (asked) {
+      const places: SlotSnapshot = { __approverGroups: groups, __approvalsAsked: asked };
+      // The whole slate was replaced: whoever decides instead stands in every group the step asked.
+      if (asked.groups && (slateSource === 'fallback' || slateSource === 'administrators')) {
+        standIns = [...approvers];
+        for (const slot of standIns) groups[slot] = Object.keys(asked.groups);
+      }
+      let open = openPlacesOf(places);
+      if (open && slateSource === 'approvers') {
+        const emptyPolicy = input.config.onEmptyApprovers ?? 'admin_rescue';
+        if (emptyPolicy === 'fail') {
+          throw new Error(
+            `NO_APPROVERS: approval node '${input.nodeId}' on ${input.object}/${input.recordId} asks for more approvals `
+            + 'than the people left on it can give, once its excludeUsersInFields took the people the record names off '
+            + `it${open.groups.length ? ` (group ${open.groups.map((g) => `'${g}'`).join(', ')})` : ''}, and its `
+            + "onEmptyApprovers policy is 'fail'. Name more approvers, or a policy that says who decides in their place.",
+          );
+        }
+        const declared = input.config.fallbackApprovers;
+        const found = emptyPolicy === 'fallback' && Array.isArray(declared) && declared.length
+          ? (await expandFallback(declared, {})).filter((slot) => !slot.includes(':'))
+          : [];
+        standInsFrom = found.length ? 'fallback' : 'administrators';
+        const people = found.length ? found : (await expandAdministrators()).administratorSlate;
+        if (!people.length) standInsFrom = 'no_one';
+        fillPlaces(places, open, people);
+        standIns = people.filter((slot) => !approvers.includes(slot));
+        approvers = [...approvers, ...standIns];
+        this.logger?.warn?.(
+          `[approvals] approval node '${input.nodeId}' on ${input.object}/${input.recordId} keeps people its record names `
+          + 'from approving, and fewer are left than it asks for, so others were asked in their place per onEmptyApprovers.',
+          { object: input.object, recordId: input.recordId, node: input.nodeId, groups: open.groups, standIns: people },
+        );
+        open = openPlacesOf(places);
+      }
+      if (open && !noApproverNote) noApproverNote = { action_id: uid('aact'), place: true };
     }
 
     const now = nowDate.toISOString();
@@ -4147,6 +4258,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (input.config.behavior && input.config.behavior !== 'first_response') {
       configSnapshot.__approverGroups = groups;
     }
+    delete configSnapshot[APPROVALS_ASKED_SNAPSHOT_KEY];
+    delete configSnapshot[STAND_INS_SNAPSHOT_KEY];
+    if (asked) configSnapshot[APPROVALS_ASKED_SNAPSHOT_KEY] = asked;
+    if (standIns.length) configSnapshot[STAND_INS_SNAPSHOT_KEY] = standIns;
     // Every behavior: the origin of each slot the request opens on, for display.
     delete configSnapshot[APPROVER_ORIGINS_SNAPSHOT_KEY];
     delete configSnapshot[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY];
@@ -4175,7 +4290,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#25573] The record shows when the exclusion changed the route: the
     // route the request took once the submitter was off its slate.
     const exclusionNote: SubmitterExclusionNote | undefined = excludedFrom.size
-      ? { action_id: uid('aact'), route: slateSource === 'approvers' ? 'remaining_approvers' : slateSource }
+      ? {
+        action_id: uid('aact'),
+        route: standInsFrom ?? (slateSource === 'approvers' ? 'remaining_approvers' : slateSource),
+        ...(usersExcludedFrom.size ? { people: true as const } : {}),
+      }
       : undefined;
     if (exclusionNote) configSnapshot[SUBMITTER_EXCLUSION_NOTE_SNAPSHOT_KEY] = exclusionNote;
     if (noApproverNote) configSnapshot[NO_APPROVER_NOTE_SNAPSHOT_KEY] = noApproverNote;
@@ -4237,6 +4356,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         object: input.object, recordId: input.recordId, runId: input.runId, rootRunId: input.rootRun?.runId ?? null,
         record: input.record, previous: input.previous, stored: storedRecord ?? null,
         statusField: input.config.approvalStatusField ?? null, ...(first ? { first } : {}),
+        ...(excludedUsers ? { excludedUsers } : {}),
       }, this.logger),
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,
@@ -4347,11 +4467,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // trail of identities, served as written by the timeline and the action
     // lists. Display names belong in read-time `*_name` companions (the
     // `reassign` hand-off's shape), not frozen into an audit row.
-    const oooNames = await this.display.resolveUserNames(substitutions.flatMap((sub) => [sub.from, sub.to]));
+    //
+    // [#46497] A chain that ended at somebody an exclusion took off the slate
+    // put nobody in the slot: it is not recorded, and nobody is told of it.
+    // The exclusion's own note says what became of the slot.
+    const handedTo = new Map(substitutions.map((sub) => [sub.from, sub.to] as const));
+    const chainEnd = (at: string): string => {
+      const seen = new Set<string>();
+      while (handedTo.has(at) && !seen.has(at)) {
+        seen.add(at);
+        at = handedTo.get(at)!;
+      }
+      return at;
+    };
+    const substituted = substitutions.filter((sub) => {
+      const end = chainEnd(sub.to);
+      return !takenOff.has(end) || approvers.includes(end);
+    });
+    const oooNames = await this.display.resolveUserNames(substituted.flatMap((sub) => [sub.from, sub.to]));
     const oooPerson = (userId: string): string => oooNames.get(userId) || userId;
     // [#26181] The record each body names is the recipient's to read (`notify()`).
     const subjectRecord = { object: input.object, recordId: input.recordId };
-    for (const sub of substitutions) {
+    for (const sub of substituted) {
       await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: uid('aact'), request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'ooo_substitute',
@@ -4433,7 +4570,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `crm_deal/...` — so a grouped bell entry tells its reader which kind of
     // record is waiting; [#26181] and by its title as each approver may read
     // it, else its id (`notify()`).
-    const toldByOoo = new Set(substitutions.map((sub) => sub.to));
+    const toldByOoo = new Set(substituted.map((sub) => sub.to));
     const openedOn = new Set(approvers.filter((a) => a && !a.includes(':') && !toldByOoo.has(a)));
     //
     // [#24978] And it rides as catalog keys beside that literal, so each
@@ -4461,26 +4598,33 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#36308] A position is named as the timeline note names it: the
     // recipient's pack label (resolved per recipient, at delivery, from the
     // key the notice carries), else its declared label, else its name. The
-    // declared half is read here, once, through the timeline's resolver.
-    if (noApproverNote && submitterId) {
-      const declared = await this.display.notePositionLabels(noApproverPositions(noApproverNote), undefined);
-      const { id: body, params } = noApproverNotice(noApproverNote, (name) => declared.get(name));
-      await this.notifier.notify({
-        topic: 'approval.comment',
-        organizationId: requestOrg,
-        audience: [String(submitterId)],
-        source: { object: 'sys_approval_request', id },
-        dedupKey: `approval-no-approver-${id}`,
-        about: { object: input.object, recordId: input.recordId },
-        text: (subject) => approvalNotificationText({
-          title: 'approvalNoApproverTitle', body, params: { ...subject, ...params },
-        }),
-      });
-    }
+    // declared half is read there, once, through the timeline's resolver.
+    // [#46497] While somebody still has to decide, the note stands alone: the
+    // submitter is told once the request waits on nobody.
+    if (noApproverNote && !noApproverNote.place) await this.tellSubmitterOfNoApprover(row, noApproverNote);
 
     const opened = rowFromRequest(row);
     await this.actors.projectWorkingTimeDue([row], [opened]);
     return opened;
+  }
+
+  /** Tell the submitter of request `row` what its no-approver note says: nobody can decide it yet. */
+  private async tellSubmitterOfNoApprover(row: any, note: NoApproverNote): Promise<void> {
+    if (!row.submitter_id) return;
+    const declared = await this.display.notePositionLabels(noApproverPositions(note), undefined);
+    const { id: body, params } = noApproverNotice(note, (name) => declared.get(name));
+    await this.notifier.notify({
+      topic: 'approval.comment',
+      organizationId: row.organization_id ?? null,
+      audience: [String(row.submitter_id)],
+      source: { object: 'sys_approval_request', id: row.id },
+      // A request can come to wait on nobody more than once: each time is news.
+      dedupKey: `approval-no-approver-${row.id}${note.earlier ? `-${note.earlier.length}` : ''}`,
+      about: { object: String(row.object_name), recordId: String(row.record_id) },
+      text: (subject) => approvalNotificationText({
+        title: 'approvalNoApproverTitle', body, params: { ...subject, ...params },
+      }),
+    });
   }
 
   /**
@@ -4489,7 +4633,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *  - `quorum` — at least `minApprovals` distinct approvals (default = all).
    *  - `per_group` — every group reached `minApprovals` approvals (default 1).
    * Thresholds are clamped to the resolvable count / group size, so a mis-set
-   * value can never deadlock a request.
+   * value can never deadlock a request. [#46497] Where the step's
+   * `excludeUsersInFields` took somebody off, the number asked is the one the
+   * request keeps (`approval-service/excluded-places.ts`).
    */
   private isApprovalSatisfied(
     behavior: string,
@@ -4502,20 +4648,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return original.length > 0 && original.every(a => approved.has(a));
     }
     if (behavior === 'quorum') {
-      const n = original.length || 1;
-      const need = Math.min(Math.max(1, config.minApprovals ?? n), n);
+      const need = quorumNeed(config as CountedStep & SlotSnapshot, original.length || 1);
       // Count distinct approvals (robust to OOO/reassign changing who holds a slot).
       return approved.size >= need;
     }
     if (behavior === 'per_group') {
-      const perGroupNeed = Math.max(1, config.minApprovals ?? 1);
-      const size: Record<string, number> = {};
-      for (const gs of Object.values(groupMap)) for (const g of gs) size[g] = (size[g] ?? 0) + 1;
-      const groups = Object.keys(size);
+      const needs = groupNeeds(config as CountedStep & SlotSnapshot, groupMap);
+      const groups = Object.keys(needs);
       if (!groups.length) return true; // nothing to gate
       const got: Record<string, number> = {};
       for (const a of approved) for (const g of (groupMap[a] ?? [])) got[g] = (got[g] ?? 0) + 1;
-      return groups.every(g => (got[g] ?? 0) >= Math.min(perGroupNeed, size[g]));
+      return groups.every(g => (got[g] ?? 0) >= needs[g]);
     }
     return true; // first_response and unknown → first approval finalizes
   }
@@ -4826,10 +4969,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // decider's language, as the error's `userMessage`
     // (`submitterRefusalUserMessage`), which the REST door carries to the
     // wire. The `message` is unchanged byte for byte.
-    const noOneElse = namesNoOneBut(pendingApprovers, String(raw.submitter_id ?? ''));
     const refuseOwnApproval = async (
       refusal: SubmitterApprovalRefusal,
       message: (remedy: string | undefined) => string,
+      noOneElse = namesNoOneBut(pendingApprovers, String(raw.submitter_id ?? '')),
     ): Promise<never> => {
       const reader = this.display.readerLabels(context);
       const labels = noOneElse
@@ -4851,6 +4994,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         `FORBIDDEN: '${decider}' submitted this request, and its approval step sets excludeSubmitter, so they `
         + `cannot approve it. ${remedy
           ?? 'Another approver on the step decides it; if the submitter holds the only slot, reassign it to someone else.'}`);
+    }
+    // [#46497] The people the step's `excludeUsersInFields` keeps out, by the
+    // same check at the same place: whatever put a slot in their hands after
+    // the request opened, and through the override too. The refusal does not
+    // say which field names them.
+    const excludedIds = input.decision === 'approve' ? excludedUserIdsOf(raw) : [];
+    if (decider && excludedIds.includes(decider)) {
+      await refuseOwnApproval('excludeUsers', (remedy) =>
+        `FORBIDDEN: '${decider}' is somebody this approval step keeps from approving (excludeUsersInFields), so they `
+        + `cannot approve it. ${remedy
+          ?? 'Another approver on the step decides it; if they hold the only slot, reassign it to someone else.'}`,
+      namesNoOneBut(pendingApprovers, ...excludedIds));
     }
     // [Maintainer ruling 2026-11-17, option B] The #3424 override never
     // approves a request its actor submitted, whatever `excludeSubmitter`
@@ -5015,6 +5170,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const tally = await this.tallyApprovals(raw, config, behavior, slot);
       if (!tally.satisfied) {
         const stillPending = tally.stillAsked;
+        // [#46497] Everybody left has approved and the step asks for one more
+        // person: the request waits on nobody, and says so.
+        const earlier = noApproverNotesOf(config);
+        const waitsOnNobody: NoApproverNote | undefined = !stillPending.length && openPlacesOf(config as SlotSnapshot)
+          ? { action_id: uid('aact'), ...(earlier.length ? { earlier } : {}) } : undefined;
         const claim = await claimTransition(this.transitions, raw, {
           pending_approvers: stillPending.join(','), updated_at: now,
           pending_approver_labels: await this.display.slateLabels(stillPending),
@@ -5022,9 +5182,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // per_group co-sign, each approver contributing their declared keys)
           // — accumulate them on the snapshot so the FINALIZING decision hands
           // the merged set to the flow.
-          ...(acceptedOutputs || settled ? {
+          ...(acceptedOutputs || settled || waitsOnNobody ? {
             node_config_json: JSON.stringify({
               ...config,
+              ...(waitsOnNobody ? { [NO_APPROVER_NOTE_SNAPSHOT_KEY]: waitsOnNobody } : {}),
               ...(acceptedOutputs ? { __decisionOutputs: { ...((config as any).__decisionOutputs ?? {}), ...acceptedOutputs } } : {}),
             }),
           } : {}),
@@ -5035,6 +5196,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // completes the tally.
         const completed = await this.rowOfCompletedTally(requestId, behavior);
         if (!completed) {
+          if (waitsOnNobody) {
+            await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+              id: waitsOnNobody.action_id, request_id: requestId, organization_id: org,
+              step_name: nodeId, step_index: 0, action: 'comment', actor_id: null,
+              comment: noApproverNoteText(waitsOnNobody), created_at: this.clock.now().toISOString(),
+            }), { context: SYSTEM_CTX });
+            await this.tellSubmitterOfNoApprover(raw, waitsOnNobody);
+          }
           await this.syncMovedSlate(requestId, org, now);
           // [#40977] Whoever this decision took off the slate leaves the bell; the decider's own notices stay with the caller.
           await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, stillPending, [actorId, slot]);
@@ -6422,6 +6591,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `from` stays the actor it names.
     const replaced = viaOverride && !bySystem && input.from == null ? [...new Set(pending)] : undefined;
     const from = String(input.from ?? slot ?? (replaced?.length === 1 ? replaced[0] : actorId)).trim();
+    /** [#46497] The whole request changes hands, so the places nobody holds go with it. */
+    let wholeRequest = replaced !== undefined;
     let next: string[];
     if (pending.includes(from)) {
       // Normal hand-off: the actor holds the slot being moved (or is a
@@ -6456,6 +6627,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // unstaffed-position literal or a set of departed approvers. Reassign the
       // whole request to a real approver so the normal decision flow can resume.
       next = [to];
+      wholeRequest = true;
     } else {
       throw new Error(`FORBIDDEN: '${from}' is not a pending approver on this request`);
     }
@@ -6464,11 +6636,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // this slot learns nothing about the directory from the answer.
     await this.assertReassignTargetResolves(to, raw);
     await this.assertReassignTargetIsNotSubmitter(raw, to, viaOverride, context);
+    await this.assertReassignTargetIsNotExcluded(raw, to, context);
     const now = this.clock.now().toISOString();
     // The tally counts against the open-time snapshot, so every slot this call
     // takes off the slate is the new approver's there too
     // (`approval-service/approver-groups.ts`).
-    const configPatch = handedOnSnapshot(raw.node_config_json, pending.filter((a) => !next.includes(a)), [to]);
+    const configPatch = handedOnSnapshot(
+      raw.node_config_json, pending.filter((a) => !next.includes(a)), [to], { withOpenPlaces: wholeRequest },
+    );
     const claim = await claimTransition(this.transitions, raw, {
       pending_approvers: next.join(','), updated_at: now, ...configPatch,
       pending_approver_labels: await this.display.slateLabels(next),
@@ -6658,6 +6833,39 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       + `through the administrator override never hands a request to the person who submitted it. The request `
       + `and its approvers are unchanged. Reassign to someone else.`,
     );
+  }
+
+  /**
+   * [#46497] Refuse a reassign to somebody the step's `excludeUsersInFields`
+   * keeps from approving, by any address of theirs, or to a position nobody
+   * else holds in the request's organization, the submitter not counted where
+   * the step excludes them too. Who may reassign makes no difference: the
+   * override hands these people a slot no more than an approver does.
+   */
+  private async assertReassignTargetIsNotExcluded(raw: any, to: string, context: ExecutionContext): Promise<void> {
+    const excluded = await slotsOfUsers(this.excludedUsersDeps, excludedUserIdsOf(raw));
+    if (!excluded.length) return;
+    const position = addressedPosition(to);
+    const org = raw.organization_id ?? null;
+    if (position !== undefined) {
+      const kept = [...excluded, ...(stepExcludesSubmitter(raw) ? await this.actors.submitterSlots(raw.submitter_id) : [])];
+      const holders = await this.holders.expandPositionUsers(position, org, org, subjectOfRequest(raw));
+      if (!holders.length || !holders.every((holder) => slotsName(kept, holder))) return;
+    } else if (!slotsName(excluded, to)) {
+      return;
+    }
+    const reader = this.display.readerLabels(context);
+    const target = position !== undefined
+      ? { position: (await this.display.notePositionLabels([position], reader)).get(position) ?? position }
+      : { person: (await this.display.resolveUserNames([to])).get(to) };
+    const err = new Error(
+      `VALIDATION_FAILED: cannot reassign to '${to}' — ${position !== undefined
+        ? `everyone who holds position '${position}' in this request's organization is`
+        : 'it names'} somebody this approval step keeps from approving (excludeUsersInFields). The request and its `
+      + 'approvers are unchanged. Reassign to someone else.',
+    ) as Error & { userMessage?: string };
+    err.userMessage = reassignUserExcludedUserMessage(target, reader?.sentence);
+    throw err;
   }
 
   /**
@@ -8748,13 +8956,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // the submitter alone hands it to no one, so the slate stays and is told
     // the SLA lapsed, as for a target that resolves to no one.
     let submitterLeftOff = false;
+    let excludedLeftOff = false;
     if (action === 'reassign' && escalatees.length) {
       const submitterSlots = await this.actors.excludedSubmitterSlots(
         parseJson<{ excludeSubmitter?: unknown } | null>(raw.node_config_json, null), raw.submitter_id,
       );
       const kept = escalatees.filter((slot) => !submitterSlots.includes(slot));
       submitterLeftOff = kept.length !== escalatees.length;
-      escalatees = kept;
+      // [#46497] And never onto the people its `excludeUsersInFields` keeps out.
+      const excluded = await slotsOfUsers(this.excludedUsersDeps, excludedUserIdsOf(raw));
+      escalatees = kept.filter((slot) => !slotsName(excluded, slot));
+      excludedLeftOff = escalatees.length !== kept.length;
     }
     // The action this sweep TAKES: a reassign with no one to hand to notifies.
     const taken = action === 'reassign' && !escalatees.length ? 'notify' : action;
@@ -8771,7 +8983,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       actor_id: null,
       comment: `${action}${escalateTo ? ` → ${escalateTo}` : ''}`
         + (unresolved !== undefined ? `${ESCALATION_NOT_APPLIED}${unresolved} The pending approvers were kept and notified.` : '')
-        + (submitterLeftOff
+        + (excludedLeftOff
+          ? escalatees.length
+            ? ' — people this step does not let approve were left off the new slate.'
+            : `${ESCALATION_NOT_APPLIED}the step does not let anyone the target names approve. The pending approvers were kept `
+              + 'and notified.'
+          : submitterLeftOff
           ? escalatees.length
             ? " — the request's submitter was left off the new slate: the step sets excludeSubmitter."
             : `${ESCALATION_NOT_APPLIED}the target is the request's submitter, whom the step's excludeSubmitter keeps off `
@@ -8794,7 +9011,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // As in `reassign`, the tally's snapshot moves with the slate: the new
           // approvers hold the slots of everyone pending on the row claimed.
           await claimTransition(this.transitions, row, {
-            ...slate, ...handedOnSnapshot(row.node_config_json, pendingSlateOf(row), escalatees),
+            ...slate,
+            ...handedOnSnapshot(row.node_config_json, pendingSlateOf(row), escalatees, { withOpenPlaces: true }),
           });
           break;
         } catch (err) {
@@ -10333,16 +10551,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
       const progress: any = { behavior, got: approved.size, need: total };
       if (behavior === 'quorum') {
-        progress.need = Math.min(Math.max(1, cfg?.minApprovals ?? total), total);
+        progress.need = quorumNeed(cfg, total);
       } else if (behavior === 'per_group' && snapshot) {
-        const perGroupNeed = Math.max(1, cfg?.minApprovals ?? 1);
-        const size: Record<string, number> = {};
-        for (const gs of Object.values(snapshot)) for (const g of gs) size[g] = (size[g] ?? 0) + 1;
+        const needs = groupNeeds(cfg, snapshot);
         const got: Record<string, number> = {};
         for (const a of approved) for (const g of (snapshot[a] ?? [])) got[g] = (got[g] ?? 0) + 1;
         const flow = flowNameOfProcess(row.process_name);
-        progress.groups = Object.keys(size).sort().map(g => {
-          const need = Math.min(perGroupNeed, size[g]);
+        progress.groups = Object.keys(needs).sort().map(g => {
+          const need = needs[g];
           const label = flow && row.current_step ? labels?.groupLabel(flow, row.current_step, g) : undefined;
           return { group: g, ...(label ? { label } : {}), got: Math.min(got[g] ?? 0, need), need, satisfied: (got[g] ?? 0) >= need };
         });
@@ -10437,13 +10653,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         && this.actors.isOverrideActor(context, (row as any).organization_id ?? null, pending);
       const canAct = row.status === 'pending' && !!caller && heldSlot(openSlates[i]!, caller.userId, caller) !== undefined;
       const refusedUserId = reassignRefusedUserIdOf(raws[i], { canAct, canOverride });
+      // [#46497] Whom the step keeps from approving; a request that does not say who they are is approved by nobody.
+      const excluded = row.status === 'pending' && (canAct || canOverride) ? excludedUserIdsShown(raws[i]) : [];
       (row as any).viewer = {
         can_act: canAct,
         is_submitter: !!uid && row.submitter_id != null && String(row.submitter_id) === uid,
         can_override: canOverride,
-        can_override_approve: canOverride && !overrideApprovesOwnRequest(row, person),
+        can_override_approve: canOverride && !overrideApprovesOwnRequest(row, person)
+          && excluded !== undefined && !(person !== null && excluded.includes(person)),
         reassign_refused_user_id: refusedUserId,
-        reassign_refused_user_ids: reassignRefusedUserIdsOf(row.status, pending, refusedUserId),
+        reassign_refused_user_ids: reassignRefusedUserIdsOf(row.status, pending, refusedUserId, excluded),
         superseded: superseded.has(String(row.id)),
       };
     });

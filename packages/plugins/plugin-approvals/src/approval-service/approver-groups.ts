@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { openPlacesOf, type ApprovalsAsked } from './excluded-places.js';
 import { parseJson } from './parse-json.js';
 
 /**
@@ -26,6 +27,8 @@ export interface SlotSnapshot {
   __approverGroups?: ApproverGroups;
   /** Entry key in `__approverGroups` → the address that holds the slot. */
   __handedSlots?: Record<string, string>;
+  /** [#46497] How many different people the step goes on asking, where `excludeUsersInFields` took somebody off it. */
+  __approvalsAsked?: ApprovalsAsked;
 }
 
 const handedTo = (snapshot: SlotSnapshot, holder: string): string[] => {
@@ -105,13 +108,21 @@ export function replaceSlots(
  * A leaver the snapshot does not know moves nothing. An empty snapshot (the
  * step opened on no one) takes the people in `to` as its only slots, in no
  * group.
+ *
+ * [#46497] `withOpenPlaces`: the hand-over is of the whole request, so the
+ * places nobody holds (`excluded-places.ts`) go to the people in `to` as well.
+ * Somebody who hands on their own slot hands on nothing else.
  */
-function handOnSlots(snapshot: SlotSnapshot, leavers: readonly string[], to: readonly string[]): boolean {
+function handOnSlots(
+  snapshot: SlotSnapshot, leavers: readonly string[], to: readonly string[], withOpenPlaces: boolean,
+): boolean {
   const groups = snapshot.__approverGroups;
   if (!groups) return false;
   const keys = [...new Set(leavers.flatMap((leaver) => openEntriesOf(snapshot, leaver)))];
-  if (!keys.length && Object.keys(groups).length) return false;
+  const open = withOpenPlaces ? openPlacesOf(snapshot) : undefined;
+  if (!keys.length && !open && Object.keys(groups).length) return false;
   const replaced = keys.map((key) => takeOut(snapshot, [key]));
+  if (open) replaced.push([...open.groups]);
   for (const holder of new Set(to)) {
     if (groups[holder] === undefined) {
       groups[holder] = [...new Set(replaced.flat())];
@@ -129,10 +140,10 @@ function handOnSlots(snapshot: SlotSnapshot, leavers: readonly string[], to: rea
  * not parse is left as it is.
  */
 export function handedOnSnapshot(
-  nodeConfigJson: unknown, leavers: readonly string[], to: readonly string[],
+  nodeConfigJson: unknown, leavers: readonly string[], to: readonly string[], options: { withOpenPlaces?: boolean } = {},
 ): { node_config_json?: string } {
   const snapshot = parseJson<SlotSnapshot | null>(nodeConfigJson, null);
-  return snapshot && handOnSlots(snapshot, leavers, to) ? { node_config_json: JSON.stringify(snapshot) } : {};
+  return snapshot && handOnSlots(snapshot, leavers, to, options.withOpenPlaces === true) ? { node_config_json: JSON.stringify(snapshot) } : {};
 }
 
 /**

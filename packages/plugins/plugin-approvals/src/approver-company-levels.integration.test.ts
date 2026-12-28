@@ -870,6 +870,73 @@ describe('the steps pending when the second company starts to count', () => {
 
 // Only the `group` posture opens a step on such an entry, and a deployment can no
 // longer ask for it: what is left are requests opened before.
+// [#46497] `u_named` and `m_a` are colleagues; the deal's `owner` may not approve it.
+describe('a second look-up of a step that keeps people named by the record from approving', () => {
+  const KEEPS_OUT = { excludeUsersInFields: ['owner'] };
+  const LINE_AND_LEGAL = [...POSITION('mgr', 'line'), { type: 'user', value: 'u_named', group: 'legal' }];
+  const openedFor = async (
+    owner: string, posts: Parameters<typeof boot>[1], approvers: any[], extra: Record<string, unknown>,
+  ) => {
+    const rig = await boot(ONE, posts);
+    bindCompanyStructureHook(rig.engine as any, rig.lookUp);
+    await rig.deal('d1', 'coB');
+    await rig.engine.update('crm_deal', { id: 'd1', owner }, SYS);
+    const request = await rig.open('d1', 'coB', approvers, { ...KEEPS_OUT, ...extra });
+    const makeSecond = () => rig.engine.update('sys_business_unit', { id: 'coA', kind: 'company' }, SYS);
+    return { rig, request, makeSecond };
+  };
+
+  it('⭐ does not ask them, though the position leads to them alone now: the administrators decide for their group', async () => {
+    const { rig, request, makeSecond } = await openedFor(
+      'm_b', { mgr: [['m_a', 'deptA'], ['m_b', 'coB']] }, LINE_AND_LEGAL, { behavior: 'per_group' },
+    );
+    expect((await rig.stored(request.id)).slate).toEqual(['m_a', 'u_named']);
+    await makeSecond();
+    const now = await rig.stored(request.id);
+    expect(rig.errors).toEqual([]);
+    expect(now.slate).toEqual(['u_boss', 'u_named']);
+    expect(now.cfg.__approverGroups).toEqual({ u_boss: ['line'], u_named: ['legal'] });
+    expect(now.cfg.__approvalsAsked).toEqual({ groups: { line: 1 } });
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_named'))).finalized).toBe(false);
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_boss'))).request.status).toBe('approved');
+  });
+
+  it('⭐ leaves whoever stands in for them where they are', async () => {
+    const { rig, request, makeSecond } = await openedFor('m_b', { mgr: [['m_b', 'coB']] }, LINE_AND_LEGAL, { behavior: 'per_group' });
+    const before = await rig.stored(request.id);
+    expect(before.slate).toEqual(['u_boss', 'u_named']);
+    await makeSecond();
+    const now = await rig.stored(request.id);
+    expect(rig.errors).toEqual([]);
+    expect(now.slate).toEqual(before.slate);
+    expect(now.cfg.__approverGroups).toEqual(before.cfg.__approverGroups);
+    expect(now.cfg.__standIns).toEqual(['u_boss']);
+  });
+
+  it('⭐ goes on asking for two approvals when it takes one of the two people left off', async () => {
+    const { rig, request, makeSecond } = await openedFor(
+      'm_b', { mgr: [['m_a', 'deptA'], ['m_b', 'coB']] }, LINE_AND_LEGAL, { behavior: 'quorum', minApprovals: 2 },
+    );
+    expect((await rig.stored(request.id)).slate).toEqual(['m_a', 'u_named']);
+    await makeSecond();
+    expect(rig.errors).toEqual([]);
+    expect((await rig.stored(request.id)).slate).toEqual(['u_boss', 'u_named']);
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_named'))).finalized).toBe(false);
+    expect((await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_boss'))).request.status).toBe('approved');
+  });
+
+  it('keeps the slate of a request that does not say who they are, and reports it', async () => {
+    const { rig, request, makeSecond } = await openedFor(
+      'm_b', { mgr: [['m_a', 'deptA'], ['m_b', 'coB']] }, POSITION('mgr'), { behavior: 'unanimous' },
+    );
+    await (rig.engine as any).getDriverForObject('sys_approval_request')
+      .update('sys_approval_request', request.id, { prior_values_json: null });
+    await makeSecond();
+    expect((await rig.stored(request.id)).slate).toEqual(['m_a']);
+    expect(rig.errors.length).toBeGreaterThan(0);
+  });
+});
+
 describe('an entry that names another organization', () => {
   const approve = { decision: 'approve' } as any;
   const NAMED = { type: 'user', value: 'u_named' };
