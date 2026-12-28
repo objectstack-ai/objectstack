@@ -78,10 +78,11 @@ Tokens marked ° are always-on: only `--preset minimal` drops them. Every other 
 | `print`° | `@objectstack/service-print` — `POST /api/v1/print/records`; engine `OS_PRINT_CHROMIUM_PATH` or `OS_PRINT_BROWSER_ENDPOINT`, plus `OS_PRINT_CONSOLE_URL`; with none the console prints via the browser |
 | `marketplace` `package-registry`° | `@objectstack/service-package` |
 | `audit` `email`° `sharing`° `approvals` `webhooks` `pinyin-search` | `@objectstack/plugin-` + the token |
+| `hierarchy-security` | none; `sharing` applies it |
 | `mcp` | `@objectstack/mcp` |
 | `triggers` | `@objectstack/trigger-record-change`, plus `trigger-schedule` and `trigger-api` |
 
-- **Declaring is a demand.** A table token or `ai`/`ai-studio` YOU declared whose provider package is absent is a hard boot error; `hierarchy-security` only warns, and its scopes fall back to owner-only.
+- **Declaring is a demand.** A table token or `ai`/`ai-studio` YOU declared whose provider package is absent is a hard boot error.
 - **Under `--preset minimal`, pair `triggers` with `job`:** `triggers` alone arms record-change triggers; schedule and time-relative ones run on the job service, so scheduled flows stay silent.
 - **AI-door confirmation is a service you register**: an `IActionConfirmationService` under `'ai.actionConfirmation'` gives the person the hand-off (`status: 'pending_confirmation'`, a `pendingId`); with none, `mcp`'s `run_action` on an action declaring `ai.requiresConfirmation: true` is refused 428 `no_confirmation_service`.
 
