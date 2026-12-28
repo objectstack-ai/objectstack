@@ -30,7 +30,10 @@
  * and the real admin routes over a Hono server.
  */
 
+import { createServer, type AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// Loaded here, not inside the first test that builds a driver.
+import '@objectstack/driver-sql';
 import { ObjectQL } from '@objectstack/objectql';
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { DatasourceConnectionService } from '../datasource-connection-service.js';
@@ -53,10 +56,12 @@ const ALSO_UNREACHABLE = { url: 'postgres://app@127.0.0.1:2/app' };
 async function boot() {
   const ql = new ObjectQL();
   const factory = createDefaultDatasourceDriverFactory({});
+  const sealed = new Map<string, string>();
   const build = vi.spyOn(factory, 'create');
   const connection = new DatasourceConnectionService({
     factory: () => factory,
     engine: () => ql as never,
+    secrets: { resolve: async (ref) => sealed.get(ref) },
   });
   teardowns.push(() => connection.disconnectAll());
 
@@ -69,7 +74,10 @@ async function boot() {
     getDatasourceRecord: async (n: string) => records.get(n),
     putDatasourceRecord: async (r: StoredDatasource) => void records.set(r.name, r),
     deleteDatasourceRecord: async (n: string) => void records.delete(n),
-    writeSecret: async () => 'unused',
+    writeSecret: async (secret) => {
+      sealed.set('sealed', secret.value);
+      return 'sealed';
+    },
     countBoundObjects: async () => 0,
     listObjectsBoundTo: async () => [],
     registerPool: async (record: StoredDatasource) => {
@@ -81,7 +89,7 @@ async function boot() {
     reregisterPool: async (previous: StoredDatasource, next: StoredDatasource) => {
       await connection.reconnect(next, { previous, context: { origin: 'runtime', trigger: 'runtime-admin' } });
     },
-    connectionStates: () => connection.listConnectionStates(),
+    connectionStates: () => connection.listReportedStates(),
   });
 
   const services = new Map<string, unknown>([
@@ -126,7 +134,7 @@ async function boot() {
     return { status: res.status, body: (await res.json()) as any };
   };
 
-  return { call, connection, build, records };
+  return { call, connection, build, records, ql };
 }
 
 const listed = async (call: Awaited<ReturnType<typeof boot>>['call'], name: string) =>
@@ -259,5 +267,71 @@ describe('only a failed verdict is answered', () => {
       ok: false,
       error: 'connect ECONNREFUSED 127.0.0.1:1',
     });
+  });
+});
+
+/** A port that was free a moment ago: `fetch` refuses the low ones without trying. */
+const closedPort = async (): Promise<number> => {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+};
+
+/** Each client fails before it sends a password. */
+const deadPort = await closedPort();
+const DEAD_SERVERS = [
+  { driver: 'mssql', config: { host: '127.0.0.1', port: deadPort, database: 'erp', username: 'reader' } },
+  { driver: 'oracle', config: { host: '127.0.0.1', port: deadPort, serviceName: 'ERP', username: 'reader' } },
+  { driver: 'turso', config: { url: `http://127.0.0.1:${deadPort}` } },
+];
+
+describe('[#46597] a server that cannot be reached is never reported as connected', () => {
+  it.each(DEAD_SERVERS)('$driver: create, list, Test and remote-tables name the cause, and no secret', async ({ driver, config }) => {
+    const { call } = await boot();
+    const created = await call('POST', '', { name: 'erp', driver, config, schemaMode: 'external', secret: 's3cret-46597' });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const { status, statusReason } = created.body.data.datasource;
+    expect(status).toBe('error');
+    expect(statusReason).toMatch(/127\.0\.0\.1|ECONNREFUSED/);
+
+    expect(await listed(call, 'erp')).toMatchObject({ status: 'error', statusReason });
+    expect((await call('POST', '/erp/test')).body.data).toEqual({ ok: false, error: statusReason });
+    const tables = await call('GET', '/erp/remote-tables');
+    expect(tables.status).toBe(400);
+    expect(tables.body.error.message).toContain(statusReason);
+    expect(JSON.stringify([created.body, tables.body])).not.toContain('s3cret-46597');
+  });
+
+  it('at boot the dead datasource is degraded and the healthy one serves', async () => {
+    const { connection } = await boot();
+    const results = await connection.connectDeclared({
+      datasources: [
+        { name: 'main', driver: 'sqlite', config: { filename: ':memory:' }, autoConnect: true },
+        ...DEAD_SERVERS.map((d) => ({ name: `dead_${d.driver}`, ...d, autoConnect: true })),
+      ] as never,
+      objects: [],
+    });
+    expect(Object.fromEntries(results.map((r) => [r.name, r.status]))).toEqual({
+      main: 'connected', dead_mssql: 'failed-degraded', dead_oracle: 'failed-degraded', dead_turso: 'failed-degraded',
+    });
+  });
+});
+
+describe('[#46597] a Test of a live datasource moves its sign', () => {
+  it('a failed Test shows error with its reason, keeps the pool, and a passed one shows ok again', async () => {
+    const { call, ql } = await boot();
+    await call('POST', '', { name: 'warehouse', driver: 'sqlite', config: { filename: ':memory:' } });
+    const driver = ql.getDriverByName('warehouse')!;
+    const read = vi.spyOn(driver as Required<typeof driver>, 'introspectSchema').mockRejectedValue(new Error('server closed the connection'));
+
+    expect((await call('POST', '/warehouse/test')).body.data).toEqual({ ok: false, error: 'server closed the connection' });
+    expect(await listed(call, 'warehouse')).toMatchObject({ status: 'error', statusReason: 'server closed the connection' });
+    expect(ql.getDriverByName('warehouse')).toBe(driver);
+
+    read.mockRestore();
+    expect((await call('POST', '/warehouse/test')).body.data.ok).toBe(true);
+    expect((await listed(call, 'warehouse')).status).toBe('ok');
   });
 });

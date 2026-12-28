@@ -363,12 +363,17 @@ longer has to be diagnosed by restarting the server and re-reading boot logs.
 | `status` | Meaning |
 |:---|:---|
 | `ok` | A live driver is registered and routable. |
-| `error` | A connect was attempted and failed. `statusReason` carries the cause. |
+| `error` | A connect was attempted and failed, or the last **Test** of the datasource failed. `statusReason` carries the cause. |
 | `blocked` | The host's connect policy refused it — a decision, not a fault. It will not clear on its own. |
 | `unvalidated` | No connect attempted: a `managed` datasource left metadata-only by the gate above, or a runtime row nobody has tested. |
 
 `statusReason` is **operator-facing** and may name hosts, ports, or internal
 plans — this surface is already admin-gated.
+
+Connecting asks the server one question on every driver that has a server, so a
+wrong password or an address where nothing answers shows as `error`. A failed **Test**
+(`POST /api/v1/datasources/{name}/test`) changes only the status: the connection pool stays,
+and queries still go to it. A Test that passes sets the status back.
 
 Note that `checkDriversHealth()` (and therefore `/ready`) cannot see these: a
 datasource that never connected was never registered as a driver, so it is

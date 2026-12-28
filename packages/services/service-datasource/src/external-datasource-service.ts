@@ -111,6 +111,12 @@ export interface ExternalDatasourceServiceConfig {
   connectionState?: (
     datasource: string,
   ) => Pick<DatasourceConnectionState, 'availability' | 'reason'> | undefined;
+  /**
+   * [#46597] Told what {@link ExternalDatasourceService.testConnection} found on
+   * a datasource with a live driver: `error` when the Test failed, nothing when
+   * it passed. The admin list's `status` follows it. Optional.
+   */
+  recordTest?: (datasource: string, error?: string) => void;
   /** Resolve a datasource definition by name. */
   getDatasource: (name: string) => Promise<DatasourceLike | undefined>;
   /** Resolve one object definition by name. */
@@ -1156,7 +1162,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     opts?: { schema?: string },
   ): Promise<RemoteTable[]> {
     const ds = await this.assertFederationSource(datasource, 'introspect');
-    const schema = await this.config.introspect(datasource);
+    const schema = await this.introspect(datasource);
     const allowed = ds.external?.allowedSchemas;
     const requested = opts?.schema ? opts.schema : undefined;
     const admitted = admittedSchemas(requested, allowed);
@@ -1251,13 +1257,23 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     if (datasource !== DEFAULT_DATASOURCE_NAME && !(await this.config.getDatasource(datasource))) {
       throw datasourceNotFoundError(datasource);
     }
+    const driver = this.config.liveDriver?.(datasource);
+    const answer = await this.probeSaved(datasource, driver);
+    // [#46597] Only a live driver was really asked: with none, the held connect
+    // verdict was read back and there is nothing to add to it.
+    if (driver) this.config.recordTest?.(datasource, answer.ok ? undefined : answer.error);
+    return answer;
+  }
+
+  /** The probe of {@link testConnection}: the driver's health check or an introspection round trip. */
+  private async probeSaved(
+    datasource: string,
+    driver: ReturnType<NonNullable<ExternalDatasourceServiceConfig['liveDriver']>>,
+  ): Promise<{ ok: true; latencyMs: number; tableCount?: number } | { ok: false; error: string }> {
     const started = Date.now();
     try {
-      const driver = this.config.liveDriver?.(datasource);
-      if (!driver) {
-        const verdict = this.config.connectionState?.(datasource);
-        if (verdict?.availability === 'failed' && verdict.reason) return { ok: false, error: verdict.reason };
-      }
+      const failed = this.failedConnectReason(datasource);
+      if (failed) return { ok: false, error: failed };
       const canIntrospect = typeof driver?.introspectSchema === 'function';
       if (driver && (datasource === DEFAULT_DATASOURCE_NAME || !canIntrospect)) {
         if (!(await driver.checkHealth())) {
@@ -1276,13 +1292,31 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     }
   }
 
+  /** Why `datasource` has no live driver, when a failed connect is the cause on record. */
+  private failedConnectReason(datasource: string): string | undefined {
+    if (!this.config.liveDriver || this.config.liveDriver(datasource)) return undefined;
+    const verdict = this.config.connectionState?.(datasource);
+    return verdict?.availability === 'failed' ? verdict.reason : undefined;
+  }
+
+  /**
+   * [#46597] Every read of a remote schema except the Test's. A datasource whose
+   * connect failed has no driver to ask, and the engine says only that; the
+   * held reason is what the administrator needs.
+   */
+  private async introspect(datasource: string): Promise<IntrospectedSchema> {
+    const failed = this.failedConnectReason(datasource);
+    if (failed) throw new Error(`Datasource '${datasource}' is not connected: ${failed}`);
+    return this.config.introspect(datasource);
+  }
+
   async generateObjectDraft(
     datasource: string,
     remoteName: string,
     opts: GenerateDraftOpts = {},
   ): Promise<ObjectDraft> {
     await this.assertFederationSource(datasource, 'introspect');
-    return this.draftObject(await this.config.introspect(datasource), datasource, remoteName, opts, 'introspect');
+    return this.draftObject(await this.introspect(datasource), datasource, remoteName, opts, 'introspect');
   }
 
   /**
@@ -1645,7 +1679,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     assertOrganizationScope(opts.organizationScope, opts.rename);
 
     // Reuse the draft pipeline (type mapping, review notes, external binding).
-    const schema = await this.config.introspect(datasource);
+    const schema = await this.introspect(datasource);
     const drafted = (name: string | undefined, refreshed?: ObjectLike) =>
       this.draftObject(
         schema,
@@ -1710,7 +1744,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
 
   async refreshCatalog(datasource: string): Promise<ExternalCatalog> {
     await this.assertFederationSource(datasource, 'introspect');
-    const schema = await this.config.introspect(datasource);
+    const schema = await this.introspect(datasource);
     // Parse through the Zod schema so the persisted record is canonical
     // (defaults applied, shape validated) and matches the `external_catalog`
     // metadata type the boot gate + Studio read back.
@@ -1761,7 +1795,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     // sweep's per-call concern ({@link validateEach}), never this method's: a
     // long-lived service must answer every direct call from the remote's
     // schema as it is NOW (pinned: two direct calls are two live reads).
-    return this.validateObjectUsing(objectName, (ds) => this.config.introspect(ds));
+    return this.validateObjectUsing(objectName, (ds) => this.introspect(ds));
   }
 
   /**
@@ -1900,7 +1934,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     return (datasource) => {
       let read = memo.get(datasource);
       if (!read) {
-        read = this.config.introspect(datasource);
+        read = this.introspect(datasource);
         memo.set(datasource, read);
       }
       return read;

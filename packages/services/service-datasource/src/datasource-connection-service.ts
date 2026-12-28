@@ -371,6 +371,32 @@ export class DatasourceConnectionService {
     this.logger = cfg.logger;
   }
 
+  /**
+   * [#46597] The reason of a Test that failed on a saved datasource whose
+   * driver is live, by datasource name. It changes the reported sign only: the
+   * pool stays registered and queries still go to it, because it can recover
+   * by itself. A passed Test, or the next connect verdict, drops it.
+   */
+  private readonly failedTests = new Map<string, string>();
+
+  /** Keep what a Test of a live datasource found: `error` when it failed, nothing when it passed. */
+  recordTest(name: string, error?: string): void {
+    if (error === undefined) this.failedTests.delete(name);
+    else this.failedTests.set(name, error);
+  }
+
+  /**
+   * What the admin list and the create answer report: the retained verdicts,
+   * with a failed Test on top of a datasource that connected.
+   */
+  listReportedStates(): Array<Pick<DatasourceConnectionState, 'name' | 'availability' | 'reason'>> {
+    const reported = new Map<string, Pick<DatasourceConnectionState, 'name' | 'availability' | 'reason'>>(this.states);
+    for (const [name, reason] of this.failedTests) {
+      if (reported.get(name)?.availability !== 'failed') reported.set(name, { name, availability: 'failed', reason });
+    }
+    return [...reported.values()];
+  }
+
   /** The last connect verdict for one datasource, or `undefined` if never attempted. */
   getConnectionState(name: string): DatasourceConnectionState | undefined {
     return this.states.get(name);
@@ -560,6 +586,7 @@ export class DatasourceConnectionService {
   private recordState(result: ConnectResult, publicDetail: string | undefined): void {
     const availability = availabilityOf(result.status);
     this.states.set(result.name, { ...result, availability });
+    this.failedTests.delete(result.name);
     const engine = this.cfg.engine();
     if (availability === 'available' || availability === 'unattempted') {
       engine?.clearDatasourceUnavailable?.(result.name);
@@ -1018,6 +1045,7 @@ export class DatasourceConnectionService {
     // behind would make the admin list — and the query-time error — describe a
     // datasource that no longer exists in that state.
     this.states.delete(name);
+    this.failedTests.delete(name);
     this.awaitingLend.delete(name);
     for (const [variable, owner] of this.envCredentialOwners) {
       if (owner === name) this.envCredentialOwners.delete(variable);
