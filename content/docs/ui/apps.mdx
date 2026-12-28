@@ -481,12 +481,11 @@ Console's app menu lists them under the app's name, and the first row of the
 sidebar reads *App / Area*.
 
 Pressing an area opens the page the person last had open in it, in this
-browser, and otherwise the first entry of the area they can open. Pressing
-another app with areas opens the area they last used there, and otherwise the
-app's [`landing`](#landing-per-audience). A page opened from a link or the
-search shows the area that holds its entry. On a phone the sheet that switches
-apps lists the areas the same way, and the app's home shows the area last used,
-else the one holding the `landing` entry, else the first.
+browser, and otherwise the first entry of the area they can open. A page opened
+from a link or the search shows the area that holds its entry. On a phone the
+sheet that switches apps lists the areas the same way, and the app's home shows
+the area last used, else the one holding the `landing` entry, else the first.
+Pressing another app is described under [Switching apps](#switching-apps).
 
 An administrator edits an area's menu where it is seen, in the Console's
 [design mode](/docs/build-without-code). The app menu then lists the areas of
@@ -964,6 +963,29 @@ Tasks, Notes and People.
   by the override. Leaving out `workbench:start` hides the start wizard for
   everyone; removing the override brings back the default home, wizard
   included.
+
+## Switching apps
+
+On a desktop or a tablet, pressing an app opens the page the person last had
+open in it, from the app menu and from the workbench alike. In the app menu the
+row says which one: *Last at "Opportunities"*, by the name of the menu entry the
+page belongs to. An app without areas remembers its last page as an app with
+areas does. An app nobody has opened yet in this browser opens on its
+[`landing`](#landing-per-audience).
+
+- What is remembered is an address, in this browser, for this person and this
+  organization. Another person who signs in on the same browser starts afresh.
+- The filters and the search of a list are part of its address and come back
+  with it. A drawer or a dialog that was open does not, and neither does a form
+  that creates or edits a record.
+- Only a page the app's menu leads to is remembered: an entry's own page, or a
+  record of an object the menu holds.
+- When the page is not in the menu any more, or its record, dashboard, report or
+  page was deleted or is closed to the person by now, the app's landing opens
+  instead of an error.
+- The workbench is the home, so opening it always opens its first page.
+
+On a phone an app opens on its home screen, as before.
 
 ## Landing per audience
 
