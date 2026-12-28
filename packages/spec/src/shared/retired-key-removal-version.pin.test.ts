@@ -439,6 +439,21 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
   'screen-field-type-outside-set-removed': [
     refusal("a screen field's type 'rating'", () => ScreenFieldConfigSchema.safeParse({ name: 'score', type: 'rating' }), 'type'),
   ],
+  // ADR-0049: a flow's `errorHandling.strategy: 'continue'`, refused by the enum's own error map.
+  'flow-error-strategy-continue-removed': [
+    refusal(
+      "flow.errorHandling.strategy 'continue'",
+      () => FlowSchema.safeParse({
+        name: 'nightly_sync',
+        label: 'Nightly sync',
+        type: 'autolaunched',
+        nodes: [{ id: 'start', type: 'start', label: 'Start' }],
+        edges: [],
+        errorHandling: { strategy: 'continue' },
+      }),
+      'errorHandling',
+    ),
+  ],
   // The two surfaces that save a parent total (`record:line_items`, the master-detail form's
   // detail entry): `totalField` with no `amountField` is refused at `totalField`.
   'master-detail-amount-field-defaulted': [

@@ -48,6 +48,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { LONG_LIST_MEMBERS } from '@objectstack/core';
 import type { DriverQuery } from '@objectstack/spec/contracts';
 import { SqlDriver } from './sql-driver.js';
 import type { SqlDriverConfig } from './sql-driver.js';
@@ -212,9 +213,12 @@ describe('[#20768] CONTROLS — every other refusal still warns', () => {
     const d = driver(file);
     const observed: { error?: any; row?: any; asked: number } = { asked: 0 };
     // More bound variables than SQLite accepts in one statement: the backend
-    // refuses the statement, and the table is there.
+    // refuses the statement, and the table is there. Forty lists, because one
+    // list this long is sent as one bound value and answered.
     const tooMany: NonNullable<DriverQuery['where']> = {
-      id: { $in: Array.from({ length: 40_000 }, (_, i) => `k${i}`) },
+      $and: Array.from({ length: 40 }, (_, list) => ({
+        id: { $in: Array.from({ length: LONG_LIST_MEMBERS }, (_, i) => `k${list}_${i}`) },
+      })),
     };
     d.setFileColumnsMovedResolver(async () => {
       observed.asked += 1;

@@ -143,7 +143,7 @@ import { withoutUnreadableObjectEntries } from '../utils/navObjectReadGate.js';
 import { useNavigationContext } from '../context/NavigationContext.js';
 import { getIcon } from '../utils/getIcon.js';
 import { matchAppBySegment } from '../utils/index.js';
-import { appAddressSegment } from '../utils/appRoute.js';
+import { appAddressSegment, navigationOnAppAddress } from '../utils/appRoute.js';
 import { appRequiredObjectNames, readObjectPresence } from '../console/appObjectScope.js';
 
 /** Keep the designer's own data attributes on the wrapper, drop the rest. */
@@ -296,7 +296,7 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
   // read the tree the sidebar reads.
   const items: NavigationItem[] = useMemo(() => {
     const readable = (navigation: NavigationItem[] | undefined): NavigationItem[] =>
-      withoutUnreadableObjectEntries(navigation ?? [], can);
+      withoutUnreadableObjectEntries(navigationOnAppAddress(apps, activeApp, navigation ?? []), can);
     const areas = (activeApp?.areas as any[]) || [];
     if (areas.length > 0) {
       const firstVisible = areas.find((area: any) =>
@@ -305,7 +305,7 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
       if (firstVisible) return readable(firstVisible.navigation);
     }
     return readable(activeApp?.navigation as NavigationItem[] | undefined);
-  }, [activeApp, guards, can]);
+  }, [apps, activeApp, guards, can]);
 
   // The app's one address among the metadata list `/apps/SEGMENT` resolves on,
   // as the sidebar builds it: a package's second app is addressed by name.
@@ -317,8 +317,8 @@ export const NavMenuRenderer: React.FC<NavMenuRendererProps> = ({
   );
 
   const activeId = useMemo(
-    () => resolveActiveNavItem(items, pathname, search, basePath, templateContext)?.id ?? null,
-    [items, pathname, search, basePath, templateContext],
+    () => resolveActiveNavItem(items, pathname, search, basePath, templateContext, guards)?.id ?? null,
+    [items, pathname, search, basePath, templateContext, guards],
   );
 
   /* ── Rendering ─────────────────────────────────────────────────────────── */

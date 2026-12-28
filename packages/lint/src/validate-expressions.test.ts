@@ -4378,7 +4378,7 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
   {
     receiver: 'hook',
     // [#33246] `events` picks whether the null-guard gate may leave out an
-    // ordering over a platform-stamped timestamp, and [#34194] `priority`
+    // ordering, a `+` or a `-` over a platform-stamped timestamp, and [#34194] `priority`
     // whether a `beforeInsert` hook runs before the stamp (below 10).
     expected: ['condition', 'events', 'name', 'object', 'priority'],
     declaredBy: 'ObjectStackSchema.hooks[]',
@@ -4717,6 +4717,8 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // [#44269] The operands an enclosing `conditional` proves set; its key is
       // a Set method (`has`), never a metadata key.
       'enclosingProofs',
+      // [#44585] The same keys, tested on the optional read: message wording only.
+      'optionalTests',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });
@@ -5227,7 +5229,7 @@ describe('validateStackExpressions — injected system columns (#5378)', () => {
     'has(record.updated_at)',
     'has(record.updated_by)',
     'has(record.organization_id)',
-    'has(record.owning_business_unit_id)',
+    'has(record.owning_company_id)',
     // Driver-provisioned primary key — the same class, and the commonest of all.
     'has(record.id)',
   ])('accepts %s on an injection-only object', (condition) => {

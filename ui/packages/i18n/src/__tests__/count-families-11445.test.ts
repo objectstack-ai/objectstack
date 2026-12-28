@@ -116,6 +116,8 @@ const COUNT_NEUTRAL = {
     'grid.bulk.overLimit',
     'grid.bulk.affectedRecords',
     'grid.bulk.andMore',
+    // objectstack#39770 — the save advisory's "… and 45 more", the same words as the line above.
+    'console.saveAdvisoryMore',
     'grid.bulk.processed',
     'grid.bulk.processedFailed',
     'grid.bulk.succeeded',
@@ -128,6 +130,9 @@ const COUNT_NEUTRAL = {
     'grid.range.reasonCells',
     'grid.range.reasonRecords',
     'grid.range.undoneSome',
+    // objectstack#45521 — "Used by 3" and "Records that use it: 3.", the number after a label.
+    'list.editField.inUse',
+    'list.editField.removed',
     'calendar.moreEvents',
     'calendar.unscheduled',
     'view.moreViews',

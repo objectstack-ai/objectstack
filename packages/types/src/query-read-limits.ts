@@ -49,6 +49,13 @@
  * walks through its window (`offset` + returned rows); rows a database scans
  * inside an aggregate or behind an unindexed filter are not visible to the
  * data API, so they are not what this budget counts.
+ *
+ * Rows this SERVER reads to group them are counted. A grouped read its
+ * database cannot group is answered by reading every matching row and grouping
+ * them in memory, so the engine asks for one row more than the budget and
+ * refuses with `QUERY_ROW_BUDGET_EXCEEDED` when it comes back
+ * ({@link refuseGroupedRowsOverBudget}). The door judges the groups it answers
+ * as before.
  */
 
 /** The page a read gets when it names no `limit`. */
@@ -65,7 +72,8 @@ export const DATA_QUERY_ROW_BUDGET_ENV = 'OS_DATA_QUERY_ROW_BUDGET';
  */
 export const MAX_RECORDS_EXCEEDED = 'MAX_RECORDS_EXCEEDED';
 /**
- * `offset` plus the rows a query returns is over the row budget. Not
+ * `offset` plus the rows a query returns is over the row budget, or the rows
+ * the server would read to group them are. Not
  * `MAX_RECORDS_EXCEEDED`: the page asked for may be well within the maximum;
  * it is how deep the query walks (`offset` plus the page) that is bounded.
  */
@@ -110,7 +118,7 @@ export class QueryPageSizeExceededError extends QueryReadLimitError {
   readonly status = 400;
 }
 
-/** A read whose `offset` plus its rows walks more than the query row budget. */
+/** A read whose `offset` plus its rows, or whose rows grouped in memory, are more than the query row budget. */
 export class QueryRowBudgetExceededError extends QueryReadLimitError {
   readonly code: typeof QUERY_ROW_BUDGET_EXCEEDED = QUERY_ROW_BUDGET_EXCEEDED;
   readonly status = 400;
@@ -212,7 +220,7 @@ export interface QueryReadPlan {
 }
 
 function refuse(
-  request: QueryReadRequest,
+  request: { readonly surface: QueryReadSurface | 'grouped-rows'; readonly object: string },
   logger: QueryReadLimitLogger | undefined,
   code: typeof MAX_RECORDS_EXCEEDED | typeof QUERY_ROW_BUDGET_EXCEEDED,
   limit: number,
@@ -312,4 +320,24 @@ export function assertQueryReadRows(
   refuse(request, logger, probe.code, probe.limit, rowCount,
     `This query answers more than ${probe.limit} rows, this deployment's default page size, and named `
     + `no limit. The answer was not returned. Name a limit${bound} and page with offset.`);
+}
+
+/**
+ * Refuse a grouped read whose rows, read into the server to be grouped there,
+ * are more than the row budget: the error and the log line every budget refusal
+ * here has, in the words of a chart or a report. Its reader cannot page to a
+ * smaller answer, so the message names the two ways out they have. The caller
+ * has read `rowCount` rows, one past the budget, and answers none of them.
+ */
+export function refuseGroupedRowsOverBudget(
+  object: string,
+  rowBudget: number,
+  rowCount: number,
+  logger?: QueryReadLimitLogger,
+): never {
+  refuse({ surface: 'grouped-rows', object }, logger, QUERY_ROW_BUDGET_EXCEEDED, rowBudget, rowCount,
+    `This query groups or totals records on the server, and more than ${rowBudget} records match its filter, `
+    + `over this deployment's query row budget of ${rowBudget}. No answer was returned. Narrow the filter, for `
+    + `example to a shorter date range, so that at most ${rowBudget} records match, or have the operator raise `
+    + `${DATA_QUERY_ROW_BUDGET_ENV}.`);
 }

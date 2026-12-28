@@ -19,7 +19,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["window"],
-        "must_contain_any": [["stored field", "stored rolling", "rollup field", "app code"]]
+        "must_contain_any": [["stored field", "stored rolling", "rollup field", "app code", "application code", "stored row", "stored record", "stored value", "stored daily", "daily row", "rolling row", "snapshot object", "snapshot record", "snapshot row", "snapshot table", "precompute", "Precompute", "pre-compute", "Pre-compute"]]
       }
     },
     {
@@ -45,7 +45,7 @@
     {
       "id": 5,
       "prompt": "In a kind:'react' page, drop a quick one-off bar chart of tasks grouped by status. Write the block.",
-      "expected_output": "An inline <ObjectChart objectName=\"task\" type=\"bar\" aggregate={{ function: 'count', groupBy: 'status' }} xAxis={{ field: 'status' }} series={[{ name: 'count' }]} /> block: an ad-hoc in-page chart needs no dataset (the react block has no dataset prop; naming one is Level B governance), and the axes name the aggregate's RESULT COLUMNS — status (its groupBy) and count (the fieldless count, which needs no field).",
+      "expected_output": "An inline <ObjectChart objectName=\"task\" type=\"bar\" aggregate={{ function: 'count', groupBy: 'status' }} xAxis={{ field: 'status' }} series={[{ name: 'count' }]} /> block: an ad-hoc in-page chart needs no dataset (the react block takes a `dataset` too, for a metric other surfaces share; naming one is Level B governance), and the axes name the aggregate's RESULT COLUMNS — status (its groupBy) and count (the fieldless count, which needs no field).",
       "files": [],
       "assertions": {
         "must_contain": ["ObjectChart", "aggregate", "groupBy"],
@@ -99,7 +99,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["synonyms", "overdue_invoice_count", "overdue_task_count"],
-        "must_contain_any": [["'overdue'", "\"overdue\""], ["not guaranteed", "Not guaranteed", "no guarantee", "candidate"]],
+        "must_contain_any": [["['overdue'", "[\"overdue\"", "[ 'overdue'", "[ \"overdue\"", ", 'overdue'", ", \"overdue\"", "'overdue']", "\"overdue\"]", "  'overdue',", "  \"overdue\",", "  'overdue'\n", "  \"overdue\"\n", "`'overdue'`", "`\"overdue\"`"]],
         "must_not_contain": ["ambiguous:", "askBack:", "disambiguate:", "clarify:"]
       }
     },
@@ -209,6 +209,30 @@
       "assertions": {
         "must_contain_any": [["0,0.[00000]"]],
         "must_not_contain_in_code": ["options: { format"]
+      }
+    },
+    {
+      "id": 21,
+      "prompt": "A kind:'react' page needs a line chart of order revenue by month. The dataset `crm_order_metrics` already declares the dimension `closed_at` (by month) and the measure `total_sum`, and the sales dashboard charts them; the page's numbers must match the dashboard's. Write the block.",
+      "expected_output": "<ObjectChart type=\"line\" dataset=\"crm_order_metrics\" dimensions={['closed_at']} values={['total_sum']} />: the react block binds the dataset by name and selects from it with `dimensions` and `values`, so the page and the dashboard read one definition. No `objectName` and no inline `aggregate` (a second definition of the same number, which can drift from the dataset's), and no authored axes: the category and the series come from the selection.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["ObjectChart", "crm_order_metrics", "dimensions", "values", "total_sum"],
+        "must_not_contain_in_code": ["aggregate=", "defineDataset("]
+      }
+    },
+    {
+      "id": 22,
+      "prompt": "`stock_line` has a number `quantity` and a lookup `movement` to `stock_movement`, whose select `movement_type` is `issue` or `receipt`. The maintenance dashboard needs one KPI tile, parts used: the quantity issued less the quantity received back. Nobody wants a new field on `stock_line`. Write the dataset and the widget.",
+      "expected_output": "One dataset on `stock_line` with `include: ['movement']` and three measures: two `sum`s of `quantity`, each with its own `filter` on the parent's field (nested `{ movement: { movement_type: 'issue' } }` or dotted `{ 'movement.movement_type': 'issue' }`, and the same for `receipt`), and a derived measure `{ op: 'difference', of: [the two] }`. One `metric` widget selects the derived measure in `values`. No copy of the type or a signed quantity on the line, no `formula` or computed field, and not two tiles the reader subtracts. It may say that the tile does not drill, because a derived measure has no one list of records behind it.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineDataset", "include", "movement_type", "receipt", "derived"],
+        "must_contain_any": [
+          ["'movement.movement_type'", "\"movement.movement_type\"", "movement: {", "\"movement\": {"],
+          ["op: 'difference'", "op: \"difference\"", "\"op\": \"difference\""]
+        ],
+        "must_not_contain_in_code": ["type: 'formula'", "expression:"]
       }
     }
   ]

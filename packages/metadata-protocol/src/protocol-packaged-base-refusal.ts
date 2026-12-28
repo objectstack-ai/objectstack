@@ -67,6 +67,9 @@ import { expandViewContainer, isAggregatedViewContainer } from '@objectstack/spe
 import { ITEM_KEY_DISCRIMINATORS, isPairOf, itemDiscriminator, pairOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { isOwnPackageItem } from './protocol-own-package-item.js';
+import {
+    ENABLE_PACKAGE, FIND_DISABLED_PACKAGE, enabledHoldersOf, enabledShippersOf, hiddenHolderOf, holderPhrase, type HiddenHolderOf,
+} from './protocol-hidden-rows.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -182,12 +185,27 @@ export function refusePackagedBaseOverride(
         // [#28412] A Regime C type the declared override opens (`flow`) names
         // the declaration in place of its clone path, keeping its switch.
         // [#43562] A kernel package has no pair: its item is told so instead.
-        const remedy = sealedRemedyOf(
-            request.type, this.packagedArtifactOwner(request), request.packageId, installedManifestsOfEngine(this.engine),
-        );
+        // [ADR-0150 D3] A write naming no package is never told a disabled
+        // package's id: the base is an enabled package that ships the item
+        // too, or the remedy is the enable, since a declared override of a
+        // disabled package's item is served by no read.
+        const owner = this.packagedArtifactOwner(request);
+        const hidden = namedBase ? undefined : hiddenHolderOf(this.engine, request.type, request.name, [owner]);
+        const base = owner !== undefined && hidden?.(owner) !== undefined
+            ? enabledShippersOf(this.engine, request.type, request.name)[0]
+            : owner;
+        const remedy: SealedRemedy | undefined = base === undefined && hidden !== undefined
+            ? (isOpenOverrideType(pluralToSingular(request.type))
+                ? {
+                    way: 'enable',
+                    holder: enabledHoldersOf(this.engine, request.type, request.name, hidden)
+                        .find((id) => isOwnPackageItem(this.engine, request.type, request.name, id)),
+                } : undefined)
+            : sealedRemedyOf(request.type, base, request.packageId, installedManifestsOfEngine(this.engine));
         const declare = sealedDeclareOrRenameClause(remedy);
         const err = new Error(
-            (declare === undefined ? undefined : regimeCDeclaredSaveSentence(request.type, request.name, declare))
+            (declare === undefined ? undefined
+                : regimeCDeclaredSaveSentence(request.type, request.name, declare, remedy?.way !== 'enable'))
             ?? managedItemSealedSentence(request.type, request.name, 'save')
                 + sealedDeclareOrRenameTail(remedy),
         );
@@ -204,7 +222,9 @@ type SealedRemedy =
     /** Rename: only `pair` declares an override. */
     | { readonly way: 'rename'; readonly base: string; readonly pair: string }
     /** [#43562] A kernel package with no pair installed: an item of one's own under a new name. */
-    | { readonly way: 'own'; readonly base: string; readonly kernelScope: string };
+    | { readonly way: 'own'; readonly base: string; readonly kernelScope: string }
+    /** [ADR-0150 D3] Only a disabled package ships it, and the write named none: `holder` is an enabled package whose own item of the name a write naming it changes. */
+    | { readonly way: 'enable'; readonly holder: string | undefined };
 
 /**
  * [ADR-0146 D2] The way left to a sealed write on a type whose override
@@ -260,6 +280,11 @@ function sealedDeclareOrRenameTail(remedy: SealedRemedy | undefined): string {
         case 'declare':
             return ` To change it, declare an override from '${remedy.pair}' `
                 + `(overrides: { package: '${remedy.base}', basedOn }), or rename the item.`;
+        case 'enable':
+            return remedy.holder === undefined
+                ? ` It ships in a disabled package. To change it, enable that package first (${ENABLE_PACKAGE}), or rename the item.`
+                : ` To change the item of package '${remedy.holder}', add ?package=${remedy.holder}. The sealed one `
+                    + `ships in a disabled package: enable that package first (${ENABLE_PACKAGE}), or rename the item.`;
     }
 }
 
@@ -278,6 +303,9 @@ function sealedDeclareOrRenameClause(remedy: SealedRemedy | undefined): string |
             return `Rename it to customize it (only '${remedy.pair}' may declare an override of '${remedy.base}')`;
         case 'declare':
             return `Declare an override from '${remedy.pair}' or rename it to customize it`;
+        case 'enable':
+            return (remedy.holder === undefined ? 'It' : `To change the item of package '${remedy.holder}', add ?package=${remedy.holder}. The sealed one`)
+                + ` ships in a disabled package: enable that package first (${ENABLE_PACKAGE}), or rename the item`;
     }
 }
 
@@ -311,13 +339,18 @@ export type PackagelessWriteOperation = 'save' | 'publish' | 'delete' | 'rollbac
  * [#42036] `hiddenWithHolders`: the item's stored package-less row is hidden,
  * because every package that holds the name is disabled. The same code and
  * status then carry {@link hiddenCustomizationSentence} in place of the pair.
+ *
+ * [ADR-0150 D3] `hidden`: the package that ships the item is disabled, so
+ * {@link disabledBaseSentence} answers, naming neither it nor its pair.
  */
 export function packagelessOverlayWriteRefusal(
     request: { type: string; name: string },
     closed: OverlayWriteClose,
     operation: PackagelessWriteOperation,
     hiddenWithHolders: boolean,
+    hidden?: DisabledBase,
 ): Error {
+    if (hidden !== undefined && !hiddenWithHolders) return closedOverlayWriteError(disabledBaseSentence(request, operation, hidden));
     if (closed.kernelScope !== undefined) {
         return kernelOverlayWriteRefusal(request, closed.base, closed.kernelScope, 'packageless', operation);
     }
@@ -365,6 +398,31 @@ function hiddenCustomizationSentence(
         + `holding the name is disabled, and the row stored for it under no package is that package's customization, `
         + `hidden with it. Naming a package (?package=) does not reach that row. Enabled, this ${operation} is still `
         + `closed (ADR-0146 D11); its refusal then says where the row goes.`;
+}
+
+/** A close's base that is disabled, for a request that named no package: the enabled package, if any, that holds the name too. */
+export interface DisabledBase {
+    readonly holder: string | undefined;
+}
+
+/**
+ * [ADR-0150 D3] What either close says to a request that named no package
+ * where the package that ships the item is disabled. The pair write the close
+ * otherwise prescribes would store an override no read serves, so the enable
+ * comes first, and no disabled package is named. As
+ * {@link hiddenCustomizationSentence}, it says that the close still stands
+ * once the package is enabled: its refusal then names the pair.
+ */
+function disabledBaseSentence(
+    request: { type: string; name: string },
+    operation: PackagelessWriteOperation,
+    { holder }: DisabledBase,
+): string {
+    const nothing = operation === 'delete' ? 'Nothing was deleted.' : 'Nothing was written.';
+    const own = holder === undefined ? '' : `To ${operation} the item of package '${holder}', add ?package=${holder}. `;
+    return `${own}'${pluralToSingular(request.type)}/${request.name}' ships in a disabled package. To change that item, enable `
+        + `the package first (${FIND_DISABLED_PACKAGE}; ${ENABLE_PACKAGE} enables one). ${nothing} Enabled, `
+        + `this ${operation} is still closed (ADR-0146 D11); its refusal then says where the change goes.`;
 }
 
 /**
@@ -487,7 +545,9 @@ export function namedBaseOverlayWriteRefusal(
     request: { type: string; name: string },
     closed: OverlayWriteClose,
     operation: NamedBaseWriteOperation,
+    hidden?: DisabledBase,
 ): Error {
+    if (hidden !== undefined) return closedOverlayWriteError(disabledBaseSentence(request, operation, hidden));
     if (closed.kernelScope !== undefined) {
         return kernelOverlayWriteRefusal(request, closed.base, closed.kernelScope, 'named_base', operation);
     }
@@ -742,6 +802,8 @@ export interface NamedBaseWriteSubject {
     readonly member?: string;
     /** A save's body. */
     readonly item?: unknown;
+    /** [ADR-0150 D3] Stated where the request named no package, `packageId` being its resolved address: what its refusal may not name. */
+    readonly hidden?: HiddenHolderOf;
 }
 
 /**
@@ -946,6 +1008,8 @@ export interface OverrideWriteSubject {
     readonly packageId?: string | null;
     /** The item body; its `overrides` key is the declaration. */
     readonly item?: unknown;
+    /** [ADR-0150 D3] Stated where the request named no package, `packageId` being its resolved address: what a refusal may not name. */
+    readonly hidden?: HiddenHolderOf;
 }
 
 /** What the gate knows about the written package's dependency closure. */
@@ -1143,8 +1207,11 @@ function shipsNoSuchItemMessage(
     packageId: string | undefined,
     overrideItem: unknown,
     baseItems: readonly unknown[] | undefined,
+    hidden: HiddenHolderOf | undefined,
 ): string {
     const item = `'${type}/${name}'`;
+    const named = holderPhrase(base, hidden);
+    const ownItem = packageId !== undefined && hidden?.(packageId) !== undefined ? 'an item of its own package' : `'${packageId}''s own item`;
     if (type === 'action') {
         const bare = (n: unknown): unknown => (typeof n === 'string' ? n.slice(n.lastIndexOf(':') + 1) : n);
         const object = overrideWriteActionObjectOf(overrideItem);
@@ -1157,16 +1224,16 @@ function shipsNoSuchItemMessage(
             const fix = others.length === 1 && others[0] !== ''
                 ? `keep the base action's \`objectName: '${others[0]}'\` in the override`
                 : 'keep the `objectName` of the base action it replaces';
-            return `${item} declares an override of '${base}' on ${objectPhrase(object)}, but '${base}' ships its action `
+            return `${item} declares an override of ${named} on ${objectPhrase(object)}, but ${hidden?.(base) === undefined ? named : 'that package'} ships its action `
                 + `'${bare(name)}' on ${others.map(objectPhrase).join(' and ')}. An override replaces the base's action on that `
-                + `action's own object: ${fix}, or remove \`overrides\` to keep it as '${packageId}''s own item (ADR-0146 D2).`;
+                + `action's own object: ${fix}, or remove \`overrides\` to keep it as ${ownItem} (ADR-0146 D2).`;
         }
     }
     // [#28746] A pair-identified type names the member it addressed.
     const member = overrideWriteMemberOf(type, overrideItem);
     const ofMember = member === undefined ? '' : ` with ${ITEM_KEY_DISCRIMINATORS[type]?.field} '${member}'`;
-    return `${item} declares an override of '${base}', which ships no ${type} named '${name}'${ofMember}. `
-        + `Remove \`overrides\` to keep it as '${packageId}''s own item, or correct the name (ADR-0146 D2).`;
+    return `${item} declares an override of ${named}, which ships no ${type} named '${name}'${ofMember}. `
+        + `Remove \`overrides\` to keep it as ${ownItem}, or correct the name (ADR-0146 D2).`;
 }
 
 /** The indefinite article for a type name, by its first letter: "an api", "a permission". */
@@ -1207,8 +1274,18 @@ export function judgeOverrideWrite(
         : undefined;
     const item = `'${type}/${name}'`;
     const declaration = declarationOf(subject.item);
-    const refuse = (rule: OverrideWriteRule, message: string): OverrideWriteVerdict =>
-        ({ verdict: 'refuse', rule, message });
+    // [ADR-0150 D3] To a request that named no package, the sentence calls a
+    // package a disable hides by what it is, and opens with the enable: no
+    // change to such an item is served before it.
+    const { hidden } = subject;
+    const called = (id: string, named?: string): string => holderPhrase(id, hidden, named);
+    const refuse = (rule: OverrideWriteRule, message: string, ...about: Array<string | undefined>): OverrideWriteVerdict => ({
+        verdict: 'refuse',
+        rule,
+        message: about.some((id) => id !== undefined && hidden?.(id) !== undefined)
+            ? `Enable the disabled package first (${ENABLE_PACKAGE}). ${message}`
+            : message,
+    });
 
     if (declaration.present) {
         const row = getOverrideTypeClassification(type);
@@ -1254,22 +1331,26 @@ export function judgeOverrideWrite(
         const base = declaration.base;
         const pair = base === undefined ? undefined : pairOf(base, closure.installed);
         if (base === undefined || pair === undefined || !pair.ok || !isPairOf(packageId, base, closure.installed)) {
-            const who = packageId === undefined ? 'a row bound to no package' : `package '${packageId}'`;
-            const only = pair?.ok
+            const who = packageId === undefined ? 'a row bound to no package' : called(packageId, `package '${packageId}'`);
+            const only = pair?.ok && base !== undefined && hidden?.(base) === undefined && hidden?.(pair.value) === undefined
                 ? `only '${pair.value}' may declare an override of '${base}'`
                 : 'only the base\'s paired .custom package may declare an override, naming the base in `overrides.package`';
             return refuse('declared_outside_pair',
                 `${item} in ${who} carries \`overrides\`, and ${only}: a dependent package never replaces a base item `
-                + '(ADR-0146 D2). Remove `overrides` and rename the item.');
+                + '(ADR-0146 D2). Remove `overrides` and rename the item.', packageId, base);
         }
         if (!(closure.dependencies ?? []).includes(base)) {
             return refuse('declared_package_outside_closure',
-                `${item} declares an override of '${base}', which is outside the dependency closure of '${packageId}'. `
-                + `Declare a dependency on '${base}' in the \`dependencies\` of '${packageId}''s manifest, or remove \`overrides\` (ADR-0146 D2).`);
+                hidden?.(base) === undefined && hidden?.(packageId as string) === undefined
+                    ? `${item} declares an override of '${base}', which is outside the dependency closure of '${packageId}'. `
+                        + `Declare a dependency on '${base}' in the \`dependencies\` of '${packageId}''s manifest, or remove \`overrides\` (ADR-0146 D2).`
+                    : `${item} in ${called(packageId as string, `package '${packageId}'`)} declares an override of ${called(base)}, which is outside `
+                        + 'its dependency closure. Declare that dependency in the `dependencies` of its manifest, or remove `overrides` (ADR-0146 D2).',
+                packageId, base);
         }
         if (!closure.shippers.includes(base)) {
             return refuse('declared_package_ships_no_such_item',
-                shipsNoSuchItemMessage(type, name, base, packageId, subject.item, closure.baseItemsOf?.(base)));
+                shipsNoSuchItemMessage(type, name, base, packageId, subject.item, closure.baseItemsOf?.(base), hidden), packageId, base);
         }
         // [#30065] A declared action override replaces the whole action, so
         // it could drop the gates that decide who may run it — the base's
@@ -1279,10 +1360,10 @@ export function judgeOverrideWrite(
             const widened = actionOverrideWidening(closure.baseItemOf?.(base), subject.item);
             if (widened.length > 0) {
                 return refuse('declared_action_widens_access',
-                    `${item} declares an override of '${base}' that widens who may run the action: ${widened.join('; ')}. `
+                    `${item} declares an override of ${called(base)} that widens who may run the action: ${widened.join('; ')}. `
                     + 'An action override may add a gate and never remove one: keep the base\'s gates in the override, '
                     + 'or add the action under a new name in the paired .custom package (ADR-0146 D9, ADR-0066 D4).'
-                    + pairToolRecordRoute(closure.baseItemOf?.(base), subject.item, name));
+                    + pairToolRecordRoute(closure.baseItemOf?.(base), subject.item, name), packageId, base);
             }
         }
         return { verdict: 'admit', base };
@@ -1296,6 +1377,13 @@ export function judgeOverrideWrite(
     const pairedShipper = closure.shippers.find((shipper) => isPairOf(packageId, shipper, closure.installed));
     const base = pairedShipper ?? closure.shippers[0];
     if (pairedShipper !== undefined && isOpenOverrideType(type)) {
+        if (hidden?.(base) !== undefined) {
+            // Only the enabled package's answer can name what to declare.
+            return refuse('undeclared_same_name',
+                `Enable the disabled package that ships ${type} '${name}' first (${ENABLE_PACKAGE}), then send this again: the answer `
+                + `then names the override to declare. Or rename the item (ADR-0146 D2). The ${type} this request reaches is stored in `
+                + `${called(packageId, `package '${packageId}'`)}, bears that name and declares no override.`);
+        }
         return refuse('undeclared_same_name',
             `${item} in '${packageId}' bears the name of the ${type} '${base}' ships but declares no override. `
             + `Declare it, adding overrides: { package: '${base}', basedOn } with the version of '${base}' it was `
@@ -1303,9 +1391,9 @@ export function judgeOverrideWrite(
     }
     const notYet = pairedShipper !== undefined ? ` ${type} customization is not yet available.` : '';
     return refuse('undeclared_same_name',
-        `${item} in package '${packageId}' bears the name of the ${type} '${base}' ships, inside its dependency `
+        `${item} in ${called(packageId, `package '${packageId}'`)} bears the name of the ${type} ${called(base)} ships, inside its dependency `
         + `closure.${notYet} A dependent package adds items under its own names and never replaces a base item. `
-        + 'Rename the item (ADR-0146 D2).');
+        + 'Rename the item (ADR-0146 D2).', packageId);
 }
 
 /** One item of a package body, as the override write gate names it. */

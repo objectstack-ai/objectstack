@@ -96,13 +96,14 @@ import {
   type RelatedRecordHandlers,
   type RelatedRowActionDef,
 } from '@object-ui/react';
-import { evalCreatePredicate, isMultiValueRelationship, parentRelationshipFieldDef, relatedCreateVisible, resolveAffordance, statedActionRecord, withActionRecord, type ActionDef, type CreatePredicateParent, type RowCrudPredicates } from '@object-ui/core';
+import { evalCreatePredicate, isMultiValueRelationship, ownRowDeleteOf, parentRelationshipFieldDef, relatedCreateVisible, resolveAffordance, statedActionRecord, withActionRecord, type ActionDef, type CreatePredicateParent, type RowCrudPredicates } from '@object-ui/core';
 import { resolveActionParam, resolveParamWidgetType } from '@object-ui/fields';
 import { actionRendersAt, type ActionLocation, type ActionRecord } from '@object-ui/types';
 import { usePermissions } from '@object-ui/permissions';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
 import { createKeepsField } from '@object-ui/plugin-form/core';
 import { servesRecordRead, type RecordReadPrincipal } from '../utils/recordReadServed.js';
+import { useHeldInDesignMode } from './designModeRecords.js';
 import { RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM, RECORD_TRAIL_PARAM, appendRecordTrail } from '../urlParams.js';
 import { documentHref } from './documentHref.js';
 import { exactRecordListFilter, recordListPath } from './useOpenRecordList.js';
@@ -483,7 +484,8 @@ export function RelatedRecordActionsBridge({
   // takes the object list's create semantics. For an `editMode: 'page'`
   // object that is the full-page create route `AppContent`'s `handleEdit`
   // navigates to (`resolveRecordFormTarget`), not the overlay.
-  const openChildForm = useCallback(
+  // Held in Design mode, where nothing on the page is saved (objectstack#46438).
+  const openChildForm = useHeldInDesignMode(useCallback(
     (opts: {
       objectName: string;
       recordId?: string;
@@ -516,7 +518,7 @@ export function RelatedRecordActionsBridge({
       setSearchParams(sp); // push → Back closes the overlay
     },
     [setSearchParams, objects, base, navigate],
-  );
+  ));
 
   // Execute a child object's row action against the clicked record. Reuses the
   // page's ActionRunner (confirm dialog, toast, param collection are handled by
@@ -570,6 +572,7 @@ export function RelatedRecordActionsBridge({
 
   // The related list whose Import was pressed, while its wizard is open.
   const [importTarget, setImportTarget] = useState<RelatedListImportTarget | null>(null);
+  const openImport = useHeldInDesignMode<[RelatedListImportTarget]>(setImportTarget);
 
   const value = useMemo<RelatedRecordActionsValue>(
     () => ({
@@ -651,7 +654,10 @@ export function RelatedRecordActionsBridge({
         const aff = {
           create: objectCanCreate && createVisible && linkSurvivesCreate,
           edit: resolveAffordance('relatedRowEdit', source).allowed,
-          delete: resolveAffordance('relatedRowDelete', source).allowed,
+          // ADR-0148 D2 — a caller who may delete only the rows they own is
+          // handed the Delete too; the list offers it on those rows alone.
+          delete: resolveAffordance('relatedRowDelete', source).allowed
+            || ownRowDeleteOf('relatedRowDelete', { ...source, userId: perms.userId }) !== null,
         };
         const handlers: RelatedRecordHandlers = {
           // Viewing a child record is always allowed when the list is visible.
@@ -749,7 +755,7 @@ export function RelatedRecordActionsBridge({
             parentDef: objects.find((o: any) => o?.name === parentObjectName),
             parentRecord, parentRecordId, parentTitle,
           },
-          open: setImportTarget,
+          open: openImport,
         }));
         if (aff.edit) {
           handlers.onEdit = (id) =>
@@ -815,7 +821,7 @@ export function RelatedRecordActionsBridge({
     // the #4646 create predicates: a parent record that changes (a save, a
     // status transition) must re-resolve "+ New" for every related list under
     // it, or the toolbar keeps answering for the record's previous state.
-    [objects, base, appName, navigate, dataSource, localizeActionTexts, runRowAction, openChildForm, recordHref, openRecord, perms, parentRecord, parentObjectFields, predicateScope, hasParentRecord, parentFromList, parentObjectName, parentRecordId, parentTitle, ownPressedRecord],
+    [objects, base, appName, navigate, dataSource, localizeActionTexts, runRowAction, openChildForm, openImport, recordHref, openRecord, perms, parentRecord, parentObjectFields, predicateScope, hasParentRecord, parentFromList, parentObjectName, parentRecordId, parentTitle, ownPressedRecord],
   );
 
   return (

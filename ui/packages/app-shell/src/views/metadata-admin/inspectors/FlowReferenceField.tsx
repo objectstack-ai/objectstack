@@ -1062,7 +1062,7 @@ export function ReferenceCombobox({ resolved, value, onCommit, onBlur, onSelect,
       const only = onlyFieldTypes ? onlyFieldTypes.split(',') : null;
       const except = exceptFieldTypes ? exceptFieldTypes.split(',') : [];
       // objectui#13152 — a column the platform injects and hides (the
-      // `__search` companion, `owning_business_unit_id`, `organization_id`)
+      // `__search` companion, `owning_company_id`, `organization_id`)
       // is not suggested, judged by the Data rail's own predicate
       // (`isStudioHiddenSystemField`, objectui#11780). The box still takes
       // any typed name, and a stored value draws as it was written.

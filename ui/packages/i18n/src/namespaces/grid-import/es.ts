@@ -2,8 +2,8 @@
  * Español (es) — the lazy `grid-import` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/es.ts`, holding only
- * the `grid.import` group, which `./index.ts` deep-merges into an i18next
- * instance when the import wizard opens.
+ * the `grid.import` and `console.identityImport` groups, which `./index.ts`
+ * deep-merges into an i18next instance when the import wizard opens.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
  *
@@ -230,6 +230,57 @@ const es = {
       requiredMark: "*",
       required: "Obligatorio",
       invalidType: "{{type}} inválido",
+    },
+  },
+  console: {
+    identityImport: {
+      policyTitle: "Configuración de inicio de sesión para los usuarios importados",
+      policy: {
+        auto: "Automático (recomendado)",
+        invite: "Enviar invitaciones",
+        temporary: "Contraseñas temporales",
+        none: "Sin contraseña (solo identidad)",
+      },
+      policyHint: {
+        auto: "Los usuarios localizables reciben una invitación (correo o SMS); quienes no sean localizables reciben una contraseña de un solo uso, mostrada UNA SOLA VEZ en la pantalla de resultados. Funciona con o sin servicio de correo/SMS.",
+        invite: "Cada usuario creado recibe un correo para establecer su contraseña (o un SMS de invitación en las filas que solo tienen teléfono). Requiere un servicio de correo/SMS configurado — las filas no localizables fallan.",
+        temporary: "Para despliegues sin correo/SMS: cada usuario creado recibe una contraseña de un solo uso, mostrada UNA SOLA VEZ en la pantalla de resultados. El primer inicio de sesión obliga a cambiarla.",
+        none: "Los usuarios inician sesión primero con un OTP por teléfono, un enlace mágico o un enlace de restablecimiento, y luego establecen su propia contraseña.",
+      },
+      passwordsNote: "Contraseñas temporales — se muestran una sola vez y nunca se almacenan. Guárdelas ahora; cada usuario debe cambiar la suya en el primer inicio de sesión.",
+      passwordsMore: "Se han omitido más entradas — use la descarga.",
+      positionsHint: "Puestos: asigne una columna con nombres de máquina de puestos, varios separados por «;». Cada uno se asigna como en Setup; un nombre que no existe o que usted no puede asignar se informa en su fila, y el usuario se crea igualmente.",
+      businessUnitHint: "Unidad de negocio: asigne una columna con el código o el nombre de la unidad de negocio de cada usuario. El usuario se incorpora a ella y los puestos de la fila se ocupan allí. Una unidad que no existe, o con la que coinciden varias, se informa en su fila sin asignar la unidad ni los puestos, y el usuario se crea igualmente.",
+      managerHint: "Responsable: asigne una columna con el responsable de cada usuario, por dirección de correo (o número de teléfono si el inicio de sesión por teléfono está activo). Los responsables se vinculan cuando todas las filas están dentro, así que cuenta también uno que aparece más abajo en el archivo; un responsable que no se encuentra o no se puede vincular se informa en su fila, y el usuario se crea igualmente.",
+      passwordsDownload: "Descargar CSV",
+      deliveryTitle: "Cómo inicia sesión cada usuario creado",
+      delivery: {
+        email: "Invitación por correo electrónico",
+        sms: "Invitación por SMS",
+        temporary: "Contraseña de un solo uso",
+      },
+      notSavedTitle: "Importado, pero parte de la fila no se guardó",
+      notSaved: {
+        fields: "Campos",
+        businessUnit: "Unidad de negocio",
+        positions: "Puestos",
+        manager: "Responsable",
+        notAllowed: "no puede modificarlo",
+        duplicate: "el valor ya está en uso",
+        notFound: "no encontrado",
+        ambiguous: "coinciden varias unidades de negocio",
+        switchedOff: "la unidad de negocio está desactivada",
+        membershipEnded: "el usuario estuvo antes en ella y esa pertenencia ha terminado; cambie su «Vigente hasta» para volver a asignarlo",
+        unitNotAssigned: "la unidad de negocio no se asignó",
+        heldElsewhere: "no se agregó: hasta que la base de datos se actualice con «os migrate apply», un usuario solo puede ocupar un puesto en una unidad de negocio; ya se ocupa en otra unidad de negocio",
+        endedWithoutUnit: "no se agregó: hasta que la base de datos se actualice con «os migrate apply», un usuario solo puede tener una asignación de cada puesto, y la suya, sin unidad de negocio, ha terminado",
+        heldWithoutUnit: "ya se ocupa, sin unidad de negocio",
+        assignmentEnded: "el usuario lo ocupó antes y esa asignación ha terminado; cambie su «Válido hasta» para volver a asignarlo",
+        assignmentNotStarted: "ya asignado, pero no empieza hasta la fecha de «Válido desde»",
+        laterStepFailed: "el usuario lo ocupa, pero falló un paso posterior al guardado",
+        unreadable: "no se pudo leer la celda",
+      },
+      ignoredTitle: "Columnas que la importación no guardó y cuántas filas tenían un valor",
     },
   },
 };

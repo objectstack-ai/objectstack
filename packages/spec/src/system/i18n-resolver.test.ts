@@ -3609,7 +3609,7 @@ describe('TranslationDataSchema pages', () => {
 // translateObject — built-in system-field label fallback
 // ────────────────────────────────────────────────────────────────────────────
 
-import { translateObject } from './i18n-resolver';
+import { BUILTIN_SYSTEM_FIELD_LABEL_LOCALES, translateObject } from './i18n-resolver';
 
 describe('translateObject system-field label fallback', () => {
   const contract = {
@@ -3720,7 +3720,7 @@ describe('translateObject localises every platform-injected column', () => {
       'created_by',
       'organization_id',
       'owner_id',
-      'owning_business_unit_id',
+      'owning_company_id',
       'queue',
       'updated_at',
       'updated_by',
@@ -3733,7 +3733,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_at: 'Last Modified At',
       updated_by: 'Last Modified By',
       owner_id: 'Owner',
-      owning_business_unit_id: 'Owning Business Unit',
+      owning_company_id: 'Owning Company',
       queue: 'Queue',
     });
   });
@@ -3746,7 +3746,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_at: '更新时间',
       updated_by: '更新人',
       owner_id: '负责人',
-      owning_business_unit_id: '所属业务单元',
+      owning_company_id: '归属公司',
       queue: '队列',
     });
   });
@@ -3759,7 +3759,7 @@ describe('translateObject localises every platform-injected column', () => {
       updated_at: '更新日時',
       updated_by: '更新者',
       owner_id: '所有者',
-      owning_business_unit_id: '所属ビジネスユニット',
+      owning_company_id: '所属会社',
       queue: 'キュー',
     });
   });
@@ -3772,9 +3772,54 @@ describe('translateObject localises every platform-injected column', () => {
       updated_at: 'Actualizado el',
       updated_by: 'Actualizado por',
       owner_id: 'Propietario',
-      owning_business_unit_id: 'Unidad de negocio propietaria',
+      owning_company_id: 'Empresa propietaria',
       queue: 'Cola',
     });
+  });
+
+  it('translates no label of an app\'s own owning_business_unit_id: the platform adds no such column', () => {
+    const own = { ...doc, fields: { ...doc.fields, owning_business_unit_id: { type: 'lookup', reference: 'sys_business_unit', label: 'Owning Business Unit' } } };
+    for (const locale of SHIPPED_LOCALES) {
+      const out = translateObject(own, undefined, { locale, fallbackChain: [locale] });
+      expect((out.fields as any).owning_business_unit_id.label, locale).toBe('Owning Business Unit');
+    }
+  });
+
+  // The Console draws a field's description on its list column header, so an
+  // English one there is English on every localized list (objectstack#46145).
+  it('every injected column has a description in each locale its label has one', () => {
+    const MACHINE_NAME = /[a-z0-9]_[a-z0-9]|\bNULL\b|ADR-/;
+    for (const locale of BUILTIN_SYSTEM_FIELD_LABEL_LOCALES) {
+      const fields = translateObject(doc, undefined, { locale, fallbackChain: [locale] }).fields as Record<string, any>;
+      for (const [name, def] of Object.entries(injected)) {
+        const served = fields[name].description as string;
+        if (locale === 'en') {
+          expect(served, name).toBe(def.description);
+          continue;
+        }
+        expect(served, `${locale} ${name}`).not.toBe(def.description);
+        expect(served, `${locale} ${name}`).not.toMatch(MACHINE_NAME);
+      }
+    }
+  });
+
+  it('a description the author wrote, and a column without one, are served as they are', () => {
+    const { description: _dropped, ...bare } = injected.created_by as Record<string, any>;
+    const own = {
+      ...doc,
+      fields: { owner_id: { ...injected.owner_id, description: 'Who signs the contract.' }, created_by: bare },
+    };
+    const fields = translateObject(own, undefined, { locale: 'zh-CN' }).fields as Record<string, any>;
+    expect(fields.owner_id.description).toBe('Who signs the contract.');
+    expect(fields.owner_id.label).toBe('负责人');
+    expect(fields.created_by).not.toHaveProperty('description');
+  });
+
+  it('a catalog entry for the column wins over the built-in description', () => {
+    const bundle = { 'zh-CN': { objects: { contracts: { fields: { owner_id: { help: '签约负责人' } } } } } } as any;
+    const read = (b: any) => (translateObject(doc, b, { locale: 'zh-CN' }).fields as Record<string, any>).owner_id.description;
+    expect(read(bundle)).toBe('签约负责人');
+    expect(read(undefined)).toMatch(/^记录的负责人。/);
   });
 
   it('a tenant that relabelled the organization column keeps its label on every locale', () => {
@@ -3800,7 +3845,7 @@ describe('translateObject localises every platform-injected column', () => {
   it('never mutates the input document or the shipped definitions', () => {
     labelsFor('zh-CN');
     expect((doc.fields as any).organization_id.label).toBe('Organization');
-    expect((doc.fields as any).owning_business_unit_id.label).toBe('Owning Business Unit');
+    expect((doc.fields as any).owning_company_id.label).toBe('Owning Company');
     expect(injected.organization_id.label).toBe('Organization');
   });
 });
@@ -4583,6 +4628,30 @@ describe('translateObject — a field\'s translated help is served on `descripti
     expect('help' in field).toBe(false);
     expect(field.label).toBe('已启用双因素认证');
     expect(unrecognizedKeys(field)).toEqual([]);
+  });
+
+  it('serves the translated `nullLabel` where the field authors one, and gives none where it does not (#45528)', () => {
+    const packaged = {
+      name: 'account',
+      fields: {
+        credit_limit: { name: 'credit_limit', type: 'currency', label: 'Credit Limit', nullLabel: 'Unlimited' },
+        available: { name: 'available', type: 'formula', label: 'Available', expression: 'record.credit_limit', nullLabel: 'Unlimited' },
+        revenue: { name: 'revenue', type: 'currency', label: 'Revenue' },
+      },
+    };
+    const bundle = {
+      en: { objects: { account: { fields: { credit_limit: { nullLabel: 'Unlimited' } } } } },
+      'zh-CN': {
+        objects: { account: { fields: { credit_limit: { nullLabel: '不限' }, revenue: { nullLabel: '未填写' } } } },
+      },
+    } as unknown as TranslationBundle;
+    const zh = fieldsOf(translateObject(clone(packaged), bundle, { locale: 'zh-CN', packagedBase: packaged }));
+    expect(zh.credit_limit.nullLabel).toBe('不限');
+    expect(zh.available.nullLabel, 'no entry: the authored word stands').toBe('Unlimited');
+    expect('nullLabel' in zh.revenue, 'an entry alone gives a field no word').toBe(false);
+    expect(unrecognizedKeys(zh.credit_limit)).toEqual([]);
+    const en = fieldsOf(translateObject(clone(packaged), bundle, { locale: 'en', packagedBase: packaged }));
+    expect(en.credit_limit.nullLabel).toBe('Unlimited');
   });
 
   it('leaves a field with no bundle entry exactly as it came — the control', () => {

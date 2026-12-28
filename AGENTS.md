@@ -104,32 +104,12 @@ Principles the ratchet's invariants encode:
 
 `pnpm check:cross-package-test-inputs` sees only the spellings it knows
 ([why](docs/agents/build-and-test.md#why-the-cross-package-gate-needs-a-spelling-it-knows)). Seed from
-`import.meta.url`, `__dirname` or a `findUp` walk, and write the escaping path as one of:
+`import.meta.url`, `__dirname` or a `findUp` walk, and write the escaping path as one of
+`RECOGNISED_PATH_SPELLINGS` in `scripts/check-cross-package-test-inputs.mjs`.
 
-```ts
-const HERE = dirname(fileURLToPath(import.meta.url));   // seed (ESM)
-const HERE = __dirname;                                  // seed (CJS)
-const HERE = import.meta.dirname;       // and dirname(import.meta.filename)
-const HERE = resolve(fileURLToPath(import.meta.url), '..');  // seed, walked
-                                        // from the FILE instead of named;
-                                        // import.meta.filename works too
-const P = resolve(HERE, '<rel>');       // join() and the path.* forms too
-const P = fileURLToPath(new URL('<rel>', import.meta.url));
-const P = new URL('<rel>', import.meta.url);
-readFileSync(resolve(HERE, '<rel>'))    // the same expressions in argument
-readFileSync(new URL('<rel>', import.meta.url))              // position
-const PKG = findUp((dir) => JSON.parse(readFileSync(join(dir, 'package.json'))).name
-                           === '<the name of THIS package>');   // -> package root
-const REPO = findUp((dir) => existsSync(join(dir, 'pnpm-workspace.yaml')));
-                                        // -> repo root
-  ⛔ NOT a manifest name belonging to some OTHER package -- that root cannot
-     be located from here, so the escape is flagged and the path is NOT named
-```
-
-The gate prints this list in its failure text, and `check-published-list-mirrors` holds
-the block above equal to it; this file is governed, so that gate can only ever go red.
-Need a spelling that is not here? **Extend the detector, add a `--self-test` case, and
-correct the block in the same edit** — ⛔ never route around it. What it deliberately does not flag:
+The gate prints this list in its failure text.
+Need a spelling that is not on it? **Extend the detector, add a `--self-test` case, and
+correct the list in the same edit** — ⛔ never route around it. What it deliberately does not flag:
 [why](docs/agents/build-and-test.md#what-the-cross-package-gate-deliberately-does-not-flag).
 
 Clocked windows measure behaviour, never loading — a test that boots a real plugin chain
@@ -171,17 +151,9 @@ The Studio/Console UI lives in this workspace under `ui/` (`@object-ui/*`; the C
 and `ui/AGENTS.md` adds that tree's own rules to this file's. `pnpm console:build` builds the Console and copies its
 dist into `packages/console/` (`packages/console/build-dist.sh`). ⛔ Never hand-edit `packages/console/dist/`.
 
-**A registry change has a second half: regenerate the committed manifest** with
-`node scripts/gen-sdui-manifest-node.mjs`, which builds the registry under `ui/`, enumerates it from `ui/apps/console`
-(never an npm install) and takes no arguments; commit what it writes
-([what CI does with it](docs/agents/build-and-test.md#the-sdui-manifest-in-ci)). Full procedure:
-`docs/releases-maintenance.md`.
-
-**Fast iteration on `ui/` src (no rebuild loop):** run the Console dev server —
-`pnpm --filter @object-ui/console dev` (Vite on **:5180**, HMR). Its `/api` proxy targets
-`DEV_PROXY_TARGET || http://localhost:3000`, so **run the backend you're testing on :3000** (`OS_PORT=3000 pnpm dev`
-for showcase) and browse `:5180` ([why](docs/agents/build-and-test.md#which-console-3001_console-serves)).
-See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
+`ui/AGENTS.md` §9 covers two more things: a component-registry change also regenerates the committed
+`sdui.manifest.json`, and the Console dev server (**:5180**) shows local `ui/` edits without a rebuild, while
+`/_console` serves the built Console.
 
 ---
 ## Prime Directives
@@ -316,26 +288,25 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
     without a PASS record is a seat violation, filed and rolled back. No seat judges this.
 
 15. **⛔ A version release is performed by the maintainer, by hand — no AI seat publishes, tags, cuts a Release, or
-    triggers a release, and none merges the Version Packages PR.** **Release-adjacent work stays open to every
-    seat**: the release board, version reconciliation, writing changesets, compiling release notes when asked,
-    *verifying* release state (`npm view`, `git ls-remote --tags`) and the relay's `version_pr_runs_approve` stroke
-    on that PR's held runs are ordinary tasks. What is reserved is the
-    **release act itself**: ⛔ running `changeset publish` / `pnpm run release`, ⛔ pushing a version tag, ⛔
-    cutting a GitHub Release, ⛔ pushing a runtime image, ⛔ `workflow_dispatch`-ing `release.yml` in any lane but
-    the fleet-write relay's refresh stroke (`refresh_version_pr: true` alone), or any other publish-capable workflow,
-    ⛔ **approving a pending `release` environment deployment** (ADR-0125: that click IS the publish authorisation,
-    and a deployment waiting for hours is the system working, not a state you clear), and ⛔ merging — or queueing,
-    or arming auto-merge on — the **Version Packages** PR (`chore: version packages`). That PR is bot-authored and
-    standing-open by design: it is regenerated six-hourly by `release.yml`'s `version-pr` job — never on a push to
-    `main`; push drives the publish lane — so "green, current, and nobody has objected" is its permanent resting
-    state, not a signal that it is due. When you find a publish nobody ordered — a tag or an npm version that simply
-    appeared — ⛔ do not "repair" it with a counter-publish: file it as an incident for the maintainer.
+    triggers a release, and none merges the Version Packages PR.** Except: the scheduled `next` snapshot publishes
+    through `environment: npm-next` while `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` is on (ADR-0125); ⛔ no seat sets that
+    switch or edits either environment. **Release-adjacent work stays open to every seat**: the release board, version
+    reconciliation, writing changesets, compiling release notes when asked, *verifying* release state (`npm view`, `git
+    ls-remote --tags`) and the relay's `version_pr_runs_approve` stroke on that PR's held runs are ordinary tasks.
+    Reserved is the **release act itself**: ⛔ running `changeset publish` / `pnpm run release`, ⛔ pushing a version
+    tag, ⛔ cutting a GitHub Release, ⛔ pushing a runtime image, ⛔ `workflow_dispatch`-ing `release.yml` in any lane but
+    the fleet-write relay's refresh stroke (`refresh_version_pr: true` alone), or any other publish-capable workflow, ⛔
+    **approving a pending `release` environment deployment** (ADR-0125: that click IS the authorisation; one waiting
+    for hours is the system working, not a state you clear), and ⛔ merging — or queueing, or arming auto-merge on — the
+    **Version Packages** PR (`chore: version packages`). That PR is bot-authored and regenerated six-hourly by design,
+    so "green, current, and nobody has objected" is its permanent resting state, not a signal that it is due. When you
+    find a publish nobody ordered — a tag or an npm version that appeared, and is not that snapshot — ⛔ do not "repair"
+    it with a counter-publish: file it as an incident for the maintainer.
 
-    **The existence of a path to a release is not authorization to walk it, and the YAML is not a barrier that
-    holds against you.** The publish job is triggered by the **push that lands the Version Packages PR** and held at
-    `environment: release` until a required reviewer approves — a **repo setting** no file here can assert. So
-    merging `chore: version packages` is the release trigger: it **queues a deployment in the maintainer's name** —
-    the single most load-bearing prohibition in this directive.
+    **The existence of a path to a release is not authorization to walk it, and the YAML is not a barrier that holds
+    against you.** The publish job is triggered by the **push that lands the Version Packages PR** and held at
+    `environment: release` until a required reviewer approves — a **repo setting** no file here can assert. So merging
+    `chore: version packages` is the release trigger: it **queues a deployment in the maintainer's name**.
 
 ---
 ## Multi-agent working discipline
@@ -504,31 +475,9 @@ Even inside your own worktree, operate defensively:
    sized by its locale files, no governed surface: its seat lands it on ACCEPT.
    Read the PR's file list (`get_files`), **its author and its size** before you arm anything.
 
-   **Green means the gate-carrying jobs' `conclusion` is `success`** — `in_progress` is not a pass, and
-   arming a red PR hides it ([why](docs/agents/multi-agent-discipline.md#arming-a-red-pr-hides-it)). Always
-   read *two* things: the queue branch **and** `origin/main`. And **the queue enforces only the required set**:
-   `Lint & Repo Gates` (all `check:*` gates), `TypeScript Type Check`, `Test Core`, `Build Core`,
-   `Governed Surface Queue Guard`, `Lint UI`, `Type Check UI`, `Test UI`, `Build & E2E UI`, `Live E2E UI`,
-   `Dogfood Regression Gate` and `Temporal Conformance (live PG + MySQL)`; any other check is advisory
-   ([why](docs/agents/multi-agent-discipline.md#advisory-checks-ride-through)). A required context is matched by
-   check-run name, so a rename detaches its gate silently — treat those names as contract. **Two speeds** —
-   PR runs carry the fast set (a draft's, so its arming green, without `Test Core` and `Test UI`: marking it ready starts both, an armed
-   PR waits), queue runs add the dogfood shards and, of both, only runtime's; `main`'s scheduled runs carry the full
-   battery, a push run both suites and the main-only jobs
-   ([detail](docs/agents/multi-agent-discipline.md#two-speeds-which-runs-carry-which-battery)). **Main-red:** a
-   full-battery red is its lane's first work — triage files it under the main-red convention, the lane's next PR fixes
-   it, and ⛔ no lane PR arms the queue meanwhile.
-
-   **Re-arm awareness** ([measured](docs/agents/multi-agent-discipline.md#re-arm-awareness)): a red queue build
-   ejects your entry and drops auto-merge, and collateral eviction is silent — neither on `main` nor in the
-   queue means dropped; diagnose against `merge-queue-triage.yml`'s comment, then re-arm once, never
-   reflexively; ready *first*, arm *second* (back to draft drops an unqueued PR's auto-merge); a red after ready
-   ⇒ draft *before* the fix is pushed, then review again; a stale red clears only with a new commit (`git merge origin/main`), never by
-   re-running; ⛔ never probe whether a direct `gh pr merge` is refused.
-
-   **Fallback, when the queue is unavailable:** merge serially, only after remote CI is
-   fully green, rebasing other open branches before merging the next
-   ([why](docs/agents/multi-agent-discipline.md#the-serial-merge-fallback)).
+   **Before you arm, re-arm or merge, read
+   [`landing-operations.md`](.claude/skills/pm-dispatch/references/landing-operations.md)**: what green means, the
+   required set, the two speeds, main-red, re-arming and the fallback when the queue is unavailable.
 8. **Testing needs a server? Start your own temporary one — never stop someone else's**
    ([why](docs/agents/multi-agent-discipline.md#why-you-never-stop-someone-elses-server)). ⛔ One process
    table per container: **kill only a PID you recorded, and wait only on one, never a name** — `pgrep -f` matches the
@@ -593,16 +542,7 @@ Each checked-in generated artifact of `packages/spec` has its own CI
 gate. All of them live in one job — `TypeScript Type Check` in `lint.yml`, which is
 required and has no paths filter, so no gate can go dormant on the PR that breaks it.
 Its lanes run every gate even after an earlier one is red, so one run reports every stale
-artifact, each still a CI round-trip. Match the change to the gate and regenerate up front:
-
-| You changed | Gate that fails | Regenerate with `pnpm --filter @objectstack/spec …` |
-|:---|:---|:---|
-| A `.describe()` / TSDoc on any schema | `check:docs` | `gen:schema && gen:docs` |
-| A public export (added / removed / renamed) | `check:api-surface` | `gen:api-surface` |
-| An authorable key on a metadata schema | `check:authorable-surface` | `gen:schema` |
-| An ADR-0087 conversion / migration registry entry | `check:spec-changes`, `check:upgrade-guide` — in memory, red only when the registries do not project | nothing to commit — `gen:migration-registry` (install, build and test run it too) writes the gitignored `registry.ts` |
-| A `SKILL.md` (frontmatter or body) | `check:skill-docs`, `check:skill-refs` | `gen:skill-docs`, `gen:skill-refs` |
-| The react-blocks contract | `check:react-blocks` | `gen:react-blocks` |
+artifact, each still a CI round-trip.
 
 Don't match by hand — one command runs **every** gate and reports **all** stale
 artifacts at once:
@@ -613,40 +553,9 @@ pnpm --filter @objectstack/spec check:generated   # every gate; the first failur
 pnpm --filter @objectstack/spec check:generated --fix   # regenerate ONLY the ones it proved stale
 ```
 
-Principles the wrapper encodes (its own output is the authority on detail):
-
-- **`--fix` is deliberately narrow.** Regenerating the whole set on principle rewrites
-  artifacts whose staleness you never saw, so a real semantic change lands silently
-  inside a mechanical diff. Let the check say which are stale, regenerate those.
-- **No `check:` script regenerates anything** — a gate that regenerates edits your
-  working tree and reports nothing. Generation belongs to the **caller** (`pnpm build`,
-  or the `check:authorable-surface` gate whose `--check` mode writes only the
-  gitignored tree). Consequence: `check:docs` is not self-sufficient — run the `build`
-  line first; `build-docs.ts` refuses loudly on a missing or stale tree.
-- **The gate → generator ledger self-reconciles against `package.json`** on every run
-  and on every PR (`--reconcile-only` in lint.yml's required typecheck job): a new
-  `check:`/`gen:` script nobody classified fails its own PR instead of quietly dropping
-  out of coverage.
-- **`check:api-surface` and `check:exported-any` read the built `dist/*.d.ts`, not
-  `src/`.** A stale `dist` makes the first report *other people's* exports as
-  **removed** ("N breaking (removed/narrowed)") when nothing was removed at all —
-  rebuild before you believe it, and before you file a bug about `main` being red.
-- **The pure source audits** (`check:liveness`, `check:empty-state`,
-  `check:skill-examples`, `check:exported-any`, `check:dual-source-exports`) have no
-  generator — a failure there is a real finding to fix, never an artifact to
-  regenerate; `check:generated` names them as deliberately not run, so its "all up to
-  date" never reads as "everything passed". `check:exported-any` exists because the
-  `api-surface/` snapshot records that an export *exists*, never what it *resolves to*
-  — a recursive Zod schema annotated `z.ZodType<any>` compiles, validates, and silently
-  throws the type away; annotate with the real type (`QueryAST` in
-  `src/data/query.zod.ts` is the pattern). `check:dual-source-exports` asks whether a
-  name on two entries is one declaration re-exported (fine) or two declarations sharing
-  a name, with accepted cases in the shrink-only, hand-edited
-  `dual-source-exports.baseline.json`.
-
-Some generators have **no** gate at all. Nothing verifies `gen:openapi` and `gen:sbom`
-are current, and `gen:migration-registry` writes gitignored output that install, build and
-test regenerate; the wrapper reports each of them every run rather than staying silent.
+Rebuild before you believe a "removed" export: a stale `dist` reports other people's as gone. Regenerate only what
+the check proved stale. A red source audit has no generator: it is a finding to fix
+([why, and which generators have no gate](docs/agents/build-and-test.md#what-the-checkgenerated-wrapper-encodes)).
 
 ---
 ## Context Routing — apply the right role per path
@@ -658,7 +567,7 @@ test regenerate; the wrapper reports each of them every run rather than staying 
 | `packages/spec/src/ui/**` | UI Protocol Designer | View types, SDUI patterns |
 | `packages/spec/src/automation/**` | Automation Architect | Flow/Workflow state machines |
 | `packages/spec/src/ai/**` | AI Protocol Designer | Agent/Tool/Skill schemas |
-| `packages/spec/src/system/**` | System Architect | Manifest, datasource, i18n |
+| `packages/spec/src/system/**` | System Architect | Settings, auth, jobs, i18n |
 | `packages/spec/src/kernel/**` | Kernel Engineer | Plugin lifecycle, PluginContext |
 | `packages/spec/src/security/**` | Security Architect | RBAC, policies |
 | `packages/core/**` | Kernel Engineer | Runtime logic OK here |

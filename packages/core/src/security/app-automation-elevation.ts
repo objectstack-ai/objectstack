@@ -82,6 +82,7 @@
  */
 
 import { APP_AUTOMATION_OWNER, appAutomationOwnerOf, withAppAutomationOwner, type AppAutomationOwner } from './app-automation-owner.js';
+import { triggeringRecordOf, withTriggeringRecord } from './triggering-record.js';
 
 /**
  * What derived the elevation: a hook's `runAs: 'system'`, an action body, or a
@@ -138,6 +139,18 @@ export function appAutomationElevationOf(context: unknown): AppAutomationElevati
 }
 
 /**
+ * Is `context` an action body's elevation: `isSystem` with the `'action'` mark
+ * and no flow run? The flow run wins over a mark, as the identity-write
+ * refusal's source reading has it. The one system write that stands for a
+ * person's own create, so the platform stamps its record's owner and company
+ * (ADR-0117) as it stamps the person's: the company of the record an automation
+ * runs for (`triggering-record.ts`) is never asked for it.
+ */
+export function isActionBodyElevation(context: { isSystem?: unknown; flowRunId?: unknown } | null | undefined): boolean {
+  return !!context?.isSystem && !context.flowRunId && appAutomationElevationOf(context) === 'action';
+}
+
+/**
  * `context` without the mark and the owner: the same object when it carries
  * neither, else a fresh copy with every other own enumerable property. For the platform's own rows (see
  * the module header); ⛔ never for a write the automation itself makes.
@@ -152,11 +165,13 @@ export function withoutAppAutomationElevation<T>(context: T): T {
 }
 
 /**
- * `to` carrying the mark and the owner `from` carries: `to` itself when `from`
- * has neither, a fresh copy of `to` with them otherwise. For a producer that rebuilds a
+ * `to` carrying the mark, the owner and the triggering record
+ * (`triggering-record.ts`) `from` carries: `to` itself when `from`
+ * has none, a fresh copy of `to` with them otherwise. For a producer that rebuilds a
  * context (a schema parse) from one that may be marked.
  */
 export function carryAppAutomationElevation<T extends object>(from: unknown, to: T): T {
   const mark = appAutomationElevationOf(from);
-  return withAppAutomationOwner(mark ? markAppAutomationElevation(to, mark) : to, appAutomationOwnerOf(from));
+  const carried = withAppAutomationOwner(mark ? markAppAutomationElevation(to, mark) : to, appAutomationOwnerOf(from));
+  return withTriggeringRecord(carried, triggeringRecordOf(from));
 }

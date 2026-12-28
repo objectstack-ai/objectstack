@@ -132,7 +132,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "Delegado desde",
-        help: "El delegador cuya autoridad porta esta fila (职务代理). Una fila con delegated_from establecido no es delegable ni autorrenovable: las cadenas se cortan en ambos sentidos."
+        help: "La persona cuya autoridad lleva esta asignación mientras otra la sustituye. El sustituto no puede volver a delegarla ni renovarla."
       },
       last_certified_at: {
         label: "Última certificación",
@@ -195,7 +195,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "Decisión para la implementación",
-        help: "Verdadero cuando alguien con manage_metadata aceptó o descartó la sugerencia para toda la implementación. Solo una fila aceptada con esta marca amplía el puesto «Todos»; una fila resuelta sin ella la detectó el sistema, o la decidió un administrador del inquilino antes de que la aceptación valiera para toda la implementación, y se vuelve a abrir salvo que la configuración base ya incluya el conjunto."
+        help: "Verdadero cuando alguien autorizado a gestionar metadatos aceptó o descartó la sugerencia para toda la implementación. Solo una fila aceptada con esta marca amplía el puesto «Todos»; una fila resuelta sin ella la detectó el sistema, o la decidió un administrador del inquilino antes de que la aceptación valiera para toda la implementación, y se vuelve a abrir salvo que la configuración base ya incluya el conjunto."
       },
       resolved_by: {
         label: "Resuelta por",

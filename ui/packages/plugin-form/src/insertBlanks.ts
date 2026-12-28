@@ -50,7 +50,8 @@ const ONE_STRING_CLASSES = [SINGLE_OPTION_TYPES, REFERENCE_VALUE_TYPES, FILE_REF
 const CREDENTIAL_TYPES: ReadonlySet<string> = new Set(['password', 'secret']);
 const LIFECYCLE_COLUMNS: ReadonlySet<string> = new Set(['id', 'created_at', 'created_by', 'updated_at', 'updated_by']);
 
-const isUnique = (unique: unknown): boolean => unique === true || unique === 'global' || unique === 'organization';
+const isUnique = (unique: unknown): boolean => 
+  unique === true || unique === 'global' || unique === 'organization' || unique === 'company';
 
 function hasUniqueConstraint(name: string, field: BlankableField, indexes: unknown): boolean {
   if (isUnique(field.unique)) return true;

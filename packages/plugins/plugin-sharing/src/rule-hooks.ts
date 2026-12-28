@@ -297,14 +297,14 @@ export function bindRuleHooks(
     };
 
     /** Recompute one record; never throws (a hook must not fail the write). */
-    const recomputeRow = async (id: string, owed?: Set<string>): Promise<void> => {
-      await service.evaluateAllForRecord(objectName, id, SYSTEM_CTX as any, ...(owed ? [{ owed }] : []));
+    const recomputeRow = async (ctx: any, id: string, owed?: Set<string>): Promise<void> => {
+      await service.evaluateAllForRecord(objectName, id, SYSTEM_CTX as any, { write: ctx, ...(owed ? { owed } : {}) });
     };
 
     /** What a follow-up after the commit could not do: no write is left to fail, so it is said at `error`. */
     const reportFollowUpFailure = (what: string, err: any): void => reportError(
       logger,
-      `[sharing-rule] an update of '${objectName}' committed, and ${what} failed, so rule grants on its records may ` +
+      `[sharing-rule] a write to '${objectName}' committed, and ${what} failed, so rule grants on its records may ` +
         `not match the rules until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
       { object: objectName, error: err?.message },
     );
@@ -319,37 +319,65 @@ export function bindRuleHooks(
      * Inside a transaction both halves run after its commit, on the committed
      * state: the revoke once more, and then the re-grant. The mark commits with
      * the first revoke, so it stands before either of them runs.
+     *
+     * A revoke that fails does not stop the pass: each rule's whole pass
+     * withdraws what the rule no longer gives, so it is the repair too. The
+     * failure is said at `error`, by the run after the commit when there is one.
      */
     const revokeThenQueueRegrant = async (ctx: any, reason: string): Promise<void> => {
-      await service.revokeRuleGrantsForObject(objectName);
-      if (awaitsCommit(engine)) {
+      const open = awaitsCommit(engine);
+      let withdrawn = true;
+      try {
+        await service.revokeRuleGrantsForObject(objectName);
+      } catch (err: any) {
+        withdrawn = false;
+        if (open) {
+          logger?.warn?.(
+            '[sharing-rule] withdrawing the rule grants on an object failed inside a transaction — it is done again after the commit',
+            { object: objectName, error: err?.message },
+          );
+        } else {
+          reportFollowUpFailure('withdrawing its rule grants', err);
+        }
+      }
+      if (open) {
         await repeatAfterCommit(engine, ctx, `rule-hooks:revoke:${objectName}`, [], async () => {
+          let again = true;
           try {
             await service.revokeRuleGrantsForObject(objectName);
           } catch (err: any) {
+            again = false;
             reportFollowUpFailure('withdrawing its rule grants again', err);
           }
-          queueRegrant(reason);
+          queueRegrant(reason, again);
         });
         return;
       }
-      queueRegrant(reason);
+      queueRegrant(reason, withdrawn);
     };
 
-    const queueRegrant = (reason: string): void => {
+    const queueRegrant = (reason: string, withdrawn: boolean): void => {
       logger?.warn?.(
-        '[sharing-rule] a bulk write touched more rows than can be recomputed inline — every rule grant on ' +
-          'this object was revoked and is being re-granted in the background; recipients may briefly lose ' +
-          'access to records they still qualify for (a restart re-runs the same reconcile)',
+        '[sharing-rule] a bulk write touched more rows than can be recomputed inline — ' + (withdrawn
+          ? 'every rule grant on this object was revoked and is being re-granted in the background; recipients may ' +
+            'briefly lose access to records they still qualify for (a restart re-runs the same reconcile)'
+          : 'its rule grants are being recomputed in the background, which also withdraws what the rules no longer ' +
+            'give (a restart re-runs the same reconcile)'),
         { object: objectName, reason, cap: RULE_RECOMPUTE_ROW_CAP },
       );
       ruleRegrantQueue.enqueue(
-        () => service.evaluateAllRulesForObject(objectName).then(() => undefined),
-        (err: any) => logger?.warn?.(
-          '[sharing-rule] background re-grant failed — grants stay revoked until the next reconcile ' +
-            '(any sharing-rule write, or a restart)',
-          { object: objectName, error: err?.message },
-        ),
+        () => service.evaluateAllRulesForObject(objectName, { withdrawalFailed: !withdrawn }).then(() => undefined),
+        (err: any) => {
+          if (!withdrawn) {
+            reportFollowUpFailure('recomputing its rule grants after they could not be withdrawn', err);
+            return;
+          }
+          logger?.warn?.(
+            '[sharing-rule] background re-grant failed — grants stay revoked until the next reconcile ' +
+              '(any sharing-rule write, or a restart)',
+            { object: objectName, error: err?.message },
+          );
+        },
       );
     };
 
@@ -397,9 +425,9 @@ export function bindRuleHooks(
         const data = storedHookRow(ctx).result ?? ctx?.input?.data ?? {};
         const id = String((data as any)?.id ?? ctx?.input?.id ?? '');
         if (!id) return;
-        // No follow-up after the commit: an insert ends nobody's access, and
+        // No follow-up after the commit here: an insert ends nobody's access, and
         // the pass confirms the grants it writes itself.
-        await recomputeRow(id);
+        await recomputeRow(ctx, id);
       } catch (err: any) {
         logger?.warn?.('[sharing-rule] hook evaluation failed', { object: objectName, error: err?.message });
       }
@@ -427,7 +455,7 @@ export function bindRuleHooks(
               }
             });
           }
-          for (const id of affected.ids) await recomputeRow(id, owed);
+          for (const id of affected.ids) await recomputeRow(ctx, id, owed);
           return;
         }
         await revokeThenQueueRegrant(ctx, affected.reason);
@@ -582,10 +610,16 @@ export function bindRuleCriteriaGuard(
  * System writes pass, as with the declared-name guard: `defineRule` makes the
  * same check itself for its non-system callers, and the remaining system
  * writers are the platform's own machinery.
+ *
+ * [ADR-0170 D3] `rules` adds the refusal of a rule for a business unit on an object
+ * whose storage cannot match a person to one, its pass's own verdict again. It is
+ * judged on the object and the kind of recipient the write leaves, and only when
+ * the write changes one of the two.
  */
 export function bindRuleObjectEnforcementGuard(
   engine: MinimalEngine,
   sharing: Pick<SharingService, 'sharingRuleObjectRefusal'>,
+  rules?: Pick<SharingRuleService, 'unitRuleRefusal'>,
 ): void {
   if (typeof engine.registerHook !== 'function') return;
   if (typeof engine.unregisterHooksByPackage === 'function') {
@@ -595,14 +629,18 @@ export function bindRuleObjectEnforcementGuard(
     if ((ctx?.session as any)?.isSystem) return;
     const data = ctx?.input?.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const previous = !insert && ctx?.previous && typeof ctx.previous === 'object'
+      ? ctx.previous as Record<string, unknown>
+      : undefined;
     const object = data.object_name;
-    if (typeof object !== 'string' || object.length === 0) return;
-    if (!insert) {
-      const previous = ctx?.previous as Record<string, unknown> | undefined;
-      if (previous && typeof previous === 'object' && previous.object_name === object) return;
+    if (typeof object === 'string' && object.length > 0 && previous?.object_name !== object) {
+      const refusal = sharing.sharingRuleObjectRefusal(object);
+      if (refusal) throw new SharingRuleObjectNotEnforcedError(object, refusal);
     }
-    const refusal = sharing.sharingRuleObjectRefusal(object);
-    if (refusal) throw new SharingRuleObjectNotEnforcedError(object, refusal);
+    const left = { object_name: String(object ?? previous?.object_name ?? ''), recipient_type: data.recipient_type ?? previous?.recipient_type };
+    if (left.object_name === '' || (previous?.object_name === left.object_name && previous.recipient_type === left.recipient_type)) return;
+    const refusal = rules?.unitRuleRefusal(left);
+    if (refusal) throw new SharingRuleObjectNotEnforcedError(left.object_name, refusal);
   };
   const opts = { object: 'sys_sharing_rule', packageId: RULE_OBJECT_ENFORCEMENT_GUARD_PACKAGE, priority: 100 };
   engine.registerHook('beforeInsert', guard(true), opts);

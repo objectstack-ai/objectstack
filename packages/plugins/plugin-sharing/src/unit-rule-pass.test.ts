@@ -411,15 +411,6 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     expect(await t.rowsOf()).toHaveLength(3);
   });
 
-  const keepAnAuditTrail = async () => {
-    const text = (name: string) => ({ name, type: 'text', label: name });
-    t.one.ql.registerObject({
-      name: 'sys_audit_log', label: 'Audit', isSystem: true, systemFields: { tenant: false },
-      fields: Object.fromEntries(['action', 'user_id', 'actor', 'object_name', 'tenant_id', 'metadata'].map((name) => [name, text(name)])),
-    } as never);
-    await t.one.ql.syncObjectSchema('sys_audit_log');
-  };
-
   it('a pass that finds the rule changed writes nothing and leaves it owed', async () => {
     await boot();
     await t.unit(1);
@@ -439,7 +430,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.deals(300);
     await t.rule();
     await t.evaluate();
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     await t.one.ql.delete('sys_sharing_rule', { where: { id: RULE }, context: { isSystem: true, userId: 'u_admin', positions: [], permissions: [] } } as never);
     const entries = await t.read('sys_audit_log');
     expect(entries).toHaveLength(1);
@@ -455,7 +446,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.deals(3);
     await t.rule({ access_level: 'edit' });
     await t.evaluate();
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     const save = (data: Record<string, unknown>) => t.one.ql.update('sys_sharing_rule', { id: RULE, ...data }, { context: SYSTEM } as never);
     await save({ access_level: 'read' });
     const entries = await t.read('sys_audit_log');
@@ -480,7 +471,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.unit(1);
     const [record] = await t.deals(1);
     await t.rule();
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     const people = Array.from({ length: 1500 }, (_, i) => ({
       id: `shr_p${i}`, grant_key: `p${i}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: `u_${i}`,
       access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
@@ -499,6 +490,59 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.evaluate();
     expect((await removals()).sort()).toEqual([1000, 500]);
     expect(await t.rowsOf()).toHaveLength(1);
+  });
+
+  it('many person rows go from one record to a later one, and what is behind the removal or on another object goes too', async () => {
+    await boot();
+    await t.unit(1);
+    const records = (await t.deals(3)).sort();
+    await t.rule();
+    const row = (i: number, record: string) => ({
+      id: `shr_p${i}`, grant_key: `p${i}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: `u_${i}`,
+      access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
+    });
+    const driver = t.one.driver as any;
+    for (let i = 0; i < 18_000; i += 100) {
+      await driver.bulkCreate('sys_record_share', Array.from({ length: 100 }, (_, n) => row(i + n, records[Math.floor(i / 6_000)]!)));
+    }
+    await driver.create('sys_record_share', { ...row(18_001, records[0]!), object_name: 'elsewhere', recipient_type: 'business_unit' });
+    const real = driver.deleteMany.bind(driver);
+    const removed: number[] = [];
+    driver.deleteMany = async (object: string, ...rest: any[]) => {
+      const count = await real(object, ...rest);
+      if (object !== 'sys_record_share') return count;
+      expect(rest[0].where).toMatchObject({ source: 'rule', source_id: RULE });
+      if (removed.push(count) === 1) await driver.create('sys_record_share', row(18_000, records[0]!), rest[1]);
+      return count;
+    };
+    const find = vi.spyOn(t.one.driver, 'find');
+    expect(await t.evaluate()).toMatchObject({ grantsCreated: 3, grantsRevoked: 18_002 });
+    // Each look begins behind the last one, so none passes over what is gone already.
+    expect(find.mock.calls.filter(([object, query]) => object === 'sys_record_share' && query.offset !== undefined)
+      .map(([, query]) => (query.where as any).record_id)).toEqual([undefined, { $gt: records[1] }]);
+    // The first 10,000 end on the second record, whose rows go with them.
+    expect(removed).toEqual([12_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2]);
+    expect((await t.rowsOf()).map(({ recipient_type, record_id }) => [recipient_type, record_id]).sort())
+      .toEqual(records.map((record) => ['business_unit', record]).sort());
+  }, 60_000);
+
+  it('a rule that names a person by the time the removal starts keeps the rows of people', async () => {
+    await boot();
+    await t.unit(1);
+    const [record] = await t.deals(1);
+    await t.rule();
+    await t.create('sys_record_share', {
+      id: 'shr_person', grant_key: 'person', object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: 'u_one',
+      access_level: 'read', source: 'rule', source_id: RULE, organization_id: ORG,
+    });
+    const real = t.one.driver.find.bind(t.one.driver);
+    vi.spyOn(t.one.driver, 'find').mockImplementation(async (object: string, query: any, options: any) => {
+      const found = await real(object, query, options);
+      if (object === 'sys_record_share' && query.limit === 10_000) await t.one.driver.update('sys_sharing_rule', RULE, { recipient_type: 'user', recipient_id: 'u_one' });
+      return found;
+    });
+    await t.evaluate().catch(() => undefined);
+    expect((await t.read('sys_record_share')).map((row: any) => row.id)).toContain('shr_person');
   });
 
   /** The transaction open on the engine each time a grant is written or removed. */
@@ -592,7 +636,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.deals(3);
     await t.rule();
     await t.evaluate();
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     const driver = t.one.driver as any;
     const real = driver.deleteMany.bind(driver);
     driver.deleteMany = async (object: string, ...rest: any[]) => {
@@ -630,7 +674,7 @@ describe('[ADR-0170 D5] a write of the rule', () => {
     await t.unit(1);
     const ids = await t.deals(3);
     await t.evaluate(t.one, DECLARED);
-    await keepAnAuditTrail();
+    await t.keepAnAuditTrail();
     const seen = await statements(() => t.one.ql.insert('sys_metadata_activation',
       { id: 'act_1', metadata_type: 'sharing_rule', name: DECLARED, active: false }, { context: SYSTEM } as never));
     expect(seen[0]).toBe(`deleteMany ${JSON.stringify({ source: 'rule', source_id: DECLARED })}`);

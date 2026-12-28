@@ -133,6 +133,15 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/metadata-protocol/src/protocol.ts', call: 'this.servedExpand(' },
     pin: 'packages/metadata-protocol/src/protocol.expand-target-exposure.test.ts',
   },
+  // [#43835] The field names inside an `expand` entry, judged on the related object's declaration.
+  'packages/metadata-protocol/src/protocol-expand-projections.ts': {
+    kind: 'executes',
+    read: "the check of each `expand` entry's `fields`, made on the tree the data door's `servedExpand` returned",
+    decidedIn: 'packages/metadata-protocol/src/protocol-query-validation.ts',
+    also:
+      'reads no record: `referenceTargetOf` names the object an entry points at, whose declared field names the ' +
+      'refusal may suggest; an entry whose target is withheld is no longer in that tree, so it is not judged or named.',
+  },
   // [#29986] The codemod split moved the body of `ObjectQL.expandRelatedRecords` out of engine.ts.
   'packages/objectql/src/engine-summaries-and-expansion.ts': {
     kind: 'executes',
@@ -312,6 +321,15 @@ const CALLERS: Record<string, Classification> = {
       "each target the decision before the engine reads it: the data door's `refuseUnservedRelationTarget`, the MCP " +
       "stdio data bridge's `enforceRelationTargetExposure` and the runtime `callData`'s `refuseUnservedRelationTargets`",
   },
+  // [#44081] The company of a new record (ADR-0117).
+  'packages/objectql/src/owning-company-stamp.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "names the object a declared source lookup points at, to read one column of the source record, the company it " +
+      'belongs to (`owning_company_id`), and write it on the record being created. It serves no field, no title, no order ' +
+      'and no match of the target. The reference check runs first, so a source the caller cannot read refuses the insert ' +
+      'as one that does not exist, before anything is stored. Pinned by `packages/objectql/src/owning-company-stamp.test.ts`',
+  },
   // [#44290] Whether the entries of an `updateEach` may be read together.
   'packages/objectql/src/engine-update-each.ts': {
     kind: 'not-a-served-read',
@@ -438,6 +456,33 @@ const CALLERS: Record<string, Classification> = {
   'packages/lint/src/validate-object-field-refs.action-params.ts': {
     kind: 'not-a-served-read',
     reason: 'authoring-time static analysis of metadata; reads no record',
+  },
+  // [#46178] A related list's `recordLink.recordId` judged as a single reference of the child: asks only whether a
+  // target is declared.
+  'packages/lint/src/related-list-record-link.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
+  // [#45942] A form total's line amount, followed through a reference to the field that closes it: judged on the
+  // declared permissions, and names the target's field in the message only.
+  'packages/lint/src/validate-form-total-visibility.ts': {
+    kind: 'not-a-served-read',
+    reason: 'authoring-time static analysis of metadata; reads no record',
+  },
+  // [#44086] A record moved to another company: which objects are details of it.
+  'packages/core/src/security/move-record-company.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      'names the object a `master_detail` field points at, to find the details of a record; the details are counted and ' +
+      'moved as the caller, on an object whose own exposure serves `update` (asked here), and the answer carries counts, ' +
+      'ids and company names, never a field of the target',
+  },
+  // [#44086] The company a new record would be given: the source document or master the form names.
+  'packages/objectql/src/owning-company-default.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "asks whether the caller can read the record a declared source or the master points at, projected to `id`; the " +
+      "answer is the company the insert itself would write, never a field of that record",
   },
   // [#35146] The post-publish build probes' two landed-data checks.
   'packages/metadata-protocol/src/build-probes.ts': {

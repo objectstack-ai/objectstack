@@ -110,7 +110,7 @@ Each node performs a specific action in the flow.
 | `create_record` | Create a new record, or [one per item of a list](#create-record-list) |
 | `update_record` | Update existing records |
 | `delete_record` | Delete records |
-| `get_record` | Query records |
+| `get_record` | Query records, [in the order you name](#get-record-sort) |
 | `http` | Make an HTTP API call |
 | `notify` | Send an outbound notification via the messaging service |
 | `script` | Call a registered function named by `config.function` |
@@ -680,6 +680,55 @@ refuses it.
   },
 }
 ```
+
+#### Reading records in an order [#get-record-sort]
+
+A `get_record` node reads records in no particular order unless its `sort` names
+one. Name one wherever the order matters: before a `loop` that builds document
+lines, or to read the latest record.
+
+```typescript
+{
+  id: 'read_lines',
+  type: 'get_record',
+  label: 'Read Quote Lines',
+  config: {
+    objectName: 'quote_line',
+    filter: { quote: { dialect: 'cel', source: 'record.id' } },
+    sort: [
+      { field: 'section', order: 'asc' },
+      { field: 'line_no' },            // `asc` when absent
+    ],
+    limit: 200,
+    outputVariable: 'lines',
+  },
+}
+```
+
+Each later entry decides the ties of the ones before it. The order is applied
+before `limit`, so `limit: 5` with a sort keeps the first five records of that
+order. A node with no `limit`, or `limit: 1`, reads one record: the first of the
+order. `sort: [{ field: 'created_at', order: 'desc' }]` therefore reads the latest
+one, with or without a `filter`.
+
+A sort names one field of the object it reads, by its field name. An entry that
+is not one field name, such as `product.name` or a blank, is refused when the flow
+is saved, and by the step before it reads anything. To order by a value of a
+related record, store it in a field of the object and sort by that field.
+
+Saving the flow and `objectstack validate` also refuse two sorts that would fail
+the step on every run that reaches it, for an object they can see:
+
+- a name the object does not have (`flow-read-sort-field-unknown`);
+- a `formula` field, which is computed on read and never stored
+  (`flow-read-sort-field-unsortable`).
+
+In a flow that runs as the user, a sort by an internal field, by a `secret` or
+`password` field, or by a field that user may not read fails the step.
+
+An object another package declares is not checked by `objectstack validate`, so
+check that spelling yourself: a wrong one fails the step. A field with
+`sortable: false` can be sorted by here: that key governs lists and the Data API.
 
 #### Creating one record per item of a list [#create-record-list]
 
@@ -1370,8 +1419,9 @@ as a bare variable name.
 
 #### Per-iteration containment: `loop { try_catch { … } }`
 
-A `loop` body has **no error handling of its own**. The container iterates with a
-bare `await`, so a body node that returns `success: false` (or throws) propagates
+A `loop` body has **no error handling of its own**. Unless the flow goes on after
+a failed step ([`strategy: 'continue_on_error'`](#continue-on-error)), the
+container iterates with a bare `await`, so a body node that returns `success: false` (or throws) propagates
 straight out of the loop and ends the run: every later item is never processed,
 and the work already done is not even reported. Measured on the engine — a 5-item
 sweep whose 3rd item fails touched 3 items, reported `acted: 0`, and finished
@@ -1761,6 +1811,45 @@ directly or handed on to a called flow, the system that sends the event must be
 able to read that record: give its user or API key read access to the object. A
 value there that names no one record answers **400** `VALIDATION_FAILED`. Output
 the flow does not read as a record id is taken as it is.
+
+**`output` takes a place the run holds nothing in.** It adds to what the run
+holds and writes over none of it. A key that would land on, inside or above a
+name the run holds answers **400** `INVALID_SIGNAL`, names the key, and leaves
+the run parked. Such a name is a variable, the trigger's `record` and `previous`,
+a column of the record, what a step wrote, and what the waiting step published
+at its pause (`waitUntil` of a timed `wait`). The place counts, not the
+spelling: at a step `ask`, `{ "calc.fee": 1 }` and `{ "calc": { "fee": 1 } }`
+are both `ask.calc.fee`. The place under the id of another step of the flow is
+that step's, also where the run has not reached it or takes a branch around it.
+A list is sent whole: beside `items: [1, 2]`, in the same `output` or in an
+earlier answer, a key `items.0` or `items.count` is refused the same way. So are
+a key of more than 100 dot-separated parts, and keys that have more than 10,000
+together.
+
+So give a waiting step an id of its own: `wait_payment`, not `payment` beside a
+variable `payment`, and no id that another step's id starts with (`ask` and
+`ask.calc`). A variable declared under the step's id (`wait_payment.amount`) is a
+place for the answer as long as it has no value before it: declare it with no
+`defaultValue` and not as an input, and let a condition ask whether the answer is
+there (`has(vars.wait_payment) && has(vars.wait_payment.amount)`). Registering a
+flow logs a `warn` for a step whose id is taken, or whose variable has such a
+value; the flow still runs.
+
+**A step that is asked again takes its answer again.** Where a `back` edge
+returns to the waiting step, what an earlier resume of that step sent may be
+sent again. A value the flow has changed since is the flow's, even where the
+change only trimmed a text, and the second answer to it is refused. Assign what
+you make of an answer to a name of the flow's own and leave the step's name as
+it was sent:
+
+```typescript
+{ id: 'tidy', type: 'assignment', label: 'Tidy', config: { assignments: {
+  note_clean: { dialect: 'cel', source: 'trim(ask.note)' },   // not 'ask.note'
+} } }
+```
+
+A run that was already paused at such a second round when its server was upgraded
+to this rule takes the answer under a name it has not used.
 
 A run that waits on a flow it called hands the resume down, and the called
 flow's own step is the one that asks. A decision the approvals service makes is
@@ -2268,7 +2357,8 @@ them that pauses too afterwards, or meets one of these errors or the region
 error, the run that had answered `paused` is failed then, if it still waits at
 that same pause: the pause is withdrawn the way a resume takes it, the record
 turns `failed` with the error, and a parent flow waiting on it as a `subflow`
-fails with it. A run a decision has moved on by then, finished or parked again
+fails with it, unless that step
+[takes the failure](#a-child-that-fails-after-its-pause). A run a decision has moved on by then, finished or parked again
 at another step, is left as it is, with its new pause and that pause's child
 run untouched; the engine logs the lost branch at `error` and cancels the child
 run it parked. A decision that arrives while the engine is reading where the
@@ -2362,7 +2452,10 @@ map's run is refused, **503** `STORE_UNAVAILABLE` or one of the **409** answers,
 nothing changes, and the same resume can be sent again.
 
 v1 is sequential and
-fail-fast (the first item whose subflow fails fails the map). Concurrent fan-out (all items at once) is not
+fail-fast (the first item whose subflow fails fails the map). In a flow that goes
+on after a failed step ([`strategy: 'continue_on_error'`](#continue-on-error)) the
+next item runs instead, and the failed item's entry is the closed marker
+`{ $status: 'failed', $itemRunId: '<the item run id>' }`. Concurrent fan-out (all items at once) is not
 supported yet. Worked example: `showcase_release_signoff` → `showcase_one_task_signoff`.
 
 ### Nested pause — pausing inside a subflow
@@ -2449,8 +2542,21 @@ already landed, or a continuation re-sent after a repair), the parent continues
 as its own person on an empty consented scope, keeping its own agent when it
 runs as a delegation, and so does each parent above it.
 
-A child that fails terminally after the pause fails every waiting ancestor, so
-none of them is left stranded as resumable-forever. **When the child's failure
+#### A child that fails after its pause
+
+The parent takes the failure at its `subflow` or `map` node, as it takes one met
+inside the call: it follows the node's `fault` edge, or goes on under
+[`strategy: 'continue_on_error'`](#continue-on-error), where a batch starts its
+next item. A parent with neither fails where it waited, and the run above it is
+asked the same, so none of them is left stranded as resumable-forever. Whoever
+resumed the child by its own id is answered with the child's failure, whatever
+the parent did with it.
+
+A child whose failure the parent took can still be repaired on its own, but the
+parent has gone on: it does not wait for the child again, and takes no result
+from it.
+
+**When the child's failure
 is a strand** — its resume consumed the pause and a downstream node threw —
 each ancestor's consumed pause is recorded too, and the repair verb puts the
 whole chain back in one call: `POST …/runs/{runId}/restore-suspension` on
@@ -2502,6 +2608,9 @@ POST /api/v1/automation/{flow}/runs/{runId}/resume
 `output`, and a `branchLabel` as sent. The same is said when a run goes on past a
 called run or a batch item that was cancelled. It is absent when the answer was
 used, and when nothing was sent. To give another answer, start the flow again.
+
+A parent that took a child's failure and then failed further on keeps that failure
+the same way, and takes it again when the child cannot be put back.
 
 A result is kept only of a child that completed. When the platform reads that the
 child completed, the parent goes on only with the result that was kept. If that
@@ -2610,7 +2719,7 @@ run in `listRuns` / `getRun`, and in the log:
 | `acted` | Records **created / updated / deleted**, plus effects dispatched (notifications delivered) |
 | `skipped` | Node executions a **closed gate** prevented — one per loop iteration whose conditional edge evaluated false |
 | `unmeasured` | Executions that reached something the platform **cannot count** — see below |
-| `failed` | Node executions that failed — on a completed run every one of them was contained, caught by a `try_catch` or routed down a `fault` edge, so the run went on; the sum of `nodes[].failures`. The fold **includes what a delegating node rolled up from its child**: a `subflow` child, or a `map` item, that COMPLETED while containing failures reports them on the delegating step, exactly as `acted` already rode up, so a parent whose child lost a row does not read `failed=0`. A child that **failed** rather than contained is the delegating step's own failure, counted once there, and its own `failed` stays on the child's run row. `failed=0` therefore reads "nothing this run caused failed, subflows included". Absent on a run that did not track it, which is not zero |
+| `failed` | Node executions that failed — on a completed run every one of them was contained, caught by a `try_catch`, routed down a `fault` edge or passed over under `strategy: 'continue_on_error'`, so the run went on; the sum of `nodes[].failures`. The fold **includes what a delegating node rolled up from its child**: a `subflow` child, or a `map` item, that COMPLETED while containing failures reports them on the delegating step, exactly as `acted` already rode up, so a parent whose child lost a row does not read `failed=0`. A child that **failed** rather than contained is the delegating step's own failure, counted once there, and its own `failed` stays on the child's run row. `failed=0` therefore reads "nothing this run caused failed, subflows included". Absent on a run that did not track it, which is not zero |
 | `nodes[]` | Per-node terminal status with `runs` / `failures` / `skipped` and its own selected/acted. `status` is judged on the node's **own** executions, so a delegating node that ran fine and rolled a child's contained failures up reads `success` with `failures > 0` — and on such a node `failures` may exceed `runs` |
 | `gates[]` | Which gates closed and how often, most-skipped first |
 
@@ -2975,6 +3084,7 @@ The two recovery mechanisms operate at different scopes and do not compound:
 | :--- | :--- | :--- |
 | `fault` edge | one node | traversal continues from the handler; the run completes |
 | `errorHandling: { strategy: 'retry', maxRetries: n }` | the whole flow | the flow re-runs **from the start**, up to `n` more times |
+| `errorHandling: { strategy: 'continue_on_error' }` | every node with no `fault` edge | traversal continues down the node's ordinary out-edges; the run completes |
 
 A failure a fault edge handled is not a flow failure, so it does **not** consume
 a retry. That matters because flow-level retry replays every node that already
@@ -3037,14 +3147,41 @@ holds the old name can no longer be restored: a rollback to it is refused, as is
 writing the name back. So change every reader in the same release, and try the
 rename as a draft first.
 
+The names with a `$` belong to the engine, at the start of a name and after a dot
+in it. A start binds no variable with a `.$` in its name: one declared as
+`cfg.$mode` has no value in the run, its `defaultValue` included, and registering
+the flow logs a `warn` that names it. Call it `cfg_mode`. A column of the
+trigger's record with such a name is read through `record`.
+
 Each run starts from its own copy of a declared object or list `defaultValue`
 and of the trigger record (`record` and `$record`). A dotted write under a value
 the run holds (`cfg.mode`, `record.x`) is read back by the run's expressions —
 conditions and CEL values — and leaves the value itself as it was, so a text
-hole (`{{ cfg.mode }}`) and `$record` read the value, not the write. To show or
+hole (`{{ cfg.mode }}`) and `$record` read the value, not the write. A text hole
+reads the write in one case: where the value is an object kept under a dotted
+name itself, as what a step or an answer keeps under the step's id
+(`{{ ask.calc.fee }}` after an assignment to `ask.calc.fee`, where the run holds
+an object as `ask.calc`). To show or
 keep a computed value, assign it to a variable of its own and read that. One run
 never changes the flow's default, the next run's values, or the object the
 trigger handed over.
+
+A dotted write into a list takes a position the list has, or the one right after
+its end: with a list of two in `tags`, `tags.0` and `tags.2` are read back as
+`tags[0]` and `tags[2]`. Any other part (`tags.5`, `tags.length`, `tags.first`)
+is left out of what the run's expressions read, and `tags` stays as long as it
+was. The assignment step still completes and the run's variables show the name,
+so nothing in the run reports it: check `size(tags)` where it matters. Positions
+are taken in the order the flow first assigned each name, and assigning a name
+again does not move it. Where the list was assigned before its positions,
+assigning the whole list again keeps those positions, which are then read over
+the new list. So build a list by assigning its positions in order, or as one
+value in a variable whose positions the flow does not assign.
+
+Every approval step of a run reads a write under `record` (`record.band`) in its
+approver expressions and in the record its request keeps, before and after a
+pause alike (at an approval, a wait or a screen), as long as the flow has not
+assigned another value to `record` itself.
 
 ### `defaultValue` — declaring a variable is not the same as binding it
 
@@ -3193,7 +3330,7 @@ Configure how errors are handled during flow execution:
 
 ```typescript
 errorHandling: {
-  strategy: 'retry',           // 'fail' | 'retry' | 'continue'
+  strategy: 'retry',           // 'fail' | 'retry' | 'continue_on_error'
   maxRetries: 3,
   backoffMs: 5000,
 }
@@ -3214,7 +3351,7 @@ on, and every removed `ETL*` name fails at `tsc`.
 
 | Property | Type | Description |
 | :--- | :--- | :--- |
-| `strategy` | `enum` | `'fail'` (stop) or `'retry'` (re-run the whole flow). `'continue'` parses but the engine branches only on `'retry'`, so it behaves exactly like `'fail'` — use a `fault` edge to keep going past a failed node (default `'fail'`) |
+| `strategy` | `enum` | `'fail'` (stop), `'retry'` (re-run the whole flow) or `'continue_on_error'` (record the failed node and go on, [below](#continue-on-error)) (default `'fail'`) |
 | `maxRetries` | `number` | Retry attempts **after** the initial one, `0`–`10`. Under `strategy: 'retry'` it must be at least `1` and there is no default — see below (default `0`, i.e. no retries, for the strategies that never retry) |
 | `backoffMs` | `number` | Base delay before the first retry (ms); subsequent delays multiply by `backoffMultiplier` (default `1000`) |
 | `backoffMultiplier` | `number` | Exponential backoff multiplier (default `1`) |
@@ -3251,8 +3388,8 @@ A retry re-runs the **whole flow from the start**, so every node that already
 succeeded runs again — records get created again, callouts fire again. That is
 too consequential a number to pick on the author's behalf, and picking `0`
 would make opting into `'retry'` do nothing at all. The knobs above are read
-only under `'retry'`; a fully spelled-out block under `'fail'` or `'continue'`
-is fine and simply ignored.
+only under `'retry'`; a fully spelled-out block under `'fail'` or
+`'continue_on_error'` is fine and simply ignored.
 
 <Callout type="info">
   Before ObjectStack 17 the count depended on how the flow reached the engine:
@@ -3261,6 +3398,75 @@ is fine and simply ignored.
   schema and the engine each carried a default and they disagreed. The
   engine's copy is gone; the schema is the only source, and the case that was
   ambiguous is now rejected instead of guessed.
+</Callout>
+
+### Going on after a failed step [#continue-on-error]
+
+With `strategy: 'continue_on_error'` a node that fails is recorded as failed and
+the run goes on down that node's ordinary out-edges, as if it had succeeded:
+
+```typescript
+errorHandling: { strategy: 'continue_on_error' }
+```
+
+- **Loops and batches.** The other items go on. In a `loop` or `parallel` body
+  the failed item's remaining nodes run too; to skip the rest of one item
+  instead, wrap the body in a `try_catch`. A `map` starts its next item, and the
+  failed item's result is `{ $status: 'failed', $itemRunId }`.
+- **What you handle yourself stays yours.** A `fault` edge on the node is taken
+  first, and a failure inside the `try` region of a `try_catch` goes to its
+  `catch`.
+- **A called flow has its own setting.** A `subflow` that fails is one failed
+  node of its caller. Neither flow takes over the other's strategy.
+- **The run completes.** Its status is `completed`, its `summary.failed` counts
+  the failed nodes, and Studio lists it as "Completed, failed steps: 2". A screen
+  flow still shows its `successMessage`, unless that text names a value a failed
+  node owed: then it is left out, and the screen shows its own sentence. The
+  `message` of an `end` that refuses is left out too: the run is still refused, and
+  the user sees no reason. Name a value that no failed node owes.
+- **A failed `notify` is passed over too.** Where the approval's
+  [`outcomeNotice`](/docs/automation/approvals#outcome-notice) leaves the notice to
+  the flow, the submitter then hears nothing, as under `'fail'`. Draw a `fault` edge
+  on that node.
+
+**What later nodes read.** `$error` and `{{ <nodeId>.error }}` say what failed.
+The variable the failed node should have set (its `outputVariable`, an
+`assignment`'s target) is unset, also one with a declared `defaultValue`: the
+default is what the variable holds before any node ran, not an answer. In a loop
+it therefore never holds the previous item's record. A node whose formula or text
+needs that value fails too, and is recorded: an email that names an invoice
+which was not created is not sent with a blank. A `decision` that needs it ends
+the run, so "over 10,000 needs approval" never pays on a default of 0.
+
+**What still ends the run:**
+
+- a `decision`, or a condition on an edge, that cannot be evaluated. The default
+  branch means that every condition was false, not that nobody knows
+- an `approval`, a `screen`, a `wait` or another node that waits for an answer
+  and could not open. With no answer, the approve and the reject path would both
+  run
+- a node with a `label` on one of its out-edges, whatever its type. A label says
+  that the node picks the way, and a failed node picked none. If the label is only
+  a caption, remove it, or draw a `fault` edge
+- a guard refusal, an `end` that refuses, and a node type no installed plugin
+  provides
+- a failure in a flow that runs inside a database transaction
+  (`record-before-*`). PostgreSQL accepts no further statement there
+
+A called flow, or a `map` item, that **paused** and fails after it was resumed is
+judged the same way: see
+[a child that fails after its pause](#a-child-that-fails-after-its-pause).
+
+<Callout type="warn">
+  **`strategy: 'continue'` is refused in new metadata.** It was accepted and never
+  read, so such a flow stopped at the failed node. A stored flow that says it
+  keeps stopping: open the flow's settings in Studio and choose, or write
+  `'continue_on_error'` in the source. Studio asks until you choose: saving another
+  change keeps the old word stored. `os migrate meta --stored --apply` writes
+  `'fail'` and names each flow, so choose for those from its report. A duplicated
+  package, and one installed as an unmanaged copy, holds `'fail'` in its copy too.
+  Before you choose to go on, read the nodes after a possible failure. They have
+  never run in that case.
 </Callout>
 
 ### A durable pause ends the retry-governed segment [#retry-pause-boundary]
@@ -3529,13 +3735,16 @@ and is read as `vars["current_user"]` / `vars["vars"]`.
    and `os validate` judges it too; a start guard holds at every edge and branch — spell
    it `record.budget != null`, which both doors accept, and `has()` is no guard.
    The columns the platform adds count too: `owner_id`, `created_by`,
-   `updated_by`, `owning_business_unit_id`, `queue` and `organization_id` are
+   `updated_by`, `owning_company_id`, `queue` and `organization_id` are
    `null` on a row a system write, a seed or a guest left them empty in, and a
    `synced` object's `_sync_` columns can be `null` too, so they need the same
    guard; `created_at` and `updated_at` are stamped on every
-   stored row, so an ordering comparison on them needs none, but arithmetic on
-   them and a `previous.` read (`null` on a create) still need it, at
-   `os build` and the publish gate alike.
+   stored row, so an ordering comparison on them, or a span measured from them
+   (`now() - record.created_at > duration('1h')`), needs none, but a
+   `previous.` read (`null` on a create) still needs it, at `os build` and the
+   publish gate alike. Subtracting one from the other is refused, guard or
+   none, since both are held as text: convert first,
+   `datetime(record.updated_at) - datetime(record.created_at)`.
 </Callout>
 
 <Callout type="info">

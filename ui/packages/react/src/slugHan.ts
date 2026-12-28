@@ -38,7 +38,12 @@
  */
 
 import * as React from 'react';
-import { needsRomanizer, romanizeHan as romanizeWith, type PinyinFn } from '@objectstack/types/slug-han';
+import {
+  needsRomanizer,
+  romanizeHan as romanizeWith,
+  romanizeHanByCharacter as romanizeByCharacterWith,
+  type PinyinFn,
+} from '@objectstack/types/slug-han';
 
 export { slugify } from '@objectstack/types/slug-han';
 
@@ -88,6 +93,15 @@ export function loadHanRomanizer(): Promise<void> {
  */
 export function romanizeHan(text: string): string {
   return pinyinFn ? romanizeWith(text, pinyinFn) : text;
+}
+
+/**
+ * {@link romanizeHan} with each Chinese CHARACTER's reading as its own word,
+ * for a door that takes initials (a new app's prefix). The same text comes
+ * back unchanged as there.
+ */
+export function romanizeHanByCharacter(text: string): string {
+  return pinyinFn ? romanizeByCharacterWith(text, pinyinFn) : text;
 }
 
 /**

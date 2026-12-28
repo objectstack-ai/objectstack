@@ -31,6 +31,7 @@ import {
 } from './submitRedirectNavigation';
 import { usePermissions } from '@object-ui/permissions';
 import { useComputedDefaultsSource } from './useComputedDefaultsSource';
+import { useFormCompanyField } from './formCompanyField';
 import { sectionPredicateUnsupportedWarning } from './sectionPredicateDiagnostic';
 import {
   warnUnresolvedTopLevelField,
@@ -629,10 +630,14 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // defaults folded in below: `previous` must be the row as the server last
   // stored it, not "the row plus what a blank column would default to". It is
   // also the from-state a `state_machine` select narrows by (#25933).
+  // A form that edits one line is handed the stored line by its host: it has no
+  // `recordId`, so it reads and saves nothing itself (objectstack#46430).
   const previousValues =
-    schema.mode === 'edit' && schema.recordId && initialData && typeof initialData === 'object'
-      ? (initialData as Record<string, any>)
-      : undefined;
+    schema.mode !== 'edit'
+      ? undefined
+      : schema.recordId && initialData && typeof initialData === 'object'
+        ? (initialData as Record<string, any>)
+        : (schema as LineHeaderHandoff).storedLine;
   // objectui#11000 — why `gateFields` locked every field, when the lock is the
   // form-wide one: the affordance for the mode is closed. Rendered above the
   // fields by `ClosedAffordanceNotice`.
@@ -1257,16 +1262,18 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
 
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The company of a new record, as the last field (objectstack#44086).
+  const withCompany = useFormCompanyField(schema, objectSchema);
 
   // The ONE field-gate step every layout draws through (objectui#10612):
   // field-level security plus the ADR-0092 D4 managed-object lock, which this
   // arm's field generator used to stamp on its own — see `gateFormFields`.
   // A form that edits one line reads the header it is entered under
   // (objectstack#45389), handed over by the host of the lines.
-  const lineHeader = (schema as LineHeaderHandoff).lineHeader;
+  const { lineHeader, linePicks, formId: lineFormId } = schema as LineHeaderHandoff;
   const gateFields = useCallback(
     (fields: FormField[]): FormField[] =>
-      underLineHeader(gateFormFields(fields, {
+      underLineHeader(gateFormFields(linePicks ? fields.map((f) => linePicks.line.stamp(f, linePicks.host)) : fields, {
         perms,
         objectName: schema.objectName,
         mode: schema.mode,
@@ -1276,7 +1283,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
         // What the form opens with stays offered on a create (#27763).
         openingValues: finalDefaultValues,
       }) as FormField[], lineHeader),
-    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues, lineHeader],
+    [perms, schema.objectName, schema.mode, objectSchema, deniedDescription, previousValues, finalDefaultValues, lineHeader, linePicks],
   );
 
   // Handle form submission
@@ -1907,8 +1914,9 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
           <SchemaRenderer
             schema={{
               type: 'form',
+              ...(lineFormId ? { id: lineFormId } : {}),
               objectName: schema.objectName,
-              fields: laidOutFields,
+              fields: withCompany(laidOutFields),
               layout: formLayout,
               columns: formColumns,
               ...(fieldContainerClass ? { fieldContainerClass } : {}),
@@ -2067,8 +2075,9 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // Default flat form (no sections)
   const formSchema: FormSchema = {
     type: 'form',
+    ...(lineFormId ? { id: lineFormId } : {}),
     objectName: schema.objectName,
-    fields: fieldsWithMobile,
+    fields: withCompany(fieldsWithMobile),
     layout: formLayout,
     columns: autoLayoutResult.columns,
     // See the sections path above: the label is the affordance's own

@@ -63,6 +63,12 @@ permissions:
   contents: read
   pull-requests: read
 
+# Every git transfer here is cut under 500000 bytes/s for 120 s, so checkout's own
+# retry runs. The reasons and the price: the header above lint.yml's `env:` block.
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: '500000'
+  GIT_HTTP_LOW_SPEED_TIME: '120'
+
 jobs:
   governed-surface-guard:
     # ⚠️ THIS LITERAL IS THE CHECK-RUN NAME branch protection would pin, and it

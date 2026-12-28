@@ -9,6 +9,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import { datasetCompareKindRefusalMessage } from '@objectstack/spec/api';
 import { emptyGroupValueFor, type FilterCondition } from '@objectstack/spec/data';
+import { previousWindow } from '@objectstack/spec/shared';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   bucketDateKey,
@@ -30,6 +31,9 @@ import { durationMeasureIn } from './duration-measure-sql.js';
 import type { OrderLabelResolver } from './dimension-labels.js';
 import { assertHideZeroRowsBySelected, withoutZeroRows, type ZeroDecimals } from './zero-rows.js';
 import { axisBoundsStatedByFilter, narrowDayWindow, type AxisBounds } from './filter-axis-bounds.js';
+import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
+import { withMeasureFilterInWhere } from './measure-filter-in-where.js';
+import { projectedDimensions } from './order-key-door.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
 // Re-export the shared protocol shapes so existing importers keep working.
@@ -59,7 +63,8 @@ export type CompareTo = DatasetCompareTo;
  *     the shifted dimension is the grid's own time axis — restating the
  *     comparison rows' bucket keys in CURRENT-period terms so the two grids
  *     merge into one row per bucket instead of stacking two windows on one
- *     axis (#6007),
+ *     axis (#6007), and answering a bucket the other window has none of with a
+ *     null comparison (#45989),
  *   - computes server-side totals (`selection.totals.groupings`, #1753) by
  *     re-running the selection per dimension subset, so matrix subtotals and
  *     the grand total use each measure's true aggregate,
@@ -601,7 +606,7 @@ export function resolveOrdering(
  *
  * ⭐ **A bare `YYYY-MM-DD` is a CALENDAR DAY, not an instant**, and every piece
  * of arithmetic below it feeds — {@link shiftYear}, {@link shiftRange}'s
- * previous-period length, {@link bucketOrdinalOfDay} — is calendar arithmetic
+ * previous period, {@link bucketOrdinalOfDay} — is calendar arithmetic
  * that no timezone changes: "one year before 2026-09-01" is `2025-09-01` in
  * Shanghai exactly as in New York. So a bare day is carried on the **UTC
  * proxy** `zonedDateStartToUtcMs` yields for an unset zone, which is the
@@ -668,9 +673,16 @@ function bucketKeyAt(ms: number, granularity: BucketGranularity, timezone?: stri
   return key;
 }
 
+/**
+ * The same day `years` calendar years on. 29 February goes to 28 February in a
+ * year that has none, so a window that ends February still does (#46032):
+ * `setUTCFullYear` alone rolls it over to 1 March, one day too many.
+ */
 function shiftYear(date: string, years: number): string {
   const d = new Date(boundInstantMs(date));
+  const month = d.getUTCMonth();
   d.setUTCFullYear(d.getUTCFullYear() + years);
+  if (d.getUTCMonth() !== month) d.setUTCDate(0); // the last day of the month before
   return calendarDayAt(d.getTime());
 }
 
@@ -800,6 +812,11 @@ function resolveCompareDimension(selection: DatasetSelection): string {
 /**
  * Compute the comparison window for a [start,end] range.
  *
+ * `previousPeriod` is `previousWindow` (`@objectstack/spec/shared`), the one
+ * statement of the rule, which the Console's object path reads too: a
+ * window of whole calendar months steps back by that many months, any other
+ * window by its number of days (#45811, ruling record 8094090530).
+ *
  * ## Why an unrecognised `kind` is REFUSED here, not fallen through
  *
  * `kind` is declared as the closed pair `'previousPeriod' | 'previousYear'`
@@ -844,15 +861,18 @@ export function shiftRange(range: [string, string], kind: CompareTo['kind']): [s
     case 'previousYear':
       return [shiftYear(start, -1), shiftYear(end, -1)];
     case 'previousPeriod': {
-      // The equal-length window ending the day before `start`. Both bounds are
-      // CALENDAR days by the time they reach here (#18245), so this counts days
-      // on the UTC proxy and no zone enters the arithmetic.
-      const startMs = boundInstantMs(start);
-      const endMs = boundInstantMs(end);
-      const lengthDays = Math.round((endMs - startMs) / DAY_MS) + 1;
-      const prevEndMs = startMs - DAY_MS;
-      const prevStartMs = prevEndMs - (lengthDays - 1) * DAY_MS;
-      return [calendarDayAt(prevStartMs), calendarDayAt(prevEndMs)];
+      // Both bounds are CALENDAR days by the time a preset reaches here (#18245),
+      // so no zone enters the arithmetic. An explicit bound may still be an ISO
+      // instant; the day it falls on is the bound, as {@link shiftYear} reads it.
+      const previous = previousWindow(
+        calendarDayAt(boundInstantMs(start)),
+        calendarDayAt(boundInstantMs(end)),
+      );
+      if (!previous) {
+        // An instant in a year a `YYYY-MM-DD` day cannot spell: no window to step back.
+        throw datasetInvalidError(`[dataset-executor] no calendar day in dateRange: "${start}" to "${end}"`);
+      }
+      return [previous.start, previous.end];
     }
     default: {
       const exhaustive: never = kind;
@@ -967,7 +987,7 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  * When the dimension `compareTo` anchors on is ALSO a grid dimension — a trend
  * chart's own time axis, the standard "this period vs the same period last
  * year" shape — the comparison pass groups the SHIFTED window, so its rows key
- * to shifted buckets. {@link mergeByDimensions} keys on `selection.dimensions`,
+ * to shifted buckets. {@link mergeByDimensions} keys on that bucket,
  * and `2025-01` is not `2026-01`, so not one comparison row ever merged: every
  * one of them was APPENDED as a new row. The grid then read half real value and
  * half confident `0` on every row (`fillEmptyGroups` filling the halves each
@@ -981,14 +1001,22 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *    calendar year forward, applied to the bucket's own first day and re-bucketed.
  *    `2025-01` → `2026-01`, `2025-Q1` → `2026-Q1`, `2025-W03` → `2026-W03`
  *    (the week one year on, which is how a year-over-year weekly trend reads).
- *    It is deliberately the exact inverse of the {@link shiftRange} arithmetic
- *    that produced the window, `setUTCFullYear` rollover included, so window and
- *    key can never disagree about what "one year" meant.
- *  - **`previousPeriod`** — an arbitrary-length day window has no calendar
+ *    It is the inverse of the {@link shiftRange} arithmetic that produced the
+ *    window, through the same {@link shiftYear}, so window and key can never
+ *    disagree about what "one year" meant. By day, 29 February has no day a year
+ *    on: its row is dropped (#46032), as 31 March is against April. It is not
+ *    added to a neighbour, which has a figure of its own, and an average or a
+ *    distinct count cannot be added. A total over the window still counts it.
+ *  - **`previousPeriod`** — an arbitrary run of days has no calendar
  *    counterpart, so alignment is by **bucket ordinal**: the n-th bucket of the
  *    previous window is the n-th bucket of this one, with `n` counted from each
  *    window's own start. This is a semantic the ruling states, not one derived
- *    from anything already here.
+ *    from anything already here. It holds for a window of whole months too, whose
+ *    previous one starts on the first day of a month and may hold more or fewer
+ *    days (#45811): December pairs with November, 1 March with 1 February. The
+ *    current days past the previous window's last one (29 to 31 March) have no
+ *    counterpart, and their `<measure>__compare` answers `null`
+ *    (`compare-counterpart.ts`, #45989).
  *
  * ## Fail-closed, in both directions
  *
@@ -1003,16 +1031,16 @@ export const NO_CURRENT_COUNTERPART: unique symbol = Symbol('no current-window c
  *
  * Returns {@link NO_CURRENT_COUNTERPART} — meaning "drop this row" — when the
  * key IS a bucket of this granularity but its shifted-back bucket falls outside
- * the CURRENT window. Two equal-length day windows can tile into different
- * bucket counts (a 31-day window straddling a month boundary yields two month
- * buckets, its neighbour one), and the ordinal rule then has a last bucket with
- * no counterpart. Moving it to a bucket the caller did not ask for would be a
+ * the CURRENT window, or would be the 29 February of a year that has none.
+ * The two windows can tile into different bucket counts (a 30-day window straddling a month boundary yields two month buckets, its
+ * neighbour one; March has a day 31 and April has none), and the ordinal rule
+ * then has a last bucket with no counterpart. Moving it to a bucket the caller did not ask for would be a
  * plausible-looking wrong answer, and keeping its own key is no better: that
  * key is a calendar bucket too, so it either names a CURRENT bucket the value
- * was never aligned to (December by week: the previous period's own `W49`, the
+ * was never aligned to (December 2026 by week: November's own `W49`, the
  * single day 30 November, overwrote the comparison `W44` had put on the
  * current `W49`) or appends a row outside the window the caller filtered to
- * (an extra November bar on "this month" by month). The comparison value has
+ * (an extra bar for the month before). The comparison value has
  * nowhere true to go, so it goes nowhere.
  *
  * ## Why this carries no `kind` refusal of its own
@@ -1056,6 +1084,9 @@ export function alignedCompareBucketKey(
   if (typeof key !== 'string' || key.length === 0) return null;
   const span = bucketKeyToCalendarRange(key, granularity);
   if (!span) return null;
+
+  // No year after a leap year has a 29 February.
+  if (kind === 'previousYear' && granularity === 'day' && span.start.endsWith('-02-29')) return NO_CURRENT_COUNTERPART;
 
   const targetOrdinal =
     kind === 'previousYear'
@@ -1331,6 +1362,7 @@ export class DatasetExecutor {
         const sub = await this.executeSelection(compiled, {
           ...selection,
           dimensions: grouping,
+          timeDimensions: this.totalsDates(selection, grouping),
           totals: undefined,
           order: undefined,
           limit: undefined,
@@ -1344,6 +1376,22 @@ export class DatasetExecutor {
 
     if (options?.groupCount && counted?.outcome) options.groupCount.outcome = counted.outcome;
     return result;
+  }
+
+  /**
+   * [#46357] The dates of one totals pass: a date the grouping leaves out is a
+   * window alone, and every other entry stays as it is.
+   *
+   * A `granularity` its own entry states would go on splitting the subtotal:
+   * several rows for one group, and {@link mergeByDimensions} writes a filtered
+   * measure on one of them. `selection.dateGranularity` needs nothing here,
+   * because {@link buildQuery} fills it in only for a date the pass groups by.
+   *
+   * `compareTo` shifts the window of these same entries, so its rows are grouped
+   * as the total beside them is.
+   */
+  private totalsDates(selection: DatasetSelection, grouping: string[]): DatasetSelection['timeDimensions'] {
+    return selection.timeDimensions?.map((t) => (grouping.includes(t.dimension) ? t : { ...t, granularity: undefined }));
   }
 
   private async executeSelection(
@@ -1418,15 +1466,17 @@ export class DatasetExecutor {
     });
 
     // compareTo — run the SAME pass over the shifted window and attach.
+    let comparedAxis: ComparedAxis | undefined;
     if (selection.compareTo) {
-      const compareRows = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness, comparison);
+      const compared = await this.runCompare(compiled, selection, [...baseMeasures], dimensions, baseFilter, context, wholeness, comparison);
       result.rows = mergeByDimensions(
         result.rows,
-        compareRows,
-        dimensions,
+        compared.rows,
+        rowKeyColumns(selection, dimensions),
         [...baseMeasures].map((m) => `${m}__compare`),
       );
       for (const m of baseMeasures) result.fields.push({ name: `${m}__compare`, type: 'number' });
+      comparedAxis = compared.axis;
     }
 
     // [#26893] Empty time buckets — the rows a `GROUP BY` never emitted for a
@@ -1473,6 +1523,10 @@ export class DatasetExecutor {
       if (selection.compareTo) fillColumns[`${m}__compare`] = aggregate;
     }
     fillEmptyGroups(result.rows, fillColumns);
+    // [#45989] The fill reads "no value here" as "counted, and nothing matched".
+    // For the comparison of a bucket the other window has none of (29 to 31 March
+    // against February) nothing was counted: its cells are null, for every measure.
+    if (comparedAxis) blankUncomparedBuckets(result.rows, baseMeasures, comparedAxis);
 
     // Derived measures (computed from base + compare columns already present).
     result.rows = evaluateDerivedMeasures(result.rows, selectedDerived);
@@ -1600,14 +1654,17 @@ export class DatasetExecutor {
     const measureNames = new Set(measures);
     for (const [i, m] of filtered.entries()) {
       const mFilter = combineFilters(baseFilter, compiled.measureFilters[m]);
-      const subQuery = this.buildQuery(compiled, {
+      // [#33878] The measure's own filter is in this query's `where`, and the
+      // query says so: a strategy that compiled it onto the aggregation as well
+      // would refuse a related field there, which it serves in `where`.
+      const subQuery = withMeasureFilterInWhere(this.buildQuery(compiled, {
         measures: [m], dimensions, where: mFilter, selection,
         contextTimezone: context?.timezone,
-      });
+      }), m);
       const subRequest: GroupCountRequest | undefined = wholeness ? {} : undefined;
       const sub = await this.service.query(subRequest ? withGroupCountRequest(subQuery, subRequest) : subQuery, context);
       if (wholeness && subRequest) noteWholeRead(wholeness, subRequest, sub.rows);
-      result.rows = mergeByDimensions(result.rows, sub.rows, dimensions, [m]);
+      result.rows = mergeByDimensions(result.rows, sub.rows, rowKeyColumns(selection, dimensions), [m]);
       // #5537 — with NO primary query there is nothing carrying the grid's
       // DIMENSION descriptors, and this loop only ever appends MEASURE ones. The
       // dimension columns are still in every row (they are the merge key), so
@@ -1697,7 +1754,8 @@ export class DatasetExecutor {
    * either window holds is a row already, left as the merge made it, and what
    * the fill adds is only a bucket empty in BOTH windows. {@link fillEmptyGroups}
    * then gives that row's `<measure>__compare` cells the empty values its
-   * primary cells get. An axis with no `dateRange` of its own (the anchor is
+   * primary cells get, unless the compared window has no such bucket
+   * (`compare-counterpart.ts`). An axis with no `dateRange` of its own (the anchor is
    * another, window-only dimension) gets its interior gaps filled, as a plain
    * series does. Every other guard holds for `compareTo` as for a plain series.
    *
@@ -1804,13 +1862,10 @@ export class DatasetExecutor {
     //   - an anchor that IS grouped (listed in `dimensions`, or carrying its own
     //     `granularity`) keeps its bucket on both passes — #3588/#4870 intact;
     //   - an anchor used only as a window is grouped on NEITHER pass, so it is
-    //     not a column on either side and the two grids align on the dimensions
-    //     `mergeByDimensions` actually keys by. That merge has always keyed on
-    //     `dimensions` alone, so the bucket column the backfill added was never
-    //     part of the key: with several month-split rows per group the
-    //     comparison value landed on whichever one the index happened to hold
-    //     last and the rest read a confident `0`. Not bucketing the window
-    //     restores the alignment rather than weakening it.
+    //     not a column on either side and the two grids align on the dimensions.
+    //
+    // The merges key on what these entries make the query group by
+    // ({@link rowKeyColumns}), so a bucket added here is part of the key.
     const selTimeDims = opts.selection.timeDimensions ?? [];
     const selDims = new Set(selTimeDims.map((t) => t.dimension));
     const groupedDims = new Set(opts.dimensions);
@@ -1819,22 +1874,20 @@ export class DatasetExecutor {
     /**
      * Does a caller-supplied entry that stated NO granularity get one filled in?
      *
-     * Only when something in the request says this date is being bucketed:
-     *   - the dimension is one of the grid dimensions this query groups by (so
-     *     it is a column regardless, and leaving it unbucketed would group raw
-     *     timestamps — one bucket per row, the #3588 defect); or
-     *   - `selection.dateGranularity` is set, which is the presentation stating
-     *     a bucket size for its date axes.
-     * An entry carrying its own `granularity` never reaches here (nothing to
-     * fill in), and stays grouped.
+     * Only when the dimension is one of the grid dimensions this query groups
+     * by: it is a column regardless, and leaving it unbucketed would group raw
+     * timestamps — one bucket per row, the #3588 defect. An entry carrying its
+     * own `granularity` never reaches here (nothing to fill in), and stays
+     * grouped.
      *
-     * The dataset dimension's own `dateGranularity` is deliberately NOT such a
-     * signal on its own: it is how this date renders WHEN grouped, not a request
-     * to group by it. Reading it as one is what made a date-range filter behave
-     * like a second GROUP BY.
+     * Neither `selection.dateGranularity` nor the dataset dimension's own
+     * `dateGranularity` is such a signal: each says how big a bucket is WHEN the
+     * date is grouped, not that it is. Reading one as a request to group made a
+     * date-range filter behave like a second GROUP BY (#5688, #46376): a widget
+     * with `compareTo` sends its window beside its `dateGranularity`, whether or
+     * not the date is among its dimensions.
      */
-    const bucketsUnstatedEntry = (dimension: string): boolean =>
-      groupedDims.has(dimension) || opts.selection.dateGranularity != null;
+    const bucketsUnstatedEntry = (dimension: string): boolean => groupedDims.has(dimension);
     // Fill in a bucket size for caller-supplied entries that named none — for
     // the entries that are asking to be bucketed at all.
     const resolvedTimeDims = selTimeDims.map((t) => {
@@ -1869,7 +1922,7 @@ export class DatasetExecutor {
     context?: ExecutionContext,
     wholeness?: WholeGridProof,
     comparison?: ComparisonReadRequest,
-  ): Promise<Record<string, unknown>[]> {
+  ): Promise<{ rows: Record<string, unknown>[]; axis?: ComparedAxis }> {
     const cmp = selection.compareTo!;
     // `dimension` is optional since #5011; resolve it (or fail loudly) before
     // touching a window. Both the "which one?" and the "with a dateRange"
@@ -1937,7 +1990,7 @@ export class DatasetExecutor {
 
     // #6007 — when the anchor is ALSO a grid dimension, the comparison rows key
     // to the SHIFTED buckets they were grouped into, and `mergeByDimensions`
-    // keys on `dimensions`: `2025-01` never equals `2026-01`, so every
+    // keys on them: `2025-01` never equals `2026-01`, so every
     // comparison row was appended instead of merged and the grid came back with
     // twice the rows, a confident `0` in each, and the shifted buckets showing
     // as rows from outside the caller's own window. Restate each comparison
@@ -1946,15 +1999,17 @@ export class DatasetExecutor {
     // case it deliberately declines to align.
     //
     // Scoped to exactly the shape that is broken, and no wider:
-    //   - the anchor must be a GRID dimension. A window-only anchor is not a
-    //     column on either pass, so the two grids already align on the
-    //     dimensions the merge keys by (#5688) and there is nothing to move;
+    //   - the anchor must be a column the merge keys by: a GRID dimension, or a
+    //     date bucketed by its own entry (#46402). A window-only anchor is not a
+    //     column on either pass, so the two grids already align (#5688) and
+    //     there is nothing to move;
     //   - it must be BUCKETED. An ungrouped date dimension groups raw
     //     timestamps, which are instants and not bucket keys — there is no
     //     "same bucket, one year on" for them, so they are left alone.
     // Both passes read the bucket size through the same `granularityOf`, so the
     // size realigned here is by construction the size grouped by.
-    const granularity = dimensions.includes(dimension)
+    const keys = rowKeyColumns(selection, dimensions);
+    const granularity = keys.includes(dimension)
       ? this.granularityOf(compiled, selection, dimension)
       : undefined;
 
@@ -1967,24 +2022,29 @@ export class DatasetExecutor {
     const groups = new Map<string, { bucket?: string }>();
     for (const row of sub.rows) {
       const renamed: Record<string, unknown> = {};
-      for (const dim of dimensions) renamed[dim] = row[dim];
+      for (const dim of keys) renamed[dim] = row[dim];
       if (granularity) {
         const aligned = alignedCompareBucketKey(row[dimension], granularity, cmp.kind, range, shifted);
         if (aligned === NO_CURRENT_COUNTERPART) continue;
         if (aligned != null) {
           renamed[dimension] = aligned;
-          groups.set(dimensionKeyOf(renamed, dimensions), { bucket: row[dimension] as string });
+          groups.set(dimensionKeyOf(renamed, keys), { bucket: row[dimension] as string });
         }
       } else {
-        groups.set(dimensionKeyOf(renamed, dimensions), {});
+        groups.set(dimensionKeyOf(renamed, keys), {});
       }
       for (const m of measures) renamed[`${m}__compare`] = row[m];
       out.push(renamed);
     }
-    if (comparison && (granularity || !dimensions.includes(dimension))) {
-      comparison.outcome = { dimension, dateRange: shifted, groupOf: (row) => groups.get(dimensionKeyOf(row, dimensions)) };
+    if (comparison && (granularity || !keys.includes(dimension))) {
+      comparison.outcome = { dimension, dateRange: shifted, groupOf: (row) => groups.get(dimensionKeyOf(row, keys)) };
     }
-    return out;
+    return {
+      rows: out,
+      ...(granularity
+        ? { axis: { dimension, granularity, kind: cmp.kind, current: range, compared: shifted, ordinalOfDay: bucketOrdinalOfDay } }
+        : {}),
+    };
   }
 }
 
@@ -2063,6 +2123,19 @@ function dimensionKeyOf(row: Record<string, unknown>, dimensions: string[]): str
     key += `${s.length}:${s}`;
   }
   return key;
+}
+
+/**
+ * The columns that tell one row of a pass from another: the pass's dimensions,
+ * and the bucket of each `timeDimensions` entry that states its own
+ * `granularity` on a date not among them (#46402). That date is grouped by, so
+ * a merge keyed on the dimensions alone finds several rows for one key and puts
+ * the number on whichever of them the database returned last.
+ *
+ * {@link projectedDimensions} is the query's own rule for what it groups by.
+ */
+function rowKeyColumns(selection: DatasetSelection, dimensions: string[]): string[] {
+  return projectedDimensions({ measures: [], dimensions, timeDimensions: selection.timeDimensions });
 }
 
 /**

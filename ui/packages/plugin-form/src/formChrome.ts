@@ -65,6 +65,17 @@ const FORM_CHROME_DEFAULTS = {
   'form.masterDetail.lineItem': 'Line item',
   'form.masterDetail.rowTitle': '{{title}} — row {{row}}',
   'form.masterDetail.applyRow': 'Apply',
+  'form.masterDetail.previousLine': 'Previous',
+  'form.masterDetail.nextLine': 'Next',
+  'form.masterDetail.addAnotherLine': 'Add another line',
+  // What an open line's dialog asks before it drops typed values, and its
+  // description for a screen reader: the record dialog's own words.
+  'form.discardTitle': 'Discard changes?',
+  'form.discardMessage': 'You have unsaved changes. If you close this form now, your edits will be lost.',
+  'form.keepEditing': 'Keep editing',
+  'form.discard': 'Discard',
+  'form.dialogDescriptionFallback': 'Complete the form fields, then submit or cancel.',
+  'form.masterDetail.openLineChanged': 'The open line has changes that are not applied. Choose {{apply}} or {{cancel}} there first.',
   'detail.add': 'Add',
   'common.close': 'Close',
   'detail.saving': 'Saving…',
@@ -103,6 +114,9 @@ const FORM_CHROME_DEFAULTS = {
   'form.lineItems.untouchedNotSaved': '{{count}} blank line was not saved',
   'form.lineItems.untouchedNotSaved_one': '{{count}} blank line was not saved',
   'form.lineItems.untouchedNotSaved_other': '{{count}} blank lines were not saved',
+  // The total a save could not bring up to the lines it stored (objectstack#45942).
+  'form.lineItems.totalNotSaved': 'The lines were saved, but the total could not be updated',
+  'fields.grid.totalAwaitsSave': 'Lines without an amount are added to the total when you save',
   'detail.bodyTableRow': 'Row {{row}}',
 };
 

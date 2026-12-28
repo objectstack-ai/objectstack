@@ -817,6 +817,7 @@ export {
   carryAppAutomationElevation,
   withoutAppAutomationElevation,
   type AppAutomationElevation,
+  isActionBodyElevation,
 } from './app-automation-elevation.js';
 
 // #44280 — whose app-authored body a context runs, beside the mark above.
@@ -829,6 +830,11 @@ export {
   withAppAutomationOwner,
   type AppAutomationOwner,
 } from './app-automation-owner.js';
+
+// #44082 — the record a flow run or an app's hook runs for, on its system
+// context. Set by service-automation and objectql, read by objectql's
+// owning-company stamp (ADR-0117).
+export { TRIGGERING_RECORD, triggeringRecordOf, withTriggeringRecord, type TriggeringRecord } from './triggering-record.js';
 
 // The mark a decided flow segment's data context carries naming the user the
 // run began for (or none). Set by service-automation, read by plugin-security's
@@ -909,6 +915,48 @@ export {
   type ChangeOwnerTarget,
 } from './change-record-owner.js';
 
+// #44086 — moving records to another company (ADR-0117), as the caller: the
+// write option that asks for it, the move, its preview and its report.
+export {
+  MOVE_OWNING_COMPANY,
+  asksToMoveOwningCompany,
+  carriesCompanyColumn,
+  companyDetailsOf,
+  companyObjectDefinition,
+  moveRecordsToCompany,
+  previewMoveToCompany,
+  type CompanyCount,
+  type CompanyDetail,
+  type MoveCompanyDetailOutcome,
+  type MoveCompanyDetailPreview,
+  type MoveCompanyEngine,
+  type MoveCompanyPreview,
+  type MoveCompanyReport,
+  type OwningCompanyTarget,
+  type RecordCompany,
+} from './move-record-company.js';
+
+// [#44086, ADR-0117] What another kind or parent of a business unit does to the
+// company of people and records, read before the save.
+export {
+  previewUnitCompanyChange,
+  type UnitCompanyChange,
+  type UnitCompanyEngine,
+  type UnitCompanyGroup,
+  type UnitCompanyPreview,
+  type UnitCompanyRecords,
+} from './unit-company-change.js';
+
+// #44085 — which records a company cannot take because it holds their number
+// already (ADR-0120, `unique: 'company'`): asked by the preview above and by
+// `@objectstack/objectql`'s fill of old records.
+export {
+  CompanyDuplicates,
+  companyUniqueKeysOf,
+  type CompanyDuplicateFind,
+  type CompanyPlacement,
+} from './company-duplicates.js';
+
 // Ruling of record 6355206139 — the EXTERNAL rung's OWD seam: plugin-security
 // stamps whether a held grant's RLS speaks, plugin-sharing floors the OWD.
 export {
@@ -930,6 +978,19 @@ export {
   resolveReadableParentIds,
   type ReadableParentIdsEngine,
 } from './readable-parent-ids.js';
+
+// [ADR-0117 D6] The records a `company` depth reaches, as a filter and for one row.
+export {
+  COMPANY_REACH_FIELD,
+  NO_COMPANY_REACHED,
+  companyReachAdmits,
+  companyReachColumns,
+  companyReachFilter,
+  reachesNoCompany,
+  recordsNameACompany,
+  recordsNameAnOrganization,
+  unitedCompanyReach,
+} from './company-reach.js';
 
 // [#11968] Authorization caching SUBSTRATE, TTL-bounded and invalidated over a
 // best-effort cross-node channel — the channel contract and the boot-time
@@ -1013,5 +1074,12 @@ export {
 // The request's grant rows: the transport opens `withRequestGrantRows` per
 // inbound request, and every resolution of a person's grants inside it runs on
 // rows read once, until a write to a grant object. Request-scoped; never a cache.
+export { openTransactionOf } from './open-transaction.js';
 export { currentInboundRequest, withRequestGrantRows, type InboundRequest } from './request-grant-rows.js';
 export { readAccountRow, readPrincipalRowsTogether } from './resolve-authz-context.js';
+
+// Whether the read being asked decides a write: the scope the master-detail
+// write gate asks in, and where a read granted for reading alone answers
+// nothing. Here because its readers (`@objectstack/plugin-security` and
+// `@objectstack/plugin-sharing`) cannot import each other.
+export { askedByAWrite, isAskedByAWrite } from './asked-by-a-write.js';

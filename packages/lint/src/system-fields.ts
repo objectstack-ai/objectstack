@@ -17,8 +17,11 @@
  * - {@link FIELD_GROUP_SYSTEM_FIELDS} (`@objectstack/spec/data`) — audit
  *   provenance plus `organization_id` / `tenant_id` / `is_deleted` /
  *   `deleted_at`;
- * - {@link SystemFieldName} (`@objectstack/spec/system`) — the protocol-level
- *   ids: `id`, `owner_id`, `user_id` and the timestamp/tenant columns.
+ * - {@link PLATFORM_SYSTEM_FIELD_NAMES} (`@objectstack/spec/system`) — the
+ *   protocol-level ids: `id`, `owner_id`, `user_id` and the timestamp/tenant
+ *   columns. `SystemFieldName` itself also names `owning_business_unit_id`,
+ *   which no object gets from the platform: a reference to it is a finding
+ *   wherever the object does not declare the field.
  *
  * The union is deliberately generous, because the cost asymmetry is the same
  * in every consumer: over-inclusion costs at worst a missed finding on a
@@ -38,7 +41,7 @@ import {
   resolveInjectedSystemColumns,
   unprovisionedInjectedColumns,
 } from '@objectstack/spec/data';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { PLATFORM_SYSTEM_FIELD_NAMES } from '@objectstack/spec/system';
 
 /**
  * Registry-injected columns addressable at runtime without being authored in
@@ -52,7 +55,7 @@ import { SystemFieldName } from '@objectstack/spec/system';
  */
 export const SYSTEM_FIELDS: ReadonlySet<string> = new Set<string>([
   ...FIELD_GROUP_SYSTEM_FIELDS,
-  ...Object.values(SystemFieldName),
+  ...PLATFORM_SYSTEM_FIELD_NAMES,
 ]);
 
 /**

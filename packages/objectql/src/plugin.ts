@@ -18,7 +18,7 @@ import { ExtensionSignUpBoot } from './extension-sign-up-boot.js';
 import { assembleMetadataProtocol, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
 import { installedManifestsOf, isTenantAuthored, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type { MetadataAuthoringChannel } from '@objectstack/metadata-protocol';
-import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
+import { Plugin, PluginContext, appAutomationOwnerOf, isServiceNotRegisteredError, runAfterBoot, storedInEnvironment, withAppAutomationOwner } from '@objectstack/core';
 import { SECURITY_SERVICE_REGISTERED_SLOT } from './closed-state-lock.js';
 import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds, readDeploymentOrgScopingEntitlement, reloadChangesOnlyDisplayMetadata } from '@objectstack/core';
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
@@ -71,7 +71,6 @@ import {
   standaloneActionOwnerKey,
   standaloneActionOwnsRoute,
 } from './action-governance.js';
-import { ActionsFacet } from './engine-actions.js';
 // [ADR-0126 §8] The packaged-action activation ledger's durable store. The
 // engine holds the projection; this plugin is what attaches the store and
 // hydrates it once the deployment has finished registering objects.
@@ -114,6 +113,14 @@ import { acquireSchemaMigrationLock, type SchemaMigrationLock } from './schema-m
 import { SCHEMA_SYNC_COVERS_ENGINE_KEY, SchemaSyncCoverage } from './schema-sync-coverage.js';
 
 export type { Plugin, PluginContext };
+
+/** The stored actions one read of `sys_metadata` found, `standalone` with the row each was parsed from. */
+interface AuthoredActionRows {
+  /** Every stored action: the `action` rows, then the ones inside stored objects. */
+  readonly actions: readonly any[];
+  /** The `action` rows alone: only one of these can be a declared customization. */
+  readonly standalone: ReadonlyArray<{ readonly row: unknown; readonly action: any }>;
+}
 
 /**
  * Protocol extension for DB-based metadata hydration.
@@ -714,8 +721,8 @@ export class ObjectQLPlugin implements Plugin {
   /**
    * Set when an artifact registers after this plugin's `kernel:ready` pass:
    * the authored actions were bound before its own were known. Read once, at
-   * `kernel:bootstrapped`, which settles the environment's own against them. A
-   * later install announces `metadata:reloaded`, which binds them all again.
+   * `kernel:bootstrapped`, which binds them again against every package of the
+   * boot, as a later install does through `metadata:reloaded`.
    */
   private artifactArrivedAfterActionSync = false;
   /** Unsubscribe handles for metadata-event subscriptions (ADR-0008 PR-7). */
@@ -1584,11 +1591,13 @@ export class ObjectQLPlugin implements Plugin {
         const registry = this.ql?.registry;
         if (registry) sealBareNameHoldersAtColdBoot(registry, BARE_NAME_COLD_BOOT_MODE, ctx.logger);
         // The authored actions were bound at `kernel:ready`, before the
-        // install-local rehydrate brought its packages back: settle the
-        // environment's own against every package of this boot, their
-        // declarations with them, so a restart serves and runs the action the
-        // install did (ADR-0150 D4).
-        if (this.artifactArrivedAfterActionSync) await this.settleEnvironmentActions();
+        // install-local rehydrate brought its packages back: bind them again
+        // against every package of this boot, their declarations with them, so
+        // a restart serves and runs the action the install did (ADR-0150 D4),
+        // the body of a declared customization among them (ADR-0146 D9). Its
+        // declaration is the one in force wherever its base's stood
+        // (`inForceOwnAction`), so the doors ask for what it requires.
+        if (this.artifactArrivedAfterActionSync) await this.rebindAuthoredActions(ctx);
         // [#34096] The same moment, for roll-ups: every package of this boot
         // is registered and schema sync has run, so the roll-ups served now are
         // the ones the stored rows were computed for. From here on an install
@@ -1623,14 +1632,17 @@ export class ObjectQLPlugin implements Plugin {
         // advisory, for its reason: schema sync has run and every object is
         // registered. A bounded sample read that writes nothing and never fails
         // the boot (`stored-expression-backfill.ts`).
-        if (this.ql) await announceStoredExpressionHoles(this.ql, ctx.logger);
+        // [#46072] A report no request waits for, at one read per object, so it
+        // runs on the kernel's after-boot queue; the next one too.
+        const ql = this.ql;
+        if (ql) runAfterBoot(ctx, 'objectql: stored computed field advisory', () => announceStoredExpressionHoles(ql, ctx.logger));
         // [#34283] The same, for roll-ups: a `count`/`sum` that arrived with
         // a restart (a new app version, an install loaded at this boot, a
         // rehydrated ledger entry) was just sealed as computed above, so its
         // stored rows keep NULL with no install door to fill them. Name them and
         // `os migrate summary-nulls`; a bounded sample read that writes nothing
         // and never fails the boot (`summary-hole-announce.ts`).
-        if (this.ql) await announceSummaryHoles(this.ql, ctx.logger);
+        if (ql) runAfterBoot(ctx, 'objectql: roll-up advisory', () => announceSummaryHoles(ql, ctx.logger));
         // [ADR-0161 K4 · ADR-0078] `knowledge_source` items with no knowledge
         // service to load them are valid and inert: said once, at warn, never
         // a boot refusal (`knowledge-source-unserved.ts`).
@@ -1914,7 +1926,9 @@ export class ObjectQLPlugin implements Plugin {
 
       // Phase 3: Sync any new schemas that were just hydrated from the DB
       // (e.g. CRM objects seeded via template — they must have tables before use).
-      await this.installRegisteredSchemas(ctx);
+      // What Phase 1 covered is not asked again: only an object that is new,
+      // changed since, or was refused. See `schema-sync-coverage.ts`.
+      await this.installRegisteredSchemas(ctx, { onlyUncovered: true });
     } finally {
       await migrationLock?.release();
     }
@@ -2992,9 +3006,9 @@ export class ObjectQLPlugin implements Plugin {
    * that flag is about DDL, and a binding that is DDL-free must not ride on it
    * — applied to the managed ones.
    */
-  private async installRegisteredSchemas(ctx: PluginContext): Promise<void> {
+  private async installRegisteredSchemas(ctx: PluginContext, options: { onlyUncovered?: boolean } = {}): Promise<void> {
     if (!this.skipSchemaSync) {
-      await this.syncRegisteredSchemas(ctx);
+      await this.syncRegisteredSchemas(ctx, options);
       return;
     }
     await this.registerSchemasWithoutDdl(ctx);
@@ -3097,8 +3111,12 @@ export class ObjectQLPlugin implements Plugin {
    * duplicating tables or erroring out.
    *
    * Drivers that do not implement `syncSchema` are silently skipped.
+   *
+   * With `onlyUncovered`, an object an earlier pass of this boot already synced,
+   * unchanged since, is left out. On a remote driver a repeated pass reads every
+   * table's columns again while the first visitor waits.
    */
-  private async syncRegisteredSchemas(ctx: PluginContext) {
+  private async syncRegisteredSchemas(ctx: PluginContext, { onlyUncovered = false }: { onlyUncovered?: boolean } = {}) {
     if (!this.ql) return;
 
     // [#9285] The read PROPAGATES — no `?.`, no `?? []`. The next line turns
@@ -3232,6 +3250,8 @@ export class ObjectQLPlugin implements Plugin {
         continue;
       }
 
+      if (onlyUncovered && this.schemaSyncCoverage.covers(this.ql, obj.name)) continue;
+
       const tableName = StorageNameMapping.resolveTableName(obj);
 
       let group = driverGroups.get(driver);
@@ -3307,6 +3327,9 @@ export class ObjectQLPlugin implements Plugin {
     } else if (synced > 0 || skipped > 0) {
       ctx.logger.info('Schema sync complete', { synced, skipped, total: allObjects.length });
     }
+
+    // This pass had no DDL to do, so no table is without its index because of it.
+    if (onlyUncovered && driverGroups.size === 0) return;
 
     // [#32164] This pass's DDL is done: the indexes a table must not stand
     // without are built now, before any later plugin's `start()` writes. See
@@ -4594,7 +4617,7 @@ export class ObjectQLPlugin implements Plugin {
    * environment's rows only (ADR-0131 D6), `null` on a failed read so callers
    * never tear down live registrations on an error.
    */
-  private async readAuthoredActionRows(ctx: PluginContext): Promise<any[] | null> {
+  private async readAuthoredActionRows(ctx: PluginContext): Promise<AuthoredActionRows | null> {
     if (!this.ql) return null;
     const parseRow = (row: any, type: string): any | undefined => {
       try {
@@ -4614,36 +4637,31 @@ export class ObjectQLPlugin implements Plugin {
     };
     try {
       // [#21911, ADR-0096] The explicit system opt-in on all three reads — see
-      // readAuthoredHookRows.
-      let rows: any[] = (await this.ql.find('sys_metadata', {
-        where: { type: 'action', state: 'active' },
+      // readAuthoredHookRows. No read depends on another's answer.
+      const activeRows = async (type: string): Promise<any[]> => (await this.ql!.find('sys_metadata', {
+        where: { type, state: 'active' },
         context: { isSystem: true },
       })) ?? [];
-      if (rows.length === 0) {
-        rows = (await this.ql.find('sys_metadata', {
-          where: { type: 'actions', state: 'active' },
-          context: { isSystem: true },
-        })) ?? [];
-      }
+      const [singular, plural, objectRows] = await Promise.all([
+        activeRows('action'), activeRows('actions'), activeRows('object'),
+      ]);
+      const rows = singular.length > 0 ? singular : plural;
       // [ADR-0131 D6/D7] The environment's rows only — see readAuthoredHookRows.
       const legacy = await this.legacyOrganizationRowIds();
       const actions: any[] = [];
+      const standalone: AuthoredActionRows['standalone'][number][] = [];
       for (const row of rows) {
         if (legacy.has(String(row.id))) continue;
         const data = parseRow(row, 'action');
         if (data && typeof data.name === 'string') {
           actions.push(data);
-          if (this.isDeclaredArtifactActionOverride(row, data, ctx)) this.declaredActionOverrides.add(data);
+          standalone.push({ row, action: data });
         }
       }
 
       // Embedded shape: authored object rows may carry their own actions.
       // Converting the OBJECT row canonicalizes the embedded actions too —
       // the chain's action walker covers `objects[].actions[]`.
-      const objectRows: any[] = (await this.ql.find('sys_metadata', {
-        where: { type: 'object', state: 'active' },
-        context: { isSystem: true },
-      })) ?? [];
       for (const row of objectRows) {
         if (legacy.has(String(row.id))) continue; // [ADR-0131 D6/D7]
         const obj = parseRow(row, 'object');
@@ -4658,7 +4676,7 @@ export class ObjectQLPlugin implements Plugin {
           actions.push(copy);
         }
       }
-      return actions;
+      return { actions, standalone };
     } catch (e: any) {
       ctx.logger.debug('[ObjectQLPlugin] authored-action read from sys_metadata failed', {
         error: e?.message,
@@ -4672,7 +4690,8 @@ export class ObjectQLPlugin implements Plugin {
    * read that are the declared `.custom` override of an action a code package
    * ships ({@link isDeclaredArtifactActionOverride}): the authored rows the
    * resync binds over the base's handler although the name is
-   * artifact-shipped. Keyed on the parsed body, so a row read by an older
+   * artifact-shipped. Judged each time they are bound, by the packages
+   * registered then. Keyed on the parsed body, so a row read by an older
    * resync is never mistaken for one of this read.
    */
   private readonly declaredActionOverrides = new WeakSet<object>();
@@ -5117,29 +5136,20 @@ export class ObjectQLPlugin implements Plugin {
   }
 
   /**
-   * The environment's own stored actions (the ones that name no package), as
-   * the last {@link resyncAuthoredActions} that could read them bound them.
-   * Kept so {@link settleEnvironmentActions} asks the database nothing: a
-   * request waits for the boot it runs in.
+   * What the last {@link resyncAuthoredActions} read. Kept so that
+   * {@link rebindAuthoredActions} asks the database nothing: a request waits
+   * for the boot it runs in.
    */
-  private environmentActionRows: readonly any[] | undefined;
+  private authoredActionsRead: { service: readonly any[] | null; authored: AuthoredActionRows | null } | undefined;
 
   /**
-   * [ADR-0150 D4] For the environment's own actions (the ones that name no
-   * package) alone: retire the declaration and the handler of each whose key a
-   * package ships. What is bound for a row that names a package, a
-   * customization among them, stays as the last resync and the package's
-   * arrival left it.
+   * [ADR-0150 D4, ADR-0146 D9] Bind the authored actions the last resync read
+   * once more, against the packages registered now: which row a package's action
+   * outranks, and which row is the declared customization of one, are judged
+   * anew. On the resync's own chain, so a resync asked for earlier is read first.
    */
-  private settleEnvironmentActions(): Promise<void> {
-    const run = this.authoredActionResyncChain.then(() => {
-      if (!this.ql || this.environmentActionRows === undefined) return;
-      this.settleEnvironmentActionDeclarations(this.environmentActionRows);
-      ActionsFacet.removeEnvironmentActions.call(
-        this.ql as unknown as ThisParameterType<typeof ActionsFacet.removeEnvironmentActions>,
-        (objectName, name) => this.isArtifactShippedAction({ objectName, name }),
-      );
-    });
+  private rebindAuthoredActions(ctx: PluginContext): Promise<void> {
+    const run = this.authoredActionResyncChain.then(() => this.bindAuthoredActions(ctx));
     this.authoredActionResyncChain = run.catch(() => undefined);
     return run;
   }
@@ -5162,8 +5172,21 @@ export class ObjectQLPlugin implements Plugin {
       serviceActions = null; // no metadata service on this kernel
     }
 
-    const authoredActions = await this.readAuthoredActionRows(ctx);
-    if (serviceActions === null && authoredActions === null) return; // nothing readable — keep current registrations
+    const authored = await this.readAuthoredActionRows(ctx);
+    if (serviceActions === null && authored === null) return; // nothing readable — keep current registrations
+    this.authoredActionsRead = { service: serviceActions, authored };
+    this.bindAuthoredActions(ctx);
+  }
+
+  /** The second half of {@link resyncAuthoredActions}: bind what it read, by the packages registered now. */
+  private bindAuthoredActions(ctx: PluginContext): void {
+    const ql: any = this.ql;
+    if (!ql || this.authoredActionsRead === undefined) return;
+    const { service: serviceActions, authored } = this.authoredActionsRead;
+    for (const { row, action } of authored?.standalone ?? []) {
+      if (this.isDeclaredArtifactActionOverride(row, action, ctx)) this.declaredActionOverrides.add(action);
+      else this.declaredActionOverrides.delete(action);
+    }
 
     // [ADR-0150 D4, #41815] The package a row is stamped with
     // ({@link actionPackageOf}) is the coordinate its body binds at. It is
@@ -5174,7 +5197,7 @@ export class ObjectQLPlugin implements Plugin {
     for (const a of serviceActions ?? []) {
       if (a && typeof a.name === 'string') byKey.set(unionKey(a), a);
     }
-    for (const a of authoredActions ?? []) {
+    for (const a of authored?.actions ?? []) {
       if (a && typeof a.name === 'string') byKey.set(unionKey(a), a);
     }
 
@@ -5183,10 +5206,7 @@ export class ObjectQLPlugin implements Plugin {
     const bindable = Array.from(byKey.values()).filter(
       (a) => !this.isArtifactShippedAction(a) || this.declaredActionOverrides.has(a),
     );
-    if (authoredActions !== null) {
-      this.environmentActionRows = authoredActions.filter((a) => actionPackageOf(a) === undefined);
-      this.settleEnvironmentActionDeclarations(this.environmentActionRows);
-    }
+    if (authored !== null) this.settleEnvironmentActionDeclarations(authored.actions.filter((a) => actionPackageOf(a) === undefined));
 
     // Full replace: tear down the package set, then re-register survivors —
     // deleting the last authored action must unregister it.
@@ -5248,7 +5268,7 @@ export class ObjectQLPlugin implements Plugin {
     }
     ctx.logger.info('[ObjectQLPlugin] re-synced runtime-authored actions', {
       registered,
-      authoredRows: authoredActions?.length ?? 0,
+      authoredRows: authored?.actions.length ?? 0,
       artifactSkipped: byKey.size - bindable.length,
       skippedNoHandler,
     });

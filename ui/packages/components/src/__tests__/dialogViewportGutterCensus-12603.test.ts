@@ -55,6 +55,12 @@
  * cannot size (`sm:max-w-[var(--w)]`, `sm:max-w-none`) is wide: it fails
  * closed.
  *
+ * One shape is a page and not a centred dialog: a unit that takes the whole
+ * window, height and width, at the same breakpoint (`sm:h-dvh sm:max-w-full`).
+ * Edge to edge is what it is for, so there is no margin to keep
+ * (`FilePreviewDialog` drawn as `/files/:fileId`, objectstack#46121). The full
+ * width alone is still wide.
+ *
  * A wide unit READS THE GUTTER when it is a template literal that interpolates
  * `DIALOG_VIEWPORT_GUTTER` beside the cap, or when the element's `className`
  * passes `DIALOG_VIEWPORT_GUTTER` unconditionally (a direct `cn()` argument).
@@ -165,9 +171,12 @@ export function capPx(value: string): number | 'viewport' | null {
 /** The wide breakpoint caps a unit's text carries, as the tokens themselves. */
 export function wideTokens(text: string): string[] {
   const out: string[] = [];
-  for (const token of text.split(/\s+/)) {
+  const tokens = text.split(/\s+/);
+  for (const token of tokens) {
     const m = /^(sm|md|lg|xl|2xl):max-w-(.+)$/.exec(token);
     if (!m) continue;
+    // The whole window, height and width: a page, with nothing behind it to leave in sight.
+    if (m[2] === 'full' && tokens.includes(`${m[1]}:h-dvh`)) continue;
     const cap = capPx(m[2]);
     if (cap === 'viewport') continue;
     if (cap === null || cap > BREAKPOINT_PX[m[1]] - GUTTER_PX) out.push(token);
@@ -353,6 +362,7 @@ const WIDE_SITES: Array<[file: string, tags: string[]]> = [
   ['packages/components/src/custom/fullscreen-editor.tsx', ['DialogContent']],
   ['packages/fields/src/widgets/ImageLightbox.tsx', ['DialogContent']],
   ['packages/fields/src/widgets/RecordPickerDialog.tsx', ['DialogContent']],
+  ['packages/plugin-form/src/LineDialog.tsx', ['MobileDialogContent']],
   ['packages/plugin-form/src/ModalForm.tsx', ['MobileDialogContent', 'MobileDialogContent']],
   ['packages/plugin-grid/src/ImportWizard.tsx', ['DialogContent', 'DialogContent']],
 ];
@@ -402,6 +412,11 @@ describe('every wide centred dialog reads the shared viewport gutter (objectui#1
     expect(wideTokens('sm:max-w-[95vw] sm:w-full')).toEqual([]);
     // Unsizable caps fail closed.
     expect(wideTokens('sm:max-w-[var(--ov-w,42rem)]')).toEqual(['sm:max-w-[var(--ov-w,42rem)]']);
+    // A page takes the whole window; the full width alone, or at another breakpoint, does not make one.
+    expect(wideTokens('sm:h-dvh sm:max-w-full')).toEqual([]);
+    expect(wideTokens('sm:max-w-full')).toEqual(['sm:max-w-full']);
+    expect(wideTokens('lg:h-dvh sm:max-w-full')).toEqual(['sm:max-w-full']);
+    expect(wideTokens('sm:h-dvh sm:max-w-5xl')).toEqual(['sm:max-w-5xl']);
     // Below `sm` is the phone sheet: an unprefixed cap is not judged.
     expect(wideTokens('max-w-[98vw] max-w-5xl')).toEqual([]);
   });

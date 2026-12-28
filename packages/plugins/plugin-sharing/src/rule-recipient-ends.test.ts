@@ -24,6 +24,7 @@ import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 import { SharingServicePlugin } from './sharing-plugin.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
+import { storingPersonRows } from './unit-row-storage.testkit.js';
 
 const DEAL = 'qa_ends_deal';
 /** A name `sys_member.role` can hold, so the role and an assignment can both give the position. */
@@ -63,7 +64,8 @@ async function boot(file: string, posture: Posture) {
   await kernel.use({
     name: 'test.ends.driver', type: 'standard', version: '1.0.0',
     async init(ctx: PluginContext) {
-      driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
+      // Rows of people, for a unit too: these cases are about the holder's own row.
+      driver = storingPersonRows(new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true }));
       const find = driver.find.bind(driver);
       driver.find = (async (object: string, query: unknown, options?: unknown) => {
         const text = JSON.stringify(query);

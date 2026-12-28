@@ -151,6 +151,37 @@ describe('roll-up summary fields', () => {
     expect(parent(p.id).line_count).toBe(2);
   });
 
+  it('a child write still succeeds when a roll-up names a field the child does not declare — the roll-up is left out before any read, so the field-existence refusal never sees the name', async () => {
+    // A roll-up whose source names a column the child does not declare is left
+    // out of the recompute index before any aggregate is built (summary-read
+    // -guard). The engine's own read-path refusal would throw INVALID_FIELD on
+    // an aggregate that named an undeclared field, so it must never be built:
+    // a child write must not start to fail over such a roll-up.
+    engine.registry.registerObject({
+      name: 'ord',
+      fields: {
+        name: { type: 'text' },
+        line_total: { type: 'summary', summaryOperations: { object: 'ord_line', field: 'amount', function: 'sum' } },
+        stale_rollup: { type: 'summary', summaryOperations: { object: 'ord_line', field: 'gone', function: 'sum' } },
+      },
+    } as any);
+    engine.registry.registerObject({
+      name: 'ord_line',
+      fields: {
+        amount: { type: 'number' },
+        ord: { type: 'master_detail', reference: 'ord' },
+      },
+    } as any);
+
+    const p = await engine.insert('ord', { name: 'ORD-1' });
+    // The read the undeclared roll-up would have made is never built, so this
+    // resolves rather than throwing INVALID_FIELD over `gone`.
+    await expect(engine.insert('ord_line', { ord: p.id, amount: 10 })).resolves.toBeTruthy();
+    // The declared roll-up still computes; the undeclared one stays unwritten.
+    expect(storeFor('ord').get(p.id).line_total).toBe(10);
+    expect(storeFor('ord').get(p.id).stale_rollup).toBeUndefined();
+  });
+
   it('recomputes when a child amount is updated', async () => {
     const p = await engine.insert('inv', { name: 'INV-2' });
     const l1 = await engine.insert('inv_line', { inv: p.id, amount: 10 });
@@ -752,8 +783,8 @@ describe('[#33795] grouped roll-up recompute', () => {
     expect(parentWrites).toHaveLength(3);
     for (const write of parentWrites) expect(Object.keys(write).sort()).toEqual(['id', 'line_count', 'line_total']);
     // One aggregate per summary field over all three parents (it was one per
-    // parent per field: six).
-    expect(aggregateReads('inv_line', before)).toBe(2);
+    // parent per field: six), and one more after the writes (#46117).
+    expect(aggregateReads('inv_line', before)).toBe(2 * 2);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 5, line_count: 2 });
     expect(storeFor('inv').get(b.id)).toMatchObject({ line_total: 7, line_count: 2 });
     expect(storeFor('inv').get(c.id)).toMatchObject({ line_total: 9, line_count: 2 });
@@ -767,6 +798,7 @@ describe('[#33795] grouped roll-up recompute', () => {
     await engine.insert('inv_line', { inv: a.id, amount: 10 });
     expect(hookRuns).toBe(1);
     const reads = log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_line');
+    // One question for both fields (#46215), and once more after the write (#46117).
     expect(reads).toHaveLength(2);
     // The one-parent aggregate's equality on the id, not a grouped `$in`.
     for (const read of reads) expect(JSON.stringify(read.ast?.where)).toContain(`"inv":"${a.id}"`);
@@ -882,9 +914,10 @@ describe('[#33795] deferSummaryRecompute: one roll-up batch', () => {
     });
     expect(answer).toBe('done');
     // One write per parent for the whole batch (outside a scope: one per row),
-    // and one grouped aggregate per summary field (outside: one per row per field).
+    // and one grouped aggregate per summary field (outside: one per row per
+    // field), and one more after the writes (#46117).
     expect(parentWrites).toHaveLength(3);
-    expect(aggregateReads(before)).toBe(2);
+    expect(aggregateReads(before)).toBe(2 * 2);
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 50, line_count: 2 });
     expect(storeFor('inv').get(b.id)).toMatchObject({ line_total: 70, line_count: 2 });
     expect(storeFor('inv').get(c.id)).toMatchObject({ line_total: 90, line_count: 2 });
@@ -1034,7 +1067,8 @@ describe('[#33795] deferSummaryRecompute: one roll-up batch', () => {
     // One recompute per child object for the batch, each one write per parent:
     // 3 parents x 2 child objects, where a per-row loop pays 6 rows x 2.
     expect(parentWrites).toHaveLength(6);
-    expect(log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_note').length).toBe(1);
+    // One aggregate over the notes, and one more after the writes (#46117).
+    expect(log.slice(before).filter((e) => e.op === 'find' && e.object === 'inv_note').length).toBe(2);
     for (const p of [a, b, c]) expect(storeFor('inv').get(p.id)).toMatchObject({ line_count: 2, note_count: 2 });
     expect(storeFor('inv').get(a.id)).toMatchObject({ line_total: 50 });
   });
@@ -1685,16 +1719,16 @@ describe('[#34465] a predicate update judges each matched row against the parent
     const a = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'gap' });
     const b = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'gap' });
     expect(inv(p.id).head_gap).toBe(20);
-    // The recompute's write computes the stored fields twice: `head_gap` reads the `headroom` the first pass moved.
+    // The recompute's write computes `headroom` first, whatever the declaration order.
     await engine.update('inv_line', { id: a.id, amount: 70 });
     expect(inv(p.id).head_gap).toBe(-10);
     expectRuleRefusal(await refusalOf(engine.update('inv_line', { id: b.id, amount: 70 })), 'invoice head gap below 0');
   });
 
-  it('predicate update: the stored pass runs twice, as the write runs it, so the field declared first reads the moved field and the second row is refused', async () => {
+  it('predicate update: the stored fields are computed in the order of the write, so the field declared first reads the moved field and the second row is refused', async () => {
     const p = await engine.insert('inv', { name: 'P', budget: 100 });
     await engine.insert('inv_line', [{ inv: p.id, amount: 40, tag: 'gap' }, { inv: p.id, amount: 40, tag: 'gap' }]);
-    // Computed once in declaration order, `head_gap` would read the stored `headroom` (20) and the rule admit both rows.
+    // Computed in declaration order, `head_gap` would read the stored `headroom` (20) and the rule admit both rows.
     expectRuleRefusal(await refusalOf(engine.update('inv_line', { amount: 70 }, { where: { inv: p.id }, multi: true })), 'invoice head gap below 0');
     expect(inv(p.id).head_gap).toBe(20);
   });
@@ -1720,24 +1754,22 @@ describe('[#34465] a predicate update judges each matched row against the parent
     expect(inv(p.id).peak).toBe(100);
   });
 
-  it('one by one (the reference answer), three rows: a chain declared against its reading order moves one write behind, so the third line reads 150 and is refused', async () => {
+  it('one by one (the reference answer): a chain declared against its reading order holds the total of each write, so the second line reads 150 and is refused', async () => {
     const p = await engine.insert('inv', { name: 'P' });
-    const a = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'x' });
-    const b = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'x' });
-    const c = await engine.insert('inv_line', { inv: p.id, amount: 40, tag: 'chain' });
-    // Totals 120 -> 150 -> 180: `chain_x` holds the total from one write before.
-    await engine.update('inv_line', { id: a.id, amount: 70 });
+    const a = await engine.insert('inv_line', { inv: p.id, amount: 60, tag: 'x' });
+    const b = await engine.insert('inv_line', { inv: p.id, amount: 60, tag: 'chain' });
     expect(inv(p.id).chain_x).toBe(120);
-    await engine.update('inv_line', { id: b.id, amount: 70 });
+    // [#46355] Total 120 -> 150: in declaration order `chain_x` still held 120 after this write.
+    await engine.update('inv_line', { id: a.id, amount: 90 });
     expect(inv(p.id).chain_x).toBe(150);
-    expectRuleRefusal(await refusalOf(engine.update('inv_line', { id: c.id, amount: 70 })), 'invoice chain at 150 or more');
+    expectRuleRefusal(await refusalOf(engine.update('inv_line', { id: b.id, amount: 90 })), 'invoice chain at 150 or more');
   });
 
-  it('predicate update, three rows: the chain is carried forward as one by one moves it, so the third row reads 150 and is refused', async () => {
+  it('predicate update: the chain moves with the total as one by one moves it, so the second row reads 150 and is refused', async () => {
     const p = await engine.insert('inv', { name: 'P' });
-    await engine.insert('inv_line', [{ inv: p.id, amount: 40, tag: 'x' }, { inv: p.id, amount: 40, tag: 'x' }, { inv: p.id, amount: 40, tag: 'chain' }]);
-    // Restarted from the stored row at every row, `chain_x` would read 120 at the third row and the rule admit.
-    expectRuleRefusal(await refusalOf(engine.update('inv_line', { amount: 70 }, { where: { inv: p.id }, multi: true })), 'invoice chain at 150 or more');
+    await engine.insert('inv_line', [{ inv: p.id, amount: 60, tag: 'x' }, { inv: p.id, amount: 60, tag: 'chain' }]);
+    expectRuleRefusal(await refusalOf(engine.update('inv_line', { amount: 90 }, { where: { inv: p.id }, multi: true })), 'invoice chain at 150 or more');
+    expect(inv(p.id).chain_x).toBe(120);
   });
 
   it('predicate update that reparents: the header a parent. predicate reads counts the rows moved before', async () => {
@@ -2670,7 +2702,7 @@ describe('[#44748] a roll-up onto an object the platform\'s own columns point at
     ['the first of two lookups to Users', 'sys_user', { person: lookup('sys_user'), reviewer: lookup('sys_user') }, { person: 'ann', reviewer: 'admin' }, 'person'],
     ['a user field declared after a lookup that holds several people', 'sys_user', { watchers: lookup('sys_user', { multiple: true }), person: { type: 'user' } }, { watchers: ['admin', 'ann'], person: 'ann' }, 'person'],
     ['a lookup beside a relabelled organization_id', 'sys_organization', { organization_id: lookup('sys_organization', { label: 'Company' }), client: lookup('sys_organization') }, { organization_id: 'admin', client: 'ann' }, 'client'],
-    ['a lookup to business units', 'sys_business_unit', { unit: lookup('sys_business_unit') }, { unit: 'ann', owning_business_unit_id: 'admin' }, 'unit'],
+    ['a lookup to business units', 'sys_business_unit', { unit: lookup('sys_business_unit') }, { unit: 'ann', owning_company_id: 'admin' }, 'unit'],
     ['a lookup to organizations', 'sys_organization', { client: lookup('sys_organization') }, { client: 'ann', organization_id: 'admin' }, 'client'],
   ])('counts through %s, not through the platform\'s column', async (_what, parent, fields, row, through) => {
     expect(await countOf(parent, fields, row)).toEqual({ through, ann: 1, admin: 0 });

@@ -74,7 +74,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       highlightFields: {
         label: "Highlight Fields",
-        helpText: "Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, cards, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish."
+        helpText: "Field names of this object, most important first — the first entry wins where only one fits (ADR-0085). Drives the default list and related-list columns, the phone cards of a list that declares no columns and of a related list that names none, the cards of a board that names neither card fields nor columns, child-record previews, the record hover card and the record picker. A name that is not a field of this object is refused at publish."
       },
       relatedLists: {
         label: "Related Lists",
@@ -82,7 +82,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       pinOverview: {
         label: "Pin Overview",
-        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
+        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. On, also when nothing is set: it pins wherever the page is wide enough and has other tabs. Off: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
       fieldTabs: {
         label: "Field Tabs",
@@ -541,18 +541,27 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Uniqueness scope (ADR-0120). Unset: not unique. The deprecated bare true (it means global) is not offered; an index that carries it keeps it until you pick a scope.",
         options: {
           global: "Global — one holder across the installation, over exactly these columns",
-          organization: "Organization — one holder per organization (the driver prepends the organization column)"
+          organization: "Organization — one holder per organization (the driver prepends the organization column)",
+          company: "Company — one holder per company, by the company each record names"
         }
       },
       ownership: {
         label: "Ownership",
         helpText: "Record-ownership model. Absent resolves to user.",
         options: {
-          user: "User — reassignable owner_id plus owning_business_unit_id",
-          business_unit: "Business unit — owning_business_unit_id only, no owner_id",
+          user: "User — reassignable owner_id plus owning_company_id",
+          business_unit: "Business unit — no owner_id",
           org: "Organization",
           none: "None — no per-record owner, neither anchor"
         }
+      },
+      owningCompany: {
+        label: "Owning Company",
+        helpText: "Which related records give a new record its company, e.g. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. A record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. Read once, when the record is created."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Lookup fields",
+        helpText: "Names of the lookup fields of this object, in the order they are asked. The first one that is filled and whose record has a company gives it to the new record."
       },
       sharingModel: {
         label: "Sharing Model",
@@ -641,7 +650,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       userActions: {
         label: "User Actions",
-        helpText: "Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object's records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only and better-auth only Export. An untouched switch writes nothing, so it reads off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry)."
+        helpText: "Which generic entries (New, Import, Edit, Delete, Export) UI clients offer on this object's records, overriding the managedBy default one entry at a time. An unset entry keeps that default: platform offers all five; config and system-data all but Import; engine-owned, append-only, synced and better-auth only Export. An untouched switch writes nothing: Export reads on, since every default offers it, and the others read off even where the default offers the entry. On an engine-owned or append-only object, turning an entry on also lets users make that write through the data API. Users still need the matching permission. Change Owner is not part of that matrix: its default follows the sharing model (see its entry)."
       },
       "userActions.create": {
         label: "Create",
@@ -677,7 +686,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "Buttons",
-        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
       },
       "actionLayout.list.more": {
         label: "More menu",
@@ -689,7 +698,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "Buttons",
-        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
       },
       "actionLayout.record.more": {
         label: "More menu",
@@ -701,7 +710,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "Buttons",
-        helpText: "Names of the actions shown as buttons, in this order, at most 3. An empty list moves every action to More."
+        helpText: "Names of the actions shown as buttons, in this order, at most 3. Left empty with nothing under More, the usual order picks the buttons; with names under More, every action is in More."
       },
       "actionLayout.selection.more": {
         label: "More menu",
@@ -912,6 +921,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           bar: "Bar",
           plain: "Plain"
         }
+      },
+      nullLabel: {
+        label: "Empty value text",
+        helpText: "Word shown where the value is empty, instead of a dash, e.g. Unlimited. Display only: the value stays empty in filters, reports and exports. A formula that cannot be computed is empty too and shows this word."
       },
       currencyConfig: {
         label: "Currency Config",
@@ -1310,6 +1323,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       handler: {
         label: "Handler",
         helpText: "Handler function name (deprecated — prefer `body`)"
+      },
+      batch: {
+        label: "Batch",
+        helpText: "Run once for all records of one insert, which the code reads in ctx.records, instead of once per record. Insert events only"
       },
       async: {
         label: "Async",
@@ -3253,6 +3270,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Reference Object",
         helpText: "The object a lookup param picks its record from."
       },
+      "params.checkAsCaller": {
+        label: "The person must be able to see the record",
+        helpText: "On: the action is refused when the person running it cannot see the record picked here. Off: any record is accepted, and the action's own code must check it."
+      },
       "params.defaultFromRow": {
         label: "Default From Row",
         helpText: "Prefill this input from the same field of the record the action runs on."
@@ -3987,15 +4008,15 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Error Handling",
-        helpText: "What to do when a node fails (fail, retry, continue)"
+        helpText: "What to do when a node fails (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "When a step fails",
-        helpText: "Stop ends the run with an error, and Continue does the same today. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again.",
+        helpText: "Stop ends the run with an error. Try again starts the whole flow over from its first step; a failure after a wait, an approval or a screen is not tried again. Continue marks the step as failed and goes on with the next one; a decision, an approval, a screen or a wait that fails still ends the run.",
         options: {
           fail: "Stop",
           retry: "Try again",
-          continue: "Continue"
+          continue_on_error: "Continue"
         }
       },
       "errorHandling.maxRetries": {

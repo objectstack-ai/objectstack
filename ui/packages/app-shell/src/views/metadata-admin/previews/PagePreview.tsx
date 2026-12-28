@@ -11,9 +11,9 @@
 
 import * as React from 'react';
 import { Database } from 'lucide-react';
-import { SchemaRenderer, PreviewModeProvider, RecordContextProvider, useObjectTranslation, useObjectLabel } from '@object-ui/react';
+import { SchemaRenderer, RecordContextProvider, useObjectTranslation, useObjectLabel } from '@object-ui/react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@object-ui/components';
-import { buildExpandFields } from '@object-ui/core';
+import { buildExpandFields, withRestOfPage } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { buildDefaultPageSchema, RecordMetaFooter } from '@object-ui/plugin-detail';
 import type { MetadataPreviewProps } from '../preview-registry.js';
@@ -28,6 +28,8 @@ import {
   type RecordDetailSectionLabels,
 } from '../../recordDetailSections.js';
 import { PageBlockCanvas, type CanvasRecordBinding } from './PageBlockCanvas.js';
+import { useReadOnlyCanvasDataSource } from './readOnlyCanvasDataSource.js';
+import { ReadOnlyPreview } from './ReadOnlyPreview.js';
 import { InterfaceListPage } from '../../InterfaceListPage.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { consoleApiFetch } from '../metadataClientFactory.js';
@@ -116,6 +118,8 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
   const designMode = !!(editing && onSelectionChange);
   const canEdit = designMode && !!onPatch;
   const selectedId = selection && selection.kind === 'block' ? selection.id : null;
+
+  const canvasDataSource = useReadOnlyCanvasDataSource(locale);
 
   // Permissions context, read here rather than inside the record-binding
   // effect below: an effect's DEPENDENCY ARRAY is evaluated during render, so
@@ -347,6 +351,15 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
       return schema;
     }
   }, [isSlotted, schema, draft, recordSchema, moreDetailsLabel, ungroupedLabel]);
+  // objectstack#45872 — the canvas draws the page's blocks one by one, so it is
+  // handed what the page draws in place of each block another one changes
+  // (`{ group: '*' }` in one details block, a group named in another). Read off
+  // the whole page: a slotted draft holds only its overrides.
+  const drawnBlocks = React.useMemo(() => {
+    const drawn = new Map<object, object>();
+    withRestOfPage(renderSchema, drawn);
+    return drawn;
+  }, [renderSchema]);
   /**
    * "Convert to full page" — the one explicit way a slotted record page takes
    * ownership of its whole layout. It writes the page the canvas shows — the
@@ -420,6 +433,9 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
   // The record a record page's blocks draw against, so detail/highlights/path/
   // alert render real data. `null` for non-record pages and for record pages
   // with no rows yet: the blocks then keep their existing placeholder.
+  // It carries the canvas's data source, so a block reads around the sample
+  // record as it does on the record page (a related list's rows, a tab's
+  // count) and writes nothing (`readOnlyCanvasDataSource.ts`).
   // The samples arrive after the first paint, so neither the binding nor the
   // picker may sit ABOVE the editing surface: an element that appears around it
   // makes React mount it again, which closed an open "Add block" picker. The
@@ -430,6 +446,7 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
         recordId: recordIdOf(selectedRecord),
         data: selectedRecord,
         objectSchema: recordSchema ?? undefined,
+        dataSource: canvasDataSource,
       }
     : null;
   const samplePicker = recordBinding ? (
@@ -459,10 +476,12 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
     return (
       <PreviewShell hint="page · interface">
         <PreviewErrorBoundary fallbackHint={tr('engine.pagePreview.interfaceFailed', locale)}>
-          <InterfaceListPage
-            page={draft as Record<string, unknown>}
-            onConfigChange={canEdit ? (patch) => onPatch!({ interfaceConfig: { ...(((draft as any).interfaceConfig) || {}), ...patch } }) : undefined}
-          />
+          <ReadOnlyPreview locale={locale}>
+            <InterfaceListPage
+              page={draft as Record<string, unknown>}
+              onConfigChange={canEdit ? (patch) => onPatch!({ interfaceConfig: { ...(((draft as any).interfaceConfig) || {}), ...patch } }) : undefined}
+            />
+          </ReadOnlyPreview>
         </PreviewErrorBoundary>
       </PreviewShell>
     );
@@ -546,6 +565,7 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
           onSelectionChange={onSelectionChange}
           locale={locale}
           recordBinding={recordBinding}
+          drawnBlocks={drawnBlocks}
         />
       </PreviewShell>
     );
@@ -567,22 +587,24 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
         )}
         {samplePicker}
         <div className="min-h-[200px] max-h-[70vh] overflow-auto p-4">
-          {recordBinding ? (
-            <RecordContextProvider {...recordBinding} embedded>
-              <PreviewModeProvider><SchemaRenderer schema={renderSchema as any} /></PreviewModeProvider>
-              {/* The record's provenance footer, once for the page, at its foot —
-                  as the runtime `RecordDetailView` draws it (objectui#12307): a
-                  `record:details` node reading the page's record no longer draws
-                  its own. Only where a sample record is bound. */}
-              <RecordMetaFooter
-                data={recordBinding.data}
-                objectSchema={recordSchema ?? undefined}
-                objectName={recordBinding.objectName}
-              />
-            </RecordContextProvider>
-          ) : (
-            <PreviewModeProvider><SchemaRenderer schema={renderSchema as any} /></PreviewModeProvider>
-          )}
+          <ReadOnlyPreview locale={locale}>
+            {recordBinding ? (
+              <RecordContextProvider {...recordBinding} embedded>
+                <SchemaRenderer schema={renderSchema as any} />
+                {/* The record's provenance footer, once for the page, at its foot —
+                    as the runtime `RecordDetailView` draws it (objectui#12307): a
+                    `record:details` node reading the page's record no longer draws
+                    its own. Only where a sample record is bound. */}
+                <RecordMetaFooter
+                  data={recordBinding.data}
+                  objectSchema={recordSchema ?? undefined}
+                  objectName={recordBinding.objectName}
+                />
+              </RecordContextProvider>
+            ) : (
+              <SchemaRenderer schema={renderSchema as any} />
+            )}
+          </ReadOnlyPreview>
         </div>
       </PreviewErrorBoundary>
     </PreviewShell>

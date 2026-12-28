@@ -3,9 +3,9 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
 import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/spec/kernel';
-import { appAutomationOwnerOf, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, withAppAutomationOwner, type RunCaller } from '@objectstack/core';
+import { appAutomationOwnerOf, markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, withAppAutomationOwner, withTriggeringRecord, type RunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
-import { readRootRun } from './root-run.js';
+import { readRootRun, triggeringRecordOfRun } from './root-run.js';
 import { runAgentChain } from './run-agent-chain.js';
 
 /**
@@ -726,7 +726,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     // this run's record writes (`reference_not_found`, as on the user path),
     // while `isSystem` keeps every authorization exemption below. Not an
     // authorable key; see `markFlowWriteReferenceCheck` (@objectstack/core).
-    const elevated = markFlowWriteReferenceCheck<RunDataContext>(withAppAutomationOwner<RunDataContext>({
+    const elevated = markFlowWriteReferenceCheck<RunDataContext>(withTriggeringRecord(withAppAutomationOwner<RunDataContext>({
       isSystem: true,
       actor,
       // #5494 — elevation is not anonymity. When the trigger resolved a user
@@ -821,7 +821,9 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
       ...(agentChain !== undefined ? { agentChain } : {}),
       // Whose flow this run is, beside the run id that says it is a flow's
       // (`flow-body-owner.ts`): the ledger an app owns takes that app's inserts.
-    }, appAutomationOwnerOf(context)));
+      // Beside it, the record that set the run off: whose company a record the
+      // run creates is, where nothing nearer says ({@link triggeringRecordOfRun}).
+    }, appAutomationOwnerOf(context)), triggeringRecordOfRun(context)));
     // Wherever the run's own user is not its caller — a decided segment (its
     // user is the decider, attribution only), a run recorded as begun for no
     // caller, in every segment, and a child run of either — the run carries

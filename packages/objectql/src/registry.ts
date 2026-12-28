@@ -9,7 +9,6 @@ import {
   AUDIT_FIELD_DEFS,
   TENANT_SCOPE_FIELD_DEF,
   OWNER_FIELD_DEF,
-  OWNING_BUSINESS_UNIT_FIELD_DEF,
   QUEUE_FIELD_DEF,
   ITEM_KEY_DISCRIMINATORS,
   readDiscriminatorValue as discriminatorValue,
@@ -37,6 +36,7 @@ import { postureEnforcesWall } from '@objectstack/spec/security';
 import { provisionSearchCompanion } from './search-companion.js';
 import { provisionSyncProvenanceIndex, syncProvenanceColumnAdditions } from './sync-provenance-index.js';
 import type { ExtensionPlacementNote } from './registry-extension-placement.js';
+import { provisionOwningCompanyColumn } from './owning-company-declaration.js';
 import { ObjectStackManifest, InstalledPackage, type InstalledPackageSource, customizationBasePackageId, type NamespaceObjectNameClash } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
 // [ADR-0130 D1] The ONE derivation of the key a package is installed under
@@ -131,11 +131,11 @@ import {
   DEFAULT_RECORD_PAGE_CONFLICT_CODE, DUPLICATE_ARTIFACT_OBJECT_NAME_CODE, EXTENDED_OBJECTS_LISTED,
   EXTENSION_DEFAULT_ROW_SCOPE_REFUSED_CODE, EXTENSION_MEMBERSHIP_KEYS_REFUSED_CODE, FIND_BOUND_ACTION_COLLISIONS,
   MISPLACED_DEFAULT_PAGE_CODE, NAMESPACE_CONFLICT_CODE, NO_PACKAGE_REFERRER, OBJECT_FIELD_TYPE_REFUSED_CODE,
-  OBJECT_OWNERSHIP_CONFLICT_CODE, OBJECT_QUEUE_COLUMN_REFUSED_CODE, OWNING_BUSINESS_UNIT_FIELD, QUEUE_FIELD,
+  OBJECT_OWNERSHIP_CONFLICT_CODE, OBJECT_QUEUE_COLUMN_REFUSED_CODE, QUEUE_FIELD,
   RESERVED_NAMESPACES, SECURITY_CATALOG_NAME_RULE, VALIDATION_RULE_COPY_REFUSED_CODE, applyFieldPatches,
   bareNameColdBootWarning, bareNameConflictLine, bareNameReasonFor, bundleBaseKey, carriesTenantScopeColumn,
   coldBootConflictMessage, collectBundle, declaresTenantIndex, mergeValidationsByName, overlaySlotEntriesOf,
-  overlaySlotKey, packageBodySlot, parseOverlaySlotKey, parsePackageAction, picklistReferrerOf, sameActionDeclaration,
+  overlaySlotKey, packageBodySlot, parseOverlaySlotKey, parsePackageAction, picklistReferrerOf, isShippedActionInForce,
   packageActionSlotEntriesOf, packageActionsOf, packagelessActionOwnerKey, sameHolder, shadowedCodeArtifact, storedRowCollisionWarning, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
 } from './registry-top-level.js';
 import type {
@@ -372,17 +372,6 @@ export const REGISTRY_LOG_LEVELS: readonly RegistryLogLevel[] = [
  *     opt-out is harmless (a spare nullable column), whereas forgetting to
  *     ADD ownership — the failure mode we are eliminating — silently breaks
  *     every owner-keyed feature.
- *   - `owning_business_unit_id` — [ADR-0117 D1] record-level ORG-UNIT
- *     ownership (lookup to `sys_business_unit`): the tier between `owner_id`
- *     (a person) and `organization_id` (a tenant). Injected on the same
- *     objects `owner_id` is, PLUS the `ownership: 'business_unit'` tier which
- *     has an owning unit but deliberately no owning person (inventory, asset
- *     ledgers, departmental budgets). Withheld for `org` / `none` exactly like
- *     `owner_id`. Shaped like `organization_id`, not like `owner_id`
- *     (`readonly: true`, `hidden: true`): it is a SERVER-STAMPED scope anchor,
- *     and the stamping middleware (ADR-0117 D2/D4) has not landed — so the
- *     column is provisioned but inert. See {@link applySystemFields}' injection
- *     site for why that shape presumes nothing about the undecided D2 policy.
  */
 /**
  * [#6562] The column-definition tables — `AUDIT_FIELD_DEFS` and the three
@@ -399,7 +388,7 @@ export const REGISTRY_LOG_LEVELS: readonly RegistryLogLevel[] = [
  * two field sets, and nothing telling the caller which it had received. The read
  * exits and this injection now derive one answer from one table.
  */
-export { AUDIT_FIELD_DEFS, TENANT_SCOPE_FIELD_DEF, OWNER_FIELD_DEF, OWNING_BUSINESS_UNIT_FIELD_DEF, QUEUE_FIELD_DEF };
+export { AUDIT_FIELD_DEFS, TENANT_SCOPE_FIELD_DEF, OWNER_FIELD_DEF, QUEUE_FIELD_DEF };
 
 /**
  * [#7865] Injected-column PROVENANCE — the registry face of the 2026-08-12
@@ -528,43 +517,29 @@ export function applySystemFields(
   // is set — config/append-only/system/platform; `better-auth` already
   // returned above), the `sys_*` namespace, or an explicit opt-out via
   // `ownership: 'business_unit' | 'org' | 'none'` on the schema (Dataverse-style
-  // — catalog / junction tables, plus D1's unit-owned tier, which takes the BU
-  // anchor instead). Note this is the SAFE default direction: forgetting the
-  // opt-out leaves a harmless spare column, whereas the old opt-IN model let
-  // authors silently ship objects with no working ownership at all.
+  // — catalog / junction tables, and records a unit owns). Note this is the
+  // SAFE default direction: forgetting the opt-out leaves a harmless spare
+  // column, whereas the old opt-IN model let authors silently ship objects with
+  // no working ownership at all.
   // `ownership` is a declared ObjectSchema field (record-ownership model), read
   // off the typed schema by the plan — no `as any` (#3175).
-  //
-  // [ADR-0117 D1 / #5677] The plan treats the value as a `string`, not the
-  // enum, on purpose: it is also called on pre-parse input. That widening is
-  // what let the engine recognise D1's fourth tier `'business_unit'` BEFORE the
-  // schema could emit it — the ordering #5677 → #5678 exists to guarantee, since
-  // a tier the schema emits first would be judged by a no-overlap literal test
-  // and get the INVERSE of what D1 declares. As of #5678 the spec enum reads
-  // `'user' | 'business_unit' | 'org' | 'none'` and the tier is authorable.
   //
   // [ADR-0117 D1 / #5677] The ownership decision is a POSITIVE LIST, deliberately
   // — it used to read `ownership !== 'org' && ownership !== 'none'`, i.e. a
   // DENY-list, so ANY value outside the two exclusions fell through to "inject
-  // `owner_id`". That default was safe only while the enum had exactly three
-  // members: D1's `business_unit` tier means "owned by a UNIT, not a person"
-  // (`owner_id` ❌, `owning_business_unit_id` ✅), and under the deny-list it
-  // would have been stamped with `owner_id` — the exact inverse. The same
-  // argument applies to any FIFTH tier a later ADR adds, which is why the list
-  // stays positive rather than being "completed" to the current enum.
+  // `owner_id`", `'business_unit'` (a record owned by a UNIT, not a person)
+  // included. The same argument applies to any later value, which is why the
+  // list stays positive rather than being "completed" to the current enum.
   //
-  // The `sys_*` / `managedBy` ineligibility and the per-tier table
+  // The `sys_*` / `managedBy` ineligibility and the per-value table
   //
-  //   ownership        owner_id   owning_business_unit_id
-  //   undefined/user      ✅              ✅
-  //   business_unit       ❌              ✅
-  //   org                 ❌              ❌
-  //   none                ❌              ❌
+  //   ownership                    owner_id   owning_company_id   queue
+  //   undefined/user                  ✅             ✅             ✅
+  //   business_unit / org / none      ❌             ❌             ❌
   //
   // all live in `resolveInjectedSystemColumns` now, so the author-time linter
   // reaches the same verdict instead of guessing (#5378).
   const wantOwner = plan.owner;
-  const wantOwningBusinessUnit = plan.owningBusinessUnit;
   // [ADR-0142 D3] The queue column rides with the owner anchor (the plan's
   // `queue` is its `owner`): "sits in Q" is `queue == Q AND owner_id IS NULL`.
   const wantQueue = plan.queue;
@@ -581,7 +556,7 @@ export function applySystemFields(
   // `systemFields.tenant` only, so `systemFields: false` leaves the wall live).
   // Returning `schema` here was the last exit that decided the index by NOT
   // asking, which is how the withholding survived #8375's convergence.
-  if (!wantTenant && !wantAudit && !wantOwner && !wantOwningBusinessUnit && !wantQueue && !plan.sync) {
+  if (!wantTenant && !wantAudit && !wantOwner && !wantQueue && !plan.sync) {
     return provisionTenantScopeIndex(schema, opts);
   }
 
@@ -662,40 +637,8 @@ export function applySystemFields(
     additions.owner_id = { ...OWNER_FIELD_DEF };
   }
 
-  // [ADR-0117 D1] Record-level business-unit ownership. Shaped after
-  // `organization_id` (server-stamped scope anchor), NOT after `owner_id`
-  // (a user-assignable business field) — the two differ in exactly the keys
-  // that decide who may write and whether it renders:
-  //
-  //   • `readonly: true` — D3 requires the value to be derived and validated
-  //     server-side (`record.organization_id` must equal the unit's org), so a
-  //     client-supplied value is overwritten, never trusted. Reassignment is a
-  //     TRANSFER-class operation gated on `allowTransfer` (D4), which has not
-  //     landed; until it does, no client write path may set this column.
-  //   • `hidden: true` — nothing stamps the column yet (D2's policy is
-  //     undecided, D8's backfill unwritten), so it is provisioned-but-inert.
-  //     Surfacing a permanently-NULL lookup on every business object's layout
-  //     would advertise a capability the runtime does not deliver (Prime
-  //     Directive #10). Presentation is a one-key flip for the PR that lands
-  //     stamping — a capability grant is not.
-  //   • `required: false` — nullable, like every other injected column.
-  //
-  // ⚠️ None of the three presumes ADR-0117 D2 (`pinned`/`follow_owner`/
-  // `transferable`), which is NOT YET RULED. They are the fail-closed shape:
-  // they grant no capability, so every D2 outcome remains reachable. D2's
-  // `owningBusinessUnit.required` is an INSERT-time rejection rule, not column
-  // nullability — it cannot be read off this definition either. `system: true`
-  // writes (the future stamping middleware, seeds) are checked downstream of
-  // `readonly`, so the flag blocks clients without blocking the platform —
-  // exactly how `organization_id` is stamped today.
-  //
-  // No index: the hierarchical predicate that would use one (`… IN (units)`,
-  // D6) ships with the enterprise scope resolver. An index on a column nothing
-  // writes and nothing filters is dead weight — the same reasoning that gates
-  // `organization_id`'s index on `multiTenant`.
-  if (wantOwningBusinessUnit && !schema.fields?.[OWNING_BUSINESS_UNIT_FIELD]) {
-    additions[OWNING_BUSINESS_UNIT_FIELD] = { ...OWNING_BUSINESS_UNIT_FIELD_DEF };
-  }
+  // [ADR-0117] The company a record belongs to rides with the owner anchor.
+  if (plan.owningCompany) provisionOwningCompanyColumn(schema, additions, overrides);
 
   // [ADR-0142 D3] The ownership-queue column: the queue machine name a record
   // with no owner SITS IN, and an owned record's home queue. Text, not a lookup
@@ -3056,9 +2999,9 @@ export class SchemaRegistry {
     return (ObjectRegistrationFacet.attachBoundActions<T>).call(objectRegistrationHost.of(this), body, layer);
   }
 
-  private boundServedActions(): any[] {
+  private boundServedActions(includeWithheld?: boolean): any[] {
     // [#33949 codemod] The body moved to `registry-object-registration.ts`, its docblock with it (see `ObjectRegistrationHost`).
-    return ObjectRegistrationFacet.boundServedActions.call(objectRegistrationHost.of(this));
+    return ObjectRegistrationFacet.boundServedActions.call(objectRegistrationHost.of(this), includeWithheld);
   }
 
   private boundCodeActions(): any[] {
@@ -3087,7 +3030,7 @@ export class SchemaRegistry {
    * the object's own (rung 1 before rung 2, so {@link attachBoundActions}
    * skips the name) or another package's bound action attached first.
    *
-   * A pair that is the same declaration ({@link sameActionDeclaration}) is not
+   * A pair that is the same declaration ({@link isShippedActionInForce}) is not
    * a collision: a same-stack merge leaves a copy on the object beside the
    * top-level item, and one declaration can be shipped by two packages or
    * re-bridged under another package's stamp. Nothing here changes what is
@@ -3110,7 +3053,7 @@ export class SchemaRegistry {
       if (fqn === undefined) continue; // no target at all: findUnboundActionTargets' case
       const served = (this.resolveObject(fqn) as { actions?: unknown } | undefined)?.actions;
       const listed: any = Array.isArray(served) ? served.find((a: any) => a?.name === action.name) : undefined;
-      if (listed === undefined || listed === action || sameActionDeclaration(listed, action)) continue;
+      if (listed === undefined || listed === action || isShippedActionInForce(listed, action)) continue;
       const servedPackageId: string | undefined = isCodeArtifactBody(listed)
         ? listed._packageId
         : this.getObjectOwner(fqn)?.packageId;
@@ -3757,17 +3700,25 @@ export class SchemaRegistry {
   }
 
   /**
-   * [#28574] Withdraw ONE package's `'extend'` contribution to an object — the
-   * delete of that package's `object_extension` item. The owner, the overlay
-   * layer and every other package's extension stay exactly where they are; a
-   * package's whole set leaves with {@link unregisterObjectsByPackage}.
-   *
-   * @returns whether a contribution was removed (idempotent: `false` when the
-   *   package contributes no extension to the object).
+   * [#28574] Withdraw ONE package's `'extend'` contribution (the delete of its
+   * `object_extension` item). Owner, overlay and every other package's extension
+   * stay put; a package's whole set leaves with {@link unregisterObjectsByPackage}.
+   * @returns whether a contribution was removed (`false` if none; idempotent).
    */
   withdrawObjectExtension(name: string, packageId: string): boolean {
-    // [#33949 codemod] The body moved to `registry-platform-global.ts` (see `PlatformGlobalHost`).
     return PlatformGlobalFacet.withdrawObjectExtension.call(platformGlobalHost.of(this), name, packageId);
+  }
+
+  /**
+   * [ADR-0168 D4.7] Mark the package's `'extend'` layer of `name` not read
+   * (`_unreadableBody`) in place — priority and fold position unchanged, found
+   * under the key it is filed under ({@link registerObjectExtension}); off at its
+   * next registration or withdrawal, and a refused run puts the unmarked layer back.
+   * @returns `true` if a standing layer was marked (idempotent), else `false` — the
+   *   package contributes no `'extend'` layer and the caller marks it itself.
+   */
+  markObjectExtensionUnread(name: string, packageId: string): boolean {
+    return PlatformGlobalFacet.markObjectExtensionUnread.call(platformGlobalHost.of(this), name, packageId);
   }
 
   /**
@@ -5379,7 +5330,7 @@ export class SchemaRegistry {
 
   /**
    * Merge editable manifest fields (name / description / version /
-   * dependencies) into an installed package — the in-memory half of
+   * dependencies / syncable) into an installed package — the in-memory half of
    * `PATCH /packages/:id`.
    *
    * Only the human-editable fields are touched: `id` is identity (never
@@ -5400,7 +5351,7 @@ export class SchemaRegistry {
    */
   updatePackageManifest(
     id: string,
-    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> },
+    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean },
   ): InstalledPackage | undefined {
     // [#33949 codemod] The body moved to `registry-packages.ts` (see `PackagesHost`).
     return PackagesFacet.updatePackageManifest.call(packagesHost.of(this), id, patch);

@@ -74,7 +74,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       highlightFields: {
         label: "ハイライト項目",
-        helpText: "このオブジェクトの項目名を重要な順に並べます。1 つしか表示できない場所では先頭の項目が使われます（ADR-0085）。既定の一覧列と関連リストの列、カード、子レコードのプレビュー、レコードのホバーカード、レコードの選択画面を決めます。このオブジェクトの項目でない名前は公開時に拒否されます。"
+        helpText: "このオブジェクトの項目名を重要な順に並べます。1 つしか表示できない場所では先頭の項目が使われます（ADR-0085）。既定の一覧列と関連リストの列、列を宣言していないリストと列を指定していない関連リストのスマートフォンでのカード、カードの項目も列も指定していないボードのカード、子レコードのプレビュー、レコードのホバーカード、レコードの選択画面を決めます。このオブジェクトの項目でない名前は公開時に拒否されます。"
       },
       relatedLists: {
         label: "レコードページのタブ",
@@ -82,7 +82,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       pinOverview: {
         label: "概要を固定",
-        helpText: "デスクトップの広いレコードページで、概要（レコード自身の項目）を左の列に固定し、他のタブをその横に並べるかどうか。未設定：ページが十分に広く他のタブがあれば、これまでどおり固定されます。触れていないスイッチは何も書き込まないため、オフと表示されていてもページは固定されたままです。一度オフに設定すると：デスクトップの全画面ページはどの幅でも固定されず、概要が最初のタブとして既定で開き、項目は幅に合わせて最大 3 列で並びます。概要に関連テーブルがある場合も同じです。サイドプレビューとスマートフォンはどちらでも同じ表示です。"
+        helpText: "デスクトップの広いレコードページで、概要（レコード自身の項目）を左の列に固定し、他のタブをその横に並べるかどうか。オン（未設定のときもオン）：ページが十分に広く他のタブがあれば固定されます。オフ：デスクトップの全画面ページはどの幅でも固定されず、概要が最初のタブとして既定で開き、項目は幅に合わせて最大 3 列で並びます。概要に関連テーブルがある場合も同じです。サイドプレビューとスマートフォンはどちらでも同じ表示です。"
       },
       fieldTabs: {
         label: "フィールドタブ",
@@ -541,18 +541,27 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "一意性のスコープ（ADR-0120）。未設定の場合は一意ではありません。非推奨の裸の true（global を意味します）は選択肢にありません。true を持つインデックスは、スコープを選ぶまでその値を保持します。",
         options: {
           global: "グローバル — インストール全体で 1 件、ちょうどこれらの列に対して",
-          organization: "組織 — 組織ごとに 1 件（ドライバーが組織列を先頭に追加）"
+          organization: "組織 — 組織ごとに 1 件（ドライバーが組織列を先頭に追加）",
+          company: "会社 — 会社ごとに 1 件（各レコードが示す会社で判定）"
         }
       },
       ownership: {
         label: "所有権モデル",
         helpText: "レコードの所有権モデル。未設定の場合は user として解決されます。",
         options: {
-          user: "ユーザー — 再割り当て可能な owner_id と owning_business_unit_id",
-          business_unit: "事業部門 — owning_business_unit_id のみ、owner_id なし",
+          user: "ユーザー — 再割り当て可能な owner_id と owning_company_id",
+          business_unit: "事業部門 — owner_id なし",
           org: "組織",
           none: "なし — レコードごとの所有者なし、どちらのアンカーもなし"
         }
+      },
+      owningCompany: {
+        label: "所属会社の取得元",
+        helpText: "新しいレコードの会社をどの関連レコードから取るか。例: { \"inheritFrom\": [\"sales_order\", \"contract\"] }。このオブジェクトのこれらの参照フィールドを順に確認し、入力済みでレコードに会社がある最初のものを採用します。なければ所有者の会社になります。未設定の場合、明細は主レコードの会社、その他のレコードは所有者の会社になります。フローまたはフックがシステムとして作成するレコードは、所有者の会社より先に、起点となったレコードの会社を採用します。レコードの作成時に一度だけ読み取られます。"
+      },
+      "owningCompany.inheritFrom": {
+        label: "参照フィールド",
+        helpText: "このオブジェクトの参照フィールドの名前を、確認する順に並べます。入力済みでレコードに会社がある最初のものが、新しいレコードの会社になります。"
       },
       sharingModel: {
         label: "共有モデル",
@@ -641,7 +650,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       userActions: {
         label: "ユーザー操作",
-        helpText: "UI クライアントがこのオブジェクトのレコードで提供する汎用の入口（新規、インポート、編集、削除、エクスポート）を、managedBy の既定から 1 項目ずつ上書きします。未設定の項目は既定のままで、platform は 5 つすべて、config と system-data はインポート以外すべて、engine-owned、append-only、better-auth はエクスポートのみを提供します。一度も操作していないスイッチは何も書き込まないため、既定で提供される項目でもオフと表示されます。engine-owned または append-only のオブジェクトでは、項目をオンにすると、ユーザーはその書き込みをデータ API 経由でも行えるようになります。ユーザーには引き続き対応する権限が必要です。所有者の変更はこのマトリクスに含まれません。既定は共有モデルに従います（その項目を参照）。"
+        helpText: "UI クライアントがこのオブジェクトのレコードで提供する汎用の入口（新規、インポート、編集、削除、エクスポート）を、managedBy の既定から 1 項目ずつ上書きします。未設定の項目は既定のままで、platform は 5 つすべて、config と system-data はインポート以外すべて、engine-owned、append-only、synced、better-auth はエクスポートのみを提供します。一度も操作していないスイッチは何も書き込みません。エクスポートはどの既定でも提供されるためオンと表示され、その他は既定で提供される項目でもオフと表示されます。engine-owned または append-only のオブジェクトでは、項目をオンにすると、ユーザーはその書き込みをデータ API 経由でも行えるようになります。ユーザーには引き続き対応する権限が必要です。所有者の変更はこのマトリクスに含まれません。既定は共有モデルに従います（その項目を参照）。"
       },
       "userActions.create": {
         label: "作成",
@@ -677,7 +686,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.list.pinned": {
         label: "ボタン",
-        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。空のリストにすると、すべてのアクションが「その他」に入ります。"
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。ここと「その他」の両方が空欄の場合は、アクションの通常の順序に従ってボタンを選びます。ここが空欄で「その他」に名前がある場合は、すべてのアクションが「その他」に入ります。"
       },
       "actionLayout.list.more": {
         label: "「その他」メニュー",
@@ -689,7 +698,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record.pinned": {
         label: "ボタン",
-        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。空のリストにすると、すべてのアクションが「その他」に入ります。"
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。ここと「その他」の両方が空欄の場合は、アクションの通常の順序に従ってボタンを選びます。ここが空欄で「その他」に名前がある場合は、すべてのアクションが「その他」に入ります。"
       },
       "actionLayout.record.more": {
         label: "「その他」メニュー",
@@ -701,7 +710,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection.pinned": {
         label: "ボタン",
-        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。空のリストにすると、すべてのアクションが「その他」に入ります。"
+        helpText: "ボタンとして表示するアクションの名前です。この順に最大 3 個まで表示します。ここと「その他」の両方が空欄の場合は、アクションの通常の順序に従ってボタンを選びます。ここが空欄で「その他」に名前がある場合は、すべてのアクションが「その他」に入ります。"
       },
       "actionLayout.selection.more": {
         label: "「その他」メニュー",
@@ -912,6 +921,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           bar: "バー",
           plain: "プレーン"
         }
+      },
+      nullLabel: {
+        label: "空の値の表示文字",
+        helpText: "値が空のときにダッシュの代わりに表示する言葉（例：無制限）。表示のみ：フィルター、レポート、エクスポートでは値は空のままです。計算できない数式も空になり、この言葉が表示されます。"
       },
       currencyConfig: {
         label: "通貨設定",
@@ -1310,6 +1323,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       handler: {
         label: "ハンドラー",
         helpText: "ハンドラー関数名（非推奨 — `body` を推奨）"
+      },
+      batch: {
+        label: "一括",
+        helpText: "1 回の新規登録のすべてのレコードに対して 1 回だけ実行します。コードは ctx.records から読み取ります。新規登録イベントのみ"
       },
       async: {
         label: "非同期",
@@ -3253,6 +3270,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "参照オブジェクト",
         helpText: "参照のパラメーターがレコードを選ぶオブジェクト。"
       },
+      "params.checkAsCaller": {
+        label: "実行者がレコードを閲覧できること",
+        helpText: "オン：実行者がここで選んだレコードを閲覧できない場合、アクションは拒否されます。オフ：どのレコードも受け付け、アクション自身のコードが確認する必要があります。"
+      },
       "params.defaultFromRow": {
         label: "行から既定値を取得",
         helpText: "アクションの対象レコードの同じ項目からこの入力を事前に埋めます。"
@@ -3987,15 +4008,15 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "エラー処理",
-        helpText: "ノード失敗時の処理（fail, retry, continue）"
+        helpText: "ノード失敗時の処理（fail, retry, continue_on_error）"
       },
       "errorHandling.strategy": {
         label: "ステップが失敗したとき",
-        helpText: "「停止」はエラーで実行を終えます。「続行」も現在は同じ動作です。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。",
+        helpText: "「停止」はエラーで実行を終えます。「再試行」はフロー全体を最初のステップからやり直します。待機、承認、画面の後の失敗は再試行しません。「続行」はそのステップを失敗として記録し、次のステップに進みます。ただし、判断、承認、画面、待機のステップが失敗した場合は実行を終えます。",
         options: {
           fail: "停止",
           retry: "再試行",
-          continue: "続行"
+          continue_on_error: "続行"
         }
       },
       "errorHandling.maxRetries": {

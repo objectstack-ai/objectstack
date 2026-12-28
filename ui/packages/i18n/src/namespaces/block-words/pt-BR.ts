@@ -21,6 +21,7 @@ const pt = {
     sourcesUsed_many: '{{count}} de fontes usadas',
     sourcesUsed_other: '{{count}} fontes usadas',
     parameters: 'Parâmetros',
+    notSentInPreview: 'As mensagens são enviadas apenas na página real, não nesta pré-visualização.',
     decision: {
       submitting: 'Enviando a decisão…',
       approving: 'Enviando a aprovação…',

@@ -34,6 +34,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "オブジェクト",
         help: "レコードが変更されたときにこの Webhook を送信するオブジェクト。"
       },
+      record_company_id: {
+        label: "会社",
+        help: "この会社に属するレコードの変更だけを送信します。配下の会社のレコードは含みません。空のままにすると、すべてのレコードの変更を送信します。グループの最上位のユニットは選択できません。"
+      },
       triggers: {
         label: "トリガー",
         help: "この Webhook を送信するレコードの変更。一括のオプションは多数のレコードをまとめて更新または削除したときに発生し、レコードそのものではなく変更された件数を送信します。",
@@ -126,6 +130,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       active_webhook_has_trigger: {
         message: "トリガーを 1 つ以上選択してください。トリガーのない有効な Webhook は何も送信しません。トリガーなしのまま残す場合は、「有効」をオフにしてください。"
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "会社を限定した Webhook では一括のトリガーを使用できません。一括の変更が伝えるのは変更された件数だけで、どの会社のレコードかは伝えません。一括のトリガーを外すか、「会社」を空にしてください。"
       }
     },
     _relatedLists: {

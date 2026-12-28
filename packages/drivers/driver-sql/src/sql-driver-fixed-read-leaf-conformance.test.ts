@@ -304,7 +304,7 @@ function declareFixedReadLeafSweep(cell: DialectCell): void {
         const inner = sql.slice(sql.toLowerCase().indexOf('(select'));
         expect(sql.match(/organization_id/g)).toHaveLength(1);
         expect(inner).not.toMatch(/organization_id/);
-        expect(inner.toLowerCase()).toMatch(/is not null and .record_id. <> /);
+        expect(inner.toLowerCase()).toMatch(cell.id === 'pg' ? /is not null and nullif\("record_id", \$\d+\) = "record_id"\)/ : /is not null and .record_id. <> /);
         expect(bindings).toEqual(expect.arrayContaining([DOC, 'user', 'u1', '', 'org_a']));
         // No per-id parameter, whatever the grants hold: the inner read's four and the wall's one.
         expect(bindings).toHaveLength(5);
@@ -1312,8 +1312,8 @@ const COMPILED: Record<string, { read: string; write: string }> = {
     write: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
   },
   pg: {
-    read: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "recipient_id" = $3 and "record_id" is not null and "record_id" <> $4)',
-    write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "recipient_id" = $3 and "access_level" in ($4, $5) and "record_id" is not null and "record_id" <> $6)',
+    read: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "recipient_id" = $3 and "record_id" is not null and NULLIF("record_id", $4) = "record_id")',
+    write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "recipient_id" = $3 and "access_level" in ($4, $5) and "record_id" is not null and NULLIF("record_id", $6) = "record_id")',
   },
   mysql: {
     read: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `record_id` is not null and `record_id` <> ?)',
@@ -1338,8 +1338,8 @@ const UNIT_COMPILED: Record<string, { read: string; write: string }> = {
     write: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
   },
   pg: {
-    read: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "source" = $3 and "organization_id" = $4 and "recipient_id" in ($5, $6) and "record_id" is not null and "record_id" <> $7)',
-    write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "source" = $3 and "organization_id" = $4 and "recipient_id" in ($5, $6) and "access_level" in ($7, $8) and "record_id" is not null and "record_id" <> $9)',
+    read: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "source" = $3 and "organization_id" = $4 and "recipient_id" in ($5, $6) and "record_id" is not null and NULLIF("record_id", $7) = "record_id")',
+    write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "source" = $3 and "organization_id" = $4 and "recipient_id" in ($5, $6) and "access_level" in ($7, $8) and "record_id" is not null and NULLIF("record_id", $9) = "record_id")',
   },
   mysql: {
     read: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `record_id` is not null and `record_id` <> ?)',

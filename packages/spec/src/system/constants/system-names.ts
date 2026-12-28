@@ -187,53 +187,36 @@ export const SystemFieldName = {
   /** Record owner (lookup to user). INJECTED unless `ownership: 'business_unit' | 'org' | 'none'`. */
   OWNER_ID: 'owner_id',
   /**
-   * Record-level business-unit ownership — the middle tier between
-   * {@link SystemFieldName.OWNER_ID} (a person) and
-   * {@link SystemFieldName.ORGANIZATION_ID} (the tenant wall): *which department
-   * / legal entity does this row belong to*. A lookup to `sys_business_unit`.
+   * The business unit a record belongs to: a name kept for an APPLICATION's own
+   * field. **NOT INJECTED**, on any object, whatever its `ownership`. The
+   * platform added the column from 17.0.0 to 19.0.0, never wrote it, and
+   * stopped by ADR-0117's 2026-12-25 ruling: which department a record belongs
+   * to is read from where its owner is now, and no second copy is stored. A
+   * column an earlier version created stays in the database with its values.
    *
-   * **INJECTED** (ADR-0117 D1, landed in #5677) — `applySystemFields` provisions
-   * the column on every ownership-eligible object. Withheld on `managedBy` /
-   * `sys_*` tables and under `ownership: 'org' | 'none'`. Note its reach is
-   * WIDER than {@link SystemFieldName.OWNER_ID}'s rather than identical to it:
-   * it also covers `ownership: 'business_unit'`, the tier that carries this
-   * anchor and deliberately no owning person. The per-object derivation both the
-   * engine and author-time lint read is `resolveInjectedSystemColumns`
-   * (`@objectstack/spec/data`) — its table, not this sentence, is the authority
-   * on the per-tier answer.
+   * An application that records a unit on its rows declares the field itself and
+   * may use this name. The entry stays so that the spelling has one reference
+   * and consumers do not invent their own (`business_unit_id`, `bu_id`,
+   * `dept_id` …). A reader that means "the platform's own columns" wants
+   * {@link PLATFORM_SYSTEM_FIELD_NAMES}, which leaves this name out.
    *
-   * The unit-owned TIER is **authorable** as of #5678: `ObjectSchema`'s
-   * `ownership` enum reads `'user' | 'business_unit' | 'org' | 'none'`, so an
-   * author can declare `ownership: 'business_unit'` and get this column with no
-   * `owner_id` — D1's row, end to end. It was deliberately REJECTED until then,
-   * and the ordering mattered: #5677 had to flip the injection judgement to an
-   * allow-list FIRST, or the tier's first appearance would have been stamped
-   * `owner_id` — the inverse of what it means. Both directions of that sequence
-   * are pinned in `packages/spec/src/data/object.test.ts`.
-   *
-   * The column is still provisioned but **inert**: it is shaped after
-   * `organization_id` (`readonly`, `hidden`), not after `owner_id`, because it
-   * is a server-stamped scope anchor — and the stamping middleware (ADR-0117
-   * D2/D4) has not landed, so nothing writes a value yet. See
-   * `applySystemFields`' injection site (`packages/objectql/src/registry.ts`)
-   * for why that shape presumes nothing about the undecided D2 policy.
-   *
-   * The NAME was reserved here by ADR-0117 (Accepted, D1/D3 scoped) ahead of the
-   * injection so the canonical spelling had one reference from the start, and so
-   * consumers stopped inventing their own (`business_unit_id`, `bu_id`,
-   * `dept_id` …) — the drift mode framework#4330 / cloud#982 already paid for
-   * with `tenant_id`/`org_id`/`space`.
-   *
-   * It is on the public-form denylist as defense-in-depth: it is a kernel-owned
-   * ownership anchor, and a forged value on the anonymous surface would move the
-   * row behind another department's wall — the same forge class
-   * `owner_id`/`organization_id` are denied for. Denying it before it existed
-   * was free and fail-closed; adding it only now that open-core injects it would
-   * have been a hole with a release in it.
+   * It is on the public-form denylist (`security/public-form.ts`).
    *
    * @see docs/adr/0117-owning-business-unit-record-stamp.md
    */
   OWNING_BUSINESS_UNIT_ID: 'owning_business_unit_id',
+  /**
+   * [ADR-0117] The company a record belongs to — a lookup to
+   * `sys_business_unit`, holding a unit of kind `company` or nothing.
+   * **INJECTED** exactly where `owner_id` is (`ownership: 'user'` or omitted);
+   * an eligible object that declares its own field of the name is refused at
+   * registration. The engine writes it when a record is created
+   * (`packages/objectql/src/owning-company-stamp.ts`); a caller may name it on
+   * a create and never on an update, and it is on the public-form denylist with
+   * the other anchors. Of the permissions only the record scope `company`
+   * reads it.
+   */
+  OWNING_COMPANY_ID: 'owning_company_id',
   /**
    * [ADR-0142 D3] The ownership queue — a queue machine name. A record SITS IN
    * queue Q when this column is Q and {@link SystemFieldName.OWNER_ID} is
@@ -277,6 +260,21 @@ export const SystemFieldName = {
 
 /** Union type of all system field names */
 export type SystemFieldName = typeof SystemFieldName[keyof typeof SystemFieldName];
+
+/**
+ * {@link SystemFieldName} without the names that are only ever an application's
+ * own field: `owning_business_unit_id`, which the platform adds to no object
+ * (ADR-0117). For a reader that treats a field as the platform's by its name
+ * alone: one that skips a check, exempts a write or withholds an index because
+ * "the platform fills this column". Asked of the whole registry, such a reader
+ * would give an author's own field that exemption, in silence.
+ *
+ * Still a name set, not a per-object answer: whether ONE object carries a column
+ * is `resolveInjectedSystemColumns` (`@objectstack/spec/data`).
+ */
+export const PLATFORM_SYSTEM_FIELD_NAMES: ReadonlySet<string> = new Set<string>(
+  Object.values(SystemFieldName).filter((name) => name !== SystemFieldName.OWNING_BUSINESS_UNIT_ID),
+);
 
 /**
  * Storage Name Mapping — Protocol ↔ Physical Name Resolution

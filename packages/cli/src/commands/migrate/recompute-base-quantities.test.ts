@@ -48,6 +48,8 @@ vi.mock('@objectstack/objectql', async (importOriginal) => {
 });
 
 const CLI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+/** What the boot composed: no host config, and no install door to read installed apps through. */
+const NO_COMPOSITION = { plugins: [], hostConfigPath: null, hostConfigLoaded: false, hostConfigError: null, notes: [] };
 /** oclif builds its whole command table on the first `run()` in a process. */
 const RUN_TIMEOUT = 60_000;
 
@@ -87,6 +89,7 @@ beforeEach(() => {
   vi.mocked(probeMigrationTarget).mockReset().mockResolvedValue({ status: 'free' } as any);
   vi.mocked(bootSchemaStack).mockReset().mockResolvedValue({
     kernel: { getService: () => engine }, dbLabel: 'test database', shutdown: vi.fn(async () => {}),
+    composition: NO_COMPOSITION, flushSchemaDdl: vi.fn(async () => []),
   } as any);
   vi.mocked(buildDataMigrationPlugins).mockClear();
   vi.mocked(recomputeBaseQuantities).mockReset().mockResolvedValue(report());
@@ -122,13 +125,14 @@ describe('os migrate recompute-base-quantities', () => {
     expect(json()).toMatchObject({ apply: false, report: { changed: 1, written: 0 } });
   }, RUN_TIMEOUT);
 
-  it('--apply writes on the plain boot, and only with --yes', async () => {
+  it('--apply writes on a boot that holds its DDL back and flushes it first, and only with --yes', async () => {
     expect(await run('--json', '--apply', '--object', 'stock_line')).toBe(1);
     expect(json()).toMatchObject({ error: 'confirmation_required' });
     expect(vi.mocked(bootSchemaStack)).not.toHaveBeenCalled();
     expect(await run('--apply', '--yes', '--object', 'stock_line')).toBe(0);
     expect(handed()).toMatchObject({ apply: true });
-    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).not.toHaveProperty('deferSchemaDdl');
+    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).toMatchObject({ deferSchemaDdl: true, composeInstalledPackages: true });
+    expect(vi.mocked(bootSchemaStack).mock.calls[0]![0]).not.toHaveProperty('readOnlyProbe');
   }, RUN_TIMEOUT);
 
   it('exits 1 while a row is skipped or not looked at, on a dry run and on an apply', async () => {
@@ -160,5 +164,31 @@ describe('os migrate recompute-base-quantities', () => {
     vi.mocked(recomputeBaseQuantities).mockRejectedValue(refused);
     expect(await run('--json', '--object', 'stock_line')).toBe(1);
     expect(json()).toMatchObject({ code: 'INVALID_FIELD', httpStatus: 400, error: refused.message });
+  }, RUN_TIMEOUT);
+
+  const SKIPPED_SYNC_ROWS: [string, boolean][] = [['its walk returns', false], ['its walk throws', true]];
+  // [S2] The run a skipped sync breaks is the one whose walk then fails (a column this release declares and
+  // the remote lacks, read by name), so the note is printed before any work and the error document carries
+  // the key too. Both faces, on a walk that returns and on one that throws.
+  it.each(SKIPPED_SYNC_ROWS)('--apply on a transport that cannot hold DDL back says, in both faces, that schema sync was skipped when %s', async (_when, throws) => {
+    for (const asJson of [true, false]) {
+      stdout.mockClear();
+      log.mockClear();
+      vi.mocked(bootSchemaStack).mockResolvedValue({
+        kernel: { getService: () => engine },
+        dbLabel: 'libsql://app.turso.io',
+        schemaSync: 'skipped',
+        shutdown: vi.fn(async () => {}),
+        composition: NO_COMPOSITION,
+        flushSchemaDdl: vi.fn(async () => []),
+      } as any);
+      if (throws) vi.mocked(recomputeBaseQuantities).mockRejectedValueOnce(new Error('no such column: stock_line.quantity_base'));
+      await MigrateRecomputeBaseQuantities.run([...(asJson ? ['--json'] : []), '--apply', '--yes', '--object', 'stock_line'], { root: CLI_ROOT }).catch(() => undefined);
+      if (asJson) {
+        expect(json()).toMatchObject({ schemaSync: 'skipped', ...(throws ? { error: 'no such column: stock_line.quantity_base' } : { apply: true }) });
+      } else {
+        expect(printed()).toContain('Schema sync was SKIPPED');
+      }
+    }
   }, RUN_TIMEOUT);
 });

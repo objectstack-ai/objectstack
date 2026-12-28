@@ -263,7 +263,7 @@ function timelineRequestId(params: QueryParams | undefined): string | null {
  * `$count` asks for `total`, which every timeline read returns.
  */
 const TIMELINE_APPLIED = new Set(['$filter', '$orderby', '$top', '$skip', '$count']);
-const TIMELINE_DROPPED = new Set(['$select', '$expand']);
+const TIMELINE_DROPPED = new Set(['$select', '$expand', '$expandFields']);
 
 /** The refusal a timeline read throws: the same code `ListView` classifies. */
 function timelineRefusal(what: string): Error & { code: string } {

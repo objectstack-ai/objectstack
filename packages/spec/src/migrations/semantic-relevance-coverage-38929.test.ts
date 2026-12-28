@@ -71,6 +71,10 @@ type StaysListedClass = 'code' | 'deployment' | 'every-stack';
 /** `major:id` → why the entry is listed whatever the stack holds. */
 const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; readonly why: string }>> = {
   '19:ai-build-progress-frame-retired': { class: 'code', why: 'host code importing six exported names' },
+  '19:auth-config-providers-array-retired': {
+    class: 'code',
+    why: 'an option a host hands the auth plugin, and two exported names it may import',
+  },
   '19:job-package-scoped-name': {
     class: 'deployment',
     why: 'a job name the installed packages hold, read and removed by name at run time',
@@ -245,6 +249,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, installs and reloads on a running server; not the cold boot a stack makes',
   },
+  '19:resume-output-takes-a-free-place': {
+    class: 'deployment',
+    why: 'what clients, producers and host code send to resume a paused run',
+  },
   '19:resume-supplies-what-the-step-asks-for': {
     class: 'deployment',
     why: 'what clients, producers and host code send to resume a paused run',
@@ -265,6 +273,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
   '19:sharing-rule-unknown-reference-refused': {
     class: 'deployment',
     why: 'a sharing rule an organization saves at run time',
+  },
+  '19:stored-row-in-a-form-shippers-slot': {
+    class: 'deployment',
+    why: 'which installed packages ship a name and which rows a deployment stores bound to which package',
   },
   '19:stored-row-of-an-unrelated-package-is-its-own-item': {
     class: 'deployment',
@@ -374,6 +386,7 @@ const BARE_MANIFEST = { id: 'com.example.site', name: 'Site', version: '1.0.0', 
 const ACTION_BODY = [
   'action-body-regexp-literal-token-refused',
   'body-delete-options-invalid-refused',
+  'body-memory-limit-covers-what-it-keeps',
   'body-regexp-pattern-refused',
   'body-unrunnable-writes-refused',
   'body-update-each-write-refused',
@@ -393,6 +406,7 @@ const LIST_VIEW = [
   'publish-refuses-views-and-dashboards-that-save-and-do-not-work',
   'view-bulk-actions-declared-on-the-action',
   'list-view-export-on-by-default',
+  'sort-by-a-dotted-path-refused',
 ];
 const FORM_VIEW = [
   'internal-record-forms-not-loaded',
@@ -402,6 +416,7 @@ const FORM_VIEW = [
 ];
 const FIELD = [
   'system-work-names-the-organization-day',
+  'null-test-on-an-optional-read-no-guard-refused',
   'field-inline-edit-boolean-retired',
   'field-inline-grid-keys-to-placing-group-retired',
   'field-title-keys-to-parent-retired',
@@ -418,6 +433,7 @@ const FIELD = [
   'lookup-filter-empty-field-refused',
   'master-detail-related-list-tab-by-default',
   'body-table-currency-total-needs-sum-roll-up',
+  'stored-expression-reads-a-left-out-field-as-null',
   'transfer-cascade-never-offered-refused',
   'transfer-cascade-publish-door-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
@@ -440,6 +456,7 @@ const VALIDATION = [
   'validation-rule-nullable-related-field-operand-refused',
   'validation-rule-required-when-injected-column-null-guard',
   'insert-previous-read-the-null-guard-leaves-refused',
+  'null-test-on-an-optional-read-no-guard-refused',
   'injected-lookup-hop-judged',
   'injected-column-field-type-judged',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
@@ -504,15 +521,15 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   { site: 'pages[] components (the node\'s own keys)', stack: { pages: [{ name: 'p' }] }, entries: ['page-component-events-retired'] },
   { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: ['system-work-names-the-organization-day', ...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores', 'action-param-lookup-filter-ref-unknown-refused', 'injected-column-field-type-judged'] },
   { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW, 'view-conditional-formatting-option-label-refused', 'view-container-bound-by-its-list-views'] },
-  { site: 'viewItems[]', stack: { viewItems: [{ name: 'v' }] }, entries: [...LIST_VIEW.slice(0, 4), 'list-view-export-on-by-default', ...FORM_VIEW] },
+  { site: 'viewItems[]', stack: { viewItems: [{ name: 'v' }] }, entries: [...LIST_VIEW.slice(0, 4), 'list-view-export-on-by-default', 'sort-by-a-dotted-path-refused', ...FORM_VIEW] },
   { site: 'forms[]', stack: { forms: [{ name: 'site_thing.form' }] }, entries: [...FORM_VIEW, 'form-required-in-gated-section', 'form-required-hidden-by-identity-visible-when', 'form-page-predicates-option-label-refused'] },
   {
     site: 'pages[] components',
     stack: { pages: [{ name: 'p' }] },
-    entries: ['action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'lookup-filter-empty-field-refused', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'view-conditional-formatting-option-label-refused', 'form-page-predicates-option-label-refused', 'master-detail-total-field-requires-amount-field', 'inline-grid-total-only-where-declared', 'row-table-row-action-copy-templates-refused', 'page-block-object-unresolved-refused'],
+    entries: ['action-locations-page-parts-retired', 'action-target-browser-time-zone-misspelling-refused', 'lookup-filter-empty-field-refused', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'list-view-export-on-by-default', 'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused', 'view-conditional-formatting-option-label-refused', 'form-page-predicates-option-label-refused', 'master-detail-total-field-requires-amount-field', 'inline-grid-total-only-where-declared', 'row-table-row-action-copy-templates-refused', 'page-block-object-unresolved-refused', 'page-block-sort-judged-by-data-object', 'sort-by-a-dotted-path-refused'],
   },
   { site: 'dashboards[] (a header action)', stack: { dashboards: [{ name: 'd' }] }, entries: ['ui-action-type-ask-ai-retired', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work', 'dashboard-global-filter-default-placeholder-refused', 'dashboard-compare-date-key-undeclared-refused', 'ui-dashboard-widget-duplicate-id-refused', 'ui-dashboard-date-filter-field-not-date-refused', 'ui-dashboard-number-filter-field-not-numeric-refused', 'ui-dashboard-text-filter-field-holds-no-text-refused', 'dataset-filter-on-formula-field-refused'] },
-  { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['package-run-resolves-the-whole-artifact', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
+  { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['app-context-selector-id-data-reserved', 'menu-entry-view-on-another-packages-object-judged', 'package-run-resolves-the-whole-artifact', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
   {
     site: 'hooks[]',
     stack: { hooks: [{ name: 'h' }] },
@@ -520,6 +537,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'system-work-names-the-organization-day',
       'before-insert-hook-stamped-column-ordering-by-priority',
       'body-delete-options-invalid-refused',
+      'body-memory-limit-covers-what-it-keeps',
       'body-regexp-pattern-refused',
       'body-unrunnable-writes-refused',
       'body-update-each-write-refused',
@@ -537,6 +555,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'hook-condition-unbound-root-and-insert-previous-refused',
       'injected-column-field-type-judged',
       'insert-previous-read-the-null-guard-leaves-refused',
+      'null-test-on-an-optional-read-no-guard-refused',
       'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
     ],
   },
@@ -553,7 +572,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['system-work-names-the-organization-day', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'body-memory-limit-covers-what-it-keeps', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',
@@ -565,8 +584,10 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-condition-bare-ordering-before-record-date-arithmetic-refused',
       'flow-condition-date-number-ordering-refused',
       'flow-condition-mixed-or-index-spelling-date-text-refused',
+      'null-test-on-an-optional-read-no-guard-refused',
       'flow-condition-record-date-arithmetic-refused',
       'flow-dotted-write-read-by-run-expressions-only',
+      'flow-error-strategy-continue-retired',
       'flow-hook-condition-stamped-column-null-guard-at-build',
       'flow-sequential-branch-durable-pause-refused',
       'flow-value-envelope-macro-date-read-date-text-fault-refused',
@@ -596,7 +617,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'translations[]',
     stack: { translations: [{ en: {} }] },
-    entries: ['translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
+    entries: ['refusal-translation-template-judged', 'translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
   },
   { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['package-run-resolves-the-whole-artifact', 'incremental-source-delete-policy-stated', 'mapping-source-field-gone-refuses-pull', 'pull-writes-its-jobs-organization-only', 'sourced-mapping-judged-at-the-door'] },
   { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused', 'book-include-question-mark-refused', 'book-public-reaches-own-docs-or-names', 'doc-audience-decided-by-governing-books'] },

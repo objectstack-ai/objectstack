@@ -6,7 +6,7 @@
 // by `build-upgrade-guide.ts` (no flag, or `--docs <dir>`) and never committed.
 //
 //   - each page says which state its major is in, judged from the tree's own
-//     `@objectstack/spec` version, because the next docs build from `main` and
+//     `@objectstack/spec` version, because CI builds them from `main` too and
 //     `main` can carry a major no release ships yet;
 //   - a page's hop section is the single-file guide's section, byte for byte —
 //     one renderer, two layouts, so the address can never say something the

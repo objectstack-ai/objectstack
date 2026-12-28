@@ -292,6 +292,35 @@ export interface WriteObservabilityOptions {
 }
 
 /**
+ * What one row of a multi-row {@link IDataEngine.insert} reports to its caller
+ * alone. Every report of {@link WriteObservabilityOptions} is made once per
+ * write, so for many rows `onFieldsDropped` names the fields and not the rows.
+ */
+export interface InsertRowListenersOptions {
+  /**
+   * Answers the listeners of the row at `index` (0-based, in the order given).
+   * They are called instead of the write's own, with what happened to that row:
+   * the engine reports its dropped fields and its advisory rule hits, and its
+   * hooks find the two others (`onNotice`, `onMentionsWithheld`) on their
+   * `ctx.input.options`, and `ctx.notice(message)` reaches this one.
+   *
+   * Asked once per row, before its first hook runs. Read only when the insert
+   * is handed an array; a row that is refused may have reported before that.
+   */
+  listenersOfRow?: (index: number) => Omit<WriteObservabilityOptions, 'strictReadonlyWrites'>;
+
+  /**
+   * Called when a hook with `batch: true` refuses the insert itself, before the
+   * insert throws. Not for another cause: another hook, a rule, a time limit.
+   *
+   * For a caller that runs a refused insert again row by row. Such a hook can
+   * refuse what only the rows together show (two that are the same), so the
+   * second run may pass, and the refusal stands all the same.
+   */
+  onBatchHookRefusal?: () => void;
+}
+
+/**
  * The scalar a by-id update's precondition compares a stored column against —
  * see {@link UpdatePreconditionOptions.expect}.
  */
@@ -746,7 +775,7 @@ export interface IDataEngine {
    * not have it.
    */
   insertMany?(objectName: string, rows: Record<string, unknown>[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<InsertManyOutcome[]>;
-  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any>;
+  insert(objectName: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions & InsertRowListenersOptions): Promise<any>;
   update(objectName: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions & UpdatePreconditionOptions & UpdateIncrementOptions): Promise<Record<string, any> | number | null>;
   /**
    * Change many rows of one object in one call, each with its own values and
@@ -772,7 +801,11 @@ export interface IDataEngine {
    *   one, where the object is on the default datasource and its driver has
    *   transactions; elsewhere, the entries before a refused one stay written.
    *   In an open transaction, that transaction decides: a caller that catches
-   *   the refusal and commits keeps what was written before it.
+   *   the refusal and commits keeps what was written before it. Not where a hook
+   *   on the object's updates asks with `requireTransaction: 'savepoint'`: there
+   *   a refused entry undoes every entry of the call, and the caller keeps none.
+   *   Where the call is undone as a whole, a middleware that catches the error
+   *   of an entry's own work does not change that: the call throws it at its end.
    * - **The order**, where the rows are read together: the permissions of all
    *   entries, the read of all rows, the before hooks and validation of all
    *   entries, the write, then the after hooks of all changed entries, each in

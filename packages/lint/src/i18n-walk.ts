@@ -70,6 +70,7 @@
  *   objects.<name>.fields.<field>.label
  *   objects.<name>.fields.<field>.help
  *   objects.<name>.fields.<field>.placeholder
+ *   objects.<name>.fields.<field>.nullLabel   (only where the field authors one)
  *   objects.<name>.fields.<field>.options.<value>
  *     ^ a field an `objectExtensions` entry adds too, keyed under the TARGET
  *       object, whether or not this stack defines it (#42420); and the texts
@@ -124,6 +125,7 @@
  *                          (same shape as object actions)
  *   apps.<app>.label / .description
  *   apps.<app>.navigation.<id>.label
+ *     ^ an area (`areas[]`) and every entry inside it too, by their ids
  *     ^ an item another package CONTRIBUTES into the app through
  *       `manifest.navigationContributions` too, keyed under the TARGET app
  *       (#24993; see `navigationContributionsOf`)
@@ -234,7 +236,8 @@ export interface ExpectedEntry {
    * at {@link path}: a `form` item's section copy is read at
    * `forms.<name>.sections.<section>…` first and at the object-level default
    * `objects.<object>._sections.<section>…` for each key the form's node
-   * lacks. A bundle that carries either has translated the string, so the
+   * lacks, and an area named exactly as its app at `apps.<app>.label`
+   * (objectstack#46246). A bundle that carries either has translated the string, so the
    * coverage gate counts it covered, and `os i18n extract` scaffolds no
    * translated-locale value over one the default already holds.
    *
@@ -1053,7 +1056,7 @@ function pushRelatedListLabels(
 }
 
 /**
- * Emit `objects.<object>.fields.<field>.{label,help,placeholder}` and
+ * Emit `objects.<object>.fields.<field>.{label,help,placeholder,nullLabel}` and
  * `.options.<value>` for ONE field. The one emitter for a field's keys: an
  * object's own field and a field an `objectExtensions` entry adds to it (#42420)
  * are read by the same resolver at the same address, so they are extracted by
@@ -1097,6 +1100,11 @@ function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: s
     { objectName },
   );
   pushOptional(out, ['objects', objectName, 'fields', fieldName, 'placeholder'], field.placeholder, 'field', { objectName });
+  // Only where the field authors one: `translateObject` gives no other field a
+  // word, so an entry filed under a field with none stays dangling.
+  if (field.nullLabel) {
+    pushOptional(out, ['objects', objectName, 'fields', fieldName, 'nullLabel'], field.nullLabel, 'field', { objectName });
+  }
   // [#41414] A child FK's `inlineTitle` / `relatedListTitle` retired in
   // 19.1: the titles are the parent's (`_sections.<group>.label`,
   // `_relatedLists.<list>.label`), so no field key is emitted for them.
@@ -1987,6 +1995,20 @@ export function collectExpectedEntries(
     }
     const nav: any[] = Array.isArray(app.navigation) ? app.navigation : [];
     walkNavigation(nav, appName, out);
+    // An area's name and the entries inside it are keyed in the same map, the
+    // area by its own `id`: the ids `translation-target-unknown` accepts and
+    // the resolver reads.
+    const areas: any[] = Array.isArray(app.areas) ? app.areas : [];
+    for (const area of areas) {
+      // An area named exactly as its app takes the app's translated label in a
+      // language that has none for the area (`translateApp`), so that one
+      // covers it there.
+      const named = typeof area?.label === 'string' && area.label === app.label;
+      walkNavigation([area], appName, out, named ? { fallbackPath: ['apps', appName, 'label'] } : undefined);
+    }
+    for (const area of areas) {
+      if (Array.isArray(area?.navigation)) walkNavigation(area.navigation, appName, out);
+    }
   }
 
   // ── Contributed navigation (ADR-0029 D7, #24993) ─────────────────
@@ -3150,12 +3172,12 @@ function normalizeSectionName(section: any): string | undefined {
     .replace(/^_+|_+$/g, '');
 }
 
-function walkNavigation(nav: any[], appName: string, out: ExpectedEntry[]): void {
+function walkNavigation(nav: any[], appName: string, out: ExpectedEntry[], extra?: Pick<ExpectedEntry, 'fallbackPath'>): void {
   for (const item of nav) {
     if (!item) continue;
     const id = item.id ?? item.name;
     if (id && item.label) {
-      pushEntry(out, ['apps', appName, 'navigation', id, 'label'], item.label, 'navigation', { appName });
+      pushEntry(out, ['apps', appName, 'navigation', id, 'label'], item.label, 'navigation', { appName, ...extra });
     }
     if (Array.isArray(item.items)) walkNavigation(item.items, appName, out);
     if (Array.isArray(item.children)) walkNavigation(item.children, appName, out);

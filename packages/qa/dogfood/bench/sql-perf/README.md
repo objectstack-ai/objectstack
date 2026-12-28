@@ -33,8 +33,10 @@ One run at a time in a checkout: every start compiles `./app` into the same `app
 | `--grants-cache-ttl-ms` | unset | R8: boot the measuring server with `OS_AUTHZ_GRANTS_CACHE_TTL_MS=N` (unset = the shipped default, off) |
 | `--sql-log` | off | every statement of one warm request per scenario, the member's included (see below); timings of such a run carry the log's cost |
 | `--unit-rules` | off | run the unit-rule leg (see below) in place of the baseline's scenarios |
-| `--unit-rows` | off | with `--unit-rules`: store one grant row for the unit in place of one for each person (PostgreSQL and MySQL) |
+| `--unit-rows` | off | with `--unit-rules` on MySQL: store one grant row for the unit in place of one for each person |
 | `--unit-records` | `1000000` | records of the unit-rule leg; the three members see a thousandth, a hundredth and a tenth of them |
+| `--unit-upgrade` | off | run the upgrade leg (see below) over N stored grants in place of the baseline's scenarios (PostgreSQL and SQLite) |
+| `--person-shares` | off | run the person-share leg (see below), with N records shared with one member, in place of the baseline's scenarios |
 
 The run writes `results/<dialect>-<scale>.json` (every sample, plus the SQL text
 of each admin scenario) and `results/<dialect>-<scale>.md` (the table). A run
@@ -111,7 +113,8 @@ is a run of its own (`unit-rules.mjs`), with a database of its own
   1,000, 10,000 and 100,000 of them, scattered over the table, and each names
   one unit of the lowest level: 20 people, and the leg's own members. A unit one
   level up holds ten times the people, and so ten times the rows wherever a
-  grant is stored per person.
+  grant is stored per person, as on MySQL. On PostgreSQL and SQLite the product
+  stores one row for the unit, whatever its size.
 - **The grants are the product's.** The leg loads 100 records the rules match
   and 10 that none does, runs the rules through `POST /sharing/rules/:name/evaluate`,
   and takes the rows that stores as the pattern for every other matching record.
@@ -136,18 +139,57 @@ loaded pages out, reads that touch many grants take about twice as long.
 
 #### The same grants, one row for the unit (`--unit-rows`)
 
-With `--unit-rules --unit-rows` the leg reads the same records through the row
-ADR-0170 stores: one for each rule and record, which names the unit and its
-width. No pass of the product writes that row yet, so the leg makes it from the
-rows the product stored for the people. A start would replace such rows, so the
-measured server declares no rule, starts on an empty grant table and is given
-the rows once it is up. A read never asks for a grant's rule.
+With `--unit-rules --unit-rows` the leg reads the same records on MySQL through
+the row ADR-0170 stores: one for each rule and record, which names the unit and
+its width. On PostgreSQL and SQLite the product stores that row, and the leg
+measures it without the flag. On MySQL no pass of the product writes it yet, so
+the leg makes it from the rows the product stored for the people. A start would
+replace such rows, so the measured server declares no rule, starts on an empty
+grant table and is given the rows once it is up. A read never asks for a grant's
+rule.
 
-It writes `results/<dialect>-<records>-unitrules-unitrows.json` and `.md`, and on
-MySQL `-plans.txt`: the statements the server sent for the first page and for the
+It writes `results/mysql-<records>-unitrules-unitrows.json` and `.md`, and
+`-plans.txt`: the statements the server sent for the first page and for the
 count, from its general log, each with `EXPLAIN ANALYZE`. That needs an account
 that may set global variables. Compare it with a run without the flag, on the
 same machine.
+
+### The upgrade leg (`--unit-upgrade N`)
+
+Reading R3 of ADR-0170: what the first start costs that moves N grants an earlier
+release stored for each person to one for the unit. Two rules share
+`bench_policy` records with one unit of 20 people, half of the grants each: a
+declared one, whose pass runs after the server listens, and a stored one, whose
+pass runs before. The pattern is again the row the product stores; the leg writes
+it for each person, removes the record that the declared rule's pass is done, and
+starts the server twice.
+
+For each start it reports the time to `Server is ready` and the time until no
+grant names a person. It fails when a member of the unit sees another number of
+records at any moment, or when a start leaves another number of grants than one
+for each shared record. Compare the first start with a start of the release
+before on the same data, which reads every grant of the stored rule each time.
+
+It writes `results/<dialect>-<N>-unitupgrade.json` and `.md`, in a database of its
+own (`os_sqlperf_upgrade`).
+
+### The person-share leg (`--person-shares N`)
+
+Issue #45995: what a member pays to list and count an object of which N records
+are shared with that member one by one, at 2N records. Two more members hold 10
+and 1,000 shares: they are the control. The leg shares one record through the
+product's own door and takes the row that stores as the pattern for the others.
+
+On PostgreSQL the answer turns on `work_mem`. While the planner expects the shared
+ids to fit in it, each record is looked up in a hash table of them; past that the
+whole list of ids is walked for every record, and the count does not come back.
+Run it at the default `work_mem` (4 MB) with 500,000: a request past
+`--request-timeout-ms` fails the run. The report names the setting, and the leg
+never changes it. That the plan hashes is pinned in CI by
+`packages/drivers/driver-sql/src/fixed-read-leaf-many-shares-45995.test.ts`.
+
+It writes `results/<dialect>-<N>-personshares.json` and `.md`, in a database of its
+own (`os_sqlperf_person`).
 
 ### The paged-list total (R12)
 
@@ -178,3 +220,25 @@ needs a database `bench.mjs --shares N` seeded) and `r10` (I10, the roll-up
 recompute). I9 and I10 compare the answer as well as the time: a faster
 statement that answers differently is not a rewrite, and where it differs on
 purpose (more than 5000 grants) the row says so.
+
+## Hooks in a savepoint each (`hook-savepoints.mjs`)
+
+What `requireTransaction` on a hook costs the write it rides on, when the hooks
+send nothing: one record and a list of 200, with 1 and 5 hooks, with and without
+the option, and the statements each sends. An engine over the driver, no server
+and no seeded database (`--pg-url`, `--mysql-url`, `--rounds`).
+
+## What a save pays for a business unit field (`unit-field.mjs`)
+
+```bash
+node packages/qa/dogfood/bench/sql-perf/unit-field.mjs                                        # SQLite, one save
+node packages/qa/dogfood/bench/sql-perf/unit-field.mjs --parts one,lists,batch \
+  --db-url postgres://postgres@127.0.0.1:5432/bench                                           # an empty database
+```
+
+ADR-0172 D2 has an update that carries a business unit field run in one unit of work, with
+the object's lock and one read of the sharing rules, also where no rule names the field. An
+update that leaves the field alone pays the read. This leg starts `os dev` on `./unit-field`,
+so every write meets the hooks a default stack binds, and times both kinds of update with
+none of the three, with the unit, with the lock and with all of them. `--audit` adds the
+audit plugin where the stack has none. The header of the script lists the parts.

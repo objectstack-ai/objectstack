@@ -193,7 +193,7 @@ function canonicalizeMetaRequestType<T extends { type: string }>(request: T): T 
  *    half). {@link applyAuditFieldGovernance} normalizes a DECLARED audit field.
  *  - **[#6562] the PRESENCE half.** The stored layers reported the platform's
  *    own injected columns — `created_at`, `owner_id`, `organization_id`,
- *    `owning_business_unit_id`, … — as simply ABSENT, so an author reading an
+ *    `owning_company_id`, … — as simply ABSENT, so an author reading an
  *    overlay-backed object reasonably concluded the columns do not exist, while
  *    every one of them is real in the database, filterable, orderable and
  *    enforced read-only on write. Maintainer ruling (2026-08-08), Option B: the

@@ -12,7 +12,7 @@
  *  - Nobody is added to a unit that is switched off. The unit is judged on what
  *    the writer reads, so with two organizations a unit outside the writer's
  *    reach answers as an unknown one (the second block below).
- *  - A unit with members, or that owns records, is not deleted; switching it
+ *  - A unit with members, or a company that owns records, is not deleted; switching it
  *    off works and leaves both in place.
  *
  * The rules themselves, on every write shape, are pinned on a real engine in
@@ -47,7 +47,7 @@ describe('department membership rules and unit deletion over HTTP', () => {
     (await ql.findOne('sys_user', { where: { id: userId }, context: SYS }))?.primary_business_unit_id ?? null;
 
   beforeAll(async () => {
-    stack = await bootShowcase({});
+    stack = await bootShowcase({ companies: 'any-number' });
     admin = await stack.signIn();
     await stack.signUp(EMAIL);
     ql = await stack.kernel.getServiceAsync('objectql');
@@ -86,16 +86,16 @@ describe('department membership rules and unit deletion over HTTP', () => {
     expect(text).toContain('Rules Closed');
   });
 
-  it('a unit with members, and a unit that owns records, answer 409 on delete; both can be switched off', async () => {
+  it('a unit with members, and a company that owns records, answer 409 on delete; both can be switched off', async () => {
     const withMembers = await call('DELETE', `${UNIT}/${units.East}`);
     expect(withMembers.status, JSON.stringify(withMembers.body)).toBe(409);
     expect(JSON.stringify(withMembers.body)).toContain('DELETE_RESTRICTED');
 
-    const owner = await call('POST', UNIT, { name: 'Rules Owner', kind: 'department' });
+    const owner = await call('POST', UNIT, { name: 'Rules Owner', kind: 'company' });
     const ownerId = created(owner);
-    const account = await ql.insert('showcase_account', { name: 'Owned by a unit', owning_business_unit_id: ownerId }, { context: SYS });
+    const account = await ql.insert('showcase_account', { name: 'Owned by a company', owning_company_id: ownerId }, { context: SYS });
     const owning = async () =>
-      (await ql.findOne('showcase_account', { where: { id: account.id }, context: SYS }))?.owning_business_unit_id;
+      (await ql.findOne('showcase_account', { where: { id: account.id }, context: SYS }))?.owning_company_id;
     expect(await owning()).toBe(ownerId);
     const withRecords = await call('DELETE', `${UNIT}/${ownerId}`);
     expect(withRecords.status, JSON.stringify(withRecords.body)).toBe(409);

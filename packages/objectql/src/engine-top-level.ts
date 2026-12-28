@@ -21,6 +21,7 @@ import type { ResolvedTokenJudge } from './temporal-comparand-door.js';
 import { assertTextOperatorTargetsAreStringCapable } from './text-operator-declared-type-door.js';
 import { mapRelationConditions, narrowNumberComparands } from './number-comparand-declared-type-door.js';
 import { lowerRelationSite, relationReadDriverRefusal } from './relation-filter-lowering.js';
+import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import type { RelationFilterSite } from './relation-filter-lowering.js';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { judgeCollectionItemOwnerStamp, isCustomizationPackage } from '@objectstack/spec/kernel';
@@ -50,6 +51,8 @@ import type { FieldValidationError } from './validation/record-validator.js';
 import { collectReferenceTraversals, readsPermissionPredicate, readsUserRoot, referenceTraversalConflicts, staticReadonlyInsertSubject, stripReadonlyFields } from './validation/rule-validator.js';
 import type { ReferentialClearExemption, RelatedFieldBinding, RelatedRecordBinding } from './validation/rule-validator.js';
 import { declaredColumnSet } from './declared-read-columns.js';
+import { materializeDeclaredFields } from './declared-fields.js';
+import { callerMayNameOwningCompany } from './owning-company-stamp.js';
 
 /**
  * One read of a `sys_migration` flag row: the verdict, plus whether the ledger
@@ -142,6 +145,8 @@ const DISPATCHABLE_HOOK_EVENTS: ReadonlySet<string> = new Set([
   'beforeInsert', 'afterInsert',
   'beforeUpdate', 'afterUpdate',
   'beforeDelete', 'afterDelete',
+  // [#45882] Around a recycle-bin restore, once per row of the entry (`recycle-bin/restore-hooks.ts`).
+  'beforeRestore', 'afterRestore',
 ]);
 
 /**
@@ -174,16 +179,15 @@ const ENGINE_OPERATION_VERBS: Record<OperationContext['operation'], boolean> = {
   // narrowing of `registerHook` this verb does not make. The permanent delete
   // still fires `beforeDelete` / `afterDelete`.
   purge: false,
-  // [#30237] The recycle bin's restore names no hook pair either, for the same
-  // reason: inside the namespace `beforeRestore` / `afterRestore` would be
-  // refused at registration. A restore runs no insert hook (ADR-0148 D2).
-  restore: false,
+  // [#45882] The recycle bin's restore names a hook pair, and the engine
+  // dispatches it. A restore still runs no insert hook (ADR-0148 D2).
+  restore: true,
 };
 
 /**
  * [#17713] The engine's own lifecycle-event NAMESPACE — `before`/`after` × every
- * verb in {@link ENGINE_OPERATION_VERBS} that names a hook pair. Fourteen names,
- * of which {@link DISPATCHABLE_HOOK_EVENTS} is the eight the engine actually
+ * verb in {@link ENGINE_OPERATION_VERBS} that names a hook pair. Sixteen names,
+ * of which {@link DISPATCHABLE_HOOK_EVENTS} is the ten the engine actually
  * dispatches.
  */
 const ENGINE_LIFECYCLE_HOOK_EVENTS: ReadonlySet<string> = new Set(
@@ -1339,6 +1343,15 @@ function judgeWhereAdmission(
 ): EngineFilterJudgement {
   try {
     const admitted = lowerWhereFilterArray(object, operation, { where }, schema, schemaOf);
+    // [engine-undeclared-field-refusal] The judge runs the SAME refusal
+    // execution runs (one function, no copy), so `judgeFilter` and the read
+    // path agree on a `where` naming a field the object does not declare. Run on
+    // the lowered `where`, as execution does (after `lowerWhereFilterArray`), so
+    // a condition-array `where` is judged in the same shape execution judges it.
+    // A module that judges a condition at a merge boundary before running it
+    // (`assertReadScopeAdmittedByEngine` and its kin) therefore gets the engine's
+    // own verdict here.
+    rejectUndeclaredFieldEvaluation(object, operation, { where: admitted.where }, schema, operation === 'aggregate' ? 'aggregate' : 'find');
     const resolved = resolveWhereFilterTokens(
       admitted.where, context, whereResolvedTokenJudge(object, operation, schema),
     );
@@ -1904,8 +1917,11 @@ function withFileOwnerKey(
  * `dotted` SORT names are NOT judged here: the ingress gate's precedence is
  * `unknown` > `dotted` > unmaterializable (#4226 / #4256 / #6994), and widening
  * this door to those two is a separate posture change on two more axes, not a
- * free extension of this one — so a dotted SORT path keeps reaching the driver
- * exactly as before, including one whose head is a formula field. On the
+ * free extension of this one. An `unknown` sort name — one whose head segment
+ * names no declared field — is refused by the undeclared-field guard
+ * (`rejectUndeclaredFieldEvaluation`, `400 INVALID_SORT`) before this door is
+ * asked; a `dotted` SORT path whose head IS a declared field reaches the driver,
+ * including one whose head is a formula field. On the
  * PROJECTION axis the engine still tolerates an unknown PLAIN name by design
  * (the `SELECT *` tolerance a few lines below, kept by the #7589 ruling), but
  * a dotted PROJECTION entry is refused since #7589 —
@@ -2548,15 +2564,27 @@ function staticReadonlySparesOrganization(schema: unknown, wallJudgesOrganizatio
  * platform-internal `managedBy` bucket stay outside the subject. `isSystem`
  * (seed loads, package installs, historical imports, the recompute) runs none
  * of these passes and keeps the value it sends.
+ *
+ * [ADR-0117] ...and without the platform's owning company
+ * (`owning_company_id`, {@link callerMayNameOwningCompany}): whoever may
+ * create a record may choose its company, and the insert judges the choice
+ * (`owning-company-stamp.ts`). The guest does not choose one. The update's subject keeps the column: a caller
+ * does not change the company of an existing record this way.
  */
 export function insertStaticReadonlySubject(
   schema: unknown,
   wallJudgesOrganization: boolean,
+  context: ExecutionContext | undefined,
 ): ReturnType<typeof staticReadonlyInsertSubject> {
   const subject = staticReadonlyInsertSubject(withSummaryRollUpsReadonly(schema) as any);
-  if (!subject || !staticReadonlySparesOrganization(schema, wallJudgesOrganization)) return subject;
+  if (!subject) return subject;
+  const spared = [
+    ...(staticReadonlySparesOrganization(schema, wallJudgesOrganization) ? [SystemFieldName.ORGANIZATION_ID] : []),
+    ...(callerMayNameOwningCompany(schema, context) ? [SystemFieldName.OWNING_COMPANY_ID] : []),
+  ];
+  if (spared.length === 0) return subject;
   const fields = { ...subject.fields };
-  delete fields[SystemFieldName.ORGANIZATION_ID];
+  for (const name of spared) delete fields[name];
   return Object.keys(fields).length > 0 ? { name: subject.name, fields } : null;
 }
 
@@ -2722,8 +2750,9 @@ function withholdInsertReadonlyFromHooks(
   supplied: Readonly<Record<string, unknown>>,
   preserveAudit: boolean,
   wallJudgesOrganization: boolean,
+  context: ExecutionContext | undefined,
 ): { row: Record<string, unknown>; withheld: Record<string, unknown> | undefined } {
-  let subject = insertStaticReadonlySubject(schema, wallJudgesOrganization);
+  let subject = insertStaticReadonlySubject(schema, wallJudgesOrganization, context);
   if (subject && preserveAudit) {
     const fields = { ...subject.fields };
     for (const name of AUDIT_PROVENANCE_FIELDS) delete fields[name];
@@ -3380,7 +3409,47 @@ function planStoredExpressions(schema: any): FormulaPlanEntry[] {
       plan.push(formulaPlanEntry(name, def, fields));
     }
   }
-  return plan;
+  return inReadOrder(plan);
+}
+
+/**
+ * [#46355] `plan` with each stored computed field after the ones it reads,
+ * directly or through others, otherwise as it came. A plan is computed top to
+ * bottom over one row, so a field ahead of the one it reads takes the value the
+ * row held before this write. The order is `@objectstack/formula`'s
+ * `formulaReadOrder`, the one a `formula` plan is put in.
+ * {@link planStoredExpressions} answers in this order, and every write path, its
+ * preview, the roll-up's judgement and the recompute command take their plan
+ * there, so none has an order of its own.
+ *
+ * Fields that read each other in a circle, or one that reads itself, have no
+ * such order, and nothing refuses them where they are authored. They are
+ * computed in declaration order, as ever: a member reads the new value of a
+ * member declared before it, and the value from before of itself and of one
+ * declared after it. A field may read itself on purpose, as a high-water mark
+ * does. A field that reads a circle follows all of it.
+ */
+function inReadOrder(plan: FormulaPlanEntry[]): FormulaPlanEntry[] {
+  const byName = new Map(plan.map((entry) => [entry.name, entry] as const));
+  const reads = new Map(plan.map((entry) => [
+    entry.name, [...(storedExpressionReads(entry) ?? [])].filter((name) => name !== entry.name && byName.has(name)),
+  ] as const));
+  if ([...reads.values()].every((names) => names.length === 0)) return plan;
+  let { order, cycles } = formulaReadOrder(reads);
+  if (cycles.size > 0) {
+    const reached = new Map([...reads.keys()].map((name) => {
+      const seen = new Set<string>();
+      const open = [...reads.get(name)!];
+      for (let next = open.pop(); next !== undefined; next = open.pop()) if (!seen.has(next)) { seen.add(next); open.push(...reads.get(next)!); }
+      return [name, seen] as const;
+    }));
+    const sameCircle = (a: string, b: string): boolean => a === b || (reached.get(a)!.has(b) && reached.get(b)!.has(a));
+    // A read inside a circle orders nothing; a read of one member waits for every member.
+    ({ order } = formulaReadOrder(new Map([...reads].map(([name, names]) => [
+      name, [...reads.keys()].filter((other) => !sameCircle(name, other) && names.some((read) => sameCircle(read, other))),
+    ] as const))));
+  }
+  return order.map((name) => byName.get(name)!);
 }
 
 /** [#25073] {@link storedExpressionsReading}'s per-source member reads, bounded like the rule validator's cache. */
@@ -3460,6 +3529,13 @@ interface StoredExpressionServing {
    * itself goes through.
    */
   workCalendarsFor?: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>) => Promise<FormulaWorkCalendars | undefined>;
+  /**
+   * [#46052] The columns read as `null` where an image lacks them. Which they
+   * are depends on where the image comes from, so every caller says: the row an
+   * insert stores (`insertRowBlanks`), a row as the driver returned it
+   * (`storedRowBlanks`) or one that came through a read (`readRowBlanks`).
+   */
+  blanks: Record<string, true> | undefined;
 }
 
 /**
@@ -3468,6 +3544,13 @@ interface StoredExpressionServing {
  * defaulted payload on an insert — and answer each image's computed values,
  * index-aligned. Evaluates against shallow COPIES, so an image is never
  * mutated; the caller writes the values onto the payload it hands the driver.
+ *
+ * [#46052] A column the image does not carry is read as `null` where that is
+ * what the row stores ({@link StoredExpressionServing.blanks}): a create that
+ * leaves a field out computes what a create sending `null` computes, and what
+ * the next update of the row computes. The `null` goes onto the copy alone,
+ * so the driver is handed the payload as it was.
+ *
  * An expression that does not evaluate computes `null`, the formula read
  * path's answer, with the fault reported once through `onFault`.
  */
@@ -3478,7 +3561,7 @@ async function computeStoredExpressions(
   serving: StoredExpressionServing,
 ): Promise<Array<Record<string, unknown>>> {
   if (plan.length === 0 || images.length === 0) return images.map(() => ({}));
-  const scratch = images.map((image) => ({ ...image }));
+  const scratch = images.map((image) => materializeDeclaredFields({ ...image }, serving.blanks));
   applyFormulaPlan(
     plan, scratch, execCtx, await serving.permissionsFor(plan, scratch), serving.onFault,
     await serving.relatedFor?.(plan, scratch), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),
@@ -3796,7 +3879,12 @@ export interface HookEntry {
    * `IObjectQLEngine.registerHook` and `hook-write-unit.ts`. Valid on the six
    * write events only.
    */
-  requireTransaction?: boolean;
+  requireTransaction?: boolean | 'savepoint';
+  /**
+   * [ADR-0172 D2] The fields a `'savepoint'` hook on an update asks for;
+   * see `IObjectQLEngine.registerHook`. Absent: it asks for every update.
+   */
+  transactionFields?: readonly string[];
   /**
    * Original metadata-form `Hook` definition this entry was bound from
    * (when registered via `bindHooksToEngine`). Pure code-paths that call

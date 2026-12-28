@@ -35,7 +35,7 @@ const invite = (patch: Record<string, unknown>) => ({
 });
 
 const copyIssues = (stack: Record<string, unknown>) =>
-  validateStackExpressions(stack).filter((i) => /confirmText|successMessage|errorMessage/.test(i.where));
+  validateStackExpressions(stack).filter((i) => /confirmText|successMessage|errorMessage|helpText/.test(i.where));
 
 const pageWith = (components: unknown[]) => ({
   name: 'account_home',
@@ -291,6 +291,62 @@ describe('a `row-table` row action\'s copy (#43253)', () => {
       table(url({ successMessage: 'By {{ user.name }}' }), objectAction({ confirmText: 'By {{ user.name }}', successMessage: 'By {{ user.name }}' })),
       { type: 'record:highlights', properties: { rowActions: [api({ confirmText: 'By {{ user.name }}' })] } },
     )).toEqual([]);
+  });
+
+  // #44317 — the dialog fills each input's `helpText` too. The texts sit on the
+  // entry's own `params`; what they may name is what the entry is dispatched with.
+  describe('an input\'s `helpText` (#44317)', () => {
+    const inputs = (...helpTexts: unknown[]) => ({
+      params: helpTexts.map((helpText, i) => ({ name: `why${i}`, type: 'text', label: 'Why', ...(helpText === undefined ? {} : { helpText }) })),
+    });
+
+    it('passes plain text, a hole over the row, and one over `values` when the entry declares them', () => {
+      expect(issuesOf(table(
+        api(inputs('Shown to the owner', 'Why drop {{ record.owner.name }}?', undefined)),
+        api({ values: { id: 'id' }, ...inputs('Kept with {{ params.id }}') }),
+        api(inputs({ en: 'Why drop {{ record.name }}?', 'zh-CN': '为什么删除 {{ record.name }}？' })),
+      ))).toEqual([]);
+    });
+
+    it('refuses a hole nothing fills, at the input that holds it', () => {
+      const issues = issuesOf(table(
+        api(inputs('Plain', 'Asked by {{ user.name }}')),
+        // An input's own value does not exist while its hint is read.
+        api(inputs('You wrote {{ params.why0 }}')),
+        api({ values: { id: 'id' }, ...inputs('Dropped {{ result.count }}') }),
+        api(inputs('Why ${record.name}?')),
+        api(inputs({ en: 'Why {{ record.name }}?', 'zh-CN': '{{ user.name }} 问' })),
+      ));
+      expect(issues.map((i) => [i.where, i.severity])).toEqual([
+        [`${AT}[0] params[1].helpText`, 'error'],
+        [`${AT}[1] params[0].helpText`, 'error'],
+        [`${AT}[2] params[0].helpText`, 'error'],
+        [`${AT}[3] params[0].helpText`, 'error'],
+        [`${AT}[4] params[0].helpText.zh-CN`, 'error'],
+      ]);
+      expect(issues[0]!.message).toContain("An action param's `helpText`");
+    });
+
+    it('refuses a blank one with what it costs here, and judges no input of a `url` entry', () => {
+      const issues = issuesOf(table(
+        api(inputs(' ', { en: 'Why drop it?', 'zh-CN': ' ' })),
+        url(inputs('Asked by {{ user.name }}')),
+      ));
+      expect(issues.map((i) => i.where)).toEqual([`${AT}[0] params[0].helpText`, `${AT}[0] params[1].helpText.zh-CN`]);
+      expect(issues[0]!.message).toContain('in place of the table');
+    });
+
+    it('fails `os validate`, `os build` and the publish of the page', () => {
+      const page = pageWith([table(api(inputs('Asked by {{ user.name }}')))]);
+      const stack = { objects, pages: [page] };
+      const at = [`${AT}[0] params[0].helpText`];
+      for (const command of ['validate', 'build'] as const) {
+        expect(runAuthoringRules(command, { normalized: stack, parsed: stack })
+          .filter((f) => f.severity === 'error' && f.where.includes('rowActions')).map((f) => f.where)).toEqual(at);
+      }
+      const { errors } = runRuntimeAuthoringRules({ type: 'page', item: page, context: { objects } });
+      expect(errors.filter((f) => f.where.includes('rowActions')).map((f) => f.where)).toEqual(at);
+    });
   });
 
   it('reaches a block nested in tabs and in a section', () => {

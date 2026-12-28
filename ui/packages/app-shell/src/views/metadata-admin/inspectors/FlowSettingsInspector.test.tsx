@@ -119,3 +119,38 @@ describe('the flow’s Run as setting (objectstack#45022)', () => {
     expect(screen.getByTestId('flow-settings-readonly')).toHaveAccessibleDescription('Read-only package');
   });
 });
+
+describe('a flow saved with the former “Continue” (objectstack#45767)', () => {
+  const STORED = { ...FLOW, errorHandling: { strategy: 'continue', maxRetries: 0 } };
+  const answer = (key: 'goOn' | 'stop', locale: 'en' | 'zh' = 'en') =>
+    screen.getByRole('button', { name: t(`engine.inspector.flow.formerContinue.${key}`, locale) });
+
+  it('is told that it has been stopping, and picks one of two values the schema accepts', () => {
+    expect(FlowSchema.safeParse(STORED).success).toBe(false);
+    for (const locale of ['en', 'zh'] as const) {
+      for (const [key, strategy] of [['goOn', 'continue_on_error'], ['stop', 'fail']] as const) {
+        const onPatch = mount(STORED, { locale });
+        expect(screen.getByTestId('flow-former-continue')).toHaveTextContent(t('engine.inspector.flow.formerContinue.notice', locale));
+        fireEvent.click(answer(key, locale));
+        const patch = { errorHandling: { strategy, maxRetries: 0 } };
+        expect(onPatch.mock.calls).toEqual([[patch]]);
+        expect(FlowSchema.safeParse({ ...FLOW, ...patch }).success).toBe(true);
+        cleanup();
+      }
+    }
+  });
+
+  it('cannot pick on a read-only flow', () => {
+    mount(STORED, { readOnly: true, readOnlyReason: 'Read-only package' });
+    expect(answer('goOn')).toBeDisabled();
+    expect(answer('stop')).toBeDisabled();
+  });
+
+  it.each([undefined, { strategy: 'fail' }, { strategy: 'retry', maxRetries: 1 }, { strategy: 'continue_on_error' }])(
+    'no notice on any other setting (%o)',
+    (errorHandling) => {
+      mount({ ...FLOW, errorHandling });
+      expect(screen.queryByTestId('flow-former-continue')).toBeNull();
+    },
+  );
+});

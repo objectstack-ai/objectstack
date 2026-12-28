@@ -15,6 +15,47 @@
 import type { TranslationData } from '@objectstack/spec/system';
 
 export const deObjects: NonNullable<TranslationData['objects']> = {
+  sys_attachment_version: {
+    label: "Anhangsversion",
+    pluralLabel: "Anhangsversionen",
+    description: "Die Dateien, die ein Anhang hatte, eine Zeile pro Version",
+    fields: {
+      id: {
+        label: "ID der Anhangsversion"
+      },
+      attachment_id: {
+        label: "Anhang",
+        help: "Der Anhang, zu dem diese Version gehört."
+      },
+      version_number: {
+        label: "Version",
+        help: "Zählt innerhalb eines Anhangs ab 1 hoch"
+      },
+      file_id: {
+        label: "Datei",
+        help: "Die gespeicherte Datei mit dem Inhalt dieser Version."
+      },
+      file_name: {
+        label: "Dateiname"
+      },
+      mime_type: {
+        label: "MIME-Typ"
+      },
+      size: {
+        label: "Größe (Bytes)"
+      },
+      uploaded_by: {
+        label: "Hochgeladen von"
+      },
+      note: {
+        label: "Notiz",
+        help: "Was sich in dieser Version geändert hat, von der hochladenden Person beschrieben"
+      },
+      created_at: {
+        label: "Erstellt am"
+      }
+    }
+  },
   sys_file: {
     label: "Systemdatei",
     pluralLabel: "Systemdateien",
@@ -105,7 +146,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Gelöscht am",
-        help: "Tombstone-Zeitstempel — wird gesetzt, wenn die letzte sys_attachment-Referenz auf eine Datei im Bereich attachments entfernt wird; die Lebenszyklus-TTL entfernt die Zeile (und ihre gespeicherten Bytes, über die Bereinigungssperre von sys_file) nach der Karenzzeit. NULL für aktive Zeilen."
+        help: "Wann die Datei zum Löschen markiert wurde: als ihr letzter Anhang entfernt wurde, als das Dateifeld eines Datensatzes sie nicht mehr verwendete oder als sie über einen Link hochgeladen wurde und noch zu keinem Datensatz gehörte. Nach einer Schonfrist werden die Datei und ihr Inhalt gelöscht. Wird geleert, sobald ein Datensatz die Datei verwendet."
       }
     }
   },

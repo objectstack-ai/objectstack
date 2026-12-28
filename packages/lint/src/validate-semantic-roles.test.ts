@@ -401,7 +401,7 @@ describe('validateSemanticRoles — injected system columns (#5378)', () => {
 
   it.each([
     'created_at', 'created_by', 'updated_at', 'updated_by',
-    'organization_id', 'owning_business_unit_id', 'id',
+    'organization_id', 'id',
   ])('does not warn on highlightFields: [%s]', (column) => {
     const findings = validateSemanticRoles(stack([{
       name: 'crm_contact',

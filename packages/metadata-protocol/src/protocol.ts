@@ -396,7 +396,7 @@ import { deletePackage, recordPackageUninstall, runUninstallGuards } from './pro
 // pair-shaped-id predicate the duplicate asks before it reads a row.
 import { ensureCustomizationPackage } from './protocol-customization-package.js';
 import { writeObjectDefaultVisibility, type ObjectDefaultVisibilityWriteOutcome, type ObjectDefaultVisibilityWriteRequest } from './protocol-object-default-visibility-write.js';
-import { writePermissionSetAdjustment, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
+import { judgePermissionSetAdjustment, writePermissionSetAdjustment, type PermissionSetAdjustmentJudgeRequest, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
 import { writePositionAdjustment, type PositionAdjustmentWriteOutcome, type PositionAdjustmentWriteRequest } from './protocol-position-adjustment-write.js';
 // [#40333] ADR-0146 D3 — the ensure door of the organization customization package.
 import { ensureOrganizationCustomizationPackage } from './protocol-organization-customization-package.js';
@@ -457,9 +457,8 @@ export {
     projectStorableViewBody,
     withDeclaredPageTypeDefault,
 } from './protocol-view-normalization.js';
-import {
-    stateTenantAuthorship,
-} from './protocol-package-bindings.js';
+import type { HiddenHolderOf } from './protocol-hidden-rows.js';
+import { stateTenantAuthorship } from './protocol-package-bindings.js';
 import type {
     HydrationOptions,
     ShippingPackages,
@@ -614,7 +613,7 @@ import {
 } from './protocol-exact-qualifier.js';
 import { getMetaItemLayered, packagelessLayeredReadRefusal } from './protocol-meta-layered-reads.js';
 // [#25467 E2 section 3] The single-record data writes.
-import { assertRecordVersion, createData, deleteData, updateData, validateData } from './protocol-data-writes.js';
+import { assertRecordVersion, createData, createRowsData, deleteData, updateData, validateData } from './protocol-data-writes.js';
 // [#29985 codemod] Class head: fields, stored-row conversion, resolvers, registration hooks, authoring gates, mutation pub/sub, overlay index: the members below delegate to its facet, `ProtocolClassHeadFacet`.
 import { ProtocolClassHeadFacet } from './protocol-class-head.js';
 import type { StoredExtensionReading } from './protocol-object-extension-item.js';
@@ -1638,10 +1637,10 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         binding: string | null,
         artifactBacked: boolean,
-        source: string, actor?: string,
+        source: string, actor?: string, hidden?: HiddenHolderOf,
     ): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source, actor);
+        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source, actor, hidden);
     }
 
     /**
@@ -5338,9 +5337,9 @@ export class ObjectStackProtocolImplementation implements
         return updateData(protocolHost(this), request);
     }
 
-    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) {
-        return deleteData(protocolHost(this), request);
-    }
+    /** Several records of one object with one insert, each answered as `createData` answers it; all or none, in the caller's transaction. */
+    async createRowsData(request: { object: string, records: any[], context?: any, onBatchHookRefusal?: () => void }) { return createRowsData(protocolHost(this), request); }
+    async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) { return deleteData(protocolHost(this), request); }
     async assertRecordVersion(request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> { return assertRecordVersion(protocolHost(this), request); }
 
     /**
@@ -8023,7 +8022,7 @@ export class ObjectStackProtocolImplementation implements
      * naming no package serves ([#23715] {@link strictDraftReadAddress}).
      *
      * The address is the draft save's, read from the item's ACTIVE rows
-     * ({@link packagelessAddress}):
+     * ({@link packagelessAddress}; none but a disabled package's: {@link shipperBesideHiddenRowsOf}):
      *
      *  - [ADR-0150 D4] an `action` whose body (the saved body, else the
      *    stored package-unbound draft's) binds an object none of those rows
@@ -8655,10 +8654,10 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         deletedPackage: string | null,
         remainingPackages: readonly string[],
-        unboundRemains: boolean,
+        unboundRemains: boolean, hidden?: HiddenHolderOf,
     ): Error & { code: 'RESOURCE_CONFLICT'; status: 409 } {
         // [#29985 codemod] The body moved to `protocol-registry-hydration.ts`; it reads nothing of this class.
-        return ProtocolRegistryHydrationFacet.dropStorageRemainingRowsRefusal(type, name, deletedPackage, remainingPackages, unboundRemains);
+        return ProtocolRegistryHydrationFacet.dropStorageRemainingRowsRefusal(type, name, deletedPackage, remainingPackages, unboundRemains, hidden);
     }
 
     /**
@@ -9270,10 +9269,10 @@ export class ObjectStackProtocolImplementation implements
         type: string,
         item: unknown,
         saveName: string,
-        packageId: string | null | undefined,
+        packageId: string | null | undefined, namedNoPackage?: boolean,
     ): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
         // [#29985 codemod] The body moved to `protocol-save.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolSaveFacet.viewContainerNameCollisionRefusal(protocolHost(this), type, item, saveName, packageId);
+        return ProtocolSaveFacet.viewContainerNameCollisionRefusal(protocolHost(this), type, item, saveName, packageId, namedNoPackage);
     }
 
     /**
@@ -11502,9 +11501,9 @@ export class ObjectStackProtocolImplementation implements
         return writeObjectDefaultVisibility.call(protocolHost(this), request);
     }
     /** [ADR-0168 D3.3] The Setup door's audited write of an app permission set's adjustment: `protocol-permission-set-adjustment-write.ts`. */
-    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> {
-        return writePermissionSetAdjustment.call(protocolHost(this), request);
-    }
+    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> { return writePermissionSetAdjustment.call(protocolHost(this), request); }
+    /** [ADR-0151 D3, ADR-0168 D3.3] The same row judged by the type's authoring gate, never written: throws its refusal (`protocol-permission-set-adjustment-write.ts`). */
+    judgePermissionSetAdjustment(request: PermissionSetAdjustmentJudgeRequest): Promise<void> { return judgePermissionSetAdjustment.call(protocolHost(this), request); }
     /** [ADR-0168 D3.2] The Setup door's audited write of an app position's adjustment: `protocol-position-adjustment-write.ts`. */
     writePositionAdjustment(request: PositionAdjustmentWriteRequest): Promise<PositionAdjustmentWriteOutcome> {
         return writePositionAdjustment.call(protocolHost(this), request);
@@ -11543,7 +11542,7 @@ export class ObjectStackProtocolImplementation implements
 
     /**
      * Edit an installed package's manifest (name / description / version /
-     * dependencies) — the durable half of `PATCH /packages/:id`. Merges the
+     * dependencies / syncable) — the durable half of `PATCH /packages/:id`. Merges the
      * patch into the registry (preserving lifecycle state — see
      * {@link SchemaRegistry.updatePackageManifest}; `dependencies` replaces the
      * stored row whole) then re-persists the merged manifest to `sys_packages`
@@ -11561,7 +11560,7 @@ export class ObjectStackProtocolImplementation implements
      */
     updatePackage(request: {
         packageId: string;
-        patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> };
+        patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean };
     }): Promise<{ package: any; message: string }> {
         // [#25467 cut 7] The body moved to `protocol-package-install.ts` (see `PackageInstallHost`).
         const readEngine = () => this.engine;

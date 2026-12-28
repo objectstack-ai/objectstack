@@ -226,11 +226,26 @@ describe('DashboardRenderer: a global filter that declares no type (objectstack#
   ) => fixtureDashboard(undefined, { globalFilters: [{ name: 'f', ...filter }], ...(widgets ? { widgets } : {}) });
 
   it('on a number field draws a number input and sends the number', async () => {
-    const source = makeSource();
+    // The edit goes to a SETTLED control. Answered outside `act`, the field
+    // definition mounts the input in one task and runs its effects in a later
+    // one, so an edit fired the moment `findByTestId` sees the node can land
+    // in between, and the input's mount effect resets the draft: the blur then
+    // commits nothing. No person types into a control in the task it appears
+    // in. So the definition is answered inside `act`, which returns only once
+    // the control is drawn and its effects have run.
+    let answerDataset!: (value: unknown) => void;
+    const source = makeSource({
+      getDataset: vi.fn(() => new Promise((resolve) => { answerDataset = resolve; })),
+    });
     render(<DashboardRenderer schema={untyped({ field: 'budget' })} dataSource={source} />);
-    const input = await screen.findByTestId('dashboard-filter-f');
+    expect(await screen.findByTestId('dashboard-filter-f-pending')).toBeInTheDocument();
+    await act(async () => {
+      answerDataset({ name: 'project_metrics', label: 'Project Metrics', object: 'project' });
+    });
+    const input = screen.getByTestId('dashboard-filter-f');
     expect(input).toHaveAttribute('type', 'number');
     fireEvent.change(input, { target: { value: '5' } });
+    expect(input).toHaveValue(5);
     fireEvent.blur(input);
     await waitFor(() => expect(runtimeFilters(source.queryDataset, 'project_metrics')).toContainEqual({ budget: 5 }));
     expect(runtimeFilters(source.queryDataset, 'project_metrics')).toEqual([undefined, { budget: 5 }]);

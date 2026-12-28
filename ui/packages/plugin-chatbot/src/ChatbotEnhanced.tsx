@@ -76,7 +76,7 @@ import { detectPackageRemovedResult } from './mapMessages';
 import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
 import { CitedAnswer } from './CitedAnswer';
-import { DraftReviewCard } from './chat/DraftReviewCard';
+import { HeldDraftReviewCard, type DraftPublishStates } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { TurnStoppedNote } from './chat/TurnStoppedNote';
 import { ConversationWindowLine } from './chat/conversationWindow';
@@ -244,8 +244,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       onSendMessage,
       onClear,
       onStop,
-      onReload,
-      onResumeTurn,
+      onReload: reloadTurn,
+      onResumeTurn: resumeTurn,
       onUpgrade,
       creditAction,
       creditActionLabel,
@@ -344,10 +344,48 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
     // Last text submitted from the composer — used to RESTORE it when a send is
     // rejected before it reaches the model (rate-limit / network), so the user
     // never loses what they typed. Set on submit, read by the restore effect.
-    const lastSubmittedRef = React.useRef<string>('');
+    // `null`: the last request sent no message, so nothing is put back.
+    const lastSubmittedRef = React.useRef<string | null>('');
     // Guards the restore effect so it fires once per failure (not on every
     // re-render while the error sits in state).
     const restoredErrorRef = React.useRef<unknown>(null);
+    // What the last request was. A Retry or Regenerate (`rerun`) and a Continue
+    // (`resume`) send no message: refused, the thread is as it was, and nothing
+    // goes back in the composer (objectstack#45716).
+    const [lastRequest, setLastRequest] = React.useState<'message' | 'rerun' | 'resume'>('message');
+    // Set by those two controls until their request is seen to run. A request
+    // that starts without it is a message, one the host sent by itself included.
+    const ownRequestRef = React.useRef(false);
+    React.useEffect(() => {
+      if (!isLoading) return;
+      if (!ownRequestRef.current) {
+        setLastRequest('message');
+        lastSubmittedRef.current ??= '';
+      }
+      ownRequestRef.current = false;
+    }, [isLoading]);
+    const noteRequest = (request: 'rerun' | 'resume') => {
+      // Pressed while another request runs, it sends nothing.
+      if (isLoading) return;
+      ownRequestRef.current = true;
+      lastSubmittedRef.current = null;
+      setLastRequest(request);
+    };
+    const onReload =
+      reloadTurn &&
+      (() => {
+        noteRequest('rerun');
+        reloadTurn();
+      });
+    const onResumeTurn =
+      resumeTurn &&
+      ((turnId: string) => {
+        noteRequest('resume');
+        resumeTurn(turnId);
+      });
+    // The results of the draft review cards' Publish clicks: they outlive a
+    // redraw of the thread, which mounts a card anew (objectstack#45717).
+    const draftPublishes = React.useState<DraftPublishStates>({});
 
     // objectui#7254 — the pack lookup for every string this component owns.
     // `useSafeTranslate` is provider-safe: with no I18nProvider (tests,
@@ -690,6 +728,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       // was sent: what the composer last submitted may be only part of it,
       // and a suggestion chip's text the host held for a create that then
       // failed is the message that was not sent, not a stale one.
+      // A Retry, Regenerate or Continue sent no message, so not even that text.
+      if (lastSubmittedRef.current === null) return;
       const text = unsentText ?? lastSubmittedRef.current;
       if (!text) return;
       const textarea = promptInputWrapRef.current?.querySelector('textarea');
@@ -1174,8 +1214,10 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                       ) : null}
                       {/* The drafts the turn saved; a person publishes one here (pinned to its version) or in Studio. */}
                       {!isUser && message.draftReview ? (
-                        <DraftReviewCard
+                        <HeldDraftReviewCard
                           review={message.draftReview}
+                          publishes={draftPublishes}
+                          turn={message.turnId ?? message.id}
                           onOpenReviewLink={onOpenReviewLink}
                           reviewLinkHref={reviewLinkHref}
                           onPublishDraft={onPublishDraft}
@@ -1370,19 +1412,27 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
             )}
           >
             {error ? (
-              // A never-sent failure (rate-limit / network) gets a friendly "your
-              // message is kept" notice — the input was restored above, so a
-              // "Response failed / Retry" banner (which regenerates the wrong turn
-              // after rollback) would mislead. Quota 429s still use ErrorBanner so
-              // its upgrade / top-up CTA shows; mid-stream failures keep Retry.
-              isUnsentSendError(error) && !parseAiQuotaError(error) ? (
+              // A message refused before it was sent (rate-limit / network) gets a
+              // friendly "your message is kept" notice: its text was put back in the
+              // input above, and it was rolled back, so a Retry would run the wrong
+              // turn. A refused Retry or Regenerate sent no message and left the
+              // thread as it was: it gets the "Response failed" banner, whose Retry
+              // runs that turn again. A refused Continue gets it without Retry, which
+              // would run the whole turn anew; Continue is still under the answer.
+              // Quota 429s use ErrorBanner for its upgrade / top-up CTA, and
+              // mid-stream failures for its Retry.
+              isUnsentSendError(error) && !parseAiQuotaError(error) && lastRequest === 'message' ? (
                 <SendErrorNotice
                   error={error}
                   rateLimitedLabel={L.sendFailedRateLimited}
                   genericLabel={L.sendFailedGeneric}
                 />
               ) : (
-                <ErrorBanner error={error} onReload={onReload} onUpgrade={onUpgrade} />
+                <ErrorBanner
+                  error={error}
+                  onReload={lastRequest === 'resume' && isUnsentSendError(error) ? undefined : onReload}
+                  onUpgrade={onUpgrade}
+                />
               )
             ) : null}
 

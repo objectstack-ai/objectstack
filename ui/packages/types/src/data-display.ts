@@ -1732,6 +1732,21 @@ export interface DataTableSchema extends BaseSchema {
    */
   isRowEditable?: (row: any) => boolean;
   /**
+   * Host-supplied per-row answer to "does this row offer the built-in Delete?"
+   * (ADR-0148 D2).
+   *
+   * RUNTIME SLOT (the objectui#6124 shape) — a host-supplied function, NOT
+   * authorable metadata: JSON has no function value, so the zod twin refuses
+   * this key by name. `data-table` reads `schema.isRowDeletable` and calls it;
+   * `RelatedList` (`@object-ui/plugin-detail`) supplies it for a caller who may
+   * delete only the rows they own.
+   *
+   * It only ever NARROWS {@link onRowDelete}: a row it answers `false` for has
+   * no Delete in its row menu or its context menu. Absent, every row follows
+   * `onRowDelete` and {@link rowDeletePredicates} exactly as before.
+   */
+  isRowDeletable?: (row: any) => boolean;
+  /**
    * Host-drawn row context menu (objectstack#28434): the items a right-click,
    * the context-menu key or Shift+F10 on a row opens, at the pointer (or below
    * the focused cell for the keyboard).
@@ -1900,6 +1915,18 @@ export interface DataTableSchema extends BaseSchema {
    */
   onRowClick?: (row: any, event?: any) => void;
   /**
+   * Opens the row's OWN record (objectstack#46178), where a click on the row
+   * opens another one: a related list whose rows lead to the record a lookup
+   * names (`recordLink`). Given, every row's "⋮" menu offers Open, and the
+   * context menu offers it once. It alone brings no "⋮" column: `rowActions`
+   * does, as for the other items.
+   *
+   * RUNTIME SLOT (objectui#6124) — a host-supplied function, NOT authorable
+   * metadata: JSON has no function value, so the zod twin refuses this key by
+   * name. Suppliers: `RelatedList` and `ObjectGrid`.
+   */
+  onRowOpen?: (row: any, event?: any) => void;
+  /**
    * Dynamic row class name
    * Function that returns a CSS class string for each row
    */
@@ -2016,9 +2043,9 @@ export interface DataTableSchema extends BaseSchema {
    * `packages/plugin-chatbot/src/renderer.tsx` is the kind of prefix hit grep
    * scores. Every read is filed under the TYPE of the object it is read from;
    * this declaration carries none. What the renderer DOES read off this node:
-   * `emptyAction`, `isRowEditable`, `onAddRecord`, `onCellChange`,
+   * `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`,
    * `onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`,
-   * `onRowDelete`, `onRowEdit`, `onRowSave`, `onSelectionChange`,
+   * `onRowDelete`, `onRowEdit`, `onRowOpen`, `onRowSave`, `onSelectionChange`,
    * `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`,
    * `rowDeletePredicates`, `rowEditPredicates` (in
    * `packages/components/src/renderers/complex/data-table.tsx`).
@@ -2047,9 +2074,9 @@ export interface DataTableSchema extends BaseSchema {
    * `packages/plugin-chatbot/src/renderer.tsx` is the kind of prefix hit grep
    * scores. Every read is filed under the TYPE of the object it is read from;
    * this declaration carries none. What the renderer DOES read off this node:
-   * `emptyAction`, `isRowEditable`, `onAddRecord`, `onCellChange`,
+   * `emptyAction`, `isRowDeletable`, `isRowEditable`, `onAddRecord`, `onCellChange`,
    * `onColumnResize`, `onColumnsReorder`, `onRowActionDef`, `onRowClick`,
-   * `onRowDelete`, `onRowEdit`, `onRowSave`, `onSelectionChange`,
+   * `onRowDelete`, `onRowEdit`, `onRowOpen`, `onRowSave`, `onSelectionChange`,
    * `renderCellEditor`, `renderRowContextMenu`, `rowActionDefs`,
    * `rowDeletePredicates`, `rowEditPredicates` (in
    * `packages/components/src/renderers/complex/data-table.tsx`).

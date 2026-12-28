@@ -60,6 +60,7 @@ import {
     type RegistrationCheckRefusal,
     type UndeclaredConfigKey,
 } from './flow-registration-checks.js';
+import { warnStepRecordNames, warnWaitingStepNames } from './waiting-step-names.js';
 import { dryRun as dryRunBody, type DryRunHost } from './dry-run.js';
 import {
     canonicalizeStoredFlow,
@@ -543,6 +544,8 @@ export class FlowCatalogModule {
                 });
             }
         }
+        warnStepRecordNames(this.logger, key, parsed);
+        warnWaitingStepNames(this.logger, (type) => this.getActionDescriptor(type), key, parsed);
         this.flows.set(key, parsed);
         this.endFlowRefusal(name, key);
         // Enable/disable from the persisted deployment `status`. `obsolete`/`invalid`
@@ -1121,6 +1124,7 @@ export class FlowCatalogModule {
     ): string | undefined {
         // The body lives in ./node-text-rendering.ts (#25222).
         const host: ThisParameterType<typeof renderRefusalMessage> = {
+            logger: this.logger,
             renderFlowTextSlot: (...a) => this.renderFlowTextSlot(...a),
         };
         return renderRefusalMessage.call(host, flowName, nodeId, authored, variables, context);

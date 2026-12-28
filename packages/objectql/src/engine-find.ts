@@ -49,6 +49,7 @@ import { FindHookResultNotArrayError } from './find-hook-result-shape.js';
 import { FindOneHookResultNotRecordError, isFindOneResultShape } from './verb-hook-result-shape.js';
 import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { rejectInternalFieldEvaluation } from './internal-field-evaluation-guard.js';
+import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import { atFixedReadLeafDoor } from './fixed-read-leaf-seam.js';
 import { assertProjectionNamesAField, refuseProjectionOfUnknownColumns } from './empty-projection-door.js';
 import { PLATFORM_PROVISIONED_COLUMNS, declaredColumnSet, rowsWithDeclaredColumnsOnly, rowsWithSelectedColumnsAnswered, selectedStoredColumns, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
@@ -524,6 +525,11 @@ export class FindFacet {
     const _latestPerOwnOrderBy = ast.orderBy;
     const _latestPerJudged: LatestPerOrder[] = latestPer !== undefined ? latestPerJudgedSortKeys(latestPer, ast.orderBy) : [];
     if (_latestPerJudged.length > 0) ast.orderBy = [...(ast.orderBy ?? []), ..._latestPerJudged];
+    // [engine-undeclared-field-refusal] A name the object does not declare is
+    // refused BEFORE the field-level guards below, through the same shared
+    // field-set resolver the REST data door uses, so the engine and the data
+    // door decide a name the one way.
+    rejectUndeclaredFieldEvaluation(object, 'find', ast, this._registry.getObject(object), 'find');
     // [ADR-0100] A `secret` / `password` column is never a filter or sort key
     // for a non-system caller — judged on the caller's own `where` / `orderBy`
     // / `expand`, before the search term is expanded into `where` and before
@@ -900,6 +906,8 @@ export class FindFacet {
     // [commit 74155c735] And the same default-filling as find(), for the same reason.
     const { context: _findOneContext, ...findOneQuery } = query ?? {};
     const ast: QueryAST = { ...this.fillQueryAstDefaults(findOneQuery), object: objectName, limit: 1 };
+    // [engine-undeclared-field-refusal] Same undeclared-name refusal as `find`, before the field-level guards.
+    rejectUndeclaredFieldEvaluation(objectName, 'findOne', ast, this._registry.getObject(objectName), 'find');
     // [ADR-0100] Same internal-field and credential-column refusals as `find`, same position.
     rejectInternalFieldEvaluation(objectName, ast, mergeReadContext(query?.context, options?.context), this.relatedSchemaOf);
     rejectCredentialEvaluation(objectName, 'findOne', ast, mergeReadContext(query?.context, options?.context), this.relatedSchemaOf);

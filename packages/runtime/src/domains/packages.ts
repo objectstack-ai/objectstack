@@ -53,6 +53,7 @@ import { authoredKnowledgeSourceRefusal } from '@objectstack/metadata-core';
 import { resolveKnowledgeServiceForSave } from '../knowledge-service-lookup.js';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { isMissingTableError } from '@objectstack/types';
+import { standaloneActionOwnerKey } from '@objectstack/objectql';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { packagePatchBodyKeyRefusal, packagePatchBodyTypeRefusal } from './package-patch-body-keys.js';
 // [#21727] ADR-0087 D1's protocol handshake and the brand predicate for its
@@ -4222,7 +4223,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             if (unknownQuery !== undefined) {
                 return { handled: true, response: deps.error(unknownQuery, 400, { code: 'VALIDATION_ERROR' }) };
             }
-            return answerPackageSummaries(deps, qlService, registry, _context);
+            return answerPackageSummaries(deps, qlService, registry, _context, withServedVerdicts);
         }
 
         // GET /packages/:id/export → assemble a portable manifest from
@@ -4643,7 +4644,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         }
 
         // PATCH /packages/:id → edit the manifest (name / description /
-        // version / dependencies). A partial patch: only the fields present
+        // version / dependencies / syncable). A partial patch: only the fields present
         // are changed; lifecycle state (enabled / status / installedAt) is
         // preserved. `id` / `scope` / `type` are identity/structure and are
         // NOT editable here. Body accepts the fields flat or under a
@@ -4690,10 +4691,13 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 description?: string;
                 version?: string;
                 dependencies?: Record<string, string>;
+                syncable?: boolean;
             } = {};
             if (typeof src.name === 'string') patch.name = src.name.trim();
             if (typeof src.description === 'string') patch.description = src.description;
             if (typeof src.version === 'string') patch.version = src.version.trim();
+            // [ADR-0171 D6.6] Stored and served back; this server decides nothing by it.
+            if (typeof src.syncable === 'boolean') patch.syncable = src.syncable;
 
             if (patch.name !== undefined && patch.name === '') {
                 return { handled: true, response: deps.error('name must not be empty', 400) };
@@ -4740,9 +4744,9 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             }
             if (
                 patch.name === undefined && patch.description === undefined
-                && patch.version === undefined && patch.dependencies === undefined
+                && patch.version === undefined && patch.dependencies === undefined && patch.syncable === undefined
             ) {
-                return { handled: true, response: deps.error('Body { name?, description?, version?, dependencies? } — nothing to update', 400) };
+                return { handled: true, response: deps.error('Body { name?, description?, version?, dependencies?, syncable? } — nothing to update', 400) };
             }
 
             const protocol = await resolveProtocol(deps, _context);
@@ -5363,6 +5367,11 @@ function declaresOverrideOf(item: unknown, packageId: string): boolean {
  * none beside it, and dropped otherwise. The artifact is the registry's
  * prefer-local answer for the package (`getArtifactItem`), kept only when it is
  * the package's own (`_packageId`) and declares no override itself.
+ *
+ * [#44410, ADR-0150 D4] An action's slot is its object too: a package may ship
+ * one name on two objects, or on an object and on none, and those are two
+ * actions. The prefer-local read sees no object, so the shipped action of an
+ * override's object is read with `getPackageOwnActions`, never the name's one.
  */
 function ownDocumentsOf(items: any[], type: string, packageId: string, registry: any): any[] {
     // [#43792] One document per name, or per member of it for a type whose
@@ -5371,7 +5380,7 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
     // the package holds the name in another.
     const slotOf = (it: unknown) => {
         const name = (it as { name?: unknown } | null)?.name;
-        const member = itemDiscriminator(type, it);
+        const member = type === 'action' ? standaloneActionOwnerKey(it) : itemDiscriminator(type, it);
         return member === undefined ? name : `${String(name)}\u0000${member}`;
     };
     const own = new Set(items.filter((it) => !declaresOverrideOf(it, packageId)).map(slotOf));
@@ -5386,7 +5395,10 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
         let artifact: unknown;
         try {
             const member = itemDiscriminator(type, it);
-            artifact = member === undefined
+            artifact = type === 'action'
+                ? (registry?.getPackageOwnActions?.(name, packageId) ?? [])
+                    .find((action: unknown) => standaloneActionOwnerKey(action) === standaloneActionOwnerKey(it))
+                : member === undefined
                 ? registry?.getArtifactItem?.(type, name, packageId)
                 : registry?.getArtifactItem?.(type, name, packageId, member);
         } catch {
@@ -5398,6 +5410,26 @@ function ownDocumentsOf(items: any[], type: string, packageId: string, registry:
         out.push(artifact);
     }
     return out;
+}
+
+/**
+ * [ADR-0146 D8 item 3] `object` with the actions its package ships on it: a
+ * served object carries a declared customization of one of its actions in that
+ * action's place, and that is the pair's document, never the package's, so the
+ * package's own artifact of the object answers for it, as {@link ownDocumentsOf}
+ * answers for a whole item. `object` itself when it carries none.
+ */
+function withShippedActions(object: any, packageId: string, registry: any): any {
+    const actions: unknown = object?.actions;
+    if (!Array.isArray(actions) || !actions.some((action) => declaresOverrideOf(action, packageId))) return object;
+    const shipped: unknown = registry?.getArtifactItem?.('object', object.name, packageId)?.actions;
+    const own = (Array.isArray(shipped) ? shipped : []).filter((action) => !declaresOverrideOf(action, packageId));
+    return {
+        ...object,
+        actions: actions.flatMap((action) => (declaresOverrideOf(action, packageId)
+            ? own.filter((each) => each?.name === action.name).slice(0, 1)
+            : [action])),
+    };
 }
 
 /**
@@ -5635,6 +5667,7 @@ context: HttpProtocolContext,
                 return owner === undefined || owner === null || owner === packageId;
             });
             if (items.length === 0) continue;
+            items = items.map((it) => withShippedActions(it, packageId, registry));
         }
         manifest[plural] = items.map(clean);
         total += items.length;

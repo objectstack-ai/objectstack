@@ -10,7 +10,7 @@
 // file exists and that the row ↔ proof pairing is MUTUAL (#7976 below), AND
 // ratchets completeness at ROUTE-FAMILY AND DISPATCHER-DOMAIN granularity over
 // the two route ledgers, plus a curated table of named gates and transport
-// tripwires (`discover()`: 25 probes over 20 named source files) — a new REST
+// tripwires (`discover()`: 26 probes over 21 named source files) — a new REST
 // route FAMILY or dispatcher DOMAIN is UNCLASSIFIED, a deleted named guard is
 // STALE, and either breaks CI.
 //
@@ -25,7 +25,7 @@
 // dispatcher domain files.
 //
 // The population comes from `packages/rest/src/rest-route-ledger.ts` (20
-// families) and `packages/runtime/src/route-ledger.ts` (30
+// families) and `packages/runtime/src/route-ledger.ts` (31
 // domains) because those two are enumerated from a RUNNING server and guarded
 // in both directions by their own conformance tests — so a new family or
 // domain cannot be silently absent from them, and therefore cannot be silently
@@ -76,11 +76,11 @@
 // The ledgers supply the POPULATION; the classification stays a reviewed row
 // here.
 //
-// Of the 49 ledger keys, 25 are classified by rows below (re-derived when the
+// Of the 51 ledger keys, 27 are classified by rows below (re-derived when the
 // `/ui` and `/data` domains arrived classified under ADR-0138 D2's second
 // slice, after the `forms` family and the `/notifications`, `/keys` and
 // `/share-links` domains did under its first, the `/personal-views` and
-// `/attachments` domains did, #36506, the `/print` domain did, #36840, the `/comments` domain did, #36469, the `/webhooks/redeliver` domain did, #22755, `/approvals/act` did, #22576, `/webhooks/test` did, #40711, `/work` did, #40893, and `/i18n` left the baseline,
+// `/attachments` domains did, #36506, the `/print` domain did, #36840, the `/comments` domain did, #36469, the `/webhooks/redeliver` domain did, #22755, `/approvals/act` did, #22576, `/webhooks/test` did, #40711, `/work` did, #40893, `/calendar-feeds` did, #39920, `/jobs/run-again` did, #45722, and `/i18n` left the baseline,
 // #22432); the other 24 are enumerated one by one,
 // dated, and pinned SHRINK-ONLY in `authz-ledger-population.baseline.ts`,
 // whose MAX note dates every step down from the 34 of 40 it held on the
@@ -89,7 +89,7 @@
 // 2026-08-31 those surfaces minted no key at all, so nothing about them was
 // visible in either direction.
 //
-// Each of the 25 probes DECLARES its instrument kind
+// Each of the 26 probes DECLARES its instrument kind
 // (ROUTE_ENUMERATION / GATE_PIN / TRIPWIRE — see the companion test), and a
 // non-tripwire probe that mints ZERO keys fails as a DEAD PROBE. That closes a
 // blind-spot mechanism neither UNCLASSIFIED nor STALE can reach: both are
@@ -334,6 +334,10 @@ export const AUTHZ_CONFORMANCE: AuthzPrimitive[] = [
     covers: ['rest-family:rest-route-ledger.ts:recycle-bin'],
     // Added by #30237; the overview by #39474.
     note: 'The cited proof drives all five doors anonymously (401, the REST flat envelope, nothing listed, restored or removed) and with the admin on one boot (the overview and the listing served 200; the restore and purge of an entry no one holds reaching the engine\'s own 404; the empty answered 200). The grant checks behind the floor are pinned in objectql recycle-bin/list.test.ts and restore.test.ts and in rest recycle-bin-routes.test.ts, the overview\'s boundary (unmanaged and unreadable objects omitted, another organization absent, no resolver or a throwing one refused, masking by each row\'s object, no cross-object empty) among them.' },
+  { id: 'recycle-bin-listing-read', summary: 'the recycle bin\'s listings show an object\'s entries, counts and stored values only to a caller who may read that object', state: 'enforced',
+    enforcement: 'objectql recycle-bin/list.ts assertCallerManagesRecycleBin (the per-object listing, 403 PERMISSION_DENIED) and callerManagedRecycleBinObjects (the overview\'s object set, built before any bin read) — both fold manageRecycleBin over the caller\'s effective permissions with each object\'s requiredPermissions applied, so a capability the read asks for bounds the grant as allowRead does; fail closed when no resolver answers; rest/recycle-bin-routes.ts servedFieldsOf judges each row inside an entry by the row\'s own object (canReadObject, asked byGrant), and anything but a plain yes serves the row\'s id alone; servedEntries first asks a row of another object than the entry\'s for its object\'s API exposure as get (exposesRows, the spec\'s decision), and a refusal serves the row\'s id alone to every caller',
+    proof: 'recycle-bin-listing-read-gate.dogfood.test.ts',
+    note: 'The cited proof reads, lists and restores as five callers over HTTP on one boot, on objects gated in the list form and on read, update and delete each. Restore, purge and empty ask the object gate for their own verb and are not this row\'s.' },
   // #22432 — the `/i18n` dispatcher domain, under the ruling recorded on #22146
   // (the domain gains the domain-level anonymous refusal every other dispatcher
   // domain has, with an objectui companion for the Console's sign-in page).
@@ -424,6 +428,12 @@ export const AUTHZ_CONFORMANCE: AuthzPrimitive[] = [
     covers: ['dispatcher-domain:route-ledger.ts:/webhooks/redeliver'],
     note: 'The DISPATCHER domain only: on a self-hosted kernel the same path is served from the raw Hono app and never reaches the dispatcher, which is why the route-ledger row is pinned unobservable on the showcase boot. Unit- and wire-proven, not dogfood-proven: plugin-webhooks webhook-redeliver-member.test.ts drives the member on a real kernel, messaging service and outbox (every refusal the contract declares, the tenant scope, the veto, byte parity with the mount); runtime domains/webhooks-redeliver.test.ts pins the domain on the real HttpDispatcher (the request forwarded unread, POST alone claimed, 501 for an absent slot or member, the slot read per request, a signed-in non-member and a gated session stopped before the member while a member of the environment and an anonymous caller reach it); http-conformance hono-webhooks-redeliver.conformance.test.ts drives the real plugin through createHonoApp and the self-hosted mount, where a replay lands in the outbox and every refusal, anonymous first, answers the same bytes at both doors.' },
 
+  // #45722 — the door behind the "Run Again" button on a failed background job.
+  { id: 'jobs-run-again-session', summary: 'Run-a-failed-job-again door (`POST /jobs/run-again`, the Setup button on a job run and on a job) — a signed-in session holding `manage_platform_settings`; anonymous denied', state: 'enforced',
+    enforcement: 'runtime/domains/jobs.ts handleJobsRunAgainRequest — shouldDenyAnonymous as the handler\'s FIRST statement (401 UNAUTHENTICATED), then only `context.admission?.credential === \'session\'` with no `onBehalfOf` and no agent principal, then the `manage_platform_settings` capability sys_job and sys_job_run require: every other caller answers 403 PERMISSION_DENIED ahead of the body read and of the job service lookup, so nothing tells it whether a job exists or whether the service can run one again',
+    proof: 'run-failed-job-again-45722.dogfood.test.ts',
+    covers: ['jobs:domains/jobs.ts:anonymous-gate', 'dispatcher-domain:route-ledger.ts:/jobs/run-again'],
+    note: 'A job is the deployment\'s and carries no organization, so the capability is the whole rule: organization_admin does not hold it. Each refusal, and that the job service is never asked, is unit-proven in runtime/domains/jobs-run-again-45722.test.ts; the cited proof drives the door on a booted stack as an administrator, a member and an anonymous caller.' },
   // #40711 — the `/webhooks/test` dispatcher domain, the test-send door beside
   // redeliver on the same slot. Same class as `webhook-redeliver-session` and
   // the same admission body (the member shares it with redeliver); not
@@ -620,6 +630,9 @@ export const AUTHZ_CONFORMANCE: AuthzPrimitive[] = [
   // ── ADR-0057 — ERP authorization core (enforced + e2e proven) ──────────
   { id: 'scope-depth', summary: 'permission-grant access DEPTH (own/own_and_reports/unit/unit_and_below/org)', state: 'enforced',
     enforcement: 'plugin-security getEffectiveScope (stash) + plugin-sharing delegates HIERARCHY scopes to a pluggable IHierarchyScopeResolver (open: fail-closed to own; enterprise @objectstack/security-enterprise; reference resolver in this proof) — ADR-0057 D1', proof: 'showcase-scope-depth.dogfood.test.ts' },
+  { id: 'company-depth', summary: 'permission-grant access DEPTH `company`: the records of the companies the granting post covers, whoever owns them', state: 'enforced',
+    enforcement: 'plugin-security resolveRecordDepth asks CompanyDepth (company-depth.ts) and answers RecordDepth.companies; plugin-sharing applies them in the read and write filters, the by-id gates and share management (company-depth-arm.ts); both conditions come from core security/company-reach.ts — ADR-0117 D6', proof: 'company-depth-44094.dogfood.test.ts',
+    note: 'An organization with fewer than two companies answers as `org`. View All, Modify All and `org` depth are organization-wide. The proof compares every person\'s list, count, read by id, bulk write and write by id with a plain calculation from the posts, on SQLite and PostgreSQL.' },
   { id: 'declarative-rbac-seeding', summary: 'stack-declared positions served by the security catalog + sharingRules served by the sharing-rule service (no row for either)', state: 'enforced',
     enforcement: 'core createSecurityCatalogReader (positions from the registry, ADR-0131 D2) + plugin-sharing createDeclaredSharingRuleSource (declared sharing rules from the registry at enforcement, ADR-0131 D2; the boot writes no sys_sharing_rule row) — ADR-0057 D6', proof: 'showcase-declarative-rbac-seeding.dogfood.test.ts' },
   { id: 'declarative-permission-seeding', summary: 'stack-declared permission sets served by the security catalog with their owning package (no row)', state: 'enforced',
@@ -654,14 +667,14 @@ export const AUTHZ_CONFORMANCE: AuthzPrimitive[] = [
   // cannot resolve a tracker id (check:doc-authoring, whose baseline is
   // shrink-only), while the reader who can resolve one is already in the source.
   { id: 'sharing-rules', summary: 'criteria sharing rules (recipients: user/team/position/unit_and_subordinates/business_unit/queue/field — `field` expands per RECORD)', state: 'enforced',
-    enforcement: 'plugin-sharing/sharing-rule-service.ts (materialized into sys_record_share). The six RULE-WIDE recipients expand in expandRecipient (`queue` through the ownership-queue service\'s one expander, re-materialised by queue-hooks.ts when the queue\'s membership moves); `field` deliberately does NOT — it has no rule-wide expansion, so expandRecipient THROWS for it rather than answering [] (answering [] is how a rule-wide caller turns "per record" into "nobody": reconcile would then revoke every grant, and revokeRuleGrantsForRetiredRecipients would retire every recipient). Its pairs are derived per record in desiredGrantsForRule (whole-rule pass) and expandRecipientForRecord (caller holding a record), re-materialising on the record\'s own write. The never-enforced owner-type rules + group/guest recipients were removed from the authoring spec (ADR-0078; group renamed → team)',
+    enforcement: 'plugin-sharing/sharing-rule-service.ts (materialized into sys_record_share). Where the deployment stores unit rows (plugin-sharing/unit-row-storage.ts: PostgreSQL, MySQL and SQLite), unit_and_subordinates and business_unit are not expanded: plugin-sharing/unit-rule-pass.ts and unit-rule-record-write.ts store one row that names the unit, and the UnitSharedRecordIds leaf matches the caller\'s units on each read. Otherwise, and for every other kind, the six RULE-WIDE recipients expand in expandRecipient (`queue` through the ownership-queue service\'s one expander, re-materialised by queue-hooks.ts when the queue\'s membership moves); `field` deliberately does NOT — it has no rule-wide expansion, so expandRecipient THROWS for it rather than answering [] (answering [] is how a rule-wide caller turns "per record" into "nobody": reconcile would then revoke every grant, and revokeRuleGrantsForRetiredRecipients would retire every recipient). Its pairs are derived per record in desiredGrantsForRule (whole-rule pass) and expandRecipientForRecord (caller holding a record), re-materialising on the record\'s own write. The never-enforced owner-type rules + group/guest recipients were removed from the authoring spec (ADR-0078; group renamed → team)',
     proof: 'showcase-bu-hierarchy-sharing.dogfood.test.ts',
     note: 'Recipient list re-synced when the `field` kind became enforced. ⭐ These summaries are EXHAUSTIVE, not indicative — recorded here so the gap is not re-filed a third time. The parenthetical list is an order-faithful transcription of the AUTHORABLE enum `ShareRecipientType` (spec/security/sharing.zod.ts), and the file backs that reading: of the 49 `summary` strings, 0 hedge (none carries an `e.g.`, a `such as`, an `etc` or an ellipsis), and the closest structural twin — `scope-depth` — transcribes `ObjectAccessScopeSchema` member-for-member in declaration order. So the drift was a defect, not a stylistic gap, and declaring these summaries INDICATIVE was considered and REFUSED: it would retro-weaken the 16 rows that enumerate, to buy one row a caveat it does not need. `queue` joined the list when it became authorable (ADR-0142 D7): the authorable enum and the runtime `SharingRuleRecipientType` are now the same seven members, and the recipient grants the matched records to the queue\'s people — it confers no sitting-record access, which is the `ownership-queue` row\'s path. ⚠️ Nothing mechanical reads `summary` / `enforcement` / `note` — this row is hand-maintained, so re-check it against `ShareRecipientType` whenever that enum moves.' },
   { id: 'ownership-queue', summary: 'ownership queue — a record sitting in a queue (owner_id empty, queue set) is read and edited by the queue\'s members; claim, release and move are admissions of the owner gate', state: 'enforced',
     enforcement: 'plugin-sharing/sharing-service.ts buildReadFilter / buildWriteFilter update arm / checkEdit / explain carry the sitting-record disjunct through plugin-sharing/ownership-queue-service.ts (one expander, ADR-0142 D2/D3); plugin-security/security-plugin-authz-middleware.ts step 3.5 admits a claim (owner_id empty → self, by id, sharing verdict allow, written under the objectql/engine.ts writePrecondition so a lost race is 409 CONCURRENT_UPDATE), a release (self → empty with a home queue) and a move (transfer grant; 422 QUEUE_NOT_FOUND); objectql/registry.ts injects the queue column on ownership:user objects',
     note: 'Unit-proven in plugin-security/ownership-queue-gate.test.ts and plugin-sharing/ownership-queue.test.ts; the claim precondition and its readback in objectql/ownership-queue.test.ts. Delete is never conferred by sitting in a queue.' },
   { id: 'hierarchy-widening', summary: 'hierarchy widening — a unit + its subordinate units gain access', state: 'enforced',
-    enforcement: 'plugin-sharing/business-unit-graph.ts BusinessUnitGraphService.expandUsers subtree (unit_and_subordinates recipient) — ADR-0057 D5 re-homed off the never-existent sys_position.parent. The narrower business_unit recipient resolves through expandUnitMembers (exactly one unit, no descent) and is pinned by the same proof file: the runtime was narrowed to the declaration after both kinds shared one subtree walk',
+    enforcement: 'on PostgreSQL, MySQL and SQLite the UnitSharedRecordIds leaf over a row that names the unit: unit_and_subordinates matches the caller\'s units and every unit above them, business_unit the caller\'s units alone. On a deployment that stores a row for each person, plugin-sharing/business-unit-graph.ts BusinessUnitGraphService.expandUsers subtree (unit_and_subordinates recipient) — ADR-0057 D5 re-homed off the never-existent sys_position.parent. The narrower business_unit recipient resolves through expandUnitMembers (exactly one unit, no descent) and is pinned by the same proof file: the runtime was narrowed to the declaration after both kinds shared one subtree walk',
     proof: 'showcase-bu-hierarchy-sharing.dogfood.test.ts' },
   { id: 'rls-compiler-fail-closed', summary: 'uncompilable RLS predicate is surfaced/denied, not dropped', state: 'enforced',
     enforcement: 'plugin-security/rls-compiler.ts compileFilter (drop + warn + RLS_DENY_FILTER) on the shape gate formula/rls-predicate.ts isSupportedRlsExpression — hoisted out of plugin-security so lint/validate-rls-predicate-enforceability.ts can REJECT the same predicate at authoring time (ADR-0056 D4), from the one definition' },

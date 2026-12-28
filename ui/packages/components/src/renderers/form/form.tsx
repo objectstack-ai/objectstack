@@ -40,6 +40,7 @@ import { FullscreenEditor } from '../../custom/fullscreen-editor';
 // the same direction, as `FullscreenEditor` above (objectui#3398 / PR #4193):
 // `fields` depends on `components`, never the reverse.
 import { CharacterCount } from '../../custom/character-count';
+import { CREDENTIAL_FIELD_TYPES } from '../../custom/credentialFieldTypes';
 import { textareaEndRoom } from './textareaEndRoom';
 import { cn } from '../../lib/utils';
 import React from 'react';
@@ -48,12 +49,13 @@ import { createSafeTranslation } from '@object-ui/i18n';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
 import { currencyCodeFieldNames, useUsedCurrencyCodes, withForeignCurrencyOnly, withUsedCurrencyCodes } from './usedCurrencyCodes';
 import { usePatchingUpdateActions } from './actionRequirements';
+import { pickTargetLocked } from './pickLock';
 import { declaresFieldRule, useObjectFormulaPlan, withoutUnservableVisibleWhen } from './objectFormulas';
 import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggested-fields-context';
 import { hasOwn, isEmptyish, valuesEqualForDirty } from './formValueEquality';
 import { pickTargetsOf, useComputedDefaultLedger, useComputedDefaults } from './computedDefaults';
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
-import { FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
+import { FormKeepsInputContext, FormLiveValuesContext, type FormLiveValuesSink } from './live-values-context';
 import { useSuggestFrom } from './suggestFrom';
 
 /**
@@ -1454,6 +1456,7 @@ function stripRegisteredFieldProps(type: string, props: RenderFieldProps): Rende
     emptyHint,
     onInvalidInputChange,
     onAutofill,
+    isPickTargetLocked,
     openingValue,
     // Renderer-only, and deliberately NOT a new key in the widget contract
     // (objectui#3393). The call site started forwarding `label` for the
@@ -1506,6 +1509,8 @@ function stripRegisteredFieldProps(type: string, props: RenderFieldProps): Rende
     (CREATE_AUTOFILL_WIDGET_TYPES.has(normalizedType) && onAutofill)
       ? { onAutofill }
       : {}),
+    // As does the answer to which of its targets a rule locks (objectstack#45719).
+    ...(LOOKUP_AUTOFILL_WIDGET_TYPES.has(normalizedType) && isPickTargetLocked ? { isPickTargetLocked } : {}),
     // The opening value rides with the lookup's writer: only a lookup fills
     // from the value a create form opened with (objectstack#35050).
     ...(LOOKUP_AUTOFILL_WIDGET_TYPES.has(normalizedType) && openingValue !== undefined ? { openingValue } : {}),
@@ -1550,9 +1555,10 @@ const CREATE_AUTOFILL_WIDGET_TYPES: ReadonlySet<string> = new Set([
 /**
  * The registered widgets that read the record's other values and query
  * nothing: the working calendar's code box derives the code from the name
- * the person is typing (objectstack#40331).
+ * the person is typing (objectstack#40331); a new record's company follows
+ * the records it points at (objectstack#44086).
  */
-const SIBLING_READING_WIDGET_TYPES: ReadonlySet<string> = new Set(['work-calendar-code']);
+const SIBLING_READING_WIDGET_TYPES: ReadonlySet<string> = new Set(['work-calendar-code', 'record-company']);
 
 /**
  * The registered widgets that fire `onInvalidInputChange`: the date picker's two
@@ -2208,6 +2214,7 @@ ComponentRegistry.register('form',
     // renders off it.
     const sectionNavSink = React.useContext(FormSectionNavContext);
     const liveValuesSink = React.useContext(FormLiveValuesContext);
+    const keepsInput = React.useContext(FormKeepsInputContext);
     const sectionRowsRef = React.useRef<Map<string, { collapsed: boolean; toggle?: () => void }> | undefined>(undefined);
     const sectionRows = (sectionRowsRef.current ??= new Map<string, { collapsed: boolean; toggle?: () => void }>());
     /**
@@ -2267,7 +2274,8 @@ ComponentRegistry.register('form',
     // position among this component's hooks moved, which React does not constrain.
     const predicateScope = usePredicateScope();
 
-    const ruleRecord = React.useMemo(() => {
+    // The record the field rules read, over `live`, the form's values.
+    const ruleRecordOver = (live: Record<string, unknown>): Record<string, unknown> => {
       // Seed every declared field to `null` so a predicate referencing a field
       // that's absent / not-yet-registered evaluates against a present-null
       // value. The canonical CEL engine throws "No such key" on a *missing*
@@ -2284,15 +2292,17 @@ ComponentRegistry.register('form',
       if (previousRecord) {
         for (const k of Object.keys(previousRecord)) out[k] = previousRecord[k];
       }
-      for (const k of Object.keys(watched)) if (watched[k] !== undefined) out[k] = watched[k];
+      for (const k of Object.keys(live)) if (live[k] !== undefined) out[k] = live[k];
       for (const name of twoStateFieldNames) if (out[name] === null) out[name] = false;
       // The object's formulas over that record, each after the formulas it
       // reads (objectstack#35033): a rule reading one is judged on the value
       // the written record would serve, not the one last read. Rules only —
       // the submit payload is built from the form values, never from here.
       return formulaPlan ? formulaPlan.compute(out) : out;
+    };
+    const ruleRecord = React.useMemo(() => ruleRecordOver(watched),
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fields, previousRecord, formulaPlan, twoStateFieldNames, JSON.stringify(watched)]);
+      [fields, previousRecord, formulaPlan, twoStateFieldNames, JSON.stringify(watched)]);
 
     // The record the WIDGETS read. A `false` that only the rules read is nobody's
     // value, and neither is one a pick wrote for want of an answer, so a lookup
@@ -3051,7 +3061,7 @@ ComponentRegistry.register('form',
         // runs on its own wherever no option widget prunes first — a field
         // `visibleWhen` keeps unmounted, the built-in `select` branch — so
         // `undefined` here saved the stale pair this effect exists to drop.
-        if (!isValueStillOffered(current, visible)) {
+        if (!isValueStillOffered(current, visible, opts)) {
           form.setValue(name, Array.isArray(current) ? [] : null, {
             shouldValidate: false,
             shouldDirty: true,
@@ -3338,7 +3348,11 @@ ComponentRegistry.register('form',
           // list), the caller said nothing new about any field: every change
           // made here is carried, a cleared field among them
           // (objectstack#45181).
-          (!callerSpoke ||
+          //
+          // A host whose form stays on one record says so
+          // (`FormKeepsInputContext`): there every change made here is carried
+          // too, whatever the caller now says about the field.
+          (!callerSpoke || keepsInput ||
             ((!hasOwn(incoming, name) || (seeds.seeded.has(name) && last.rulesOnly.has(name))) &&
               (!hasOwn(outgoing, name) ||
                 computedDefaults.joinedBaseline(name) ||
@@ -3346,7 +3360,9 @@ ComponentRegistry.register('form',
           // The same empty-ish comparison the dirty check uses, so a widget
           // normalizing its own empty value on mount ('' -> null, undefined ->
           // '') is not mistaken for input and does not keep a field alive.
-          !valuesEqualForDirty(outgoing[name], value),
+          !valuesEqualForDirty(outgoing[name], value) &&
+          // The caller now says what was typed: no change any more.
+          !(keepsInput && valuesEqualForDirty(incoming[name], value)),
       );
       // Set the baseline before resetting: `reset`/`setValue` notify the watcher
       // below synchronously, and it reads this to compute dirtiness.
@@ -4780,6 +4796,17 @@ ComponentRegistry.register('form',
                             openingFillInFlightRef.current = outerFill;
                           }
                         },
+                  // A pick fills no target its rule locks, judged on the record
+                  // with the pick applied; a create locks nothing (objectstack#45719).
+                  isPickTargetLocked: previousRecord && ((target: string, pick: { picked: unknown; values: Readonly<Record<string, unknown>>; definition?: Readonly<Record<string, unknown>> }) =>
+                    pickTargetLocked({
+                      target,
+                      drawn: (fields as any[]).find((f) => f?.name === target),
+                      definition: pick.definition,
+                      after: ruleRecordOver({ ...watched, ...pick.values, [name]: pick.picked }),
+                      stored: previousRecord,
+                      scope: predicateScope,
+                    })),
                   // The value a create form opened with, for a lookup to fill
                   // its declared targets from (objectstack#35050). An edit
                   // form's value is the stored record's and fills nothing.
@@ -5070,6 +5097,7 @@ ComponentRegistry.register('form',
       // sink: the host's navigation belongs to the outermost form, and so do
       // the values the host reads.
       <FormLiveValuesContext.Provider value={null}>
+      <FormKeepsInputContext.Provider value={false}>
       <FormSectionNavContext.Provider value={null}>
       {liveValuesSink && <LiveValuesReporter sink={liveValuesSink} values={watched} />}
       {sectionNavSink && <SectionNavReporter sink={sectionNavSink} items={sectionNavItems} />}
@@ -5304,6 +5332,7 @@ ComponentRegistry.register('form',
         </form>
       </Form>
       </FormSectionNavContext.Provider>
+      </FormKeepsInputContext.Provider>
       </FormLiveValuesContext.Provider>
     );
   },
@@ -5504,7 +5533,7 @@ const NATIVE_INPUT_FIELD_TYPES: Record<string, string> = {
  * here would be a dead entry. `ui:password` is therefore handled by
  * `NATIVE_INPUT_FIELD_TYPES` alone, and not listed here.
  */
-const SECRET_FIELD_TYPES = new Set(['password', 'secret']);
+const SECRET_FIELD_TYPES = CREDENTIAL_FIELD_TYPES;
 
 /**
  * `field:<type>` ids already reported missing, keyed by widget id + field name.

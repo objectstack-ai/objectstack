@@ -129,12 +129,17 @@ test('Create with a task line stores the child referencing the parent', async ({
   // The workspace page's Tasks entry declares `inlineMode: 'form'` (an
   // undeclared form factor is the editable grid, objectstack#41410, and the
   // relationship carries none since objectstack#41414), so "Add task" opens the
-  // child's full form inline (not editable grid cells). Fill the required fields and Apply to
+  // child's full form over the page (not editable grid cells). Fill the required fields and Apply to
   // stage the row, then save the whole thing as one atomic batch.
   await page.getByTestId('line-items-add').click();
   const editor = page.getByTestId('md-row-form');
   await expect(editor).toBeVisible();
   await editor.locator('input[name="title"]').fill('E2E Task A');
+  await selectOption(editor, 'status', 'backlog');
+  // A second line from inside the same dialog (objectstack#46173).
+  await editor.getByTestId('md-row-add-another').click();
+  await expect(editor.locator('input[name="title"]')).toHaveValue('');
+  await editor.locator('input[name="title"]').fill('E2E Task B');
   await selectOption(editor, 'status', 'backlog');
   await editor.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(editor).toBeHidden();
@@ -148,6 +153,7 @@ test('Create with a task line stores the child referencing the parent', async ({
   expect(childIndex).toBeGreaterThan(0);
   expect(ops[childIndex]?.data?.title).toBe('E2E Task A');
   expect(ops[childIndex]?.data?.project).toEqual({ $ref: 0 });
+  expect(ops.filter((o: any) => o.object === 'showcase_task').map((o: any) => o.data.title)).toEqual(['E2E Task A', 'E2E Task B']);
 
   const results = await batchResults(response);
   const parentId = results[0]?.id;

@@ -7,9 +7,8 @@
  * owner the platform reads is the record's `owner_id`. An object whose records
  * will not carry that column has none:
  *
- *  - `ownership: 'business_unit'` names a unit as the owner
- *    (`owning_business_unit_id`, ADR-0117 D1), which is not an owner the
- *    platform can read yet;
+ *  - `ownership: 'business_unit'` says that a unit owns the record (ADR-0117),
+ *    which is not an owner the platform can read;
  *  - `ownership: 'org'` and `'none'` declare a record with no owner;
  *  - a managed bucket (`managedBy: 'synced'` and the rest) and
  *    `systemFields: false` take no `owner_id` from the platform, whatever

@@ -641,6 +641,20 @@ describe('drawn as the app\'s menu (objectstack#37452)', () => {
   const groupLabel = (testId: string) =>
     screen.getByTestId(testId).querySelector<HTMLElement>('[data-sidebar="group-label"]')!;
 
+  it('the group that lists the open page has the darker heading, and closed it is announced as the current one (objectstack#46234)', () => {
+    renderAt(`/studio/${PKG}/metadata/flow?package=${PKG}`);
+    const current = groupLabel('studio-menu-group-automation');
+    expect(current).toHaveClass('text-foreground/95');
+    expect(current).not.toHaveAttribute('aria-current');
+    fireEvent.click(current);
+    expect(current).toHaveClass('text-foreground/95');
+    expect(current).toHaveAttribute('aria-current', 'true');
+    const other = groupLabel('studio-menu-group-data');
+    expect(other).not.toHaveClass('text-foreground/95');
+    fireEvent.click(other);
+    expect(other).not.toHaveAttribute('aria-current');
+  });
+
   it('a group\'s label is the app menu\'s disclosure button: open by default, closing it hides its entries', () => {
     renderAt(`/studio/${PKG}/data`);
     const label = groupLabel('studio-menu-group-data');

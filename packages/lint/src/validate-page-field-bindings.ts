@@ -143,6 +143,8 @@ export interface PageFieldBindingsOptions {
 
 import type { UserTextParams } from './finding-user-text.js';
 import { walkPageComponents, type AnyRec } from './page-walk.js';
+import { injectedSystemColumnDefs } from '@objectstack/spec/data';
+import { recordLinkFieldOf, recordLinkHint, recordLinkRefusal } from './related-list-record-link.js';
 import { FILTER_FIELD_COMPARISON_REFUSED, fieldComparisonRefusal } from './filter-field-comparison.js';
 import { filterGroupRules, ruleComparedWith, walkFilterFieldKeys } from './filter-walk.js';
 // Real pages DO reference registry-injected columns — e.g. `sys_user.page.ts`
@@ -521,8 +523,9 @@ export function indexObjectFields(stack: AnyRec): Map<string, Set<string>> {
  *   apart because an UNPROVISIONED name passes the server and matches nothing.
  * - `unused` [#44030]: only the renderer looks the name up. The block draws, and
  *   that place stays empty, ungrouped or at its default. Advisory.
- * - `unsaved` [#44030]: the form reads fine; the server refuses the write that
- *   carries the name. Advisory, because no read breaks.
+ * - `unsaved` [#44030]: the form opens; the server refuses the write that carries
+ *   the name, so a save with lines in it fails. Advisory, with a sentence of its
+ *   own for the person ([#44219], `consequence` in `userTextParams`).
  * - `counted` [#23013]: the name is the field a section heading COUNTS
  *   (`sections[].count.field`). Nothing is skipped: the heading still renders,
  *   with a count of 0 on every record — a number indistinguishable from a
@@ -569,7 +572,7 @@ const FIELD_REF_MISS: Readonly<Record<FieldRefConsequence, { unknown: string; un
     unprovisioned: ' — the block reads it, and it is empty on every record.',
   },
   unsaved: {
-    unknown: 'the block still opens, but the server refuses to save a value under that name.',
+    unknown: 'the block still opens, but the server refuses to save a value under that name, so a save with lines in it fails.',
     unprovisioned: ' — a value saved under it is not kept.',
   },
 };
@@ -885,13 +888,17 @@ export interface BlockObjectBinding {
  * `object-tree` is not behind that gate and never reads the node's binding, and
  * a `list-view`'s object prop IS `data.object`, which only fills an empty name.
  * `undefined` for rows written into the page or fetched from an API: their keys
- * are not an object's fields.
+ * are not an object's fields. `staticData` is such rows only where it is read: a
+ * block in {@link DATA_OBJECT_FIRST} reads an object under `data` before it, and
+ * an `object-timeline`, whose inline rows are `items`, never reads it.
  */
 export function blockObjectBinding(
   type: string, props: AnyRec, dataSource: AnyRec | undefined,
 ): BlockObjectBinding | undefined {
   const { data } = props;
-  if (Array.isArray(data) || Array.isArray(props.staticData)) return undefined;
+  const readsDataObject = DATA_OBJECT_FIRST.has(type) && isRec(data) && data.provider === 'object';
+  if (Array.isArray(data)) return undefined;
+  if (Array.isArray(props.staticData) && !readsDataObject && type !== 'object-timeline') return undefined;
   if (type === 'object-timeline' && Array.isArray(props.items)) return undefined;
   if (isRec(data) && data.provider !== undefined && data.provider !== 'object') return undefined;
   const objectProp = PAGE_BLOCK_SORT_OBJECT_PROP[type] ?? (type.startsWith('element:') ? 'object' : 'objectName');
@@ -939,7 +946,12 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
       for (const ref of refs) {
         for (const f of checkFieldRefs([ref], objectName, objectFields, where, consequence, unprovisionedAnchors)) {
           findings.push(f.severity === 'error' ? f : {
-            ...f, userTextParams: { page: pageShown, block, object: objectShown(objectName), field: ref.name },
+            ...f,
+            userTextParams: {
+              page: pageShown, block, object: objectShown(objectName), field: ref.name,
+              // [#44219] Selects the sentence; it is no name the reader sees.
+              ...(consequence === 'unsaved' && f.rule === PAGE_FIELD_UNKNOWN ? { consequence } : {}),
+            },
           });
         }
       }
@@ -970,6 +982,21 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
       }
     };
 
+    // [#46178] `recordLink.recordId`: a reference of the child that holds one
+    // record. Refused, never graded: a row that leads nowhere it says is a wrong
+    // record, not an empty slot.
+    const checkRecordLink = (props: AnyRec, objectName: string | undefined, where: string, base: string) => {
+      const field = recordLinkFieldOf(props);
+      const child = field === undefined ? undefined : recordsOf(served.objects).find((o) => o.name === objectName);
+      if (field === undefined || !child || !objectName || !objectFields.get(objectName)?.size) return;
+      const def = recordsOf(child.fields).find((f) => f.name === field) ?? injectedSystemColumnDefs(child)[field];
+      const message = recordLinkRefusal('`recordLink.recordId`:', objectName, field, def, strName(props.relationshipField));
+      if (message === undefined) return;
+      findings.push({
+        severity: 'error', rule: PAGE_FIELD_UNKNOWN, where, path: `${base}.recordLink.recordId`, message, hint: recordLinkHint(objectName),
+      });
+    };
+
     for (const { component, path, objectName, inheritedObject } of walkPageComponents(page, `pages[${pi}]`)) {
       const type = strName(component.type);
       if (!type) continue;
@@ -998,6 +1025,7 @@ export function validatePageFieldBindings(stack: AnyRec, options?: PageFieldBind
         if (type === RELATED_LIST_TYPE) {
           const parent = isRec(bag.parentDataSource) ? strName(bag.parentDataSource.object) : undefined;
           checkSlots({ relationshipValueField: 'unused' }, bag, base, parent ?? inheritedObject, where, type);
+          checkRecordLink(bag, own, where, base);
         } else if (type === 'record:line_items') {
           checkSlots({ totalField: 'unsaved' }, bag, base, strName(bag.parentObject) ?? inheritedObject, where, type);
         }

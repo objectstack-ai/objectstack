@@ -15,9 +15,24 @@
  * wrote unit rows beside one that did not would have its rows removed by the
  * other. `unit-row-storage.test.ts` holds the source to that.
  *
- * TODAY THE ANSWER IS `person rows` EVERYWHERE: {@link PROVED_DIALECTS} is empty.
- * The boot says it, and asks {@link storesUnitRows} how the rule passes store
- * their rows (`unit-rule-rows.ts`).
+ * ## Which databases answer `unit rows`
+ *
+ * PostgreSQL, MySQL from 8.0.1, and SQLite in a local file or in this process:
+ * `driver-sql` on better-sqlite3, `driver-sqlite-wasm` (one connection), and
+ * `driver-turso` in its `local` mode. The interleavings are forced on PostgreSQL,
+ * MySQL and better-sqlite3; the other two join by SQLite's single writer and by what
+ * they declare.
+ *
+ * A driver that answers to a proved dialect and does not keep the order says so
+ * itself, by `supports.skipLockedRows`: node-sqlite3, `driver-turso` with an
+ * embedded replica or on a remote database, and `driver-sql` on a MySQL server before
+ * 8.0.1. They stay on person rows. So does every other product behind the dialect
+ * name `mysql`, by the name the driver read from the server when it connected
+ * (`serverProduct`): TiDB does not keep the order, and MariaDB's is not proved in CI.
+ *
+ * The start decides before the first rule hook is bound, says the answer in one
+ * line, and asks {@link storesUnitRows} how the rule passes store their rows
+ * (`unit-rule-rows.ts`). `unit-row-upgrade.ts` moves the rows stored the other way.
  */
 
 import { driverEvaluatesFixedReadLeaf } from '@objectstack/objectql';
@@ -34,18 +49,22 @@ const SHARE_TABLE = TABLES[0];
 
 /**
  * The dialects on which all three pairs of ADR-0170 D5 are proved by forced
- * interleavings. A dialect joins with the pull request that turns it on.
+ * interleavings (`unit-rule-pass-order.test.ts`). A dialect joins with the pull
+ * request that turns it on.
  */
-const PROVED_DIALECTS: ReadonlySet<string> = new Set<string>();
+const PROVED_DIALECTS: ReadonlySet<string> = new Set(['sqlite', 'postgres', 'mysql']);
+
+/** The dialects whose name covers several products, and the one the proof is of. */
+const PROVED_PRODUCTS: ReadonlyMap<string, string> = new Map([['mysql', 'mysql']]);
 
 /**
  * The dialects on which a read under a row lock is known to see what was
  * committed before it (ADR-0170 D5, pair 3), measured for #44851. SQLite has one
- * writer. PostgreSQL gives it at read committed and MySQL's own default level
- * does not; until the engine asks for a level itself (#44872) neither is known
- * here, because an operator may have raised PostgreSQL's.
+ * writer. PostgreSQL and MySQL give it at read committed, the level the engine
+ * asks for in every transaction these writers open (`begin-unit.ts` of
+ * `@objectstack/objectql`), whatever default the server was given.
  */
-const CURRENT_LOCKED_READS: ReadonlySet<string> = new Set(['sqlite']);
+const CURRENT_LOCKED_READS: ReadonlySet<string> = new Set(['sqlite', 'postgres', 'mysql']);
 
 /** What the decision rests on. Each is `false` where it is not known. */
 export interface UnitRowFacts {
@@ -61,7 +80,7 @@ export interface UnitRowFacts {
   readonly unitLeaf: boolean;
   /** A read under a row lock sees what was committed before it. */
   readonly lockedReadsCurrent: boolean;
-  /** The order of D5 is proved on the dialect. */
+  /** The order of D5 is proved on the dialect, and on the product behind it where one name covers several. */
   readonly provedDialect: boolean;
 }
 
@@ -108,7 +127,8 @@ export function readUnitRowFacts(engine: UnitRowEngine): UnitRowFacts {
     // An object bound to a datasource nobody registered: the reads of the table say so themselves.
     driver = undefined;
   }
-  const dialectName = (driver as { dialectName?: unknown } | undefined)?.dialectName;
+  // Neither is in the driver contract: `driver-sql` says both, and is read by shape.
+  const { dialectName, serverProduct } = (driver ?? {}) as { dialectName?: unknown; serverProduct?: unknown };
   const dialect = typeof dialectName === 'string' ? dialectName : '';
   return {
     onDefaultDatasource: driver !== undefined && together,
@@ -117,7 +137,7 @@ export function readUnitRowFacts(engine: UnitRowEngine): UnitRowFacts {
     lockWithoutWaiting: driver?.supports?.skipLockedRows === true,
     unitLeaf: driverEvaluatesFixedReadLeaf(driver, 'UnitSharedRecordIds'),
     lockedReadsCurrent: CURRENT_LOCKED_READS.has(dialect),
-    provedDialect: PROVED_DIALECTS.has(dialect),
+    provedDialect: PROVED_DIALECTS.has(dialect) && (!PROVED_PRODUCTS.has(dialect) || PROVED_PRODUCTS.get(dialect) === serverProduct),
   };
 }
 

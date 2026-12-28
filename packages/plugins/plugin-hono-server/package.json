@@ -31,7 +31,7 @@
     "@objectstack/observability": "workspace:*",
     "@objectstack/spec": "workspace:*",
     "@objectstack/types": "workspace:*",
-    "hono": "^4.13.16"
+    "hono": "^4.13.26"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

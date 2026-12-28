@@ -23,8 +23,10 @@
  * order the report observed them ahead of the declared fields; the declared
  * fields are `task.object.ts`'s, with the author's own `created_at`; the
  * companion is the `hidden` + `system` text column the engine provisions. Its
- * size is the report's 25 plus the hidden ownership `queue` column injected
- * since (ADR-0142 D3) — pinned, so a drift in either source is loud.
+ * size is the report's 25, less `owning_business_unit_id`, which the platform adds
+ * to no object any more (ADR-0117), plus the two hidden columns injected since,
+ * the ownership `queue` (ADR-0142 D3) and `owning_company_id` — pinned, so a drift
+ * in either source is loud.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -89,7 +91,7 @@ function servedTaskFields(): Record<string, Record<string, unknown>> {
 /** The showcase Tasks default list's columns (`task.view.ts`). */
 const TASK_COLUMNS = ['title', 'project', 'assignee', 'status', 'priority', 'due_date', 'progress'];
 
-const HIDDEN = ['organization_id', 'owning_business_unit_id', 'queue', '__search'];
+const HIDDEN = ['organization_id', 'owning_company_id', 'queue', '__search'];
 const BUSINESS_REST = ['estimate_hours', 'done', 'start_date', 'end_date', 'location', 'cover', 'labels', 'notes', 'sync_status', 'sync_error'];
 const SYSTEM = ['created_by', 'updated_at', 'updated_by', 'owner_id', 'created_at'];
 
@@ -143,7 +145,7 @@ afterEach(() => {
 });
 
 describe('objectui#11810 — the filter field list: no hidden field, the view’s columns first, system fields last', () => {
-  it('the fixture is the reported shape: 25 fields plus `queue`, hidden system columns first (lit control)', () => {
+  it('the fixture is the reported shape, with `queue` and the owning company in place of the owning unit: hidden system columns first (lit control)', () => {
     const served = servedTaskFields();
     expect(Object.keys(served)).toHaveLength(26);
     expect(Object.keys(served)[0]).toBe('organization_id');
@@ -178,7 +180,7 @@ describe('objectui#11810 — the filter field list: no hidden field, the view’
     });
     const list = await openFilterFieldList();
     expect(list[list.length - 1]).toBe('organization_id');
-    expect(list).not.toContain('owning_business_unit_id');
+    expect(list).not.toContain('owning_company_id');
     expect(within(filterPanel()).getAllByRole('combobox')[0].textContent).toBe('Organization');
   });
 
@@ -190,7 +192,7 @@ describe('objectui#11810 — the filter field list: no hidden field, the view’
   // gets the spec's list: every readable field, minus the `hidden: true` ones,
   // the same list the first row pins for a view with no key at all.
   it('a stored view still carrying the retired `filterableFields` gets the spec’s list — it neither narrows the panel nor brings a hidden field back (objectui#13118)', async () => {
-    mount({ filterableFields: ['owning_business_unit_id', 'estimate_hours', 'title'] });
+    mount({ filterableFields: ['owning_company_id', 'estimate_hours', 'title'] });
     const list = await openFilterFieldList();
     for (const name of HIDDEN) expect(list, name).not.toContain(name);
     expect(list).toEqual([...TASK_COLUMNS, ...BUSINESS_REST, ...SYSTEM]);

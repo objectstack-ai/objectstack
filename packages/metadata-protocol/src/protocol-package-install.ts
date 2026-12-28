@@ -576,7 +576,7 @@ export async function updatePackage(
     this: Pick<PackageInstallHost, 'engine' | 'packagePersistService'>,
     request: {
     packageId: string;
-    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string> };
+    patch: { name?: string; description?: string; version?: string; dependencies?: Record<string, string>; syncable?: boolean };
 }): Promise<{ package: any; message: string }> {
     // [#40333, ADR-0146 D3 merge question 21] The organization customization
     // package's manifest is the platform's: refused before the registry edit.

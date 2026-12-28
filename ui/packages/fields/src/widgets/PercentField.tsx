@@ -1,7 +1,7 @@
 import React from 'react';
 import { resolveFieldScale, percentScaleOf } from '@objectstack/spec/browser-safe';
 import { Input, Slider, EmptyValue, cn } from '@object-ui/components';
-import { percentDisplayValue } from '@object-ui/core';
+import { nullLabelOf, percentDisplayValue } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
@@ -107,7 +107,7 @@ export function PercentField({ value, onChange, field, readonly, error, classNam
   const sliderMax = whole ? maxAttr! : 100;
 
   if (readonly) {
-    if (value == null) return <EmptyValue />;
+    if (value == null) return <EmptyValue nullLabel={nullLabelOf(value, field)} />;
     // The rendering call `PercentCellRenderer` makes through `formatPercent`:
     // the display locale's percent convention, its grouping and the width
     // `resolveFieldScale` answered above (objectui#11444). This printed

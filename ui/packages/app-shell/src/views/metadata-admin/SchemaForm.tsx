@@ -74,6 +74,7 @@ import {
 import { useMetadataLocale, t, tFormat, translateSchemaIssue, translateEnumOption, translateSchemaFieldLabel, translateSchemaFieldHelp, type SupportedLocale } from './i18n.js';
 import { flatRowFieldSpec } from './flat-row-field-spec.js';
 import { OpenRowListEditor, isOpenRowList } from './OpenRowListEditor.js';
+import { ActionLayoutArmNotice, actionLayoutAtRest, isActionLayoutArm } from './actionLayoutArm.js';
 import type { SchemaIssueDetail } from './i18n.js';
 import { expressionSource, writeExpressionSource } from './inspectors/expression-envelope.js';
 import { prettifyFieldName as prettify, untranslatedFieldLabel } from './field-source-label.js';
@@ -3336,6 +3337,7 @@ function CompositeField({
     : {};
   const specs = fields.map(normaliseField);
   const valueSchema = compositeSchema(schema, obj);
+  const layoutArm = isActionLayoutArm(idPath);
 
   // A sub-row's `visibleWhen` reads THIS composite's value as `data`, as a
   // repeater row's reads its row (objectstack#41535: an agent's older
@@ -3364,7 +3366,7 @@ function CompositeField({
           // An emptied list whose schema has a default goes back to it, as an
           // emptied number box does (a connector's retried status codes).
           const byDefault = Array.isArray(v) && v.length === 0 && !spec.required && Array.isArray(subSchema.default) && subSchema.default.length > 0;
-          onChange(compositeWith(obj, spec.field, byDefault ? undefined : v, valueSchema, specs));
+          onChange(actionLayoutAtRest(idPath, compositeWith(obj, spec.field, byDefault ? undefined : v, valueSchema, specs)));
         }}
       />
     );
@@ -3400,6 +3402,9 @@ function CompositeField({
 
   return (
     <div className="rounded-md border border-border/50 bg-muted/20 p-3 space-y-3" role="group" aria-labelledby={ariaLabelledBy}>
+      {layoutArm && (
+        <ActionLayoutArmNotice arm={obj} locale={locale} readOnly={readOnly} onReset={() => onChange(undefined)} />
+      )}
       {rows}
     </div>
   );

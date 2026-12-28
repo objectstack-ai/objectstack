@@ -31,13 +31,14 @@ const result = HookSchema.parse(data);
 | **name** | `string` | ✅ | Hook unique name (snake_case) |
 | **label** | `string` | optional | Description of what this hook does |
 | **object** | `string \| string[]` | ✅ | Target object(s) |
-| **events** | `Enum<'beforeFind' \| 'afterFind' \| 'beforeInsert' \| 'afterInsert' \| 'beforeUpdate' \| 'afterUpdate' \| 'beforeDelete' \| 'afterDelete'>[]` | ✅ | Lifecycle events |
+| **events** | `Enum<'beforeFind' \| 'afterFind' \| 'beforeInsert' \| 'afterInsert' \| 'beforeUpdate' \| 'afterUpdate' \| 'beforeDelete' \| 'afterDelete' \| 'beforeRestore' \| 'afterRestore'>[]` | ✅ | Lifecycle events |
 | **handler** | `string` | optional | The code of the hook: a function exported by a file in `logic/`, with `capabilities` beside it. `os build` bundles it with its imports into `body` and fails when it cannot. Also accepted: an inline function without `capabilities` (lowered from its text, capabilities inferred), and the name of a function of the package (string, what a build leaves when it cannot lower an inline function). |
 | **capabilities** | `Enum<'api.read' \| 'api.write' \| 'api.transaction' \| 'crypto.uuid' \| 'log' \| 'email.send' \| 'activity.append'>[]` | optional | What the function in `handler` may use, the same tokens as `body.capabilities` (`[]` when it uses nothing). Required for a function to be bundled into `body`; refused beside `body` or a handler name. The build refuses a capability the code uses and this list does not name. |
 | **memoryMb** | `integer` | optional | Memory limit of the function in `handler`, in megabytes (1 to 256; 32 when absent); the build moves it into `body.memoryMb`. Refused without a `handler` function that has `capabilities` beside it: a hand-written `body` states its own. |
 | **body** | `{ language: 'expression'; source: string } \| { language: 'js'; source: string; capabilities?: Enum<'api.read' \| 'api.write' \| 'api.transaction' \| 'crypto.uuid' \| 'log' \| …>[]; timeoutMs?: integer; … }` | optional | Hook body — expression (L1) or sandboxed JS (L2). A hook body cannot send mail: a js body granted email.send is refused, because a message cannot be taken back if the write that runs the hook rolls back; send mail on a record change from an action, a job or a flow. A hook body may add a timeline entry (activity.append), which commits or rolls back with the write. |
 | **priority** | `number` | optional (default: `100`) | Execution priority |
 | **async** | `boolean` | optional (default: `false`) | Run specifically as fire-and-forget |
+| **batch** | `boolean` | optional | Run once with all records of one insert (ctx.records) instead of once per record. beforeInsert and afterInsert only; refused with async, retryPolicy, onError: 'log' and an expression body. ctx.input, ctx.result, ctx.previous, ctx.dispatch, ctx.title and ctx.notice are not there: each record carries its own. |
 | **condition** | `string \| { dialect: Enum<'cel' \| 'cron' \| 'template'>; source: string; ast?: any; meta?: object }` | optional | Predicate (CEL); hook runs only when TRUE. e.g. P`record.status == "closed" && record.amount != null && record.amount > 1000` |
 | **description** | `string` | optional | Human-readable description of what this hook does |
 | **retryPolicy** | `{ maxRetries?: number; backoffMs?: number }` | optional | Retry policy for failed hook executions |
@@ -110,7 +111,7 @@ L2 sandboxed JS body — runs inside an isolated VM with declared capabilities
 | :--- | :--- | :--- | :--- |
 | **id** | `string` | optional | Unique execution ID for tracing |
 | **object** | `string` | ✅ |  |
-| **event** | `Enum<'beforeFind' \| 'afterFind' \| 'beforeInsert' \| 'afterInsert' \| 'beforeUpdate' \| 'afterUpdate' \| 'beforeDelete' \| 'afterDelete'>` | ✅ |  |
+| **event** | `Enum<'beforeFind' \| 'afterFind' \| 'beforeInsert' \| 'afterInsert' \| 'beforeUpdate' \| 'afterUpdate' \| 'beforeDelete' \| 'afterDelete' \| 'beforeRestore' \| 'afterRestore'>` | ✅ |  |
 | **input** | `Record<string, any>` | ✅ | Mutable input parameters |
 | **result** | `any` | optional | Operation result (After hooks only) |
 | **previous** | `Record<string, any>` | optional | Record state before operation |
@@ -123,7 +124,7 @@ L2 sandboxed JS body — runs inside an isolated VM with declared capabilities
 | **transaction** | `any` | optional | Database transaction handle |
 | **ql** | `any` | ✅ | ObjectQL Engine Reference |
 | **api** | `any` | optional | Cross-object data access (IScopedContext — `object(name)` + `transaction(cb)`) |
-| **notice** | `any` | optional | Tell the person who made THIS insert/update what the save set in motion: `ctx.notice(message)` hands one non-empty string to the write's own `onNotice` listener, answered as the create/update `notice`. Bound by the engine on every insert/update dispatch (a no-op when nothing listens); absent on find/delete |
+| **notice** | `any` | optional | Tell the person who made THIS insert/update what the save set in motion: `ctx.notice(message)` hands one non-empty string to the write's own `onNotice` listener, answered as the create/update `notice`. Bound by the engine on every insert/update dispatch (a no-op when nothing listens); absent on find/delete/restore |
 | **text** | `any` | optional | Answer one of the hook's declared texts: `await ctx.text(KEY, params?)` returns the sentence in the organization's language (translated through hooks.`<hook>`.texts.`<key>`.message, the declared message as the fallback, holes filled from params). Bound by the runtime on every path a hook runs on; a key the hook does not declare rejects the call |
 | **user** | `{ id?: string; name?: string; email?: string; organizationId?: string }` | optional | Current user info shortcut |
 
@@ -193,6 +194,8 @@ L2 sandboxed JS body — runs inside an isolated VM with declared capabilities
 * `afterUpdate`
 * `beforeDelete`
 * `afterDelete`
+* `beforeRestore`
+* `afterRestore`
 
 
 ---

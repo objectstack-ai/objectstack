@@ -34,6 +34,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "对象",
         help: "其记录发生变化时发送此 Webhook 的对象。"
       },
+      record_company_id: {
+        label: "公司",
+        help: "只发送属于这家公司的记录的变化，不包括它下级公司的记录。留空则发送所有记录的变化。不能选择集团的顶层单元。"
+      },
       triggers: {
         label: "触发器",
         help: "哪些记录变化会发送此 Webhook。批量选项在一次更新或删除多条记录时触发，发送的是变化的记录条数，而不是记录本身。",
@@ -126,6 +130,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _validations: {
       active_webhook_has_trigger: {
         message: "请至少选择一个触发器。启用中的 Webhook 没有触发器就永远不会发送任何内容。若要先不选触发器，请关闭「启用」。"
+      },
+      company_webhook_has_no_bulk_trigger: {
+        message: "限定了公司的 Webhook 不能使用批量触发器：批量变化只说明有多少条记录发生变化，不说明这些记录属于哪家公司。请去掉批量触发器，或将「公司」留空。"
       }
     },
     _relatedLists: {

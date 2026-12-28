@@ -74,7 +74,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       highlightFields: {
         label: "Campos destacados",
-        helpText: "Nombres de campo de este objeto, del más importante al menos; donde solo cabe uno, gana la primera entrada (ADR-0085). Determinan las columnas predeterminadas de las listas y de las listas relacionadas, las tarjetas, las vistas previas de registros hijos, la tarjeta flotante del registro y el selector de registros. Un nombre que no sea un campo de este objeto se rechaza al publicar."
+        helpText: "Nombres de campo de este objeto, del más importante al menos; donde solo cabe uno, gana la primera entrada (ADR-0085). Determinan las columnas predeterminadas de las listas y de las listas relacionadas, las tarjetas en el teléfono de una lista que no declara columnas y de una lista relacionada que no indica ninguna, las tarjetas de un tablero que no indica campos de tarjeta ni columnas, las vistas previas de registros hijos, la tarjeta flotante del registro y el selector de registros. Un nombre que no sea un campo de este objeto se rechaza al publicar."
       },
       relatedLists: {
         label: "Pestañas de la página de registro",
@@ -82,7 +82,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       pinOverview: {
         label: "Fijar resumen",
-        helpText: "Si la página de registro de escritorio ancha fija el resumen (los campos propios del registro) en una columna izquierda junto a las demás pestañas. Sin definir: se fija como antes siempre que la página sea lo bastante ancha y tenga otras pestañas; un interruptor sin tocar no escribe nada, por lo que aparece desactivado mientras la página sigue fijada. Desactivado una vez definido: la página completa de escritorio nunca se fija, en ningún ancho, y el resumen es su primera pestaña, abierta por defecto, con los campos dispuestos según el ancho en hasta tres columnas, también cuando el resumen contiene una tabla relacionada. La vista previa lateral y un teléfono se ven igual en ambos casos."
+        helpText: "Si la página de registro de escritorio ancha fija el resumen (los campos propios del registro) en una columna izquierda junto a las demás pestañas. Activado, también cuando no se ha definido nada: se fija siempre que la página sea lo bastante ancha y tenga otras pestañas. Desactivado: la página completa de escritorio nunca se fija, en ningún ancho, y el resumen es su primera pestaña, abierta por defecto, con los campos dispuestos según el ancho en hasta tres columnas, también cuando el resumen contiene una tabla relacionada. La vista previa lateral y un teléfono se ven igual en ambos casos."
       },
       fieldTabs: {
         label: "Pestañas de campos",
@@ -541,18 +541,27 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Ámbito de unicidad (ADR-0120). Sin definir: no es único. El true desnudo obsoleto (significa global) no se ofrece; un índice que lo lleve lo conserva hasta que elijas un ámbito.",
         options: {
           global: "Global — un solo titular en toda la instalación, sobre exactamente estas columnas",
-          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)"
+          organization: "Organización — un titular por organización (el controlador antepone la columna de organización)",
+          company: "Empresa — un titular por empresa, según la empresa que indica cada registro"
         }
       },
       ownership: {
         label: "Propiedad",
         helpText: "Modelo de propiedad del registro. Si se omite, se resuelve como user.",
         options: {
-          user: "Usuario — owner_id reasignable más owning_business_unit_id",
-          business_unit: "Unidad de negocio — solo owning_business_unit_id, sin owner_id",
+          user: "Usuario — owner_id reasignable más owning_company_id",
+          business_unit: "Unidad de negocio — sin owner_id",
           org: "Organización",
           none: "Ninguno — sin propietario por registro, ninguno de los dos anclajes"
         }
+      },
+      owningCompany: {
+        label: "Origen de la empresa",
+        helpText: "Qué registros relacionados dan su empresa a un registro nuevo, p. ej. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: estos campos de búsqueda del objeto se consultan en orden y responde el primero que está relleno y cuyo registro tiene empresa; si no, se toma la empresa del propietario. Sin definir, un detalle toma la empresa de su registro maestro y cualquier otro registro la de su propietario. Un registro que un flujo o un gancho crea como sistema toma la empresa del registro que lo disparó antes que la de su propietario. Se lee una sola vez, al crear el registro."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Campos de búsqueda",
+        helpText: "Nombres de los campos de búsqueda de este objeto, en el orden en que se consultan. El primero que está relleno y cuyo registro tiene empresa se la da al registro nuevo."
       },
       sharingModel: {
         label: "Modelo de uso compartido",
@@ -641,7 +650,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       userActions: {
         label: "Acciones de usuario",
-        helpText: "Qué entradas genéricas (Nuevo, Importar, Editar, Eliminar, Exportar) ofrecen los clientes de UI en los registros de este objeto, sustituyendo el valor predeterminado de managedBy entrada por entrada. Una entrada sin definir mantiene ese valor predeterminado: platform ofrece las cinco; config y system-data todas salvo Importar; engine-owned, append-only y better-auth solo Exportar. Un interruptor que no se ha tocado no escribe nada, así que aparece desactivado aunque el valor predeterminado ofrezca la entrada. En un objeto engine-owned o append-only, activar una entrada también permite a los usuarios hacer esa escritura a través de la API de datos. Los usuarios siguen necesitando el permiso correspondiente. Cambiar propietario no forma parte de esa matriz: su valor predeterminado sigue el modelo de uso compartido (vea su entrada)."
+        helpText: "Qué entradas genéricas (Nuevo, Importar, Editar, Eliminar, Exportar) ofrecen los clientes de UI en los registros de este objeto, sustituyendo el valor predeterminado de managedBy entrada por entrada. Una entrada sin definir mantiene ese valor predeterminado: platform ofrece las cinco; config y system-data todas salvo Importar; engine-owned, append-only, synced y better-auth solo Exportar. Un interruptor que no se ha tocado no escribe nada: Exportar aparece activado, porque todos los valores predeterminados lo ofrecen; los demás aparecen desactivados aunque el valor predeterminado ofrezca la entrada. En un objeto engine-owned o append-only, activar una entrada también permite a los usuarios hacer esa escritura a través de la API de datos. Los usuarios siguen necesitando el permiso correspondiente. Cambiar propietario no forma parte de esa matriz: su valor predeterminado sigue el modelo de uso compartido (vea su entrada)."
       },
       "userActions.create": {
         label: "Crear",
@@ -677,7 +686,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.list.pinned": {
         label: "Botones",
-        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Una lista vacía pasa todas las acciones a Más."
+        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Si se deja vacío y no hay nada en Más, el orden habitual de las acciones elige los botones; si se deja vacío y hay nombres en Más, todas las acciones están en Más."
       },
       "actionLayout.list.more": {
         label: "Menú Más",
@@ -689,7 +698,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.record.pinned": {
         label: "Botones",
-        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Una lista vacía pasa todas las acciones a Más."
+        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Si se deja vacío y no hay nada en Más, el orden habitual de las acciones elige los botones; si se deja vacío y hay nombres en Más, todas las acciones están en Más."
       },
       "actionLayout.record.more": {
         label: "Menú Más",
@@ -701,7 +710,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "actionLayout.selection.pinned": {
         label: "Botones",
-        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Una lista vacía pasa todas las acciones a Más."
+        helpText: "Nombres de las acciones que se muestran como botones, en este orden, 3 como máximo. Si se deja vacío y no hay nada en Más, el orden habitual de las acciones elige los botones; si se deja vacío y hay nombres en Más, todas las acciones están en Más."
       },
       "actionLayout.selection.more": {
         label: "Menú Más",
@@ -912,6 +921,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           bar: "Barra",
           plain: "Simple"
         }
+      },
+      nullLabel: {
+        label: "Texto del valor vacío",
+        helpText: "Palabra que se muestra en lugar de un guion cuando el valor está vacío, p. ej. Ilimitado. Solo visualización: el valor sigue vacío en filtros, informes y exportaciones. Una fórmula que no se puede calcular también está vacía y muestra esta palabra."
       },
       currencyConfig: {
         label: "Configuración de moneda",
@@ -1310,6 +1323,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       handler: {
         label: "Manejador",
         helpText: "Nombre de función manejadora (obsoleto — preferir `body`)"
+      },
+      batch: {
+        label: "Por lote",
+        helpText: "Se ejecuta una sola vez para todos los registros de una inserción, que el código lee en ctx.records, en lugar de una vez por registro. Solo eventos de inserción"
       },
       async: {
         label: "Asíncrono",
@@ -3253,6 +3270,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Objeto de referencia",
         helpText: "El objeto del que un parámetro de búsqueda elige su registro."
       },
+      "params.checkAsCaller": {
+        label: "La persona debe poder ver el registro",
+        helpText: "Activado: la acción se rechaza cuando la persona que la ejecuta no puede ver el registro elegido aquí. Desactivado: se acepta cualquier registro, y el propio código de la acción debe comprobarlo."
+      },
       "params.defaultFromRow": {
         label: "Predeterminado desde la fila",
         helpText: "Rellena esta entrada con el mismo campo del registro sobre el que se ejecuta la acción."
@@ -3987,15 +4008,15 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       errorHandling: {
         label: "Manejo de errores",
-        helpText: "Qué hacer cuando falla un nodo (fail, retry, continue)"
+        helpText: "Qué hacer cuando falla un nodo (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Cuando falla un paso",
-        helpText: "Detener termina la ejecución con un error, y Continuar hace hoy lo mismo. Reintentar vuelve a empezar todo el flujo desde el primer paso; un fallo posterior a una espera, una aprobación o una pantalla no se reintenta.",
+        helpText: "Detener termina la ejecución con un error. Reintentar vuelve a empezar todo el flujo desde el primer paso; un fallo posterior a una espera, una aprobación o una pantalla no se reintenta. Continuar marca el paso como fallido y sigue con el siguiente; si falla una decisión, una aprobación, una pantalla o una espera, la ejecución termina igualmente.",
         options: {
           fail: "Detener",
           retry: "Reintentar",
-          continue: "Continuar"
+          continue_on_error: "Continuar"
         }
       },
       "errorHandling.maxRetries": {

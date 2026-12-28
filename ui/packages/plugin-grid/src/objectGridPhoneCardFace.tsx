@@ -391,7 +391,9 @@ export function PhoneCardSubtitle({
   return (
     <div
       data-testid="grid-card-subtitle"
-      className={cn('mt-0.5 min-w-0 overflow-hidden text-xs text-muted-foreground', spread && '@xl:mt-1 @xl:flex-1')}
+      // A link a cell draws (an email, a web address) has the size of the line
+      // it stands in, not a link button's own (objectstack#39768).
+      className={cn('mt-0.5 min-w-0 overflow-hidden text-xs text-muted-foreground [&_a]:rounded-none [&_a]:text-[length:inherit] [&_a]:leading-[inherit]', spread && '@xl:mt-1 @xl:flex-1')}
     >
       <div
         className={cn(
@@ -496,12 +498,17 @@ export function PhoneCardSubtitle({
  * list that has an amount column (`amountSlot`), draws a grey dash in that
  * column, so it keeps the same columns as its neighbours. On a narrow card
  * the label and the dash are hidden and the amount line keeps its own line.
+ *
+ * `amountIsWord` (objectstack#45528): the amount is empty and its field has a
+ * word for that ("Unlimited"). A figure names itself, a word alone does not, so
+ * the narrow line draws the field's label before it, and neither is bold.
  */
 export function PhoneCardFigures({
   subtitle,
   status,
   amount,
   amountLabel,
+  amountIsWord = false,
   amountSlot = false,
   emptyLabel,
   spread = false,
@@ -513,6 +520,8 @@ export function PhoneCardFigures({
   amount?: React.ReactNode;
   /** The amount field's label, drawn above it on a wide spread card. */
   amountLabel?: string;
+  /** The amount is its field's word for an empty value, not a figure. */
+  amountIsWord?: boolean;
   /** The list has an amount column: a spread card keeps it for an empty amount. */
   amountSlot?: boolean;
   /** The accessible name of the empty amount's grey dash. */
@@ -522,7 +531,12 @@ export function PhoneCardFigures({
   const hasAmount = amount !== undefined && amount !== null;
   const hasStatus = status !== undefined && status !== null && status !== false;
   const emptyAmountColumn = spread && amountSlot && !hasAmount;
-  const amountClass = 'shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums';
+  const amountClass = cn('shrink-0 whitespace-nowrap text-sm tabular-nums', !amountIsWord && 'font-semibold');
+  const wordLabel = amountIsWord && amountLabel !== undefined && (
+    <span data-testid="grid-card-amount-word-label" className={cn('text-xs text-muted-foreground', spread && '@xl:hidden')}>
+      {amountLabel}{' '}
+    </span>
+  );
   const amountColumn = (body: React.ReactNode) => (
     <div
       data-testid="grid-card-amount-column"
@@ -549,10 +563,10 @@ export function PhoneCardFigures({
       {hasAmount && (spread ? (
         amountColumn(
           /* Bold through the cell's own weight (a currency cell draws medium). */
-          <div data-testid="grid-card-amount" className={cn(amountClass, '**:font-semibold')}>{amount}</div>,
+          <div data-testid="grid-card-amount" className={cn(amountClass, !amountIsWord && '**:font-semibold')}>{wordLabel}{amount}</div>,
         )
       ) : (
-        <div data-testid="grid-card-amount" className={cn('ms-auto', amountClass)}>{amount}</div>
+        <div data-testid="grid-card-amount" className={cn('ms-auto', amountClass)}>{wordLabel}{amount}</div>
       ))}
       {emptyAmountColumn && amountColumn(
         <div data-testid="grid-card-amount-empty" className="whitespace-nowrap text-sm text-muted-foreground">

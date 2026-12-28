@@ -292,6 +292,8 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-predicate-emitters.ts',
   'packages/drivers/driver-sql/src/sql-driver-presumed-timestamp.ts',
   'packages/drivers/driver-sql/src/sql-driver-query-plan.ts',
+  'packages/drivers/driver-sql/src/sql-driver-object-lock.ts',
+  'packages/drivers/driver-sql/src/sql-driver-object-lock-mysql.ts',
   'packages/drivers/driver-sql/src/sql-driver-read-statement.ts',
   'packages/drivers/driver-sql/src/sql-driver-raw-execution.ts',
   'packages/drivers/driver-sql/src/sql-driver-read-exit-fault.ts',

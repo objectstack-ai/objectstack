@@ -3,7 +3,7 @@
 import { isUnitMembershipActive, UNIT_MEMBERSHIP_DATE_COLUMNS } from '@objectstack/core';
 import type { IBusinessUnitGraphService } from '@objectstack/spec/contracts';
 import type { SharingEngine } from './sharing-service.js';
-import { TeamGraphService, managerIsProvablyOutsideOrg, readMembershipToCompletion } from './team-graph.js';
+import { TeamGraphService, managerIsProvablyOutsideOrg, readMembershipToCompletion, type HeldBy } from './team-graph.js';
 
 /**
  * [#29655] Rows per page of a child-unit read — the bound the read always
@@ -322,6 +322,44 @@ export class BusinessUnitGraphService implements IBusinessUnitGraphService {
       if (width === 'unit') return false;
     }
     return false;
+  }
+
+  /**
+   * [#46325] {@link reachesUser} for several units, `direct` ones at the width
+   * `unit` and `subtree` ones at theirs, in one climb. It stops when every unit
+   * asked about is found, and a level that cannot be read refuses only for the
+   * units not found below it.
+   */
+  async unitsReaching(userId: string, asked: { readonly direct: readonly string[]; readonly subtree: readonly string[] }): Promise<{ direct: HeldBy; subtree: HeldBy }> {
+    const subject = `which business units reach user '${userId}'`;
+    const direct = new Set<string>();
+    const reach = new Set<string>();
+    let failed: { readonly err: unknown } | undefined;
+    let levels = 0;
+    const missing = (): boolean => asked.subtree.some((id) => !reach.has(id));
+    try {
+      for await (const level of this.climbFrom(await this.unitsNamedFor(userId, subject), subject)) {
+        for (const id of level) {
+          if (levels === 0) direct.add(id);
+          reach.add(id);
+        }
+        levels += 1;
+        if (!missing()) break;
+      }
+    } catch (err) {
+      failed = { err };
+    }
+    return {
+      direct: (id) => {
+        if (levels === 0 && failed) throw failed.err;
+        return direct.has(id);
+      },
+      subtree: (id) => {
+        if (reach.has(id)) return true;
+        if (failed) throw failed.err;
+        return false;
+      },
+    };
   }
 
   /**

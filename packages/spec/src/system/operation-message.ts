@@ -37,6 +37,9 @@
  * | `record_access_denied` | they may work with this kind of record, but not with THIS one | ask its owner, or an administrator |
  * | `record_change_not_allowed` | they may edit this record, but not into the state they just asked for | change what they entered |
  * | `record_write_denied` | they can see this record, but changing or deleting it is beyond their access | ask its owner, or an administrator |
+ * | `company_limit_one` / `company_limit_number` | they tried to add a company to an organization that has as many as it may have | get a licence for more |
+ * | `company_limit_ended` | the same, after their licence ended | renew it |
+ * | `company_limit_unconfirmed` | the same, where the licence could not be read | try again later |
  * | `approval_recall_not_submitter` | they asked to recall an approval request someone else submitted | ask the submitter, or an administrator |
  * | `approval_delegation_not_delegator` | they tried to change an out-of-office delegation that belongs to someone else | set an earlier end time and change nothing else, or delete it |
  * | `record_owner_change_denied` | they tried to give this record a different owner (a transfer, or taking an unowned record they are not admitted to) | ask an administrator |
@@ -44,6 +47,7 @@
  * | `record_owner_remove_denied` | they tried to leave this record with no owner | ask an administrator |
  * | `record_queue_change_denied` | they tried to change which queue an existing record is in (put it in one, take it out, or move it to another) without the right to | ask an administrator |
  * | `record_queue_assign_denied` | they tried to create a record in a queue they do not belong to | leave the queue blank or choose one they belong to, or ask an administrator |
+ * | `record_company_change_denied` | they tried to move this record to another company without the right to | ask an administrator |
  * | `master_record_edit_denied` / `master_record_read_denied` (and their `_opaque` forms) | they wrote a `controlled_by_parent` record (a detail) without the edit access (or, where the detail asks it, the read access) its master record requires | ask the master record's owner, or an administrator |
  * | `field_edit_denied` / `field_edit_denied_opaque` | they changed a field their permissions do not let them edit | undo that change, or ask an administrator |
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
@@ -266,14 +270,14 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * knows the delegator only as an opaque user id, and the delegation the user
  * just tried to change names that person on their own screen.
  *
- * The ownership, queue and field-edit keys are the `userMessage` of
- * plugin-security's owner-anchor, queue and field-write refusals. Those
+ * The ownership, queue, company and field-edit keys are the `userMessage` of
+ * plugin-security's owner-anchor, queue, company-move and field-write refusals. Those
  * refusals keep their developer sentence as `message`; these keys are the
  * end user's half beside it, so a client that shows `userMessage` shows them.
  * They name no grant and no API name, re-derived per site:
  *
- *   - the five ownership and queue keys take no placeholders: the user knows
- *     which record and which owner or queue they just entered, and the only
+ *   - the six ownership, queue and company keys take no placeholders: the user knows
+ *     which record and which owner, queue or company they just entered, and the only
  *     other nameable facts are the transfer grants, which are internal
  *     authorization vocabulary.
  *   - the queue keys split by verb for the same reason the owner keys do
@@ -556,6 +560,11 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * The operator's fault log does not follow the request: the line a declared
  * capability absence earns once per route per process prints the English
  * (the answer's `faultLogMessage`), never the first caller's language.
+ *
+ * The `job_run_again_*` keys are the refusals of the door behind the "Run
+ * Again" button on a background job (`domains/jobs.ts`, `@objectstack/runtime`,
+ * #45722), one for each `JobRunAgainRefusal`. `{{job}}` is the job's name, never
+ * translated; `{{startedAt}}` is the newest run's start, with its time zone.
  */
 export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> = {
   en: {
@@ -570,6 +579,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have access to this record. Contact the person who owns it, or your administrator, if you need access.',
     record_change_not_allowed:
       'You are not allowed to save this record with the values you entered. Change them and try again, or contact your administrator if you need access.',
+    company_limit_one:
+      'This edition allows one company in an organization. Adding a company needs an Enterprise licence. The companies you have are not affected.',
+    company_limit_number:
+      'Your licence allows {{allowed}} companies in an organization. Adding another one needs a licence for more. The companies you have are not affected.',
+    company_limit_ended:
+      'Your Enterprise licence has ended, so no company can be added. The companies you have are not affected.',
+    company_limit_unconfirmed:
+      'The licence could not be confirmed, so no company can be added now. The companies you have are not affected.',
     record_write_denied:
       'You do not have access to change or delete this record. Contact the person who owns it, or your administrator, if you need to make changes.',
     approval_recall_not_submitter:
@@ -586,6 +603,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'You do not have permission to change which queue this record is in. Contact your administrator if it needs to be moved.',
     record_queue_assign_denied:
       'You do not have permission to create a record in that queue. Leave the queue blank or choose a queue you belong to, or contact your administrator.',
+    record_company_change_denied:
+      'You do not have permission to move this record to another company. Contact your administrator if it needs to be moved.',
     master_record_edit_denied:
       'You need edit access to the {{master}} this record belongs to. Contact the person who owns that {{master}}, or your administrator, if you need access.',
     master_record_edit_denied_opaque:
@@ -768,6 +787,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Provided by @objectstack/service-ai in ObjectOS Cloud/Enterprise — no implementation ships in the open framework',
     capability_unavailable_search:
       "No implementation ships for the 'search' slot — a dedicated search engine (Elasticsearch/Meilisearch); register a service under it to enable. Cross-object search does not depend on it: GET {basePath}/search is served by the protocol itself, and whether it is served on this host is reported by capabilities.search — not by this slot.",
+    job_run_again_not_found:
+      'This background job, or this run of it, does not exist any more.',
+    job_run_again_inactive:
+      '“{{job}}” is switched off, or its package is. Switch it on first, then run it again.',
+    job_run_again_not_loaded:
+      '“{{job}}” is not loaded on the server that answered, so nothing was started. Try again; if this stays, ask a developer.',
+    job_run_again_running:
+      '“{{job}}” is running right now, so nothing was started. Its result will be in the job runs.',
+    job_run_again_last_run_succeeded:
+      'The last run of “{{job}}” succeeded, so there is nothing to run again.',
+    job_run_again_never_run:
+      '“{{job}}” has no finished run yet, so there is nothing to run again.',
+    job_run_again_newer_run:
+      '“{{job}}” has a newer run, started {{startedAt}}, so nothing was started from this one. If that run failed too, run it again from there.',
+    job_run_again_already_delivered:
+      '“{{job}}” has already done its work for this period, so it was not run again. Another run would send everything a second time.',
+    job_run_again_unavailable:
+      'The server could not check the runs of this job, or could not record a new one, so nothing was started. Try again later.',
+    job_run_again_unsupported:
+      'Jobs cannot be run again on this deployment: its job service does not support it.',
   },
   'zh-CN': {
     permission_denied: '您没有执行此操作的权限，如需访问请联系管理员。',
@@ -777,6 +816,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     docs_permission_set_or_capability_required: '只有拥有指定权限集或能力的人才能阅读这份文档，您没有该权限集或能力。',
     record_access_denied: '您无权访问这条记录，如需访问请联系该记录的负责人或管理员。',
     record_change_not_allowed: '您无权将这条记录保存为当前填写的内容，请修改后重试，或联系管理员。',
+    company_limit_one: '这个版本一个组织只能有一家公司。要增加公司，需要企业版许可。已有的公司不受影响。',
+    company_limit_number: '您的许可允许一个组织有 {{allowed}} 家公司。要再增加公司，需要允许更多公司的许可。已有的公司不受影响。',
+    company_limit_ended: '您的企业版许可已经到期，不能再增加公司。已有的公司不受影响。',
+    company_limit_unconfirmed: '现在确认不了许可，暂时不能增加公司。已有的公司不受影响。',
     record_write_denied: '您无权修改或删除这条记录，如需修改请联系该记录的负责人或管理员。',
     approval_recall_not_submitter: '只有提交人可以撤回这条审批请求，如需撤回请联系提交人或管理员。',
     approval_delegation_not_delegator: '只有这条外出委派的本人可以修改它。如需停止，请只把失效时间改为更早的时间，或删除这条委派。',
@@ -785,6 +828,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_owner_remove_denied: '您无权清除这条记录的负责人，如需更换负责人请联系管理员。',
     record_queue_change_denied: '您无权更改这条记录所在的队列，如需调整请联系管理员。',
     record_queue_assign_denied: '您无权在该队列中创建记录，请将队列留空或选择您所属的队列，或联系管理员。',
+    record_company_change_denied: '您无权把这条记录转到其他公司，如需调整请联系管理员。',
     master_record_edit_denied: '您需要拥有这条记录所属{{master}}的编辑权限，如需访问请联系该{{master}}的负责人或管理员。',
     master_record_edit_denied_opaque: '您需要拥有这条记录所属上级记录的编辑权限，如需访问请联系管理员。',
     master_record_read_denied: '您需要拥有这条记录所属{{master}}的查看权限，如需访问请联系该{{master}}的负责人或管理员。',
@@ -922,6 +966,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     capability_unavailable_ai: '由 ObjectOS Cloud/Enterprise 中的 @objectstack/service-ai 提供，开源框架没有随附的实现。',
     capability_unavailable_search:
       "'search' 槽位没有随附的实现：它对应专用搜索引擎（Elasticsearch/Meilisearch），在该槽位下注册一个服务即可启用。跨对象搜索不依赖它：GET {basePath}/search 由协议本身提供，本主机是否提供它由 capabilities.search 报告，而不是由这个槽位报告。",
+    job_run_again_not_found:
+      '该后台任务或这次执行已不存在。',
+    job_run_again_inactive:
+      '“{{job}}”已停用，或其所属软件包已停用。请先启用，再重新运行。',
+    job_run_again_not_loaded:
+      '当前响应的服务器没有加载“{{job}}”，因此没有启动。请重试；如仍如此，请联系开发人员。',
+    job_run_again_running:
+      '“{{job}}”正在运行，因此没有再次启动。结果会显示在任务执行列表中。',
+    job_run_again_last_run_succeeded:
+      '“{{job}}”最近一次执行已成功，无需重新运行。',
+    job_run_again_never_run:
+      '“{{job}}”还没有已结束的执行，无需重新运行。',
+    job_run_again_newer_run:
+      '“{{job}}”已有更新的执行，开始于 {{startedAt}}，因此没有从这次执行重新运行。如果那次也失败了，请从那次执行重新运行。',
+    job_run_again_already_delivered:
+      '“{{job}}”已完成本周期的工作，因此没有重新运行。再运行一次会把所有内容重复发送。',
+    job_run_again_unavailable:
+      '服务器无法查询该任务的执行记录，或无法记录新的执行，因此没有启动。请稍后重试。',
+    job_run_again_unsupported:
+      '此部署不能重新运行任务：其任务服务不支持此操作。',
   },
   'ja-JP': {
     permission_denied: 'この操作を実行する権限がありません。アクセスが必要な場合は管理者にお問い合わせください。',
@@ -936,6 +1000,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'このレコードにアクセスする権限がありません。アクセスが必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     record_change_not_allowed:
       '入力された内容ではこのレコードを保存できません。内容を変更して再試行するか、管理者にお問い合わせください。',
+    company_limit_one:
+      'このエディションでは、1 つの組織に登録できる会社は 1 社です。会社を追加するには Enterprise ライセンスが必要です。既存の会社には影響しません。',
+    company_limit_number:
+      'お使いのライセンスで 1 つの組織に登録できる会社は {{allowed}} 社です。会社をさらに追加するには、より多くの会社を登録できるライセンスが必要です。既存の会社には影響しません。',
+    company_limit_ended:
+      'Enterprise ライセンスの有効期限が切れているため、会社を追加できません。既存の会社には影響しません。',
+    company_limit_unconfirmed:
+      'ライセンスを確認できないため、現在は会社を追加できません。既存の会社には影響しません。',
     record_write_denied:
       'このレコードを変更または削除する権限がありません。変更が必要な場合は、レコードの担当者または管理者にお問い合わせください。',
     approval_recall_not_submitter:
@@ -952,6 +1024,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'このレコードのキューを変更する権限がありません。移動が必要な場合は管理者にお問い合わせください。',
     record_queue_assign_denied:
       '指定したキューにレコードを作成する権限がありません。キューを空欄にするか自分が所属するキューを選択するか、管理者にお問い合わせください。',
+    record_company_change_denied:
+      'このレコードを別の会社に移す権限がありません。移動が必要な場合は管理者にお問い合わせください。',
     master_record_edit_denied:
       'このレコードが属する{{master}}の編集権限が必要です。アクセスが必要な場合は、その{{master}}の担当者または管理者にお問い合わせください。',
     master_record_edit_denied_opaque:
@@ -1122,6 +1196,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'ObjectOS Cloud/Enterprise の @objectstack/service-ai が提供します。オープンフレームワークには実装が同梱されていません。',
     capability_unavailable_search:
       "'search' スロットには同梱の実装がありません。これは専用の検索エンジン（Elasticsearch/Meilisearch）用のスロットで、有効にするにはこのスロットにサービスを登録してください。オブジェクト横断検索はこれに依存しません。GET {basePath}/search はプロトコル自体が提供し、このホストで提供されているかどうかはこのスロットではなく capabilities.search が報告します。",
+    job_run_again_not_found:
+      'このバックグラウンドジョブ、またはこの実行は、すでに存在しません。',
+    job_run_again_inactive:
+      '「{{job}}」またはそのパッケージは無効です。有効にしてから再実行してください。',
+    job_run_again_not_loaded:
+      '応答したサーバーには「{{job}}」が読み込まれていないため、何も開始していません。もう一度お試しください。解消しない場合は開発者に連絡してください。',
+    job_run_again_running:
+      '「{{job}}」は現在実行中のため、何も開始していません。結果はジョブ実行の一覧に表示されます。',
+    job_run_again_last_run_succeeded:
+      '「{{job}}」の前回の実行は成功しているため、再実行は不要です。',
+    job_run_again_never_run:
+      '「{{job}}」にはまだ完了した実行がないため、再実行するものがありません。',
+    job_run_again_newer_run:
+      '「{{job}}」には {{startedAt}} に開始した新しい実行があるため、この実行からは何も開始していません。その実行も失敗している場合は、そちらから再実行してください。',
+    job_run_again_already_delivered:
+      '「{{job}}」はこの期間の処理をすでに完了しているため、再実行しませんでした。もう一度実行すると、すべてが重複して送信されます。',
+    job_run_again_unavailable:
+      'サーバーがこのジョブの実行履歴を確認できないか、新しい実行を記録できないため、何も開始していません。しばらくしてからもう一度お試しください。',
+    job_run_again_unsupported:
+      'このデプロイメントではジョブを再実行できません。ジョブサービスが対応していません。',
   },
   'es-ES': {
     permission_denied:
@@ -1137,6 +1231,14 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene acceso a este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita acceso.',
     record_change_not_allowed:
       'No puede guardar este registro con los valores que ha introducido. Modifíquelos e inténtelo de nuevo o póngase en contacto con su administrador si necesita acceso.',
+    company_limit_one:
+      'Esta edición permite una empresa en cada organización. Para añadir otra se necesita una licencia Enterprise. Las empresas existentes no se ven afectadas.',
+    company_limit_number:
+      'Su licencia permite {{allowed}} empresas en cada organización. Para añadir otra se necesita una licencia que permita más. Las empresas existentes no se ven afectadas.',
+    company_limit_ended:
+      'Su licencia Enterprise ha caducado, por lo que no se pueden añadir empresas. Las empresas existentes no se ven afectadas.',
+    company_limit_unconfirmed:
+      'No se ha podido confirmar la licencia, por lo que ahora no se pueden añadir empresas. Las empresas existentes no se ven afectadas.',
     record_write_denied:
       'No tiene acceso para modificar o eliminar este registro. Póngase en contacto con la persona responsable del registro o con su administrador si necesita hacer cambios.',
     approval_recall_not_submitter:
@@ -1153,6 +1255,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No tiene permiso para cambiar la cola en la que está este registro. Póngase en contacto con su administrador si es necesario moverlo.',
     record_queue_assign_denied:
       'No tiene permiso para crear un registro en esa cola. Deje la cola vacía o elija una cola a la que pertenezca, o póngase en contacto con su administrador.',
+    record_company_change_denied:
+      'No tiene permiso para mover este registro a otra empresa. Póngase en contacto con su administrador si es necesario moverlo.',
     master_record_edit_denied:
       'Necesita acceso de edición al registro de {{master}} al que pertenece este registro. Póngase en contacto con la persona responsable de ese registro de {{master}} o con su administrador si necesita acceso.',
     master_record_edit_denied_opaque:
@@ -1338,6 +1442,26 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Lo proporciona @objectstack/service-ai en ObjectOS Cloud/Enterprise; el framework abierto no incluye ninguna implementación.',
     capability_unavailable_search:
       "No se incluye ninguna implementación para la ranura 'search': corresponde a un motor de búsqueda dedicado (Elasticsearch/Meilisearch); registre un servicio en ella para habilitarla. La búsqueda entre objetos no depende de ella: GET {basePath}/search lo sirve el propio protocolo, y si se sirve en este host lo indica capabilities.search, no esta ranura.",
+    job_run_again_not_found:
+      'Esta tarea en segundo plano, o esta ejecución, ya no existe.',
+    job_run_again_inactive:
+      '«{{job}}» está desactivada, o lo está su paquete. Actívela primero y vuelva a ejecutarla.',
+    job_run_again_not_loaded:
+      '«{{job}}» no está cargada en el servidor que respondió, así que no se inició nada. Inténtelo de nuevo; si continúa así, consulte a un desarrollador.',
+    job_run_again_running:
+      '«{{job}}» se está ejecutando en este momento, así que no se inició nada. Su resultado aparecerá en las ejecuciones de tarea.',
+    job_run_again_last_run_succeeded:
+      'La última ejecución de «{{job}}» fue correcta, así que no hay nada que volver a ejecutar.',
+    job_run_again_never_run:
+      '«{{job}}» aún no tiene ninguna ejecución terminada, así que no hay nada que volver a ejecutar.',
+    job_run_again_newer_run:
+      '«{{job}}» tiene una ejecución más reciente, iniciada el {{startedAt}}, así que no se inició nada desde esta. Si esa también falló, vuelva a ejecutarla desde allí.',
+    job_run_again_already_delivered:
+      '«{{job}}» ya hizo su trabajo de este periodo, así que no se volvió a ejecutar. Otra ejecución lo enviaría todo por segunda vez.',
+    job_run_again_unavailable:
+      'El servidor no pudo consultar las ejecuciones de esta tarea, o no pudo registrar una nueva, así que no se inició nada. Inténtelo más tarde.',
+    job_run_again_unsupported:
+      'En esta implementación no se pueden volver a ejecutar tareas: su servicio de tareas no lo admite.',
   },
 };
 

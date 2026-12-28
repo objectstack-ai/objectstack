@@ -1083,7 +1083,7 @@ export const DYNAMIC_KEY_FAMILIES = [
   },
   {
     head: 'dashboard.trend.',
-    vocabulary: { module: 'packages/plugin-dashboard/src/DatasetWidget.tsx', name: 'TREND_LABEL_DEFAULTS', kind: 'objectKeys' },
+    vocabulary: { module: 'packages/core/src/utils/compare-to.ts', name: 'COMPARE_PERIOD_LABELS', kind: 'objectKeys' },
   },
   {
     head: 'filterBuilder.operators.',
@@ -1459,19 +1459,26 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#39920: `calendarSubscription.*`, read only by
   // `views/CalendarSubscribeDialog.tsx`, under the dialog's own namespace frame.
   'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
-  // `grid.import.*`, read under `ImportWizard`'s own namespace frame.
-  'packages/i18n/src/namespaces/grid-import/': Object.freeze(['packages/plugin-grid/src/']),
+  // `grid.import.*`, read under `ImportWizard`'s own namespace frame, and
+  // `console.identityImport.*` (objectstack#46053), read only by
+  // `views/IdentityImportPanels.tsx`, whose parts that wizard draws in its slots.
+  'packages/i18n/src/namespaces/grid-import/': Object.freeze([
+    'packages/plugin-grid/src/',
+    'packages/app-shell/src/views/',
+  ]),
   // `grid.range.*`, with an English default at each call until the grid has fetched it.
   'packages/i18n/src/namespaces/grid-range/': Object.freeze(['packages/plugin-grid/src/']),
   // `list.newField.*`: the entry and form render once this namespace answered ready; the design-mode
   // save passes an English default at each call.
   'packages/i18n/src/namespaces/list-fields/': Object.freeze(['packages/app-shell/src/']),
-  // objectstack#43743: `linkedAccounts.*`, `connectorConnections.*` and `publicFormsSetup.*`, each
-  // read by one page, which renders under app-shell's `I18nNamespaceGate`. In
-  // `views/setup/` those are `ConnectorConnectionsPage.tsx` and
-  // `PublicFormsSetupPage.tsx`; the other pages there are not framed.
+  // objectstack#43743, #46041: groups each read by one settings page, which
+  // renders under app-shell's `I18nNamespaceGate`. In `views/setup/` those are
+  // `ConnectorConnectionsPage.tsx`, `PublicFormsSetupPage.tsx` and
+  // `SlackSetupPage.tsx`; the other pages there are not framed.
   'packages/i18n/src/namespaces/settings-pages/': Object.freeze([
     'packages/app-shell/src/console/linked-accounts/',
+    'packages/app-shell/src/console/mobile-app/',
+    'packages/app-shell/src/console/notification-settings/',
     'packages/app-shell/src/views/setup/',
   ]),
   // objectstack#44832: `setupAccess.*`, read by Setup's access pages through
@@ -1488,6 +1495,9 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
     'packages/plugin-designer/src/',
     'packages/plugin-form/src/',
   ]),
+  // objectstack#46053: `capability.description.*`, read by `capabilityDescriptionOf`, with
+  // the registry's English as the default until the catalogue has landed.
+  'packages/i18n/src/namespaces/capability-words/': Object.freeze(['packages/fields/src/widgets/']),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

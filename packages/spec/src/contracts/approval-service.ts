@@ -268,6 +268,21 @@ export interface ApprovalRequestRow {
    */
   prior_values?: Record<string, unknown> | null;
   /**
+   * Which of {@link ApprovalRequestRow.prior_values} were first read as a
+   * request of the approval was sent back (ADR-0019 R8), as field names: the
+   * save that started the run left such a field alone, and a revision changed
+   * it. Its value before that save is the one {@link ApprovalRequestRow.payload}
+   * holds, which can differ from its prior value where a step of the flow wrote
+   * it in between. Every prior value not named here is the value before the save.
+   *
+   * `[]`: no prior value was read at a send-back, or, as served, every one
+   * that was is withheld from this reader. Absent: not recorded, on a
+   * request whose approval began before requests recorded the names, and where
+   * `prior_values` is `null` or absent. Narrowed to the fields the reader may
+   * read, and withheld, as `prior_values` is.
+   */
+  prior_values_from_send_back?: string[];
+  /**
    * The record as this request opened (ADR-0019 R3): a reading of the stored
    * record taken at the opening, of the fields the prior values may hold.
    * Kept on every request, also one that holds no prior values. At a later
@@ -1028,6 +1043,20 @@ export interface ApprovalActionRow {
  *    that field (`closedStates`), which a restore never writes;
  *  - `not_landed`: the write ran and the field still does not hold its prior
  *    value (a `readonlyWhen` that holds drops the value without refusing).
+ *
+ * Where a number's unit or currency has to go back, or somebody changed it while
+ * the request was pending, the number, that field and the other numbers in it
+ * are one group, which goes back whole or stays whole (R4's amendment). When it
+ * stays, each field named for it carries the group's one reason, also a field
+ * that could go back by itself:
+ *  - `moved`: one of them was changed, or no request read a value to go back to
+ *    in that unit;
+ *  - `closed_value`: one would have to be written to a closed value, or the
+ *    engine refuses the unit or currency;
+ *  - `not_landed`: one of them is locked, and nothing of the group was written.
+ *
+ * Where the unit or currency holds its value, each number is decided by itself,
+ * and is a `closed_value` too where the engine refuses its unit or currency.
  */
 export const APPROVAL_RESTORE_SKIP_REASONS = ['moved', 'closed_value', 'not_landed'] as const;
 

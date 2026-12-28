@@ -140,6 +140,7 @@ import { SectionGroupKeySchema, sectionGroupReferenceRefinement } from '../share
 // `description` and `visibleWhen` the object field's option's — see
 // `objectFormRuntimeField()` and `buildObjectFormRuntimeOption()`.
 import { InlineGridColumnSchema, FieldSchema, SelectOptionSchema } from '../data/field.zod';
+import { RELATED_LIST_RECORD_LINK_DESCRIPTION, RelatedListRecordLinkSchema } from '../data/related-list-record-link.zod';
 // [#21589] The child field names the renderer derives a detail's line-position
 // field from — the one list the retired detail-entry `sortField`'s
 // prescriptions print (reached by relative import only, never the barrel).
@@ -433,18 +434,19 @@ const COMPONENT_NODE_KEYS_GUIDANCE: KeySetGuidance =
      * What is left is node-only in both directions: nothing in this file
      * declares any of them, and the page runtime reads each off the node.
      */
-    keys: ['id', 'style', 'className', 'responsiveStyles', 'dataSource', 'responsive'],
+    keys: ['id', 'style', 'className', 'responsiveStyles', 'dataSource'],
     prescription:
       'This key belongs on the component NODE, not inside `properties` — write it as a sibling '
       + 'of `type`. `SchemaRenderer` skips `id` when it hoists `properties`, and `dataSource` / '
-      + '`responsive` / `style` / `className` / `responsiveStyles` are read off the '
+      + '`style` / `className` / `responsiveStyles` are read off the '
       + 'node by the page runtime, so the inner spelling is parsed by nothing.',
   };
 
 /**
- * `events` is not in the set above: the node refuses it too (#44412, a
- * `retiredKey()` tombstone on `PageComponentSchema`), so "move it to the node"
- * would send the author from one refusal to the next.
+ * `events` and `responsive` are not in the set above: the node refuses them too
+ * (a `retiredKey()` tombstone each on `PageComponentSchema`; #44412, #45094), so
+ * "move it to the node" would send the author from one refusal to the next.
+ * Each is answered with what its retirement says to write instead.
  */
 const COMPONENT_EVENTS_GUIDANCE: KeySetGuidance =
   {
@@ -457,10 +459,21 @@ const COMPONENT_EVENTS_GUIDANCE: KeySetGuidance =
       + 'or the inline `action` of an `element:button`.',
   };
 
-/** The node keys and the retired `events`: what every props row refuses the same way. */
+const COMPONENT_RESPONSIVE_GUIDANCE: KeySetGuidance =
+  {
+    name: 'COMPONENT_RESPONSIVE_KEYS',
+    keys: ['responsive'],
+    prescription:
+      'No renderer ever read `responsive`, here or on the component node, where it was retired. Delete it and '
+      + 'write the breakpoint behaviour in `responsiveStyles` on the component node, beside `type`: '
+      + "`responsiveStyles: { xsmall: { display: 'none' } }` hides the component on the narrowest screens.",
+  };
+
+/** The node keys and the two retired ones: what every props row refuses the same way. */
 const COMPONENT_NODE_GUIDANCE: readonly KeySetGuidance[] = [
   COMPONENT_NODE_KEYS_GUIDANCE,
   COMPONENT_EVENTS_GUIDANCE,
+  COMPONENT_RESPONSIVE_GUIDANCE,
 ];
 
 const COMPONENT_LEVEL_GUIDANCE: readonly KeySetGuidance[] = [
@@ -1353,7 +1366,7 @@ function refuseKeysBesideRemainder(section: Record<string, unknown>, ctx: z.Refi
       path: [key],
       message:
         `\`${key}\` cannot be written beside \`group: '${SECTION_GROUPS_REMAINDER}'\`. '${SECTION_GROUPS_REMAINDER}' draws every field no other `
-        + 'section of this block draws, each group under its own heading, so it is written alone: '
+        + 'section draws, each group under its own heading, so it is written alone: '
         + `\`{ group: '${SECTION_GROUPS_REMAINDER}' }\`. `
         + (key === 'fields'
           ? 'To place these fields yourself, list them in a section of their own.'
@@ -1466,10 +1479,10 @@ export const RecordDetailsProps = strictObject({
      * reports one that resolves to no declared group.
      *
      * [#43131] `'*'` is the one value that names no group: the rest
-     * ({@link SECTION_GROUPS_REMAINDER}).
+     * ({@link SECTION_GROUPS_REMAINDER}), counted over the page (#45872).
      */
     group: RecordDetailsSectionGroupSchema.optional().describe(
-      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics. The one other value is `\'*\'`, the rest: `{ group: \'*\' }`, with no other key, draws at its place every declared group no other section names, each under its own heading, then the ungrouped fields. A field another section lists by name is not drawn again, and `hideFields` and field permissions apply. Written at most once. A block that holds it and has no field left to draw takes no space on the page, unless `showHeader` is on or the record has an approval status to show.',
+      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics. The one other value is `\'*\'`, the rest: `{ group: \'*\' }`, with no other key, draws at its place every declared group no other section names, each under its own heading, then the ungrouped fields. A field another section lists by name is not drawn again, and `hideFields` and field permissions apply. The other sections are those of this block and of every other `record:details` block on the page that shows the same record: the page\'s record, or the same `dataSource`. Every such block counts, in a closed tab or a container too, and so does a block or a group hidden on this record: what a block names or would draw stays its own, also where its `hideFields` drops it. A block with no `sections` counts with the `fields` (or the object\'s `highlightFields`) it draws. Written at most once in a block; when several blocks of the page hold it, the first one in page order (the order in which the metadata lists the blocks, regions included) draws the rest, also from a closed tab; one hidden on this record or from this reader leaves it to the next. A `visibleWhen` in front of an earlier such block, its own or a container\'s, is read where the later block stands, so write it with what both places have (`current_user`, `page`, and `record` on blocks of the page\'s record): one that needs what only its own place gives (`data` of a container with an API binding, a tab\'s own row fields, or the page\'s `record` before a block bound to another record) reads as not met there, and both draw the rest; if the later block stands inside a `data` of its own, that one is read, and neither may draw it. A block that holds it and has no field left to draw takes no space on the page, unless `showHeader` is on or the record has an approval status to show.',
     ),
     /**
      * Field names shown in this section, in order.
@@ -1864,6 +1877,8 @@ export const RecordRelatedListProps = strictObject({
     z.array(z.string()),       // field names
     z.array(ListColumnSchema), // the saved view's own per-column decoration
   ], { error: listViewColumnsUnionError }).optional().describe('Fields to display in the related list — either plain field-name strings, or the same per-column entries a saved list view declares (`ListColumn`: `field`, plus `label`, `width`, `align`, `hidden`, `sortable`, `summary`, …). A view-supplied list may arrive in the `ListColumn` spelling: objectui composes a saved view\'s `columns` onto this block verbatim, and this key declares the SAME union as `listViews[].columns`. One spelling per list — the two arms are exclusive, so an array mixing strings and column objects is refused. Optional: when omitted, columns derive from the related object\'s highlightFields / default list columns (a related list is just another surface that lists that object). Override chain: child highlightFields → the parent\'s relatedLists entry columns (field-name strings only) → this inline list.'),
+  // [#46178] The one key a parent's `relatedLists` entry takes, on the block too.
+  recordLink: RelatedListRecordLinkSchema.optional().describe(RELATED_LIST_RECORD_LINK_DESCRIPTION),
   sort: z.union([
     z.string(),
     z.array(strictObject({
@@ -1905,7 +1920,7 @@ export const RecordRelatedListProps = strictObject({
    * sharing a card, may still want its own outline.
    */
   variant: z.enum(['card', 'bare']).optional()
-    .describe('The list\'s own surface: `card` (the renderer default) draws its outline, fill and side inset; `bare` drops them, for a list already sitting inside a card (`page:card`), so its title and table line up with that card\'s content. A panel in the record page\'s related column and the enlarged tab keep their own look.'),
+    .describe('The list\'s own surface: `card` (the renderer default) draws its outline, fill and side inset; `bare` drops them, for a list already sitting inside a card (`page:card`), so its title and table line up with that card\'s content. When the rows are a document\'s lines (a list one of the parent\'s field groups places), `card` draws no card round them, only one frame round the table; `bare` draws no card either, and its table takes the same lines look. A panel in the record page\'s related column and the enlarged tab keep their own look.'),
   showViewAll: z.boolean().default(true).describe('Show "View All" link to see all related records'),
   actions: z.array(z.string()).optional().describe('Action IDs available for related records'),
   /**
@@ -6054,16 +6069,17 @@ const ObjectMetricDrillDownSchema = lazySchema(() => strictObject({
  * labels the derived trend with `compareToTrendLabelKey(compareTo, filter)`;
  * both dispatch on `compareTo.kind === 'previousYear'` and treat every other
  * value as `previousPeriod`. The same module's header records `dimension` as
- * "deliberately never read on this path": this inline tile shifts
- * the date macros in its own `filter`, while a dashboard widget's dataset path
- * hands `dimension` to the analytics executor, which shifts that time
- * dimension's window.
+ * "deliberately never read on this path": this inline tile compares the window
+ * its own `filter` resolves to with the one before it (`previousWindow`,
+ * `shared/previous-window.ts`: the rule the executor reads too), while a
+ * dashboard widget's dataset path hands `dimension` to the analytics executor,
+ * which moves that time dimension's window.
  *
  * So `kind` is the dashboard widget comparison's own member, by reference
  * (`DashboardWidgetSchema.shape.compareTo` — the executor's two kinds, the same
  * def), and `dimension` is REFUSED BY NAME with that prescription, rather than
  * accepted and ignored: an author who writes `dimension: 'close_date'`
- * expecting that column's window to shift would get the filter's macro window
+ * expecting that column's window to move would get the filter's own window
  * instead, with no report.
  */
 const ObjectMetricCompareToSchema = lazySchema(() => strictObject({
@@ -6080,10 +6096,10 @@ const ObjectMetricCompareToSchema = lazySchema(() => strictObject({
   guidance: {
     dimension:
       '`dimension` is not read on a metric tile: it names the dataset time dimension the analytics executor '
-      + 'shifts on a dashboard widget\'s dataset path, while this tile runs its own aggregate and shifts the date '
-      + 'macros in its own `filter` (`{current_quarter_start}` becomes `{last_quarter_start}` for '
-      + '`previousPeriod`; the same window one year back for `previousYear`). Delete the key — the comparison '
-      + 'window is the one the tile\'s `filter` resolves to, so state that window there with date macros.',
+      + 'shifts on a dashboard widget\'s dataset path, while this tile runs its own aggregate and compares the '
+      + 'window its own `filter` resolves to: `previousPeriod` steps a window of whole calendar months back by that '
+      + 'many months and any other window by its number of days, and `previousYear` reads the same window one '
+      + 'calendar year back. Delete the key and state the window in the tile\'s `filter`, with a start and an end.',
   },
 }, {
   kind: DashboardWidgetSchema.shape.compareTo.unwrap().shape.kind,
@@ -6222,7 +6238,7 @@ export const ObjectMetricPropsSchema = lazySchema(() => strictObject({
    * comparison's by reference; `dimension` is refused by name.
    */
   compareTo: ObjectMetricCompareToSchema.optional()
-    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` or `previousYear`, shifting the date macros in the tile's own `filter`. `dimension` is refused: this tile never reads a dataset time dimension"),
+    .describe("Period-over-period comparison `{ kind }` — `previousPeriod` (the window just before the one the tile's own `filter` states: whole calendar months step back by that many months, any other window by its number of days) or `previousYear` (the same window one calendar year back, written with date macros or with dates; beside a window of dates, a macro that closes no window is a condition and stays). Windows of dates on two fields, with no window of macros, draw no comparison. Without a window with a start and an end `previousPeriod` draws none, and neither does `previousYear` unless the filter holds a date macro, which then moves one year back. `dimension` is refused: this tile never reads a dataset time dimension"),
   /**
    * [#27347] Which direction of change is good news for the tile's number —
    * the dataset measure's {@link DatasetMeasurePolarity}, BY REFERENCE: one

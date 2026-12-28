@@ -214,7 +214,8 @@ export interface II18nService {
      * declares no `i18n` said nothing about its language, so its labels are
      * looked up in the reader's own language and then read as authored: the
      * deployment's fallback is not consulted. A package that does declare one
-     * keeps the deployment's chain. The rule itself is `itemTranslateOptions`
+     * keeps the deployment's chain, and this answer, not {@link getSourceLocale}'s,
+     * is the authored language its reader is compared with (#44225). The rule itself is `itemTranslateOptions`
      * (`@objectstack/spec/system`); ⛔ a reader asks that, never this accessor.
      *
      * `undefined` means the package declared none, a package nobody told this

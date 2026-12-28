@@ -27,6 +27,13 @@ export {
   // `warnOnDeprecatedObjectParams` stay in the module for `ActionRunner` and
   // its pins, off the public entry (objectstack#25921: zero consumers)
 } from './actionKeys.js';
+// The rest of the module is the runner's own.
+export {
+  closeStandingRefusals,
+  refusalToast,
+  type RefusalToast,
+  type RefusalToastSink,
+} from './standingRefusals.js';
 export * from './TransactionManager.js';
 export * from './UndoManager.js';
 export * from './bulkFastPath.js';

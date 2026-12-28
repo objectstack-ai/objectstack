@@ -1,10 +1,10 @@
 /**
- * The `list-fields` namespace (`list.newField.*`, what a list says while an
- * administrator creates a field on it, objectstack#45521): its shape, and how it sits beside the packs — the
+ * The `list-fields` namespace (`list.newField.*` and `list.editField.*`, what a list says
+ * while an administrator creates or edits a field on it, objectstack#45521): its shape, and how it sits beside the packs — the
  * properties `grid-import-namespace.test.ts` holds for the import wizard.
  *
  *   1. LAZY BY CONSTRUCTION. One literal `import()` per catalogue, nothing else.
- *   2. ONE HOME. Every catalogue holds exactly `list.newField`; no pack holds it,
+ *   2. ONE HOME. Every catalogue holds exactly those two groups; no pack holds them,
  *      and the rest of `list` is in every pack.
  *   3. THE ALL-PACKS DOOR IS COMPLETE; the package entry's `en` is the resident
  *      pack alone.
@@ -49,8 +49,8 @@ import {
   loadListFieldsCatalogue,
 } from '../namespaces/list-fields/index.js';
 
-/** The one group the catalogues hold. */
-const GROUP = 'list.newField';
+/** The groups the catalogues hold. */
+const GROUPS = ['list.newField', 'list.editField'];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INDEX_PATH = join(HERE, '..', 'namespaces', 'list-fields', 'index.ts');
@@ -114,19 +114,19 @@ describe('list-fields namespace — lazy by construction', () => {
 });
 
 describe('list-fields namespace — in no pack', () => {
-  it('declares the one group', () => {
-    expect(LIST_FIELDS_NAMESPACE_GROUPS).toEqual([GROUP]);
+  it('declares its groups', () => {
+    expect(LIST_FIELDS_NAMESPACE_GROUPS).toEqual(GROUPS);
   });
 
-  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: the catalogue holds `list.newField` only', (code) => {
+  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: the catalogue holds its groups only', (code) => {
     const catalogue = CATALOGUES[code];
     expect(Object.keys(catalogue)).toEqual(['list']);
-    expect(Object.keys(catalogue.list as Tree)).toEqual(['newField']);
+    expect(Object.keys(catalogue.list as Tree)).toEqual(['newField', 'editField']);
     expect(typeof lookup(catalogue, LIST_FIELDS_NAMESPACE_PROBE_KEY)).toBe('string');
   });
 
-  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: no pack holds the group; the rest of `list` stays', (code) => {
-    expect(lookup(PACKS[code], GROUP)).toBeUndefined();
+  it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: no pack holds a group; the rest of `list` stays', (code) => {
+    for (const group of GROUPS) expect(lookup(PACKS[code], group)).toBeUndefined();
     expect(typeof lookup(PACKS[code], 'list.search')).toBe('string');
   });
 
@@ -138,7 +138,7 @@ describe('list-fields namespace — in no pack', () => {
 describe('list-fields namespace — the all-packs door hands out complete languages', () => {
   it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: pack keys and namespace keys are both there', (code) => {
     const complete = (builtInLocales as unknown as Record<string, Tree>)[code];
-    expect(lookup(complete, GROUP)).toEqual(lookup(CATALOGUES[code], GROUP));
+    for (const group of GROUPS) expect(lookup(complete, group)).toEqual(lookup(CATALOGUES[code], group));
     expect(lookup(complete, 'list.search')).toBe(lookup(PACKS[code], 'list.search'));
   });
 

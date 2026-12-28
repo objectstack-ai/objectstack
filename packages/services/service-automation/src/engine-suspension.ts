@@ -172,6 +172,7 @@ export class SuspensionModule {
             (run) => this.admission.claimFailedAncestor(run),
             (runId) => this.admission.releaseFailedAncestor(runId),
             (runId) => this.evictConsumedSuspension(runId),
+            (...a) => this.resolveResumeTarget(...a),
         );
     }
 
@@ -321,6 +322,7 @@ export class SuspensionModule {
         const host: ThisParameterType<typeof resume> = {
             refuseGatedResume: (...a) => this.admission.refuseGatedResume(...a),
             resumeInternal: (...a) => this.engineResumeInternal(...a),
+            logger: this.logger,
         };
         return resume.call(host, runId, signal);
     }
@@ -380,6 +382,7 @@ export class SuspensionModule {
     ): Promise<AutomationResult> {
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof resumeInternal> = {
+            refuseGatedResume: (...a) => this.admission.refuseGatedResume(...a),
             resuming: this.resuming,
             advancingRuns: this.collaborators.advancingRuns,
             readRunOrganization: (...a) => this.parked.readRunOrganization(...a),

@@ -22,7 +22,7 @@ const result = ApiErrorSchema.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +418 more>` | ✅ | Error code (e.g. VALIDATION_ERROR; StandardErrorCode ∪ the ledger the serving side registers — ERROR_CODE_LEDGER for framework packages) |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +422 more>` | ✅ | Error code (e.g. VALIDATION_ERROR; StandardErrorCode ∪ the ledger the serving side registers — ERROR_CODE_LEDGER for framework packages) |
 | **declaredCode** | `string` | optional | The producer-declared code, verbatim, when it is not a member of the closed `code` vocabulary — the open, author-authored channel (app-specific spellings; ADR-0112) |
 | **message** | `string` | ✅ | Readable error message |
 | **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
@@ -132,6 +132,7 @@ const result = ApiErrorSchema.parse(data);
 * `CLOUD_UNCONFIGURED`
 * `COMMIT_NOT_FOUND`
 * `COMMIT_REVERT_CONFIRMATION_REQUIRED`
+* `COMPANY_LIMIT_REACHED`
 * `CONCURRENT_UPDATE`
 * `CONFLICT`
 * `CONFLICTING_MAPPING`
@@ -184,6 +185,7 @@ const result = ApiErrorSchema.parse(data);
 * `ERR_FILE_CONSTRAINT`
 * `ERR_FILE_REFERENCE_COPY`
 * `ERR_HOME_CURRENCY_UNSET`
+* `ERR_HOOK_CHANGED_RESTORED_ROW`
 * `ERR_HOOK_MOVED_INCREMENT`
 * `ERR_HOOK_TARGET_REBIND`
 * `ERR_IDEMPOTENCY_KEY_REUSED`
@@ -222,6 +224,7 @@ const result = ApiErrorSchema.parse(data);
 * `FIELD_VISIBILITY_UNRESOLVED`
 * `FILES_DISABLED`
 * `FILE_DOWNLOAD_DENIED`
+* `FILE_DOWNLOAD_NOT_PERMITTED`
 * `FILE_FIELD_BULK_WRITE_REFUSED`
 * `FILE_NOT_FOUND`
 * `FILTER_TOKEN_UNKNOWN`
@@ -350,6 +353,7 @@ const result = ApiErrorSchema.parse(data);
 * `PREVIEW_CONVERTER_TIMEOUT`
 * `PREVIEW_CONVERTER_UNREACHABLE`
 * `PREVIEW_GENERATING`
+* `PREVIEW_LIMIT_REACHED`
 * `PREVIEW_NOT_CONFIGURED`
 * `PREVIEW_PASSWORD_PROTECTED`
 * `PREVIEW_SOURCE_TOO_LARGE`

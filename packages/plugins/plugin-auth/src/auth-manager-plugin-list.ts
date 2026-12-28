@@ -136,6 +136,7 @@ export interface PluginListHost {
   resolveAuthSecret: AuthManager['resolveAuthSecret'];
   resolveMembershipRole: AuthManager['resolveMembershipRole'];
   resolveTwoFactorAccountLockout: AuthManager['resolveTwoFactorAccountLockout'];
+  screenWatermarkFor: AuthManager['screenWatermarkFor'];
   assertPasswordNotReused: AuthManager['assertPasswordNotReused'];
   recordPasswordHistory: AuthManager['recordPasswordHistory'];
   stampPasswordChangedAt: AuthManager['stampPasswordChangedAt'];
@@ -1189,9 +1190,14 @@ export async function buildPluginList(this: PluginListHost): Promise<any[]> {
         { impersonation: typeof impersonatedBy === 'string' && impersonatedBy.trim() !== '' },
       );
 
+      // The screen watermark's text, for the console that reads its session
+      // over HTTP. An in-process read (every other request's) draws nothing,
+      // so it asks nothing.
+      const screenWatermark = ctx?.request ? await this.screenWatermarkFor(user, session as any) : undefined;
+
       return {
         user: { ...user, positions, isPlatformAdmin: platformAdmin, ...(authGate ? { authGate } : {}) },
-        session,
+        session: screenWatermark ? { ...session, screenWatermark } : session,
       };
     }));
   }

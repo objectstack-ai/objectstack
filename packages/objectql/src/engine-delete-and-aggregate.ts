@@ -66,6 +66,7 @@ import { redactBoundStatement } from '@objectstack/types';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { rejectCredentialEvaluation } from './credential-evaluation-guard.js';
 import { assertNoInternalFieldEvaluated, rejectInternalFieldEvaluation } from './internal-field-evaluation-guard.js';
+import { rejectUndeclaredFieldEvaluation } from './undeclared-field-evaluation-guard.js';
 import { assertGroupByNamesNoJsonStoredField } from './group-by-structured-json-door.js';
 import { assertAggregationFieldTypesAccepted } from './aggregate-field-type-door.js';
 import { ROLLUP_AGGREGATE_OPTION, assertRecordCurrencyAggregatesGrouped } from './record-currency-aggregate-door.js';
@@ -76,6 +77,7 @@ import {
     assertGroupByTargetsAreStored,
 } from './aggregate-query-shape-door.js';
 import { applyInMemoryAggregation } from './in-memory-aggregation.js';
+import { readRowsToGroup } from './in-memory-aggregate-budget.js';
 import { aggregatedRowColumnClasses, aggregatedRowColumnTypes, aggregatedRowColumns, applyHaving, assertAggregationFilterIsEvaluable, assertFilterNodeShapes, assertHavingIsEvaluable, assertHavingIsFilterCondition } from './having-filter.js';
 import { coerceBooleanFields } from './validation/record-validator.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, withDeclaredColumnsOnly } from './declared-read-columns.js';
@@ -238,6 +240,13 @@ export class DeleteAndAggregateFacet {
     // [#5158] Same ordering reason as update(): the dispatch decision below
     // reads `where.id`, which an unlowered array never carries.
     options = atFixedReadLeafDoor(this, () => lowerWhereFilterArray(object, 'delete', options, this._registry.getObject(object), this.relatedSchemaOf));
+    // [engine-undeclared-field-refusal] A delete BY CONDITION is judged like a
+    // read: a `where` name the object does not declare is refused through the
+    // same shared field-set resolver the read path uses. Run before the
+    // field-level guards, as on the read path, and binding every caller the
+    // read guard binds. A by-id delete carries `where: { id }`, which `id`
+    // (resolvable without declaration) passes unchanged.
+    rejectUndeclaredFieldEvaluation(object, 'delete', { where: options?.where }, this._registry.getObject(object), 'find');
     // [ADR-0100] Same credential-column refusal as update().
     rejectCredentialEvaluation(object, 'delete', options, options?.context, this.relatedSchemaOf);
 
@@ -1206,6 +1215,12 @@ export class DeleteAndAggregateFacet {
       query = foldEngineOptionAliases(object, 'aggregate', query, ENGINE_WHERE_SLOTS);
       rejectUnknownEngineOptions(object, 'aggregate', query, ENGINE_AGGREGATE_OPTION_KEYS);
       query = atFixedReadLeafDoor(this, () => lowerWhereFilterArray(object, 'aggregate', query, this._registry.getObject(object), this.relatedSchemaOf));
+      // [engine-undeclared-field-refusal] A name the object does not declare —
+      // in `where`, `groupBy`, an `aggregations[i].field`, an aggregation's own
+      // `filter`, or `orderBy` — is refused BEFORE the field-level guards below,
+      // through the same shared field-set resolver the REST data door uses, so
+      // the engine and the data door decide a name the one way.
+      rejectUndeclaredFieldEvaluation(object, 'aggregate', query, this._registry.getObject(object), 'aggregate');
       // [ADR-0100] The filter half of the credential-column guard — `where`
       // and every `aggregations[i].filter` — before the search term joins
       // `where`; the aggregate half (`rejectCredentialAggregation`) follows.
@@ -1821,7 +1836,9 @@ export class DeleteAndAggregateFacet {
         delete rowsAst.groupBy;
         delete rowsAst.aggregations;
         delete rowsAst.having;
-        const raw = await driver.find(object, rowsAst, aggregateOptions);
+        // [#45810] …and held to the operator's row budget, which the door
+        // judges on the groups and cannot judge on these rows.
+        const raw = await readRowsToGroup(object, rowsAst, opCtx.context, (budgeted) => driver.find(object, budgeted, aggregateOptions), this.logger);
         return applyHaving(applyInMemoryAggregation(raw, ast, tz, declaredFields), ast.having, havingColumnClasses);
       });
 

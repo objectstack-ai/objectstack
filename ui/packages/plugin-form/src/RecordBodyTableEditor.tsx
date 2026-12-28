@@ -52,12 +52,12 @@ import {
 import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
 import { fieldWriteGate, lineFieldAccess, type FieldWritePrincipal } from './fieldWriteGate';
 import { servedAmountField, servedColumns } from './servedColumns';
-import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, parentHandLockHolds } from './deriveMasterDetail';
+import { deriveDetail, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { underLineHeader } from './lineHeader';
-import { currencyFieldDefsOf, followedColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
+import { currencyFieldDefsOf, followedColumnCurrencies, lineColumnCurrencies, parentCurrencyFieldsOf } from './parentCurrencyColumns';
 import { useFormChromeTranslation } from './formChrome';
 
 /**
@@ -302,7 +302,11 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
         columns,
         amountField,
         // objectstack#45096 — the total's column, worked out though the group leaves it out.
-        offGridColumns: servedColumns(offGridAmountColumns(columns, amountField, childSchema as any), served),
+        // objectstack#46040 — and the fields an edit of another cell may empty.
+        offGridColumns: servedColumns([
+          ...offGridAmountColumns(columns, amountField, childSchema as any),
+          ...offGridDependentColumns(columns, childSchema as any, detail.relationshipField),
+        ], served),
         fieldAccess: lineFieldAccess(perms, objectName, childSchema),
       };
     } catch {
@@ -332,6 +336,13 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       .catch(() => { if (!cancelled) setLoadFailed(true); });
     return () => { cancelled = true; };
   }, [dataSource, parentId, derived, objectName, relationshipField]);
+
+  // Apart from `derived`, which the read above follows: an amount withheld for a
+  // field of a linked record shows only in the lines it answered (objectstack#45942).
+  const amountField = useMemo(
+    () => derived ? servedAmountField(derived.amountField, { objectName, objectSchema: childSchema, perms }, original) : undefined,
+    [derived, objectName, childSchema, perms, original],
+  );
 
   // objectstack#35816 — a new line starts on the child object's static
   // defaults, the values a create form seeds (`schemaDefaultValues`), so a
@@ -368,7 +379,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     () => (draftRow && Object.keys(draftRow).length > 0 ? { ...(savedRow ?? {}), ...draftRow } : savedRow),
     [savedRow, draftRow],
   );
-  const lineColumnCurrencies = useMemo(
+  const followedCurrencies = useMemo(
     () => followedColumnCurrencies(
       parentCurrencyFieldsOf(childSchema?.fields as Record<string, unknown> | undefined, relationshipField),
       headerRow,
@@ -395,10 +406,10 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       facts: defaultsFacts,
       columns,
       canCreate: fieldWriteGate(perms, objectName, 'create'),
-      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies, derived.fieldAccess),
+      recompute: (row) => computeRow(columns, row, homeCurrency, lineColumnCurrencies(row, followedCurrencies, lineCurrencyFields, homeCurrency), derived.fieldAccess),
     });
     if (settled !== rows) setRows((prev) => (prev === rows ? settled : prev));
-  }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, lineColumnCurrencies]);
+  }, [rows, derived, childSchema, relationshipField, defaultsFacts, perms, objectName, saving, homeCurrency, followedCurrencies, lineCurrencyFields]);
 
   // objectstack#38521 — the record's whole-record hand lock (its object's
   // `uiReadonlyWhen`, from the record context's served definition) covers
@@ -486,11 +497,12 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
       ) : (
         <LineItemsField
           value={rows}
+          storedRows={original}
           onChange={onChange}
           disabled={session.saving}
           contextRecord={record?.data as Record<string, unknown> | undefined}
           lookupAutofill={lookupAutofillByField(childSchema?.fields as Record<string, unknown> | undefined)}
-          columnCurrencies={lineColumnCurrencies}
+          columnCurrencies={followedCurrencies}
           columnFields={lineCurrencyFields}
           // Each child field's help, on its column header (objectstack#35804).
           columnHelp={columnHelpByField(childSchema?.fields as Record<string, unknown> | undefined)}
@@ -508,7 +520,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
             ),
             // The placing group's declared `amountField`, never a derived
             // column: no declaration, no totals line (ruling 7720512413).
-            totalField: derived.amountField,
+            totalField: amountField,
             sortField: derived.sortField,
             // The record's hand lock withholds add (and Duplicate), remove and
             // reorder (objectstack#38521).

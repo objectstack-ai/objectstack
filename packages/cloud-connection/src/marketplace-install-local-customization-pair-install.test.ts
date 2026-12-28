@@ -311,6 +311,54 @@ describe('install-local — a paired customization package is installed into the
     });
 });
 
+// [#43949] An administrator's translations of an installed app live in its
+// pair; the export carries them as `translations`, one bundle per item (a
+// bundle names no item), in the order the server merges them. The install
+// writes each language as one `translation` item of the target's pair, named
+// by its namespace. Over a store keyed as the save door keys a row (type,
+// name, package): installed twice, the texts are there once; two items of one
+// language lose no text.
+describe('[#43949] install-local — a pair install writes the translations of its export', () => {
+    /** What the pair's export carries for two Chinese items and one Japanese one. */
+    const translations = [
+        { 'zh-CN': { objects: { showcase_task: { label: '改' } } } },
+        { 'zh-CN': { dashboards: { showcase_chart_gallery: { label: '图库' } } } },
+        { 'ja-JP': { objects: { showcase_task: { label: 'タスク' } } } },
+    ];
+
+    it('writes each language as one item of the pair, and a second install leaves the texts there once', async () => {
+        const rows = new Map<string, Record<string, unknown>>();
+        const h = await mount(dir, {
+            save: async (request: any) => {
+                rows.set(`${request.type}/${request.name}@${request.packageId}`, request.item);
+                return { success: true, type: request.type, name: request.name };
+            },
+        });
+        const first = await h.install(exportedPair({ translations }));
+        expect(first.status, JSON.stringify(first.payload)).toBe(200);
+        expect(first.payload.data.written).toContainEqual({ type: 'translation', name: 'showcase_custom_zh_cn' });
+        expect(first.payload.data.written).toContainEqual({ type: 'translation', name: 'showcase_custom_ja_jp' });
+        const second = await h.install(exportedPair({ translations }));
+        expect(second.status, JSON.stringify(second.payload)).toBe(200);
+
+        const held = [...rows].filter(([key]) => key.startsWith('translation/'));
+        expect(held.map(([key]) => key).sort()).toEqual([
+            `translation/showcase_custom_ja_jp@${PAIR}`,
+            `translation/showcase_custom_zh_cn@${PAIR}`,
+        ]);
+        // Both Chinese items' texts, once each.
+        expect(rows.get(`translation/showcase_custom_zh_cn@${PAIR}`)).toEqual({
+            name: 'showcase_custom_zh_cn',
+            locale: 'zh-CN',
+            objects: { showcase_task: { label: '改' } },
+            dashboards: { showcase_chart_gallery: { label: '图库' } },
+        });
+        expect(h.saveMetaItem.mock.calls.filter(([r]: any[]) => r.type === 'translation')
+            .every(([r]: any[]) => r.mode === 'publish' && r.packageId === PAIR && r.actor === INSTALLER)).toBe(true);
+        expectNoCodeInstall(h);
+    });
+});
+
 describe('[ADR-0168 D2] install-local — a pair install names each access adjustment it replaces', () => {
     const withExtension = (sharingModel: string) => exportedPair({ objectExtensions: [{ extend: 'showcase_task', sharingModel }] });
 
@@ -847,10 +895,10 @@ describe('install-local — a pair install refused before any write', () => {
 
     it('refuses a body with no item form, naming each key', async () => {
         const h = await mount(dir);
-        const res = await h.install(exportedPair({ translations: [{ en: {} }] }));
+        const res = await h.install(exportedPair({ functions: [{ name: 'showcase_run', handler: 'x' }] }));
         expect(res.status).toBe(422);
         expect(res.payload.error.details.problems).toEqual([
-            '`translations` is not part of a paired customization package: its items are written as stored items of the pair, and this key has no item form',
+            '`functions` is not part of a paired customization package: its items are written as stored items of the pair, and this key has no item form',
         ]);
         expect(h.ensureCustomizationPackage).not.toHaveBeenCalled();
         expectNoCodeInstall(h);

@@ -101,6 +101,9 @@ describe('reference-integrity suite — membership', () => {
       'validateHookBodyWrites',
       'validateActionBodyWrites',
       'validateFlowNodeWrites',
+      // A `get_record` node's `sort`, resolved against the object it reads:
+      // placed beside the member that resolves the same node family's writes.
+      'validateFlowReadSorts',
       // [ruling 6377731715] A notify email-field recipient, resolved against
       // the trigger object's declared fields — placed beside the member that
       // resolves the same flow's CRUD write maps against that object.
@@ -109,6 +112,9 @@ describe('reference-integrity suite — membership', () => {
       // [ADR-0162 D5, #37766] The approval opening conditions at authoring,
       // the same two writes and the same subject as the member above.
       'validateApprovalClosedStates',
+      // [#41954] A live hook's condition that reads through a field the object
+      // write makes a reference: the hook half of the same reverse order.
+      'validateHookConditionTraversals',
       // [#13653] The hook-side half of the readonly write judgement: a body's
       // `ctx.api` update to a declared-`readonly` field, placed beside the flow
       // twin that asks the identical question one surface over.
@@ -408,6 +414,13 @@ describe('reference-integrity suite — every member actually runs', () => {
             type: 'update_record',
             config: { objectName: 'crm_lead', fields: { locked: true } },
           },
+          // validateFlowReadSorts: a read ordered by a field crm_lead does not
+          // declare, which the engine refuses, so the step would fail: it gates.
+          {
+            id: 'newest',
+            type: 'get_record',
+            config: { objectName: 'crm_lead', sort: [{ field: 'opened_on', order: 'desc' }] },
+          },
           // validateNotifyEmailFieldRecipients: an email-field recipient naming
           // a field crm_lead does not declare — no address to send to, so it
           // gates.
@@ -449,6 +462,7 @@ describe('reference-integrity suite — every member actually runs', () => {
     // comments on why these ride along instead of becoming their own entries.
     expect(rules).toContain('action-record-write-discarded');
     expect(rules).toContain('flow-node-write-unknown-field');
+    expect(rules).toContain('flow-read-sort-field-unknown');
     expect(rules).toContain('notify-email-field-unknown');
     expect(rules).toContain('flow-update-readonly-field');
     expect(rules).toContain('hook-api-update-readonly-field');

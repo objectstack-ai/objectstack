@@ -264,6 +264,8 @@ describe('#8928 os migrate duplicates — against a really booted stack', () => 
         client,
         // The real pre-flight over the real booted seam — the same call
         // `MigrateDuplicates.run()` makes.
+        installedPackages: null,
+        incomplete: null,
         runtimeIndexPreflight: await collectRuntimeIndexPreflight(exec!, { client }),
       });
     } finally {
@@ -330,7 +332,7 @@ describe('#8928 os migrate duplicates — against a really booted stack', () => 
     expect(produced.runtimeIndexPreflight.map((entry) => entry.migration)).toContain('ensureUserPermissionSetPackagelessIndex');
     expect(produced.runtimeIndexPreflight.map((entry) => entry.migration)).toContain('ensureConnectorConnectionPackagelessIndex');
     expect(produced.runtimeIndexPreflight.map((entry) => entry.migration)).toContain('ensureUserPositionUnitlessIndex');
-    expect(produced.reportVersion).toBe(2);
+    expect(produced.reportVersion).toBe(3);
 
     // The whole run — boot included — wrote nothing. If a future change arms a
     // repair on this boot path, THIS is the assertion that says so, before an

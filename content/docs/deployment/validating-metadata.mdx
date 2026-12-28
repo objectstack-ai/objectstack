@@ -248,8 +248,13 @@ A `sort` and a `dataSource.filter` are checked too:
   `400 INVALID_SORT` on every load. This covers any node's `dataSource.sort`, a
   related list's `parentDataSource.sort`, `interfaceConfig.sort`, an app page's
   `record.sort`, and the own `sort` of `object-grid`, `object-calendar`,
-  `object-gantt`, `object-map`, `object-timeline`, `list-view`,
+  `object-gantt`, `object-map`, `object-timeline`, `object-tree`, `list-view`,
   `record:related_list` and `record:line_items`.
+- **A `sort` by a field of a related record is an error**
+  (`list-view-field-dotted`), in the same places and on every list view. The
+  server sorts by the object's own columns only, so it refuses `account.name`: a
+  page block shows an error, and a list opens in another order. Store the
+  value on the object itself and sort by that field.
 - **A `sort` by a linked field is a warning** (`sort-field-by-record-id`), in the
   same places and on every list view. A `lookup`, `master_detail`, `user` or
   `tree` field stores the linked record's ID, so the rows follow that ID and not
@@ -281,8 +286,9 @@ first one that is set wins:
 | `record:highlights`, `record:details`, `record:path` | `dataSource.object`, then the object of the container around the block, then the page's `object` |
 | `interfaceConfig` | `source`, then the page's `object` |
 
-The own `sort` of a grid, gantt or map is not checked when `data.object` is the
-only place that names the object, or names another one than the last two do.
+A block's own `sort` is checked against that same object. `staticData` counts as
+rows written into the page only where the block reads it: a grid, gantt, map or
+tree reads an object named in `data` before it.
 
 A related list's `columns` and `filter` therefore name fields of the **related**
 object, not of the page's object. Its picker is checked against `add.picker.object`,
@@ -297,11 +303,11 @@ and a miss only warns. Once the `element:number` names its object, an unknown
 At the page save, a field of a package that is switched off still counts as a
 field, as it does when you save a view. A misspelled name is refused either way.
 
-Skipped, to keep false positives at zero: relationship paths (`account.name`,
-resolved by the query engine), registry-injected system fields (`created_at`,
-`owner_id`, …) except in the warning on a `sort` by a linked field, rows written into the page or read from an API, a control that a
-form defines inline, components bound to an object another package defines, and
-unregistered component types.
+Skipped, to keep false positives at zero: relationship paths (`account.name`)
+everywhere but in a `sort`, registry-injected system fields (`created_at`,
+`owner_id`, …) except in the two checks on a `sort` above, rows written into the
+page or read from an API, a control that a form defines inline, components bound
+to an object another package defines, and unregistered component types.
 
 An object that declares no field list is skipped as well, but not for every block.
 `record:highlights`, `record:path` and `record:details` are still checked: on a
@@ -329,10 +335,12 @@ An axis naming a measure the dataset declares but this chart does not *select*
 (not in `values`) is a **warning**: the query never returns it, so it plots
 nothing.
 
-The react `<ObjectChart>` block is **object-bound** (`objectName` + an inline
-`aggregate`) rather than dataset-bound, so it is checked by the react-page prop
-gate below against a different rule — its result rows are keyed by the raw field
-names, exactly the opposite of the dataset case.
+The react `<ObjectChart>` block binds either way. Given a `dataset` with
+`dimensions` and `values`, it is the dataset case, but the react-page gate does
+not read that selection: a name the dataset does not declare is not reported
+there. Given `objectName` + an inline `aggregate`, it is **object-bound** and is
+checked by the react-page prop gate below against a different rule — its result
+rows are keyed by the raw field names, exactly the opposite of the dataset case.
 
 One level down from the axis, the measure itself is checked against the field it
 aggregates. A measure pairs an `aggregate` with a `field`, and
@@ -465,8 +473,8 @@ wildcard (`objects: { '*': … }`) grant.
 
 ### 8. `<ObjectChart>` axes bound to the wrong result column
 
-A `kind:'react'` page's `<ObjectChart>` is **object-bound**: `objectName` plus an
-inline `aggregate`, run as one ad-hoc query. Its rows come back keyed by the
+A `kind:'react'` page's `<ObjectChart>` given `objectName` plus an inline
+`aggregate` is **object-bound**: one ad-hoc query. Its rows come back keyed by the
 **raw field names** the aggregate was given — `groupBy` names the category
 column, `field` names the value column (the literal `count` for a fieldless
 `count`). That is the exact opposite of the dataset case in §6, and mixing the
@@ -487,8 +495,9 @@ the object declares, and the axes — `xAxis.field`, `yAxis[].field`,
 
 Skipped, to keep false positives at zero: any prop whose value is not a static
 literal (it comes from React state or a variable), a usage carrying a `{...spread}`,
-a chart given static `data` (its columns are the author's own), and objects
-another package defines.
+a chart given static `data` (its columns are the author's own), a chart given a
+`dataset` and no `aggregate` (its columns are the dataset's), and objects another
+package defines.
 
 ### 9. Authoring keys the schema never declared
 
@@ -664,7 +673,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Empty filter combinators — `$and: []`, `$or: []`, `$not: {}` | ✓ | ✓ | ✓ | ✓ᶠʳ |
 | Object & action name references — and the object a seed dataset, a flow `get_record` / `create_record` / `update_record` / `delete_record` / object-form `screen` node or a standalone action is bound to (`object-reference-unknown`); a flow node's miss is a warning on the CLI, where a declared dependency may define the object, and an error at the publish door; at the publish door a seed over an unknown object is the save door's own refusal; and the declared action a page `row-table` row action of `type: 'object_action'` runs (`action-name-undefined`), refused on the CLI for an object the stack defines, a warning there on a platform object the stack does not define (another installed package may bind an action to it), an information line saying the name was not checked for any other object, one the cloud runtime provides included, and a warning on a page write, because a package publish can write the page before the action it names | ✓ | ✓ | ✓ | ✓ᶠᵈᵗᵃᶜᵖ |
 | Reference integrity — flow node writes, template paths, read-only writes; at the publish door each write type runs only the members that declare it, and the flow members run on `flow` alone; a `translation` write runs only the translation-key member, advisory only and never a 422, on the families the per-write snapshot carries (objects, their fields and inline options, validation rules, milestones, permission sets), and the apps and their navigation items against the apps the environment serves, navigation contributions included, so a platform app this deployment does not serve is reported too | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵈᵗʳᵖᵃᶜᵗ |
-| List-view field members — a list view's `sort` (a `sortable: false` field, a `formula`, an unknown name: `sort-field-unsortable`; and, advisory, a field that stores a linked record's ID: `sort-field-by-record-id`), its `searchableFields` (`searchable-field-unknown`) and its field references, columns, filter keys, grouping and the board bindings (`list-view-field-unknown`); a filter key on a `formula` field, which the engine refuses to filter by (`list-view-filter-field-virtual`), a filter rule that compares two fields of different kinds, or two amounts or quantities in different currencies or units (`filter-field-comparison-refused`), a grid list view's grouping level over a multi-valued, JSON-stored or `formula` field, which the engine refuses to group by (`list-view-group-field-ungroupable`), and, advisory, a board grouped by a field with no fixed set of lanes (`list-view-kanban-group-field-uncategorical`); the row merges three members, so its codes follow no one rule's order, and the `page` door runs the sort member only | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵖ |
+| List-view field members — a list view's `sort` (a `sortable: false` field, a `formula`, an unknown name: `sort-field-unsortable`; a field of a related record: `list-view-field-dotted`; and, advisory, a field that stores a linked record's ID: `sort-field-by-record-id`), its `searchableFields` (`searchable-field-unknown`) and its field references, columns, filter keys, grouping and the board bindings (`list-view-field-unknown`); a filter key on a `formula` field, which the engine refuses to filter by (`list-view-filter-field-virtual`), a filter rule that compares two fields of different kinds, or two amounts or quantities in different currencies or units (`filter-field-comparison-refused`), a grid list view's grouping level over a multi-valued, JSON-stored or `formula` field, which the engine refuses to group by (`list-view-group-field-ungroupable`), and, advisory, a board grouped by a field with no fixed set of lanes (`list-view-kanban-group-field-uncategorical`); the row merges three members, so its codes follow no one rule's order, and the `page` door runs the sort member only | ✓ | ✓ | ✓ | ✓ᶠᵛᵒᵖ |
 | Page-component field bindings — §5 (`page-field-unknown`), and a block or page filter rule that compares two fields that cannot be compared (`filter-field-comparison-refused`); on a page write the two findings on a section's `count.field` are warnings, and errors in the three commands | ✓ | ✓ | ✓ | ✓ᶠᵖ |
 | React page block field bindings — §10 | ✓ | ✓ | ✓ | ✓ᶠ |
 | Chart bindings outside dashboards | ✓ | ✓ | ✓ | ✓ᶠʳᵛᵒ |
@@ -675,6 +684,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | SDUI component props — every `ComponentPropsMap` verdict: an undeclared prop, a value its props schema rejects, a missing `dataSource.object` binding, and a retired prop (`retiredKey()`) refused with its prescription | ✓ | ✓ | ✓ | ✓ᵖ |
 | Page component types inside a spec-reserved namespace — a type the platform does not declare, e.g. `global:serch` (`component-type-unknown`) | ✓ | ✓ | ✓ | ✓ᵖ |
 | A page component type without a namespace that is one slip from a component the console has, e.g. `object-metirc` for `object-metric` (warning, same rule). A name that resembles none is a custom component and gets no message | ✓ | ✓ | ✓ | ✓ᵖ |
+| Advisory: a page component inside a card, a tab or another container whose own keys the page would refuse directly in a region: a misspelled key (`clasName`), a retired one (`responsive`), or a value the key does not take (`component-node-invalid`) | ✓ | ✓ | ✓ | ✓ᵖ |
 | Print page blocks — a page that declares `print` holds only printable component types (`print-page-block-unprintable`) | ✓ | ✓ | ✓ | ✓ᵖ |
 | Page variable declarations — each name once and never blank, a `defaultValue` of its declared type, a `source` naming a component the page holds | ✓ | ✓ | ✓ | ✓ᵖ |
 | JSX / React page source parses | ✓ | ✓ | ✓ | — |
@@ -700,6 +710,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | Membership key declarations — `userField` / `valueField` columns, one key on one object, a key the registered resolver also owns (save door only) | ✓ | ✓ | ✓ | ✓ᵒ |
 | Advisory: retired permission residue — the `allowRestore` / `allowPurge` default the parse strips in silence (`permission-retired-lifecycle-residue`) | ✓ | ✓ | ✓ | ✓ᵖᵉ |
 | Advisory: a roll-up a permission set reads over child data it cannot read — the child object, the aggregated child field or a field the roll-up's `filter` tests unreadable to the set, through its grants, its field entries or a `requiredPermissions` capability it lacks (`security-rollup-source-unreadable`, a warning), or child rows a row-level policy narrows (`security-rollup-source-row-scoped`, a note); a roll-up aggregates the whole child collection and follows only the parent field's own permissions. A set whose entry for the summary column carries `rollupSourceUnreadableReason` gets that warning as a note quoting the reason. At the publish door it runs on `permission` writes only, so a set's save and its draft verdict carry it; an `object` save does not | ✓ | ✓ | ✓ | ✓ᵖᵉ |
+| Advisory: a line table that saves its own total over an amount some line editors cannot read — `totalField` with an `amountField` on a page's `record:line_items`, on an `object-master-detail-form` detail, or on an `<ObjectForm subforms>` entry in a page source, where a permission set may change the child lines but reads neither the amount nor every field it is computed from (`form-total-amount-unreadable`, a warning). The browser writes that total, and writes none it cannot work out, so the parent keeps its old one when such a person saves. Make the parent field a roll-up `summary` over the child amount, which the server computes the same for everyone when the amount reads only the line's own fields, and drop `totalField`. The publish door judges the two page blocks, not a page source | ✓ | ✓ | ✓ | ✓ᵖ |
 | Platform-schedule `create_record` organization | — | — | — | ✓ᶠ |
 | Public-form anonymous intake on this deployment's tenancy posture — advisory only | — | — | — | ✓ᵛ |
 | Public-form file fields — a form open to anonymous intake whose sections declare a `file`, `image`, `avatar`, `video` or `audio` field | ✓ | ✓ | ✓ | ✓ᵛ |

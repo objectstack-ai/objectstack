@@ -145,6 +145,8 @@ interface DerivedRelation {
   sort?: unknown;
   /** The list's columns (the parent's `relatedLists` entry). */
   columns?: readonly unknown[];
+  /** objectstack#46178 — the lookup whose record a row leads to: read whether or not a column draws it. */
+  recordLink?: { recordId?: unknown };
   /** objectstack#41414 — the columns of the table a field group places, in place of `columns`. */
   tableColumns?: readonly unknown[];
   /** objectstack#40888 — set on a record pointer's list: the sibling naming the pointed-at object. */
@@ -187,8 +189,10 @@ function pageAnswersRelatedList(p: Record<string, any>): boolean {
  * always asks all). The rule of the list's own read
  * (`RelatedList`'s `expandFields`), so the payload asks what that read would.
  * A column of the related record (`<lookup>.<field>`) draws its lookup's record.
+ * The lookup a row leads to (`recordLink`, objectstack#46178) is asked beside
+ * the columns, since it names the record.
  */
-function drawnExpand(expandable: readonly string[], columns: unknown): readonly string[] {
+function drawnExpand(expandable: readonly string[], columns: unknown, recordLink?: { recordId?: unknown }): readonly string[] {
   const drawn = new Set<string>();
   for (const column of Array.isArray(columns) ? columns : []) {
     const key = typeof column === 'string' ? column : column?.[TABLE_ADAPTER_COLUMN_KEY] || columnIdentity(column);
@@ -196,6 +200,7 @@ function drawnExpand(expandable: readonly string[], columns: unknown): readonly 
     drawn.add(key);
     drawn.add(key.split('.')[0]);
   }
+  if (drawn.size > 0 && typeof recordLink?.recordId === 'string') drawn.add(recordLink.recordId);
   return drawn.size === 0 ? expandable : expandable.filter((field) => drawn.has(field));
 }
 
@@ -222,7 +227,7 @@ export function recordPageRelatedLists(
   const pointerKeys = new Set(
     (derived ?? []).filter((relation) => !!relation.pointerVia).map((relation) => JSON.stringify([relation.childObject, relation.referenceField])),
   );
-  const add = (list: RecordPageRelatedList, rail: boolean, columns?: unknown) => {
+  const add = (list: RecordPageRelatedList, rail: boolean, columns?: unknown, recordLink?: { recordId?: unknown }) => {
     if (pointerKeys.has(JSON.stringify([list.object, list.field]))) return;
     if (list.filter !== undefined) {
       if (CONTEXT_TOKEN.test(JSON.stringify(list.filter))) return;
@@ -236,11 +241,11 @@ export function recordPageRelatedLists(
     const prev = byKey.get(k);
     if (!prev) {
       const expandable = expandOf?.(list.object, list.field) ?? [];
-      byKey.set(k, { ...list, rail, expandable, expand: [...drawnExpand(expandable, columns)] });
+      byKey.set(k, { ...list, rail, expandable, expand: [...drawnExpand(expandable, columns, recordLink)] });
       return;
     }
     prev.top = Math.max(prev.top, list.top);
-    const drawn = new Set([...(prev.expand ?? []), ...drawnExpand(prev.expandable ?? [], columns)]);
+    const drawn = new Set([...(prev.expand ?? []), ...drawnExpand(prev.expandable ?? [], columns, recordLink)]);
     prev.expand = (prev.expandable ?? []).filter((field) => drawn.has(field));
     // A rail card takes rows only in the default order, so a key a rail
     // shares asks for that order; a list's declared order then reads itself.
@@ -265,7 +270,7 @@ export function recordPageRelatedLists(
           ...(p.filter === undefined || p.filter === null ? {} : { filter: p.filter }),
           top: COMPACT_RELATED_ROWS,
           ...(sort.length > 0 ? { sort } : {}),
-        }, false, p.columns);
+        }, false, p.columns, p.recordLink);
       }
     } else if (p.type === 'record:reference_rail' && Array.isArray(p.entries)) {
       for (const entry of p.entries) {
@@ -288,10 +293,10 @@ export function recordPageRelatedLists(
       top: COMPACT_RELATED_ROWS,
       ...(sort.length > 0 ? { sort } : {}),
     };
-    add(list, false, relation.columns);
+    add(list, false, relation.columns, relation.recordLink);
     // The table a field group places draws its own columns; the list's tab and
     // card keep `columns`.
-    if (relation.tableColumns && relation.tableColumns.length > 0) add(list, false, relation.tableColumns);
+    if (relation.tableColumns && relation.tableColumns.length > 0) add(list, false, relation.tableColumns, relation.recordLink);
   }
   return Array.from(byKey.values())
     .slice(0, MAX_RELATED)

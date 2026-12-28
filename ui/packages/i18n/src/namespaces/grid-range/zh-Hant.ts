@@ -38,6 +38,9 @@ const zhHant = {
       takesChoice: '這一列沒有叫這個名稱的選項。',
       takesYesNo: '這一列只能填是或否。',
       undoneSome: '已撤銷 {{count}} 條記錄，{{left}} 條沒有撤銷',
+      selectedMissing: '所選的 {{total}} 條記錄中，有 {{count}} 條已不存在，或者你沒有權限檢視。',
+      selectedMissing_one: '所選的 {{total}} 條記錄中，有 {{count}} 條已不存在，或者你沒有權限檢視。',
+      selectedMissing_other: '所選的 {{total}} 條記錄中，有 {{count}} 條已不存在，或者你沒有權限檢視。',
     },
   },
 };

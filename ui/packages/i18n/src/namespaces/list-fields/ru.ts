@@ -2,7 +2,7 @@
  * Русский (ru) — the lazy `list-fields` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/ru.ts`, holding only
- * the `list.newField` group, which `./index.ts` deep-merges into an i18next
+ * the `list.newField` and `list.editField` groups, which `./index.ts` deep-merges into an i18next
  * instance when a list that offers creating a field mounts.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
@@ -26,7 +26,7 @@ const ru = {
       ownViewGone: 'Вашего представления «{{view}}» больше нет, поэтому столбец в него не добавлен.',
       name: 'Название',
       description: 'Описание (необязательно)',
-      descriptionPlaceholder: 'Что заполнять в этом поле',
+      descriptionPlaceholder: 'Видно при наведении на название столбца',
       type: 'Тип',
       options: 'Варианты',
       optionName: 'Название варианта',
@@ -77,6 +77,39 @@ const ru = {
         purple: 'Фиолетовый',
         pink: 'Розовый',
       },
+    },
+    editField: {
+      entry: 'Изменить поле',
+      close: 'Закрыть',
+      done: 'Готово',
+      result: 'Поле: {{fields}}',
+      unsaved: 'Не сохранено: изменения поля {{fields}}. После сохранения их увидят все.',
+      saved: 'Сохранено. Изменения поля {{fields}} теперь действуют для всех.',
+      unsavedNames: 'Не сохранено: изменения поля {{fields}}. После сохранения их увидят те, кто использует ваш язык.',
+      savedNames: 'Сохранено. Изменения поля {{fields}} видят те, кто использует ваш язык.',
+      typeHint: 'Тип (меняется в разделе «Другие настройки»)',
+      more: 'Другие настройки',
+      inUse: 'Используется: {{count}}',
+      removed: '«{{name}}» удалено. Записей с этим вариантом: {{count}}. Они сохранят значение, но выбрать его больше нельзя.',
+      removedUncounted: '«{{name}}» удалено. Записи с этим вариантом сохранят значение, но выбрать его больше нельзя.',
+      removedUnused: '«{{name}}» удалено.',
+      undo: 'Отменить',
+      defaultValue: 'Значение по умолчанию (необязательно)',
+      noDefault: 'Нет',
+      checked: 'Отмечено',
+      unchecked: 'Не отмечено',
+      optionNames: 'Названия вариантов',
+      appField: 'Это поле входит в приложение. Можно изменить его название, описание и названия вариантов. Изменения хранятся как ваша настройка и сохраняются при обновлении приложения.',
+      translated: 'Название и названия вариантов изменятся для тех, кто читает на языке: {{language}}. В других языках они останутся прежними.',
+      emptyDescription: 'Если оставить пустым, показывается описание из приложения.',
+      sharedOptions: 'Варианты берутся из общего списка. Измените их в разделе «Другие настройки».',
+      otherPackage: 'Это поле добавлено другим приложением, здесь его изменить нельзя.',
+      exists: 'Поле с названием «{{name}}» уже есть. Выберите другое название.',
+      optionNeedsName: 'У каждого варианта должно быть название.',
+      readFailed: 'Не удалось прочитать поле. Повторите попытку позже.',
+      gone: 'В объекте больше нет поля «{{name}}». Ничего не сохранено.',
+      objectNotWritable: 'Пакет этого объекта нельзя изменить, поэтому его поля здесь не редактируются.',
+      objectPendingDraft: 'У этого объекта есть неопубликованные изменения в App Studio. Сначала опубликуйте или отмените их там, затем измените поле.',
     },
   },
 };

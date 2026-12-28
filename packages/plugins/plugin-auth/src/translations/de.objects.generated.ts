@@ -19,7 +19,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       oidc_client_secret: {
         label: "OIDC-Client-Geheimnis",
-        help: "Vom IdP ausgestelltes OAuth-Client-Geheimnis, abgelegt im verschlüsselten Kanal der Engine für Zugangsdaten. Im Ruhezustand verschlüsselt in sys_secret; beim Lesen wird nur eine Maske zurückgegeben, nie das Geheimnis. Geschrieben und zurückgelesen wird es ausschließlich von der better-auth-Adapterschicht (Registrierung / Anbieteraktualisierung / Callback)."
+        help: "Vom Identitätsanbieter ausgestelltes OAuth-Client-Geheimnis. Es wird verschlüsselt gespeichert; beim Lesen kommt nur eine Maske zurück, nie das Geheimnis. Verwendet wird es nur beim Registrieren und Aktualisieren des Anbieters und bei der Anmeldung."
       }
     }
   }

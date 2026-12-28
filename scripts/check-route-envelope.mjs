@@ -254,6 +254,8 @@ const MODULES = {
   // #35402: the Change Owner doors answer only through the shared writers (and
   // `handleRouteError`, the `/data` write door's own classification of a throw).
   'packages/rest/src/change-owner-routes.ts': { responses: 0, ok: 0, err: 0 },
+  // #44086: the company doors, through the same writers.
+  'packages/rest/src/move-company-routes.ts': { responses: 0, ok: 0, err: 0 },
   // #37770 (ADR-0162 D9): the record lock read's two doors answer only through
   // the shared writers and `handleRouteError`.
   'packages/rest/src/record-lock-routes.ts': { responses: 0, ok: 0, err: 0 },
@@ -1159,6 +1161,11 @@ const DISPATCHER_DOMAINS = {
   // through `deps.error`; the declaration lookup builds no answer.
   'catalog-activation-agent.ts': { handBuilt: 0 },
   'catalog-activation-webhook.ts': { handBuilt: 0 },
+  // [#45722] The door that runs a failed background job once more (`POST /jobs/run-again`).
+  'jobs.ts': {
+    handBuilt: 1,
+    note: 'a status the helper cannot express: the `deps.success` answer, its envelope untouched, sent as 202 because the job goes on in the background',
+  },
   // [#36469] The `/comments` bridge: the comments member's own JSON `Response`
   // is handed back as `result` (the `/webhooks/redeliver` shape), and every
   // answer the domain makes itself — the ordinary miss for a shape it does not

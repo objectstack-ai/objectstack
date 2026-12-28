@@ -149,9 +149,8 @@ it is never marked.
 - `{data}` is the whole selected value, so select the id itself with `path`.
   `{data.id}` is not a template variable.
 - The value comes from a `dataSource` on the same entry. A group's `dataSource`
-  is not shared with its children. On an entry with no `dataSource`, `{data}` is
-  the value of the app's context selector with the id `data`, if it has one. On
-  an entry with a `dataSource`, the entry's own value wins.
+  is not shared with its children. An entry that writes `{data}` and declares no
+  `dataSource` is refused when it is saved or validated.
 - `visible` can read the same value as `data`.
 
 ### Dashboard Navigation
@@ -477,8 +476,36 @@ screen, onboarding and cross-object workbenches.
 
 An **area** partitions one app's navigation by business domain — Sales, Service,
 Settings — and each area carries its own independent navigation tree. The active
-area's tree is what the sidebar renders; the shell offers a switcher above it
-once more than one area is visible.
+area's tree is what the sidebar renders. Once more than one area is visible, the
+Console's app menu lists them under the app's name, and the first row of the
+sidebar reads *App / Area*.
+
+Pressing an area opens the page the person last had open in it, in this
+browser, and otherwise the first entry of the area they can open. Pressing
+another app with areas opens the area they last used there, and otherwise the
+app's [`landing`](#landing-per-audience). A page opened from a link or the
+search shows the area that holds its entry. On a phone the sheet that switches
+apps lists the areas the same way, and the app's home shows the area last used,
+else the one holding the `landing` entry, else the first.
+
+An administrator edits an area's menu where it is seen, in the Console's
+[design mode](/docs/build-without-code). The app menu then lists the areas of
+this app alone, the ones people do not see yet included, and pressing one shows
+its menu for editing without opening a page. An item's **⋮** menu has **Move to
+area**.
+
+The areas themselves are changed in the same list: **Add area** is its last
+tile, a tile is dragged to sort it, and its **⋮** menu has its name and icon and
+**Delete area**, which asks whether the area's items go to another area or off
+the menu. An app with one menu, or with one area, ends its menu with **Add
+area**. In an app with one menu that makes two areas: the menu there was, under
+the app's name, and the new one. The app then has `areas` and no `navigation`.
+
+In an installed app that was customized this way, **Restore the original
+menu** at the end of the menu removes the customization of the whole app, its
+name and icon included, and the package's own menu is shown again. The same goes
+for an app whose package moves its menu to areas later: a deployment that
+customized the menu keeps the one it has until it is restored.
 
 ### When to use an area instead of a top-level group
 
@@ -501,8 +528,8 @@ switches between rather than sections they scan.
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `id` | `string` | ✅ | Unique area identifier (`snake_case`) — the switcher's identity and active-area state key |
-| `label` | `string` | ✅ | Area display label |
+| `id` | `string` | ✅ | Unique area identifier (`snake_case`) — what the shell remembers the area and its last page by, and the key its label is translated by (`apps.<app>.navigation.<id>`), so give no entry of the app the same `id` |
+| `label` | `string` | ✅ | Area display label. An area named exactly as its app is shown under the app's translated name in every language that does not translate the area itself |
 | `icon` | `string` | optional | Area icon (Lucide) |
 | `description` | `string` | optional | Authoring annotation only — no surface renders it today |
 | `navigation` | `NavigationItem[]` | ✅ | The area's own navigation tree |
@@ -517,17 +544,25 @@ Both trees hold the same `NavigationItem` shape, and every item property means
 the same thing in either one. What differs is which tree the shell renders:
 
 - **Areas take precedence.** With areas declared, the active area's
-  `navigation` is what the sidebar renders; the top-level `navigation` is the
-  fallback, rendered when no area is visible to this user.
+  `navigation` is what the sidebar renders. What the top-level `navigation`
+  holds is one more area at the end, **Other**, for a user who can see at least
+  one of its entries. When it is the only area visible to this user, it is
+  rendered as an ordinary sidebar. Entries that other packages
+  [contribute](#contributing-navigation-to-another-app) are merged there, never into an area,
+  so in an app with areas they are found under Other.
+- **The app opens on an area.** With no `landing` that applies, the root opens
+  the first entry of the areas, in order, and an entry of the top-level
+  `navigation` only when no area has one.
 - **Declaration order is display order.** Both the sidebar and
   `AppSchemaRenderer` iterate the `areas` array exactly as authored — nothing
   sorts areas. To rearrange them, reorder the array itself.
-- **The first visible area is the initial one**, and the switcher appears only
-  when *more than one* area is visible. A single-area app renders as an ordinary
-  sidebar with no switcher chrome.
+- **The areas are listed only when *more than one* is visible.** A single-area
+  app renders as an ordinary sidebar, and its row in the app menu is an ordinary
+  row. Where no page and nothing remembered says otherwise, the first visible
+  area is the initial one.
 - **Area visibility is derived, never authored.** An area is offered if and only
   if at least one item inside it survives the item-level gates below. An area
-  whose every item is gated away disappears from the switcher instead of
+  whose every item is gated away disappears from the app menu instead of
   stranding the user on an empty tree, and it is never auto-activated.
 
 ### Server-side and client-side gates are not symmetric
@@ -692,8 +727,8 @@ const fieldServiceApp = defineApp({
     },
   ],
 
-  // The fallback tree: rendered only when NO area is visible to the caller
-  // (every area's items gated away, or the areas list filtered empty).
+  // Beside areas, the top-level tree is one more area at the end, "Other".
+  // It is all the caller sees when every area's items are gated away.
   navigation: [
     { id: 'nav_handbook', type: 'url', label: 'Service Handbook', url: 'https://help.example.com/service', icon: 'book-open', target: '_blank' },
   ],
@@ -726,7 +761,7 @@ still produces well-formed links.
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| `id` | `string` | ✅ | Selector id (`snake_case`) — **also the template-variable name**: `id: 'active_package'` is referenced as `{active_package}` |
+| `id` | `string` | ✅ | Selector id (`snake_case`) — **also the template-variable name**: `id: 'active_package'` is referenced as `{active_package}`. `data` is refused: `{data}` is the value a navigation entry's own `dataSource` selects |
 | `label` | `string` | ✅ | Dropdown label |
 | `icon` | `string` | optional | Icon name (Lucide) |
 | `optionsSource` | `object` | ✅ | Where the dropdown's options come from — see below |

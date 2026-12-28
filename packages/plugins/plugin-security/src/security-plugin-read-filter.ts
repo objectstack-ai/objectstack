@@ -64,9 +64,8 @@ import type { SecurityPlugin } from './security-plugin.js';
 import { isPrincipalLessContext } from './security-plugin.js';
 import { RLS_DENY_FILTER } from './rls-compiler.js';
 import { andComposeLayers } from './tenant-layer.js';
-import { delegatedOrganizationRefusal, intersectDelegatedScope, resolveDelegatorContext } from './explain-engine.js';
-import { resolveRecordDepth } from './record-depth.js';
-import type { RecordDepth } from '@objectstack/spec/contracts';
+import { delegatedOrganizationRefusal, resolveDelegatorContext } from './explain-engine.js';
+import { resolveCeilingDepth, resolveRecordDepth } from './record-depth.js';
 import { externalGrantHolder, type GrantHolder } from './external-owd-grant-stamp.js';
 import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
 
@@ -79,6 +78,7 @@ import { delegatedUnitReadAdmission } from './delegated-admin-gate.js';
  * for which members are getters.
  */
 export interface ReadFilterHost {
+  readonly companyDepth: SecurityPlugin['companyDepth'];
   readonly delegatedAdminGate: SecurityPlugin['delegatedAdminGate'];
   readonly logger: SecurityPlugin['logger'];
   readonly permissionEvaluator: SecurityPlugin['permissionEvaluator'];
@@ -210,7 +210,7 @@ export async function getReadFilter(
 
 /** The body of `SecurityPlugin#computeDelegatedReadFilter`; the method's docblock there is its contract. */
 export async function computeDelegatedReadFilter(
-  this: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeRlsFilter' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter' | 'tenancyPosture'>,
+  this: Pick<ReadFilterHost, 'companyDepth' | 'computeControlledByParentFilter' | 'computeRlsFilter' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter' | 'tenancyPosture'>,
   object: string,
   context: any,
 ): Promise<Record<string, unknown> | undefined> {
@@ -269,7 +269,7 @@ export async function computeDelegatedReadFilter(
  * stamps for it and with the grants it stamps ({@link externalGrantHolder}).
  */
 export async function delegatedSharingReadFilter(
-  this: Pick<ReadFilterHost, 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveSharingReadFilter'>,
+  this: Pick<ReadFilterHost, 'companyDepth' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveSharingReadFilter'>,
   object: string,
   agent: GrantHolder,
   delegator: GrantHolder,
@@ -277,8 +277,7 @@ export async function delegatedSharingReadFilter(
   const meta = await this.getObjectSecurityMeta(object);
   // Step 2.6's two depth stamps, resolved as it resolves them.
   const delegatorDepth = await resolveRecordDepth(this, 'read', object, delegator.context, delegator.sets, { isPrivate: meta.isPrivate });
-  const declared = this.permissionEvaluator.getDeclaredScope('read', object, agent.sets, { isPrivate: meta.isPrivate });
-  const agentDepth: RecordDepth = { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope };
+  const agentDepth = await resolveCeilingDepth(this, 'read', object, agent.context, agent.sets, { isPrivate: meta.isPrivate });
   const holder = externalGrantHolder(meta, agent, delegator);
   const context = { ...agent.context, positions: holder.context?.positions };
   const agentLeg = await this.resolveSharingReadFilter(object, context, holder.sets, agentDepth);

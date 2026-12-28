@@ -20,7 +20,7 @@ A widget's `type` is its **chart type** (`ChartTypeSchema`; defaults to
 
 | Family | `type` values |
 |:--|:--|
-| Single value | `metric`, `kpi`, `gauge`, `solid-gauge`, `bullet` (all render the number today; gauge variants gain a dial when a gauge renderer lands) |
+| Single value | `metric` or `kpi`. Not `gauge`, `solid-gauge`, `bullet`: accepted for stored dashboards, but each draws the same plain number, no dial |
 | Comparison | `bar`, `horizontal-bar`, `column` |
 | Trend | `line`, `area` |
 | Mixed | `combo` (bar/line/area on shared dual axes) |
@@ -114,8 +114,13 @@ Standardized answers to the recurring ambiguous cases:
   `groupBy` (`INVALID_FIELD`; no per-member buckets); so is a `formula` (at a
   dataset's compile, `DATASET_INVALID`). One widget per member, filtered
   `{ tags: { $contains: 'urgent' } }`, or a single-value axis.
-- **Filter by a parent's attribute** → a **dimension** (guaranteed to join); a
-  lookup-path *filter* is not a reliable analytics-path construct.
+- **Filter by a parent's attribute** → the parent in `include`, then a `filter` on
+  the dataset, a widget or one measure: nested, `{ movement: { type: 'issue' } }`,
+  or dotted, `{ 'movement.type': 'issue' }`. A row with no parent, or one the
+  reader may not read, is left out, under `$ne` too. Negate with `$ne`: an outer
+  `$not` counts such rows (nested) or may be refused (dotted). A dotted dataset or
+  measure filter ends that number's drilldown. A direct `/analytics/query` may
+  refuse either in a measure.
 - **Filter on a `formula` field** → refused at validate, build and publish in a
   dataset's, measure's or widget's `filter`, a dashboard filter's effective field and
   a report's `runtimeFilter` (`…-filter-field-virtual`): no stored column. Filter
@@ -128,7 +133,7 @@ Standardized answers to the recurring ambiguous cases:
 naming one is a reuse/governance call (canonical/shared metric, RLS, shared
 labels/formats → `defineDataset`). Level B only surfaces in Studio previews
 and hand-coded react-page `<ObjectChart>` blocks (a single-object inline
-`aggregate`, no dataset binding).
+`aggregate`, or a named `dataset`).
 
 - **The two paths key their result rows differently — this is the #1 way a
   chart renders blank.** A DATASET returns rows keyed by the declared measure
@@ -240,31 +245,29 @@ query against a shifted time window.
 
 | Key | Value | Behaviour |
 |:--|:--|:--|
-| `kind` | `'previousPeriod'` | The equal-length window immediately before the resolved one. |
+| `kind` | `'previousPeriod'` | The window just before the resolved one. Whole calendar months (a month, a quarter, a year) compare with as many months before: March with all of February. Any other window, with as many days before. A day the earlier window lacks shows no comparison. |
 | `kind` | `'previousYear'` | The same window shifted back one calendar year. |
-| `dimension` | dimension name, **optional** | Which time dimension's window to shift. Omit it when the selection dates exactly one — the executor resolves it. With zero or several it errors, naming the candidates; it never guesses: `{ kind: 'previousYear', dimension: 'close_date' }`. |
+| `dimension` | dimension name, **optional** | Which time dimension's window to shift. Omit it when the selection dates exactly one. With zero or several it errors, naming the candidates: `{ kind: 'previousYear', dimension: 'close_date' }`. |
 
-* **Metric widgets** — a delta arrow plus a trend label from the kind (`vs
-  previous period`). Its colour follows `polarity` (the measure's; an inline
-  `object-metric` declares its own): `'lower'` (turnaround, cost) draws a rise
-  red, `'neutral'` uncoloured; undeclared = rise green. `compareTo` is the trend.
+* **Metric widgets** — a delta arrow plus a trend label naming the unit
+  (`vs previous month` / `quarter` / `year`, else `vs previous period`). Its
+  colour follows `polarity` (the measure's; an inline `object-metric` declares
+  its own): `'lower'` (turnaround, cost) draws a rise red, `'neutral'`
+  uncoloured; undeclared = rise green. `compareTo` is the trend.
 * **Cartesian charts** (`line` / `area` / `bar` / `horizontal-bar` /
-  `scatter`) — the comparison series is appended after the primary series
-  with `variant: 'comparison'`, muted per family (dashed `'4 4'` on
+  `scatter`) — the comparison series follows the primary with
+  `variant: 'comparison'`, muted per family (dashed `'4 4'` on
   line/area only; reduced opacity on all). That muting is the renderer's
   default; `chartConfig.colors` is the one palette channel that remains.
 * **Pie / donut / funnel** — `compareTo` is silently ignored.
-* **Requirements** — a comparison needs a **dated window** to shift. When the
-  selection carries no time dimension with a date range (no resolvable date
-  macro in the widget `filter`, no dashboard `dateRange`), the executor says so
-  rather than render an empty comparison column. The shifted query
-  reuses the original `filter` shape and replaces only the date-bound clauses.
+* **Requirements** — a comparison needs a **dated window** to shift. With none
+  (no resolvable date macro in the widget `filter`, no dashboard `dateRange`),
+  the executor says so. Only the date clauses of `filter` shift.
 * **Date key** — the window travels to the dataset query as a time dimension
   named after the date-range field (`dateRange.field`, default `created_at`),
   so the dataset must declare a date dimension with that name; else the query
-  is refused `400 INVALID_FIELD`, naming the remedy. For a related-record date
-  path, declare a date dimension over it (`field: 'account.signed_at'`)
-  under any name.
+  is refused `400 INVALID_FIELD`. For a related-record date path, declare a
+  date dimension over it (`field: 'account.signed_at'`) under any name.
 
 ### Server-side date bucketing — `dateGranularity` (ADR-0021)
 
@@ -371,19 +374,14 @@ const options: DashboardWidget['options'] = { sortBy: 'revenue_sum', sortOrder: 
 
 ### Drilldown
 
-* **`table` / `pivot` widgets drill through.** Clicking an aggregated table row
-  or pivot cell opens a side drawer of the *exact* underlying records. No
-  per-widget config.
-* **The drawer drills to record.** Any row in it opens that record's detail.
-* **Escape hatch — "Open in list →".** The drawer header offers a link to the
-  object's *full* list page (sort / bulk-select / export / shareable URL),
-  scoped by the same drill filter. Today a relationship-path dimension
-  (`account.industry`) gets the drawer only, no link.
-* **`metric` / `chart` widgets are not click-drillable** in the dataset form
-  (aggregate only; `compareTo` still applies).
+Automatic, no config: a click on a number opens the records behind it in a
+dialog; a record's name opens its page. Clickable: a `metric` tile, a
+`table` row, a `pivot` cell, a chart's bar, point, slice or flow (not `radar`).
+Not clickable: a derived measure, or one whose own `filter` or its dataset's
+is dotted.
 
-**Reports drill the same way.** A `summary` / `matrix` report (`drilldown`
-defaults `true`) opens the identical drawer on row/cell click.
+**Reports drill the same way**: a `summary` / `matrix` report (`drilldown`
+defaults `true`), on a row or cell.
 
 ---
 

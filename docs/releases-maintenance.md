@@ -197,12 +197,56 @@ publishers and two version shapes:
 |---|---|---|
 | `latest` | the stable release (GA) | `release.yml`, outside pre mode — the Version Packages PR flow below. The only path that writes `latest` |
 | `next` | the pre-release (`X.Y.Z-next.N`) during a release-candidate cycle | `release.yml` in pre mode: `.changeset/pre.json` says `mode: pre`, `tag: next`, and `changeset publish` publishes under that tag |
-| `next` | a snapshot of `main` (`0.0.0-next-YYYYMMDDHHMMSS`) outside a cycle | `release.yml`'s snapshot lane, **proposed daily by schedule and published on approval**: a daily cron (or **Actions → Release → Run workflow** with `snapshot_next` checked) starts the preflight, and a required reviewer then approves `Snapshot next of main <commit> (awaiting approval)` at `environment: release` — nothing publishes without that click, and a proposal nobody approves is superseded by the next day's. It cuts the newest commit whose full battery is green on it, runs `changeset version --snapshot next` in the runner only (never committed), and runs `changeset publish --tag next --no-git-tag`: no tag, no GitHub Release, no Version Packages PR change, `latest` untouched. It refuses while `.changeset/pre.json` says `mode: pre` at the selected commit or at main's tip, read again after the approval (the cycle owns `next`), while any fixed-group member has no version on npm (a first publish takes `latest`), when the candidate commit is the one the current `next` was published from (every snapshot records its commit as `gitHead`, read back from npm), when `main` has no fully green commit, and while a stable release prompt is waiting or a stable publish is running. On the daily cron each of those five is a **quiet skip** — a green run, nothing queued, no card — so the schedule is green and proposes nothing until every member has debuted; a human dispatch keeps the loud refusal. An unexpected refusal, or a publish that fails after the approval, files or refreshes one fixed-title card (`snapshot-next-card`); a partial publish is fixed by a fresh complete snapshot, never a republish into it. ADR-0125, amendments of 2026-11-05 and 2026-11-06 |
+| `next` | a snapshot of `main` (`0.0.0-next-YYYYMMDDHHMMSS`) outside a cycle | `release.yml`'s snapshot lane, **proposed daily by schedule, and published on approval or, while the automatic publish is on, by itself** (see *The automatic `next` publish* below): a daily cron (or **Actions → Release → Run workflow** with `snapshot_next` checked) starts the preflight, and a required reviewer then approves `Snapshot next of main <commit> (awaiting approval)` at `environment: release` — in that mode nothing publishes without the click, and a proposal nobody approves is superseded by the next day's. It cuts the newest commit whose full battery is green on it, runs `changeset version --snapshot next` in the runner only (never committed), and runs `changeset publish --tag next --no-git-tag`: no tag, no GitHub Release, no Version Packages PR change, `latest` untouched. It refuses while `.changeset/pre.json` says `mode: pre` at the selected commit or at main's tip, read again after the approval (the cycle owns `next`), while any fixed-group member has no version on npm (a first publish takes `latest`), when the candidate commit is the one the current `next` was published from (every snapshot records its commit as `gitHead`, read back from npm), when `main` has no fully green commit, and while a stable release prompt is waiting or a stable publish is running. On the daily cron each of those five is a **quiet skip** — a green run, nothing queued, no card — so the schedule is green and proposes nothing until every member has debuted; a human dispatch keeps the loud refusal. An unexpected refusal, or a publish that fails, files or refreshes one fixed-title card (`snapshot-next-card`); a partial publish is fixed by a fresh complete snapshot, never a republish into it. ADR-0125, amendments of 2026-11-05, 2026-11-06 and 2026-12-28 |
 
 A snapshot version sorts below every stable version, so the next stable publish's
 dist-tag step moves `next` back up to it. An app that needs a fix the day it lands
 pins `next`; `latest` users see no change. ⛔ No AI seat dispatches the snapshot lane
 or approves its deployment (AGENTS.md Prime Directive 15).
+
+#### The automatic `next` publish
+
+The daily snapshot can publish with no approval, through the environment `npm-next`
+(ADR-0125, amendment of 2026-12-28). It is **off** until an administrator sets it up and
+turns the switch on. A stable release is never affected: `publish` stays at
+`environment: release`.
+
+Set up once, by a repository administrator, in this order:
+
+1. **Settings → Environments → New environment**, name `npm-next`. Add no required
+   reviewer. Under *Deployment branches and tags* choose *Selected branches and tags*, add
+   the branch rule `main`, and no other rule.
+2. On npmjs.com, create a granular access token for the account that publishes the
+   packages: *Read and write* on the scopes `@objectstack` and `@object-ui` and on the
+   package `create-objectstack`, with *Bypass two-factor authentication* checked.
+3. In the `npm-next` environment, add it as the environment secret `NPM_NEXT_TOKEN`. ⛔ Not
+   as a repository secret, and ⛔ never paste it into a chat, an issue or a pull request.
+4. **Settings → Environments → release**: check that *Required reviewers* still lists
+   someone.
+5. Last, **Settings → Secrets and variables → Actions → Variables**: create the repository
+   variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`. ⛔ Create no
+   variable of that name in the `npm-next` environment: there it wins over this one.
+
+**To stop it**, change that variable to `false` or delete it: from the next run on, the
+snapshot waits for an approval at `release` again. A run that is already queued may have
+read the old value: cancel it by hand. Do not cancel one that is already publishing: that
+leaves the group half on npm.
+
+While the switch is on, the preflight reads steps 1 and 4 on every day that has something
+to publish, and refuses, with the card, when either does not hold; a missing token fails
+the job before it builds. A snapshot started by hand always waits for an approval, and
+while one waits, the automatic one queues behind it. A *Re-run* is never automatic: *Re-run
+all jobs* waits for an approval, and *Re-run failed jobs* on an automatic run is refused.
+When the token expires the publish fails and the card says so: make a new one and replace
+the secret. To publish again the same day, start a snapshot by hand.
+
+The lane keeps one card, *next snapshot lane: unexpected refusal or publish failure*. A run
+files or refreshes it when the preflight refuses for a reason it does not expect, when the
+snapshot job fails (a missing token, or a switch that reads anything but `true` in
+`npm-next`, included), and when that job is cancelled, by a person or by its own time
+limit, after its version step: the card then names the version that may be half on npm. A
+success, a day with nothing to publish, a snapshot nobody approved and a refused *Re-run*
+file nothing.
 
 There is no `rc` channel. The Cut RC lane that cut `X.Y.Z-rc.N` is retired and its
 workflow deleted, and a pre-release cycle enters pre mode with tag `next`, never `rc`.
@@ -221,7 +265,8 @@ a push-started lane is not a weakened gate but no gate at all. (`release.yml` al
 carries two `schedule` crons: the 6-hourly one, added by #11233, reaches only the
 bookkeeping `version-pr` job, which has no publish capability by construction; the
 daily one, added by the 2026-11-06 amendment, starts only the `next` snapshot
-preflight, whose publish waits at the same `release` gate.) That is the
+preflight, whose publish waits at the same `release` gate or, switched on, goes through
+`npm-next`.) That is the
 2026-08-07 ruling (「版本发布必须是人工的」) re-implemented, not relaxed, and it is not
 negotiable in either direction — see `release.yml`'s header for the two releases that
 were minted without a human and the lane split that ended it.
@@ -331,9 +376,8 @@ runs on later commits are not what you are waiting for. The release lanes chose
 against coordinated freezes, and a Version Packages PR merged behind `main` is
 already handled by `annotate-shipped` (#23818); neither changes.
 
-**After a stable publish, cut or advance the docs branch**, or objectstack.ai keeps describing the
-version before: [The docs site](#the-docs-site) has the commands. It is a pull request that waits for
-one approval, and the first release of a major needs its branch created by a person first.
+**After a stable publish, objectstack.ai follows by itself** at the next scheduled run:
+[The docs site](#the-docs-site).
 
 **After a stable `@objectstack/spec` publish, refresh both published-release censuses** (#20390) and commit what they rewrite in one ordinary PR. Prefix each command with `NODE_USE_ENV_PROXY=1` behind a proxy; add `--check` to either to re-derive and compare without writing (a missing stable release reads as drift).
 
@@ -342,141 +386,36 @@ one approval, and the first release of a major needs its branch created by a per
 
 ## The docs site
 
-[objectstack.ai/docs](https://objectstack.ai/docs) describes the version npm serves as
-`latest`. The next docs describe `main`. `docs-deploy.yml` builds both, every six hours and on
-**Actions → Docs Deploy → Run workflow** with `main` selected. A push publishes nothing by itself,
-on `main` or on a release branch: it is on the site after the next run. The rules live in
-`apps/docs/scripts/docs-channel.mjs`, both addresses in `apps/docs/redirects.mjs`.
+[objectstack.ai](https://objectstack.ai) is the docs site of the version npm serves as `latest`. The
+whole site, the home page and the redirects included, is built from the tag `@objectstack/spec@VERSION`.
+`docs-deploy.yml` builds it every six hours and on **Actions → Docs Deploy → Run workflow** with `main`
+selected. A new stable release is on the site after the next run, and nobody has to do anything for it.
 
-| | Released | Next |
-|---|---|---|
-| Built from | `docs-release/MAJOR` | `main` |
-| `content/docs`, `packages/spec` | the release tag, plus backported corrections | `main` |
-| Everything else: the site code, the home page, the redirects | `main`, as of the last cut or refresh | `main` |
+**A correction** to a page or to the site code is on the site with the next release from `main`, which
+carries everything pending there. Nothing shorter exists: a release cut beside `main` is refused. Text
+that is not released yet is `content/docs` on GitHub.
 
-The two folders move together, because the reference pages are generated from `packages/spec`.
+**A red run** leaves objectstack.ai as it is, and says why:
 
-### Who may change a release branch
+- npm did not answer (it is asked twice), or its `latest` is not a stable version. The next run asks again.
+- GitHub did not answer. The next run asks again.
+- There is no tag for `latest`. The release pushes it.
+- The tag is not in `main`'s history (hardening). A stable release is cut from `main`.
+- The release's own tree does not install or build. The site stays at the release before it; the fix goes
+  to `main` and is on the site with the next release.
+- The secret `VERCEL_TOKEN` is not visible, or the run was started from another branch than `main`.
 
-What is on `docs-release/MAJOR` is what objectstack.ai shows, so every change of it is a reviewed
-pull request, the first one too. A person with admin access starts the branch and sets its rules. The
-content arrives afterwards, as [a pull request](#cut-or-advance-the-branch). Until both are done, the
-`released` job is red and says which is missing, and objectstack.ai stays as it is.
-
-**Create the branch at the release tag**, with nothing on top:
-
-1. Open the tag's page. For 19.0.0:
-   [github.com/objectstack-ai/objectstack/tree/@objectstack/spec@19.0.0](https://github.com/objectstack-ai/objectstack/tree/@objectstack/spec@19.0.0).
-   The branch menu above the file list shows the tag's name.
-2. Open that menu, type `docs-release/19`, and click **Create branch**. The line has to end in "from
-   @objectstack/spec@19.0.0".
-
-**Set the rules, once**, right after the first branch, 19. They hold for every later one. In
-[Settings → Rules → Rulesets](https://github.com/objectstack-ai/objectstack/settings/rules):
-
-1. **New ruleset → New branch ruleset.** Name: `docs-release`. Enforcement status: **Active**.
-   Leave the bypass list empty.
-2. **Target branches → Add target → Include by pattern**: `docs-release/*`.
-3. Tick **Restrict creations**, **Restrict deletions**, **Block force pushes**, and **Require a pull
-   request before merging** with **Required approvals: 1**, **Dismiss stale pull request approvals
-   when new commits are pushed** and **Require approval of the most recent reviewable push**. Leave
-   the rest as it is.
-4. **Create.**
-
-The last box means that the account that pushed cannot approve its own push. The fleet pushes with one
-account and the maintainer approves with another, an account of `GOVERNED_APPROVERS` in
-`scripts/pm/check-governed-queue-guard.mjs`: give the approval from that one. Required status checks
-stay off: the branch holds `main`'s code beside the release's `packages/spec`, and `main`'s checks
-expect the two to match.
-
-**For a later major** the rules are there already and stop the new branch: set the ruleset to
-**Disabled**, create the branch at the new tag, and set it back to **Active**.
-
-### Cut or advance the branch
-
-**Do it after every stable publish.** Until then the `released` job is red and objectstack.ai keeps
-the docs of the version before. It never falls back to `main`. The first release of a major (the
-cut) and a later one (an advance) are the same pull request, from a work branch: a seat prepares it, a
-person approves it and merges it.
+To build the same site on your machine:
 
 ```bash
-V=$(npm view @objectstack/spec dist-tags.latest)
-B=docs-release/${V%%.*}
-W=claude/docs-$V
-TAG=@objectstack/spec@$V
-D=../objectstack-docs-release
-git fetch origin main "+refs/heads/$B:refs/remotes/origin/$B" "+refs/tags/$TAG:refs/tags/$TAG"
-git worktree add --no-track "$D" -b "$W" "origin/$B"
-git -C "$D" merge -s ours --allow-unrelated-histories --no-edit "$TAG"
-git -C "$D" restore --source="$TAG" --staged --worktree -- content/docs packages/spec
-git -C "$D" restore --source=origin/main --staged --worktree -- . ':(exclude)content/docs' ':(exclude)packages/spec'
-# The first correction: 19.0.0 says on its upgrade pages that they are built from main.
-[ "$V" = 19.0.0 ] && git -C "$D" restore --source=origin/main --staged --worktree -- packages/spec/scripts/lib/upgrade-guide-docs.ts
-pnpm --dir "$D" install --lockfile-only && git -C "$D" add pnpm-lock.yaml
-git -C "$D" commit -m "docs: $B describes $V"
+V=$(npm view @objectstack/spec dist-tags.latest) &&
+git fetch origin tag "@objectstack/spec@$V" --no-tags &&
+git worktree add --detach ../docs-released "@objectstack/spec@$V" &&
+cd ../docs-released &&
+pnpm install --frozen-lockfile &&
+OS_DOCS_CHANNEL=released pnpm turbo run build --filter=@objectstack/docs --force &&
+pnpm docs:start
 ```
-
-The `merge -s ours` line is only for the build on your machine: the spec build looks up the commit
-the tree forked from, and needs the tag in the history of the work branch for that. It has nothing to
-do on a cut. The tag does not reach the history of the release branch, because this repository merges
-pull requests by squash, and the deploy does not need it there.
-
-Check it and build it before you push. The first command asks what the deploy asks about the content,
-and refuses a branch that holds `main`'s text under the release's number:
-
-```bash
-cd "$D"
-node apps/docs/scripts/docs-channel.mjs check
-pnpm install --frozen-lockfile
-node apps/docs/scripts/docs-channel.mjs other --channel released --other-file /tmp/other-channel.json
-OS_DOCS_CHANNEL=released OS_DOCS_OTHER_CHANNEL_FILE=/tmp/other-channel.json \
-  pnpm turbo run build --filter=@objectstack/docs --force
-pnpm docs:start        # /docs says "This is version V, the latest release."
-git diff --name-status "$TAG" HEAD -- content/docs packages/spec   # what differs from the release
-git push origin "$W"
-```
-
-Then open the pull request from `$W` with base `$B`. It is on the site after the next run that follows
-its merge.
-
-**Red checks on that pull request are expected**, and they do not hold the merge. CI runs on it as on
-any other, and `main`'s checks expect the site code and `packages/spec` to be of the same day, which
-here they are not. The first cut also shows about 11,000 files, because all of `main`'s files come with
-the site code; they were reviewed on `main`. What stands in for the checks is three things, and the
-seat puts them into the pull request's body for the person who approves:
-
-1. the output of `docs-channel.mjs check`;
-2. the result of the build above;
-3. the list that the `git diff` above prints: the files under `content/docs` and `packages/spec` that
-   are not the release's own. For 19.0.0 it is one file, the first correction.
-
-From a shallow clone the pre-push hook refuses the push, because it cannot see that the
-release's commits are on `main` already: put `OS_ALLOW_CARD_TRAILER_PUSH=1` in front of it.
-
-The branch starts at the tag and takes `main`'s files, not the other way round: the spec build
-compares a tree with the commit it forked from, and a tree that forked from `main` reads as one that
-deleted every schema `main` added since.
-
-- **What the deploy checks:** the rules above are active for the branch; the cut is merged (the bare
-  tag of 19.0.0 has no `apps/docs/lib/other-channel.ts`); and against the release tag, the branch's
-  `packages/spec/src` is the tag's and it has no page under `content/docs` that the tag lacks. Never
-  merge `main` into the branch.
-- **A correction** lands on `main` first. If it is also true for the release, open a second PR with
-  base `docs-release/MAJOR` that carries that change alone. The next release has it through its tag.
-- **Newer site code** on the same release (a design change, the home page, a fix in `apps/docs`, a new
-  redirect) reaches objectstack.ai only when somebody refreshes the branch: the second `git restore`
-  above, the lockfile line, a commit, and a PR to the branch. The backported corrections stay.
-- **Redirects** come from `main` with the site code. A redirect whose old address is still a page of
-  the release is left out of that build (`apps/docs/next.config.mjs`). A link or redirect to a
-  reference page on GitHub leads to the release branch there, and so does a link into
-  `packages/spec/src` or `packages/spec/liveness` (`apps/docs/source-branch.mjs`).
-- **An older major's branch** is not built any more once `latest` has moved on. Leave it.
-- **The next address must be public.** The Vercel project has Vercel Authentication on, so the host
-  needs an entry under
-  [Deployment Protection Exceptions](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/deployment-protection-exceptions)
-  in the project's settings. Without it the `next` job deploys, then goes red and names the setting.
-- **npm does not answer:** it is asked twice. Then the `released` job is red, and the next docs still
-  build, with the release number of the changelog and links to the released start page.
 
 ## Drift guard
 

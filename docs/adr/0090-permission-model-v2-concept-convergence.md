@@ -5,6 +5,7 @@
 · **Amended** (2026-10-14, [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3/D13) — two of the row objects D3 renames into, `sys_position` and `sys_position_permission_set`, and the `sys_capability` D5 names, are retired by #15204 stage 8 (`66949b7729`, 2026-10-13): a position is a metadata-registry definition that names its sets in `PositionSchema.permissionSets`; `sys_user_position` stays. See the notes under D3, D5 and D8.
 · **Amended** (2026-10-14, ruling of record 6159300530 on #23268, letter A) — D11's external org-wide default is retired: external visibility is the [ADR-0095](./0095-authz-kernel-tenant-layer-and-posture-ladder.md) `EXTERNAL` rung, explicitly shared rows only. See the note under D11.
 · **Re-amended** (2026-10-23, ruling of record 6355206139 on #25233, letter B) — D11: externals are a population inside the member pool, by role, and reach rows through explicit grants, sharing rules and held grants' RLS included. See the second note under D11.
+· **Amended** (2026-12-24, ruling of 2026-12-23T23:57Z, #44503) — D11: an external member reads and writes a record without an owner only by a row rule. See the third note under D11.
 · **Amended** (2026-10-15, ruling of record 6181988435 on #23488, letter A) — D12's position↔set binding right and its environment-set authoring right are retired (`AdminScope.manageBindings` and `AdminScope.authorEnvironmentSets`, ADR-0049 enforce-or-remove): a position's sets and a permission set's body are environment definitions, and the definition write is `manage_metadata`'s per [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D3, never a delegate scope's. D12's *what* is user↔position assignments (and direct set grants) inside the subtree; read its bindings and authoring clauses as superseded by this line.
 · **Amended** (2026-10-14, [ADR-0138](./0138-guest-model-anonymous-principal-doors-grants-and-organization.md) D3 item 5, ruling C of record 6159279205 on #23267) — D9's last bullet holds for `everyone` alone: a package suggests `everyone` bindings and the admin confirms each, while no door binds a set to `guest` (no package suggestion, no confirmation, no operator bind) until ADR-0138 D3 item 5's bind door is built, an act of the environment's administrator, never of a package. Read that bullet's `guest` half as superseded by this line.
 · **Amended** (2026-10-17, ruling of record 6228728551 on #23960, letter B) — D12 names three kinds of administrator, tenant-level, organization-level and delegated: an organization administrator (`organization_admin` / `organization_admin_no_bypass` for the organization, not a platform administrator) creates and removes `sys_user_position` / `sys_user_permission_set` rows for that organization's members when every set the row distributes has no `*` wildcard superuser bit, no `adminScope` and only `scope: 'org'` capabilities; `admin_full_access`, platform sets, `organization_admin` itself and every delegated set stay outside, and organization-administrator status is conferred by membership grade only. Strict containment and the `everyone` / `guest` anchors are unchanged. See the note under D12.
@@ -15,7 +16,10 @@
 · **Amended** (2026-12-24, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588), maintainer, verbatim: 「认所有者，配套恢复」) — dated note under D5: a member's own-row delete may be granted by its own bit, `allowDeleteOwn`, which a set bound to `everyone` may carry, and the record's detail lines go with it (「连明细一起删」, 2026-12-24); `allowDelete` stays refused there. D5 is left as written.
 · **Amended** (2026-12-26, [#40588](https://github.com/objectstack-ai/objectstack/issues/40588)) — the note of 2026-12-24 under D5 is corrected in place to match the code that builds the bit ([#45782](https://github.com/objectstack-ai/objectstack/pull/45782)). Two bullets are reworded: "The whole set is judged before the first row goes" and "A failure after that point". One is added: "Only where the store deletes by a condition". Each carries this date. D5 and what the maintainer ruled are left as written.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「不应该存在 合并规则取『较窄者』，客户自定义的，就应该以客户为准」) — the Consequences' "Admins" bullet: an administrator also restricts by adjusting an installed app's permission set or position in place; across the sets a principal holds, access is still added up. The bullet carries the amended sentence.
+· **Amended** (2026-12-27, #46263) — a dated note under D5: `manageRecycleBin` joins the high-privilege bits refused on an anchor binding, beside `allowDelete` and `allowTransfer`, built by [#45008](https://github.com/objectstack-ai/objectstack/pull/45008) (maintainer, 2026-12-25 「不能,已采纳的也停用」); `allowRestoreOwnDeleted` is not one. D5 is left as written.
 · **Amended** (2026-12-22, maintainer's ruling of 2026-12-21, built by [#42914](https://github.com/objectstack-ai/objectstack/pull/42914)) — dated note under D12: a position that carries no permission set is outside every delegated scope, so the main administrator or an organization administrator staffs it, never a delegate; and a delegate's edit that changes an assignment's position is judged on the stored position as well as the new one. D12 is left as written.
+· **Amended** (2026-12-24, [#44124](https://github.com/objectstack-ai/objectstack/pull/44124), on the maintainer's choice of 2026-12-23, 「先收可见和可改范围」) — dated note under item 1 of the 2026-07-09 addendum: a record depth is read post by post, and a unit depth applies in the post's own unit.
+· **Amended** (2026-12-27, group topic [#43915](https://github.com/objectstack-ai/objectstack/issues/43915), ruling record [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706)) — dated note under D4: three more values of `sharingModel` are proposed, not ruled, for "own company" on who reads and on who changes. They land with [#46270](https://github.com/objectstack-ai/objectstack/issues/46270), and the rule is in [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md) D3.1, note of this date. D4 is left as written.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove),
 [ADR-0056](./0056-permission-model-landing-verification.md) (permission-model landing verification),
@@ -240,6 +244,19 @@ enum** — authoring rejects them with a fix-it message; no lenient parse, no no
 normalization ObjectUI shipped defensively in objectui#2348 becomes dead code and is removed there.)
 The grandfathering pass in D1 rewrites any stored alias to its canonical value.
 
+> **Note (2026-12-27, group topic [#43915](https://github.com/objectstack-ai/objectstack/issues/43915)) — three more values are
+> proposed.** The maintainer ruled that an object's default visibility gains "own company" on who reads and
+> on who changes (ruling record
+> [`8122363706`](https://github.com/objectstack-ai/objectstack/issues/43915#issuecomment-8122363706)).
+> How the pair is stored is proposed, not ruled, and approving the pull request that carries this note
+> approves it: three more values, `company_read`, `company_read_write` and `public_read_company_write`,
+> beside the four above. An object's own `sharingModel` may declare them, and so may the key by which a
+> customer adjusts an installed app's object. Nothing has landed: the values land with
+> [#46270](https://github.com/objectstack-ai/objectstack/issues/46270), and until then the enum is the four. What
+> each value means, and every rule about them, is in
+> [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)
+> D3.1, note of this date. The removal of the aliases stands, and D4 is left as written.
+
 ### D5 — The built-in `everyone` position carries default grants
 
 Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's default-profile flag as
@@ -433,6 +450,17 @@ Replaces both the `member_default` builtin-set fallback and ADR-0056 D7's defaul
 > The paired grant is `allowRestoreOwnDeleted`, which a set bound to `everyone` may carry. It reads who
 > deleted the row, not who owns it, and a member reaches it through the Undo the delete offers (ADR-0148
 > D2, note of this date).
+
+> **Note (2026-12-25, [#45008](https://github.com/objectstack-ai/objectstack/pull/45008)), on the
+> maintainer's answer of 2026-12-25T02:44Z 「不能,已采纳的也停用」 — `manageRecycleBin` is a high-privilege
+> bit.** The lint bullet's list gains one entry: `manageRecycleBin`, the grant that empties the recycle
+> bin ([ADR-0148](./0148-recycle-bin-separate-store-restore-under-original-ids-retention-in-days.md) D5),
+> is refused on an `everyone` or `guest` binding, beside `allowDelete` and `allowTransfer`
+> (`packages/spec/src/security/high-privilege.ts#describeHighPrivilegeBits`). A set already accepted for
+> `everyone` that carries it is withheld whole from the next start or publish, as one that carries
+> `allowDelete` is. `allowRestoreOwnDeleted`, the restore grant paired with `allowDeleteOwn` (note of
+> 2026-12-24 above), is not a high-privilege bit and may sit in a set every member holds. The bullet is
+> left as written; read its list with this note.
 
 ### D6 — Explain engine is P0; access-matrix snapshots gate publishes
 
@@ -935,6 +963,18 @@ code, as the ruling orders.
 > property of the principal, so a metadata-only matrix has no column to fill. The EXTERNAL rung's
 > cells live in the authorization matrix gate (#25541).
 
+> **Amended 2026-12-24 (the maintainer's ruling of 2026-12-23T23:57Z, 「默认看不到，要写规则才开放」,
+> #44503).** An external member reads and writes a record of a business object without an owner
+> only by a row rule (`rowLevelSecurity`) in a permission set or position they hold, on every
+> `sharingModel`. Record shares and sharing rules do not apply to such a record. An all-records
+> grant that a set the person holds declares (View All, Modify All, the `org` depth) opens it as it
+> opens any record, and the pending approver of a record reads it while the step waits on them.
+> The rule covers reading, editing and deleting a record, not creating one. Three things stay
+> outside it: a platform object (a `sys_` name, or `isSystem: true`), whose access is what the
+> object and its grants say; a `controlled_by_parent` detail, which follows its master; and an
+> object without an owner that the deployment lists in the sharing plugin's `bypassObjects`,
+> which record sharing scopes for nobody, external members included.
+
 Portal and partner scenarios need the Salesforce insight: internal and external record baselines
 are **two different dials, and external must never be wider**. Decision:
 
@@ -1220,6 +1260,33 @@ Two clarifications from review discussion, recorded here rather than as a new AD
    Prior art: Dataverse assigns security roles per-BU at the assignment level;
    NetSuite's subsidiary-restricted roles are the same shape. Semantics land
    with the delegated-admin phase (P3); the column may be written earlier.
+
+   > **Note (2026-12-24, PR [#44124](https://github.com/objectstack-ai/objectstack/pull/44124)) —
+   > the depth anchor, post by post.** The maintainer's choice of 2026-12-23:
+   > 「先收可见和可改范围」. A post is one position held in one business unit, or
+   > held without one. A person's direct permission set grants, the `everyone`
+   > baseline and each membership role are posts without a unit.
+   >
+   > - Each post brings the widest `readScope` / `writeScope` its own
+   >   permission sets declare on the object. What the posts bring adds up.
+   > - A `unit` / `unit_and_below` depth applies in the post's unit, and for a
+   >   post without a unit in every unit the person belongs to.
+   >   `own_and_reports` follows the manager chain and stands beside it. `org`
+   >   depth, View All and Modify All are organization-wide and ignore the unit.
+   > - A post's write depth counts only where the post's sets, together with the
+   >   direct grants and the `everyone` baseline, grant a write on the object.
+   >   A read depth has no such condition.
+   > - An assignment that has ended brings no depth, also for a flow run that
+   >   waited and goes on. One stored form is not covered: a run stored with the
+   >   names of its permission sets and no addresses for them.
+   >
+   > "Capability bits are never BU-scoped" stands: permission bits combine
+   > across every post, and only the depth is read post by post. The platform
+   > decides which depths count. The `hierarchy-scope-resolver` service applies
+   > them unit by unit where it declares `appliesDepthLegs`; one that does not
+   > applies the scope as a whole, and the server log says so. Enforced by
+   > `packages/plugins/plugin-security/src/record-depth.ts#resolveRecordDepth`.
+
 2. **Scale benchmark recalibrated to the real deployment topology.** Group
    deployments are multi-org (one org per legal entity; every record carries
    `organization_id`, which prunes first). The P4 gate benchmark therefore

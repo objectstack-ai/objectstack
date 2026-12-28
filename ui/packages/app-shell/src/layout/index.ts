@@ -1,6 +1,7 @@
 export { ConsoleLayout } from './ConsoleLayout.js';
 export { ConsoleNotificationBanners } from './ConsoleNotificationBanners.js';
 export { ImpersonationBanner } from './ImpersonationBanner.js';
+export { ScreenWatermark } from './ScreenWatermark.js';
 export { ReadRateBanner, type ReadRateBannerProps } from './ReadRateBanner.js';
 export { StorageUsageBanner, type StorageUsageBannerProps } from './StorageUsageBanner.js';
 export { AppHeader } from './AppHeader.js';

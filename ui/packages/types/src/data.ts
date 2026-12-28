@@ -40,11 +40,19 @@ import type { Dataset, ListViewGroupHeaderRow } from '@objectstack/spec/ui';
 
 export type { ImportJobStatus, ImportWriteMode, ValidationError };
 
+/** The part of an expanded record a read asks for; see {@link QueryParams.$expandFields}. */
+export interface ExpandedRecordFields {
+  /** The object the relation points at. */
+  object: string;
+  /** The fields to bring; the whole record without it. */
+  fields?: readonly string[];
+}
+
 /**
  * Query parameters for data fetching.
  * Follows OData/REST conventions for universal compatibility.
  *
- * The key set is CLOSED: the nine `$`-prefixed members below are the whole
+ * The key set is CLOSED: the ten `$`-prefixed members below are the whole
  * contract. Every reader in this repository reads members of this set and
  * nothing outside it — `convertQueryParams` and `rawFindWithPopulate`
  * (`@object-ui/data-objectstack`), `queryParamsToRecord` (`@object-ui/core`'s
@@ -136,6 +144,15 @@ export interface QueryParams {
    * @example ['author', 'comments']
    */
   $expand?: string[];
+
+  /**
+   * How much of each expanded record to bring: for every relation in `$expand`,
+   * the object it points at and the fields to ask of it (no `fields`: the whole
+   * record). An adapter that cannot ask for part of a record ignores this and
+   * brings whole records, as `$expand` alone does.
+   * @example { author: { object: 'sys_user', fields: ['id', 'name', 'image'] } }
+   */
+  $expandFields?: Readonly<Record<string, ExpandedRecordFields>>;
 
   /**
    * Search query (full-text search)
@@ -879,6 +896,14 @@ export interface DataSource<T = any> {
    * @returns Promise resolving to the object schema
    */
   getObjectSchema(objectName: string): Promise<any>;
+
+  /**
+   * What {@link getObjectSchema} would answer, when it is in hand now: no
+   * request, and `undefined` when it is not. A list asks it for the objects its
+   * lookups point at, and asks for whole related records while it answers
+   * `undefined`. Optional: without it every related record is asked for whole.
+   */
+  peekObjectSchema?(objectName: string): unknown;
 
   /**
    * List the platform's registered objects (lightweight `{ name, label }`

@@ -668,6 +668,8 @@ export class ExtensionsModule {
             executeNode: (...a) => this.executeNode(...a),
             refuseUndeclaredSuspension: this.refuseUndeclaredSuspension,
             traverseNext: this.traverseNext,
+            typeSupportsPause: (type) => this.resolveCanonicalDescriptor(type)?.supportsPause === true,
+            inOpenTransaction: () => this.collaborators.openTransactionProbe?.() === true,
         };
         return executeNode.call(host, node, flow, variables, context, steps);
     }

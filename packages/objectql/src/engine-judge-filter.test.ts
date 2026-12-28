@@ -143,6 +143,21 @@ const CLASSES: ReadonlyArray<{ name: string; where: () => Where; code: string; s
     where: () => ({ 'account.name': 'Acme' }),
     code: 'INVALID_FIELD', status: 400, mentions: "'account.name'",
   },
+  {
+    // [engine-undeclared-field-refusal] The judge runs the same undeclared-name
+    // refusal execution runs, so `judgeFilter` and the read path agree: a module
+    // that judges a condition at a merge boundary gets the engine's own verdict.
+    name: 'a flat name the object does not declare',
+    where: () => ({ nope: 'x' }),
+    code: 'INVALID_FIELD', status: 400, mentions: "'nope'",
+  },
+  {
+    // The condition-ARRAY (tuple) form of the same `where`: the judge refuses it
+    // after lowering, as execution does, so the two agree on the array shape too.
+    name: 'a flat undeclared name in the condition-array form',
+    where: () => [['nope', '=', 'x']],
+    code: 'INVALID_FIELD', status: 400, mentions: "'nope'",
+  },
 ];
 
 function refused(verdict: EngineFilterJudgement): Extract<EngineFilterJudgement, { ok: false }> {

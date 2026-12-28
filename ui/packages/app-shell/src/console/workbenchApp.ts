@@ -45,6 +45,11 @@ export function workbenchFirst<T extends { name?: unknown; _packageId?: unknown 
   return [...apps.filter((app) => isWorkbenchApp(app)), ...apps.filter((app) => !isWorkbenchApp(app))];
 }
 
+/** Is this app Setup? By its package id or its name. */
+export function isSetupApp(app: { name?: unknown; _packageId?: unknown } | null | undefined): boolean {
+  return app?._packageId === SETUP_APP_PACKAGE_ID || app?.name === SETUP_APP_NAME;
+}
+
 /**
  * The app switchers' one order (objectstack#39886): the workbench first when
  * the list holds it, Setup last, every other app in the list's own order. The
@@ -54,6 +59,5 @@ export function workbenchFirst<T extends { name?: unknown; _packageId?: unknown 
  * not change it.
  */
 export function appSwitcherOrder<T extends { name?: unknown; _packageId?: unknown }>(apps: readonly T[]): T[] {
-  const isSetup = (app: T) => app?._packageId === SETUP_APP_PACKAGE_ID || app?.name === SETUP_APP_NAME;
-  return workbenchFirst([...apps.filter((app) => !isSetup(app)), ...apps.filter((app) => isSetup(app))]);
+  return workbenchFirst([...apps.filter((app) => !isSetupApp(app)), ...apps.filter((app) => isSetupApp(app))]);
 }

@@ -54,6 +54,7 @@ import { startSummaryRefreshOnEnable } from './summary-enable-refresh.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
 import { declaredHookCondition } from './hook-wrappers.js';
 import { CoreServiceName } from '@objectstack/spec/system';
+import type { InsertHookHost } from './batch-hooks.js';
 import { bindHookNotice } from './hook-notice.js';
 import { keepStoredHookRow } from './hook-stored-row.js';
 import { bindHooksToEngine } from './hook-binder.js';
@@ -62,10 +63,11 @@ import {
   DISPATCHABLE_HOOK_EVENTS, assertDispatchableHookEvent, assertHookScopeNotSelfCancelling,
   assertValidHookExcludeObjects, assertValidHookObject, assertValidUnscopedMultiWriteFlag, hookMatchesObject,
 } from './engine-top-level.js';
-import type { FunctionEntry, FunctionRegistrationOptions, HookHandler, HookRegistrationOptions } from './engine-top-level.js';
+import type { FunctionEntry, FunctionRegistrationOptions, HookEntry, HookHandler, HookRegistrationOptions } from './engine-top-level.js';
 import {
-  asksForUnit, assertValidRequireTransaction, canOpenUnitFor, refuseUncoveredWrite, runHandlerInUnit, type OwnWriteUnit,
+  asksForUnit, assertValidRequireTransaction, assertValidTransactionFields, canOpenUnitFor, refuseUncoveredWrite, runHandlerInUnit, type OwnWriteUnit,
 } from './hook-write-unit.js';
+import { WriteSavepoint } from './write-savepoint.js';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
 import type { ObjectQL } from './engine.js';
 
@@ -224,6 +226,7 @@ export class HooksAndFunctionsFacet {
     assertValidUnscopedMultiWriteFlag(options?.dispatchUnscopedMultiWrite, event);
     // [#44854] A transaction asked for on an event that has none to give.
     assertValidRequireTransaction(options?.requireTransaction, event);
+    assertValidTransactionFields(options?.transactionFields, options?.requireTransaction, event);
     // [#17713] An event inside the engine's OWN lifecycle namespace that the
     // engine never dispatches — `beforeCount`, `beforeFindOne` and their four
     // siblings. #3195 warned and registered anyway; the handler then never ran,
@@ -257,6 +260,7 @@ export class HooksAndFunctionsFacet {
       dispatchUnscopedMultiWrite: options?.dispatchUnscopedMultiWrite,
       accessReads: options?.accessReads,
       requireTransaction: options?.requireTransaction,
+      transactionFields: options?.transactionFields,
       meta: options?.meta,
       hookName: options?.hookName,
     });
@@ -420,11 +424,12 @@ export class HooksAndFunctionsFacet {
   }
 
   /** The body of `ObjectQL#triggerHooks`; the method's docblock there is its contract. */
-  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>, event: string, context: HookContext): Promise<void> {
-    const entries = this.hooks.get(event) || [];
+  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>, event: string, context: HookContext, only?: readonly HookEntry[]): Promise<void> {
+    const entries = only ?? (this.hooks.get(event) || []);
     // [#28251] `ctx.notice` — the write's own `onNotice` listener, bound here
     // so every insert / update dispatch site carries it (see hook-notice.ts).
-    bindHookNotice(event, context);
+    // [#46004] With `only`, `dispatchInsertHooks` (`batch-hooks.ts`) has bound it.
+    if (!only) bindHookNotice(event, context);
 
     if (entries.length === 0) {
       this.logger.debug('No hooks registered for event', { event });
@@ -442,7 +447,7 @@ export class HooksAndFunctionsFacet {
     const skipAutomations =
       (context.session as { skipAutomations?: boolean } | undefined)?.skipAutomations === true;
 
-    let rowKept = false;
+    let rowKept = only !== undefined; // kept once, before the first of its stretches
     for (const entry of entries) {
       // Per-object matching — allow face minus exclusion face, the one shared
       // rule `hasHooksFor` also reads (#5928).
@@ -467,6 +472,14 @@ export class HooksAndFunctionsFacet {
         throw hookStoppedRefusal(e, event, context.object, entry.hookName);
       }
     }
+  }
+
+  /** [#46004] What `batch-hooks.ts` dispatches the hooks of one insert through. */
+  static insertHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>): InsertHookHost {
+    return {
+      hooksOn: (event) => this.hooks.get(event) ?? [],
+      trigger: (event, context, only) => HooksAndFunctionsFacet.triggerHooks.call(this, event, context, only),
+    };
   }
 
   /**
@@ -533,20 +546,35 @@ export class HooksAndFunctionsFacet {
    * its object runs in a unit, `skipAutomations` included, because that switch
    * leaves code hooks running. An open unit is joined; a write no unit can cover
    * is refused here (`hook-write-unit.ts`).
+   *
+   * [ADR-0172 D2] Asked with `'savepoint'`, an open unit is not simply joined:
+   * the write runs in one savepoint of it, and is refused here where it takes
+   * none (`write-savepoint.ts`). A hook that names fields asks for an update
+   * whose `payloads` carry one. Inside an open unit it asks for every update
+   * where a metadata `beforeUpdate` hook could add one (with none open, that
+   * hook has the write in a unit already), and where the unit is not the
+   * ambient one: a hook that leaves its work for after the commit cannot there.
    */
-  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined): OwnWriteUnit {
+  static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined, payloads?: readonly unknown[]): OwnWriteUnit {
     const threaded = context?.transaction;
-    const open = threaded !== undefined && !this.isClosedUnitHandle(threaded) ? threaded : this.txStore.getStore()?.transaction;
-    const required = asksForUnit(this, [BEFORE_EVENT_OF[event], event], object);
+    const ambient = this.txStore.getStore()?.transaction;
+    const open = threaded !== undefined && !this.isClosedUnitHandle(threaded) ? threaded : ambient;
+    const automated = !(context as { skipAutomations?: unknown } | undefined)?.skipAutomations;
+    const sideWriting = automated && (this.hooks.get(BEFORE_EVENT_OF[event]) ?? []).some((entry) =>
+      entry.meta && hookMatchesObject(entry, object));
+    const required = asksForUnit(this, [BEFORE_EVENT_OF[event], event], object, payloads, open !== undefined && (sideWriting || open !== ambient));
     if (required) refuseUncoveredWrite(this, object, open);
+    if (required === 'savepoint') {
+      const savepoint = new WriteSavepoint(this.facade, object, threaded);
+      savepoint.refuseWhereNoneCanBeOpened();
+      return savepoint;
+    }
     if (open !== undefined) return false;
     if (required) return 'required';
-    if ((context as { skipAutomations?: unknown } | undefined)?.skipAutomations) return false;
+    if (!automated) return false;
     const aborting = (this.hooks.get(event) ?? []).some((entry) =>
       entry.meta && hookMatchesObject(entry, object)
       && ((!entry.meta.async && (entry.meta.onError ?? 'abort') === 'abort') || declaredHookCondition(entry.meta) !== undefined));
-    const sideWriting = (this.hooks.get(BEFORE_EVENT_OF[event]) ?? []).some((entry) =>
-      entry.meta && hookMatchesObject(entry, object));
     if (!aborting && !sideWriting) return false;
     return canOpenUnitFor(this, object) && 'abort'; // the write itself reports an unroutable object
   }

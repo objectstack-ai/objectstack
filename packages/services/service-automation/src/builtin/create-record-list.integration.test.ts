@@ -15,7 +15,7 @@
  * package: the change that landed the cells carries its local PostgreSQL run.
  */
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { AutomationContext, FlowDryRunWriteStep } from '@objectstack/spec/contracts';
@@ -207,6 +207,22 @@ for (const dialect of ['sqlite', 'postgres'] as const) {
             expect(enrolled.ids).toHaveLength(58);
             expect(await crm.names()).toEqual(nameList(60).filter((n) => n !== 'p055'));
             expect(await crm.total()).toBe(59);
+        });
+
+        it('hands a hook with `batch: true` the records of a group at once, and one by one after a refusal', async () => {
+            const crm = await boot(dialect);
+            const sizes: number[] = [];
+            declareHook(crm.ql, 'beforeInsert', 'abort', async (ctx) => {
+                sizes.push(ctx.records.length);
+                for (const { index, input } of ctx.records) {
+                    if (input.person === 'p003') throw refuse('p003 is not welcome');
+                    input.place = index;
+                }
+            }, { batch: true });
+            expect((await crm.run(people(3))).enrolled).toMatchObject({ created: 3, refused: 0 });
+            expect((await crm.members()).map((r) => Number(r.place))).toEqual([0, 1, 2]);
+            expect((await crm.run(people(5).slice(3))).enrolled).toMatchObject({ created: 1, refused: 1 });
+            expect([sizes, await crm.names()]).toEqual([[3, 2, 1, 1], ['p000', 'p001', 'p002', 'p004']]);
         });
 
         it.each(['beforeInsert', 'afterInsert'])('a declared %s hook that refuses one record costs the others nothing', async (event) => {
@@ -622,8 +638,10 @@ describe('create_record over a list — more limits the docs state', () => {
         declareHook(crm.ql, 'afterInsert', 'abort', async (ctx) => { if (ctx.result.person === 'p001') throw refuse('no'); });
         const { enrolled } = await crm.ql.transaction(() => crm.run(people(2)), SYS.context);
         expect(enrolled).toMatchObject({ created: 1, refused: 1 });
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        expect(ran.filter((name) => name === 'p000').length).toBe(2);
+        // The commit releases the async runs and they start one a turn of the
+        // event loop, so wait for the runs themselves, never for a fixed time.
+        // Two stays exact: both `p000` runs were dispatched before the commit.
+        await vi.waitFor(() => expect(ran.filter((name) => name === 'p000').length).toBe(2), { timeout: 3000 });
     });
 });
 

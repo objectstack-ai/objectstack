@@ -31,7 +31,8 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import { RecordContextProvider } from '@object-ui/react';
 import { LocalizationProvider } from '@object-ui/i18n';
-import { BODY_TABLE_DENSITY, RelatedList, bodyTableColumnsThatFit } from '../RelatedList';
+import { RelatedList, bodyTableColumnsThatFit } from '../RelatedList';
+import { LINES_TABLE } from '../relatedListFace';
 import { RecordBodyTablesContext, RelatedEnlargeContext } from '../relatedListCompact';
 
 beforeAll(() => {
@@ -60,7 +61,11 @@ function serverAggregate(rows: readonly Record<string, unknown>[], childFields: 
 }
 
 const summaryRow = () => document.querySelector('[data-testid="data-table-summary-row"]') as HTMLElement | null;
-const summaryOf = (key: string) => document.querySelector(`[data-testid="data-table-summary-${key}"]`)?.textContent ?? null;
+/** A column's total. The cell before the first total holds the row's 「合计」, which is no figure of its column. */
+const summaryOf = (key: string) => {
+  const cell = document.querySelector(`[data-testid="data-table-summary-${key}"]`);
+  return !cell || cell.querySelector('[data-body-table-total-label]') ? null : cell.textContent;
+};
 
 const fields = {
   name: { type: 'text', label: 'Product' },
@@ -698,26 +703,25 @@ describe('bodyTableColumnsThatFit — the leading columns that fit whole (object
   });
 });
 
-describe('RelatedList — a body table draws the list\'s dense rows (objectstack#35742)', () => {
+describe('RelatedList — a body table draws the edit grid\'s rows (objectstack#46172)', () => {
   // The table's root: the box's ancestor the table lays out at full height.
   const tableRoot = () => document.querySelector('[data-testid="data-table-scroll-box"]')?.closest('.h-full') as HTMLElement | null;
 
-  it('33px data rows (a 32px cell over the row line) under a 32px header, as the list\'s compact rows', async () => {
+  it('37px data rows under a 32px header, the measures the lines are edited in', async () => {
     renderList(true);
     await waitFor(() => expect(screen.getByText('Widget')).toBeInTheDocument());
     const classes = (tableRoot()?.className ?? '').split(/\s+/);
-    expect(BODY_TABLE_DENSITY.split(' ').every((c) => classes.includes(c))).toBe(true);
-    // The measures `object-grid` draws a compact row and its header with.
-    expect(BODY_TABLE_DENSITY).toContain('[&_tbody_td]:h-8');
-    expect(BODY_TABLE_DENSITY).toContain('[&_tbody_td]:py-0');
-    expect(BODY_TABLE_DENSITY).toContain('[&_thead_th]:h-8');
-    expect(BODY_TABLE_DENSITY).toContain('[&_thead_th]:py-0');
+    expect(LINES_TABLE.split(' ').every((c) => classes.includes(c))).toBe(true);
+    expect(LINES_TABLE).toContain('[&_tbody_td]:h-9.25');
+    expect(LINES_TABLE).toContain('[&_tbody_td]:py-0');
+    expect(LINES_TABLE).toContain('[&_thead_th]:h-8');
+    expect(LINES_TABLE).toContain('[&_thead_th]:py-0');
   });
 
   it('CONTROL — the same list outside the body-table set keeps the table\'s own row height', async () => {
     renderList(false);
     await waitFor(() => expect(screen.getByText('Widget')).toBeInTheDocument());
-    expect(tableRoot()?.className ?? '').not.toContain('[&_tbody_td]:h-8');
+    expect(tableRoot()?.className ?? '').not.toContain('[&_tbody_td]:h-');
   });
 });
 
@@ -802,11 +806,11 @@ describe('RelatedList — a body table in the record preview drawer settles its 
     { id: 'l2', product: 'enterprise_license_annual_plan', tier: 'std', quantity: 3, total: 45 },
   ];
 
-  function renderLines() {
+  function renderLines({ enlarge = true }: { enlarge?: boolean } = {}) {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     render(
       <RecordBodyTablesContext.Provider value={new Set(['opportunity_line_item.opportunity'])}>
-        <RelatedEnlargeContext.Provider value={vi.fn()}>
+        <RelatedEnlargeContext.Provider value={enlarge ? vi.fn() : null}>
           <RelatedList
             title="Line items"
             type="table"
@@ -869,6 +873,18 @@ describe('RelatedList — a body table in the record preview drawer settles its 
     await waitFor(() => expect(host.getAttribute('data-body-table-columns-omitted')).not.toBeNull());
     expect(headerKeys().length).toBeLessThan(3);
     expect(host.getAttribute('data-body-table-overflow')).toBe('true');
+  });
+
+  it('a page with no ⤢ (an authored one) leaves no column out: the table scrolls, its first column pinned (objectstack#46172)', async () => {
+    renderLines({ enlarge: false });
+    const host = await waitFor(() => {
+      const el = document.querySelector('[data-body-table-overflow="true"]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(host.hasAttribute('data-body-table-columns-omitted')).toBe(false);
+    expect(headerKeys()).toEqual(Object.keys(lineFields));
+    expect(document.querySelector('thead th[data-column-key="product"]')).toHaveClass('sticky');
   });
 
   it('CONTROL — the full page\'s wide details column: every column drawn, none left out, no error', async () => {

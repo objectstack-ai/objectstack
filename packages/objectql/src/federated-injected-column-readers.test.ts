@@ -343,6 +343,14 @@ const READERS: Record<string, Row> = {
     disposition: 'excludes',
     why: 'a read never answers a platform timestamp a federated object does not declare as null: the platform builds no table for it',
   },
+  'declared-fields.ts#insertRowBlanks :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: "a stored expression on a federated insert reads no column as blank: the table and its column defaults are the remote's",
+  },
+  'declared-fields.ts#insertRowBlanks :: resolveTenantFieldName()': {
+    disposition: 'exempt',
+    why: 'names the tenant column to leave it out of the blanks, on rows in hand, and answers none before that on a federated object',
+  },
 
   // ── Seams that are not a storage read of a federated object's column ─────
   'engine-referential-integrity.ts#assertReferencesResolve :: referenceTargetOf()': {
@@ -373,6 +381,10 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'reads the tenant column off the written row; a federated row has none, so the event omits it',
   },
+  'engine-realtime-publish.ts#eventOwningCompanyId :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'reads the company off the written row where the object carries one (`carriesOwningCompany`); a federated object carries none, so the event omits it',
+  },
   // [#30237] A recycle-bin entry belongs to the organization of the record it holds.
   'recycle-bin/capture.ts#organizationOf :: resolveTenantFieldName()': {
     disposition: 'row-value',
@@ -401,6 +413,11 @@ const READERS: Record<string, Row> = {
   'recycle-bin/restore.ts#judgeRestore :: resolveTenantFieldName()': {
     disposition: 'row-value',
     why: 'reads the tenant column off the snapshotted row to scope the unique probe; a federated row has none, so the probe matches the value alone',
+  },
+  // [ADR-0120, note of 2026-12-27] …and a per-company value to the row's own company.
+  'recycle-bin/restore.ts#<module> :: owning_company_id': {
+    disposition: 'row-value',
+    why: "reads the mark off the snapshotted row for a `unique: 'company'` field, which the spec refuses on a federated object; the probe then asks a column the object has",
   },
   'relation-filter-lowering.ts#admitRelationCondition :: referenceTargetOf()': {
     disposition: 'caller-predicate',
@@ -486,6 +503,98 @@ const READERS: Record<string, Row> = {
   'plugin.ts#registerAuditHooks :: updated_at': {
     disposition: 'writer',
     why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
+  },
+  'engine-referential-integrity.ts#suppliedOwningCompanyKeptOnCreate :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'compares the value on the row in hand with the one the caller sent, and only where `carriesOwningCompany` answers, which is never on a federated object',
+  },
+  'engine-top-level.ts#insertStaticReadonlySubject :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'leaves the column out of the create-side read-only strip where `carriesOwningCompany` answers, which is never on a federated object',
+  },
+  'owning-company-declaration.ts#<module> :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'names the column the injection writes and whose own declaration is refused; reads the definition, no row',
+  },
+  'owning-company-declaration.ts#currentOwningCompanyColumn :: platformProvisionsStorage()': {
+    disposition: 'not-a-read',
+    why: 'gives the platform column definition of a schema in hand, and none on a federated object',
+  },
+  'owning-company-declaration.ts#writesCompany :: platformProvisionsStorage()': {
+    disposition: 'not-a-read',
+    why: "asks of a schema in hand whether an extension's field of the name is dropped and its lookups are listed; neither on a federated object, whose columns are the remote's",
+  },
+  'owning-company-backfill.ts#<module> :: owning_company_id': {
+    disposition: 'writer',
+    why: 'fills the company of stored records, only on the objects where `carriesOwningCompany` answers, which a federated one is not; it reads the same objects for their empty records',
+  },
+  'owning-company-backfill.ts#<module> :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner is read on the walked objects only, the ones where `carriesOwningCompany` answers; never a federated one',
+  },
+  'owning-company-backfill.ts#<module> :: organization_id': {
+    disposition: 'not-a-read',
+    why: 'scopes the walk of those same objects, and the read of `sys_business_unit`, a platform object; never a federated one',
+  },
+  'owning-company-backfill.ts#<module> :: created_at': {
+    disposition: 'row-value',
+    why: 'the age of a record of those same objects, read where the object has the field; never a federated one',
+  },
+  'owning-company-backfill.ts#<module> :: updated_at': {
+    disposition: 'row-value',
+    why: 'read and written back unchanged on those same objects, where the object has the field; never a federated one',
+  },
+  'hook-run-as.ts#recordFiringHook :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'the company on the pre-image of the delete in hand; the stamp asks it only for an object that carries the mark',
+  },
+  'owning-company-default.ts#<module> :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'the company `stampOwningCompanies` put on a copy in hand, or the one a candidate row names for it to judge; the copy is never stored',
+  },
+  'owning-company-default.ts#defaultOwningCompany :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the values a form holds',
+  },
+  'owning-company-default.ts#defaultOwningCompany :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner on the values a form holds',
+  },
+  'owning-company-default.ts#defaultOwningCompany :: referenceTargetOf()': {
+    disposition: 'author-declared',
+    why: "the target of a lookup the object's own `owningCompany.inheritFrom` names, or of its one master; only the record's `id` is read",
+  },
+  'owning-company-default.ts#owningCompanyTargets :: organization_id': {
+    disposition: 'not-a-read',
+    why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
+  },
+  'owning-company-stamp.ts#<module> :: owning_company_id': {
+    disposition: 'writer',
+    why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source, a master or the record an automation runs for is read for its mark on the same condition, so a federated one is not',
+  },
+  'owning-company-stamp.ts#carriesOwningCompany :: resolveInjectedColumnProvenance()': {
+    disposition: 'excludes',
+    why: "the condition of every read and write of the mark: `injected-provisioned`, which a federated object's column is not",
+  },
+  'owning-company-stamp.ts#derive :: owner_id': {
+    disposition: 'row-value',
+    why: 'the owner on the new row in hand',
+  },
+  'owning-company-stamp.ts#judgeNamedOwningCompany :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the previewed row in hand',
+  },
+  'owning-company-stamp.ts#assertOwningCompanyOnUpdate :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the stored rows the update has already read',
+  },
+  'owning-company-stamp.ts#sourcesOf :: referenceTargetOf()': {
+    disposition: 'author-declared',
+    why: "the target of a lookup the object's own `owningCompany.inheritFrom` names",
+  },
+  'owning-company-stamp.ts#unitScope :: organization_id': {
+    disposition: 'not-a-read',
+    why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
   },
   'seed-owner-fill.ts#fillSeedOwner :: owner_id': {
     disposition: 'writer',
@@ -636,6 +745,10 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'keeps the lock off a remote table when a row is read again; it reads and names no injected column',
   },
+  'summary-unmoved-parent.ts#proofFor :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'has the parent of a roll-up on a remote table written without a locked read first; it reads and names no injected column',
+  },
   'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',
@@ -647,6 +760,10 @@ const READERS: Record<string, Row> = {
   'engine-update-each.ts#readsRelated :: referenceTargetOf()': {
     disposition: 'not-a-read',
     why: 'asks whether a condition the caller wrote reads a referenced record, for the same decision; it reads no row',
+  },
+  'engine-update.ts#withoutOwningCompanyColumn :: owning_company_id': {
+    disposition: 'not-a-read',
+    why: 'leaves the column out of the update-side read-only strip for a move, where `carriesOwningCompany` answers, which is never on a federated object',
   },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
@@ -688,10 +805,6 @@ const READERS: Record<string, Row> = {
   'sync-provenance-index.ts#<module> :: organization_id': {
     disposition: 'not-a-read',
     why: 'leads the provenance index the registry declares on a synced object, a local copy whose columns the platform provisions; it reads no row',
-  },
-  'registry-top-level.ts#<module> :: owning_business_unit_id': {
-    disposition: 'not-a-read',
-    why: 'the name the injection writes the ADR-0117 D1 anchor under',
   },
   'registry-top-level.ts#<module> :: queue': {
     disposition: 'not-a-read',
@@ -990,7 +1103,7 @@ describe('[#21918] every engine reader of an injected column has a disposition t
     expect(scan.files.some((f) => f.endsWith('.test.ts'))).toBe(false);
     // The column names come from the spec, so a vacuous answer would be empty or tenant-only.
     expect([...scan.columns]).toEqual(
-      expect.arrayContaining(['organization_id', 'owning_business_unit_id', 'owner_id', 'created_by', 'updated_by']),
+      expect.arrayContaining(['organization_id', 'owning_company_id', 'owner_id', 'created_by', 'updated_by']),
     );
   }, SCAN_BUDGET_MS);
 

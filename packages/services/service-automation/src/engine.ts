@@ -969,9 +969,9 @@ export class AutomationEngine implements IAutomationService {
      * nodes use, scoped by the run's identity. Passing `null` detaches it (lookup
      * traversal in templates then stays unresolved).
      */
-    setRecordExpander(expander: FlowRecordExpander | null): void {
-        return this.evaluation.setRecordExpander(expander);
-    }
+    setRecordExpander(expander: FlowRecordExpander | null): void { return this.evaluation.setRecordExpander(expander); }
+    /** Wire the reading of whether a run stands in an open transaction; the contract is on `FlowEvaluation#setOpenTransactionProbe` (`./engine-evaluation.ts`). */
+    setOpenTransactionProbe(probe: (() => boolean) | null): void { return this.evaluation.setOpenTransactionProbe(probe); }
 
     /**
      * Resolve a named function for a `script` node, normalized to

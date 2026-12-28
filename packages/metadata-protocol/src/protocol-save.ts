@@ -55,9 +55,9 @@ import type {
 } from './stored-migration.js';
 import { droppedWithheldKeyNotices } from './protocol-credential-carry-forward.js';
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
-import { isNameHolderRow, isNameHolderType, isOwnPackageItem, isOwnPackageItemType, ownItemShippersOf } from './protocol-own-package-item.js';
+import { isOwnPackageItem } from './protocol-own-package-item.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
-import { flowVerdictBody } from './protocol-flow-save-replay.js';
+import { flowVerdictBody, storableFlowBody } from './protocol-flow-save-replay.js';
 import { withParsedStoredActions } from './protocol-stored-action-parse.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { withNullMasterRowCounts } from './protocol-destructive-null-master.js';
@@ -98,6 +98,7 @@ import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { heldNameCreateRefusal, isHeldNameExemptWrite } from './protocol-held-name.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { embeddedActionSaveRefusal } from './protocol-embedded-action-seal.js';
 import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
@@ -108,12 +109,13 @@ import { POSITION_EXTENSION_TYPE, positionExtensionItemRefusal, type PositionExt
 import { PERMISSION_EXTENSION_TYPE, permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
+import { actionKeyHoldersOf } from './protocol-withheld-row-holder.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
-import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
+import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { hiddenWithDisabledHoldersRefusal } from './protocol-disabled-holders-hidden-write.js';
+import { ENABLE_PACKAGE, hiddenHolderOf, holderPhrase, holdersPhrase, isPairOfDisabledPackage, shippedByDisabledPackage, shipperBesideHiddenRows, withoutHiddenRows, type HiddenHolderOf } from './protocol-hidden-rows.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
@@ -231,10 +233,12 @@ export class ProtocolSaveFacet {
      * row and drop the very views this refusal keeps serving. Runtime words
      * carry no tracker number.
      */
-    static async viewContainerNameCollisionRefusal(host: Pick<ProtocolHost, 'expandRuntimeViewContainer' | 'expandStoredViewContainers' | 'lookupArtifactItem' | 'overlaidShippedContainerViewNames' | 'readActiveOverlayRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'storedOverlayEntries'>, type: string,
+    static async viewContainerNameCollisionRefusal(host: Pick<ProtocolHost, 'engine' | 'expandRuntimeViewContainer' | 'expandStoredViewContainers' | 'lookupArtifactItem' | 'overlaidShippedContainerViewNames' | 'readActiveOverlayRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'storedOverlayEntries'>, type: string,
             item: unknown,
             saveName: string,
-            packageId: string | null | undefined,): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
+            packageId: string | null | undefined,
+            /** [ADR-0150 D3] The caller named no package, whatever `packageId` its address resolved to. */
+            namedNoPackage = packageId == null,): Promise<(Error & { code: 'VALIDATION_ERROR'; status: 400 }) | undefined> {
         if (pluralToSingular(type) !== 'view') return undefined;
         if (!item || typeof item !== 'object' || Array.isArray(item)) return undefined;
         const body = item as Record<string, unknown>;
@@ -263,6 +267,10 @@ export class ProtocolSaveFacet {
             const artifact = host.lookupArtifactItem(type, name) as Record<string, unknown> | undefined;
             if (!artifact || !isShippedViewItem(artifact)) return undefined;
             return typeof artifact._packageId === 'string' && artifact._packageId !== '' ? artifact : undefined;
+        };
+        const shipperOf = (name: string, artifact: Record<string, unknown>): string => {
+            const id = String(artifact._packageId);
+            return holderPhrase(id, namedNoPackage ? hiddenHolderOf(host.engine, 'view', name, [id]) : undefined, `the package '${id}'`);
         };
         const refusal = (text: string) => {
             const err = new Error(`Invalid view container: ${text}`) as Error & { code: 'VALIDATION_ERROR'; status: 400 };
@@ -295,8 +303,8 @@ export class ProtocolSaveFacet {
         const shipped = shippedServing(saveName);
         if (shipped) {
             return refusal(
-                `it is saved under '${saveName}', which is the name of the ${kindOn(shipped)} the package `
-                + `'${String(shipped._packageId)}' ships. Save ${viewItem(saveName)} to override the packaged view, or `
+                `it is saved under '${saveName}', which is the name of the ${kindOn(shipped)} `
+                + `${shipperOf(saveName, shipped)} ships. Save ${viewItem(saveName)} to override the packaged view, or `
                 + `save ${ofItsOwn}. A stored row under a packaged view's name takes that view's place, and ${rowHides} `
                 + `the packaged view would no longer be served and no read would answer a view under '${saveName}'.`,
             );
@@ -333,8 +341,8 @@ export class ProtocolSaveFacet {
             const packaged = shippedServing(name);
             if (packaged) {
                 return refusal(
-                    `${taken}, the name of the ${String(packaged.viewKind)} view the package `
-                    + `'${String(packaged._packageId)}' ships. Save ${viewItem(name)} to override the packaged view, or `
+                    `${taken}, the name of the ${String(packaged.viewKind)} view `
+                    + `${shipperOf(name, packaged)} ships. Save ${viewItem(name)} to override the packaged view, or `
                     + `give the member a key of its own that no package ships and no stored container expands. Saved `
                     + `under '${saveName}', this container's view would replace the packaged view on both doors, and `
                     + `nothing would say why.`,
@@ -791,6 +799,12 @@ export class ProtocolSaveFacet {
         // the pair's own row: the sealed refusal judges the base's managed
         // item, so it does not apply to it.
         if (!declaredOverride) host.refusePackagedBaseOverride(request);
+        // [ADR-0150 D4] …and an action the package ships only inside its
+        // object's `actions`, on that object: no item holds the name, so the
+        // door above does not judge it, and the row would be served nowhere
+        // ({@link embeddedActionSaveRefusal}).
+        const embeddedAction = embeddedActionSaveRefusal(host, request);
+        if (embeddedAction) throw embeddedAction;
 
         // ADR-0010 L3 — per-item lock. Artifact `_lock` (or persisted
         // overlay `_lock`) blocks save independent of the L1 type-level
@@ -881,7 +895,11 @@ export class ProtocolSaveFacet {
             && request.writeFace !== 'package-duplicate'
         ) {
             const writeType = pluralToSingular(request.type);
-            const address = await host.packagelessAddress(
+            // [#43184, #44156] Every judgment of this block is asked of the
+            // rows that count for a request naming no package
+            // ({@link withoutHiddenRows}).
+            const counted = await withoutHiddenRows(host, writeType, request.name, itemDiscriminator(writeType, request.item), request.item);
+            const address = await counted.packagelessAddress(
                 writeType, request.name, itemDiscriminator(writeType, request.item),
             );
             // [ADR-0150 D4, ruling 6902014292] An action is keyed
@@ -891,7 +909,7 @@ export class ProtocolSaveFacet {
             // environment's own row on this object and every package's item
             // stays where it is ({@link packagelessActionKeyedAddress}).
             const keyed = await packagelessActionKeyedAddress(
-                host, writeType, request.name, request.item, address,
+                counted, writeType, request.name, request.item, address,
             );
             const environmentOwnAction = keyed === 'environment';
             // [#32605, epic ruling 6781691009] A name a disabled package also
@@ -917,13 +935,16 @@ export class ProtocolSaveFacet {
             // and rewrote that package's own item while the read refused it.
             // Beside the environment's own overlay too: the read refuses
             // there, so the save edits neither row.
-            if (!environmentOwnAction) await refuseBesideOwnItemHolders(host, request.type, writeType, request.name, member);
-            const served = environmentOwnAction
+            if (!environmentOwnAction) await refuseBesideOwnItemHolders(counted, request.type, writeType, request.name, member);
+            // [#43184] Not asked where the disabled package holds the name by
+            // rows alone, which `counted` leaves out: the registry still
+            // counts such a row, so the judgment would answer beside it.
+            const served = environmentOwnAction || (counted !== host && !shippedByDisabledPackage(host, writeType, request.name))
                 ? undefined
                 : (keyed !== undefined
-                    ? await servedPackagelessSaveAddress(host, writeType, request.name, member, keyed, true)
+                    ? await servedPackagelessSaveAddress(counted, writeType, request.name, member, keyed, true)
                     : undefined)
-                    ?? await servedPackagelessSaveAddress(host, writeType, request.name, member, address);
+                    ?? await servedPackagelessSaveAddress(counted, writeType, request.name, member, address);
             if (environmentOwnAction) {
                 // The package-unbound row: `packageId` stays empty.
             } else if (served !== undefined) {
@@ -936,7 +957,7 @@ export class ProtocolSaveFacet {
                     // hidden with them, and the save is refused, never
                     // written unseen ({@link packagelessHolderRefusal}).
                     const customizationRefusal = packagelessHolderRefusal(
-                        host, 'save', request.type, writeType, request.name, member, address,
+                        counted, 'save', request.type, writeType, request.name, member, address,
                     );
                     if (customizationRefusal) throw customizationRefusal;
                 }
@@ -945,8 +966,13 @@ export class ProtocolSaveFacet {
                 // row-held base, the save writes the base's row
                 // ({@link packagelessRowHeldBaseAddress}); otherwise refused
                 // naming every package the rows are bound to.
-                const base = await packagelessRowHeldBaseAddress(host, writeType, request.name, member);
-                if (base === undefined) throw packagelessAddressAmbiguityRefusal('save', request.type, request.name, address.candidates);
+                const base = await packagelessRowHeldBaseAddress(counted, writeType, request.name, member);
+                if (base === undefined) {
+                    throw packagelessAddressAmbiguityRefusal(
+                        'save', request.type, request.name, address.candidates,
+                        hiddenHolderOf(host.engine, writeType, request.name, address.candidates),
+                    );
+                }
                 request = { ...request, packageId: base };
             } else {
                 // [ADR-0150 D3/D5, red line 2, ruling A] …and the holders the
@@ -957,7 +983,7 @@ export class ProtocolSaveFacet {
                 // nor over the package-unbound row stored for it (their
                 // customization, hidden with them: the enable is the remedy).
                 const holderRefusal = packagelessHolderRefusal(
-                    host, 'save', request.type, writeType, request.name, itemDiscriminator(writeType, request.item), address,
+                    counted, 'save', request.type, writeType, request.name, itemDiscriminator(writeType, request.item), address,
                 );
                 if (holderRefusal) throw holderRefusal;
                 // [#35524] …and a named non-canonical member only a dependent
@@ -966,21 +992,27 @@ export class ProtocolSaveFacet {
                 // writes it ({@link packagelessRowHeldBaseAddress}), never the
                 // dependent's row the read does not serve there.
                 const base = address.candidates.length === 1
-                    ? await packagelessRowHeldBaseAddress(host, writeType, request.name, member)
+                    ? await packagelessRowHeldBaseAddress(counted, writeType, request.name, member)
                     : undefined;
-                const resolved = base ?? address.packageId;
+                // [Epic ruling 6781691009] …and, where the only rows at the
+                // address are the ones `counted` leaves out, the one enabled
+                // package that ships the item, never a new package-unbound
+                // row ({@link shipperBesideHiddenRows}).
+                const resolved = base ?? address.packageId
+                    ?? (counted === host || address.unbound ? null : await shipperBesideHiddenRows(host, writeType, request.name, member, request.item));
                 if (resolved !== null) request = { ...request, packageId: resolved };
             }
             // [#42953, ADR-0150 D3] …and, of every type, never a row a disable
             // hides ({@link disabledRowAddressRefusal}).
-            if (!environmentOwnAction) {
+            if (keyed !== 'environment') {
                 const disabledRefusal = disabledRowAddressRefusal(
-                    host, 'save', request.type, writeType, request.name, request.packageId ?? null, address,
+                    counted, 'save', request.type, writeType, request.name, request.packageId ?? null,
+                    keyed ?? address, keyed === undefined ? undefined : request.item,
                 );
                 if (disabledRefusal) throw disabledRefusal;
                 // [#43855] …nor one hidden with its disabled holders, or a new
                 // one no read would show ({@link hiddenWithDisabledHoldersRefusal}).
-                hiddenRefusal = hiddenWithDisabledHoldersRefusal(host, 'save', request.type, writeType, request.name, {
+                hiddenRefusal = hiddenWithDisabledHoldersRefusal(counted, 'save', request.type, writeType, request.name, {
                     target: request.packageId ?? null, candidates: address.candidates, unbound: address.unbound,
                 });
                 if (hiddenRefusal && request.packageId == null) throw hiddenRefusal;
@@ -1002,6 +1034,11 @@ export class ProtocolSaveFacet {
         // holders first: it wrote its draft at the row's package by the same
         // registration order, and publishing that draft rewrote the other
         // package's own item.
+        // [#43184] Each asked of the rows that count for a request naming no
+        // package ({@link withoutHiddenRows}), as the address itself is.
+        const counted = mode === 'draft' && request.packageId == null
+            ? await withoutHiddenRows(host, singularType, request.name, itemDiscriminator(singularType, request.item), request.item)
+            : host;
         if (
             mode === 'draft'
             && request.packageId == null
@@ -1009,7 +1046,7 @@ export class ProtocolSaveFacet {
             && request.writeFace !== 'package-duplicate'
         ) {
             await refuseBesideOwnItemHolders(
-                host, request.type, singularType, request.name, itemDiscriminator(singularType, request.item),
+                counted, request.type, singularType, request.name, itemDiscriminator(singularType, request.item),
             );
         }
         let draftAddress = mode === 'draft'
@@ -1041,7 +1078,7 @@ export class ProtocolSaveFacet {
         let followedBase: string | undefined;
         if (draftAddress !== undefined && (draftAddress.kind === 'ambiguous' || draftAddressFollowsRowHeldBase(draftAddress))) {
             const base = await packagelessRowHeldBaseAddress(
-                host, singularType, request.name, itemDiscriminator(singularType, request.item),
+                counted, singularType, request.name, itemDiscriminator(singularType, request.item),
             );
             if (base !== undefined) {
                 request = { ...request, packageId: base };
@@ -1049,36 +1086,15 @@ export class ProtocolSaveFacet {
                 followedBase = base;
             }
         }
-        // [#38753, ADR-0150 D3/D5, #32354] …or the one ENABLED holder the
-        // read naming no package counts, where the ambiguous draft address's
-        // rows are bound to a disabled package beside it
-        // ({@link soleEnabledRowHolder}): the read serves that holder's item
-        // and the bare publish save writes its row, so the draft save writes
-        // its draft, as without the disabled package, and the disabled
-        // package's rows stay where they are. Followed as the row-held base
-        // above is, so the two rules below judge the package it inherits.
-        // FROM (`main` 444dce61): refused `409` naming the disabled package
-        // and the enabled one.
+        // [ADR-0150 D4] …and an action whose object only disabled packages use
+        // the name on is held by none here, though an enabled package uses it on
+        // another object: refused as the publish-mode save above is.
         if (draftAddress?.kind === 'ambiguous') {
-            const sole = soleEnabledRowHolder(
-                host, singularType, request.name, itemDiscriminator(singularType, request.item), draftAddress.candidates,
-            );
-            if (sole !== undefined) {
-                request = { ...request, packageId: sole };
-                draftAddress = undefined;
-                followedBase = sole;
-            }
-        }
-        // [#34346, ADR-0150 D3/D5] …and an ambiguous draft address whose
-        // rows are bound to a disabled package too is refused naming the
-        // holders the read naming no package counts, never the disabled one
-        // ({@link disabledRowHoldersRefusal}); the repository's `409` named
-        // the rows' bindings.
-        if (draftAddress?.kind === 'ambiguous') {
-            const besideDisabled = disabledRowHoldersRefusal(
-                host, 'save', request.type, singularType, request.name, itemDiscriminator(singularType, request.item), draftAddress.candidates,
-            );
-            if (besideDisabled) throw besideDisabled;
+            const keyed = await packagelessActionKeyedAddress(counted, singularType, request.name, request.item, draftAddress);
+            const holder = typeof keyed === 'object' && everyHolderDisabled(counted, singularType, request.name, keyed.candidates, request.item)
+                ? keyed.candidates[0] : undefined;
+            const keyRefusal = holder && disabledDraftAddressRefusal(host, 'save', request.type, request.name, holder);
+            if (keyRefusal) throw keyRefusal;
         }
         // [ADR-0150 D4] The environment's own action draft is one slot per
         // name, and its per-item publish writes the one package-unbound row:
@@ -1086,7 +1102,7 @@ export class ProtocolSaveFacet {
         // ({@link environmentActionDraftSlotRefusal}).
         if (draftAddress !== undefined && draftAddress.kind !== 'ambiguous' && draftAddress.key === null && draftAddress.into === null) {
             const slotRefusal = await environmentActionDraftSlotRefusal(
-                host, singularType, request.name, itemDiscriminator(singularType, request.item), request.item,
+                counted, singularType, request.name, itemDiscriminator(singularType, request.item), request.item,
             );
             if (slotRefusal) throw slotRefusal;
         }
@@ -1100,12 +1116,12 @@ export class ProtocolSaveFacet {
         // the draft save is refused there too, with the enable as its remedy.
         if (draftAddress !== undefined && draftAddress.kind !== 'ambiguous') {
             const member = itemDiscriminator(singularType, request.item);
-            const active = await host.packagelessAddress(singularType, request.name, member, 'active');
+            const active = await counted.packagelessAddress(singularType, request.name, member, 'active');
             const stored = {
                 candidates: [...new Set([...active.candidates, ...draftAddress.drafts.candidates])],
                 unbound: active.unbound || draftAddress.drafts.unbound,
             };
-            const holderRefusal = packagelessHolderRefusal(host, 'save', request.type, singularType, request.name, member, stored);
+            const holderRefusal = packagelessHolderRefusal(counted, 'save', request.type, singularType, request.name, member, stored);
             if (holderRefusal) throw holderRefusal;
             // [#42826] …and, of every type, a draft that would still land in
             // a disabled package ({@link disabledDraftAddressRefusal}).
@@ -1113,7 +1129,7 @@ export class ProtocolSaveFacet {
             if (disabledRefusal) throw disabledRefusal;
             // [#43855] …or be hidden with its disabled holders
             // ({@link hiddenWithDisabledHoldersRefusal}).
-            hiddenRefusal = hiddenWithDisabledHoldersRefusal(host, 'save', request.type, singularType, request.name, {
+            hiddenRefusal = hiddenWithDisabledHoldersRefusal(counted, 'save', request.type, singularType, request.name, {
                 target: draftAddress.into, ...stored,
             });
             if (hiddenRefusal && draftAddress.into === null) throw hiddenRefusal;
@@ -1201,7 +1217,10 @@ export class ProtocolSaveFacet {
                     : [];
                 throw host.overlayPackageMismatchError(
                     request.name, layer.packageId, layer.ownerPackageId,
-                    { mode, storedPackages, namedNoPackage, strandedDrafts },
+                    {
+                        mode, storedPackages, namedNoPackage, strandedDrafts,
+                        ...(namedNoPackage ? { hidden: hiddenHolderOf(host.engine, singularType, request.name, [layer.packageId, layer.ownerPackageId]) } : {}),
+                    },
                 );
             }
             // [#29673] …and the layer the registry's own refusal of the BODY
@@ -1725,7 +1744,10 @@ export class ProtocolSaveFacet {
                         singularType, request.name, itemDiscriminator(singularType, request.item),
                     );
                     if (address.kind === 'ambiguous') {
-                        throw packagelessAddressAmbiguityRefusal('save', request.type, request.name, address.candidates);
+                        throw packagelessAddressAmbiguityRefusal(
+                            'save', request.type, request.name, address.candidates,
+                            hiddenHolderOf(host.engine, singularType, request.name, address.candidates),
+                        );
                     }
                     landsIn = address.into;
                 }
@@ -1760,7 +1782,7 @@ export class ProtocolSaveFacet {
             // `viewKind` onto it. See {@link viewContainerNameCollisionRefusal}.
             {
                 const containerCollision = await host.viewContainerNameCollisionRefusal(
-                    singularType, request.item, request.name, request.packageId,
+                    singularType, request.item, request.name, request.packageId, namedNoPackage,
                 );
                 if (containerCollision) throw containerCollision;
             }
@@ -1889,7 +1911,10 @@ export class ProtocolSaveFacet {
                     result = undefined;
                 }
                 if (result) {
-                    request.item = result.storable;
+                    // Judged in the canonical spelling; stored so too, but for
+                    // a setting its owner has not chosen yet.
+                    flowGateVerdictBody = result.storable;
+                    request.item = storableFlowBody(request.item, result.storable);
                     canonicalized = true;
                 }
             }
@@ -2383,7 +2408,10 @@ export class ProtocolSaveFacet {
                 ? followedBase ?? (draftAddress && draftAddress.kind !== 'ambiguous' ? draftAddress.into : null)
                 : request.packageId ?? null;
             if (typeof inheritedPackage === 'string' && inheritedPackage.length > 0) {
-                lateOverrideVerdict = host.overrideWriteVerdict({ ...request, packageId: inheritedPackage });
+                lateOverrideVerdict = host.overrideWriteVerdict({
+                    ...request, packageId: inheritedPackage,
+                    hidden: hiddenHolderOf(host.engine, request.type, request.name, [inheritedPackage]),
+                });
             }
         }
         if (lateOverrideVerdict.verdict === 'refuse') throw overrideWriteRefusalError(lateOverrideVerdict);
@@ -2407,7 +2435,7 @@ export class ProtocolSaveFacet {
         // conversions (W5, ruling 7380917604) keep their answers. See
         // {@link packagelessCreateRefusal}.
         const createRefusal = await packagelessCreateRefusal(
-            host, request, singularTypeForRepo, itemDiscriminator(singularTypeForRepo, request.item), intent, mode,
+            await withoutHiddenRows(host, singularTypeForRepo, request.name, itemDiscriminator(singularTypeForRepo, request.item)), request, singularTypeForRepo, itemDiscriminator(singularTypeForRepo, request.item), intent, mode,
         );
         if (createRefusal) throw createRefusal;
         // D1 (ADR-0070) — a brand-new, DB-only ("runtime-only") metadata
@@ -3605,7 +3633,11 @@ export class ProtocolSaveFacet {
  * package also holds: in the cells below, the address the read naming no
  * package serves, so the save writes the row the next read answers. A
  * disabled package holds nothing an address reaches, so it is never the
- * address and never named.
+ * address and never named. [#43184] Asked where a disabled package ships the
+ * name in code, or no row is hidden: beside an enabled holder, the rows a
+ * disabled package stores are already out of `address`
+ * ({@link withoutHiddenRows}), and with none left there the save itself takes
+ * the one enabled package that ships the name ({@link shipperBesideHiddenRows}).
  *
  *  - The read's own judgment first ({@link servedAddressJudgment}, the one
  *    #32183 and #32354 gave the reads): its served holder is the address; its
@@ -3614,19 +3646,12 @@ export class ProtocolSaveFacet {
  *  - Otherwise, when a disabled package is among the packages the stored rows
  *    are bound to (`address.candidates`, {@link packagelessAddress}), the
  *    address is judged over the enabled bindings: one is the address, two or
- *    more are refused naming them. With none left, the row the read serves:
- *    the package-unbound row when one is stored (the save edits it, as the
- *    read serves it), else the one enabled package that ships the name (the
- *    read's content package, {@link packagelessContentPackage}).
+ *    more are refused naming them. With none left, the package-unbound row
+ *    when one is stored (the save edits it, as the read serves it).
  *  - `undefined` leaves the address to {@link packagelessAddress} and
  *    {@link packagelessHolderRefusal}: no disabled holder, or one only
  *    disabled packages hold (no served holder to take the write; that judgment
  *    refuses it naming no package).
- *
- * [#34346] Two or more ENABLED packages hold the name and the stored rows
- * are bound to a disabled package and to exactly one of them: refused naming
- * the enabled holders, as the read refuses it. The enabled binding picked
- * that one package (the save answered 200).
  *
  * Without it the save door counted the disabled holder as a holder: over no
  * stored row it wrote a package-unbound row (an environment-own item that
@@ -3642,11 +3667,10 @@ async function servedPackagelessSaveAddress(
     /**
      * [ADR-0150 D4, ruling 6902014292] `address` is an action's address at
      * the body's object ({@link packagelessActionKeyedAddress}): some holder
-     * binds the name to another object. The read's by-name judgment and the
-     * by-name content package are not asked (they key the name, not the
-     * item), and with only disabled holders at the object the address is
-     * theirs, as `packagelessAddress` answers a name only disabled packages
-     * hold.
+     * binds the name to another object. The read's by-name judgment is not
+     * asked (it keys the name, not the item), and with only disabled holders
+     * at the object the address is theirs, as `packagelessAddress` answers a
+     * name only disabled packages hold.
      */
     atObject = false,
 ): Promise<{ packageId: string | null } | undefined> {
@@ -3654,81 +3678,27 @@ async function servedPackagelessSaveAddress(
     if (typeof registry?.isPackageDisabled !== 'function') return undefined;
     const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
     const judged = atObject ? undefined : await servedAddressJudgment(host, type, name, member);
-    if (judged?.kind === 'served') {
-        // [#44110] An own `dashboard`, `report` or `email_template` of a
-        // disabled package is a holder the registry counts. Beside it the
-        // served holder may store no row of its own, and the read then serves
-        // the package-unbound row at that holder's address: the save edits
-        // that row, and never writes the holder a new one.
-        //
-        // [#44110 R1] Only beside a disabled package's OWN item
-        // ({@link disabledCandidateHoldsOwnItem}, {@link isNameHolderRow}).
-        // The cell where two packages SHIP the name, the disabled one stores
-        // its shipped item (no name holder) and a package-unbound row exists
-        // is not this guard's: there the read serves the enabled shipper and
-        // the save binds the row to that holder, as on `main`. Without the
-        // own-item check the guard also moved that write onto the unbound row.
-        const editsUnbound = address.unbound && isNameHolderType(type) && !isOwnPackageItemType(type)
-            && !address.candidates.includes(judged.packageId)
-            && await disabledCandidateHoldsOwnItem(host, type, name, address.candidates, disabled);
-        return { packageId: editsUnbound ? null : judged.packageId };
-    }
+    if (judged?.kind === 'served') return { packageId: judged.packageId };
+    // The ids of a refusal are the holders of the name: a pair of a disabled one is not named.
+    const refusal = (ids: readonly string[]): Error => packagelessAddressAmbiguityRefusal(
+        'save', type, name, ids, hiddenHolderOf(host.engine, type, name, [...ids, ...address.candidates]),
+    );
     if (judged?.kind === 'refused') {
         const served = judged.error.refusal.candidates
             .map((candidate) => (candidate as { packageId?: unknown }).packageId)
             .filter((id): id is string => typeof id === 'string');
-        throw packagelessAddressAmbiguityRefusal('save', type, name, served);
+        throw refusal(served);
     }
     if (!address.candidates.some(disabled)) return undefined;
     const enabled = address.candidates.filter((id) => !disabled(id));
-    if (enabled.length > 1) throw packagelessAddressAmbiguityRefusal('save', type, name, enabled);
-    // [#34346, ADR-0150 D5] …and where the rows name one enabled package but
-    // two or more enabled packages hold the name (they ship it), the bare
-    // read refuses naming those, so the save does too: the one row's binding
-    // wrote that package's row. A package-unbound row at the address is the
-    // row the write edits, as with no disabled holder.
-    if (!address.unbound && !atObject) {
-        const enabledHolders = enabledHoldersRefusal(registry as HolderRegistry, 'save', type, type, name, member);
-        if (enabledHolders) throw enabledHolders;
-    }
+    if (enabled.length > 1) throw refusal(enabled);
     if (enabled.length === 1) return { packageId: enabled[0] ?? null };
     if (address.unbound) return { packageId: null };
     if (atObject) {
-        if (address.candidates.length > 1) throw packagelessAddressAmbiguityRefusal('save', type, name, address.candidates);
+        if (address.candidates.length > 1) throw refusal(address.candidates);
         return { packageId: address.candidates[0] ?? null };
     }
-    const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => !disabled(id));
-    const content = packagelessContentPackage({ packageId: null, candidates: [] }, shippers.map((id) => ({ _packageId: id })));
-    return typeof content === 'string' ? { packageId: content } : undefined;
-}
-
-/**
- * [#44110 R1] Beside the served holder, does a DISABLED candidate hold the
- * name as its OWN item — a name holder row ({@link isNameHolderRow}) — rather
- * than as its shipped item? The `editsUnbound` guard in
- * {@link servedPackagelessSaveAddress} moves the save onto the
- * package-unbound row only there. Where two packages ship the name and the
- * disabled candidate's stored row is its shipped item, the row is no name
- * holder, so the save binds the row to the served holder, as on `main`.
- */
-async function disabledCandidateHoldsOwnItem(
-    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
-    type: string, name: string, candidates: readonly string[], disabled: (id: string) => boolean,
-): Promise<boolean> {
-    if (!candidates.some(disabled)) return false;
-    let activeRows: readonly StoredOverlayRow[];
-    try {
-        activeRows = await host.readItemActiveRows(type, name);
-    } catch (error) {
-        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
-        return false;
-    }
-    const shippers = ownItemShippersOf(host.engine, type, name);
-    return activeRows.some((row) => {
-        const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
-        return packageId !== undefined && disabled(packageId) && candidates.includes(packageId)
-            && isNameHolderRow(host.engine, type, name, row, shippers);
-    });
+    return undefined;
 }
 
 /**
@@ -3758,7 +3728,7 @@ async function disabledCandidateHoldsOwnItem(
  *    object.
  */
 async function packagelessActionKeyedAddress(
-    host: Pick<ProtocolHost, 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    host: Pick<ProtocolHost, 'engine' | 'packagelessAddress' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
     type: string, name: string, item: unknown,
     address: { readonly candidates: readonly string[] },
 ): Promise<'environment' | Awaited<ReturnType<ProtocolHost['packagelessAddress']>> | undefined> {
@@ -3777,7 +3747,7 @@ async function packagelessActionKeyedAddress(
         // holder's customization there is refused, never moved.
         const slot = activeRows.filter((row) => !isPackageBoundRow(row));
         for (const row of slot) {
-            const refusal = environmentActionSlotRefusal('active', type, name, item, storedBodyOf(row.metadata), activeRows);
+            const refusal = environmentActionSlotRefusal('active', type, name, item, storedBodyOf(row.metadata), activeRows, 'save', slotHolderOf(host, type, name, activeRows));
             if (refusal) throw refusal;
         }
         return 'environment';
@@ -3807,7 +3777,8 @@ function storedBodyOf(metadata: unknown): unknown {
  * environment keeps one package-unbound row and one draft per action name, so
  * the write would move that customization off the holder's object, which the
  * ruling forbids ("P's item on A is untouched"). `409 RESOURCE_CONFLICT`,
- * with no new code. `undefined` when the stored row or draft is the
+ * with no new code. [ADR-0150 D3] `hidden` states which holders the sentence
+ * may not name. `undefined` when the stored row or draft is the
  * environment's own (bound to an object no holder binds): the write rewrites
  * it onto the body's object, as a save of a name no package holds does.
  */
@@ -3818,7 +3789,8 @@ export function environmentActionSlotRefusal(
     item: unknown,
     storedBody: unknown,
     activeRows: ReadonlyArray<{ package_id?: unknown; metadata?: unknown }>,
-    verb: 'save' | 'publish' | 'draft-save' = 'save',
+    verb: 'save' | 'publish' | 'draft-save',
+    hidden: HiddenHolderOf | undefined,
 ): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
     const holders = actionCustomizationHoldersOf(storedBody, activeRows);
     if (holders.length === 0) return undefined;
@@ -3830,14 +3802,21 @@ export function environmentActionSlotRefusal(
     const err = new Error(
         `Cannot ${door} ${type} '${name}' naming no package ${where(boundObjectOf(item))}: the environment keeps one `
         + `package-less ${slot} of this name, and the stored one (${stored}) is the customization of `
-        + `${holders.map((id) => `'${id}'`).join(', ')}, so ${mover} would move it. Nothing was written. `
-        + `To edit that customization, save it ${stored === 'unreadable' ? 'naming the package' : stored}; for the `
+        + `${holdersPhrase(holders, hidden)}, so ${mover} would move it. Nothing was written. `
+        + `To edit that customization, ${holders.every((id) => hidden?.(id) !== undefined) ? `enable that package first (${ENABLE_PACKAGE}) and ` : ''}save it ${stored === 'unreadable' ? 'naming the package' : stored}; for the `
         + `environment's own ${type} ${where(boundObjectOf(item))}, `
         + `${verb === 'publish' ? 'discard this draft and save it under another name' : 'use another name'}.`,
     ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     err.code = 'RESOURCE_CONFLICT';
     err.status = 409;
     return err;
+}
+
+/** {@link hiddenHolderOf} over the packages an action's active rows are bound to: what {@link environmentActionSlotRefusal} may not name. */
+function slotHolderOf(
+    host: Pick<ProtocolHost, 'engine'>, type: string, name: string, activeRows: ReadonlyArray<{ package_id?: unknown }>,
+): HiddenHolderOf | undefined {
+    return hiddenHolderOf(host.engine, type, name, activeRows.filter(isPackageBoundRow).map((row) => String(row.package_id)));
 }
 
 /**
@@ -3850,7 +3829,7 @@ export function environmentActionSlotRefusal(
  * own, and when neither is a holder's customization.
  */
 async function environmentActionDraftSlotRefusal(
-    host: Pick<ProtocolHost, 'getOverlayRepo' | 'readItemActiveRows'>,
+    host: Pick<ProtocolHost, 'engine' | 'getOverlayRepo' | 'readItemActiveRows'>,
     type: string, name: string, member: string | undefined, item: unknown,
 ): Promise<(Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined> {
     if (type !== 'action') return undefined;
@@ -3862,11 +3841,13 @@ async function environmentActionDraftSlotRefusal(
         { state: 'draft', packageId: null, ...(member !== undefined ? { member } : {}) },
     );
     if (stored) {
-        const draftRefusal = environmentActionSlotRefusal('draft', type, name, item, stored.body, activeRows);
+        const draftRefusal = environmentActionSlotRefusal('draft', type, name, item, stored.body, activeRows, 'save', slotHolderOf(host, type, name, activeRows));
         if (draftRefusal) return draftRefusal;
     }
     for (const row of activeRows.filter((candidate) => !isPackageBoundRow(candidate))) {
-        const rowRefusal = environmentActionSlotRefusal('active', type, name, item, storedBodyOf(row.metadata), activeRows, 'draft-save');
+        const rowRefusal = environmentActionSlotRefusal(
+            'active', type, name, item, storedBodyOf(row.metadata), activeRows, 'draft-save', slotHolderOf(host, type, name, activeRows),
+        );
         if (rowRefusal) return rowRefusal;
     }
     return undefined;
@@ -3882,14 +3863,16 @@ async function environmentActionDraftSlotRefusal(
  * when the stored package-unbound row is the environment's own.
  */
 export async function environmentActionPublishSlotRefusal(
-    host: Pick<ProtocolHost, 'readItemActiveRows'>,
+    host: Pick<ProtocolHost, 'engine' | 'readItemActiveRows'>,
     type: string, name: string, draftBody: unknown,
 ): Promise<(Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined> {
     if (type !== 'action' || draftBody === undefined) return undefined;
     const activeRows = await host.readItemActiveRows(type, name);
     if (!actionHeldOnlyOnOtherObjects(type, draftBody, activeRows)) return undefined;
     for (const row of activeRows.filter((candidate) => !isPackageBoundRow(candidate))) {
-        const refusal = environmentActionSlotRefusal('active', type, name, draftBody, storedBodyOf(row.metadata), activeRows, 'publish');
+        const refusal = environmentActionSlotRefusal(
+            'active', type, name, draftBody, storedBodyOf(row.metadata), activeRows, 'publish', slotHolderOf(host, type, name, activeRows),
+        );
         if (refusal) return refusal;
     }
     return undefined;
@@ -4105,7 +4088,7 @@ export async function packagelessRowHeldBaseDraftAddress(
 ): Promise<Awaited<ReturnType<ProtocolHost['packagelessDraftAddress']>>> {
     const address = await pending;
     if (address.kind === 'ambiguous' || !draftAddressFollowsRowHeldBase(address)) return address;
-    const base = await packagelessRowHeldBaseAddress(host, type, name, member);
+    const base = await packagelessRowHeldBaseAddress(await withoutHiddenRows(host, type, name, member), type, name, member);
     if (base === undefined) return address;
     return { kind: address.drafts.candidates.includes(base) ? 'draft' : 'none', key: base, into: base, drafts: address.drafts };
 }
@@ -4139,10 +4122,8 @@ export async function besideOwnItemHoldersRefusal(
 ): Promise<(Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined> {
     const ownItems = await ownItemHoldersRefusal(host, type, name, member);
     if (!ownItems) return undefined;
-    return packagelessAddressAmbiguityRefusal(
-        verb, requestType, name,
-        ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
-    );
+    const holders = ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : []));
+    return packagelessAddressAmbiguityRefusal(verb, requestType, name, holders, hiddenHolderOf(host.engine, type, name, holders));
 }
 
 /**
@@ -4157,14 +4138,18 @@ export function everyHolderDisabled(
     type: string,
     name: string,
     candidates: readonly string[],
+    /** The body of an `action`, judged at its key `(object, name)` (ADR-0150 D4): `candidates` are the rows' packages there. */
+    atKeyOf?: unknown,
 ): boolean {
     const registry = host.engine?.registry as HolderRegistry | undefined;
     if (typeof registry?.packageScopedHoldersOf !== 'function' || typeof registry.isPackageDisabled !== 'function') return false;
     const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
-    const known = [...new Set([
-        ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
-        ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
-    ])];
+    const known = [...new Set(atKeyOf === undefined
+        ? [
+            ...(registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? []),
+            ...shippingPackageIds(host.shippedArtifactsOf(type, name)),
+        ]
+        : [...actionKeyHoldersOf(registry, name, atKeyOf), ...candidates])];
     const installed = installedManifestsOfEngine(host.engine);
     const disabledHoldersPair = (id: string): boolean => known.some((holder) => disabled(holder) && pairsOf(holder, installed).includes(id));
     const every = [...new Set([...known, ...candidates])];
@@ -4216,16 +4201,8 @@ export function everyHolderDisabled(
  *    leave to the write), a type the registry does not read by package, or a
  *    registry without the reads.
  *
- * [#34346] With two or more ENABLED shippers and a disabled holder, the draft
- * save, the delete and the draft discard take their address from the rows, so
- * their refusal of rows bound to two or more packages is judged by
- * {@link disabledRowHoldersRefusal}, which never names the disabled package.
- *
- * [#38753] With ONE enabled holder and the rows bound to it and to a disabled
- * package, the draft save, the delete and the draft discard act at that
- * holder's address first (`soleEnabledRowHolder`), where the read serves it
- * and the publish save writes its row, so none of them reaches that refusal
- * or names the disabled package.
+ * [#43184] While an enabled package holds the name, `address` carries no row
+ * a disabled package's hold hides ({@link withoutHiddenRows}).
  */
 export function packagelessHolderRefusal(
     host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
@@ -4262,7 +4239,7 @@ export function packagelessHolderRefusal(
     // as it was (the write edits that row); only the disabled-holders
     // judgment below reads past it.
     if (arms === 'all' && verb !== 'rollback' && !address.unbound) {
-        const enabledHolders = enabledHoldersRefusal(registry, verb, shownType, type, name, member);
+        const enabledHolders = enabledHoldersRefusal(host, registry, verb, shownType, type, name, member, address.candidates);
         if (enabledHolders) return enabledHolders;
     }
     if (!everyHolderDisabled(host, type, name, address.candidates)) return undefined;
@@ -4288,11 +4265,8 @@ export function packagelessHolderRefusal(
  *    `position`, `translation`, `doc` and others), which it never judges;
  *  - a type it does read by package (`app`, `skill`, `dashboard` and others),
  *    where the registry holds the environment's own item beside the disabled
- *    package's published row, or an enabled package's item with no stored
- *    row: that one finds a holder to serve, but the draft address is still
- *    the disabled package's. (Beside an enabled holder the discard acts at
- *    that holder's address and never asks this, `soleEnabledRowHolder`; an
- *    item a managed package ships is refused earlier, `NOT_OVERRIDABLE`.)
+ *    package's published row. (Beside an enabled package's item the draft
+ *    address is never a disabled package's, {@link withoutHiddenRows}.)
  *
  * A package-unbound draft beside the disabled package's published row is
  * served by the draft read, but the save adopts it into that package, so the
@@ -4363,17 +4337,24 @@ export function disabledRowAddressRefusal(
     name: string,
     packageId: string | null,
     address: { readonly candidates: readonly string[]; readonly unbound: boolean },
+    /**
+     * [#44156, ADR-0150 D4] The body of an `action` some holder uses on
+     * another object: `address` is the rows' at the body's object, and the
+     * holders there decide, as the read does, never the enabled one elsewhere.
+     */
+    atKeyOf?: unknown,
 ): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
     if (type === 'package') return undefined;
     const registry = host.engine?.registry as HolderRegistry | undefined;
     if (packageId === null) {
         return address.unbound && address.candidates.some((id) => registry?.isPackageDisabled?.(id) === true)
-            && everyHolderDisabled(host, type, name, address.candidates)
+            && everyHolderDisabled(host, type, name, address.candidates, atKeyOf)
             && (type !== 'object' || isObjectOfDisabledPackage(registry, name))
             ? disabledHoldersCustomizationRefusal(verb, shownType, name)
             : undefined;
     }
-    if (registry?.isPackageDisabled?.(packageId) !== true) return undefined;
+    if (registry?.isPackageDisabled?.(packageId) !== true
+        && (atKeyOf === undefined || !everyHolderDisabled(host, type, name, address.candidates, atKeyOf))) return undefined;
     const outcome = `Nothing was written. The row of ${shownType} '${name}' that a ${verb} naming no package `
         + `reaches belongs to a disabled package, and no read shows it until that package is enabled.`;
     const err = new Error(verb === 'rollback' && !isPackageAddressedHistoryMetaType(type)
@@ -4393,15 +4374,20 @@ export function disabledRowAddressRefusal(
  * packages hold (`resolveItem` naming no package, the judgment the by-name
  * read asks before any layer), restated as the write's refusal naming those
  * packages; `undefined` when the resolver serves the name or the registry
- * cannot judge it. A disabled package is never among them (ADR-0150 D3).
+ * cannot judge it. A disabled package is never among them (ADR-0150 D3), nor
+ * is ([#43184]) a disabled package's customization pair that ships no item of
+ * the name and binds none of the counted rows (`bound`): the registry may hold
+ * it by a row hidden with that package.
  */
 function enabledHoldersRefusal(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
     registry: HolderRegistry,
     verb: Exclude<DisabledHoldersWriteVerb, 'rollback'>,
     shownType: string,
     type: string,
     name: string,
     member: string | undefined,
+    bound: readonly string[],
 ): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
     if (typeof registry.resolveItem !== 'function') return undefined;
     try {
@@ -4409,54 +4395,16 @@ function enabledHoldersRefusal(
     } catch (error) {
         const refusal = packageScopedRefusalOf(error);
         if (refusal === undefined) throw error;
-        const held = refusal.reason === 'ambiguous-in-environment'
+        const named = refusal.reason === 'ambiguous-in-environment'
             ? refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : []))
             : [];
-        if (held.length > 1) return packagelessAddressAmbiguityRefusal(verb, shownType, name, held);
+        const shippers = shippingPackageIds(host.shippedArtifactsOf(type, name));
+        const held = named.filter((id) => bound.includes(id) || shippers.has(id) || !isPairOfDisabledPackage(host.engine, id));
+        if (held.length > 1) {
+            return packagelessAddressAmbiguityRefusal(verb, shownType, name, held, hiddenHolderOf(host.engine, type, name, [...held, ...bound]));
+        }
     }
     return undefined;
-}
-
-/**
- * [#34346, ADR-0150 D3/D5] The refusal a write naming no package gives where
- * the item's stored rows are bound to a disabled package and its address is
- * otherwise judged from those rows alone (the draft save's ambiguous draft
- * address, the delete's and the draft discard's rows). The holders are the
- * ones the read naming no package counts, never the disabled package:
- *
- *  - two or more ENABLED packages hold the name in the registry: the
- *    package-scoped resolver's refusal naming them
- *    ({@link enabledHoldersRefusal}), as the bare read refuses it;
- *  - else two or more enabled packages the rows are bound to: refused
- *    naming only those;
- *  - `undefined` otherwise (no row bound to a disabled package, a type the
- *    registry does not read by package, the environment's own item, or one
- *    enabled holder or none): the door answers as before.
- *
- * The refusal named the rows' bindings, the disabled package among them,
- * while the read refused naming the enabled holders.
- */
-export function disabledRowHoldersRefusal(
-    host: Pick<ProtocolHost, 'engine'>,
-    verb: Exclude<DisabledHoldersWriteVerb, 'rollback'>,
-    shownType: string,
-    type: string,
-    name: string,
-    member: string | undefined,
-    candidates: readonly string[],
-): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
-    const registry = host.engine?.registry as HolderRegistry | undefined;
-    if (typeof registry?.isPackageDisabled !== 'function') return undefined;
-    if (typeof registry.readsByPackage !== 'function' || registry.readsByPackage(type) !== true) return undefined;
-    const disabled = (id: string): boolean => registry.isPackageDisabled?.(id) === true;
-    if (!candidates.some(disabled)) return undefined;
-    if (typeof registry.getEnvironmentScopedItem === 'function' && registry.getEnvironmentScopedItem(type, name, member) !== undefined) {
-        return undefined;
-    }
-    const enabledHolders = enabledHoldersRefusal(registry, verb, shownType, type, name, member);
-    if (enabledHolders) return enabledHolders;
-    const enabled = candidates.filter((id) => !disabled(id));
-    return enabled.length > 1 ? packagelessAddressAmbiguityRefusal(verb, shownType, name, enabled) : undefined;
 }
 
 /** The registry reads {@link packagelessHolderRefusal} and the two refusals above ask, each optional-called. */

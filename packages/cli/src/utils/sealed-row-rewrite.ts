@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { AuditRedactionSeal } from '@objectstack/plugin-audit';
+import type { AuditRedactionSeal, RedactionAmender } from '@objectstack/plugin-audit';
 import { composeRedactionSeal } from './audit-redaction-seal.js';
 import { underAuditSealLock } from './audit-seal-lock.js';
 import { buildDataMigrationPlugins } from './data-migration-plugins.js';
@@ -19,8 +19,13 @@ import { bootSchemaStack, type SchemaStack } from './schema-migrate.js';
  *
  * The migration's own boot holds the app's objects and no plugin of the host,
  * so it holds neither the ledger's crypto nor the host's checkpoint signer.
- * {@link rewriteSealedObjects} boots the composition those commands use, for
+ * {@link bootForSealedObjects} boots the composition those commands use, for
  * these objects alone; every other object keeps the migration's own boot.
+ *
+ * That boot also composes the apps installed on the deployment (`os package
+ * install`, Setup), as the migration's own boot does and as `os audit verify`
+ * does: a sealed object one of them declares is a candidate there, and a boot
+ * that did not register it would stop the whole run over it, dry run included.
  */
 
 /** What became of one row: rewritten (with or without an amendment), or refused and why. */
@@ -31,7 +36,8 @@ export type SealedRowRewrite = (object: string, id: string, patch: Readonly<Reco
 
 type Engine = AuditRedactionSeal['engine'];
 type Row = Record<string, unknown>;
-interface RowDriver {
+/** The raw rows of an object's store, no engine read or write between. */
+export interface RowDriver {
   find(object: string, query: Record<string, unknown>): Promise<Row[]>;
   update(object: string, id: string, data: Row, options?: Record<string, unknown>): Promise<unknown>;
 }
@@ -49,11 +55,8 @@ export interface SealedObjectsRun<T> {
   refusedLine(refused: number): string;
 }
 
-/**
- * Boot the host for its declarations and run `walk` over `objects`, under the
- * audit seal lock on `--apply`. The caller shuts its own stack down first.
- */
-export async function rewriteSealedObjects<T>(options: {
+/** What {@link bootForSealedObjects} takes, whatever its walk does with the rows. */
+export interface SealedObjectsBoot {
   /** The migration, as each amendment names it (`rewritten_by`). */
   readonly command: string;
   readonly objects: readonly string[];
@@ -61,22 +64,45 @@ export async function rewriteSealedObjects<T>(options: {
   readonly sealerStopped: boolean;
   readonly jsonOutput: boolean;
   readonly databaseUrl: string | undefined;
+  /**
+   * What the migration's own boot composes beyond the common set, and its
+   * write needs here too: `audit` arms the audit trail of each write,
+   * `storage` the file store and its ownership hooks.
+   */
+  readonly plugins?: { readonly audit?: boolean; readonly storage?: boolean };
   warn(line: string): void;
-  walk(stack: SchemaStack, rewrite: SealedRowRewrite): Promise<T>;
-}): Promise<SealedObjectsRun<T>> {
-  const { command, objects, apply, warn } = options;
+}
+
+const nameOf = (plugin: unknown): unknown => (plugin as { name?: unknown }).name;
+
+/**
+ * Boot the host for its declarations and run `walk` over `objects`, under the
+ * audit seal lock on `--apply`. The caller shuts its own stack down first.
+ */
+export async function bootForSealedObjects<T>(
+  options: SealedObjectsBoot,
+  walk: (stack: SchemaStack, engine: Engine, amender: RedactionAmender) => Promise<T>,
+): Promise<SealedObjectsRun<T>> {
+  const { command, objects, apply, warn, plugins = {} } = options;
   const { AuditPlugin, RedactionAmender } = await import('@objectstack/plugin-audit');
   const redaction = await composeRedactionSeal();
+  // The storage arm composes the settings service as the redaction seal does: the seal's own is kept.
+  const composed = new Set(redaction.plugins.map(nameOf));
+  const migration = (await buildDataMigrationPlugins(plugins)).filter((plugin) => !composed.has(nameOf(plugin)));
   const stack = await bootSchemaStack({
     jsonOutput: options.jsonOutput,
     databaseUrl: options.databaseUrl,
-    // The audit plugin for its objects only: the migration writes no audit row, as on its own boot.
     extraPlugins: [
-      ...(await buildDataMigrationPlugins()),
-      composeProviderForDeclarations(new AuditPlugin({ armSealer: false })),
-      ...redaction.plugins,
+      // Settings before the file store, which reads its adapter from them.
+      ...(plugins.storage ? redaction.plugins : []),
+      ...migration,
+      // The audit plugin for its objects only, where the migration's own boot writes no audit row either.
+      ...(plugins.audit ? [] : [composeProviderForDeclarations(new AuditPlugin({ armSealer: false }))]),
+      ...(plugins.storage ? [] : redaction.plugins),
     ],
     ...sealedRewriteBoot(apply),
+    // The installed apps, whose sealed objects the migration's own boot walks too.
+    composeInstalledPackages: true,
   });
   try {
     const engine = stack.kernel.getService('objectql') as Engine & { getObject(name: string): unknown };
@@ -91,22 +117,29 @@ export async function rewriteSealedObjects<T>(options: {
     const { result, lostLock } = await underAuditSealLock(
       engine,
       { apply, sealerStopped: options.sealerStopped, objects, warn },
-      () => options.walk(stack, async (object, id, patch) => {
-        const driver = engine.getDriverForObject(object) as unknown as RowDriver;
-        const [row] = await driver.find(object, { where: { id }, limit: 1 });
-        const decision = await amender.decide(object, id, patch, { find: async () => (row ? [row] : []) });
-        if (decision.kind === 'refused') return { refused: decision.reason };
-        if (apply) {
-          await amender.write(object, decision);
-          // Through the driver, and with the row's own `updated_at`: every
-          // column the amendment does not name must stay what was sealed.
-          await driver.update(object, id, { ...patch, ...(row?.updated_at == null ? {} : { updated_at: row.updated_at }) }, { preserveAudit: true });
-        }
-        return { amended: decision.kind === 'amend' };
-      }),
+      () => walk(stack, engine, amender),
     );
     return { result, signing, lostLock, refusedLine: (refused) => redaction.refusedLine(refused) };
   } finally {
     await stack.shutdown();
   }
+}
+
+/** {@link bootForSealedObjects}, for a walk whose patch is all that its write changes. */
+export function rewriteSealedObjects<T>(options: SealedObjectsBoot & {
+  walk(stack: SchemaStack, rewrite: SealedRowRewrite): Promise<T>;
+}): Promise<SealedObjectsRun<T>> {
+  return bootForSealedObjects(options, (stack, engine, amender) => options.walk(stack, async (object, id, patch) => {
+    const driver = engine.getDriverForObject(object) as unknown as RowDriver;
+    const [row] = await driver.find(object, { where: { id }, limit: 1 });
+    const decision = await amender.decide(object, id, patch, { find: async () => (row ? [row] : []) });
+    if (decision.kind === 'refused') return { refused: decision.reason };
+    if (options.apply) {
+      await amender.write(object, decision);
+      // Through the driver, and with the row's own `updated_at`: every
+      // column the amendment does not name must stay what was sealed.
+      await driver.update(object, id, { ...patch, ...(row?.updated_at == null ? {} : { updated_at: row.updated_at }) }, { preserveAudit: true });
+    }
+    return { amended: decision.kind === 'amend' };
+  }));
 }

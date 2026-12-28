@@ -292,12 +292,13 @@ export type FlowResponseOutcome<S = unknown> =
          * (`AutomationResult.refusalMessage`); there is deliberately no alias
          * chain hunting for it elsewhere (commandment #0.1).
          *
-         * `''` when the producer sent none. `outcome: 'refused'` with no
-         * `message` is refused at the authoring door by the spec's `end`
-         * config, so an empty string here is an engine defect, not an
-         * authorable shape — and the disposition it selects (Close only, no
-         * completion toast) is a fact about the STATUS, so it must not depend
-         * on whether the sentence arrived.
+         * `''` when the producer sent none. The spec's `end` config refuses
+         * `outcome: 'refused'` with no `message`, but the engine leaves the
+         * sentence off when it names a value a failed step owed (`strategy:
+         * 'continue_on_error'`, #45767): the run is still refused. The
+         * disposition it selects (Close only, no completion toast) is a fact
+         * about the STATUS, so it must not depend on whether the sentence
+         * arrived.
          */
         message: string;
         data: FlowRunResult;
@@ -933,7 +934,14 @@ export function judgeFlowLaunch<S = unknown>(
 ): FlowLaunchJudgement<S> {
     switch (outcome.kind) {
         case 'failed':
-            return { result: { success: false, error: outcome.error }, refresh: false };
+            return {
+                result: {
+                    success: false,
+                    error: outcome.error,
+                    ...(outcome.recordNotFound ? { recordNotFound: true as const } : {}),
+                },
+                refresh: false,
+            };
         case 'paused':
             return {
                 result: { success: true, silent: true, handedOff: true },

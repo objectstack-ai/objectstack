@@ -159,7 +159,7 @@ async function boot(root: string, env: string | undefined, { ships, booted = [],
   const store = (body: Body, packageId: string | null = null) => engine.insert('sys_metadata', {
     type: 'form', name: body.name, namespace: 'default', package_id: packageId, scope: 'platform', strategy: 'merge', state: 'active', version: 1, metadata: JSON.stringify(body),
   }, { context: { isSystem: true } } as never);
-  return { engine, protocol, install, stop, read, reads, doors, store };
+  return { kernel, engine, protocol, install, stop, read, reads, doors, store };
 }
 type Server = Awaited<ReturnType<typeof boot>>;
 
@@ -354,6 +354,38 @@ describe.each(KERNELS)('[#44485] the stored form after the app that shipped the 
       });
       const expected = { bare: everywhere('stored@-'), at: { read: 'stored@-', list: 'no alpha' } };
       expect({ running, restart }).toEqual({ running: expected, restart: expected });
+    }, LIMIT);
+  });
+});
+
+/**
+ * [#45730] The app is uninstalled on the running server, with no stored form:
+ * the read by name and the list stop serving its own form at once, wherever
+ * the app came from, and the metadata service holds no item of the app, of any
+ * type. The service kept the booted app's registrations after the registry
+ * withdrew the app, so a booted app's form was served until a restart, where an
+ * app installed on the running server answered 404.
+ */
+describe.each(KERNELS)('[#45730] the app\'s own items after it is uninstalled on the running server: $kernel', ({ env }) => {
+  describe.each(ARRIVALS)('$arrival', ({ booted, installs }) => {
+    it('the read by name and the list serve none of its items, and the metadata service holds none, with no restart', async () => {
+      const { running } = await runThenRestart(env, { ships: ONE, booted, installs }, async (server) => {
+        type Bindings = { items: Array<{ name: string; packageId: string | null }> };
+        const metadata = server.kernel.getService<{ getRegisteredTypes(): Promise<string[]>; listPackageBindings(type: string): Promise<Bindings> }>('metadata');
+        const held = async () => {
+          const out: string[] = [];
+          for (const type of await metadata.getRegisteredTypes()) {
+            for (const item of (await metadata.listPackageBindings(type)).items) if (item.packageId === ALPHA) out.push(`${type}/${item.name}`);
+          }
+          return out.sort();
+        };
+        const before = { reads: await server.reads(ALPHA), held: await held() };
+        server.engine.registry.uninstallPackage(ALPHA);
+        const { at, bare } = await server.reads(ALPHA);
+        return { before: before.reads.bare.read, heldBefore: before.held.length > 0 === (booted.length > 0), at: { read: at.read, list: at.list }, bare: { read: bare.read, list: bare.list }, held: await held() };
+      });
+      const gone = { read: '404 RESOURCE_NOT_FOUND', list: 'none' };
+      expect(running).toEqual({ before: 'alpha own@alpha', heldBefore: true, at: gone, bare: gone, held: [] });
     }, LIMIT);
   });
 });

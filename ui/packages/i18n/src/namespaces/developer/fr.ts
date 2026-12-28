@@ -83,6 +83,7 @@ const fr = {
         runFlow: 'Exécuter le flux',
         failed: 'Échec',
         waitingForInput: 'En attente de saisie',
+        completedWithFailures: 'terminée, étapes en échec : {{failed}}',
         result: 'Résultat',
         pausedAtScreen: 'Cette exécution est en pause sur l’écran {{node}}.',
         continueRun: 'Reprendre l’exécution',

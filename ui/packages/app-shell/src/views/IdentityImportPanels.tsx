@@ -14,6 +14,7 @@ import { Columns3, Download, KeyRound, LogIn, ShieldAlert, TriangleAlert } from 
 import type { ImportRecordsResult } from '@object-ui/types';
 import type { ImportWizardProps } from '@object-ui/plugin-grid';
 import { useSafeTranslate } from '@object-ui/i18n';
+import { useGridImportNamespace } from '@object-ui/i18n/namespaces/grid-import';
 import { csvBlob, resolveFieldAffordance } from '@object-ui/core';
 import { importTargetFields, type ImportFieldPerms } from './importTargetFields.js';
 import {
@@ -160,6 +161,20 @@ export function IdentityImportResultExtra({
   );
 }
 
+/**
+ * The Business Unit target's label, for the one identity word the wizard takes
+ * as a prop (`identityImportFields`) rather than in a slot it draws.
+ * `console.identityImport.*` is in the wizard's own lazy catalogue
+ * (objectstack#46053), which the page that opens the wizard is outside of. This
+ * asks for that catalogue and hands the label again once it has landed; until
+ * then the wizard draws no field, so the English default is never on the screen.
+ */
+export function IdentityImportUnitLabel({ children }: { children: (businessUnitLabel: string) => React.ReactNode }) {
+  useGridImportNamespace();
+  const t = useSafeTranslate();
+  return <>{children(t('console.identityImport.notSaved.businessUnit', 'Business Unit'))}</>;
+}
+
 /** Users who were imported while an added field, the business unit, a position
  *  or the manager on their row was not saved as the row asks. The wizard's own error list holds failed rows only,
  *  so nothing else on the screen says it. */
@@ -181,8 +196,12 @@ function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?:
     switchedOff: t('console.identityImport.notSaved.switchedOff', 'the business unit is switched off'),
     membershipEnded: t('console.identityImport.notSaved.membershipEnded', 'the user was in it before and that membership has ended; change its Effective To date to place them again'),
     unitNotAssigned: t('console.identityImport.notSaved.unitNotAssigned', 'the business unit was not assigned'),
-    heldElsewhere: t('console.identityImport.notSaved.heldElsewhere', 'already held in another business unit'),
+    heldElsewhere: t('console.identityImport.notSaved.heldElsewhere', 'not added: until the database is updated with “os migrate apply”, a user can hold a position in one business unit only; already held in another business unit'),
+    endedWithoutUnit: t('console.identityImport.notSaved.endedWithoutUnit', 'not added: until the database is updated with “os migrate apply”, a user can have one assignment of a position only, and theirs, with no business unit, has ended'),
     heldWithoutUnit: t('console.identityImport.notSaved.heldWithoutUnit', 'already held, with no business unit'),
+    assignmentEnded: t('console.identityImport.notSaved.assignmentEnded', 'the user held it before and that assignment has ended; change its Valid Until date to give it again'),
+    assignmentNotStarted: t('console.identityImport.notSaved.assignmentNotStarted', 'already assigned, but it only starts on its Valid From date'),
+    laterStepFailed: t('console.identityImport.notSaved.laterStepFailed', 'the user holds it, but a later step failed after it was saved'),
   };
   const partText = (part: IdentityNotSavedPart): string => {
     if (part.unreadable) return `${kinds[part.kind]}: ${t('console.identityImport.notSaved.unreadable', 'the cell could not be read')}`;

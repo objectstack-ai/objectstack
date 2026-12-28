@@ -1123,6 +1123,28 @@ describe('cell faces that open under the cell (objectstack#36023)', () => {
       expect(screen.getByRole('combobox', { name: 'Status' }).textContent).toBe('Done');
     });
 
+    it('an option removed from the field is named for the line that holds it, and offered to no other (objectstack#45521)', async () => {
+      const options = [{ label: 'To Do', value: 'todo' }, { label: 'Old', value: 'old', visibleWhen: { dialect: 'cel', source: 'false' } }];
+      const rows = [{ id: 'a', status: 'old' }, { id: 'b', status: 'todo' }];
+      render(<GridField value={rows} onChange={() => {}} field={{ columns: [{ name: 'status', label: 'Status', type: 'select', options }] } as any} />);
+      const [held, other] = screen.getAllByRole('combobox', { name: 'Status' });
+      expect(held.textContent).toBe('Old');
+      fireEvent.click(other);
+      const panel = await screen.findByTestId('line-items-select-panel');
+      expect(Array.from(panel.querySelectorAll('[role="option"]')).map((o) => o.textContent)).toEqual(['To Do']);
+    });
+
+    it('a copied line starts without an option removed from the field (objectstack#45521)', () => {
+      const options = [{ label: 'To Do', value: 'todo' }, { label: 'Old', value: 'old', visibleWhen: { dialect: 'cel', source: 'false' } }];
+      const columns = [{ name: 'status', label: 'Status', type: 'select', options }, { name: 'tags', label: 'Tags', type: 'multiselect', options }];
+      const onChange = vi.fn();
+      render(<GridField value={[{ status: 'old', tags: ['old', 'todo'] }, { status: 'todo', tags: ['todo'] }]} onChange={onChange} field={{ columns } as any} />);
+      fireEvent.click(screen.getByTestId('line-items-duplicate-0'));
+      expect(onChange.mock.lastCall![0].slice(0, 2)).toEqual([{ status: 'old', tags: ['old', 'todo'] }, expect.objectContaining({ status: null, tags: ['todo'] })]);
+      fireEvent.click(screen.getByTestId('line-items-duplicate-1'));
+      expect(onChange.mock.lastCall![0][2]).toMatchObject({ status: 'todo', tags: ['todo'] });
+    });
+
     it('a typed letter opens the list with that letter as its search; Enter picks the first match', async () => {
       const onChange = vi.fn();
       render(<Stateful initial={[{ description: 'A', status: 'todo' }]} onChange={onChange} />);

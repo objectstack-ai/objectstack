@@ -15,13 +15,14 @@
 import * as React from 'react';
 import { flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import '@object-ui/components';
+import { GridHeaderMenuProvider } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
 import { SchemaRenderer, SchemaRendererProvider } from '@object-ui/react';
 import type { ListViewSchema } from '@object-ui/types';
 import { ListView, type ListFieldCreation, type ListViewProps } from '../ListView';
+import type { ListFieldEditing } from '../components/FieldEditPopover';
 import { useListPhonePanels } from '../phone/PhoneListPanels';
 
 const RECORDS = [{ id: '1', name: 'Acme', stage: 'won' }];
@@ -233,5 +234,48 @@ describe('objectstack#45521 — on a phone', () => {
     await user.click(await screen.findByText('Add column'));
     expect(await screen.findByTestId('options-page-fields')).toBeInTheDocument();
     expect(screen.queryByTestId('options-new-field')).toBeNull();
+  });
+});
+
+describe('objectstack#45521 — editing a column\'s field on a list', () => {
+  const editing = (more: Partial<ListFieldEditing> = {}): ListFieldEditing => ({
+    label: 'Edit field',
+    note: 'For everyone',
+    closeLabel: 'Close',
+    offers: (name) => name === 'stage',
+    onStart: () => true,
+    renderForm: ({ field, close }) => <button type="button" onClick={close}>done with {field}</button>,
+    ...more,
+  });
+  // The grid mounts the header menu around its table; the stand-in for it does the same.
+  beforeEach(() => {
+    ComponentRegistry.register('object-grid', () => (
+      <GridHeaderMenuProvider value><SchemaRenderer schema={TABLE as never} /></GridHeaderMenuProvider>
+    ));
+  });
+  const choose = async (user: ReturnType<typeof userEvent.setup>, column: RegExp) => {
+    await user.click(screen.getByRole('columnheader', { name: column }));
+    return screen.findByTestId('column-context-menu');
+  };
+
+  it('the column menu ends with it, and the host\'s form opens under the header; closed, the header has the focus', async () => {
+    const user = userEvent.setup();
+    await mount(undefined, { fieldEditing: editing() });
+    expect(within(await choose(user, /Name/)).queryByTestId('column-menu-field')).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(within(await choose(user, /Stage/)).getByTestId('column-menu-field'));
+    const panel = await screen.findByRole('dialog', { name: 'Edit field' });
+    await user.click(within(panel).getByRole('button', { name: 'done with stage' }));
+    await waitFor(() => expect(screen.queryByTestId('field-edit-panel')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('columnheader', { name: /Stage/ })).toHaveFocus());
+  });
+
+  it('opens nothing when the host does not enter its mode', async () => {
+    const user = userEvent.setup();
+    const onStart = vi.fn(() => false);
+    await mount(undefined, { fieldEditing: editing({ onStart }) });
+    await user.click(within(await choose(user, /Stage/)).getByTestId('column-menu-field'));
+    await waitFor(() => expect(onStart).toHaveBeenCalled());
+    expect(screen.queryByTestId('field-edit-panel')).toBeNull();
   });
 });

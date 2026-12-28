@@ -103,6 +103,7 @@ import { localeChain } from './locale-chain.js';
 import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales.js';
 import { mergeNavKeywords } from './i18n-nav-keywords.js';
 import { overlayActionNotices, type ActionNoticeLike } from './i18n-action-notices.js';
+import { SYSTEM_FIELD_DESCRIPTIONS } from './system-field-descriptions.js';
 
 import type {
   PlatformTranslationBundle,
@@ -2166,8 +2167,8 @@ function lookupNavLabel(
 }
 
 /**
- * The packaged base's navigation nodes by `id` — the key
- * `apps.<app>.navigation.<id>` addresses a node by, at any depth — with
+ * The packaged base's navigation nodes and `areas` by `id` — the key
+ * `apps.<app>.navigation.<id>` addresses either by, at any depth — with
  * {@link packagedPart}'s three answers per node: `undefined` for every id when
  * no base was supplied, `{}` for an id the known base does not carry (a node
  * authored after the fact), the packaged node otherwise. The first node of an
@@ -2187,6 +2188,14 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
     }
   };
   visit(base.navigation, 0);
+  if (Array.isArray(base.areas)) {
+    for (const raw of base.areas) {
+      const area = asRecord(raw);
+      if (area === undefined) continue;
+      visit([area], 0);
+      visit(area.navigation, 0);
+    }
+  }
   return (id) => byId.get(id) ?? {};
 }
 
@@ -2195,6 +2204,16 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * `label` / `description` and walks the (possibly nested) `navigation` tree,
  * replacing each node's `label` with `apps.<app>.navigation.<id>.label` when a
  * translation exists. The input document is not mutated.
+ *
+ * An app that splits its menu in `areas` is walked the same way: every
+ * `areas[].navigation` tree, and each area's own `label`, whose key is the
+ * area's `id` in that one `apps.<app>.navigation` map. An area has no
+ * `keywords`, so it takes none.
+ *
+ * One exception: an area whose `label` equals the app's own. In a language that
+ * does not translate the area, it takes the app's translated `label`. Splitting
+ * an app's one menu makes such an area (objectstack#46246), and it reads as the
+ * app does in every language without a second translation.
  *
  * Translation keys are addressed by the stable navigation-node `id`
  * (e.g. `group_overview`, `nav_users`) — the same flat keyspace used by the
@@ -2207,11 +2226,13 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * {@link labelCatalogs}' order, judged against
  * {@link TranslateDocumentOptions.packagedBase} by
  * {@link valueOverridesPackagedBase}: the app's `label` and `description`
- * against the base's, each navigation node's `label` against the base's node
- * of the same `id` ({@link packagedNavNodes}). A string the override changed
- * reads only the pair's translations and otherwise keeps its own text; a
- * string it left alone takes the pair's translation, then the base's. No base
- * supplied: the catalog applies to every string, as before.
+ * against the base's, the `label` of each navigation node and of each area
+ * against the base's node or area of the same `id`
+ * ({@link packagedNavNodes}). A string the override changed reads only the
+ * pair's translations and otherwise keeps its own text; a string it left alone
+ * takes the pair's translation, then the base's. No base supplied: the catalog
+ * applies to every string, as before. An area that bears the app's name (above)
+ * reads the app's `label` too, in the catalog that string is judged to have.
  *
  * ## A navigation node's `keywords` — the add rule
  *
@@ -2239,12 +2260,17 @@ export function translateApp<T extends AppLike>(
   ) ?? doc.description;
   const packagedNode = packagedNavNodes(base);
 
+  /** The label the catalog gives the entry or area `id`, against the base's own text for that id. */
+  const navLabel = (id: string, ownLabel: unknown): string | undefined =>
+    lookupNavLabel(
+      catalogFor(catalogs, valueOverridesPackagedBase(packagedNode(id), 'label', ownLabel)), appName, id, opts,
+    );
+
   const translateNav = (node: NavNodeLike): NavNodeLike => {
     if (!node || typeof node !== 'object') return node;
     const next: NavNodeLike = { ...node };
     if (typeof node.id === 'string') {
-      const changed = valueOverridesPackagedBase(packagedNode(node.id), 'label', node.label);
-      const translated = lookupNavLabel(catalogFor(catalogs, changed), appName, node.id, opts);
+      const translated = navLabel(node.id, node.label);
       if (translated) next.label = translated;
       const navId = node.id;
       const keywords = mergeNavKeywords(
@@ -2263,11 +2289,47 @@ export function translateApp<T extends AppLike>(
     ? doc.navigation.map(translateNav)
     : doc.navigation;
 
+  /**
+   * The label of an area that bears the app's name: in each language of the
+   * chain its own translation, then the app's, so a copy of the authored text
+   * in a fallback language never comes before the app's name in the reader's.
+   */
+  const areaNamedAsApp = (id: unknown, ownLabel: string): string | undefined => {
+    const own = typeof id === 'string' ? catalogFor(catalogs, valueOverridesPackagedBase(packagedNode(id), 'label', ownLabel)) : undefined;
+    const app = catalogFor(catalogs, valueOverridesPackagedBase(base, 'label', doc.label));
+    for (const code of localeChain(opts)) {
+      for (const candidate of [
+        typeof id === 'string' && own ? pickData(own, code)?.apps?.[appName]?.navigation?.[id]?.label : undefined,
+        app ? pickData(app, code)?.apps?.[appName]?.label : undefined,
+      ]) {
+        if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+      }
+    }
+    return undefined;
+  };
+
+  const translateArea = (area: NavNodeLike): NavNodeLike => {
+    if (!area || typeof area !== 'object') return area;
+    const translated =
+      typeof area.label === 'string' && area.label === doc.label
+        ? areaNamedAsApp(area.id, area.label)
+        : typeof area.id === 'string'
+          ? navLabel(area.id, area.label)
+          : undefined;
+    return {
+      ...area,
+      ...(translated ? { label: translated } : {}),
+      ...(Array.isArray(area.navigation) ? { navigation: area.navigation.map(translateNav) } : {}),
+    };
+  };
+  const areas = Array.isArray(doc.areas) ? doc.areas.map(translateArea) : doc.areas;
+
   return {
     ...doc,
     ...(label !== undefined ? { label } : {}),
     ...(description !== undefined ? { description } : {}),
     ...(navigation !== undefined ? { navigation } : {}),
+    ...(areas !== undefined ? { areas } : {}),
   };
 }
 
@@ -4449,6 +4511,8 @@ export interface ObjectFieldLike {
   description?: string;
   /** `FieldSchema.inlineHelpText` — the help line the console draws first; `''` reads as absent. */
   inlineHelpText?: string;
+  /** `FieldSchema.nullLabel` — the word an empty value reads; `''` reads as absent. */
+  nullLabel?: string;
   options?: Array<{ label?: string; value: string | number | boolean }>;
   [key: string]: any;
 }
@@ -4472,7 +4536,7 @@ function lookupObjectFieldAttr(
   bundle: TranslationBundle | undefined,
   objectName: string,
   fieldName: string,
-  attr: 'label' | 'help' | 'description',
+  attr: 'label' | 'help' | 'description' | 'nullLabel',
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
@@ -4976,8 +5040,8 @@ function lookupObjectFieldOption(
  * `injectedSystemColumnDefs` (`../data/injected-system-column-provenance`)
  * spreads onto every eligible object with English labels: the tenant scope
  * anchor `organization_id`, the audit family `created_*` / `updated_*`,
- * `owner_id`, `owning_business_unit_id` and the ownership `queue` (ADR-0142
- * D3). Custom objects carry no
+ * `owner_id`, `owning_company_id` and the ownership
+ * `queue` (ADR-0142 D3). Custom objects carry no
  * per-object translation entries for these, so without a fallback every
  * localized surface — list headers, export files, import templates, the
  * `/meta` read exits — leaks the English default (e.g. an otherwise
@@ -4996,10 +5060,10 @@ function lookupObjectFieldOption(
  *
  * Wording matches the generated platform bundles (`*.objects.generated.ts`)
  * so a system field reads the same on custom and platform objects.
- * `owning_business_unit_id` has no bundle leaf of its own (injected, hidden,
- * declared by no platform object), so its wording composes the bundles'
- * `sys_business_unit` label with the ownership qualifier their
- * `sys_user.primary_business_unit_id` leaves use.
+ * `owning_company_id` has no bundle leaf of its own (injected, hidden,
+ * declared by no platform object), so its wording composes the ownership
+ * qualifier the bundles' `sys_user.primary_business_unit_id` leaves use with
+ * their `sys_business_unit` kind option `company`.
  */
 const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
   organization_id: { en: 'Organization', 'zh-CN': '组织', 'ja-JP': '組織', 'es-ES': 'Organización' },
@@ -5008,12 +5072,7 @@ const SYSTEM_FIELD_LABELS: Record<string, Record<string, string>> = {
   created_by: { en: 'Created By', 'zh-CN': '创建人', 'ja-JP': '作成者', 'es-ES': 'Creado por' },
   updated_at: { en: 'Last Modified At', 'zh-CN': '更新时间', 'ja-JP': '更新日時', 'es-ES': 'Actualizado el' },
   updated_by: { en: 'Last Modified By', 'zh-CN': '更新人', 'ja-JP': '更新者', 'es-ES': 'Actualizado por' },
-  owning_business_unit_id: {
-    en: 'Owning Business Unit',
-    'zh-CN': '所属业务单元',
-    'ja-JP': '所属ビジネスユニット',
-    'es-ES': 'Unidad de negocio propietaria',
-  },
+  owning_company_id: { en: 'Owning Company', 'zh-CN': '归属公司', 'ja-JP': '所属会社', 'es-ES': 'Empresa propietaria' },
   queue: { en: 'Queue', 'zh-CN': '队列', 'ja-JP': 'キュー', 'es-ES': 'Cola' },
 };
 
@@ -5048,6 +5107,24 @@ function builtinSystemFieldLabel(
   const entry = SYSTEM_FIELD_LABELS[fieldName];
   if (!entry) return undefined;
   if (currentLabel !== undefined && currentLabel !== entry.en) return undefined;
+  return builtinRowText(entry, opts);
+}
+
+/**
+ * The same for the field's description ({@link SYSTEM_FIELD_DESCRIPTIONS}). A
+ * field that carries none is served none: only the injected text is translated.
+ */
+function builtinSystemFieldDescription(
+  fieldName: string,
+  currentDescription: string | undefined,
+  opts?: ResolveOptions,
+): string | undefined {
+  const entry = SYSTEM_FIELD_DESCRIPTIONS[fieldName];
+  return entry && currentDescription === entry.en ? builtinRowText(entry, opts) : undefined;
+}
+
+/** A built-in row's text for the first locale of the chain it carries. */
+function builtinRowText(entry: Readonly<Record<string, string>>, opts?: ResolveOptions): string | undefined {
   for (const code of localeChain(opts)) {
     const resolved = resolveBundleLocale(entry, code);
     if (resolved !== undefined) return entry[resolved];
@@ -5573,8 +5650,9 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * Apply the active locale to an object metadata document. Translates the
  * object's `label` / `pluralLabel` / `description`, walks each field to
  * translate its `label`, its authored `inlineHelpText` or else its
- * `description` (from the bundle's field `help` entry — see below), and per-option
- * `label`s, walks any
+ * `description` (from the bundle's field `help` entry — see below, else the
+ * built-in one of a platform-injected column), its
+ * authored `nullLabel`, and per-option `label`s, walks any
  * inline-declared `actions` through {@link translateAction}, and overlays the
  * copy of each EMBEDDED `listViews` entry from the `_views` keys the i18n
  * extractor writes for it ({@link translateObjectListViews}), and each
@@ -5790,8 +5868,18 @@ export function translateObject<T extends ObjectLike>(
     } else if (!authorsInlineHelpText(packagedField)) {
       const translatedHelp = lookupObjectFieldAttr(
         slotCatalog('description', def.description), objectName, name, 'help', opts,
-      );
+      ) ?? (valueOverridesPackagedBase(packagedField, 'description', def.description)
+        ? undefined
+        : builtinSystemFieldDescription(name, def.description, opts));
       if (translatedHelp) next.description = translatedHelp;
+    }
+    // The word an empty value reads. Only an authored one is translated: a
+    // catalog entry alone never gives a field a word its author did not.
+    if (typeof def.nullLabel === 'string' && def.nullLabel.length > 0) {
+      const translatedNullLabel = lookupObjectFieldAttr(
+        slotCatalog('nullLabel', def.nullLabel), objectName, name, 'nullLabel', opts,
+      );
+      if (translatedNullLabel) next.nullLabel = translatedNullLabel;
     }
     if (Array.isArray(def.options)) {
       // A picklist-bound field is served with its list's options resolved

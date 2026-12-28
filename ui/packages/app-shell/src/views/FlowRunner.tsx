@@ -456,7 +456,7 @@ import {
 import { notifyDataChanged, useObjectTranslation, useSafeFieldLabel } from '@object-ui/react';
 import { recordSaveMessage, useObjectLabel, type TranslateFn } from '@object-ui/i18n';
 import { UploadingScopeProvider, useUploadingScope } from '@object-ui/fields';
-import { announceActionWrite, type ActionCopyTemplate } from '@object-ui/core';
+import { announceActionWrite, refusalToast, type ActionCopyTemplate } from '@object-ui/core';
 import {
   FLOW_SCREEN_FIELD_COPY_KEYS,
   resolveBundleLocale,
@@ -788,7 +788,9 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       setFlowName(state.flowName);
       setFlowLabel(state.flowLabel);
       setValues(initialScreenValues(state.screen));
-      // A fresh run must not open under the previous run's refusal.
+      // A fresh run must not open under the previous run's refusal, in the
+      // dialog or in the toast a closed dialog left standing.
+      refusalToast(toast, { name: state.flowName }).close();
       setResumeError(null);
       setRefused(null);
       setReconciled(null);
@@ -808,7 +810,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
   // With the server's declared fallback chain (objectstack#36809): a string
   // the active language lacks reads the fallback locale's, as on the server.
   const bundle = activeFlowsBundle(i18n, language, flowName);
-  const resolveOptions = flowsResolveOptions(i18n, language);
+  const resolveOptions = flowsResolveOptions(i18n, language, flowName);
   const shown = localizeScreen(screen, flowName, bundle, resolveOptions);
   // The flow's name as the user reads it (objectui#11092), from the same bundle.
   const shownFlowLabel = displayFlowLabel(flowName, flowLabel, bundle, resolveOptions);
@@ -891,6 +893,11 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     });
   };
 
+  // The flow's one refusal (objectstack#46108): it stays until the person closes
+  // it, tries the step again or starts the flow again. Named without the run,
+  // because a flow started again is a new run.
+  const refusal = refusalToast(toast, { name: flowName });
+
   const resumeWith = async (inputs: Record<string, unknown>, savedRecord: boolean): Promise<void> => {
     setReconciled(null);
     let res: Response;
@@ -941,7 +948,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       // Two carriers on purpose (`c40f3b8ca`): the toast is the console's
       // viewport-fixed failure idiom; the inline Alert stays in the dialog,
       // above the scrolling body, with the values that caused it.
-      toast.error(message);
+      refusal.raise(message);
       setResumeError({ message, retryable, ...(savedRecordHidden ? { savedRecordHidden } : {}) });
       return;
     }
@@ -1019,6 +1026,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     // A file field's value is its id only once the upload settles; Submit is
     // disabled meanwhile, and this covers a submit that reaches here anyway.
     if (uploads.anyUploading) return;
+    refusal.close();
     // Enforce `required` over the fields ACTUALLY ON SCREEN, not the whole
     // declared list. A `visibleWhen` field that is required *when shown* is not
     // required while hidden — the user was never asked for it, and the flow is
@@ -1055,7 +1063,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
     // present number only, so an empty optional field is never refused.
     const outOfBounds = screenFieldBoundViolations(shown, values);
     if (outOfBounds.length) {
-      toast.error(
+      refusal.raise(
         outOfBounds
           .map(({ field, bound, limit }) => {
             const label = field.label || field.name;
@@ -1076,7 +1084,7 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
       // the run proved nothing either way (`resumeWith`, objectstack#36831), so
       // a retry is offered as before.
       const message = (err as Error).message;
-      toast.error(message);
+      refusal.raise(message);
       setResumeError({ message, retryable: true });
     } finally {
       setSubmitting(false);
@@ -1111,12 +1119,13 @@ export function FlowRunner({ state, authFetch, baseUrl, onClose, onComplete, dat
 
   // The resume a saved step owes the run: its first try, and every Retry.
   const resumeSavedStep = async (inputs: Record<string, unknown>) => {
+    refusal.close();
     setSubmitting(true);
     try {
       await resumeWith(inputs, true);
     } catch (err) {
       const message = (err as Error).message;
-      toast.error(message);
+      refusal.raise(message);
       setResumeError({ message, retryable: true });
     } finally {
       setSubmitting(false);

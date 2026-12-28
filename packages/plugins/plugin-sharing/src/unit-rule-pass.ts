@@ -62,16 +62,18 @@ export const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], per
 
 /** Records settled in one transaction. Small, because their rows stay locked while it runs. */
 const SETTLE_CHUNK = 200;
-/** Person rows removed in one transaction. */
+/** Person rows removed in one transaction, when they are named by their ids. */
 const REMOVE_CHUNK = 1000;
+/** Person rows removed in one transaction, when they are named by the records they are on. */
+const REMOVE_RANGE = 10_000;
 /** How long a pass waits for held rows with nothing settled before it fails. */
-const PATIENCE_MS = 10_000;
+export const PATIENCE_MS = 10_000;
 const FIRST_PAUSE_MS = 50;
 const LONGEST_PAUSE_MS = 1000;
 /** Records set aside at once; past it the pass waits for them before it reads on. */
 const ASIDE_AT_MOST = 10_000;
 
-const ROW_FIELDS = ['id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level', 'organization_id'];
+export const ROW_FIELDS = ['id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level', 'organization_id'];
 
 /** The driver members the pass calls with its own transaction handle. */
 export type UnitRuleDriver = Pick<IDataDriver, 'name' | 'supports' | 'find'> & Required<Pick<IDataDriver, 'deleteMany' | 'updateMany'>>;
@@ -151,6 +153,7 @@ export class UnitRulePassIncompleteError extends Error {
     super(
       `[sharing-rule] the recompute of sharing rule '${name}' did not finish: `
         + `${held === 0 ? 'the rule itself was' : `${held} record(s) were`} held by another transaction the whole time, `
+        + `${held === 0 ? 'most likely by another server that is recomputing the same rule and will finish it, ' : ''}`
         + `so the rule may not be applied to every record yet. Remedy: once that work has ended, ${RULE_PASS_REMEDY}.`,
     );
     this.name = 'UnitRulePassIncompleteError';
@@ -164,7 +167,7 @@ class Overtaken extends Error {}
 /** The criteria is refused by the engine: the rule matches nothing. */
 class MatchesNothing extends Error {}
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 /** What a transaction of the pass came to. */
 type Page<T> =
@@ -180,7 +183,7 @@ interface OpenPage {
 }
 
 /** Did the database refuse this because another transaction holds, or has just written, the same rows? */
-function isLockConflict(error: unknown): boolean {
+export function isLockConflict(error: unknown): boolean {
   const code = String((error as { code?: unknown } | null)?.code);
   // SQLite says it in its own words where the driver passes a write's refusal on, a COMMIT's included.
   return code === StandardErrorCode.enum.LOCK_CONFLICT || code.startsWith('SQLITE_BUSY') || isUniqueViolationError(error);
@@ -192,7 +195,56 @@ function chunksOf<T>(items: readonly T[], size: number): T[][] {
   return chunks;
 }
 
-const idOf = (row: Row): string => String(row.id);
+export const idOf = (row: Row): string => String(row.id);
+
+/**
+ * What is to be done with `stored`, the rows of `rule` on one record, when the rule
+ * owes it a row in `organization` (`null`: the engine decides; `undefined`: it owes none).
+ */
+export function unitRowVerdict(rule: SharingRuleRow, organization: string | null | undefined, stored: readonly Row[]) {
+  if (organization === undefined) return { remove: [...stored], keep: undefined, fix: false };
+  const named = stored.filter((row) => row.recipient_type === rule.recipient_type && row.recipient_id === rule.recipient_id);
+  const [keep] = keptRowFirst(named as Array<Row & { id: unknown }>);
+  const fix = keep !== undefined && (keep.access_level !== rule.access_level
+    || (organization !== null && (keep.organization_id ?? null) !== organization));
+  return { remove: stored.filter((row) => row !== keep), keep, fix };
+}
+
+/** What makes a kept row the one `rule` owes in `organization`. */
+export function unitRowChange(rule: SharingRuleRow, organization: string | null): Row {
+  return {
+    access_level: rule.access_level, updated_at: new Date().toISOString(),
+    ...(organization === null ? {} : { organization_id: organization }),
+  };
+}
+
+/** The row by which `rule` shares one record with its unit. */
+export function unitRow(rule: SharingRuleRow, recordId: string, organization: string | null): Row {
+  const now = new Date().toISOString();
+  const parts = {
+    object_name: rule.object_name, record_id: recordId,
+    recipient_type: rule.recipient_type, recipient_id: rule.recipient_id, source: 'rule', source_id: rule.id,
+  };
+  return {
+    id: `shr_${globalThis.crypto.randomUUID()}`, ...parts, grant_key: shareGrantKey(parts),
+    organization_id: organization, access_level: rule.access_level, granted_by: null, reason: `rule:${rule.name}`,
+    created_at: now, updated_at: now,
+  };
+}
+
+/**
+ * Store `rows` of {@link unitRow}, all of `organization`; `false` when that is `null` and the
+ * engine knows no organization for them either, and then none is stored.
+ */
+export async function addRows(engine: UnitRuleEngine, organization: string | null, rows: readonly Row[]): Promise<boolean> {
+  try {
+    await engine.insert(SHARE_TABLE, rows, { context: organization === null ? SYSTEM_CTX : { ...SYSTEM_CTX, tenantId: organization } });
+    return true;
+  } catch (error) {
+    if (organization !== null || !isSystemWriteOrganizationRequiredError(error)) throw error;
+    return false;
+  }
+}
 
 /** The driver `object` is stored on, with the members a unit rule's rows need. */
 export function unitRuleDriver(engine: UnitRuleEngine, object: string): UnitRuleDriver {
@@ -394,12 +446,7 @@ export class UnitRulePass {
       const remove = within === null ? [...stored] : stored.filter((row) => within.has(String(row.organization_id)));
       return { remove, keep: undefined, fix: false };
     }
-    const named = stored.filter((row) => row.recipient_type === this.rule.recipient_type && row.recipient_id === this.rule.recipient_id);
-    const [keep] = keptRowFirst(named as Array<Row & { id: unknown }>);
-    const organization = owed.get(id);
-    const fix = keep !== undefined && (keep.access_level !== this.rule.access_level
-      || (organization !== null && (keep.organization_id ?? null) !== organization));
-    return { remove: stored.filter((row) => row !== keep), keep, fix };
+    return unitRowVerdict(this.rule, owed.get(id), stored);
   }
 
   /** Settle `ids`; what is held is set aside, and tried once more before the walk goes on. */
@@ -474,17 +521,12 @@ export class UnitRulePass {
       }
       for (const [organization, rowIds] of fix) {
         await engine.update(
-          SHARE_TABLE,
-          {
-            access_level: this.rule.access_level, updated_at: new Date().toISOString(),
-            ...(organization === null ? {} : { organization_id: organization }),
-          },
-          { where: { id: { $in: rowIds } }, multi: true, context: SYSTEM_CTX },
+          SHARE_TABLE, unitRowChange(this.rule, organization), { where: { id: { $in: rowIds } }, multi: true, context: SYSTEM_CTX },
         );
         page.grantsUpdated += rowIds.length;
       }
       for (const [organization, recordIds] of add) {
-        if (await this.addRows(organization, recordIds)) page.grantsCreated += recordIds.length;
+        if (await this.addTo(organization, recordIds)) page.grantsCreated += recordIds.length;
         else refused = refused.concat(recordIds);
       }
       return held;
@@ -500,58 +542,51 @@ export class UnitRulePass {
   }
 
   /** Add one row for each record; `false` when the engine knows no organization for them, and then none is stored. */
-  private async addRows(organization: string | null, recordIds: readonly string[]): Promise<boolean> {
-    const { rule } = this;
-    const now = new Date().toISOString();
-    const rows = recordIds.map((recordId) => {
-      const parts = {
-        object_name: rule.object_name, record_id: recordId,
-        recipient_type: rule.recipient_type, recipient_id: rule.recipient_id, source: 'rule', source_id: rule.id,
-      };
-      return {
-        id: `shr_${globalThis.crypto.randomUUID()}`, ...parts, grant_key: shareGrantKey(parts),
-        organization_id: organization, access_level: rule.access_level, granted_by: null, reason: `rule:${rule.name}`,
-        created_at: now, updated_at: now,
-      };
-    });
-    const insert = () => this.port.engine.insert(SHARE_TABLE, rows, {
-      context: organization === null ? SYSTEM_CTX : { ...SYSTEM_CTX, tenantId: organization },
-    });
-    if (organization !== null) {
-      await insert();
-      return true;
-    }
-    try {
-      await runInSavepoint(this.port.engine, insert);
-      return true;
-    } catch (error) {
-      if (!isSystemWriteOrganizationRequiredError(error)) throw error;
-      return false;
-    }
+  private addTo(organization: string | null, recordIds: readonly string[]): Promise<boolean> {
+    const add = () => addRows(this.port.engine, organization, recordIds.map((recordId) => unitRow(this.rule, recordId, organization)));
+    return organization === null ? runInSavepoint(this.port.engine, add) : add();
   }
 
   /**
    * Remove what the rule still has beside its unit rows: the person rows an earlier
    * version stored, and rows on an object it no longer names.
+   *
+   * ⛔ Not by reading the next rows from the start each time: PostgreSQL passes over
+   * every row removed before it, until it has cleaned up behind the pass, and the time
+   * grows with the square of their number. So the rows on the rule's object go from
+   * one record to a later one, and the last loop takes what is left, which is little.
    */
   private async removeForeignRows(): Promise<void> {
-    const where = {
-      source: 'rule', source_id: this.rule.id,
-      $or: [{ recipient_type: { $nin: [...UNIT_WORDS] } }, { object_name: { $ne: this.rule.object_name } }],
-    };
-    const [any] = await this.port.engine.find(SHARE_TABLE, { where, fields: ['id'], limit: 1, context: SYSTEM_CTX });
-    while (any) {
-      const removed = await this.untilDone(() => this.underRuleLock(async ({ options, rules }) => {
-        if (!this.unchanged(rules)) throw new Overtaken();
-        const share = unitRuleDriver(this.port.engine, SHARE_TABLE);
-        const rows = await share.find(SHARE_TABLE, { ...this.query(SHARE_TABLE, where, ['id']), limit: REMOVE_CHUNK } as DriverQuery, options);
-        if (rows.length > 0) await share.deleteMany(SHARE_TABLE, this.query(SHARE_TABLE, { id: { $in: rows.map(idOf) } }), options);
-        return rows.length;
-      }));
-      if (removed === 0) return;
-      this.counts.grantsRevoked += removed;
-      this.bulk += removed;
+    const object = this.rule.object_name;
+    const own = { source: 'rule', source_id: this.rule.id };
+    const people = { recipient_type: { $nin: [...UNIT_WORDS] } };
+    const share = unitRuleDriver(this.port.engine, SHARE_TABLE);
+    const range = { ...own, ...people, object_name: object };
+    for (let after: Record<string, unknown> | undefined; ;) {
+      const last = (await share.find(SHARE_TABLE, {
+        ...this.query(SHARE_TABLE, { ...range, ...(after && { record_id: after }) }, ['record_id']),
+        orderBy: [{ field: 'record_id', order: 'asc' }], offset: REMOVE_RANGE - 1, limit: 1,
+      } as DriverQuery, inTransaction({})))[0]?.record_id;
+      if (last === undefined) break;
+      await this.removeRows(share, { ...range, record_id: { ...after, $lte: last } });
+      after = { $gt: last };
     }
+    const left = { ...own, $or: [people, { object_name: { $ne: object } }] };
+    for (;;) {
+      const found = await share.find(SHARE_TABLE, { ...this.query(SHARE_TABLE, left, ['id']), limit: REMOVE_RANGE } as DriverQuery, inTransaction({}));
+      if (found.length === 0) return;
+      for (const chunk of chunksOf(found.map(idOf), REMOVE_CHUNK)) await this.removeRows(share, { ...left, id: { $in: chunk } });
+    }
+  }
+
+  /** The rows `where` names, in one transaction that holds the rule. */
+  private async removeRows(share: UnitRuleDriver, where: Record<string, unknown>): Promise<void> {
+    const removed = await this.untilDone(() => this.underRuleLock(async ({ options, rules }) => {
+      if (!this.unchanged(rules)) throw new Overtaken();
+      return share.deleteMany(SHARE_TABLE, this.query(SHARE_TABLE, where), options);
+    }));
+    this.counts.grantsRevoked += removed;
+    this.bulk += removed;
   }
 
   private query(object: string, where: Record<string, unknown>, fields?: string[]): DriverQuery {

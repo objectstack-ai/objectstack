@@ -23,9 +23,7 @@
  *
  * The SQLite cell always runs. The PostgreSQL and MySQL cells run where
  * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set and are a named skip
- * otherwise. ⚠️ No CI job provisions those variables for this package, so the
- * live cells are red-capable and un-run in CI; the PR that landed this file
- * carries their local run. Each live cell owns its tables, dropped before and
+ * otherwise. CI sets both. Each live cell owns its tables, dropped before and
  * after.
  */
 

@@ -27,7 +27,7 @@ import type { AutomationEngineOptions, FlowContender, FlowHistorySource, FlowNam
 import type { FlowParsed } from '@objectstack/spec/automation';
 // [ADR-0150 D3] The ONE package-scoped resolver, read through its exports only
 // — never a second implementation of the rule in this package.
-import { resolvePackageScopedName, resolveTenantFieldName } from '@objectstack/objectql';
+import { openTransactionKind, resolvePackageScopedName, resolveTenantFieldName } from '@objectstack/objectql';
 import { MemoryLock } from '@objectstack/service-cluster';
 import { describeThrownForLog, thrownMessageText } from './thrown-cause-diagnostics.js';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
@@ -2675,6 +2675,13 @@ export class AutomationServicePlugin implements Plugin {
                         'Compose ObjectQLPlugin before AutomationServicePlugin, or set `suspendedRunStore: \'memory\'` to make this explicit.',
                     );
                 } else {
+                    // [#46223] The two probes ask two tables and neither needs
+                    // the other's answer, so the start waits for them once. Each
+                    // is judged where its store is attached, below.
+                    const activationStore = new ObjectStoreFlowActivationStore(
+                        dataEngine as unknown as FlowActivationStoreEngine,
+                    );
+                    const [runProbe, activationProbe] = await Promise.allSettled([candidate.probe(), activationStore.probe()]);
                     // Advisory only — read the table once so a broken setup is
                     // visible at BOOT instead of one failed write at a time.
                     //
@@ -2686,7 +2693,7 @@ export class AutomationServicePlugin implements Plugin {
                     // is reported and the store attached anyway — every
                     // subsequent write failure is logged at error too.
                     try {
-                        await candidate.probe();
+                        if (runProbe.status === 'rejected') throw runProbe.reason;
                     } catch (err) {
                         // #5661 — this record exists to be READ: it states the
                         // durability consequence and the fix (#4632), and `err`
@@ -2758,11 +2765,8 @@ export class AutomationServicePlugin implements Plugin {
                     // service of its own to gate on: packaged-ACTION disable,
                     // whose door answered 503 on every actions-and-no-
                     // automation boot.
-                    const activationStore = new ObjectStoreFlowActivationStore(
-                        dataEngine as unknown as FlowActivationStoreEngine,
-                    );
                     try {
-                        await activationStore.probe();
+                        if (activationProbe.status === 'rejected') throw activationProbe.reason;
                         this.engine.setFlowActivationStore(activationStore);
                         ctx.logger.info('[Automation] Packaged-flow activation ledger enabled (sys_metadata_activation)');
                     } catch (err) {
@@ -2790,7 +2794,9 @@ export class AutomationServicePlugin implements Plugin {
 
         // [ADR-0153 D7] A pull a stopped server left `running` is closed
         // `failed` / `interrupted`; its committed read position stands.
-        await this.closeInterruptedSyncRuns(ctx);
+        // [#20790] Beside it, which live credentials the channel holds, before any
+        // flow is registered from a stored row that no longer carries its own.
+        await Promise.all([this.closeInterruptedSyncRuns(ctx), this.loadCredentialIndex(ctx, 'start')]);
 
         // Run-history AGE retention is declarative since ADR-0057 (#2834):
         // sys_automation_run carries `retention: { maxAge: '30d', onlyWhen:
@@ -2950,6 +2956,10 @@ export class AutomationServicePlugin implements Plugin {
                     return (await (complete as (c: object) => Promise<{ timezone?: string }>)(context)).timezone;
                 });
 
+                // A flow that goes on after a failed step stops in a transaction
+                // somebody else has open (`./continue-on-error.ts`).
+                this.engine.setOpenTransactionProbe(() => openTransactionKind(engineQl) !== 'none');
+
                 // #3475 — bridge the lookup expander for record-change flow
                 // templates. Re-reads the relations a flow declares in its start
                 // node's `config.expand` via the run's own identity
@@ -2986,10 +2996,6 @@ export class AutomationServicePlugin implements Plugin {
         } catch (err) {
             ctx.logger.debug(`[Automation] runAs:user grant resolver not wired: ${(err as Error).message}`);
         }
-
-        // [#20790] Which live credentials the channel holds, before any flow is
-        // registered from a stored row that no longer carries its own.
-        await this.loadCredentialIndex(ctx, 'start');
 
         // Pull flow definitions from the ObjectQL schema registry. AppPlugin.init()
         // calls manifest.register(payload), which routes to ql.registerApp() and
@@ -5007,7 +5013,12 @@ export class AutomationServicePlugin implements Plugin {
 
     /**
      * ADR-0143 D5 — the declared `authorization_code` instance a connection
-     * door call names, servable, and the caller's organization and user.
+     * door call names, and the caller's organization and user. An instance
+     * whose declaration cannot be served is refused here on every leg. One
+     * held only because its provider does not ask the credential handle is
+     * answered with that reason in `providerRefusal`, for the leg to judge: a
+     * connect cannot help it, but a connection stored for it can still be read
+     * and revoked.
      */
     private async connectionDoorSubject(
         ctx: PluginContext,
@@ -5026,6 +5037,8 @@ export class AutomationServicePlugin implements Plugin {
         auth: Extract<OAuth2InstanceAuth, { grant: 'authorization_code' }>;
         organizationId: string;
         userId?: string;
+        /** The bring-up's reason when the registered provider does not ask the credential handle (ADR-0143 D4). */
+        providerRefusal?: string;
     }> {
         const name = request?.connector;
         if (typeof name !== 'string' || name.length === 0) {
@@ -5055,9 +5068,16 @@ export class AutomationServicePlugin implements Plugin {
                 400,
             );
         }
-        const notServable = oauth2NotServableReason(name, { ...entry, provider: entry.provider as string }, auth, true);
+        // Asked of the engine as the bring-up asks it. A provider no factory is
+        // registered for is another fault, which the bring-up names itself.
+        const provider = entry.provider;
+        const engine = this.engine;
+        const providerRefusal = engine?.getConnectorProvider(provider) !== undefined && !engine.providerAppliesCredentialHandle(provider)
+            ? credentialHandleNotAppliedReason(name, provider, 'oauth2')
+            : undefined;
+        const notServable = oauth2NotServableReason(name, { ...entry, provider }, auth, true);
         // The reason ends its own sentence: the door answers it as it is.
-        if (notServable !== undefined) throw credentialDoorRefusal(notServable, 'VALIDATION_ERROR', 400);
+        if (notServable !== undefined) throw credentialDoorRefusal(providerRefusal ?? notServable, 'VALIDATION_ERROR', 400);
         const organizationId = request?.context?.tenantId;
         if (typeof organizationId !== 'string' || organizationId.length === 0) {
             throw credentialDoorRefusal(
@@ -5068,7 +5088,7 @@ export class AutomationServicePlugin implements Plugin {
             );
         }
         const userId = typeof request?.context?.userId === 'string' && request.context.userId.length > 0 ? request.context.userId : undefined;
-        return { name, entry, packageId, auth, organizationId, userId };
+        return { name, entry, packageId, auth, organizationId, userId, ...(providerRefusal === undefined ? {} : { providerRefusal }) };
     }
 
     /**
@@ -5249,16 +5269,17 @@ export class AutomationServicePlugin implements Plugin {
      * carries the deployment's `redirectUri` whatever the status, so the
      * Connect step can show it before an administrator registers a client
      * with the vendor (ADR-0143 D2.1); with no base to derive it from the key
-     * is absent, never a refusal: the read still answers the status.
+     * is absent, never a refusal: the read still answers the status. An
+     * instance its provider can never serve is refused with that reason
+     * instead of "not connected"; a connection stored for it is still
+     * answered, so an administrator can see it and revoke it.
      */
     private async getConnectorConnection(ctx: PluginContext, request: ConnectorConnectionRequest): Promise<ConnectorConnectionState> {
-        const { name, packageId, organizationId } = await this.connectionDoorSubject(ctx, request);
+        const { name, packageId, organizationId, providerRefusal } = await this.connectionDoorSubject(ctx, request);
         this.refuseClientOffLeg(name, request, 'read');
-        const state = this.describeConnection(
-            name,
-            organizationId,
-            await this.connectorConnectionStoreOrNone().readOrRefuse(organizationId, name, packageId),
-        );
+        const record = await this.connectorConnectionStoreOrNone().readOrRefuse(organizationId, name, packageId);
+        if (!record && providerRefusal !== undefined) throw credentialDoorRefusal(providerRefusal, 'VALIDATION_ERROR', 400);
+        const state = this.describeConnection(name, organizationId, record);
         const redirectUri = this.derivedConnectorOAuthRedirectUri();
         return redirectUri === undefined ? state : { ...state, redirectUri };
     }
@@ -5269,7 +5290,8 @@ export class AutomationServicePlugin implements Plugin {
      * the authorization URL. Nothing is written to the connection record.
      */
     private async beginConnectorConnection(ctx: PluginContext, request: ConnectorConnectionRequest): Promise<ConnectorConnectionBegin> {
-        const { name, entry, packageId, auth, organizationId, userId } = await this.connectionDoorSubject(ctx, request);
+        const { name, entry, packageId, auth, organizationId, userId, providerRefusal } = await this.connectionDoorSubject(ctx, request);
+        if (providerRefusal !== undefined) throw credentialDoorRefusal(providerRefusal, 'VALIDATION_ERROR', 400);
         if (userId === undefined) {
             throw credentialDoorRefusal(
                 `Connecting connector instance '${name}' needs a signed-in user: the callback is accepted only from the user `
@@ -5364,10 +5386,11 @@ export class AutomationServicePlugin implements Plugin {
         // package it recorded (`null`: the environment's or the platform's
         // instance), never the bare name resolved again. A record from before
         // the package was recorded (no key, within its TTL) resolves the name.
-        const { name, packageId, auth, organizationId } = await this.connectionDoorSubject(ctx, {
+        const { name, packageId, auth, organizationId, providerRefusal } = await this.connectionDoorSubject(ctx, {
             connector: pending.connector,
             context: request.context,
         }, pending.packageId);
+        if (providerRefusal !== undefined) throw refuse(providerRefusal);
         const client = pending.client;
         // ADR-0143 D2.1 (2026-11-02 amendment): an instance that takes the
         // installer's client exchanges as the client its connect was begun

@@ -597,15 +597,27 @@ export function TurnDrafts({ review, navigate }: {
   by the save rather than at the turn's end says "checked when saved".
 - Rows are grouped by package, in save order; each package has one "Review and
   publish" link to its Pending changes drawer in App Studio. `omitted` shows as "+N more".
-- The card has no publish and no discard control: a person publishes or
+- With `onPublishDraft`, each row has a Publish button that publishes that one
+  draft as the signed-in person. The host sends the item's own publish with
+  the row's `version` as the body's `draftVersion`, so a draft changed since
+  the turn is refused (`409 METADATA_CONFLICT`) and nothing is published. The
+  button is enabled only on a row with a `version` and a publishable verdict;
+  any other row shows it disabled with the reason. The row keeps the result:
+  "Published", "Changed since this turn", or the platform's refusal with its
+  code. The Console's chat pane passes a host that does exactly this.
+  Without the prop the card has no publish control. It never discards: a person
   discards in Studio, through the links.
 - A plain click on a link calls `onOpenReviewLink` with the Console path; a
   modified or middle click keeps the browser's own behaviour, on the href
   `reviewLinkHref` returns. Without either prop the links are ordinary anchors
   on the path itself.
-- The card is drawn on a live answer only: the part is not one of
-  `STORED_ANSWER_DATA_PARTS`, so a conversation reloaded from history shows no
-  card.
+- `useObjectChat` keeps the list by turn for as long as it is mounted. A host
+  that replaces the streamed thread with the stored one (`setMessages`, after a
+  Stop, a broken stream, a Retry or a Regenerate) still draws the card, under
+  that turn's last answer, and `ChatbotEnhanced` keeps each row's publish
+  result. An answer of the turn that brings a list of its own draws that one.
+- The part is not one of `STORED_ANSWER_DATA_PARTS`, so a conversation reloaded
+  from history shows no card.
 - Strings come from the `chatbot.draftReview.*` keys of `@object-ui/i18n`.
 
 ### Continue a stopped turn
@@ -753,6 +765,9 @@ export function useChatWithStop(
   the turn has more than one answer. The server then knows the turn, and does
   not run and store the question a second time.
 - `reload` does nothing while a request runs.
+- A `reload` the server refused before any answer puts back the thread it was
+  pressed on, the question and the answer with it, and `error` says the refusal.
+  A turn that Continue carried on is drawn by the host instead, as below.
 - The server answers a turn it knows with the turn's last answer alone, as text.
   On a turn that Continue carried on, a `reload` therefore leaves the thread
   short of what the store holds: the earlier answers, and every tool step and

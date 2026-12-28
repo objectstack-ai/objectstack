@@ -37,6 +37,7 @@ import {
 } from '@objectstack/core';
 import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
 import type { PermissionSet } from '@objectstack/spec/security';
+import { NO_COMPANY_DEPTH } from './company-depth.js';
 import { declaresAllRecords, externalGrantPatch } from './external-owd-grant-stamp.js';
 import { GRANT_SET_NAME_FIELD } from './grant-permission-set-name.js';
 import { resolveRecordDepth } from './record-depth.js';
@@ -157,8 +158,9 @@ async function setsGrantingReadOfNothing(
   const evaluator = host.permissionEvaluator;
   const granting = sets.filter((set) => evaluator.checkObjectPermission('find', object, [set], { isPrivate }));
   if (granting.length === 0) return [];
-  // The stamp step 2.6 of the middleware makes for a read.
-  const depth = await resolveRecordDepth({ permissionEvaluator: evaluator, ql: engine }, 'read', object, context, sets, { isPrivate });
+  // The stamp step 2.6 of the middleware makes for a read. The depth decides here for an object without
+  // an owner alone, and the records of such an object name no company, so `company` adds nothing.
+  const depth = await resolveRecordDepth({ permissionEvaluator: evaluator, ql: engine, companyDepth: NO_COMPANY_DEPTH }, 'read', object, context, sets, { isPrivate });
   const stamped = {
     ...context,
     ...externalGrantPatch(

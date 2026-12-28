@@ -199,6 +199,17 @@ const MULTILINE_EDITOR_FIELD_TYPES: ReadonlySet<string> = new Set([
 ] as const satisfies readonly FieldType[]);
 
 /**
+ * Field types whose empty value may carry a word of its own (`nullLabel`): the
+ * numeric types and the two computed types that draw through their faces. An
+ * empty amount can mean something (no limit, not agreed yet), and these are
+ * the faces that read the key. Admitting another type means teaching its
+ * read-only faces first.
+ */
+const NULL_LABEL_FIELD_TYPES: ReadonlySet<string> = new Set([
+  'number', 'currency', 'percent', 'formula', 'summary',
+] as const satisfies readonly FieldType[]);
+
+/**
  * Field types whose value is a calendar instant that can PASS — the set on
  * which the deadline semantic (`dueLike` / `settledWhen`) is authorable
  * (objectui#11815, maintainer ruling D: declared-only overdue).
@@ -875,7 +886,8 @@ const uniqueScopeError: z.core.$ZodErrorMap = (issue) => {
       : '';
   return (
     `Invalid unique scope ${spelled}. Allowed: true/false, 'organization' ` +
-    `(one holder per organization — the explicit spelling of true), or 'global' ` +
+    `(one holder per organization — the explicit spelling of true), 'company' ` +
+    `(one holder per company, by the company the record itself names), or 'global' ` +
     `(one holder across the whole installation).${nearMiss}`
   );
 };
@@ -883,8 +895,9 @@ const uniqueScopeError: z.core.$ZodErrorMap = (issue) => {
 /**
  * Uniqueness scope for a `unique` constraint (#3696, ADR-0120 D1).
  *
- * The vocabulary is `boolean | 'global' | 'organization'` — the scope of a
- * unique constraint is *said*, never inferred from where the declaration sits.
+ * The vocabulary is `boolean | 'global' | 'organization' | 'company'` — the
+ * scope of a unique constraint is *said*, never inferred from where the
+ * declaration sits.
  *
  * `unique: true` on an organization-scoped object materializes as a COMPOSITE
  * unique index `(organization key part, field)` — "unique within the
@@ -908,6 +921,18 @@ const uniqueScopeError: z.core.$ZodErrorMap = (issue) => {
  * platform-wide identifiers where it is correct: an external provider id
  * (`stripe_customer_id`), a DNS hostname, a globally reserved slug, a device
  * identity. Global uniqueness is the special case and has to say so.
+ *
+ * `unique: 'company'` is one holder per company, by the company the RECORD
+ * names in the platform's column `owning_company_id`, never by the writer's
+ * (ADR-0120, the note of 2026-12-27 under D1). It is for a number each
+ * company's own system issues: two ERPs of one organization that each issue
+ * INV-001. The key is `(organization_id, COALESCE(owning_company_id,
+ * '__none__'), field)`, so records without a company are one group, and an
+ * organization without companies gets what `'organization'` gives. A name, an
+ * email address or a tax number belongs to the whole organization and stays
+ * `'organization'`. It is refused on an object without that column
+ * ({@link companyUniqueWithoutCompany}), because the company part never
+ * degrades to another scope.
  *
  * NULL-safety of the per-organization scope (ADR-0120 D3, #5030): SQL UNIQUE
  * is NULL-distinct, so a raw-column composite `(organization_id, field)`
@@ -940,13 +965,13 @@ const uniqueScopeError: z.core.$ZodErrorMap = (issue) => {
  * fails.
  */
 export const UniqueScopeSchema = lazySchema(() =>
-  z.union([z.boolean(), z.literal('global'), z.literal('organization')], {
+  z.union([z.boolean(), z.literal('global'), z.literal('organization'), z.literal('company')], {
     error: uniqueScopeError,
   }),
 );
 
 /** @see UniqueScopeSchema */
-export type UniqueScope = boolean | 'global' | 'organization';
+export type UniqueScope = boolean | 'global' | 'organization' | 'company';
 
 /**
  * Does this `unique` declaration ask for platform-wide (cross-tenant)
@@ -959,22 +984,33 @@ export function isGlobalUnique(unique: unknown): boolean {
 
 /**
  * Does this `unique` declaration ask for a unique constraint at all?
- * `true`, `'global'` and `'organization'` do; `false`/absent do not.
- * `'organization'` counts from the moment the word exists (ADR-0120 D1) —
- * a scope the vocabulary accepts but no driver reads would be
- * declarable-but-inert, the exact ADR-0078 class this vocabulary closes.
+ * `true`, `'global'`, `'organization'` and `'company'` do; `false`/absent do
+ * not. A word counts from the moment it exists (ADR-0120 D1): a scope the
+ * vocabulary accepts but no driver reads would be declarable-but-inert, the
+ * exact ADR-0078 class this vocabulary closes.
  */
 export function isUniqueDeclared(unique: unknown): boolean {
-  return unique === true || unique === 'global' || unique === 'organization';
+  return unique === true || unique === 'global' || unique === 'organization' || unique === 'company';
+}
+
+/**
+ * Is a value of this `unique` held once per COMPANY (ADR-0120, the note of
+ * 2026-12-27 under D1)? The same answer on a field and on a declared index:
+ * the driver puts the record's `owning_company_id` in the key, NULL-safe.
+ *
+ * ⚠️ A reader that asks "does this value name one record?" must ask this too:
+ * under `'company'` the value alone names one record per company.
+ */
+export function isCompanyUnique(unique: unknown): boolean {
+  return unique === 'company';
 }
 
 /**
  * Is this the EXPLICIT `'organization'` spelling (ADR-0120 D1)?
  *
  * Deliberately narrow — it detects the word, not the scope. At field level,
- * bare `true` also means per-organization (the positional default;
- * `isUniqueDeclared(u) && !isGlobalUnique(u)` is that question), so field
- * consumers need no new predicate. This helper exists for the DECLARED-index
+ * bare `true` also means per-organization (the positional default), so a field
+ * consumer asks `u === true || isOrganizationUnique(u)`. This helper exists for the DECLARED-index
  * side, where the two spellings differ: `'organization'` asks the driver to
  * prepend the NULL-safe organization key part at registration, while
  * `'global'` stays verbatim (bare `true`, its positional spelling, is refused
@@ -2131,7 +2167,7 @@ export const FieldSchema = lazySchema(() => {
   // to the `.default(false)` era. The JSON Schema therefore carries NO
   // `default` annotation (a single value would be wrong for one of the two
   // cases) — the description states the rule.
-  unique: UniqueScopeSchema.optional().describe("Unique constraint and its scope (ADR-0120). 'organization' = one holder per organization (NULL-safe composite with the organization key part on organization-scoped objects) — prefer this explicit spelling in new code; true = same per-organization scope (positional synonym, stays valid); 'global' = one holder across the whole installation. 'tenant'/'org' are rejected — the word is 'organization'. Omitted ⇒ false, EXCEPT on an `autonumber` field, where omitted ⇒ 'organization' (an auto-number is a business identifier, so the platform makes it unique per organization by default — the same tenant-composite shape an explicit `unique: true` produces). To opt an autonumber field out, write `unique: false` explicitly — legitimate only for a display-only sequence that is not used to identify the record; the platform's duplicate scan (`os migrate duplicates`) still treats every autonumber field as an identifier."),
+  unique: UniqueScopeSchema.optional().describe("Unique constraint and its scope (ADR-0120). 'organization' = one holder per organization (NULL-safe composite with the organization key part on organization-scoped objects) — prefer this explicit spelling in new code; true = same per-organization scope (positional synonym, stays valid); 'company' = one holder per company, by the company the record itself names (`owning_company_id`): for a number each company's own system issues, such as an ERP invoice number; records without a company are one group, and the word is refused on an object the platform writes no company on; 'global' = one holder across the whole installation. 'tenant'/'org' are rejected — the word is 'organization'. Omitted ⇒ false, EXCEPT on an `autonumber` field, where omitted ⇒ 'organization' (an auto-number is a business identifier, so the platform makes it unique per organization by default — the same tenant-composite shape an explicit `unique: true` produces). To opt an autonumber field out, write `unique: false` explicitly — legitimate only for a display-only sequence that is not used to identify the record; the platform's duplicate scan (`os migrate duplicates`) still treats every autonumber field as an identifier."),
   defaultValue: z.unknown().optional().describe('Default applied on INSERT when the field is omitted or null (`\'\'` is a real value, not absence). Three legal shapes, discriminated in the engine\'s own order: a CEL Expression envelope `{ dialect: \'cel\', source: \'today()\' }` (accepted structurally; result type is a runtime concern); a runtime TOKEN — `NOW()` on `datetime`/`date`/`time` only, `current_user` on `user` or `lookup` with `reference: \'sys_user\'` only, neither on a multi-value field; or a LITERAL, which must satisfy this field\'s own stored value contract (ADR-0104 D1 `valueSchemaFor`). Anything else is refused at parse time with a prescriptive message.'),
   
   /**
@@ -2315,6 +2351,28 @@ export const FieldSchema = lazySchema(() => {
    * carry the key to that renderer.
    */
   percentDisplay: z.enum(['bar', 'plain']).optional().describe('How a `percent` field, or a `formula` whose `returnType` is `percent`, is displayed read-only (list cells, record page). Absent = the renderer default, a progress bar beside the percentage; `bar` = pin the progress bar; `plain` = the percentage as text alone, with no bar, for a rate or a probability rather than progress. Display only: the stored value, its validation and its decimal places (`scale`) are unchanged.'),
+
+  /**
+   * The word shown where this field's value is `null`, in place of the dash: a
+   * credit limit nobody set reads "Unlimited". It follows
+   * `DatasetDimensionSchema.nullLabel` and `GroupingFieldSchema.nullLabel`,
+   * the display name of the null bucket, one level down: here it names the
+   * null VALUE of a field on one record.
+   *
+   * Plain text, as `label` and `placeholder` are on a field; the reader's
+   * language comes from the field's translation entry
+   * (`objects.<object>.fields.<field>.nullLabel`), served on this key.
+   *
+   * Display only: the value stays `null` in the API, in filters, sorts,
+   * reports and exports. Only `null` draws it. A value the answer does not
+   * carry at all (a create form, a row read without the column) keeps the
+   * dash, because nobody has said it is empty.
+   *
+   * A formula that cannot be computed also reads `null` (a fault in the
+   * expression, or a related record this reader may not read), and no reader
+   * can tell the two apart, so the describe tells the author.
+   */
+  nullLabel: z.string().optional().describe('Word shown where the value is `null`, instead of a dash — e.g. `Unlimited` on a limit nobody set. Valid only on `number`, `currency`, `percent`, `formula` and `summary` fields; drawn in list cells, on the record page and in read-only form fields. Translated by the field\'s translation entry (`nullLabel`). Display only: the value stays `null` in the API, filters, sorting, reports and exports. A formula that cannot be computed also reads `null` (a fault in the expression, or a related record the reader may not read) and shows this word too, so declare it on a formula only where `null` means nothing else.'),
 
   /**
    * Media Constraints (ADR-0104 D3 wave 2)
@@ -3263,8 +3321,11 @@ export const FieldSchema = lazySchema(() => {
    * `requiredWhen` field is not refused: its gate is a predicate the parse
    * cannot judge, and the write door still refuses a create born inside it.
    * `liveness/field.json` carries its row.
+   *
+   * `.meta({ default: true })`, not `.default(true)`: the served schema says the
+   * switch is on while unset, and a parse writes nothing.
    */
-  showOnCreate: z.boolean().optional().describe('Ask for this field when a record is created. Absent or `true`: the field is on every create surface (the create dialog, the full-page create, an action-opened create). `false`: no create surface shows it; editing, the record page and lists still do, so a value is filled in after the record exists. Refused on a `required: true` field, with or without a `defaultValue`: a required field is always asked for on create. Keep the field on create, or drop `required`. A `requiredWhen` field is accepted, and its create is still refused when the predicate holds and the value is empty.'),
+  showOnCreate: z.boolean().optional().meta({ default: true }).describe('Ask for this field when a record is created. Absent or `true`: the field is on every create surface (the create dialog, the full-page create, an action-opened create). `false`: no create surface shows it; editing, the record page and lists still do, so a value is filled in after the record exists. Refused on a `required: true` field, with or without a `defaultValue`: a required field is always asked for on create. Keep the field on create, or drop `required`. A `requiredWhen` field is accepted, and its create is still refused when the predicate holds and the value is empty.'),
 
   /**
    * [#7728] "The declared value is never returned on the generic data path."
@@ -4231,6 +4292,22 @@ export const FieldSchema = lazySchema(() => {
         `and this field is \`${field.type}\`: its widget renders no rows-sized ` +
         'editor surface, so the declaration would parse and change nothing. ' +
         'Drop the key, or use a multiline editor type.',
+    });
+  }
+
+  // `nullLabel` is authorable only where a read-only face draws it
+  // (NULL_LABEL_FIELD_TYPES): on any other type it would parse and show
+  // nothing, the declared-but-inert shape ADR-0078 keeps out. No schema
+  // default, so `undefined` always means "not authored".
+  if (field.nullLabel !== undefined && !NULL_LABEL_FIELD_TYPES.has(field.type)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['nullLabel'],
+      message:
+        '`nullLabel` is only valid on '
+        + `${[...NULL_LABEL_FIELD_TYPES].map((t) => `'${t}'`).join(', ')} fields, and this field is `
+        + `\`${field.type}\`: no screen would show the word, so an empty value would still read as a dash. `
+        + 'Delete the key. For a choice field, declare an option that carries the word and make it the default.',
     });
   }
 

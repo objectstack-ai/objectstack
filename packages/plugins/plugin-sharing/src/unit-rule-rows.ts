@@ -38,7 +38,7 @@
  * its pages lock rows, and are transactions of their own.
  */
 
-import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
+import { METADATA_ACTIVATION_TABLE, storedHookRow } from '@objectstack/core';
 import { resolveTenantFieldName, runInSavepoint } from '@objectstack/objectql';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { accessLevelRank } from './share-grant-row.js';
@@ -52,6 +52,7 @@ import {
   inTransaction, SHARE_TABLE, SYSTEM_CTX, UNIT_WORDS, UnitRulePass, unitRuleDriver,
   type UnitRuleEngine, type UnitRulePassAnswer, type UnitRulePassPort, type UnitRuleRead,
 } from './unit-rule-pass.js';
+import { UnitRuleRecordWrite } from './unit-rule-record-write.js';
 import { unitGrantsCount } from './unit-share-arms.js';
 
 const RULE_TABLE = 'sys_sharing_rule';
@@ -70,6 +71,8 @@ export interface UnitRuleHost {
   shouldStop(): boolean;
   /** The rule read afresh: its rows in the scopes of `rules`, one switched off or gone left out or inactive. */
   now(rules: readonly SharingRuleRow[]): Promise<readonly SharingRuleRow[]>;
+  /** The rules on `object` that name a unit, off ones included, as they are now. Rejects when they cannot be read. */
+  rulesOn(object: string): Promise<readonly SharingRuleRow[]>;
   isDeclared(rule: SharingRuleRow): boolean;
   isDeploymentWide(rule: SharingRuleRow): boolean;
   /** The version of the rule a place is kept for, told apart from one kept for person rows. */
@@ -91,7 +94,16 @@ export interface UnitRuleHost {
 interface Actor { readonly userId?: string }
 
 export class UnitRuleRows {
-  constructor(private readonly host: UnitRuleHost) {}
+  /** What the write of one record does to these rows. */
+  readonly records: UnitRuleRecordWrite;
+
+  constructor(private readonly host: UnitRuleHost) {
+    this.records = new UnitRuleRecordWrite({
+      ...host,
+      readsFor: (rules) => this.readsFor(rules),
+      serves: (object) => host.objectRefusal(object) === null && this.refusalOf(object) === null,
+    });
+  }
 
   /**
    * Is what `rule` gives stored as rows that name its unit? Also where its object
@@ -103,7 +115,7 @@ export class UnitRuleRows {
   }
 
   /** Why a rule for a unit on `object` gives nothing, or `null` (ADR-0170 D3, "Where it cannot run"). */
-  private refusalOf(object: string): string | null {
+  refusalOf(object: string): string | null {
     if (unitGrantsCount(this.host.engine, object)) return null;
     return `A sharing rule for a business unit on '${object}' would never share anything: the storage of '${object}' cannot `
       + 'match a person to a business unit. Share with a position, a team or users instead, or switch the rule off.';
@@ -210,6 +222,46 @@ export class UnitRuleRows {
       const removed = await driver.deleteMany(SHARE_TABLE, query(rowsOf(id)), inTransaction(context));
       const why = !after ? 'deleted' : after.active ? 'changed' : 'switched off';
       await this.audit(after ?? before ?? { id, name: id }, { removed }, why, actor);
+    }, SYSTEM_CTX, { require: true });
+  }
+
+  /**
+   * An update touched more records of `object` than are judged one by one: every row
+   * `rules` have on it goes, and each rule's whole pass puts back what it still gives.
+   * By one statement for each rule, for the reason a rule write has one.
+   */
+  async withdrawFrom(object: string, rules: readonly SharingRuleRow[]): Promise<void> {
+    const { engine } = this.host;
+    await engine.transaction(async (context) => {
+      const driver = unitRuleDriver(engine, SHARE_TABLE);
+      for (const [id, rule] of new Map(rules.map((row) => [row.id, row]))) {
+        const query = { object: SHARE_TABLE, where: { ...rowsOf(id), object_name: object } } as never;
+        const removed = await driver.deleteMany(SHARE_TABLE, query, inTransaction(context));
+        await this.audit(rule, { removed }, 'withdrawn for a recompute');
+      }
+    }, SYSTEM_CTX, { require: true });
+  }
+
+  /**
+   * Remove the rows under `source` that name a unit, when it is no rule for a unit that is on.
+   * A stored rule is read again under the lock on its row, so one that has just become
+   * such a rule keeps the rows its pass wrote; one that is held is left as it is.
+   */
+  async withdrawUnserved(source: string): Promise<number> {
+    const { host } = this;
+    const { engine } = host;
+    return engine.transaction(async (context) => {
+      const options = inTransaction(context);
+      const stored = { object: RULE_TABLE, where: { id: source } } as never;
+      const [locked] = await unitRuleDriver(engine, RULE_TABLE).find(RULE_TABLE, stored, { ...options, lockRows: true, skipLockedRows: true });
+      const [there] = locked ? [locked] : await unitRuleDriver(engine, RULE_TABLE).find(RULE_TABLE, stored, options);
+      const rule = there ? host.fromStored(there) : null;
+      if (rule && (!locked || (rule.active && this.covers(rule)))) return 0;
+      const removed = await unitRuleDriver(engine, SHARE_TABLE).deleteMany(
+        SHARE_TABLE, { object: SHARE_TABLE, where: { ...rowsOf(source), recipient_type: { $in: [...UNIT_WORDS] } } } as never, options,
+      );
+      await this.audit(rule ?? { id: source, name: source }, { removed }, 'no served rule for a business unit');
+      return removed;
     }, SYSTEM_CTX, { require: true });
   }
 
@@ -437,8 +489,10 @@ export function bindUnitRuleWriteOrder(
 ): void {
   engine.unregisterHooksByPackage?.(UNIT_RULE_ORDER_PACKAGE);
   const handler = (deleted: boolean) => async (ctx: any) => {
-    const previous = ctx?.previous && typeof ctx.previous === 'object' ? ctx.previous as Record<string, unknown> : null;
-    const written = ctx?.result && typeof ctx.result === 'object' ? ctx.result : ctx?.input?.data ?? {};
+    // The rule as stored, before and after the write; the payload speaks only where no row was read back.
+    const stored = storedHookRow(ctx) as { previous: any; result: any };
+    const previous = stored.previous && typeof stored.previous === 'object' ? stored.previous as Record<string, unknown> : null;
+    const written = stored.result && typeof stored.result === 'object' ? stored.result : ctx?.input?.data ?? {};
     const id = String(previous?.id ?? written.id ?? ctx?.input?.id ?? '');
     if (!id) throw new Error('[sharing-rule] a write of a sharing rule names no rule, so the rows it shares cannot follow it');
     await rows.followRuleWrite(previous, deleted ? null : { ...previous, ...written }, id, { userId: ctx?.session?.userId });

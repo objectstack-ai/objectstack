@@ -92,6 +92,10 @@ function focusSearchBox(e: Event): void {
 
 export interface GridSelectCellProps {
   options: readonly InCellOption[];
+  /** What the closed cell shows for a held value `options` does not offer on this line. */
+  valueLabel?: string;
+  /** Drawn in the panel instead of the list, where the line offers nothing yet and the reason can be said. */
+  empty?: React.ReactNode;
   value: unknown;
   onPick: (value: string) => void;
   disabled?: boolean;
@@ -111,6 +115,8 @@ export interface GridSelectCellProps {
  */
 export function GridSelectCell({
   options,
+  valueLabel,
+  empty,
   value,
   onPick,
   disabled,
@@ -123,7 +129,7 @@ export function GridSelectCell({
   const [initialQuery, setInitialQuery] = React.useState<string | undefined>(undefined);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const current = value == null || value === '' ? null : String(value);
-  const shown = current == null ? null : options.find((o) => o.value === current)?.label ?? current;
+  const shown = current == null ? null : options.find((o) => o.value === current)?.label ?? valueLabel ?? current;
 
   const openList = (query?: string) => {
     setInitialQuery(query);
@@ -188,17 +194,19 @@ export function GridSelectCell({
           (neighbourTabbable(trigger, e.shiftKey) ?? trigger).focus();
         }}
       >
-        <InCellOptionList
-          options={options}
-          selected={current == null ? [] : [current]}
-          multiple={false}
-          initialQuery={initialQuery}
-          inputProps={{ 'aria-label': label }}
-          onPick={(v) => {
-            onPick(v);
-            setOpen(false);
-          }}
-        />
+        {empty ?? (
+          <InCellOptionList
+            options={options}
+            selected={current == null ? [] : [current]}
+            multiple={false}
+            initialQuery={initialQuery}
+            inputProps={{ 'aria-label': label }}
+            onPick={(v) => {
+              onPick(v);
+              setOpen(false);
+            }}
+          />
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -554,7 +562,8 @@ export function GridDateCell({ kind, nativeValue, onNativeChange, notice, classN
 /**
  * A text cell's input that, while it holds the focus and its text is longer
  * than the column, floats over the cells that follow it (as far as the grid's
- * own scroll box allows) instead of scrolling its text out of sight.
+ * own scroll box allows, and short of the line's buttons, which stand over the
+ * box's end) instead of scrolling its text out of sight.
  * The column and the row keep their size: a spacer holds the cell's place.
  */
 export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.ComponentProps<typeof Input>>(
@@ -595,7 +604,10 @@ export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.Compone
       // The input grows the way its line runs: to the right in English, to the left in Arabic.
       const from = cell.getBoundingClientRect();
       const to = box?.getBoundingClientRect();
-      const room = !to ? needed : (cs.direction === 'rtl' ? from.right - to.left : to.right - from.left) - 4;
+      const buttons = cell.closest('tr')?.querySelector('[data-line-actions]')?.getBoundingClientRect();
+      const room = !to
+        ? needed
+        : (cs.direction === 'rtl' ? from.right - (buttons?.right ?? to.left) : (buttons?.left ?? to.right) - from.left) - 4;
       roomRef.current = Math.max(base, room);
       setWidth(Math.max(base, Math.min(needed, room)));
     };

@@ -35,7 +35,7 @@ import {
   DisabledReasonMenuLabel,
   menuItemReasonAria,
 } from '@object-ui/components';
-import { Edit, Trash2, MoreVertical } from 'lucide-react';
+import { Edit, Trash2, MoreVertical, PanelRightOpen } from 'lucide-react';
 import { evalRowPredicate, hasDeclaredPredicate, isActionSwitchedOff, type CrudAffordances } from '@object-ui/core';
 import { useObjectTranslation, useRowPredicate, useCapabilityGate, usePredicateScope } from '@object-ui/react';
 import { orderRowMenuActions } from '../rowActionArrangement';
@@ -44,6 +44,7 @@ const ROW_ACTION_FALLBACKS: Record<string, string> = {
   'grid.openMenu': 'Open menu',
   'grid.edit': 'Edit',
   'grid.delete': 'Delete',
+  'table.open': 'Open',
 };
 
 function useRowActionTranslation() {
@@ -135,6 +136,12 @@ export interface RowActionMenuProps {
   editPredicates?: BuiltinRowActionPredicates;
   /** Per-record predicates for the built-in Delete item (from `userActions.delete`). */
   deletePredicates?: BuiltinRowActionPredicates;
+  /**
+   * Open the row's own record (objectstack#46178). Handed only by a list whose
+   * rows lead to another record (`recordLink`): there no press on the row
+   * reaches the row's own record, so its menu does. Absent: no Open item.
+   */
+  onOpen?: (row: any) => void;
   /** Callback when edit is clicked */
   onEdit?: (row: any) => void;
   /** Callback when delete is clicked */
@@ -263,6 +270,8 @@ export interface RowActionMenuPlan {
    * in declared order (objectui#3762).
    */
   inline: RowActionDef[];
+  /** The Open item renders in the menu: the list handed `onOpen`. */
+  open: boolean;
   /** The built-in Edit item renders in the menu for this row. */
   edit: boolean;
   /** The built-in Delete item renders in the menu for this row. */
@@ -337,6 +346,7 @@ export function planRowActionMenu(input: {
   rowActions?: readonly string[];
   canEdit?: boolean;
   canDelete?: boolean;
+  onOpen?: unknown;
   onEdit?: unknown;
   onDelete?: unknown;
   /**
@@ -353,6 +363,7 @@ export function planRowActionMenu(input: {
   objectFields?: unknown;
 }): RowActionMenuPlan {
   const { row, scope, objectFields } = input;
+  const open = Boolean(input.onOpen);
   const edit = Boolean(input.canEdit && input.onEdit)
     && isBuiltinRowActionVisible(input.editPredicates, 'edit', row, scope, objectFields);
   const remove = Boolean(input.canDelete && input.onDelete)
@@ -376,11 +387,12 @@ export function planRowActionMenu(input: {
   const legacy = [...(input.rowActions ?? [])];
   return {
     inline,
+    open,
     edit,
     remove,
     custom,
     legacy,
-    menuCount: (edit ? 1 : 0) + (remove ? 1 : 0) + custom.length + legacy.length,
+    menuCount: (open ? 1 : 0) + (edit ? 1 : 0) + (remove ? 1 : 0) + custom.length + legacy.length,
   };
 }
 
@@ -676,6 +688,7 @@ export function useRowActionPlan(
     canDelete,
     editPredicates,
     deletePredicates,
+    onOpen,
     onEdit,
     onDelete,
     objectFields,
@@ -726,6 +739,7 @@ export function useRowActionPlan(
         rowActions,
         canEdit,
         canDelete,
+        onOpen,
         onEdit,
         onDelete,
         editPredicates,
@@ -740,6 +754,7 @@ export function useRowActionPlan(
       rowActions,
       canEdit,
       canDelete,
+      onOpen,
       onEdit,
       onDelete,
       editPredicates,
@@ -761,7 +776,7 @@ export const RowActionMenuItems: React.FC<{
 }> = ({ plan, props }) => {
   const t = useRowActionTranslation();
   const {
-    row, editPredicates, deletePredicates, objectFields, onEdit, onDelete, onAction, onActionDef, crudVerdictPending,
+    row, editPredicates, deletePredicates, objectFields, onOpen, onEdit, onDelete, onAction, onActionDef, crudVerdictPending,
   } = props;
   // [objectstack#34208] A menu showing this row's items is the row's actions
   // in use — whichever menu hosts them. A repeat call is free, so a new
@@ -776,6 +791,12 @@ export const RowActionMenuItems: React.FC<{
           was decided from — the items and the "⋮" cannot drift apart
           (#3562). Each item component re-reads the shared visibility
           function too, so it stays correct when used standalone. */}
+      {plan.open && (
+        <DropdownMenuItem onClick={() => onOpen?.(row)} data-testid="row-action-open">
+          <PanelRightOpen className="me-2 h-4 w-4 rtl:-scale-x-100" />
+          {t('table.open')}
+        </DropdownMenuItem>
+      )}
       {plan.edit && (
         <BuiltinRowActionItem
           name="edit"
@@ -809,7 +830,7 @@ export const RowActionMenuItems: React.FC<{
       {/* objectstack#35554 — Delete is the menu's last item, set apart by a
           separator and drawn in the danger colour, whichever menu hosts it
           (the row's "⋮", the row's context menu, the page bar's overflow). */}
-      {plan.remove && (plan.edit || plan.custom.length > 0 || plan.legacy.length > 0) && (
+      {plan.remove && (plan.open || plan.edit || plan.custom.length > 0 || plan.legacy.length > 0) && (
         <DropdownMenuSeparator data-testid="row-action-delete-separator" />
       )}
       {plan.remove && (

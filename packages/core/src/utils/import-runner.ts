@@ -8,7 +8,7 @@ import { storedHookRow } from '../stored-hook-row.js';
 import { createUnitResolver } from './import-unit-names.js';
 import { renderValidationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
-  canServeApiOperation, isUniqueDeclared, isVirtualSearchField, referenceTargetOf, resolveDisplayField,
+  canServeApiOperation, isCompanyUnique, isUniqueDeclared, isVirtualSearchField, referenceTargetOf, resolveDisplayField,
   type DisplayNameObjectMeta, type DroppedFieldsEvent, type EnableLike, type SearchFieldMeta,
 } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -920,7 +920,10 @@ export async function loadMatchScope(
 /**
  * [#27947] Does this target field name at most one record, so a cell holding
  * its value identifies the record? Yes when its `unique` declares a constraint
- * (`isUniqueDeclared`: `true`, `'organization'`, `'global'`), and for an
+ * for the organization or the installation (`true`, `'organization'`,
+ * `'global'`). Not when it is `'company'`: each company may hold the value
+ * once, so the value alone names a record per company, and a cell does not say
+ * which company it means. Such a field is not asked. Yes too for an
  * `autonumber` that omits `unique`: the spec makes that field
  * `unique: 'organization'` by contract (`FieldSchema`'s autonumber default),
  * and the default is applied here too in case the declaration was read
@@ -929,7 +932,7 @@ export async function loadMatchScope(
  */
 function isUniqueReferenceField(meta: ReferenceTargetFieldMeta | undefined): boolean {
   if (!meta) return false;
-  if (isUniqueDeclared(meta.unique)) return true;
+  if (isUniqueDeclared(meta.unique)) return !isCompanyUnique(meta.unique);
   return meta.type === 'autonumber' && meta.unique === undefined;
 }
 

@@ -74,7 +74,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       highlightFields: {
         label: "강조 필드",
-        helpText: "이 객체의 필드 이름을 중요한 순서대로 나열합니다. 하나만 들어갈 자리에서는 첫 항목이 우선합니다(ADR-0085). 기본 목록 열과 관련 목록 열, 카드, 하위 레코드 미리보기, 레코드 호버 카드, 레코드 선택기를 결정합니다. 이 객체의 필드가 아닌 이름은 게시할 때 거부됩니다."
+        helpText: "이 객체의 필드 이름을 중요한 순서대로 나열합니다. 하나만 들어갈 자리에서는 첫 항목이 우선합니다(ADR-0085). 기본 목록 열과 관련 목록 열, 열을 선언하지 않은 목록과 열을 지정하지 않은 관련 목록의 휴대폰 카드, 카드 필드도 열도 지정하지 않은 보드의 카드, 하위 레코드 미리보기, 레코드 호버 카드, 레코드 선택기를 결정합니다. 이 객체의 필드가 아닌 이름은 게시할 때 거부됩니다."
       },
       relatedLists: {
         label: "레코드 페이지 탭",
@@ -82,7 +82,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       pinOverview: {
         label: "개요 고정",
-        helpText: "넓은 데스크톱 레코드 페이지에서 개요(레코드 자체의 필드)를 다른 탭 옆의 왼쪽 열에 고정할지 정합니다. 설정하지 않으면 페이지가 충분히 넓고 다른 탭이 있을 때 지금처럼 고정됩니다. 건드리지 않은 스위치는 아무것도 저장하지 않으므로 꺼짐으로 보여도 페이지는 고정됩니다. 끄도록 설정하면 데스크톱 전체 페이지는 어떤 너비에서도 고정하지 않고, 개요가 기본으로 열리는 첫 번째 탭이 되며 필드는 너비에 따라 최대 세 열로 배치됩니다. 개요에 관련 테이블이 있어도 같습니다. 측면 미리보기와 휴대폰에서는 어느 쪽이든 같습니다."
+        helpText: "넓은 데스크톱 레코드 페이지에서 개요(레코드 자체의 필드)를 다른 탭 옆의 왼쪽 열에 고정할지 정합니다. 켜짐(설정하지 않았을 때도 켜짐)이면 페이지가 충분히 넓고 다른 탭이 있을 때 고정됩니다. 꺼짐이면 데스크톱 전체 페이지는 어떤 너비에서도 고정하지 않고, 개요가 기본으로 열리는 첫 번째 탭이 되며 필드는 너비에 따라 최대 세 열로 배치됩니다. 개요에 관련 테이블이 있어도 같습니다. 측면 미리보기와 휴대폰에서는 어느 쪽이든 같습니다."
       },
       fieldTabs: {
         label: "필드 탭",
@@ -541,18 +541,27 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "고유성 범위(ADR-0120)입니다. 설정하지 않으면 고유하지 않습니다. 사용 중단된 단순 true(전역을 의미)는 제공되지 않으며, 이를 가진 색인은 범위를 고를 때까지 그 값을 유지합니다.",
         options: {
           global: "전역 — 설치 전체에서 하나의 보유자, 정확히 이 열들에 대해",
-          organization: "조직 — 조직당 하나의 보유자(드라이버가 조직 열을 앞에 추가)"
+          organization: "조직 — 조직당 하나의 보유자(드라이버가 조직 열을 앞에 추가)",
+          company: "회사 — 회사당 하나의 보유자(각 레코드가 지정한 회사 기준)"
         }
       },
       ownership: {
         label: "소유권",
         helpText: "레코드 소유권 모델입니다. 없으면 user로 해석됩니다.",
         options: {
-          user: "사용자 — 재할당 가능한 owner_id와 owning_business_unit_id",
-          business_unit: "사업 단위 — owning_business_unit_id만, owner_id 없음",
+          user: "사용자 — 재할당 가능한 owner_id와 owning_company_id",
+          business_unit: "사업 단위 — owner_id 없음",
           org: "조직",
           none: "없음 — 레코드별 소유자 없음, 두 기준 모두 없음"
         }
+      },
+      owningCompany: {
+        label: "소속 회사 출처",
+        helpText: "새 레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 플로우나 훅이 시스템으로 만드는 레코드는 소유자의 회사보다 먼저 그 실행을 일으킨 레코드의 회사를 따릅니다. 레코드를 만들 때 한 번만 읽습니다."
+      },
+      "owningCompany.inheritFrom": {
+        label: "조회 필드",
+        helpText: "이 객체의 조회 필드 이름을 확인할 순서대로 나열합니다. 값이 있고 그 레코드에 회사가 있는 첫 번째 필드의 회사가 새 레코드에 들어갑니다."
       },
       sharingModel: {
         label: "공유 모델",
@@ -641,7 +650,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       userActions: {
         label: "사용자 작업",
-        helpText: "UI 클라이언트가 이 객체의 레코드에서 제공하는 일반 항목(새로 만들기, 가져오기, 편집, 삭제, 내보내기)으로, managedBy 기본값을 항목별로 재정의합니다. 설정하지 않은 항목은 기본값을 유지합니다. platform은 다섯 가지 모두, config와 system-data는 가져오기를 제외한 모두, engine-owned, append-only, better-auth는 내보내기만 제공합니다. 건드리지 않은 스위치는 아무것도 쓰지 않으므로 기본값이 항목을 제공하는 경우에도 꺼진 것으로 표시됩니다. engine-owned 또는 append-only 객체에서 항목을 켜면 사용자가 데이터 API로도 해당 쓰기를 할 수 있습니다. 사용자에게는 여전히 해당 권한이 필요합니다. 소유자 변경은 이 매트릭스에 포함되지 않습니다. 기본값은 공유 모델을 따릅니다(해당 항목 참조)."
+        helpText: "UI 클라이언트가 이 객체의 레코드에서 제공하는 일반 항목(새로 만들기, 가져오기, 편집, 삭제, 내보내기)으로, managedBy 기본값을 항목별로 재정의합니다. 설정하지 않은 항목은 기본값을 유지합니다. platform은 다섯 가지 모두, config와 system-data는 가져오기를 제외한 모두, engine-owned, append-only, synced, better-auth는 내보내기만 제공합니다. 건드리지 않은 스위치는 아무것도 쓰지 않습니다. 내보내기는 모든 기본값이 제공하므로 켜진 것으로 표시되고, 나머지는 기본값이 항목을 제공하는 경우에도 꺼진 것으로 표시됩니다. engine-owned 또는 append-only 객체에서 항목을 켜면 사용자가 데이터 API로도 해당 쓰기를 할 수 있습니다. 사용자에게는 여전히 해당 권한이 필요합니다. 소유자 변경은 이 매트릭스에 포함되지 않습니다. 기본값은 공유 모델을 따릅니다(해당 항목 참조)."
       },
       "userActions.create": {
         label: "만들기",
@@ -677,7 +686,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "버튼",
-        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 여기와 「더 보기」를 모두 비워 두면 작업의 기본 순서에 따라 버튼을 고릅니다. 여기를 비워 두고 「더 보기」에 이름이 있으면 모든 작업이 「더 보기」에 들어갑니다."
       },
       "actionLayout.list.more": {
         label: "「더 보기」 메뉴",
@@ -689,7 +698,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "버튼",
-        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 여기와 「더 보기」를 모두 비워 두면 작업의 기본 순서에 따라 버튼을 고릅니다. 여기를 비워 두고 「더 보기」에 이름이 있으면 모든 작업이 「더 보기」에 들어갑니다."
       },
       "actionLayout.record.more": {
         label: "「더 보기」 메뉴",
@@ -701,7 +710,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "버튼",
-        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 빈 목록은 모든 작업을 「더 보기」로 옮깁니다."
+        helpText: "버튼으로 표시할 작업의 이름입니다. 이 순서대로 최대 3개까지 표시합니다. 여기와 「더 보기」를 모두 비워 두면 작업의 기본 순서에 따라 버튼을 고릅니다. 여기를 비워 두고 「더 보기」에 이름이 있으면 모든 작업이 「더 보기」에 들어갑니다."
       },
       "actionLayout.selection.more": {
         label: "「더 보기」 메뉴",
@@ -912,6 +921,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           bar: "막대",
           plain: "일반"
         }
+      },
+      nullLabel: {
+        label: "빈 값 표시 문구",
+        helpText: "값이 비어 있을 때 대시 대신 표시할 문구입니다(예: 무제한). 표시 전용이며 필터, 보고서, 내보내기에서는 값이 빈 상태로 유지됩니다. 계산할 수 없는 수식도 비어 있으므로 이 문구가 표시됩니다."
       },
       currencyConfig: {
         label: "통화 구성",
@@ -1310,6 +1323,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       handler: {
         label: "핸들러",
         helpText: "핸들러 함수 이름(사용 중단, `body` 권장)"
+      },
+      batch: {
+        label: "일괄",
+        helpText: "한 번의 삽입에 포함된 모든 레코드에 대해 한 번만 실행하며, 코드는 ctx.records에서 읽습니다. 레코드마다 실행하지 않습니다. 삽입 이벤트 전용"
       },
       async: {
         label: "비동기",
@@ -3253,6 +3270,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "참조 객체",
         helpText: "조회 매개변수가 레코드를 고르는 개체입니다."
       },
+      "params.checkAsCaller": {
+        label: "실행하는 사람이 레코드를 볼 수 있어야 함",
+        helpText: "켜짐: 실행하는 사람이 여기서 고른 레코드를 볼 수 없으면 작업이 거부됩니다. 꺼짐: 모든 레코드를 받으며, 작업 자체의 코드가 확인해야 합니다."
+      },
       "params.defaultFromRow": {
         label: "행에서 기본값 가져오기",
         helpText: "작업이 실행되는 레코드의 같은 필드로 이 입력을 미리 채웁니다."
@@ -3987,15 +4008,15 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "오류 처리",
-        helpText: "노드가 실패했을 때 할 일(fail, retry, continue)"
+        helpText: "노드가 실패했을 때 할 일(fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "단계가 실패하면",
-        helpText: "중지는 오류와 함께 실행을 끝냅니다. 계속도 현재는 똑같이 동작합니다. 다시 시도는 플로 전체를 첫 단계부터 다시 시작합니다. 대기, 승인 또는 화면 뒤의 실패는 다시 시도하지 않습니다.",
+        helpText: "중지는 오류와 함께 실행을 끝냅니다. 다시 시도는 플로 전체를 첫 단계부터 다시 시작합니다. 대기, 승인 또는 화면 뒤의 실패는 다시 시도하지 않습니다. 계속은 해당 단계를 실패로 표시하고 다음 단계로 넘어갑니다. 단, 결정, 승인, 화면 또는 대기 단계가 실패하면 실행은 그대로 끝납니다.",
         options: {
           fail: "중지",
           retry: "다시 시도",
-          continue: "계속"
+          continue_on_error: "계속"
         }
       },
       "errorHandling.maxRetries": {

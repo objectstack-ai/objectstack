@@ -82,7 +82,7 @@ import {
     isNowDefaultToken,
     type ValueShapeFieldDef,
 } from '@objectstack/spec/data';
-import { SystemFieldName } from '@objectstack/spec/system';
+import { PLATFORM_SYSTEM_FIELD_NAMES } from '@objectstack/spec/system';
 import {
     judgeRedeclaredOwnerFields,
     type ObjectOwnerDeclaration,
@@ -302,7 +302,7 @@ function holds(condition: unknown, record: Record<string, unknown>): { value: bo
 }
 
 /** The columns the engine stamps on an insert, whoever declares them. */
-const STAMPED: ReadonlySet<string> = new Set(Object.values(SystemFieldName));
+const STAMPED: ReadonlySet<string> = PLATFORM_SYSTEM_FIELD_NAMES;
 
 /** `field` without its conditions, which the rule check would judge too: rules 1 and 2 speak of those. */
 function withoutConditions(field: Record<string, unknown>): Record<string, unknown> {

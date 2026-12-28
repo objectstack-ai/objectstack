@@ -9,7 +9,7 @@
 /**
  * objectstack#35876 — under `GridHeaderMenu` every column header opens the
  * column menu (sort ascending, sort descending, hide; a header that does not
- * sort offers hide alone) and never sorts by itself; the keyboard reaches the
+ * sort offers no sort) and never sorts by itself; the keyboard reaches the
  * same menu from the focused header. Without the provider the header still
  * sorts on a click.
  */
@@ -66,7 +66,7 @@ describe('data-table — the header opens the column menu (objectstack#35876)', 
     expect(header('name')).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(header('status'));
-    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Sort ascending', 'Sort descending', 'Hide column']);
+    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Sort ascending', 'Sort descending', 'Move left', 'Hide column']);
     expect(header('status')).toHaveAttribute('aria-expanded', 'true');
     expect(onSortChange).not.toHaveBeenCalled();
 
@@ -120,12 +120,12 @@ describe('data-table — the header opens the column menu (objectstack#35876)', 
     await waitFor(() => expect(th).toHaveFocus());
   });
 
-  it('a header that does not sort opens a menu with Hide column alone, and changes no sort', () => {
+  it('a header that does not sort opens a menu without sort entries, and changes no sort', () => {
     const { onSortChange } = renderManual({ headerMenu: true, statusSortable: false });
     expect(header('status')).toHaveAttribute('tabindex', '0');
     expect(header('status')).toHaveAttribute('aria-haspopup', 'menu');
     fireEvent.click(header('status'));
-    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Hide column']);
+    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Move left', 'Hide column']);
     expect(onSortChange).not.toHaveBeenCalled();
   });
 
@@ -135,7 +135,7 @@ describe('data-table — the header opens the column menu (objectstack#35876)', 
     await userEvent.keyboard('{Enter}');
     const items = within(menu()!).getAllByRole('menuitem');
     await waitFor(() => expect(items[0]).toHaveFocus());
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
     expect(header('name')).toBeNull();
     await waitFor(() => expect(header('status')).toHaveFocus());
     expect(onSortChange).not.toHaveBeenCalled();
@@ -161,7 +161,7 @@ describe('data-table — the header opens the column menu (objectstack#35876)', 
     fireEvent.click(header('name'));
 
     fireEvent.click(header('status'));
-    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Sort ascending', 'Sort descending', 'Filter by this column', 'Hide column']);
+    expect(within(menu()!).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Sort ascending', 'Sort descending', 'Filter by this column', 'Move left', 'Hide column']);
     fireEvent.click(within(menu()!).getByText('Filter by this column'));
     await waitFor(() => expect(filter).toHaveBeenCalledTimes(1));
     expect(menu()).toBeNull();

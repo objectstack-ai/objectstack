@@ -231,7 +231,10 @@ died, and the next request starts again.
 A failure that is the document's own is recorded in the same column and
 answered from it: a password (`PREVIEW_PASSWORD_PROTECTED`), the converter's 400
 or 500 or an answer that is not a PDF (`PREVIEW_CONVERSION_FAILED`). A busy or
-unreachable converter is never recorded; the process answers it from memory for
+unreachable converter is never recorded, and neither is one that answers `402`,
+which says this deployment has used up its conversions for the month
+(`403 PREVIEW_LIMIT_REACHED`; a Gotenberg never answers it, a host that counts
+conversions in front of one may); the process answers it from memory for
 10 s, so a client that keeps asking does not send the file again each time.
 
 A stored copy and a recorded failure hold until the converter's version, the

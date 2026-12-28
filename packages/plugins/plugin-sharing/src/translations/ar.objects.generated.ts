@@ -29,7 +29,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "السجل",
-        help: "المفتاح الأساسي للسجل المُشارَك ضمن object_name"
+        help: "معرّف السجل المُشارَك. الكائن الذي ينتمي إليه مذكور في «الكائن»."
       },
       recipient_type: {
         label: "نوع المستلِم",
@@ -220,11 +220,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "الكائن",
-        help: "الاسم المختصر لكائن السجل المُشارَك (مثل ai_conversation و contracts_contract)"
+        help: "الكائن الذي ينتمي إليه السجل المشترك."
       },
       record_id: {
         label: "السجل",
-        help: "المفتاح الأساسي للسجل المُشارَك ضمن object_name"
+        help: "معرّف السجل المُشارَك. الكائن الذي ينتمي إليه مذكور في «الكائن»."
       },
       permission: {
         label: "الإذن",

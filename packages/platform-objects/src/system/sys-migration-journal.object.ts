@@ -105,7 +105,7 @@ export const SysMigrationJournal = ObjectSchema.create({
       required: true,
       readonly: true,
       maxLength: 64,
-      description: 'Identifies one run of one plan. Rows are keyed (run_id, seq).',
+      description: 'Identifies one run of one plan. “Sequence” numbers the entries within the run.',
     }),
 
     seq: Field.number({
@@ -113,8 +113,8 @@ export const SysMigrationJournal = ObjectSchema.create({
       required: true,
       readonly: true,
       description:
-        'Monotonic per-run sequence, from 0. The ORDERING AUTHORITY — created_at can tie at ' +
-        'coarse clock resolution and can skew, so recovery never orders by it.',
+        "The entry's number within its run, counting up from 0. This number decides the order, not “Created " +
+        'At”: two entries can have the same time, and clocks can be off.',
     }),
 
     kind: Field.select(
@@ -131,7 +131,7 @@ export const SysMigrationJournal = ObjectSchema.create({
       label: 'Migration ID',
       readonly: true,
       maxLength: 128,
-      description: 'The named migration this run belongs to, when it has one — joins to sys_migration.id.',
+      description: 'The named migration this run belongs to, if it has one.',
     }),
 
     plan_hash: Field.text({

@@ -1,6 +1,6 @@
 import React, { useId, useEffect } from 'react';
 import { RadioGroup, RadioGroupItem, Label, EmptyValue } from '@object-ui/components';
-import { isValueStillOffered, optionDisplayLabel, type OptionLike } from '@object-ui/core';
+import { isValueStillOffered, optionDisplayLabel, removedChoices, type OptionLike } from '@object-ui/core';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
 import { toHostGroupProps } from './toHostGroupProps.js';
@@ -66,7 +66,8 @@ export function RadioField({
     if (value === undefined || value === null || (value as unknown) === '') return;
     // `null`, never `undefined`: the wire drops an own `undefined`, so the
     // clear was never saved (objectui#10291) — see `SelectField`.
-    if (!isValueStillOffered(value, options)) onChange?.(null as unknown as string);
+    // An option an administrator removed is kept: see `isValueStillOffered`.
+    if (!isValueStillOffered(value, options, rawOptions)) onChange?.(null as unknown as string);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, gated]);
 
@@ -164,6 +165,13 @@ export function RadioField({
           </div>
         );
       })}
+      {/* The record's own value, removed from the field since: shown, never offered. */}
+      {removedChoices(value ? [value] : [], rawOptions).map((removed) => (
+        <div key={removed.value} className="flex items-center space-x-2">
+          <RadioGroupItem value={removed.value} id={`${groupId}-${removed.value}`} disabled data-testid={`radio-removed-${removed.value}`} />
+          <Label htmlFor={`${groupId}-${removed.value}`} className="font-normal">{removed.label}</Label>
+        </div>
+      ))}
     </RadioGroup>
   );
 }

@@ -506,6 +506,7 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * own text, but restored whichever way it was sent: a suggestion chip the
    * host held comes back too, where the composer alone restores only typed
    * text. Absent = the text the composer last typed and submitted.
+   * Not read after a Retry, Regenerate or Continue, which sent no message.
    */
   unsentText?: string;
   showTimestamp?: boolean;

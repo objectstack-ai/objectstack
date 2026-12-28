@@ -2,7 +2,7 @@
  * Español (es) — the lazy `list-fields` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/es.ts`, holding only
- * the `list.newField` group, which `./index.ts` deep-merges into an i18next
+ * the `list.newField` and `list.editField` groups, which `./index.ts` deep-merges into an i18next
  * instance when a list that offers creating a field mounts.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
@@ -26,7 +26,7 @@ const es = {
       ownViewGone: 'Su vista «{{view}}» ya no existe, así que no se le añadió la columna.',
       name: 'Nombre',
       description: 'Descripción (opcional)',
-      descriptionPlaceholder: 'Qué se escribe en este campo',
+      descriptionPlaceholder: 'Se muestra al pasar el ratón por el nombre de la columna',
       type: 'Tipo',
       options: 'Opciones',
       optionName: 'Nombre de la opción',
@@ -77,6 +77,39 @@ const es = {
         purple: 'Morado',
         pink: 'Rosa',
       },
+    },
+    editField: {
+      entry: 'Editar campo',
+      close: 'Cerrar',
+      done: 'Listo',
+      result: 'Campo: {{fields}}',
+      unsaved: 'Sin guardar: cambios en el campo {{fields}}. Todos los verán cuando guarde.',
+      saved: 'Guardado. Los cambios en el campo {{fields}} ya se aplican a todos.',
+      unsavedNames: 'Sin guardar: cambios en el campo {{fields}}. Quienes usan su idioma los verán cuando guarde.',
+      savedNames: 'Guardado. Quienes usan su idioma ven los cambios en el campo {{fields}}.',
+      typeHint: 'Tipo (se cambia en «Más ajustes»)',
+      more: 'Más ajustes',
+      inUse: '{{count}} en uso',
+      removed: 'Se quitó «{{name}}». Registros que la usan: {{count}}. Conservan su valor, pero ya no se puede elegir.',
+      removedUncounted: 'Se quitó «{{name}}». Los registros que la usan conservan su valor, pero ya no se puede elegir.',
+      removedUnused: 'Se quitó «{{name}}».',
+      undo: 'Deshacer',
+      defaultValue: 'Valor predeterminado (opcional)',
+      noDefault: 'Ninguno',
+      checked: 'Marcada',
+      unchecked: 'Sin marcar',
+      optionNames: 'Nombres de las opciones',
+      appField: 'Este campo viene con la aplicación. Puede cambiar su nombre, su descripción y los nombres de sus opciones. Los cambios se guardan como su propia personalización y se conservan al actualizar la aplicación.',
+      translated: 'El nombre y los nombres de las opciones cambian para quienes usan {{language}}. Los demás idiomas conservan los suyos.',
+      emptyDescription: 'Si se deja vacía, se muestra la descripción de la aplicación.',
+      sharedOptions: 'Las opciones vienen de una lista compartida. Cámbielas en «Más ajustes».',
+      otherPackage: 'Otra aplicación añadió este campo, por lo que no se puede cambiar aquí.',
+      exists: 'Ya hay un campo llamado «{{name}}». Elija otro nombre.',
+      optionNeedsName: 'Cada opción necesita un nombre.',
+      readFailed: 'No se pudo leer el campo. Inténtelo más tarde.',
+      gone: 'El objeto ya no tiene el campo «{{name}}». No se guardó nada.',
+      objectNotWritable: 'El paquete de este objeto no se puede cambiar, así que sus campos no se pueden editar aquí.',
+      objectPendingDraft: 'Este objeto tiene cambios sin publicar en App Studio. Publíquelos o descártelos allí primero y luego edite el campo.',
     },
   },
 };

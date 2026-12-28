@@ -32,13 +32,13 @@
  * - The VM is synchronous, so a body that computes holds its thread. A job's body
  *   may compute for minutes, so it runs on a worker thread of its own
  *   (`quickjs-job-worker-host.ts`); hooks and actions run on the caller's.
- * - Memory caps are advisory under quickjs (engine has no hard MB cap); the
- *   runner uses `setMemoryLimit(memoryMb * 1MB)` which is best-effort.
+ * - A body's memory limit covers all the memory the body keeps, what the host
+ *   hands in included (`body-memory.ts`). One block above it is refused, which a
+ *   body may catch; a run that goes over in total ends with that same error.
  */
 
 import {
   newQuickJSWASMModule,
-  RELEASE_SYNC,
   type QuickJSContext,
   type QuickJSDeferredPromise,
   type QuickJSHandle,
@@ -46,7 +46,8 @@ import {
 import { resolveSandboxTimeoutMs, sandboxBusinessMessage, isEngineDuplicateRecordEnvelope, isNativeErrorName, INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
 import { runWithLockWaitLimit } from '@objectstack/core';
 import type { HookBody, ScriptBody, ExpressionBody, HookBodyCapability } from '@objectstack/spec/data';
-import { TransactionUnsupportedError, isUnlandedWriteRefusal } from '@objectstack/objectql';
+import { TransactionUnsupportedError, isUnlandedWriteRefusal, markHookTimeLimit } from '@objectstack/objectql';
+import { INSTALL_BATCH_RECORDS, batchGlobals, readBatchWrites } from './batch-records.js';
 import { actionBodyFunctionExpression, hookBodyFunctionExpression } from '@objectstack/lint/runtime';
 import type {
   ScriptContext,
@@ -67,6 +68,7 @@ import {
 import { installSandboxIntl } from './sandbox-intl.js';
 import { openHookResultCarry, type HookResultCarry } from './hook-result-carry.js';
 import { isStoredWriteRefusal } from './stored-write-mark.js';
+import { limitBodyMemory } from './body-memory.js';
 import { runJobInWorker } from './quickjs-job-worker-host.js';
 import { SandboxMemoryPool, type CompiledWasm, type EngineLease } from './sandbox-memory.js';
 import { createRequire } from 'node:module';
@@ -102,6 +104,8 @@ const RESULT_CARRY_BUDGET_MS = 2_000;
 // "threw" path instead of at the wall ceiling. A fixed sentence: it names no
 // host detail and no stack, because there is nothing readable to name.
 const UNREADABLE_REJECTION_SENTENCE = 'the script threw a value that could not be read';
+// How the engine's own refusal of a block reads once flattened.
+const OUT_OF_MEMORY = 'InternalError: out of memory';
 
 // ADR-0102 D3: compile the engine's WebAssembly once per process and build every
 // run's instance from that compiled `WebAssembly.Module`. Without this, every run
@@ -240,6 +244,13 @@ class HostCalls extends Set<QuickJSDeferredPromise> {
     if (this.answered) return false;
     return now > this.wallDeadline + (this.texts.size > 0 ? COMMIT_WAIT_MS : 0);
   }
+
+  /**
+   * The run is over: an answer that comes from now on is dropped, before
+   * anything of it reaches the VM. The call itself goes on, and a write that was
+   * sent is not undone. Asked of the run, never of the context (`vm.alive`).
+   */
+  ended = false;
 
   override add(deferred: QuickJSDeferredPromise): this {
     void deferred.settled.then(() => this.endSleep?.());
@@ -406,8 +417,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // deferred QuickJS promises drained by the pump loop, never
     // `newAsyncifiedFunction`.
     const wasm = await compiledSandboxWasm();
-    const lease = wasm && this.memories.lease(wasm);
-    const mod = await newQuickJSWASMModule(lease?.variant ?? RELEASE_SYNC);
+    const lease = this.memories.lease(wasm);
+    const mod = await newQuickJSWASMModule(lease.variant);
     const start = Date.now();
     const wallCeiling = Math.max(this.opts.wallCeilingMs, args.timeoutMs);
     // [#44798] What the body asks of the database gives up a lock in time for this
@@ -418,15 +429,18 @@ export class QuickJSScriptRunner implements ScriptRunner {
   /** One run in its own module, begun at `start` and cut off `wallCeiling` later. */
   private async executeIn(
     mod: Awaited<ReturnType<typeof newQuickJSWASMModule>>,
-    lease: EngineLease | undefined,
+    lease: EngineLease,
     args: BodyRun,
     start: number,
     wallCeiling: number,
   ): Promise<ScriptResult> {
-    const vm = mod.newContext();
-    const runtime = vm.runtime;
+    // The runtime is made apart from the context, so that `vm.dispose()` does not
+    // free it (see the end of this method): `mod.newContext()` would tie the two.
+    const runtime = mod.newRuntime();
+    const vm = runtime.newContext();
     runtime.setMemoryLimit(args.memoryMb * 1024 * 1024);
     runtime.setMaxStackSize(512 * 1024);
+    const memory = limitBodyMemory(mod, vm, args.memoryMb);
 
     // Budget accounting (ADR-0102 D1). `args.timeoutMs` is a CPU-time budget: the
     // sum of VM-active slices (the initial eval + each `executePendingJobs`), NOT
@@ -453,16 +467,15 @@ export class QuickJSScriptRunner implements ScriptRunner {
     const setup: { running: boolean; cut: SandboxError | null } = { running: true, cut: null };
     // Every host call hands the VM a `vm.newPromise()` deferred; the newPromise
     // contract requires each be `dispose()`d. On the settled path the runner
-    // already lets them go, which the old asyncify build tolerated — but the sync
-    // variant's `JS_FreeRuntime` aborts (`Assertion failed: list_empty`) if the
-    // context is torn down while a deferred is still pending (a timed-out
-    // never-settling host call). We track them and dispose any survivors in the
+    // already lets them go; one still pending (a timed-out never-settling host
+    // call) is a survivor. We track them and dispose any survivors in the
     // finally, before `vm.dispose()`.
     const deferreds = new HostCalls(wallDeadline);
     // Fires only while VM code runs, so `now - sliceStart` is the in-flight slice;
     // added to finished `cpuMs` it is total CPU. Cuts a runaway synchronous loop
     // the instant the CPU budget (or the wall ceiling) is exceeded.
     runtime.setInterruptHandler(() => {
+      if (memory.over) return true;
       if (ownDeadline !== undefined) return Date.now() > ownDeadline;
       const inFlight = Date.now() - sliceStart;
       if (cpuMs + inFlight <= cpuBudget && !deferreds.isOver()) return false;
@@ -494,9 +507,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
             { status: 500 },
           ));
         }
-        return new SandboxError(
+        return markHookTimeLimit(new SandboxError(
           `${args.origin.kind} '${args.origin.name}' exceeded CPU budget of ${cpuBudget}ms (after ${pumps} pump iterations)`,
-        );
+        ));
       }
       if (deferreds.isOver()) {
         if (deferreds.commitUnderWay) {
@@ -507,9 +520,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
               { status: 500 },
             ));
           }
-          return new SandboxError(
+          return markHookTimeLimit(new SandboxError(
             `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms and its commit did not answer in the time it was given after that, so it is not known whether its work is stored`,
-          );
+          ));
         }
         if (args.origin.kind === 'action') {
           return markRunnerOwnFault(new SandboxError(
@@ -518,9 +531,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
             { status: 500 },
           ));
         }
-        return new SandboxError(
+        return markHookTimeLimit(new SandboxError(
           `${args.origin.kind} '${args.origin.name}' exceeded wall-clock ceiling of ${wallCeiling}ms while awaiting host calls (after ${pumps} pump iterations)`,
-        );
+        ));
       }
       return null;
     };
@@ -567,7 +580,10 @@ export class QuickJSScriptRunner implements ScriptRunner {
                   sliceStart = Date.now();
                 }
               },
-              allowExtraMemory: (bytes) => runtime.setMemoryLimit(args.memoryMb * 1024 * 1024 + bytes),
+              allowExtraMemory: (bytes) => {
+                runtime.setMemoryLimit(args.memoryMb * 1024 * 1024 + bytes);
+                memory.allowExtra(bytes);
+              },
               faultMark: SANDBOX_FAULT_PROP,
               refusal: (reason) => new SandboxError(
                 `${args.origin.kind} '${args.origin.name}' changed ctx.result, but the change cannot be carried back: ${reason}. `
@@ -592,7 +608,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       if (args.isExpression) {
         const wrapped = `globalThis.__result = JSON.stringify((function(){ return (${args.source}); })());`;
         sliceStart = Date.now();
-        const result = vm.evalCode(wrapped);
+        const result = memory.runBody(() => vm.evalCode(wrapped));
         cpuMs += Date.now() - sliceStart;
         if (result.error) {
           const budget = budgetError(0);
@@ -611,6 +627,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const resH = vm.getProp(vm.global, '__result');
         const resStr = vm.dump(resH);
         resH.dispose();
+        memory.settle();
         const value = resStr === undefined || resStr === null || resStr === 'null'
           ? undefined
           : safeJsonParse(resStr);
@@ -738,7 +755,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       };
 
       sliceStart = Date.now();
-      const evalRes = vm.evalCode(wrapped, BODY_FILENAME);
+      const evalRes = memory.runBody(() => vm.evalCode(wrapped, BODY_FILENAME));
       cpuMs += Date.now() - sliceStart;
       if (evalRes.error) {
         const budget = budgetError(0);
@@ -797,7 +814,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         }
 
         sliceStart = Date.now();
-        const pending = runtime.executePendingJobs();
+        const pending = memory.runBody(() => runtime.executePendingJobs());
         cpuMs += Date.now() - sliceStart;
         if (pending.error) {
           // An interrupt (CPU budget / wall ceiling hit mid-slice) surfaces here
@@ -900,16 +917,21 @@ export class QuickJSScriptRunner implements ScriptRunner {
         if (resStr !== undefined && resStr !== null) {
           const value = resStr === 'null' ? undefined : safeJsonParse(resStr);
           // Capture mutated ctx.input so the host can write through.
-          const mutatedInput = readCtxInputJson(vm);
+          const mutatedRecords = args.ctx.records && readBatchWrites(vm, args.ctx.records.length, () => new SandboxError(
+            `${args.origin.kind} '${args.origin.name}' ran, but what it did to ctx.records cannot be read back.`,
+          ));
+          const mutatedInput = mutatedRecords ? undefined : readCtxInputJson(vm);
           // …and, on the hook path, WHICH of those keys the body actually
           // wrote (commit 84199cb87), so the write-back carries the body's own key set
           // rather than re-asserting the whole dump onto the engine's payload.
           const mutatedInputKeys =
-            args.origin.kind === 'hook' ? readInputWritesJson(vm) : undefined;
+            args.origin.kind === 'hook' && !mutatedRecords ? readInputWritesJson(vm) : undefined;
           // …and the ctx.record writes the host will NOT write through, so it
           // can say so instead of dropping them silently (#4345).
           const droppedRecordWrites =
             args.ctx.record !== undefined ? readRecordWritesJson(vm) : undefined;
+          // What the body kept is judged here: the comparison below is the runner's.
+          memory.settle();
           // …and, last, what the body did to `ctx.result`: worked out here in
           // full, applied by the caller. Throws when it cannot be carried.
           const resultChange = args.resultChange === 'carry' ? resultCarry?.close() : undefined;
@@ -920,6 +942,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
             resultChanged,
             mutatedInput,
             mutatedInputKeys,
+            mutatedRecords,
             droppedRecordWrites,
             durationMs: Date.now() - start,
           };
@@ -933,7 +956,20 @@ export class QuickJSScriptRunner implements ScriptRunner {
         idle = pending.value > 0 ? 0 : idle + 1;
         pumps++;
       }
+    } catch (err) {
+      // A run that went over its memory ends as one block above the limit does,
+      // whatever else came of it. Both name the limit in the message, which the
+      // log and a job's run history keep; the caller's sentence stays short.
+      if (memory.over) {
+        throw new SandboxError(`${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY} (its memory limit is ${args.memoryMb} MB)`, OUT_OF_MEMORY);
+      }
+      if (err instanceof SandboxError && err.message === `${args.origin.kind} '${args.origin.name}' threw: ${OUT_OF_MEMORY}`) {
+        err.message += ` (its memory limit is ${args.memoryMb} MB)`;
+      }
+      throw err;
     } finally {
+      // First, before anything here waits or frees: no answer is taken any more.
+      deferreds.ended = true;
       // If the body left a transaction open — it threw between begin and
       // commit/rollback, or the deadline cut the pump loop off while a tx was
       // live — roll it back before tearing down the VM, so the driver
@@ -960,10 +996,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
           if (Date.now() <= wallDeadline) await rolledBack;
         }
       }
-      // Free every host-side deferred (settled or not) — the `newPromise`
-      // contract, and mandatory before context teardown on the sync variant: a
-      // pending deferred left alive makes `JS_FreeRuntime` abort. Best-effort so
-      // one bad handle can't mask the real outcome.
+      // Free every host-side deferred (settled or not), before the context: the
+      // `newPromise` contract. Best-effort so one bad handle can't mask the real
+      // outcome.
       for (const d of deferreds) {
         if (d.alive) {
           try {
@@ -979,15 +1014,25 @@ export class QuickJSScriptRunner implements ScriptRunner {
       // to `vm.dispose()`, so no late host rejection can register a new one in
       // between.
       releaseEngineRefusalHandles(vm, bodyPromise);
-      crossing?.dispose();
-      resultCarry?.dispose();
-      // Dispose the context — this frees its runtime + all QuickJS allocations
-      // (QuickJSWASMModule.newContext: "the runtime will be disposed when the
-      // context is disposed"). The sync `QuickJSWASMModule` has no dispose();
-      // GC reclaims its instance. The memory goes back to the runner last: a
-      // teardown that throws never gets here, and its memory is not used again.
-      vm.dispose();
-      lease?.release();
+      // Dispose the context, and never the runtime. Freeing the runtime runs an
+      // assertion of the engine (`list_empty(&rt->gc_obj_list)`) that aborts when
+      // the engine's own collector has left something behind, as it does once a
+      // body has built well over 100,000 objects after an `await`. The abort,
+      // thrown from here, would replace what the body answered or threw. Nothing
+      // is lost by not freeing it: all it holds lives in the linear memory of this
+      // run, which is zeroed before a later run gets it, or dropped. The sync
+      // `QuickJSWASMModule` has no dispose(); GC reclaims its instance. The memory
+      // goes back to the runner last: a teardown that throws never gets here, and
+      // its memory is not used again.
+      // After a run that went over its memory not even the context: an engine that
+      // had no room may have lost track of what it holds. It is cut off all the
+      // same, and its memory is dropped.
+      if (!memory.over) {
+        crossing?.dispose();
+        resultCarry?.dispose();
+        vm.dispose();
+      }
+      lease.release();
     }
   }
 
@@ -1013,6 +1058,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
     setGlobalJson(vm, '__previous', ctx.previous);
 
     const ctxObj = vm.newObject();
+    // [#46004] Where `title` and `notice` go: on `ctx`, or, for a batch hook, on
+    // each of its records (`batch-records.ts`).
+    const perRecord = ctx.records ? vm.newObject() : ctxObj;
     setObjectJson(vm, ctxObj, 'input', ctx.input);
     setObjectJson(vm, ctxObj, 'previous', ctx.previous);
     setObjectJson(vm, ctxObj, 'user', ctx.user);
@@ -1131,11 +1179,11 @@ export class QuickJSScriptRunner implements ScriptRunner {
           try {
             const settled = await run(flag, (then) => { answered = then; });
             answered?.();
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             deferred.resolve(settled === undefined ? vm.undefined : settled ? vm.true : vm.false);
           } catch (err) {
             answered?.();
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1157,7 +1205,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         const r = (await (begin as () => Promise<{ ctx: unknown; handle: unknown; owned?: boolean } | null>).call(apiTx)) ?? null;
         // [#44521] The run ended while this waited for a connection, so its
         // teardown found nothing open: give the connection back here.
-        if (r && !vm.alive) {
+        if (r && deferreds.ended) {
           const rollback = apiTx?.rollbackTransaction;
           if (r.owned !== false && typeof rollback === 'function') {
             await (rollback as (h: unknown) => Promise<void>).call(apiTx, r.handle);
@@ -1348,12 +1396,12 @@ export class QuickJSScriptRunner implements ScriptRunner {
             }
             const value = await seam(input);
             txState.stored = true;
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const h = jsonToHandle(vm, value ?? null);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1401,7 +1449,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // — which is what a body writes when the right answer is inconvenient.
     // Declared = enforced, per form.
     if (typeof ctx.title === 'function') {
-      const titleFn = vm.newFunction('title', (fieldH) => {
+      const titleFn = vm.newFunction('title', (fieldH, atH) => {
+        const at = atH === undefined ? undefined : vm.dump(atH);
         const field = fieldH === undefined ? undefined : vm.dump(fieldH);
         // `vm.dump`, like every other host bridge here — `getString` on a
         // non-string handle coerces INSIDE the VM and would turn a mistaken
@@ -1414,8 +1463,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
             origin,
             'api.read',
             `capability 'api.read' not granted to ${origin.kind} '${origin.name}' ` +
-              `(called ctx.title('${fieldName}'), which reads the related record). ` +
-              `ctx.title() with no argument needs no capability.`,
+              `(called ${ctx.records ? 'record' : 'ctx'}.title('${fieldName}'), which reads the related record). ` +
+              `${ctx.records ? 'record' : 'ctx'}.title() with no argument needs no capability.`,
           );
         }
         const deferred = vm.newPromise();
@@ -1427,13 +1476,13 @@ export class QuickJSScriptRunner implements ScriptRunner {
             // or it asks the pool for a second connection — a deadlock on
             // `pool max=1` (SQLite, the `objectstack dev` default).
             const source = txState.api ?? (ctx.api as Record<string, unknown> | undefined);
-            const value = await ctx.title!(fieldName, source);
-            if (!vm.alive) return;
+            const value = await ctx.title!(fieldName, source, at);
+            if (deferreds.ended) return;
             const h = jsonToHandle(vm, value ?? null);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1441,7 +1490,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
         });
         return deferred.handle;
       });
-      vm.setProp(ctxObj, 'title', titleFn);
+      vm.setProp(perRecord, 'title', titleFn);
       titleFn.dispose();
     }
 
@@ -1468,13 +1517,13 @@ export class QuickJSScriptRunner implements ScriptRunner {
           try {
             const value = await ctx.text!(String(key), params);
             onAnswer();
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const h = jsonToHandle(vm, value);
             deferred.resolve(h);
             h.dispose();
           } catch (err) {
             onAnswer();
-            if (!vm.alive) return;
+            if (deferreds.ended) return;
             const errH = hostErrorToVm(vm, err);
             deferred.reject(errH);
             errH.dispose();
@@ -1497,21 +1546,34 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // capability gate: the call reads nothing and writes nothing but the
     // requester's own answer.
     if (typeof ctx.notice === 'function') {
-      const noticeFn = vm.newFunction('notice', (messageH) => {
+      const noticeFn = vm.newFunction('notice', (messageH, atH) => {
         const message = messageH === undefined ? undefined : vm.dump(messageH);
         try {
-          ctx.notice!(message as string);
+          ctx.notice!(message as string, atH === undefined ? undefined : vm.dump(atH));
         } catch (err) {
           throw hostErrorToVm(vm, err);
         }
         return vm.undefined;
       });
-      vm.setProp(ctxObj, 'notice', noticeFn);
+      vm.setProp(perRecord, 'notice', noticeFn);
       noticeFn.dispose();
     }
 
     vm.setProp(vm.global, '__ctx', ctxObj);
     ctxObj.dispose();
+
+    if (ctx.records) {
+      vm.setProp(vm.global, '__batchCalls', perRecord);
+      perRecord.dispose();
+      for (const [name, value] of Object.entries(batchGlobals(ctx.records, ctx.recordRefusals))) setGlobalJson(vm, name, value);
+      const installed = vm.evalCode(INSTALL_BATCH_RECORDS);
+      if (installed.error) {
+        const msg = vm.dump(installed.error);
+        installed.error.dispose();
+        throw new SandboxError(`failed to install ctx.records: ${formatErr(msg)}`);
+      }
+      installed.value.dispose();
+    }
 
     // [#11552] Per-row dispatch signal + D2 options visibility. Grafted AFTER
     // `__ctx` is bound, via evalCode, because both need property semantics the
@@ -1939,14 +2001,14 @@ function installApiMethod(
           if (inOwnTransaction) txState.wrote = true;
           else txState.stored = true;
         }
-        if (!vm.alive) return; // VM disposed (e.g. timed out) before we settled.
+        if (deferreds.ended) return; // The run ended (e.g. timed out) before we settled.
         const h = jsonToHandle(vm, ret);
         deferred.resolve(h);
         h.dispose();
       } catch (err) {
         // A write can be refused and stored all the same (`hook-result-stored.ts`).
         if (isStoredWriteRefusal(err)) txState.stored = true;
-        if (!vm.alive) return;
+        if (deferreds.ended) return;
         // The load-bearing one: this is the `ctx.api.object(x).<op>()` rejection,
         // i.e. where a record `ValidationError` enters the VM.
         const errH = hostErrorToVm(vm, err);

@@ -56,12 +56,17 @@ function freeName(base: string, taken: (name: string) => boolean, spell: (name: 
     return name;
 }
 
+/** The value a new option called `label` is stored by, one `taken` does not hold. */
+export function optionValue(label: string, index: number, taken: ReadonlySet<string>): string {
+    return freeName(toFieldNameOrEmpty(romanizeHan(label)) || `option_${index + 1}`, (name) => taken.has(name));
+}
+
 /** The options as a field stores them: each value derived from its name, one of a kind. */
 export function storedOptions(options: readonly EditedOption[]): Array<{ value: string; label: string; color: string }> {
     const values = new Set<string>();
     return options.map((option, index) => {
         const label = option.label.trim();
-        const value = freeName(toFieldNameOrEmpty(romanizeHan(label)) || `option_${index + 1}`, (name) => values.has(name));
+        const value = optionValue(label, index, values);
         values.add(value);
         return { value, label, color: option.color };
     });

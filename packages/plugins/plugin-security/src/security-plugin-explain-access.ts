@@ -67,10 +67,10 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import { isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
+import { askedByAWrite, isExternalAudienceContext, resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService, type RecordDepth } from '@objectstack/spec/contracts';
-import { resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
+import { resolveCeilingDepth, resolveRecordDepth, type HierarchyDepthSupport } from './record-depth.js';
 import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
@@ -90,7 +90,6 @@ import {
   delegatedOrganizationRefusal,
   explainAccessForAsker,
   explainRecordsForAsker,
-  intersectDelegatedScope,
   readSysUserRow,
   resolveDelegatorContext,
 } from './explain-engine.js';
@@ -104,6 +103,7 @@ import {
  * for which members are getters.
  */
 export interface ExplainAccessHost {
+  readonly companyDepth: SecurityPlugin['companyDepth'];
   readonly baselinePermissionSets: SecurityPlugin['baselinePermissionSets'];
   readonly logger: SecurityPlugin['logger'];
   readonly delegatedAdminGate: SecurityPlugin['delegatedAdminGate'];
@@ -161,24 +161,33 @@ export async function mayDescribeAnotherUser(
   userId: string,
   callerContext?: any,
 ): Promise<boolean> {
-  if (callerContext?.isSystem === true) return true;
+  return (await describableAmong.call(this, [userId], callerContext)).has(userId);
+}
+
+/**
+ * {@link mayDescribeAnotherUser} for several people at once: those of `userIds`
+ * the caller may describe. The caller's own sets and scopes are resolved once
+ * for all, and each read names every person.
+ */
+export async function describableAmong(
+  this: Pick<ExplainAccessHost, 'delegatedAdminGate' | 'permissionEvaluator' | 'resolvePermissionSetsForContext'>,
+  userIds: readonly string[],
+  callerContext?: any,
+): Promise<Set<string>> {
+  if (callerContext?.isSystem === true) return new Set(userIds);
   const callerSets = await this.resolvePermissionSetsForContext(callerContext).catch(() => []);
-  const held = this.permissionEvaluator.getSystemPermissions(callerSets);
-  if (held.has('manage_users')) return true;
-  const organizationLevel = this.delegatedAdminGate
-    ? await this.delegatedAdminGate
-        .organizationAdminCoversUser(callerSets, userId, callerContext)
-        .catch(() => false)
-    : false;
-  return organizationLevel || (this.delegatedAdminGate
-    ? await this.delegatedAdminGate
-        .scopesCoverUser(callerSets, userId, callerContext)
-        .catch(() => false)
-    : false);
+  if (this.permissionEvaluator.getSystemPermissions(callerSets).has('manage_users')) return new Set(userIds);
+  const gate = this.delegatedAdminGate;
+  if (!gate) return new Set();
+  const covered = await gate.organizationAdminCoversUsers(callerSets, userIds, callerContext).catch(() => new Set<string>());
+  const others = userIds.filter((id) => !covered.has(id));
+  if (others.length === 0) return covered;
+  const delegated = await gate.scopesCoverUsers(callerSets, others, callerContext).catch(() => new Set<string>());
+  return new Set([...covered, ...delegated]);
 }
 
 /** The members of the security plugin the explain answer reads. */
-type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
+type ExplainCallerHost = Pick<ExplainAccessHost, 'companyDepth' | 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
 
 /**
  * The `security/explain` answer for a caller: the body both explain doors
@@ -469,8 +478,7 @@ async function explainForCallerSettledOnce(
       this.getObjectSecurityMeta(o),
     ]);
     const delegatorDepth = await resolveRecordDepth(this, 'write', o, del.context, delegatorSets, { isPrivate: meta.isPrivate });
-    const declared = this.permissionEvaluator.getDeclaredScope('write', o, sets, { isPrivate: meta.isPrivate });
-    const agentDepth: RecordDepth = { scope: intersectDelegatedScope(declared, delegatorDepth.scope).agentLegScope };
+    const agentDepth = await resolveCeilingDepth(this, 'write', o, c, sets, { isPrivate: meta.isPrivate });
     const agent = {
       ...c,
       __writeScope: agentDepth,
@@ -539,6 +547,7 @@ async function explainForCallerSettledOnce(
       sharingServiceWired: this.resolveKernelService?.('sharing') != null,
       resolveSets: (c: any) => this.resolvePermissionSetsForContext(c),
       evaluator: this.permissionEvaluator,
+      companyDepth: this.companyDepth,
       getObjectSecurityMeta: (o: string) => this.getObjectSecurityMeta(o),
       requiredCaps: (meta: any, engineOp: string) => requiredCapsForOperation(meta, engineOp),
       computeRlsFilter: (sets, o, engineOp, c) => this.computeRlsFilter(sets as any, o, engineOp, c),
@@ -739,6 +748,8 @@ async function explainForCallerSettledOnce(
       // the caller-context by-id read, every data middleware included.
       recordAbsentToCaller: (o: string, rid: string, c: any) =>
         absentUnderCallerRead(() => this.readRowById(o, rid, c)),
+      recordAbsentToWrite: (o: string, rid: string, c: any) =>
+        askedByAWrite(() => absentUnderCallerRead(() => this.readRowById(o, rid, c))),
       // [ADR-0055] The master-detail write check a by-id update, delete or
       // transfer meets at step 2.8, served as
       // `ISecurityService.checkControlledByParentWrite` and asked with the

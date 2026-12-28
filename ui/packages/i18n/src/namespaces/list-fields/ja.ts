@@ -2,7 +2,7 @@
  * 日本語 (ja) — the lazy `list-fields` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/ja.ts`, holding only
- * the `list.newField` group, which `./index.ts` deep-merges into an i18next
+ * the `list.newField` and `list.editField` groups, which `./index.ts` deep-merges into an i18next
  * instance when a list that offers creating a field mounts.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
@@ -26,7 +26,7 @@ const ja = {
       ownViewGone: '自分のビュー「{{view}}」はもう存在しないため、列は追加されませんでした。',
       name: '名前',
       description: '説明（任意）',
-      descriptionPlaceholder: 'この項目に入力する内容',
+      descriptionPlaceholder: '列名にマウスを合わせると表示されます',
       type: '種類',
       options: '選択肢',
       optionName: '選択肢の名前',
@@ -77,6 +77,39 @@ const ja = {
         purple: '紫',
         pink: 'ピンク',
       },
+    },
+    editField: {
+      entry: 'フィールドを編集',
+      close: '閉じる',
+      done: '完了',
+      result: 'フィールド：{{fields}}',
+      unsaved: '未保存：フィールド「{{fields}}」の変更。保存すると全員に反映されます。',
+      saved: '保存しました。フィールド「{{fields}}」の変更が全員に反映されました。',
+      unsavedNames: '未保存：フィールド「{{fields}}」の変更。保存すると、同じ言語で利用している人に反映されます。',
+      savedNames: '保存しました。同じ言語で利用している人に、フィールド「{{fields}}」の変更が反映されました。',
+      typeHint: '種類（「詳細設定」で変更）',
+      more: '詳細設定',
+      inUse: '{{count}} 件で使用中',
+      removed: '「{{name}}」を削除しました。使用中のレコード {{count}} 件は値を保持しますが、今後は選択できません。',
+      removedUncounted: '「{{name}}」を削除しました。使用中のレコードは値を保持しますが、今後は選択できません。',
+      removedUnused: '「{{name}}」を削除しました。',
+      undo: '元に戻す',
+      defaultValue: '既定値（任意）',
+      noDefault: 'なし',
+      checked: 'オン',
+      unchecked: 'オフ',
+      optionNames: '選択肢の名前',
+      appField: 'このフィールドはアプリに付属しています。名前、説明、選択肢の名前を変更できます。変更は独自のカスタマイズとして保存され、アプリの更新後も残ります。',
+      translated: '名前と選択肢の名前は、{{language}}で使う人にだけ変わります。ほかの言語はそのままです。',
+      emptyDescription: '空のままにすると、アプリ付属の説明が表示されます。',
+      sharedOptions: '選択肢は共有リストのものです。「詳細設定」で変更してください。',
+      otherPackage: 'このフィールドは別のアプリが追加したもので、ここでは変更できません。',
+      exists: '「{{name}}」という名前のフィールドは既にあります。別の名前にしてください。',
+      optionNeedsName: 'すべての選択肢に名前が必要です。',
+      readFailed: 'フィールドを読み込めませんでした。後でもう一度お試しください。',
+      gone: 'このオブジェクトにはフィールド「{{name}}」がもうありません。何も保存されませんでした。',
+      objectNotWritable: 'このオブジェクトのパッケージは変更できないため、ここではフィールドを編集できません。',
+      objectPendingDraft: 'このオブジェクトにはApp Studioで未公開の変更があります。先にそこで公開または破棄してから、フィールドを編集してください。',
     },
   },
 };

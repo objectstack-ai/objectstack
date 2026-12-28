@@ -14,7 +14,7 @@
 
 import { describe, it, expect } from 'vitest';
 import type { GridColumn } from './GridField';
-import { planLookupAutofill } from './GridField';
+import { planLookupAutofill, storedLineLock } from './GridField';
 
 const PICKED = { id: 'p1', name: 'Widget', description: 'Standard widget', unit_price: 25, list_price: 30 };
 const PRODUCT: GridColumn = { name: 'product', type: 'lookup', reference: 'product' };
@@ -49,7 +49,14 @@ describe('planLookupAutofill and a field the person may not write (objectstack#4
     expect(patch).toEqual({ product: 'p3' });
   });
 
-  it("CONTROL: a cell the author locked with `readonlyWhen: 'true'` is still filled, by the copy and by a pair", () => {
+  it("a cell the author locked with `readonlyWhen: 'true'` is left alone on a stored line, by the copy and by a pair (objectstack#45719)", () => {
+    const locked: GridColumn = { ...PRICE, readonlyWhen: 'true' };
+    const isLocked = storedLineLock([PRODUCT, locked], undefined, (picked) => ({ id: 'l1', ...picked }), undefined);
+    expect(planLookupAutofill([PRODUCT, locked], PRODUCT, PICKED, { row: { id: 'l1' }, isLocked }).patch).toEqual({ product: 'p1' });
+    expect(planLookupAutofill([PRODUCT, locked], PRODUCT, PICKED, { row: { id: 'l1' }, pairs: LIST_PRICE, isLocked }).patch).toEqual({ product: 'p1' });
+  });
+
+  it("CONTROL: on a line that is not saved yet the same cell is filled, by the copy and by a pair", () => {
     const locked: GridColumn = { ...PRICE, readonlyWhen: 'true' };
     expect(planLookupAutofill([PRODUCT, locked], PRODUCT, PICKED, { row: {} }).patch).toEqual({ product: 'p1', unit_price: 25 });
     expect(planLookupAutofill([PRODUCT, locked], PRODUCT, PICKED, { row: {}, pairs: LIST_PRICE }).patch).toEqual({ product: 'p1', unit_price: 30 });

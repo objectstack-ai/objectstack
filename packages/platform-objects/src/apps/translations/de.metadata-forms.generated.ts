@@ -74,7 +74,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       highlightFields: {
         label: "Hervorgehobene Felder",
-        helpText: "Feldnamen dieses Objekts, das wichtigste zuerst – der erste Eintrag gewinnt, wo nur einer Platz hat (ADR-0085). Steuert die Standardspalten von Listen und Bezugslisten, Karten, Vorschauen untergeordneter Datensätze, die Hover-Karte des Datensatzes und die Datensatzauswahl. Ein Name, der kein Feld dieses Objekts ist, wird bei der Veröffentlichung abgelehnt."
+        helpText: "Feldnamen dieses Objekts, das wichtigste zuerst – der erste Eintrag gewinnt, wo nur einer Platz hat (ADR-0085). Steuert die Standardspalten von Listen und Bezugslisten, die Karten auf dem Telefon für eine Liste ohne deklarierte Spalten und für eine Bezugsliste, die keine nennt, die Karten eines Boards, das weder Kartenfelder noch Spalten nennt, Vorschauen untergeordneter Datensätze, die Hover-Karte des Datensatzes und die Datensatzauswahl. Ein Name, der kein Feld dieses Objekts ist, wird bei der Veröffentlichung abgelehnt."
       },
       relatedLists: {
         label: "Tabs der Datensatzseite",
@@ -82,7 +82,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       pinOverview: {
         label: "Übersicht anheften",
-        helpText: "Legt fest, ob die breite Datensatzseite am Desktop die Übersicht (die eigenen Felder des Datensatzes) in einer linken Spalte neben den anderen Registerkarten anheftet. Nicht gesetzt: Sie wird wie bisher angeheftet, wo die Seite breit genug ist und weitere Registerkarten hat; ein unberührter Schalter schreibt nichts, er steht also auf Aus, während die Seite trotzdem anheftet. Einmal auf Aus gesetzt: Die ganze Seite am Desktop heftet bei keiner Breite an, und die Übersicht ist ihre erste, standardmäßig geöffnete Registerkarte, deren Felder je nach Breite in bis zu drei Spalten stehen, auch wenn die Übersicht eine verknüpfte Tabelle enthält. Seitenvorschau und Smartphone sehen in beiden Fällen gleich aus."
+        helpText: "Legt fest, ob die breite Datensatzseite am Desktop die Übersicht (die eigenen Felder des Datensatzes) in einer linken Spalte neben den anderen Registerkarten anheftet. Ein, auch wenn nichts gesetzt ist: Sie wird angeheftet, wo die Seite breit genug ist und weitere Registerkarten hat. Aus: Die ganze Seite am Desktop heftet bei keiner Breite an, und die Übersicht ist ihre erste, standardmäßig geöffnete Registerkarte, deren Felder je nach Breite in bis zu drei Spalten stehen, auch wenn die Übersicht eine verknüpfte Tabelle enthält. Seitenvorschau und Smartphone sehen in beiden Fällen gleich aus."
       },
       fieldTabs: {
         label: "Feld-Registerkarten",
@@ -541,18 +541,27 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Eindeutigkeitsbereich (ADR-0120). Nicht gesetzt: nicht eindeutig. Das veraltete bloße true (es bedeutet global) wird nicht angeboten; ein Index, der es trägt, behält es, bis Sie einen Bereich wählen.",
         options: {
           global: "Global — ein Inhaber in der gesamten Installation, über genau diese Spalten",
-          organization: "Organisation — ein Inhaber pro Organisation (der Treiber stellt die Organisationsspalte voran)"
+          organization: "Organisation — ein Inhaber pro Organisation (der Treiber stellt die Organisationsspalte voran)",
+          company: "Unternehmen — ein Inhaber pro Unternehmen, nach dem Unternehmen, das jeder Datensatz nennt"
         }
       },
       ownership: {
         label: "Eigentümerschaft",
         helpText: "Modell der Datensatz-Eigentümerschaft. Fehlt es, gilt user.",
         options: {
-          user: "Benutzer — neu zuweisbarer owner_id plus owning_business_unit_id",
-          business_unit: "Geschäftseinheit — nur owning_business_unit_id, kein owner_id",
+          user: "Benutzer — neu zuweisbarer owner_id plus owning_company_id",
+          business_unit: "Geschäftseinheit — kein owner_id",
           org: "Organisation",
           none: "Keine — kein Besitzer pro Datensatz, keiner der beiden Anker"
         }
+      },
+      owningCompany: {
+        label: "Herkunft des Unternehmens",
+        helpText: "Welche verknüpften Datensätze einem neuen Datensatz sein Unternehmen geben, z. B. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: Diese Lookup-Felder des Objekts werden der Reihe nach geprüft, und das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gilt; sonst das Unternehmen des Eigentümers. Ohne Angabe übernimmt ein Detaildatensatz das Unternehmen seines Master-Datensatzes, jeder andere das seines Eigentümers. Ein Datensatz, den ein Flow oder Hook als System anlegt, übernimmt das Unternehmen des auslösenden Datensatzes vor dem seines Eigentümers. Wird einmal gelesen, beim Anlegen des Datensatzes."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Lookup-Felder",
+        helpText: "Namen der Lookup-Felder dieses Objekts in der Reihenfolge, in der sie geprüft werden. Das erste ausgefüllte, dessen Datensatz ein Unternehmen hat, gibt es dem neuen Datensatz."
       },
       sharingModel: {
         label: "Freigabemodell",
@@ -641,7 +650,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       userActions: {
         label: "Benutzeraktionen",
-        helpText: "Welche allgemeinen Einträge (Neu, Importieren, Bearbeiten, Löschen, Exportieren) Oberflächen-Clients für die Datensätze dieses Objekts anbieten; überschreibt den Standard von managedBy Eintrag für Eintrag. Ein nicht gesetzter Eintrag behält diesen Standard: platform bietet alle fünf an; config und system-data alle außer Importieren; engine-owned, append-only und better-auth nur Exportieren. Ein unberührter Schalter schreibt nichts und wird daher als aus angezeigt, auch wo der Standard den Eintrag anbietet. Bei einem Objekt vom Typ engine-owned oder append-only erlaubt das Einschalten eines Eintrags Benutzern auch diesen Schreibvorgang über die Daten-API. Benutzer benötigen weiterhin die passende Berechtigung. „Inhaber ändern“ gehört nicht zu dieser Matrix: sein Standard folgt dem Freigabemodell (siehe seinen Eintrag)."
+        helpText: "Welche allgemeinen Einträge (Neu, Importieren, Bearbeiten, Löschen, Exportieren) Oberflächen-Clients für die Datensätze dieses Objekts anbieten; überschreibt den Standard von managedBy Eintrag für Eintrag. Ein nicht gesetzter Eintrag behält diesen Standard: platform bietet alle fünf an; config und system-data alle außer Importieren; engine-owned, append-only, synced und better-auth nur Exportieren. Ein unberührter Schalter schreibt nichts: Exportieren wird als ein angezeigt, weil jeder Standard es anbietet; die anderen werden als aus angezeigt, auch wo der Standard den Eintrag anbietet. Bei einem Objekt vom Typ engine-owned oder append-only erlaubt das Einschalten eines Eintrags Benutzern auch diesen Schreibvorgang über die Daten-API. Benutzer benötigen weiterhin die passende Berechtigung. „Inhaber ändern“ gehört nicht zu dieser Matrix: sein Standard folgt dem Freigabemodell (siehe seinen Eintrag)."
       },
       "userActions.create": {
         label: "Anlegen",
@@ -677,7 +686,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "Schaltflächen",
-        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Bleibt das Feld leer und steht auch unter „Mehr“ nichts, bestimmt die übliche Reihenfolge der Aktionen die Schaltflächen; bleibt es leer und stehen Namen unter „Mehr“, sind alle Aktionen in „Mehr“."
       },
       "actionLayout.list.more": {
         label: "Menü „Mehr“",
@@ -689,7 +698,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "Schaltflächen",
-        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Bleibt das Feld leer und steht auch unter „Mehr“ nichts, bestimmt die übliche Reihenfolge der Aktionen die Schaltflächen; bleibt es leer und stehen Namen unter „Mehr“, sind alle Aktionen in „Mehr“."
       },
       "actionLayout.record.more": {
         label: "Menü „Mehr“",
@@ -701,7 +710,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "Schaltflächen",
-        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Eine leere Liste verschiebt alle Aktionen nach „Mehr“."
+        helpText: "Namen der Aktionen, die als Schaltflächen erscheinen, in dieser Reihenfolge, höchstens 3. Bleibt das Feld leer und steht auch unter „Mehr“ nichts, bestimmt die übliche Reihenfolge der Aktionen die Schaltflächen; bleibt es leer und stehen Namen unter „Mehr“, sind alle Aktionen in „Mehr“."
       },
       "actionLayout.selection.more": {
         label: "Menü „Mehr“",
@@ -912,6 +921,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           bar: "Balken",
           plain: "Einfach"
         }
+      },
+      nullLabel: {
+        label: "Text für leeren Wert",
+        helpText: "Wort, das anstelle eines Strichs angezeigt wird, wenn der Wert leer ist, z. B. Unbegrenzt. Nur Anzeige: In Filtern, Berichten und Exporten bleibt der Wert leer. Eine Formel, die nicht berechnet werden kann, ist ebenfalls leer und zeigt dieses Wort."
       },
       currencyConfig: {
         label: "Währungskonfiguration",
@@ -1310,6 +1323,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       handler: {
         label: "Handler",
         helpText: "Name der Handler-Funktion (veraltet – besser `body`)"
+      },
+      batch: {
+        label: "Gebündelt",
+        helpText: "Einmal für alle Datensätze einer Einfügung ausführen, die der Code aus ctx.records liest, statt einmal je Datensatz. Nur für Einfügeereignisse"
       },
       async: {
         label: "Asynchron",
@@ -3253,6 +3270,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Referenzobjekt",
         helpText: "Das Objekt, aus dem ein Nachschlage-Parameter seinen Datensatz wählt."
       },
+      "params.checkAsCaller": {
+        label: "Datensatz muss für die ausführende Person sichtbar sein",
+        helpText: "An: Die Aktion wird abgelehnt, wenn die ausführende Person den hier gewählten Datensatz nicht sehen kann. Aus: Jeder Datensatz wird akzeptiert, und der eigene Code der Aktion muss ihn prüfen."
+      },
       "params.defaultFromRow": {
         label: "Standard aus Zeile",
         helpText: "Füllt diese Eingabe vorab mit demselben Feld des Datensatzes, auf dem die Aktion läuft."
@@ -3987,15 +4008,15 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Fehlerbehandlung",
-        helpText: "Was zu tun ist, wenn ein Knoten fehlschlägt (fail, retry, continue)"
+        helpText: "Was zu tun ist, wenn ein Knoten fehlschlägt (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Wenn ein Schritt fehlschlägt",
-        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler, „Fortfahren“ derzeit ebenso. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt.",
+        helpText: "„Anhalten“ beendet den Lauf mit einem Fehler. „Erneut versuchen“ startet den ganzen Flow beim ersten Schritt neu; ein Fehler nach einer Wartezeit, einer Genehmigung oder einem Bildschirm wird nicht wiederholt. „Fortfahren“ markiert den Schritt als fehlgeschlagen und macht mit dem nächsten weiter; schlägt eine Entscheidung, eine Genehmigung, ein Bildschirm oder eine Wartezeit fehl, endet der Lauf trotzdem.",
         options: {
           fail: "Anhalten",
           retry: "Erneut versuchen",
-          continue: "Fortfahren"
+          continue_on_error: "Fortfahren"
         }
       },
       "errorHandling.maxRetries": {

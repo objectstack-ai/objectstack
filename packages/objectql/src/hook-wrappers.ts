@@ -25,7 +25,9 @@ import { noopHookMetricsRecorder, type HookMetricsRecorder, type HookMetricOutco
 import { materializeDeclaredFields } from './declared-fields.js';
 import { describeCelFault, type CelFault } from './cel-fault.js';
 import { nullPreviousReadDetail, ruleScope, type PreviousBinding } from './validation/rule-validator.js';
-import { hookRunAs, deriveHookApi, deriveAppAuthoredHookApi, seedHookUserGrants, seedHookUnreadMembership, type HookRunAs } from './hook-run-as.js';
+import { hookRunAs, deriveHookApi, deriveAppAuthoredHookApi, recordFiringHook, seedHookUserGrants, seedHookUnreadMembership, type HookRunAs } from './hook-run-as.js';
+import { batchHookRows, keepBatchRows, openBatchContext, reportBatchRefusal } from './batch-hooks.js';
+import { markHookTimeLimit } from './hook-time-limit.js';
 import { runDetachedHook, UNIT_ROLLED_BACK, waitsForUnitCommit } from './unit-detach.js';
 
 /**
@@ -296,6 +298,12 @@ function isResultNotCarried(err: unknown, ctx: HookContext): boolean {
  * after its hook's `timeoutMs` reads `over` and changes neither `ctx.input` nor
  * `ctx.result`. Read by `packages/runtime/src/sandbox/body-runner.ts`, which
  * spells the same registered symbol.
+ *
+ * A run that has refused already, and only looks up the names its sentence
+ * prints, puts the refusal on the object: `refusal` answers the error to leave
+ * with. The time-out then ends the hook with that error, not with its own. Only
+ * this makes sure of it: a shorter limit inside the run can still end second,
+ * when the process stands still and both are due at once.
  */
 const HOOK_RUN_WAIT = Symbol.for('objectstack.hookRunWait');
 
@@ -424,7 +432,8 @@ export function wrapDeclarativeHook(
   const onError = meta.onError ?? 'abort';
   // `async` is only meaningful for after* events; ignore on before* (we must
   // wait for the handler to potentially mutate ctx.input).
-  const fireAndForget = Boolean(meta.async) && isAfterEvent;
+  const isBatch = meta.batch === true;
+  const fireAndForget = Boolean(meta.async) && isAfterEvent && !isBatch;
   // [#14010] Read ONCE at wrap time, and refused here for a non-member so the
   // binder skips (or, under `strict`, fails) the hook instead of running it
   // under an identity it never declared. `undefined` is the schema default.
@@ -439,7 +448,7 @@ export function wrapDeclarativeHook(
     let timer: ReturnType<typeof setTimeout> | undefined;
     // One per attempt. Set in the timer itself, so a handler that finishes in
     // the same tick already reads it, and again however else the wait ends.
-    const wait = { over: false };
+    const wait: { over: boolean; refusal?: () => unknown } = { over: false };
     const start = () => {
       Reflect.defineProperty(ctx, HOOK_RUN_WAIT, { value: wait, configurable: true });
       try {
@@ -454,7 +463,9 @@ export function wrapDeclarativeHook(
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             wait.over = true;
-            reject(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`));
+            reject(wait.refusal
+              ? wait.refusal()
+              : markHookTimeLimit(new Error(`Hook '${meta.name}' timed out after ${timeoutMs}ms`)));
           }, timeoutMs);
         }),
       ]);
@@ -512,12 +523,16 @@ export function wrapDeclarativeHook(
     }
   };
 
-  return async (ctx: HookContext): Promise<void> => {
+  return async (dispatched: HookContext): Promise<void> => {
+    // [#46004] A hook with `batch: true` gets the records of the insert, not a
+    // record: the context the dispatch made for all of them, or one over the
+    // single record it was dispatched for.
+    const ctx = isBatch && !batchHookRows(dispatched) ? openBatchContext(dispatched.event, [dispatched]) : dispatched;
     // 1. Condition gate. Throws (#4775) when the condition cannot be
     //    evaluated — deliberately OUTSIDE `runWithErrorPolicy`, so `onError`
     //    never sees it and cannot soften it back into a silent skip.
     if (conditionFn) {
-      if (!conditionFn(ctx)) {
+      if (isBatch ? keepBatchRows(ctx, conditionFn) === 0 : !conditionFn(ctx)) {
         logger.debug('[hook] skipped by condition', {
           hook: meta.name,
           object: ctx.object,
@@ -528,7 +543,8 @@ export function wrapDeclarativeHook(
       }
     }
 
-    const restore = installFlatInput(ctx);
+    const restores = (batchHookRows(ctx) ?? [ctx]).map(installFlatInput);
+    const restore = () => { for (const undo of restores) undo(); };
     // [#33760] The engine-built api, held before a `runAs` install replaces it:
     // the unit an `async` run waits for is the one the TRIGGERING write is in,
     // and only this api knows it. A derived api need not — the unscoped one a
@@ -617,6 +633,7 @@ export function wrapDeclarativeHook(
         recordOutcome();
       } catch (err) {
         recordOutcome(err);
+        if (isBatch) reportBatchRefusal(ctx, err);
         throw err;
       }
     } finally {
@@ -654,7 +671,7 @@ function installRunAsApi(
   // [#25653] App-authored: derive the api that carries the hook's provenance
   // BEFORE the `runAs` derivation, which keeps it. Synchronous, and the only
   // step an `'inherit'` hook takes.
-  const base = appAuthored ? deriveAppAuthoredHookApi(original, owner) : original;
+  const base = appAuthored ? deriveAppAuthoredHookApi(original, owner, recordFiringHook(ctx)) : original;
   const install = (api: unknown) => {
     if (api === original) return noRestore;
     ctx.api = api as HookContext['api'];
@@ -1086,9 +1103,10 @@ function installFlatInput(ctx: HookContext): () => void {
 }
 
 /** Hook events whose write has no prior state at all — absence of a key on the
- *  payload genuinely means "no value", never "unchanged". */
+ *  payload genuinely means "no value", never "unchanged". [#45882] A restore's
+ *  too: the record was deleted, and the hook gets the whole row. */
 function isInsertEvent(event: unknown): boolean {
-  return event === 'beforeInsert' || event === 'afterInsert';
+  return event === 'beforeInsert' || event === 'afterInsert' || event === 'beforeRestore' || event === 'afterRestore';
 }
 
 /**
@@ -1351,7 +1369,8 @@ function pickRecordPayload(ctx: HookContext): any {
  * `rule-validator.ts` decides the binding once per evaluation
  * (`previousBinding`) and both surfaces build their scope with the same
  * `ruleScope` (#23910). Same rule here:
- *   - **insert** (`beforeInsert` / `afterInsert`) — `null`. There is no prior
+ *   - **insert** (`beforeInsert` / `afterInsert`, and a restore's
+ *     `beforeRestore` / `afterRestore`) — `null`. There is no prior
  *     row, and that is a FACT a condition may read: `previous == null` is how
  *     a condition says "this write creates the row", the binding a flow's
  *     create leg and a validation rule's insert already get. A COLUMN read off

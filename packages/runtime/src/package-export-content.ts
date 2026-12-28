@@ -208,11 +208,12 @@ export interface PackageExportContentBesideCollections {
  * callers those refuse, and must not list for them what they may not list. The
  * capability alone is asked, so a caller without it gets the count and reason.
  *
- * A paired customization package (`<base>.custom`) carries no `translations`:
- * its install writes each item through the save door and refuses a body with
- * that key whole, so carrying them would make the package uninstallable. They
- * are named instead. Its seeds are carried: that install accepts `data`, does
- * not load it, and says so in its answer.
+ * A paired customization package (`<base>.custom`) carries its translations
+ * the same way (#43949): its install writes each language back as one
+ * `translation` item of the target's pair, named by the pair's namespace and
+ * the language, so one bundle per item, in the order the server merges them,
+ * loses no text that is served here. Its seeds are carried: that install
+ * accepts `data`, does not load it, and says so in its answer.
  */
 export async function readContentBesideCollections(args: {
     packageId: string;
@@ -221,7 +222,7 @@ export async function readContentBesideCollections(args: {
     clean: (item: any) => any;
     readOwnItems: (type: string) => Promise<any[] | undefined>;
 }): Promise<PackageExportContentBesideCollections> {
-    const { packageId, manifest, caller, clean, readOwnItems } = args;
+    const { manifest, caller, clean, readOwnItems } = args;
     const withheldTypes = storedMetadataTypesWithheldFrom(caller);
     const leftOut: PackageExportLeftOut[] = [];
     const leave = (type: string, reason: LeftOutReason, items: readonly unknown[]) => {
@@ -237,15 +238,9 @@ export async function readContentBesideCollections(args: {
 
     const data = exportedSeedData((await readOwnItems('seed')) ?? [], manifest, clean);
 
-    const translationItems = (await readOwnItems('translation')) ?? [];
-    const translated = exportedTranslations(translationItems, manifest, clean);
-    let translations = translated.bundles;
-    if (customizationBasePackageId(packageId) !== null) {
-        translations = [];
-        leave('translation', 'customization_package', translationItems);
-    } else {
-        leave('translation', 'no_language', translated.languageless);
-    }
+    const translated = exportedTranslations((await readOwnItems('translation')) ?? [], manifest, clean);
+    const translations = translated.bundles;
+    leave('translation', 'no_language', translated.languageless);
 
     for (const { type, decided } of LEFT_OUT_EXPORT_TYPES) {
         leave(type, decided.reason, (await readOwnItems(type)) ?? []);
@@ -351,6 +346,12 @@ const MANIFEST_KEY_ROUTES: Readonly<Record<string, PackageExportKeyRoute>> = {
     devHint: DEPLOYMENT,
     devLogins: DEPLOYMENT,
     demoStaff: DEPLOYMENT,
+
+    // [ADR-0171 D1] The package's own declaration, and no setting of a server.
+    // This file is what an install reads, and nothing installs a syncable
+    // package: a managed install that kept the key would register as code a
+    // package that says it is not. It is declared again on the target.
+    syncable: { route: 'left_out', reason: 'not_supported' },
 };
 
 /** Whether `key` holds items, each decided by its type ({@link packageExportRouteOf}). */
@@ -434,6 +435,8 @@ export function readDeclaredManifestKeys(
         }
         if (decided.route === 'composed') continue;
         if (decided.route === 'left_out') {
+            // `syncable: false` says what its absence says, so nothing is left out.
+            if (key === 'syncable' && value === false) continue;
             leave(key, value, decided.reason);
         } else if (isPair && (key === 'navigationContributions' || key === 'contributes')) {
             leave(key, value, 'customization_package');

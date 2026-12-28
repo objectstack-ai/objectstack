@@ -74,7 +74,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       highlightFields: {
         label: "Champs mis en avant",
-        helpText: "Noms des champs de cet objet, du plus important au moins important — la première entrée l’emporte là où une seule peut figurer (ADR-0085). Détermine les colonnes par défaut des listes et des listes associées, les cartes, les aperçus d’enregistrements enfants, la carte de survol de l’enregistrement et le sélecteur d’enregistrements. Un nom qui n’est pas un champ de cet objet est refusé à la publication."
+        helpText: "Noms des champs de cet objet, du plus important au moins important — la première entrée l’emporte là où une seule peut figurer (ADR-0085). Détermine les colonnes par défaut des listes et des listes associées, les cartes sur téléphone d’une liste qui ne déclare aucune colonne et d’une liste associée qui n’en nomme aucune, les cartes d’un tableau kanban qui ne nomme ni champs de carte ni colonnes, les aperçus d’enregistrements enfants, la carte de survol de l’enregistrement et le sélecteur d’enregistrements. Un nom qui n’est pas un champ de cet objet est refusé à la publication."
       },
       relatedLists: {
         label: "Onglets de la page d’enregistrement",
@@ -82,7 +82,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       pinOverview: {
         label: "Épingler la vue d’ensemble",
-        helpText: "Indique si la page d’enregistrement large, sur ordinateur, épingle la vue d’ensemble (les champs propres à l’enregistrement) dans une colonne de gauche à côté des autres onglets. Non défini : elle est épinglée comme avant dès que la page est assez large et a d’autres onglets ; un interrupteur jamais touché n’enregistre rien, il paraît donc désactivé alors que la page épingle toujours. Une fois désactivé : la pleine page sur ordinateur n’épingle à aucune largeur, et la vue d’ensemble est son premier onglet, ouvert par défaut, ses champs disposés selon la largeur sur trois colonnes au plus, même si elle contient une table associée. L’aperçu latéral et le téléphone s’affichent de la même façon dans les deux cas."
+        helpText: "Indique si la page d’enregistrement large, sur ordinateur, épingle la vue d’ensemble (les champs propres à l’enregistrement) dans une colonne de gauche à côté des autres onglets. Activé, y compris quand rien n’est défini : elle est épinglée dès que la page est assez large et a d’autres onglets. Désactivé : la pleine page sur ordinateur n’épingle à aucune largeur, et la vue d’ensemble est son premier onglet, ouvert par défaut, ses champs disposés selon la largeur sur trois colonnes au plus, même si elle contient une table associée. L’aperçu latéral et le téléphone s’affichent de la même façon dans les deux cas."
       },
       fieldTabs: {
         label: "Onglets de champs",
@@ -541,18 +541,27 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Portée d’unicité (ADR-0120). Non défini : non unique. L’ancienne valeur nue true (qui signifie global) n’est pas proposée ; un index qui la porte la conserve jusqu’à ce que vous choisissiez une portée.",
         options: {
           global: "Global — un seul détenteur dans toute l'installation, sur exactement ces colonnes",
-          organization: "Organisation — un détenteur par organisation (le pilote ajoute la colonne d'organisation en tête)"
+          organization: "Organisation — un détenteur par organisation (le pilote ajoute la colonne d'organisation en tête)",
+          company: "Entreprise — un détenteur par entreprise, selon l'entreprise indiquée par chaque enregistrement"
         }
       },
       ownership: {
         label: "Propriété",
         helpText: "Modèle de propriété des enregistrements. En l’absence de valeur, user s’applique.",
         options: {
-          user: "Utilisateur — owner_id réattribuable plus owning_business_unit_id",
-          business_unit: "Unité commerciale — owning_business_unit_id seul, sans owner_id",
+          user: "Utilisateur — owner_id réattribuable plus owning_company_id",
+          business_unit: "Unité commerciale — sans owner_id",
           org: "Organisation",
           none: "Aucun — pas de propriétaire par enregistrement, aucun des deux ancrages"
         }
+      },
+      owningCompany: {
+        label: "Origine de l’entreprise",
+        helpText: "Quels enregistrements liés donnent son entreprise à un nouvel enregistrement, p. ex. { \"inheritFrom\": [\"sales_order\", \"contract\"] } : ces champs de recherche de l’objet sont consultés dans l’ordre, et le premier qui est rempli et dont l’enregistrement a une entreprise répond ; sinon, l’entreprise du propriétaire est retenue. Sans valeur, un détail prend l’entreprise de son enregistrement principal, tout autre enregistrement celle de son propriétaire. Un enregistrement qu’un flux ou un hook crée en tant que système prend l’entreprise de l’enregistrement déclencheur avant celle de son propriétaire. Lu une seule fois, à la création de l’enregistrement."
+      },
+      "owningCompany.inheritFrom": {
+        label: "Champs de recherche",
+        helpText: "Noms des champs de recherche de cet objet, dans l’ordre où ils sont consultés. Le premier qui est rempli et dont l’enregistrement a une entreprise la donne au nouvel enregistrement."
       },
       sharingModel: {
         label: "Modèle de partage",
@@ -641,7 +650,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       userActions: {
         label: "Actions utilisateur",
-        helpText: "Les entrées génériques (Nouveau, Importer, Modifier, Supprimer, Exporter) que les clients d’interface proposent sur les enregistrements de cet objet, en remplaçant la valeur par défaut de managedBy entrée par entrée. Une entrée non définie conserve cette valeur par défaut : platform propose les cinq ; config et system-data toutes sauf Importer ; engine-owned, append-only et better-auth uniquement Exporter. Un interrupteur non modifié n’écrit rien : il apparaît donc désactivé même là où la valeur par défaut propose l’entrée. Sur un objet engine-owned ou append-only, activer une entrée permet aussi aux utilisateurs d’effectuer cette écriture via l’API de données. Les utilisateurs ont toujours besoin de l’autorisation correspondante. Changer de propriétaire ne fait pas partie de cette matrice : sa valeur par défaut suit le modèle de partage (voir son entrée)."
+        helpText: "Les entrées génériques (Nouveau, Importer, Modifier, Supprimer, Exporter) que les clients d’interface proposent sur les enregistrements de cet objet, en remplaçant la valeur par défaut de managedBy entrée par entrée. Une entrée non définie conserve cette valeur par défaut : platform propose les cinq ; config et system-data toutes sauf Importer ; engine-owned, append-only, synced et better-auth uniquement Exporter. Un interrupteur non modifié n’écrit rien : Exporter apparaît activé, car toutes les valeurs par défaut le proposent ; les autres apparaissent désactivés même là où la valeur par défaut propose l’entrée. Sur un objet engine-owned ou append-only, activer une entrée permet aussi aux utilisateurs d’effectuer cette écriture via l’API de données. Les utilisateurs ont toujours besoin de l’autorisation correspondante. Changer de propriétaire ne fait pas partie de cette matrice : sa valeur par défaut suit le modèle de partage (voir son entrée)."
       },
       "userActions.create": {
         label: "Créer",
@@ -677,7 +686,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.list.pinned": {
         label: "Boutons",
-        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Une liste vide envoie toutes les actions dans Plus."
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Si ce champ est vide et que Plus l’est aussi, l’ordre habituel des actions choisit les boutons ; s’il est vide et que Plus contient des noms, toutes les actions sont dans Plus."
       },
       "actionLayout.list.more": {
         label: "Menu Plus",
@@ -689,7 +698,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.record.pinned": {
         label: "Boutons",
-        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Une liste vide envoie toutes les actions dans Plus."
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Si ce champ est vide et que Plus l’est aussi, l’ordre habituel des actions choisit les boutons ; s’il est vide et que Plus contient des noms, toutes les actions sont dans Plus."
       },
       "actionLayout.record.more": {
         label: "Menu Plus",
@@ -701,7 +710,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "actionLayout.selection.pinned": {
         label: "Boutons",
-        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Une liste vide envoie toutes les actions dans Plus."
+        helpText: "Noms des actions affichées comme boutons, dans cet ordre, 3 au plus. Si ce champ est vide et que Plus l’est aussi, l’ordre habituel des actions choisit les boutons ; s’il est vide et que Plus contient des noms, toutes les actions sont dans Plus."
       },
       "actionLayout.selection.more": {
         label: "Menu Plus",
@@ -912,6 +921,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           bar: "Barre",
           plain: "Simple"
         }
+      },
+      nullLabel: {
+        label: "Texte de la valeur vide",
+        helpText: "Mot affiché à la place d'un tiret lorsque la valeur est vide, par ex. Illimité. Affichage uniquement : la valeur reste vide dans les filtres, les rapports et les exports. Une formule qui ne peut pas être calculée est vide aussi et affiche ce mot."
       },
       currencyConfig: {
         label: "Configuration de la devise",
@@ -1310,6 +1323,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       handler: {
         label: "Gestionnaire",
         helpText: "Nom de la fonction de gestion (obsolète — préférez `body`)"
+      },
+      batch: {
+        label: "Par lot",
+        helpText: "S’exécute une seule fois pour tous les enregistrements d’une insertion, que le code lit dans ctx.records, au lieu d’une fois par enregistrement. Événements d’insertion uniquement"
       },
       async: {
         label: "Asynchrone",
@@ -3253,6 +3270,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Objet de référence",
         helpText: "L'objet dans lequel un paramètre de recherche choisit son enregistrement."
       },
+      "params.checkAsCaller": {
+        label: "L'enregistrement doit être visible par la personne",
+        helpText: "Activé : l'action est refusée quand la personne qui l'exécute ne peut pas voir l'enregistrement choisi ici. Désactivé : tout enregistrement est accepté, et le code de l'action doit le vérifier lui-même."
+      },
       "params.defaultFromRow": {
         label: "Valeur par défaut issue de la ligne",
         helpText: "Préremplit cette saisie avec le même champ de l'enregistrement sur lequel l'action s'exécute."
@@ -3987,15 +4008,15 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       errorHandling: {
         label: "Gestion des erreurs",
-        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue)"
+        helpText: "Que faire lorsqu’un nœud échoue (fail, retry, continue_on_error)"
       },
       "errorHandling.strategy": {
         label: "Quand une étape échoue",
-        helpText: "Arrêter termine l’exécution avec une erreur, et Continuer fait de même aujourd’hui. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé.",
+        helpText: "Arrêter termine l’exécution avec une erreur. Réessayer relance tout le flux depuis sa première étape ; un échec après une attente, une approbation ou un écran n’est pas réessayé. Continuer marque l’étape comme échouée et passe à la suivante ; si une décision, une approbation, un écran ou une attente échoue, l’exécution se termine quand même.",
         options: {
           fail: "Arrêter",
           retry: "Réessayer",
-          continue: "Continuer"
+          continue_on_error: "Continuer"
         }
       },
       "errorHandling.maxRetries": {

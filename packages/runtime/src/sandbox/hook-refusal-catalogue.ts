@@ -53,7 +53,9 @@
  * `{{ NAME }}` holes filled from the throw's `params` through the formula
  * template engine — the engine the flow `end` refusal renders through
  * (`renderTextSlot`, service-automation) — with only the declared names in
- * scope. An entry with no `params` is plain text and nothing is filled.
+ * scope. A translation that does not render falls back to the declared
+ * sentence, filled the same way (#45979). An entry with no `params` is plain
+ * text and nothing is filled.
  *
  * **Every path a hook runs on (#33214, ruling 6879477573 letter A).** A hook's
  * code runs as a sandboxed `body` ({@link resolveHookRefusal}, called by the
@@ -75,6 +77,12 @@
  * as `refusals`, which the doors answer as `details.refusals`. Both paths
  * read the address through one function (`refusalAddressFrom`), so a list is
  * answered byte-identically on each.
+ *
+ * **A unit is named, not coded.** `{{ unit | unit }}` prints the name of
+ * the unit whose code it holds, in the caller's language, and a list of codes
+ * as their names (`hook-refusal-unit-names.ts`). Only the label of an
+ * organization's own unit is a read. Such a refusal is answered with a promise
+ * of the error, so the three callers await the answer before they throw it.
  *
  * A hook that declares no `refusals` is answered exactly as before.
  */
@@ -108,6 +116,8 @@ import {
   sandboxRefusalAddressOf,
   type SandboxRefusalAddress,
 } from './quickjs-runner.js';
+import type { BodyDoorCaller } from './body-doors.js';
+import { actionUnitLabelDoor, hookUnitLabelDoor, withUnitNames, type UnitLabelDoor, type UnitNames } from './hook-refusal-unit-names.js';
 
 /** The status a declared refusal is answered with when its entry names none. */
 export const DEFAULT_HOOK_REFUSAL_STATUS = 400;
@@ -286,8 +296,9 @@ function fillRefusalParams(
   declared: readonly string[],
   params: Record<string, unknown> | undefined,
   logger?: { warn?: (...args: any[]) => void },
+  unitNames?: UnitNames,
 ): string {
-  const result = renderHookTemplate(template, declared, params);
+  const result = renderHookTemplate(template, declared, params, unitNames);
   if (result.ok) return result.value;
   logger?.warn?.(
     `[BodyRunner] ${owner.label}: its refusal sentence did not render (${result.error}), `
@@ -306,11 +317,16 @@ export type HookTemplateRender = { ok: true; value: string } | { ok: false; erro
  * a fallback, so each caller states its own. Shared with a hook's declared text
  * (#34374, `hook-text.ts`), which falls back from a translation that does not
  * render to the declared sentence.
+ *
+ * `unitNames` makes it a refusal's sentence, whose `unit` formatter prints the
+ * names it answers. A declared text passes none, so a `unit` hole there does
+ * not render.
  */
 export function renderHookTemplate(
   template: string,
   declared: readonly string[],
   params: Record<string, unknown> | undefined,
+  unitNames?: UnitNames,
 ): HookTemplateRender {
   const scope: Record<string, unknown> = {};
   for (const name of declared) {
@@ -318,7 +334,7 @@ export function renderHookTemplate(
   }
   let result: { ok: boolean; value?: unknown; error?: { message?: string } };
   try {
-    result = templateEngine.evaluate({ dialect: 'template', source: template }, { extra: scope }) as typeof result;
+    result = templateEngine.evaluate({ dialect: 'template', source: template }, { extra: scope, unitNames }) as typeof result;
   } catch (err: unknown) {
     result = { ok: false, error: { message: err instanceof Error ? err.message : String(err) } };
   }
@@ -333,9 +349,10 @@ export function renderHookTemplate(
  * the entry's `message`, or, when the throw named a declared reason
  * (#33214), that reason's `message` and key. An entry that declares `params`
  * then has its holes filled from the throw's `params`
- * ({@link fillHookRefusalParams}); one that declares none is plain text both
- * ways, replaced whole. A service that throws, or a key it echoes back, picks
- * nothing; a refusal stays a refusal whatever the service does.
+ * ({@link fillHookRefusalParams}), and a translation whose holes do not render
+ * falls back to the declared sentence, filled; one that declares none is plain
+ * text both ways, replaced whole. A service that throws, or a key it echoes
+ * back, picks nothing; a refusal stays a refusal whatever the service does.
  *
  * The caller has already checked that `address.reason`, when present, is one
  * the entry declares.
@@ -360,12 +377,25 @@ function ownerRefusalMessage(
   i18n: HookRefusalI18nSource | undefined,
   logger?: { warn?: (...args: any[]) => void },
   address?: HookRefusalAddress,
+  unitNames?: UnitNames,
 ): string {
   const reason = declaredReason(entry, address);
   const declaredSentence = reason !== undefined ? entry.reasons![reason]!.message : entry.message;
-  const picked = pickTranslatedSentence(owner, code, reason, declaredSentence, locale, i18n, logger);
+  const translated = pickTranslatedSentence(owner, code, reason, locale, i18n, logger);
   const params = Array.isArray(entry.params) ? entry.params : [];
-  return params.length > 0 ? fillRefusalParams(owner, picked, params, address?.params, logger) : picked;
+  if (params.length === 0) return translated ?? declaredSentence;
+  // [#45979] A translation whose holes do not render falls back to the declared
+  // sentence, filled, as a declared text's does (`hook-text.ts`): the person
+  // refused never reads its braces.
+  if (translated !== undefined) {
+    const filled = renderHookTemplate(translated, params, address?.params, unitNames);
+    if (filled.ok) return filled.value;
+    logger?.warn?.(
+      `[BodyRunner] ${owner.label}: the translation of its refusal sentence at '${owner.messageKey(code, reason)}' `
+        + `for locale '${locale}' did not render (${filled.error}), so the declared sentence is served.`,
+    );
+  }
+  return fillRefusalParams(owner, declaredSentence, params, address?.params, logger, unitNames);
 }
 
 /**
@@ -380,24 +410,23 @@ function declaredReason(entry: DeclaredRefusal, address: HookRefusalAddress | un
   return Object.prototype.hasOwnProperty.call(entry.reasons, reason) ? reason : undefined;
 }
 
-/** The translation of a declared sentence in `locale`, or the declared sentence itself. */
+/** The translation of a declared sentence in `locale`, or `undefined` when none is picked. */
 function pickTranslatedSentence(
   owner: RefusalOwner,
   code: string,
   reason: string | undefined,
-  declared: string,
   locale: string | undefined,
   i18n: HookRefusalI18nSource | undefined,
   logger?: { warn?: (...args: any[]) => void },
-): string {
-  if (typeof locale !== 'string' || locale.length === 0 || !i18n) return declared;
+): string | undefined {
+  if (typeof locale !== 'string' || locale.length === 0 || !i18n) return undefined;
   let service: HookRefusalI18nService | undefined;
   try {
     service = i18n();
   } catch {
-    return declared;
+    return undefined;
   }
-  if (!service || typeof service.t !== 'function') return declared;
+  if (!service || typeof service.t !== 'function') return undefined;
   const key = owner.messageKey(code, reason);
   try {
     const translated = readItemTranslation(service, key, negotiatedLocale(service, locale), owner.packageId ?? i18n.packageId);
@@ -408,7 +437,7 @@ function pickTranslatedSentence(
         + `(${err instanceof Error ? err.message : String(err)}), so the refusal shows its declared message.`,
     );
   }
-  return declared;
+  return undefined;
 }
 
 /** [#36877] One rendered sentence of a refusal thrown as a `reasons` list — an element of the wire's `details.refusals`. */
@@ -448,7 +477,8 @@ function declaredAnswer(
   entry: DeclaredRefusal,
   address: HookRefusalAddress | undefined,
   locale: unknown,
-  opts: { i18n?: HookRefusalI18nSource; logger?: { warn?: (...args: any[]) => void } },
+  opts: RefusalAnswerOptions,
+  unitNames: UnitNames,
 ): DeclaredAnswer {
   const reasons = entry.reasons && typeof entry.reasons === 'object' ? entry.reasons : undefined;
   const status = typeof entry.status === 'number' ? entry.status : DEFAULT_HOOK_REFUSAL_STATUS;
@@ -466,7 +496,7 @@ function declaredAnswer(
     }
     const refusals: DeclaredRefusalLine[] = address.reasons.map((line) => ({
       reason: line.reason,
-      message: ownerRefusalMessage(owner, thrownCode, entry, pickedLocale, opts.i18n, opts.logger, line),
+      message: ownerRefusalMessage(owner, thrownCode, entry, pickedLocale, opts.i18n, opts.logger, line, unitNames),
     }));
     const closing = ownerRefusalMessage(
       owner,
@@ -476,6 +506,7 @@ function declaredAnswer(
       opts.i18n,
       opts.logger,
       address.params !== undefined ? { params: address.params } : undefined,
+      unitNames,
     );
     return { message: [...refusals.map((line) => line.message), closing].join('\n'), status, refusals };
   }
@@ -485,24 +516,86 @@ function declaredAnswer(
   if (reason !== undefined && reasons && !Object.prototype.hasOwnProperty.call(reasons, reason)) {
     return { fault: new SandboxError(owner.undeclaredReasonAtRun(thrownCode, reason, Object.keys(reasons))) };
   }
-  const message = ownerRefusalMessage(owner, thrownCode, entry, pickedLocale, opts.i18n, opts.logger, address);
+  const message = ownerRefusalMessage(owner, thrownCode, entry, pickedLocale, opts.i18n, opts.logger, address, unitNames);
   return { message, status };
+}
+
+/** What a refusal is answered through. */
+interface RefusalAnswerOptions {
+  i18n?: HookRefusalI18nSource;
+  logger?: { warn?: (...args: any[]) => void };
+  /** When the answer must be out; `hookAnswerBy`, taken as the hook starts. Absent: the fixed limit of the label read alone. */
+  answerBy?: number;
+  /** Told the refusal a time-out leaves with while the label is read ({@link withUnitNames}). */
+  whileReading?: (answerNow: () => unknown) => void;
+}
+
+/** A throw whose code the catalogue declares: the code, its entry, where it points and its log-facing message. */
+interface DeclaredThrow {
+  code: string;
+  entry: DeclaredRefusal;
+  address: HookRefusalAddress | undefined;
+  message: string;
+}
+
+/**
+ * The error a declared code is answered with: {@link declaredAnswer}'s, its
+ * units named in the reader's language, under the throw's own log-facing
+ * message. A promise only when the label of an organization's own unit has to
+ * be read ({@link withUnitNames}).
+ */
+function answeredRefusal(
+  owner: RefusalOwner,
+  thrown: DeclaredThrow,
+  locale: unknown,
+  opts: RefusalAnswerOptions,
+  door: () => UnitLabelDoor | undefined,
+): SandboxError | Promise<SandboxError> {
+  return withUnitNames((unitNames, logger) => {
+    const answer = declaredAnswer(owner, thrown.code, thrown.entry, thrown.address, locale, { ...opts, logger }, unitNames);
+    if ('fault' in answer) return answer.fault;
+    return new SandboxError(thrown.message, answer.message, {
+      code: thrown.code,
+      status: answer.status,
+      userMessage: answer.message,
+      ...(answer.refusals !== undefined ? { refusals: answer.refusals } : {}),
+    });
+  }, {
+    language: () => {
+      if (typeof locale !== 'string' || locale.length === 0) return undefined;
+      let service: HookRefusalI18nService | undefined;
+      try {
+        service = opts.i18n?.();
+      } catch {
+        return undefined;
+      }
+      if (typeof service?.t !== 'function') return undefined;
+      const { t } = service;
+      return { locale: negotiatedLocale(service, locale), translate: (key, inLocale) => t.call(service, key, inLocale) };
+    },
+    door,
+    answerBy: opts.answerBy,
+    whileReading: opts.whileReading,
+    logger: opts.logger,
+  });
 }
 
 /**
  * Answer a sandboxed hook body's throw against the hook's refusal catalogue.
  * Returns the error to throw in its place — `err` itself whenever the
- * catalogue has nothing to say about it (see the module header).
+ * catalogue has nothing to say about it (see the module header) — or a promise
+ * of it when a unit's label is read first. The caller awaits it.
  */
 export function resolveHookRefusal(
   hook: Pick<Hook, 'name' | 'refusals'>,
   err: unknown,
   engineCtx: { session?: { locale?: unknown } } | undefined,
-  opts: { i18n?: HookRefusalI18nSource; logger?: { warn?: (...args: any[]) => void } } = {},
+  opts: RefusalAnswerOptions = {},
 ): unknown {
   const catalogue = catalogueOf(hook);
   if (!catalogue) return err;
-  return resolveSandboxedRefusal(hookOwner(String(hook.name), itemOwnerPackageId(hook)), catalogue, err, engineCtx?.session?.locale, opts);
+  return resolveSandboxedRefusal(hookOwner(String(hook.name), itemOwnerPackageId(hook)), catalogue, err, engineCtx?.session?.locale, opts, () =>
+    hookUnitLabelDoor(engineCtx, String(hook.name)));
 }
 
 /**
@@ -519,16 +612,21 @@ export function resolveHookRefusal(
  *
  * The caller's locale is the action context's `executionContext.locale` —
  * the request's negotiated language, the one a flow action's run reads.
+ *
+ * `opts.ql` and `opts.caller` are what the label of an organization's own unit
+ * is read through: the engine, in the caller's own scope. Absent, such a unit
+ * is named by its code.
  */
 export function resolveActionRefusal(
   action: ActionRefusalDeclaration,
   err: unknown,
   actionCtx: { executionContext?: { locale?: unknown } } | undefined,
-  opts: { i18n?: HookRefusalI18nSource; logger?: { warn?: (...args: any[]) => void } } = {},
+  opts: RefusalAnswerOptions & { ql?: unknown; caller?: BodyDoorCaller } = {},
 ): unknown {
   const catalogue = catalogueOf(action);
   if (!catalogue) return err;
-  return resolveSandboxedRefusal(actionOwner(action), catalogue, err, actionCtx?.executionContext?.locale, opts);
+  return resolveSandboxedRefusal(actionOwner(action), catalogue, err, actionCtx?.executionContext?.locale, opts, () =>
+    actionUnitLabelDoor(opts.ql, opts.caller));
 }
 
 /** The one answer {@link resolveHookRefusal} and {@link resolveActionRefusal} give a sandboxed body's throw. */
@@ -537,7 +635,8 @@ function resolveSandboxedRefusal(
   catalogue: Record<string, DeclaredRefusal>,
   err: unknown,
   locale: unknown,
-  opts: { i18n?: HookRefusalI18nSource; logger?: { warn?: (...args: any[]) => void } },
+  opts: RefusalAnswerOptions,
+  door: () => UnitLabelDoor | undefined,
 ): unknown {
   // Not the body's own throw: the runner's own fault that carries a caller
   // sentence (an action's timeout, an action body that does not compile; by
@@ -555,14 +654,7 @@ function resolveSandboxedRefusal(
   if (code === undefined || !entry) {
     return new SandboxError(owner.undeclaredAtRun(code, Object.keys(catalogue)));
   }
-  const answer = declaredAnswer(owner, code, entry, sandboxRefusalAddressOf(err), locale, opts);
-  if ('fault' in answer) return answer.fault;
-  return new SandboxError(err.message, answer.message, {
-    code,
-    status: answer.status,
-    userMessage: answer.message,
-    ...(answer.refusals !== undefined ? { refusals: answer.refusals } : {}),
-  });
+  return answeredRefusal(owner, { code, entry, address: sandboxRefusalAddressOf(err), message: err.message }, locale, opts, door);
 }
 
 // ── The in-process half (#33214, ruling 6879477573 letter A) ─────────────────
@@ -711,7 +803,8 @@ function flattenThrown(err: unknown): string {
  * catalogue — the in-process twin of {@link resolveHookRefusal}, called by the
  * seam every in-process handler runs through (`withInProcessHookTitle`).
  * Returns the error to throw in its place: `err` itself whenever the catalogue
- * has nothing to say about it.
+ * has nothing to say about it. As there, a promise of it when a unit's label is
+ * read first.
  *
  *  - A declared code (and declared reason) is answered exactly as on the body
  *    path: the same `SandboxError` carrying the declared code, the declared
@@ -728,7 +821,7 @@ export function resolveInProcessHookRefusal(
   hook: Pick<Hook, 'name' | 'refusals'>,
   err: unknown,
   engineCtx: { session?: { locale?: unknown } } | undefined,
-  opts: { i18n?: HookRefusalI18nSource; logger?: { warn?: (...args: any[]) => void } } = {},
+  opts: RefusalAnswerOptions = {},
 ): unknown {
   const catalogue = catalogueOf(hook);
   if (!catalogue) return err;
@@ -752,12 +845,7 @@ export function resolveInProcessHookRefusal(
     reasons: thrown.reasons,
     hasReasons: thrown.reasons !== undefined,
   });
-  const answer = declaredAnswer(owner, code, entry, address, engineCtx?.session?.locale, opts);
-  if ('fault' in answer) return answer.fault;
-  return new SandboxError(`hook '${String(hook.name)}' threw: ${flattenThrown(err)}`, answer.message, {
-    code,
-    status: answer.status,
-    userMessage: answer.message,
-    ...(answer.refusals !== undefined ? { refusals: answer.refusals } : {}),
-  });
+  const message = `hook '${String(hook.name)}' threw: ${flattenThrown(err)}`;
+  return answeredRefusal(owner, { code, entry, address, message }, engineCtx?.session?.locale, opts, () =>
+    hookUnitLabelDoor(engineCtx, String(hook.name)));
 }

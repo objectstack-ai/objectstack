@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   SystemObjectName,
+  PLATFORM_SYSTEM_FIELD_NAMES,
   SystemFieldName,
   StorageNameMapping,
 } from './system-names';
@@ -84,21 +85,11 @@ describe('SystemFieldName', () => {
     expect(SystemFieldName.OWNING_BUSINESS_UNIT_ID).toBe('owning_business_unit_id');
   });
 
-  // [#4611 / ADR-0117 D1] The BU ownership stamp's canonical spelling was
-  // reserved here BEFORE open-core injected it, so consumers stop inventing
-  // `business_unit_id` / `bu_id` / `dept_id` — the same drift that put
+  // [ADR-0117] The name stays registered although the platform adds the column
+  // to no object any more: one spelling for an app's own field, so consumers do
+  // not invent `business_unit_id` / `bu_id` / `dept_id`, the drift that put
   // `tenant_id`/`org_id`/`space` into three hand-copied lists (cloud#982).
-  //
-  // The name has since MOVED out of the reserved half: #5677 landed D1's
-  // injection, so `system-managed-fields-conformance.test.ts` (objectql) now
-  // derives it into Group A — the actively-injected side of the public-form
-  // partition — and the constant's JSDoc says INJECTED. #5678 then closed the
-  // remaining half: `ObjectSchema`'s `ownership` enum reads
-  // `'user' | 'business_unit' | 'org' | 'none'`, so D1's fourth tier is
-  // authorable, pinned in `../../data/object.test.ts`. The column reaching a row
-  // and the tier being declarable are now BOTH true — a change from the split
-  // state this comment used to record, not a restatement of it.
-  it('registers the ADR-0117 business-unit ownership stamp, distinct from the user attribute', () => {
+  it('registers the ADR-0117 business-unit name, distinct from the user attribute', () => {
     expect(SystemFieldName.OWNING_BUSINESS_UNIT_ID).toBe('owning_business_unit_id');
     // Guard the naming discipline ADR-0117 D10 spells out: the record stamp must
     // NOT be confused with `sys_user.primary_business_unit_id`, which is a USER
@@ -108,13 +99,10 @@ describe('SystemFieldName', () => {
     expect(names).not.toContain('primary_business_unit_id');
   });
 
-  // Fact 2 of the pair — `ownership: 'business_unit'` now being AUTHORABLE, and
-  // resolving to D1's row (`owner_id` ❌ / `owning_business_unit_id` ✅) — is
-  // pinned ONCE, by `../../data/object.test.ts`. Deliberately not re-asserted
-  // here: a second copy of that fact is the drift mode this whole file exists to
-  // prevent. That pin's comment names this constant's JSDoc as a co-update
-  // target, which is how #5678 flipped the enum without leaving "still
-  // deliberately REJECTED" standing in a doc comment.
+  it('PLATFORM_SYSTEM_FIELD_NAMES is every registered name but the one that is only ever an app\'s own field', () => {
+    expect([...PLATFORM_SYSTEM_FIELD_NAMES].sort())
+      .toEqual(Object.values(SystemFieldName).filter((name) => name !== 'owning_business_unit_id').sort());
+  });
 
   it('should be readonly (const assertion)', () => {
     const names: readonly string[] = Object.values(SystemFieldName);
@@ -141,11 +129,7 @@ describe('SystemFieldName', () => {
       'updated_at',
       'updated_by',
       'owner_id',
-      // [ADR-0117 D1 / #5677] Injected since the `wantOwner` allow-list landed,
-      // on the same objects `owner_id` is (default / `ownership: 'user'`). It
-      // belongs in THIS list, not in the reserved half — that reclassification
-      // is what the constant's JSDoc flip records.
-      'owning_business_unit_id',
+      'owning_company_id',
     ]) {
       expect(names, injected).toContain(injected);
     }

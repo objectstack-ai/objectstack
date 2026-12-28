@@ -35,7 +35,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       role: {
         label: "플랫폼 역할",
-        help: "레거시 better-auth 역할 스칼라(admin, user, …)입니다. ObjectStack은 더 이상 이 값을 쓰지 않습니다. 플랫폼 관리자 지위를 부여하려면 사용자의 인증된 이메일을 `OS_PLATFORM_OWNER_EMAIL`에 나열하세요. `single` 테넌시 정책에서는 `sys_user_permission_set`의 범위 없는 `admin_full_access` 할당도 이 지위를 부여합니다."
+        help: "이전 버전의 역할 텍스트입니다. ObjectStack은 더 이상 이 값을 쓰지 않습니다. 사용자를 플랫폼 관리자로 만들려면 인증된 이메일을 `OS_PLATFORM_OWNER_EMAIL`에 추가하세요. 단일 테넌트 모드에서는 권한 세트 ‘관리자 — 전체 접근’을 범위 없이 할당해도 됩니다."
       },
       banned: {
         label: "차단됨",
@@ -69,7 +69,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       password_changed_at: {
         label: "비밀번호 변경 시각",
-        help: "마지막 비밀번호 변경 시각입니다. password_expiry_days의 기준이 되며 시스템이 관리합니다."
+        help: "비밀번호를 마지막으로 변경한 시각입니다. 설정 ‘비밀번호 만료(일)’은 이 시각부터 계산합니다. 시스템이 관리합니다."
       },
       phone_number: {
         label: "전화번호",
@@ -89,7 +89,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       mfa_required_at: {
         label: "MFA 필수 적용 시각",
-        help: "이 사용자에게 MFA 강제가 처음 적용된 시각(유예 기간 기준)입니다. mfa_required의 기준이 되며 시스템이 관리합니다."
+        help: "설정 ‘다단계 인증 요구’가 이 사용자에게 처음 적용된 시각입니다. 유예 기간은 이 시각부터 계산합니다. 시스템이 관리합니다."
       },
       last_login_at: {
         label: "마지막 로그인 시각",
@@ -101,7 +101,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       ai_access: {
         label: "AI 액세스",
-        help: "이 사용자가 AI 시트를 보유하는지 여부입니다. 시트는 `ai_seat` 시스템 권한을 부여하며, 이를 통해 앱의 AI 어시스턴트(빌드 및 질문)를 사용할 수 있습니다. 보유할 수 있는 사용자 수는 라이선스에 포함된 시트 수로 제한됩니다."
+        help: "이 사용자가 AI 시트를 보유하는지 여부입니다. 시트는 앱에서 구축용과 질문용 AI 어시스턴트를 사용할 수 있는 시스템 권한을 부여합니다. 보유할 수 있는 사용자 수는 라이선스에 포함된 시트 수로 제한됩니다."
       },
       principal_kind: {
         label: "주체 유형",
@@ -128,11 +128,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       primary_business_unit_id: {
         label: "주 사업부",
-        help: "사용자의 주 사업부입니다. sys_business_unit_member.is_primary를 비정규화해 투영한 값으로 plugin-sharing이 관리합니다. 사용자 조회 필터가 멤버십 연결 테이블을 거치지 않고 사업부로 후보를 거를 수 있게 합니다. 직접 편집하지 말고 사업부 멤버십으로 설정하세요."
+        help: "사용자의 주 사업부입니다. ‘주 할당’으로 표시된 사업부 멤버십에서 가져오며, 사업부별로 사람을 거르는 데 쓰입니다. 여기서 편집하지 말고 멤버십에서 설정하세요."
       },
       source: {
         label: "ID 출처",
-        help: "이 ID가 만들어진 방식입니다. idp_provisioned(페더레이션 SSO JIT) 또는 env_native(로컬 가입 / 앱 최종 사용자)입니다. 시스템이 관리하므로 편집하지 마세요.",
+        help: "이 ID가 만들어진 방식입니다. ‘IdP에서 프로비저닝됨’(페더레이션 SSO JIT 또는 SCIM 디렉터리), ‘로컬 계정’(로컬 가입, 로컬 비밀번호 또는 앱 최종 사용자), ‘SSO 첫 로그인 대기’(관리형 환경에 추가되어 호스팅 조직의 ID 공급자를 통한 첫 로그인을 기다리는 상태) 중 하나입니다. 시스템이 관리하므로 편집하지 마세요.",
         options: {
           idp_provisioned: "IdP에서 프로비저닝됨",
           env_native: "로컬 계정",
@@ -573,7 +573,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "취소 사유",
-        help: "세션이 취소된 이유입니다(idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
+        help: "세션이 일찍 끝난 이유입니다. 오래 사용하지 않음(`idle_timeout`), 최대 시간 도달(`absolute_max`), 세션이 너무 많음(`concurrent_cap`), 허용되지 않은 주소(`ip_not_allowed`), 사용자가 종료(`user_revoked`), 관리자가 종료(`admin`), 조직 멤버십 종료(`organization_membership_ended`), 사용자가 비밀번호 재설정(`password_reset`), 관리자가 비밀번호 재설정(`admin_password_reset`), 개발용 초기 비밀번호 폐기(`dev_seed_retired`), 싱글 사인온 공급자 삭제(`sso_provider_deleted`), 로그인 방법이 기록되지 않아 다시 로그인 필요(`sso_sign_in_renewal`) 중 하나입니다."
       },
       sso_provider_id: {
         label: "SSO 공급자",
@@ -698,7 +698,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       previous_password_hashes: {
         label: "이전 비밀번호 해시",
-        help: "이전 비밀번호 해시의 JSON 배열(password_history_count로 제한)이며 재사용 방지에만 쓰입니다. 시스템이 관리합니다."
+        help: "이전 비밀번호의 해시(JSON)로, 비밀번호 재사용을 막는 데에만 쓰입니다. 보관하는 개수는 설정 ‘비밀번호 기록(재사용 금지)’에서 정합니다. 시스템이 관리합니다."
       }
     },
     _views: {
@@ -1292,7 +1292,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       kind: {
         label: "유형",
-        help: "그룹화와 보고에 사용합니다. 유형이 '회사'인 단위는 양식에서 회사 정보(법인명, 세금 번호, 주소, 은행 계좌번호, 로고)도 입력할 수 있습니다. 유형은 조직 내 단위의 위치나 대상 범위를 바꾸지 않습니다.",
+        help: "새 레코드는 유형이 '회사'인 사업부에 속하며, 보통 소유자 위쪽에서 가장 가까운 회사입니다. 아래에 회사가 있는 최상위 사업부는 사용되지 않습니다. 유형이 '회사'인 사업부는 양식에서 회사 정보(법인명, 세금 번호, 주소, 은행 계좌번호, 로고)도 입력할 수 있습니다. 다른 유형은 그룹화와 보고용입니다. 유형은 조직 내 사업부의 위치나 대상 범위를 바꾸지 않습니다.",
         options: {
           company: "회사",
           division: "본부",
@@ -1739,7 +1739,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "키",
-        help: "기본 설정 키(예: theme, locale, plugin.ai.auto_save)"
+        help: "어떤 기본 설정인지 나타냅니다. 예: 테마, 언어."
       },
       value: {
         label: "값",
@@ -1913,7 +1913,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       client_discovery_id: {
         label: "클라이언트 검색 ID",
-        help: "공급자가 검색 경로에서 이 클라이언트를 찾는 데 쓰는 불투명 식별자로, 공개 `client_id`와 분리되어 있습니다"
+        help: "공급자가 검색 과정에서 이 클라이언트를 찾는 데 쓰는 식별자입니다. 공개된 ‘클라이언트 ID’와는 다릅니다."
       },
       client_secret: {
         label: "클라이언트 비밀",
@@ -1943,7 +1943,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       token_endpoint_auth_method: {
         label: "토큰 엔드포인트 인증 방식",
-        help: "예: client_secret_basic, client_secret_post, none"
+        help: "클라이언트가 토큰을 요청할 때 자신을 증명하는 방법입니다. 예: 비밀을 요청 헤더로 보냄(`client_secret_basic`), 요청 본문으로 보냄(`client_secret_post`), 증명하지 않음(`none`)."
       },
       grant_types: {
         label: "권한 부여 유형",
@@ -1959,7 +1959,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       client_credentials_scopes: {
         label: "클라이언트 자격 증명 범위",
-        help: "JSON으로 직렬화된, 동의할 사용자가 없는 client_credentials 권한 부여에서 클라이언트가 요청할 수 있는 범위 목록입니다. 사용자 위임 권한 부여를 다루는 `scopes`와 분리되어 있습니다"
+        help: "동의할 사용자 없이 클라이언트가 자신의 자격으로 로그인할 때 요청할 수 있는 범위의 JSON 목록입니다. 사용자를 대신해 요청할 수 있는 범위는 ‘허용 범위’에 있습니다."
       },
       subject_type: {
         label: "주체 유형",
@@ -1967,11 +1967,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       jwks: {
         label: "JWKS",
-        help: "클라이언트 JSON 웹 키 세트(private_key_jwt / 서명된 요청 검증용)"
+        help: "클라이언트의 공개 키(JWKS)입니다. 클라이언트가 서명한 요청과 신원 증명을 확인하는 데 쓰입니다."
       },
       jwks_uri: {
         label: "JWKS URI",
-        help: "클라이언트 JSON 웹 키 세트의 URL"
+        help: "클라이언트가 공개 키(JWKS)를 게시하는 웹 주소입니다."
       },
       dpop_bound_access_tokens: {
         label: "DPoP 바인딩 액세스 토큰",
@@ -2471,7 +2471,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       skip_user_info: {
         label: "ID 토큰에서만 클레임 읽기",
-        help: "OIDC 전용. ID 공급자의 검증된 ID 토큰에서 이메일, 이름, 그룹을 읽고 userinfo 엔드포인트는 호출하지 않습니다. Microsoft Entra ID에서는 켜야 합니다. 해당 userinfo 응답에는 그룹도 preferred_username도 없습니다. 기본값은 꺼짐이며, userinfo 엔드포인트가 있는 공급자는 그 응답에서 클레임을 읽습니다. '로그인 옵션 편집'에서 변경하세요."
+        help: "OIDC 전용. ID 공급자의 검증된 ID 토큰에서 이메일, 이름, 그룹을 읽고 userinfo 엔드포인트는 호출하지 않습니다. Microsoft Entra ID에서는 켜야 합니다. 해당 userinfo 응답에는 그룹도 사용자 이름도 없습니다. 기본값은 꺼짐이며, userinfo 엔드포인트가 있는 공급자는 그 응답에서 클레임을 읽습니다. '로그인 옵션 편집'에서 변경하세요."
       },
       sign_out_of_idp: {
         label: "회사 로그인에서도 로그아웃",
@@ -3190,7 +3190,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       profile_source_id: {
         label: "프로필 출처",
-        help: "현재 이 사용자의 프로필을 제공하는 sys_scim_user 투영"
+        help: "이 사용자의 프로필을 현재 제공하는 SCIM 사용자입니다."
       },
       revision: {
         label: "리비전",
@@ -3450,7 +3450,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       suppressed_channels: {
         label: "제외된 채널",
-        help: "이 테넌트에서 사용할 수 없어 팬아웃을 건너뛴 채널로, [{channel, reason}] 형식입니다. reason은 닫힌 집합인 transport_not_configured입니다"
+        help: "이 알림을 보내지 않은 채널과 각각의 이유(JSON)입니다. 현재 이유는 한 가지로, 그 채널의 발송 수단이 설정되지 않은 것입니다."
       },
       dedup_key: {
         label: "중복 제거 키",
@@ -3462,7 +3462,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source_id: {
         label: "출처 레코드",
-        help: "source_object 내의 레코드 ID"
+        help: "관련 레코드의 ID입니다. 레코드가 속한 객체는 ‘출처 객체’에 표시됩니다."
       },
       actor_id: {
         label: "행위자",
@@ -3531,17 +3531,21 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "파일",
-        help: "첨부되는 sys_file 저장소 항목"
+        help: "이 첨부 파일이 가리키는 저장된 파일입니다."
       },
       file_name: {
         label: "파일 이름",
-        help: "빠른 목록 렌더링을 위한 sys_file.name의 비정규화 사본"
+        help: "저장된 파일의 이름입니다. 목록을 빨리 불러오도록 여기에 복사해 둡니다."
       },
       mime_type: {
         label: "MIME 유형"
       },
       size: {
         label: "크기(바이트)"
+      },
+      version_number: {
+        label: "버전",
+        help: "현재 파일이 몇 번째 버전인지 나타냅니다. 두 번째 버전을 업로드하기 전에는 비어 있습니다."
       },
       uploaded_by: {
         label: "업로드한 사람"
@@ -3600,7 +3604,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "첨부 파일(JSON)",
-        help: "{ filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }의 JSON 배열로 된 첨부 파일입니다. plugin-email 예산(SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 원본 합계 256 KiB, base64로 최대 약 350 KB)까지의 내용은 `inline`에 base64로 들어가고, 더 큰 내용은 파일 저장소 기능으로 가며 요소에는 대신 `storageKey`가 들어가므로 어느 경우든 행 크기가 제한됩니다. filename/contentType/size/hash는 영구적인 감사 증거입니다. 행 밖의 내용은 전송 산출물이며 행이 최종 상태에 도달한 뒤 유예 기간이 지나면 삭제되고, 그 시점에 `storageKey`는 `contentReclaimedAt`으로 대체됩니다."
+        help: "첨부 파일 목록(JSON)입니다. 각 파일의 이름, 유형, 크기, 해시와 내용 또는 내용의 저장 위치를 담습니다. 합계 256 KB까지의 내용은 여기에 보관하고, 더 큰 내용은 파일 저장소에 보관했다가 발송이 끝나고 일정 시간이 지나면 삭제합니다. 이름, 유형, 크기, 해시는 감사 증거로 계속 보관합니다."
       },
       status: {
         label: "상태",
@@ -3630,7 +3634,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "관련 레코드",
-        help: "related_object 내의 레코드 ID"
+        help: "관련 레코드의 ID입니다. 레코드가 속한 객체는 ‘관련 객체’에 표시됩니다."
       },
       sent_by: {
         label: "보낸 사용자"
@@ -3686,7 +3690,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       attachments_json: {
         label: "첨부 파일(JSON)",
-        help: "{ filename, contentType?, size, hash, cid?, contentForm, inline?, storageKey?, contentReclaimedAt? }의 JSON 배열로 된 첨부 파일입니다. plugin-email 예산(SYS_EMAIL_ATTACHMENT_LIMIT_BYTES, 원본 합계 256 KiB, base64로 최대 약 350 KB)까지의 내용은 `inline`에 base64로 들어가고, 더 큰 내용은 파일 저장소 기능으로 가며 요소에는 대신 `storageKey`가 들어가므로 어느 경우든 행 크기가 제한됩니다. filename/contentType/size/hash는 영구적인 감사 증거입니다. 행 밖의 내용은 전송 산출물이며 행이 최종 상태에 도달한 뒤 유예 기간이 지나면 삭제되고, 그 시점에 `storageKey`는 `contentReclaimedAt`으로 대체됩니다."
+        help: "첨부 파일 목록(JSON)입니다. 각 파일의 이름, 유형, 크기, 해시와 내용 또는 내용의 저장 위치를 담습니다. 합계 256 KB까지의 내용은 여기에 보관하고, 더 큰 내용은 파일 저장소에 보관했다가 발송이 끝나고 일정 시간이 지나면 삭제합니다. 이름, 유형, 크기, 해시는 감사 증거로 계속 보관합니다."
       },
       status: {
         label: "상태",
@@ -3716,7 +3720,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       related_id: {
         label: "관련 레코드",
-        help: "related_object 내의 레코드 ID"
+        help: "관련 레코드의 ID입니다. 레코드가 속한 객체는 ‘관련 객체’에 표시됩니다."
       },
       sent_by: {
         label: "보낸 사용자"
@@ -3739,7 +3743,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "이름",
-        help: "점으로 구분한 snake_case 식별자(예: auth.password_reset)"
+        help: "발송할 때 이 템플릿을 지정하는 이름입니다. 소문자 영어 단어를 점과 밑줄로 잇습니다. 예: `auth.password_reset`."
       },
       package_id: {
         label: "패키지",
@@ -3796,11 +3800,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       variables_json: {
         label: "변수(JSON)",
-        help: "{name,type,required,description}의 JSON 배열"
+        help: "템플릿에서 쓰는 변수의 JSON 목록입니다. 각 변수의 이름, 유형, 설명, 필수 여부를 담습니다."
       },
       managed_by: {
         label: "관리 주체",
-        help: "레코드 출처: platform = 프레임워크 기본 제공 / package = 앱/패키지에서 선언(선언된 email_template 메타데이터에서 부팅 시 시드) / admin = App Studio에서 생성.",
+        help: "템플릿의 출처입니다. ‘플랫폼’은 기본 제공, ‘패키지’는 앱이나 패키지가 선언해 서버를 시작할 때 추가된 것, ‘관리자’는 App Studio에서 만든 것입니다.",
         options: {
           platform: "플랫폼",
           package: "패키지",
@@ -3829,7 +3833,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       name: {
         label: "작업 이름",
-        help: "고유한 작업 식별자(snake_case)로, 설치 전체에서 고유합니다. 작업 카탈로그는 조직이 아니라 배포의 속성입니다"
+        help: "작업의 이름으로, 설치 전체에서 고유합니다. 작업은 조직이 아니라 배포에 속합니다."
       },
       schedule_type: {
         label: "일정 유형",
@@ -3890,6 +3894,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       updated_at: {
         label: "수정 시각"
       }
+    },
+    _actions: {
+      run_again: {
+        label: "다시 실행",
+        confirmText: "{{ record.name }}을(를) 지금 다시 실행할까요? 마지막 실행({{ record.last_run_at | datetime }})은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
+        successMessage: "{{ result.job }}을(를) 시작했습니다. 새 실행은 이 목록에 있습니다."
+      }
     }
   },
   sys_job_run: {
@@ -3949,6 +3960,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           message: "아직 실행된 백그라운드 작업이 없습니다."
         }
       }
+    },
+    _actions: {
+      run_again: {
+        label: "다시 실행",
+        confirmText: "{{ record.job_name }}을(를) 지금 다시 실행할까요? {{ record.started_at | datetime }}의 실행은 작업을 모두 끝내지 못했습니다. 현재 시점을 기준으로 실행되며, 그날의 작업을 소급하여 처리하지 않습니다. 날짜별로 레코드를 처리하는 플로는 이미 처리한 레코드를 건너뜁니다. 그 밖의 작업은 처음부터 다시 시작하므로, 실패 전에 한 일이 반복될 수 있습니다.",
+        successMessage: "{{ result.job }}을(를) 시작했습니다. 새 실행은 이 목록에 있습니다."
+      }
     }
   },
   sys_job_queue: {
@@ -3961,7 +3979,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       queue: {
         label: "대기열",
-        help: "논리적 대기열 이름(snake_case)"
+        help: "이 메시지가 들어 있는 대기열입니다."
       },
       idempotency_key: {
         label: "멱등성 키",
@@ -3973,7 +3991,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_json: {
         label: "메타데이터(JSON)",
-        help: "직렬화된 메타데이터 묶음(tenant_id, source_record, ...)"
+        help: "메시지의 추가 정보(JSON)입니다. 예: 조직, 메시지가 나온 레코드."
       },
       status: {
         label: "상태",
@@ -4148,7 +4166,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       package_id: {
         label: "패키지 ID",
-        help: "레거시 패키지 매니페스트 ID 문자열입니다. 새 레코드에는 package_version_id를 사용하세요."
+        help: "이 항목이 속한 패키지의 ID입니다. 어떤 패키지에도 속하지 않으면 비어 있습니다."
       },
       package_version_id: {
         label: "패키지 버전",
@@ -4410,7 +4428,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       items: {
         label: "항목",
-        help: "JSON: [{ type, name, existedBefore, prevVersion }] — 되돌리기 계획입니다."
+        help: "이 커밋이 변경한 내용(JSON)입니다. 각 항목의 유형, 이름, 이전에 있었는지 여부, 이전 버전을 담으며 커밋을 되돌릴 때 사용합니다."
       },
       item_count: {
         label: "항목 수"
@@ -4440,7 +4458,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "키",
-        help: "네임스페이스 안의 지정자 키(snake_case)입니다."
+        help: "네임스페이스 안에서의 설정 이름입니다."
       },
       scope: {
         label: "범위",
@@ -4456,11 +4474,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       value: {
         label: "값",
-        help: "JSON으로 인코딩된 값입니다. encrypted=true이면 null입니다(value_enc 참고)."
+        help: "설정의 값(JSON)입니다. ‘암호화됨’이 켜져 있으면 비어 있고, 값은 ‘암호화된 값’에 있습니다."
       },
       encrypted: {
         label: "암호화됨",
-        help: "true이면 값이 value_enc에 암호화되어 저장되고 value 열은 null입니다."
+        help: "켜면 값이 암호화되어 ‘암호화된 값’에 저장되고 ‘값’은 비어 있습니다."
       },
       locked: {
         label: "잠김",
@@ -4514,15 +4532,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       key: {
         label: "키",
-        help: "네임스페이스 안의 지정자 키(snake_case)입니다."
+        help: "네임스페이스 안에서의 설정 이름입니다."
       },
       value: {
         label: "값",
-        help: "JSON으로 인코딩된 값입니다. encrypted=true이면 null입니다(value_enc 참고)."
+        help: "설정의 값(JSON)입니다. ‘암호화됨’이 켜져 있으면 비어 있고, 값은 ‘암호화된 값’에 있습니다."
       },
       encrypted: {
         label: "암호화됨",
-        help: "true이면 값이 value_enc에 암호화되어 저장되고 value 열은 null입니다."
+        help: "켜면 값이 암호화되어 ‘암호화된 값’에 저장되고 ‘값’은 비어 있습니다."
       },
       locked: {
         label: "잠김",
@@ -4534,7 +4552,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       value_enc: {
         label: "암호화된 값",
-        help: "암호문을 담은 sys_secret 행의 핸들입니다. encrypted=true일 때만 설정됩니다."
+        help: "암호화된 값을 보관하는 비밀을 가리킵니다. ‘암호화됨’이 켜져 있을 때만 값이 있습니다."
       },
       updated_by: {
         label: "수정한 사람",
@@ -4549,7 +4567,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "ID",
-        help: "불투명 핸들입니다. 참조는 쓰는 생산자 자신의 보유 열(`sys_setting.value_enc`, 업무 행의 `secret:` 참조, 또는 데이터 소스 `credentialsRef`)에 있으므로, `sys_setting`에서 참조되지 않는 행이라고 해서 참조되지 않는 것은 아닙니다."
+        help: "비밀의 식별자입니다. 비밀을 사용하는 쪽(설정, 업무 레코드, 데이터 소스, 감사 로그의 봉인)이 이 식별자를 보관합니다. 따라서 어떤 설정도 가리키지 않는 비밀이라도 사용 중일 수 있습니다."
       },
       created_at: {
         label: "생성 시각",
@@ -4660,7 +4678,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       request_id: {
         label: "요청 ID",
-        help: "sys_audit_log / 추적과 연관됩니다."
+        help: "변경한 요청의 ID입니다. 기록되지 않았으면 비어 있습니다."
       }
     },
     _views: {
@@ -4782,15 +4800,15 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       deviation_observed_at: {
         label: "편차 관측 시각",
-        help: "이 배포가 OS_ALLOW_LAX_* 우회 수단을 통해, 자체 검증된 계약이 거부하는 값을 마지막으로 허용한 시각입니다. 의도적으로 verified_at을 지우지 않습니다. 인증서가 허가하는 것 중 되돌릴 수 없는 절반만 철회하며, 바이트 삭제는 멈추고 검증과 삭제 표식은 계속됩니다. 다음 적용 모드 실행에서 지워집니다."
+        help: "완화 스위치(`OS_ALLOW_LAX_*`)가 켜져 있어서, 이 배포가 검증된 규칙에 맞지 않는 값을 마지막으로 실제로 쓴 실행 이후 처음 받아들인 시각입니다. 그 뒤로는 파일 내용을 완전히 삭제하지 않습니다. 검사와 삭제 표시는 계속되고 ‘검증 시각’도 유지됩니다. 다음에 실제로 쓰는 실행이 이 시각을 지웁니다."
       },
       deviation_detail: {
         label: "편차 세부 정보(JSON)",
-        help: "deviation_observed_at의 원인이 된 첫 반례(객체, 필드, 유형, 구문 분석 문제)를 JSON으로 인코딩한 값으로, 운영자가 되돌릴 수 없는 관문을 닫은 값을 찾을 수 있게 합니다."
+        help: "‘편차 관측 시각’의 원인이 된 첫 번째 값(JSON)입니다. 객체, 필드, 유형과 무엇이 잘못되었는지를 담습니다. 완전한 삭제를 멈추게 한 값을 찾을 때 사용합니다."
       },
       columns_moved_at: {
         label: "열 이동 시각",
-        help: "이 배포가 이 마이그레이션의 열 이동을 마지막으로 완료한 시각입니다. 열 이동은 마이그레이션된 열의 유형을 바꾸고 담긴 값을 새 인코딩으로 다시 쓰는 단계입니다. 백필과 그 자체 점검만 증명하는 applied_at, verified_at과는 별개의 증거입니다. 배포는 둘 다 가지고 있으면서도 여전히 레거시 인코딩을 저장할 수 있습니다. Null은 정확히 그 뜻이며 오류가 아니라 예상되는 정상 상태로, 이 필드를 읽을 수 없는 소비자가 가정해야 하는 상태입니다."
+        help: "이 배포가 이 마이그레이션의 열 이동을 마지막으로 마친 시각입니다. 열을 새 유형으로 바꾸고 값을 새 형식으로 다시 쓰는 단계입니다. ‘적용 시각’과 ‘검증 시각’은 이 단계를 포함하지 않습니다. 둘 다 값이 있어도 데이터는 이전 형식일 수 있습니다. 비어 있으면 바로 그런 상태이며, 정상이고 오류가 아닙니다."
       },
       created_at: {
         label: "생성 시각"
@@ -4810,11 +4828,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       run_id: {
         label: "실행 ID",
-        help: "한 계획의 한 번의 실행을 식별합니다. 각 행은 (run_id, seq)로 구분됩니다."
+        help: "한 계획의 한 번의 실행을 나타냅니다. ‘순번’은 그 실행 안에서 항목의 번호입니다."
       },
       seq: {
         label: "순번",
-        help: "실행마다 0부터 증가하는 순번입니다. 순서는 이 값으로 정합니다. created_at은 시계 정밀도가 낮으면 같을 수 있고 어긋날 수도 있으므로 복구할 때 정렬 기준으로 쓰지 않습니다."
+        help: "실행 안에서 항목의 번호로, 0부터 늘어납니다. 순서는 ‘생성 시각’이 아니라 이 번호로 정합니다. 두 항목의 시각이 같을 수도 있고 시계가 맞지 않을 수도 있기 때문입니다."
       },
       kind: {
         label: "종류",
@@ -4830,7 +4848,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       migration_id: {
         label: "마이그레이션 ID",
-        help: "이 실행이 속한 이름 있는 마이그레이션입니다(있는 경우). sys_migration.id에 연결됩니다."
+        help: "이 실행이 속한, 이름이 있는 마이그레이션입니다(있는 경우)."
       },
       plan_hash: {
         label: "계획 해시",
@@ -4869,7 +4887,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       metadata_type: {
         label: "메타데이터 유형",
-        help: "항목의 레지스트리 유형입니다('flow', 'action', 'position', 'permission', 'sharing_rule', 'webhook', 'queue', 'assignment_rule', 'agent')."
+        help: "이 행이 켜거나 끄는 항목의 종류입니다. 예: 흐름, 작업, 권한 세트, 웹훅."
       },
       name: {
         label: "이름",
@@ -4907,7 +4925,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "출처",
-        help: "키의 출처입니다. `local`은 이 호스트에서 `os plugin trust add`로 추가한 키입니다. `platform`과 `cloud`는 마켓플레이스 서명 체인에서 캐시할 키를 위해 예약되어 있으며 아직 기록하는 기능이 없습니다.",
+        help: "키의 출처입니다. ‘로컬’은 이 호스트에서 `os plugin trust add`로 추가한 키입니다. ‘플랫폼’과 ‘클라우드’는 마켓플레이스 서명과 함께 오는 키를 위해 남겨 둔 값으로, 아직 쓰는 키가 없습니다.",
         options: {
           local: "로컬",
           platform: "플랫폼",
@@ -4924,7 +4942,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       added_by: {
         label: "추가한 사람",
-        help: "키를 추가한 사람입니다. `local` 키의 경우 `os plugin trust add`를 실행한 운영 체제 계정입니다."
+        help: "키를 추가한 사람입니다. 출처가 ‘로컬’인 키는 `os plugin trust add`를 실행한 운영 체제 계정입니다."
       },
       added_at: {
         label: "추가 시각",
@@ -4950,11 +4968,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       id: {
         label: "시계 ID",
-        help: "정해진 시계 ID입니다. `lifecycle`은 ObjectQL 수명 주기 정리이고, `sharing_passed_dates`는 사업부 소속과 직위 배정의 날짜가 지나면 이를 적용하는 작업입니다. 시계마다 한 행입니다."
+        help: "이 행이 기록하는 시계입니다. 오래된 데이터를 정리하는 작업이거나, 사업부 멤버십과 직위 할당의 날짜가 지나면 이를 적용하는 작업입니다. 시계마다 한 행입니다."
       },
       last_swept_at: {
         label: "마지막 정리 시각",
-        help: "`lifecycle`: 이 데이터 저장소에서 정리가 정책 오류 없이 마지막으로 완료된 시각입니다. 이 프로세스가 빈 상태에서 만든 데이터 저장소라면 비어 있음을 확인한 시각입니다. 그보다 오래된 행이 있을 수 없기 때문입니다. `sharing_passed_dates`: 이 시각까지 지난 날짜는 모두 적용되었습니다."
+        help: "오래된 데이터 정리의 경우, 이 데이터 저장소에서 정책 오류 없이 마지막으로 끝난 시각입니다. 서버가 빈 상태에서 만든 저장소라면 비어 있음을 확인한 시각입니다. 멤버십과 할당 날짜의 경우, 이 시각까지 지난 날짜는 모두 적용되었습니다."
       },
       created_at: {
         label: "생성 시각"
@@ -4987,7 +5005,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       snapshot: {
         label: "스냅샷",
-        help: "삭제 시점의 연쇄 삭제 묶음입니다. 기본 레코드가 먼저 오고, 연쇄 순서대로 세부 레코드가 이어지며, 삭제로 비워진 set_null 참조가 더해집니다. 비밀 채널 참조는 제외됩니다."
+        help: "삭제한 시점의 레코드 내용입니다. 먼저 주 레코드, 그다음 세부 레코드, 마지막으로 삭제 때문에 비워진 이들에 대한 연결입니다. 비밀은 포함하지 않습니다."
       },
       deleted_by: {
         label: "삭제한 사람",
@@ -5003,7 +5021,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       purge_after: {
         label: "영구 삭제 기한",
-        help: "영구 삭제 기한으로, 삭제할 때 deleted_at에 retention_days를 더해 기록합니다. 그 전에는 어떤 항목도 영구 삭제되지 않습니다."
+        help: "항목을 완전히 제거할 수 있게 되는 시각입니다. ‘삭제 시각’에 ‘보존 기간(일)’을 더한 값으로, 삭제할 때 정해집니다. 그 전에는 자동으로 제거되지 않지만, 휴지통을 관리하는 사람은 더 일찍 제거할 수 있습니다."
       },
       organization_id: {
         label: "조직",

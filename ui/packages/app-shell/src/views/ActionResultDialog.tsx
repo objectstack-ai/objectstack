@@ -57,7 +57,7 @@ import {
   TableHeader,
   TableRow,
 } from '@object-ui/components';
-import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { formatDateTime } from '@object-ui/core';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';
 import { ActionResultPaper, drawnTables } from './ActionResultPaper.js';
@@ -69,6 +69,7 @@ import {
   type AnswerTableColumn,
   type FieldFormat,
 } from './actionResultValues.js';
+import { useAnswerLocale } from './answerLocale.js';
 import { Copy, Download, Eye, EyeOff, Check, Printer } from 'lucide-react';
 // Aliased per PR #4169's convention — app-shell has its OWN `resolveI18nLabel`
 // for the KEYED vocabulary, which does not accept the inline per-locale map
@@ -134,7 +135,7 @@ export function ActionResultDialog({ state, onAcknowledge }: ActionResultDialogP
   // dialog widens when it draws one.
   const drawsTable = fields.some(({ field, value }) => field.format === 'table' && Array.isArray(value));
 
-  const locale = useDisplayLocale();
+  const locale = useAnswerLocale();
   const heading = title || t('actions.resultDialog.defaultTitle', { defaultValue: 'Save this value now' });
   const tables = useMemo(
     () => (drawsTable ? drawnTables(fields, language, locale) : []),
@@ -572,7 +573,7 @@ function SecretBlock({ value, copyName }: { value: string; copyName: string }) {
  * element's `dateTime` attribute.
  */
 function DatetimeText({ value }: { value: string }) {
-  const locale = useDisplayLocale();
+  const locale = useAnswerLocale();
   return <time dateTime={value}>{formatDateTime(value, { locale, style: 'compact' })}</time>;
 }
 

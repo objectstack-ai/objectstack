@@ -288,6 +288,7 @@ export { METADATA_PROTECTION_FIELD_KEYS, OVERRIDE_DECLARATION_FIELD_KEYS } from 
 export { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
 
 // ── security ────────────────────────────────────────────────────────────────
+export { COMPANY_COVERAGE_MAX_IDS } from '../security/company-coverage-limit';
 export { EXPLAIN_BATCH_MAX_RECORD_IDS } from '../security/explain-batch-limit';
 export { objectPermissionGrants } from '../security/object-permission-grants';
 export {
@@ -299,6 +300,7 @@ export { isPublicFormServedField } from '../security/public-form';
 
 // ── shared ──────────────────────────────────────────────────────────────────
 export { EXTERNAL_ERROR_CODES } from '../shared/external-errors';
+export { previousWindow, type PreviousWindow } from '../shared/previous-window';
 export { currencyForLocale } from '../shared/region-currency';
 export { isSnakeCaseIdentifier } from '../shared/snake-case-identifier';
 export { isValueDomainMember } from '../shared/value-domain-membership';
@@ -328,6 +330,7 @@ export {
 
 // ── ui ──────────────────────────────────────────────────────────────────────
 export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS, RECORD_QUICK_ACTIONS_LOCATIONS } from '../ui/action-locations';
+export { isBrowserTimeZoneName } from '../ui/action-target-context';
 export { AI_CHAT_COMPONENT_REF } from '../ui/ai-chat-component-ref';
 export { anonymousFormIntakeSlug, formExplicitlyWithdraws, publicFormSlug } from '../ui/anonymous-form-intake';
 export { BULK_CONFIRM_COUNT_ROOT, bulkConfirmTemplateRoots } from '../ui/bulk-confirm-roots';

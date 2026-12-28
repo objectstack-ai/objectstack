@@ -1,7 +1,7 @@
 # Platform — bootstrap examples and composition notes
 
-`check:skill-examples` skips the unmarked blocks: they need project files, an
-app helper or runtime packages.
+`check:skill-examples` skips the unmarked blocks: each imports a file of the
+project or calls an app helper.
 
 ### Minimal Example
 
@@ -232,10 +232,9 @@ The authoritative list is `PLATFORM_CAPABILITY_TOKENS`
 ### `onEnable` — where an app binds runtime code
 
 `objectstack.config.ts` may export `onEnable` beside its default stack.
-`AppPlugin` invokes it during boot and hands the app live runtime handles: this
-is the one seam where declarative metadata reaches imperative code (registering
-action handlers, giving a job its data handle, provisioning a fixture
-datasource).
+`AppPlugin` invokes it during boot with live runtime handles, to register action
+handlers or provision a fixture datasource. A job `handler` named in `functions`
+needs none: it gets `ql`, and the `executionContext` for each call's `context`.
 
 ```typescript
 export const onEnable = async (ctx: { ql: { registerAction: (...a: unknown[]) => void } }) => {
@@ -251,13 +250,13 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { InMemoryDriver } from '@objectstack/driver-memory';
 import appConfig from './objectstack.config';
 
-const runtime = new Runtime();
-const kernel = runtime.getKernel();
-// Not runtime.use(): it does not await the kernel's async use()
-await kernel.use(new ObjectQLPlugin());
-await kernel.use(new DriverPlugin(new InMemoryDriver()));
-await kernel.use(new AppPlugin(appConfig));
-await runtime.start();
+// start() waits for every use(), and rejects if a plugin is refused.
+// Booting with getKernel().bootstrap(): await getKernel().use(plugin)
+const runtime = await new Runtime()
+  .use(new ObjectQLPlugin())
+  .use(new DriverPlugin(new InMemoryDriver()))
+  .use(new AppPlugin(appConfig))
+  .start();
 ```
 
 ## Multi-App Composition

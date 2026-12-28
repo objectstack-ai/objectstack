@@ -29,7 +29,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "レコード",
-        help: "object_name 内の共有レコードの主キー"
+        help: "共有レコードの ID。所属するオブジェクトは「オブジェクト」に示されます。"
       },
       recipient_type: {
         label: "受信者タイプ",
@@ -220,11 +220,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "オブジェクト",
-        help: "共有対象レコードのオブジェクト短縮名（例: ai_conversation、contracts_contract）"
+        help: "共有レコードが属するオブジェクト。"
       },
       record_id: {
         label: "レコード",
-        help: "object_name 内における共有対象レコードの主キー"
+        help: "共有レコードの ID。所属するオブジェクトは「オブジェクト」に示されます。"
       },
       permission: {
         label: "権限",

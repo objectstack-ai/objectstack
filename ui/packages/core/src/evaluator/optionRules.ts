@@ -179,17 +179,72 @@ export function optionDisplayLabel(option: OptionLike): string {
  * Whether a scalar field value is still valid given the currently-visible
  * options — used to decide a cascade clear (parent changed, child's old choice
  * no longer offered). An empty value is always "valid" (nothing to clear).
+ *
+ * With the field's `authoredOptions`, only an option a condition hides counts
+ * as no longer offered (objectstack#45521). One an administrator removed, not
+ * listed or {@link isOptionWithdrawn withdrawn}, stays the record's value.
  */
 export function isValueStillOffered(
   value: unknown,
   visibleOptions: readonly OptionLike[],
+  authoredOptions?: readonly OptionLike[],
 ): boolean {
   if (isEmptyValue(value)) return true;
-  if (Array.isArray(value)) {
-    // Multi-select: valid only when every selected value is still offered.
-    return value.every((v) => visibleOptions.some((o) => o.value === v));
-  }
-  return visibleOptions.some((o) => o.value === value);
+  const offered = (v: unknown) =>
+    visibleOptions.some((o) => o.value === v)
+    || (authoredOptions !== undefined && !authoredOptions.some((o) => o.value === v && !isOptionWithdrawn(o)));
+  // Multi-select: valid only when every selected value is still offered.
+  return Array.isArray(value) ? value.every(offered) : offered(value);
+}
+
+/** A condition's source, in either spelling. */
+const conditionSource = (condition: unknown): unknown =>
+  condition !== null && typeof condition === 'object' ? (condition as { source?: unknown }).source : condition;
+/** A withdrawn option's condition: `false`, with the one it had kept behind it. */
+const WITHDRAWN = /^\s*false\s*(?:&& \(([\s\S]*?)\n?\)\s*)?$/;
+/** `condition` with another source: what else was authored of it stays, less the tree parsed from the old one. */
+const withSource = (condition: unknown, source: string): { dialect: 'cel'; source: string } => {
+  const { ast: _parsed, ...authored } = (condition !== null && typeof condition === 'object' ? condition : {}) as Record<string, unknown>;
+  return { ...authored, dialect: 'cel', source };
+};
+
+/**
+ * Whether `option` was removed from its field: its condition is `false`, or
+ * `false && (…)` around the one it had ({@link withdrawnOptionCondition}). The
+ * records that hold it keep its name and colour, and nobody can pick it.
+ */
+export function isOptionWithdrawn(option: { readonly visibleWhen?: unknown } | null | undefined): boolean {
+  const source = conditionSource(option?.visibleWhen);
+  return typeof source === 'string' ? WITHDRAWN.test(source) : source === false;
+}
+
+/** The condition an option is withdrawn under: never met, and holding `condition`, its own, for when it is offered again. */
+export function withdrawnOptionCondition(condition: unknown): { dialect: 'cel'; source: string } {
+  const source = conditionSource(condition);
+  if (typeof source !== 'string' || !source.trim()) return { dialect: 'cel', source: 'false' };
+  // A comment ends with its line, and would take the bracket with it.
+  return withSource(condition, WITHDRAWN.test(source) ? source : `false && (${source}${source.includes('//') ? '\n' : ''})`);
+}
+
+/** The condition an option {@link isOptionWithdrawn withdrawn} under `condition` had before; `null` when it had none. */
+export function offeredOptionCondition(condition: unknown): { dialect: 'cel'; source: string } | null {
+  const own = WITHDRAWN.exec(String(conditionSource(condition)))?.[1];
+  return own ? withSource(condition, own) : null;
+}
+
+/**
+ * Those of `selected` that were removed (objectstack#45521), under the name the
+ * field keeps, else the value. A widget shows them as chosen, and offers none.
+ */
+export function removedChoices(
+  selected: readonly string[],
+  authoredOptions: readonly OptionLike[],
+): Array<{ value: string; label: string }> {
+  return selected.flatMap((value) => {
+    const option = authoredOptions.find((o) => String(o.value) === String(value));
+    if (option && !isOptionWithdrawn(option)) return [];
+    return [{ value, label: option ? optionDisplayLabel(option) : value }];
+  });
 }
 
 /** The resolved state of a cascading / role-gated option list. */

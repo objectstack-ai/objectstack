@@ -135,7 +135,8 @@ function named(ids: readonly string[]): string {
 
 /**
  * The note an administrator reads on the job run, or `undefined` when nothing
- * was left behind. No screen replays a job, so it says who can.
+ * was left behind. "Run Again" on that run (#45722) is a plain replay, so it is
+ * named where one helps; only a developer can replay with `force`.
  */
 export function leftBehindNote({ failed, unsettled, unread, unrecorded, unchecked }: LeftBehind): string | undefined {
     const parts: string[] = [];
@@ -143,8 +144,8 @@ export function leftBehindNote({ failed, unsettled, unread, unrecorded, unchecke
         const one = failed.length === 1;
         parts.push(
             `${one ? '1 record' : `${failed.length} records`} failed earlier today and ${one ? 'was' : 'were'} not ` +
-                `tried again: ${named(failed)}. The runs of the flow in Studio say why; a developer can replay this job ` +
-                `to run ${one ? 'it' : 'them'} again.`,
+                `tried again: ${named(failed)}. The runs of the flow in Studio say why. Run Again on this job run runs ` +
+                `${one ? 'it' : 'them'} again, if it is pressed today.`,
         );
     }
     if (unsettled.length > 0) {
@@ -166,7 +167,8 @@ export function leftBehindNote({ failed, unsettled, unread, unrecorded, unchecke
         );
     }
     // A repaired record still reads as failed; one that ran for the first time has no result.
-    const again = (it: string) => `further replay runs ${it} again: a plain one if ${it} had failed before, otherwise only one with force.`;
+    const again = (it: 'it' | 'them') =>
+        `further replay runs ${it} again: a plain one if ${it === 'it' ? 'it' : 'they'} had failed before, otherwise only one with force.`;
     if (unrecorded.length > 0) {
         const one = unrecorded.length === 1;
         parts.push(

@@ -15,7 +15,7 @@ import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from '
 import { useGridFieldAuthoring } from '../../context/gridFieldAuthoring';
 import { useGridCellSelection } from '../../context/gridCellSelection';
 import { editsAtRest, keepUnderWay, underWayEdits, useKeptEditsOfGoneRecords, withoutEdit, withoutKeys } from './keptCellEdits';
-import { useGridHeaderMenu } from '../../context/gridHeaderMenu';
+import { useGridColumnDescription, useGridHeaderMenu } from '../../context/gridHeaderMenu';
 import { caretToEnd, cellOpenerAt, defaultTyping, defaultValueFromText, firstCellOpener, firstEditorControl, firstRecordChip, isCellWidgetTarget, isCommandLetter, isImeKey, isPrintableKey, recordChipAt } from './dataTableCellSelection';
 import { useHorizontalOverflow, HOVER_SCROLLBAR_CLASSES } from '../../custom/use-horizontal-overflow';
 import { isRightToLeft, startEdgeX } from './dataTableDirection';
@@ -73,6 +73,8 @@ import {
   Plus,
   MoreHorizontal,
   AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   Check,
   Loader2,
   SquareArrowOutUpRight,
@@ -387,6 +389,8 @@ const TABLE_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'table.sortDesc': 'Sort descending',
   'table.filterByColumn': 'Filter by this column',
   'table.hideColumn': 'Hide column',
+  'table.moveColumnLeft': 'Move left',
+  'table.moveColumnRight': 'Move right',
   'table.exportCSV': 'Export CSV',
   'table.addRecord': 'Add record',
   'table.open': 'Open',
@@ -641,6 +645,8 @@ export function isCustomRowActionVisible(
 
 /** What the row overflow menu will actually render for ONE row. */
 export interface DataTableRowMenuPlan {
+  /** The Open item renders: the host handed `onRowOpen` (objectstack#46178). */
+  open: boolean;
   /** The built-in Edit item renders for this row. */
   edit: boolean;
   /** The built-in Delete item renders for this row. */
@@ -674,6 +680,7 @@ export interface DataTableRowMenuPlan {
  * hand-copy that still type-checks against nothing.
  */
 export function planDataTableRowMenu(input: {
+  onRowOpen?: unknown;
   onRowEdit?: unknown;
   onRowDelete?: unknown;
   editPredicates?: Pick<NonNullable<DataTableSchema['rowEditPredicates']>, 'visibleWhen'>;
@@ -683,14 +690,16 @@ export function planDataTableRowMenu(input: {
   scope: Record<string, unknown>;
 }): DataTableRowMenuPlan {
   const { row, scope } = input;
+  const open = !!input.onRowOpen;
   const edit = !!input.onRowEdit && isBuiltinRowActionVisible(input.editPredicates, 'edit', row, scope);
   const remove = !!input.onRowDelete && isBuiltinRowActionVisible(input.deletePredicates, 'delete', row, scope);
   const custom = input.customActions.filter((action) => isCustomRowActionVisible(action, row, scope));
   return {
+    open,
     edit,
     remove,
     custom,
-    count: (edit ? 1 : 0) + (remove ? 1 : 0) + custom.length,
+    count: (open ? 1 : 0) + (edit ? 1 : 0) + (remove ? 1 : 0) + custom.length,
   };
 }
 
@@ -850,6 +859,11 @@ function gatedDataTableRowActions(
     : [];
 }
 
+/** The row's Delete handler, `undefined` for a row the host withholds it from (`isRowDeletable`). */
+function rowDeleteHandlerOf(schema: DataTableSchema, row: any): DataTableSchema['onRowDelete'] {
+  return schema.isRowDeletable?.(row) === false ? undefined : schema.onRowDelete;
+}
+
 /**
  * THE resolver of ONE row's "⋮" menu, read by {@link DataTableRowActionsMenu}
  * and by the row context menu this table opens when no host draws its own
@@ -889,8 +903,9 @@ function useDataTableRowMenuPlan(schema: DataTableSchema, row: any): DataTableRo
   return useMemo(
     () =>
       planDataTableRowMenu({
+        onRowOpen: schema.onRowOpen,
         onRowEdit: schema.onRowEdit,
-        onRowDelete: schema.onRowDelete,
+        onRowDelete: rowDeleteHandlerOf(schema, row),
         editPredicates: schema.rowEditPredicates,
         deletePredicates: schema.rowDeletePredicates,
         customActions,
@@ -898,8 +913,10 @@ function useDataTableRowMenuPlan(schema: DataTableSchema, row: any): DataTableRo
         scope,
       }),
     [
+      schema.onRowOpen,
       schema.onRowEdit,
       schema.onRowDelete,
+      schema.isRowDeletable,
       schema.rowEditPredicates,
       schema.rowDeletePredicates,
       customActions,
@@ -978,6 +995,12 @@ const DataTableRowMenuItems: React.FC<{
   plan: DataTableRowMenuPlan;
 }> = ({ schema, row, t, plan }) => (
   <>
+    {plan.open && (
+      <DropdownMenuItem onClick={() => schema.onRowOpen?.(row)} data-testid="data-table-row-open">
+        <ChevronRight className="me-2 h-4 w-4 rtl:rotate-180" />
+        {t('table.open')}
+      </DropdownMenuItem>
+    )}
     {plan.edit && (
       <DataTableBuiltinRowActionItem
         name="edit"
@@ -992,7 +1015,7 @@ const DataTableRowMenuItems: React.FC<{
         child's `record_row` actions). Dispatched with the clicked row.
         Separators are placed off the SURVIVING groups, so a suppressed
         group can no longer leave a stray rule behind. */}
-    {plan.custom.length > 0 && plan.edit && <DropdownMenuSeparator />}
+    {plan.custom.length > 0 && (plan.open || plan.edit) && <DropdownMenuSeparator />}
     {plan.custom.map((action) => (
       <DataTableRowActionItem
         key={action.name}
@@ -1001,7 +1024,7 @@ const DataTableRowMenuItems: React.FC<{
         onActionDef={schema.onRowActionDef}
       />
     ))}
-    {plan.remove && (plan.edit || plan.custom.length > 0) && <DropdownMenuSeparator />}
+    {plan.remove && (plan.open || plan.edit || plan.custom.length > 0) && <DropdownMenuSeparator />}
     {plan.remove && (
       <DataTableBuiltinRowActionItem
         name="delete"
@@ -1020,7 +1043,9 @@ const DataTableRowMenuItems: React.FC<{
  * The row context menu this table draws for ITSELF, when no host draws one
  * through `renderRowContextMenu` (objectstack#28434) — the related-list
  * tables, whose rows have this table's own "⋮" menu: Open (what a click on the
- * row does), then exactly that row's "⋮" items, from the same resolver.
+ * row does), then exactly that row's "⋮" items, from the same resolver. A list
+ * whose rows lead to another record (`onRowOpen`, objectstack#46178) has Open,
+ * the row's own record, among those items already.
  */
 const DataTableRowContextMenuItems: React.FC<{
   schema: DataTableSchema;
@@ -1030,13 +1055,13 @@ const DataTableRowContextMenuItems: React.FC<{
   const plan = useDataTableRowMenuPlan(schema, row);
   return (
     <>
-      {schema.onRowClick && (
+      {!plan.open && schema.onRowClick && (
         <DropdownMenuItem onClick={() => schema.onRowClick?.(row)} data-testid="row-context-open">
           <ChevronRight className="me-2 h-4 w-4 rtl:rotate-180" />
           {t('table.open')}
         </DropdownMenuItem>
       )}
-      {schema.onRowClick && plan.count > 0 && <DropdownMenuSeparator />}
+      {!plan.open && schema.onRowClick && plan.count > 0 && <DropdownMenuSeparator />}
       <DataTableRowMenuItems schema={schema} row={row} t={t} plan={plan} />
     </>
   );
@@ -1742,6 +1767,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // objectstack#35876 — a sortable header opens the column menu instead of
   // sorting, when a host mounted `GridHeaderMenu`.
   const headerOpensMenu = useGridHeaderMenu();
+  const describeColumn = useGridColumnDescription();
   const selectFirst = cellSelection !== null;
   // objectstack#35827 — the table has one way to edit: select-first, each
   // committed cell saved at once through `onRowSave` (objectstack#35685). The
@@ -2863,6 +2889,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // offers sort entries only where `isColumnSortable` does. A click on the
   // header whose menu is open shuts it.
   const headerMenuOn = (_col: TableColumn) => headerOpensMenu;
+  const headerText = (col: TableColumn) => fieldAuthoring?.columnLabels?.[col.accessorKey] ?? col.header;
   const sortReasonId = React.useId();
   const openHeaderMenu = (header: HTMLElement, columnKey: string, byKeyboard: boolean) => {
     columnMenuReturnFocusRef.current = header;
@@ -2899,6 +2926,30 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
 
   // The host's filter on this column (objectstack#43834), where it offers one.
   const filterByColumn = contextMenu ? schema.onColumnFilter?.(contextMenu.columnKey) : undefined;
+
+  /**
+   * Moves a column one place in the order the table draws (objectstack#45521),
+   * reported as a dragged column is.
+   */
+  const moveColumn = (columnKey: string, by: -1 | 1) => {
+    const from = columns.findIndex((col) => col.accessorKey === columnKey);
+    if (from < 0 || !columns[from + by]) return;
+    reorderColumns(from, from + by);
+  };
+  // 「Left」 is where the reader's left is: the next column in a right-to-left page.
+  const menuLeft = contextMenu && isRightToLeft(document.documentElement) ? 1 : -1;
+  const menuRight = menuLeft === 1 ? -1 : 1;
+  const contextMenuIndex = contextMenuColumn ? columns.indexOf(contextMenuColumn) : -1;
+  // Offered where the header may be dragged, and on a list page, whose header
+  // opens this menu instead. A host that takes the header click shows the order
+  // it stores, so it offers a move only where it stores one. Never past a column the table adds (its row menu),
+  // nor in or out of the pinned ones, which the host draws at their own end.
+  const pinnedTo = (col: TableColumn | undefined) => (col as { pinned?: string } | undefined)?.pinned ?? '';
+  const columnMovesBy = (by: -1 | 1) => {
+    const beside = contextMenuIndex >= 0 ? columns[contextMenuIndex + by] : undefined;
+    return (reorderEnabled || (headerOpensMenu && !columnMenuLabel)) && !!beside && !beside.accessorKey.startsWith('_') && pinnedTo(beside) === pinnedTo(contextMenuColumn);
+  };
+  const fieldEntry = contextMenu && fieldAuthoring?.columnMenuEntry?.offers(contextMenu.columnKey) ? fieldAuthoring.columnMenuEntry : undefined;
 
   const hideColumn = (columnKey: string) => {
     // The header the menu came from is about to go: focus returns to the
@@ -3113,13 +3164,17 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
       return;
     }
 
-    const newColumns = [...columns];
-    const [removed] = newColumns.splice(draggedColumn, 1);
-    newColumns.splice(dropIndex, 0, removed);
-
-    setColumns(newColumns);
     setDraggedColumn(null);
     setDragOverColumn(null);
+    reorderColumns(draggedColumn, dropIndex);
+  };
+
+  const reorderColumns = (from: number, to: number) => {
+    const newColumns = [...columns];
+    const [removed] = newColumns.splice(from, 1);
+    newColumns.splice(to, 0, removed);
+
+    setColumns(newColumns);
 
     // Call callback if provided
     if (schema.onColumnsReorder) {
@@ -4847,8 +4902,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
     if (!rowActions || rowActionsColumnIsEditOnly) return null;
     if (selected && selectedRowIds.size >= 2) return null;
     const plan = planDataTableRowMenu({
+      onRowOpen: schema.onRowOpen,
       onRowEdit: schema.onRowEdit,
-      onRowDelete: schema.onRowDelete,
+      onRowDelete: rowDeleteHandlerOf(schema, row),
       editPredicates: schema.rowEditPredicates,
       deletePredicates: schema.rowDeletePredicates,
       customActions: gatedDataTableRowActions(schema, rowMenuMayInvoke),
@@ -5174,8 +5230,9 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                           <span className="text-muted-foreground shrink-0">{col.headerIcon}</span>
                         )}
                         {/* The full label on hover wherever the cell is too narrow
-                            for it and the ellipsis cuts it (objectstack#29945). */}
-                        <span className="text-xs font-medium text-muted-foreground whitespace-nowrap truncate" title={col.header || undefined}>{col.header}</span>
+                            for it and the ellipsis cuts it (objectstack#29945),
+                            with what the column's field is for under it. */}
+                        <span className="text-xs font-medium text-muted-foreground whitespace-nowrap truncate" title={[headerText(col), describeColumn?.(col.accessorKey)].filter(Boolean).join('\n') || undefined}>{headerText(col)}</span>
                         {fieldAuthoring?.columnMarks?.[col.accessorKey]}
                         {isColumnSortable(col) && getSortIcon(col.accessorKey)}
                         {editColumnEnabled && (
@@ -5897,7 +5954,8 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                                     title={t('table.saveFailed')}
                                     notExecuted={refusal?.notExecuted}
                                     openRecordLabel={t('table.openRecordToFinish')}
-                                    onOpenRecord={refusal?.needsRecord && schema.onRowClick ? (e) => schema.onRowClick?.(row, e) : undefined}
+                                    // The row's own record, whatever a press on the row opens (`onRowOpen`).
+                                    onOpenRecord={refusal?.needsRecord && (schema.onRowOpen ?? schema.onRowClick) ? (e) => (schema.onRowOpen ?? schema.onRowClick)?.(row, e) : undefined}
                                     onDismiss={() => setFailureNotice(null)}
                                   />
                                 );
@@ -6540,10 +6598,35 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                 {t('table.filterByColumn')}
               </DropdownMenuItem>
             )}
+            {columnMovesBy(menuLeft) && (
+              <DropdownMenuItem onSelect={() => moveColumn(contextMenu.columnKey, menuLeft)} data-testid="column-menu-move-left">
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {t('table.moveColumnLeft')}
+              </DropdownMenuItem>
+            )}
+            {columnMovesBy(menuRight) && (
+              <DropdownMenuItem onSelect={() => moveColumn(contextMenu.columnKey, menuRight)} data-testid="column-menu-move-right">
+                <ArrowRight className="h-3.5 w-3.5" />
+                {t('table.moveColumnRight')}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => hideColumn(contextMenu.columnKey)}>
               <X className="h-3.5 w-3.5" />
               {t('table.hideColumn')}
             </DropdownMenuItem>
+            {fieldEntry && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => { afterColumnMenuRef.current = () => fieldEntry.onSelect(contextMenu.columnKey); }}
+                  data-testid="column-menu-field"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {fieldEntry.label}
+                  {fieldEntry.note && <span className="ms-auto shrink-0 ps-4 text-xs text-muted-foreground">{fieldEntry.note}</span>}
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

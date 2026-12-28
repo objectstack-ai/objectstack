@@ -68,7 +68,7 @@ import {
   homeAmountRateFromLookupError,
   homeAmountRateFromOf,
 } from './data/record-currency-path';
-import { AUDIT_FIELD_DEFS } from './data/injected-system-column-provenance';
+import { AUDIT_FIELD_DEFS, companyUniqueWithoutCompany } from './data/injected-system-column-provenance';
 import { pageComponentSlotPositions } from './ui/component.zod';
 import { SeedSchema } from './data/seed.zod';
 
@@ -477,6 +477,45 @@ interface VisibleObjectExtension {
   /** `ext.priority ?? 200`, the registry's own default (`engine.ts`, the `objectExtensions` loop). */
   readonly priority: number;
   readonly fields: Record<string, unknown>;
+}
+
+/**
+ * [ADR-0171 D3] A syncable package is never code, so no stack carries one.
+ *
+ * A package that declares `syncable: true` lives in the environment's store as
+ * a writable base and is synced with its files by `os pull` and `os push`.
+ * Built into a stack it would be registered from code beside its stored rows:
+ * two sources for each item, and the code one read-only in Studio. Refused on
+ * the schema rather than in `defineStack` alone, so every reader of a stack
+ * (`defineStack`, `os validate`, `os build`, the artifact reader) gives the
+ * same answer. The two commands read their source as authored and put it
+ * through this schema without the key.
+ *
+ * Judged per package: the stack's own manifest, and each `packages[i]` body's.
+ */
+function refuseSyncablePackageInStack(
+  config: { manifest?: unknown; packages?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  const judge = (manifest: unknown, path: (string | number)[]): void => {
+    if (typeof manifest !== 'object' || manifest === null) return;
+    const { id, syncable } = manifest as { id?: unknown; syncable?: unknown };
+    if (syncable !== true) return;
+    const [named, folder] = typeof id === 'string' && id !== '' ? [`Package '${id}'`, `packages/${id}/`] : ['This package', 'packages/<package id>/'];
+    ctx.addIssue({
+      code: 'custom',
+      path: [...path, 'syncable'],
+      message: `${named} declares \`syncable: true\`: it is stored in the environment and synced with its files, `
+        + 'so it is never built or loaded as code (ADR-0171). Keep it out of the stack: '
+        + `its files stay in \`${folder}\`, which no config imports. To ship it as code instead, remove \`syncable\`.`,
+    });
+  };
+  judge(config.manifest, ['manifest']);
+  if (!Array.isArray(config.packages)) return;
+  config.packages.forEach((entry: unknown, i: number) => {
+    if (typeof entry !== 'object' || entry === null) return;
+    judge((entry as { manifest?: unknown }).manifest, ['packages', i, 'manifest']);
+  });
 }
 
 /**
@@ -2613,7 +2652,8 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(refuseAuthoredToolPlatformStamp)
   .superRefine(applyControlledByParentExtensionGate)
   .superRefine(applyPositionExtensionPairGate)
-  .superRefine(applyPermissionExtensionPairGate));
+  .superRefine(applyPermissionExtensionPairGate)
+  .superRefine(refuseSyncablePackageInStack));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;
 /** Post-parse shape of {@link ObjectStackDefinition} — defaults applied, transforms run (ADR-0122). */
@@ -3168,6 +3208,36 @@ function collectObjectNames(config: ObjectStackDefinition): Set<string> {
     }
   }
   return names;
+}
+
+/**
+ * [ADR-0120, note of 2026-12-27 under D1] The `unique: 'company'` an extension
+ * declares on an object that has no company column. The extension's own text
+ * does not say what that object is, so its parse cannot refuse it; here the
+ * object may be in the stack. One that is not is judged by the registry, which
+ * does not build the declaration and names it.
+ */
+function collectExtensionCompanyUniqueErrors(config: ObjectStackDefinition): string[] {
+  const bodies: Array<{ body: Record<string, unknown>; at: string }> = [
+    { body: config as unknown as Record<string, unknown>, at: '' },
+    ...(Array.isArray(config.packages) ? config.packages : []).map((entry, i) => ({
+      body: (isRecord(entry) && isRecord(entry.manifest) ? entry.manifest : {}) as Record<string, unknown>,
+      at: `packages[${i}].manifest.`,
+    })),
+  ];
+  const held = new Map<string, Record<string, unknown>>();
+  for (const { body } of bodies) {
+    for (const object of Array.isArray(body.objects) ? body.objects : []) {
+      if (isRecord(object) && typeof object.name === 'string' && !held.has(object.name)) held.set(object.name, object);
+    }
+  }
+  return bodies.flatMap(({ body, at }) =>
+    (Array.isArray(body.objectExtensions) ? body.objectExtensions : []).flatMap((extension: unknown, i: number) => {
+      const target = isRecord(extension) && typeof extension.extend === 'string' ? held.get(extension.extend) : undefined;
+      if (!target) return [];
+      return companyUniqueWithoutCompany(target, extension, `The extension of object \`${String(target.name)}\``)
+        .map(({ path, message }) => `${at}objectExtensions[${i}].${path.join('.')}: ${message}`);
+    }));
 }
 
 /**
@@ -6646,6 +6716,9 @@ function validateCrossReferences(
   // Same placement: an extension's `place` resolves against its own package
   // body's objects, whether or not the stack defines the extended object (#35901).
   errors.push(...collectExtensionPlacementErrors(config));
+  // Same placement: an extension's `unique: 'company'` is judged against the
+  // object it extends, where the stack or one of its bodies holds that object.
+  errors.push(...collectExtensionCompanyUniqueErrors(config));
 
   // Same placement: what a sourced mapping alone decides (a parameter named
   // twice, an upsertKey nothing writes) needs no object (ADR-0153 D1–D4).

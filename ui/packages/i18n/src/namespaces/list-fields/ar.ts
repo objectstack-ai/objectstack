@@ -2,7 +2,7 @@
  * العربية (ar) — the lazy `list-fields` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/ar.ts`, holding only
- * the `list.newField` group, which `./index.ts` deep-merges into an i18next
+ * the `list.newField` and `list.editField` groups, which `./index.ts` deep-merges into an i18next
  * instance when a list that offers creating a field mounts.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
@@ -26,7 +26,7 @@ const ar = {
       ownViewGone: 'لم يعد عرضك «{{view}}» موجودًا، لذلك لم يُضف العمود إليه.',
       name: 'الاسم',
       description: 'الوصف (اختياري)',
-      descriptionPlaceholder: 'ما الذي يُكتب في هذا الحقل',
+      descriptionPlaceholder: 'يظهر عند تمرير المؤشر فوق اسم العمود',
       type: 'النوع',
       options: 'الخيارات',
       optionName: 'اسم الخيار',
@@ -77,6 +77,39 @@ const ar = {
         purple: 'بنفسجي',
         pink: 'وردي',
       },
+    },
+    editField: {
+      entry: 'تعديل الحقل',
+      close: 'إغلاق',
+      done: 'تم',
+      result: 'الحقل: {{fields}}',
+      unsaved: 'لم يُحفظ: تغييرات الحقل {{fields}}. سيراها الجميع بعد الحفظ.',
+      saved: 'تم الحفظ. تغييرات الحقل {{fields}} تسري الآن على الجميع.',
+      unsavedNames: 'لم يُحفظ: تغييرات الحقل {{fields}}. سيراها مستخدمو لغتك بعد الحفظ.',
+      savedNames: 'تم الحفظ. يرى مستخدمو لغتك تغييرات الحقل {{fields}}.',
+      typeHint: 'النوع (يُغيَّر في «إعدادات إضافية»)',
+      more: 'إعدادات إضافية',
+      inUse: 'مستخدم في {{count}}',
+      removed: 'أُزيل «{{name}}». السجلات التي تستخدمه: {{count}}. تحتفظ بقيمتها، لكن لا يمكن اختيارها بعد الآن.',
+      removedUncounted: 'أُزيل «{{name}}». تحتفظ السجلات التي تستخدمه بقيمتها، لكن لا يمكن اختيارها بعد الآن.',
+      removedUnused: 'أُزيل «{{name}}».',
+      undo: 'تراجع',
+      defaultValue: 'القيمة الافتراضية (اختياري)',
+      noDefault: 'بدون',
+      checked: 'محدد',
+      unchecked: 'غير محدد',
+      optionNames: 'أسماء الخيارات',
+      appField: 'هذا الحقل جزء من التطبيق. يمكنك تغيير اسمه ووصفه وأسماء خياراته. تُحفظ التغييرات كتخصيص خاص بك وتبقى عند ترقية التطبيق.',
+      translated: 'يتغير الاسم وأسماء الخيارات لمن يستخدم {{language}} فقط. تحتفظ اللغات الأخرى بأسمائها.',
+      emptyDescription: 'إذا تُرك فارغًا، يظهر الوصف الذي جاء مع التطبيق.',
+      sharedOptions: 'تأتي الخيارات من قائمة مشتركة. غيّرها في «إعدادات إضافية».',
+      otherPackage: 'أضاف تطبيق آخر هذا الحقل، لذلك لا يمكن تغييره هنا.',
+      exists: 'يوجد حقل باسم «{{name}}» بالفعل. اختر اسمًا آخر.',
+      optionNeedsName: 'يحتاج كل خيار إلى اسم.',
+      readFailed: 'تعذرت قراءة الحقل. حاول مرة أخرى لاحقًا.',
+      gone: 'لم يعد الكائن يحتوي على الحقل «{{name}}». لم يُحفظ شيء.',
+      objectNotWritable: 'لا يمكن تغيير حزمة هذا الكائن، لذلك لا يمكن تعديل حقوله هنا.',
+      objectPendingDraft: 'لهذا الكائن تغييرات غير منشورة في App Studio. انشرها أو تجاهلها هناك أولًا، ثم عدّل الحقل.',
     },
   },
 };

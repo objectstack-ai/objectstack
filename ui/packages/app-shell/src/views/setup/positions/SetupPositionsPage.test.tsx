@@ -1642,7 +1642,7 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
 
   it('`{ enabled: true }`: every scope is offered, and a hierarchy depth is written to the set', async () => {
     await openDialog(enforced(true));
-    expect(offered()).toEqual(['', 'own', 'own_and_reports', 'unit', 'unit_and_below', 'org']);
+    expect(offered()).toEqual(['', 'own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org']);
     fireEvent.change(scopeSelect(), { target: { value: 'unit' } });
     add();
     await waitFor(() => expect(adjustDoor.sent).toHaveLength(1));
@@ -1654,9 +1654,9 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
     ['the key absent', async () => ({ capabilities: {} })],
     ['an unreadable discovery', async () => { throw new Error('discovery unreachable'); }],
     ['no adapter', null],
-  ])('%s: only the default, own and the whole organization', async (_name, discovery) => {
+  ])('%s: only the default, own, the company and the whole organization', async (_name, discovery) => {
     await openDialog(discovery);
-    expect(offered()).toEqual(['', 'own', 'org']);
+    expect(offered()).toEqual(['', 'own', 'company', 'org']);
   });
 
   it.each(['zh-CN', 'en-US'])('a refusal for a hierarchy scope is said in the reader\'s words (%s)', async (locale) => {
@@ -1675,7 +1675,7 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
     held.locale = locale;
     i18nWithServedMessages(locale, SCOPES_REWORDED);
     await openDialog(enforced(true));
-    expect([...scopeSelect().options].slice(1).map((o) => o.textContent)).toEqual(['S1', 'S2', 'S3', 'S4', 'S5']);
+    expect([...scopeSelect().options].slice(1).map((o) => o.textContent)).toEqual(['S1', 'S2', 'S3', 'S4', 'S6', 'S5']);
     refusePublish('hierarchy-scope-capability-required');
     add();
     await waitFor(() => expect(screen.getByTestId('position-single-error').textContent).toMatch(/S2.*S3.*S4.*S1.*S5/));

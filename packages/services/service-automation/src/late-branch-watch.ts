@@ -76,6 +76,7 @@ import {
     type LateBranches,
 } from './branch-suspension-refusal.js';
 import { cancelParkedChild, noteSuspensionStored, type ParkedChildSuspension } from './parked-child-cancel.js';
+import { summarizeRun } from './run-summary.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 
 /**
@@ -365,7 +366,11 @@ async function failParkedRun(
         host.resuming.delete(runId);
     }
     try {
-        await host.failAncestors(failedRun.context, error, runId);
+        await host.failAncestors(failedRun.context, error, runId, {
+            context: failedRun.context,
+            stored: failedRun.context,
+            summary: summarizeRun(failedRun.steps),
+        });
     } catch (err) {
         // The run itself is failed: its caller still cancels the child runs
         // the suspensions parked and says so, whatever an ancestor's write did.

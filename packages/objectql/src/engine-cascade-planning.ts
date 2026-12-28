@@ -628,9 +628,9 @@ export class CascadePlanningFacet {
     // [#21910, #21918] A lookup the registry INJECTED into a federated
     // object, and the object does not provision, is not a reference to
     // anything, so it is not a relation to probe. That is the tenant
-    // anchor `organization_id`, the ADR-0117 D1 anchor
-    // `owning_business_unit_id`, and the owner and audit lookups
-    // `owner_id` / `created_by` / `updated_by`. On a federated object each
+    // anchor `organization_id`, the ADR-0117 company `owning_company_id`,
+    // and the owner and audit lookups `owner_id` / `created_by` /
+    // `updated_by`. On a federated object each
     // exists in the registered schema and nowhere else: the probe below
     // was refused by the driver (`INVALID_FILTER`, no such column), its
     // catch propagated the refusal as #8895 rules for a missing column,
@@ -747,7 +747,10 @@ export class CascadePlanningFacet {
         // on-delete behaviour, BEHAVIOUR follows the declaration; the
         // identity of this probe stays system, unconditionally. Do not make
         // this line conditional on `behavior`.
-        { where: probeWhere, context: ObjectQL.referenceCheckContext(context) },
+        //
+        // Projected to what the walk reads of a dependent, its id and this
+        // reference: the referencing rows may be a whole company's (ADR-0117).
+        { where: probeWhere, fields: ['id', fieldName], context: ObjectQL.referenceCheckContext(context) },
       );
     } catch (error) {
       // [#8895] Discriminate by error TYPE — this probe IS the referential

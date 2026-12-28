@@ -2,7 +2,7 @@
  * 简体中文 (zh-Hans) — the lazy `list-fields` namespace's catalogue.
  *
  * A PARTIAL pack: the same shape as `../../locales/zh-Hans.ts`, holding only
- * the `list.newField` group, which `./index.ts` deep-merges into an i18next
+ * the `list.newField` and `list.editField` groups, which `./index.ts` deep-merges into an i18next
  * instance when a list that offers creating a field mounts.
  * `./index.ts` says what the namespace is, why it is lazy, and which gates
  * read this file.
@@ -18,15 +18,15 @@ const zh = {
       mark: '未保存',
       separator: '、',
       result: '新字段：{{fields}}',
-      unsaved: '未保存：新字段「{{fields}}」。保存后所有人都能看到。',
+      unsaved: '未保存的新字段：{{fields}}。保存后所有人都能看到。',
       unsavedOwn: '列会加到你自己的视图「{{view}}」。',
-      saved: '已保存，所有人都可以使用字段「{{fields}}」了。',
-      savedOffRecordPage: '已保存，所有人都可以使用字段「{{fields}}」了。记录页是单独设计的，需要另外添加。',
+      saved: '已保存，所有人都可以使用新字段：{{fields}}。',
+      savedOffRecordPage: '已保存，所有人都可以使用新字段：{{fields}}。记录页是单独设计的，需要另外添加。',
       takenSince: '这个对象现在已有名为「{{name}}」的字段，没有覆盖它。',
       ownViewGone: '你自己的视图「{{view}}」已经不在了，这一列没有加进去。',
       name: '名称',
       description: '说明（可选）',
-      descriptionPlaceholder: '这个字段填什么',
+      descriptionPlaceholder: '鼠标停在列名上时显示',
       type: '类型',
       options: '选项',
       optionName: '选项名称',
@@ -77,6 +77,39 @@ const zh = {
         purple: '紫色',
         pink: '粉色',
       },
+    },
+    editField: {
+      entry: '编辑字段',
+      close: '关闭',
+      done: '确定',
+      result: '字段：{{fields}}',
+      unsaved: '未保存的字段修改：{{fields}}。保存后对所有人生效。',
+      saved: '已保存，对所有人生效。修改的字段：{{fields}}。',
+      unsavedNames: '未保存的字段修改：{{fields}}。保存后使用同一语言的人能看到。',
+      savedNames: '已保存，使用同一语言的人能看到。修改的字段：{{fields}}。',
+      typeHint: '类型（在「更多设置」里改）',
+      more: '更多设置',
+      inUse: '{{count}} 条在用',
+      removed: '已删除「{{name}}」。用着它的 {{count}} 条记录保留原来的值，但不能再选它。',
+      removedUncounted: '已删除「{{name}}」。用着它的记录保留原来的值，但不能再选它。',
+      removedUnused: '已删除「{{name}}」。',
+      undo: '撤销',
+      defaultValue: '默认值（可选）',
+      noDefault: '不设',
+      checked: '勾选',
+      unchecked: '不勾选',
+      optionNames: '选项名称',
+      appField: '这个字段是应用自带的，可以改名称、说明和选项的名称。改动存成你们自己的定制，应用升级时保留。',
+      translated: '这里改的是{{language}}下显示的名称，其他语言不变。',
+      emptyDescription: '留空时显示应用自带的说明。',
+      sharedOptions: '选项来自共用的选项列表，请在「更多设置」里改。',
+      otherPackage: '这个字段是另一个应用加的，不能在这里修改。',
+      exists: '已有名为「{{name}}」的字段。请换一个名称。',
+      optionNeedsName: '每个选项都要有名称。',
+      readFailed: '没能读取这个字段，请稍后再试。',
+      gone: '这个对象已经没有字段「{{name}}」，没有保存任何修改。',
+      objectNotWritable: '这个对象所在的包不能修改，不能在这里编辑字段。',
+      objectPendingDraft: '这个对象在应用工作室里有还没发布的修改。请先在那里发布或放弃，再回来编辑字段。',
     },
   },
 };

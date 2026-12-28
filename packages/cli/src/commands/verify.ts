@@ -189,7 +189,7 @@ export default class Verify extends Command {
       default: false,
     }),
     'unique-scopes': Flags.boolean({
-      description: "Also prove every field declared unique collides as its scope says (true / 'organization': within one organization only; 'global': across the installation), through the REST door and the system door; the cross-organization half needs --multi-tenant and is reported not run without it (ADR-0120 unique scopes)",
+      description: "Also prove every field declared unique collides as its scope says (true / 'organization': within one organization only; 'company': within one company, proven for records without a company; 'global': across the installation), through the REST door and the system door; the cross-organization half needs --multi-tenant and is reported not run without it (ADR-0120 unique scopes)",
       default: false,
     }),
     'dashboard-windows': Flags.boolean({

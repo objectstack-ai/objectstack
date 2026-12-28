@@ -82,7 +82,7 @@ import type { RunModule } from './engine-run.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { renderTextSlot } from './builtin/template.js';
-import { isSkippedScopeKey } from './scope-key-segments.js';
+import { isListPosition, isSkippedScopeKey } from './scope-key-segments.js';
 import { renderSaveNoticeMessage } from './builtin/save-notice-node.js';
 import {
     engineUpdateDispatchRejectError,
@@ -483,17 +483,28 @@ function dryExecuteNode(
     const parent = frames.getStore()?.segment ?? state.root;
     const segment: Segment = { parent, node, flow, step: openStep(state, node), children: [] };
     parent.children.push(segment);
+    /** This node's failure did not end the run: a `fault` edge or the flow's strategy goes on past it. */
+    const goesOn = (): void => { if (state.failedAt === segment) state.failedAt = undefined; };
     const nodeHost: ThisParameterType<typeof executeNodeBody> = {
         renderRefusalMessage: state.host.renderRefusalMessage,
         nodeExecutors: dryExecutorView(state),
         executeWithTimeout: state.host.executeWithTimeout,
-        setNodeError: state.host.setNodeError,
-        executeNode: (...a) => dryExecuteNode(state, ...a),
+        // A failure met before the dry executor ran is told here.
+        setNodeError: (scope, nodeId, message) => {
+            if (!state.stoppedAt && segment.step?.error === undefined && segment.step?.refusal === undefined) {
+                noteFailure(state, segment, { error: message });
+            }
+            state.host.setNodeError(scope, nodeId, message);
+        },
+        executeNode: (...a) => { goesOn(); return dryExecuteNode(state, ...a); },
         // The dry executors decide their own stops (`supportsPause` and the
         // types no class names), so the live run's declaration check on a
         // suspension has nothing to judge here.
         refuseUndeclaredSuspension: () => null,
-        traverseNext: (...a) => traverseNextBody.call(traverseHost(state), ...a),
+        traverseNext: (...a) => { goesOn(); return traverseNextBody.call(traverseHost(state), ...a); },
+        typeSupportsPause: (type) => state.host.getActionDescriptor(type)?.supportsPause === true,
+        // A dry run writes nothing, so no statement of its own ends a transaction.
+        inOpenTransaction: () => false,
     };
     return frames.run({ state, segment }, () => executeNodeBody.call(nodeHost, node, flow, variables, context, steps));
 }
@@ -669,8 +680,9 @@ function annotate(state: DryRunState, segment: Segment, node: FlowNodeParsed, re
  * states): a path with a skipped segment is written nowhere, and the walk
  * descends through own properties only, so a segment the path's re-split
  * produced that `root` does not hold ends the write instead of resolving
- * through an inherited slot. A slot left unwritten keeps its authored value in
- * the payload.
+ * through an inherited slot. A part that is no position in the list it meets
+ * ({@link isListPosition}) ends the write too. A slot left unwritten keeps its
+ * authored value in the payload.
  */
 function setAtPath(root: Record<string, unknown>, path: string, value: unknown): void {
     const parts: Array<string | number> = [];
@@ -686,7 +698,9 @@ function setAtPath(root: Record<string, unknown>, path: string, value: unknown):
         cursor = (cursor as Record<string | number, unknown>)[parts[i]];
         if (cursor === null || typeof cursor !== 'object') return;
     }
-    (cursor as Record<string | number, unknown>)[parts[parts.length - 1]] = value;
+    const last = parts[parts.length - 1];
+    if (Array.isArray(cursor) && !isListPosition(cursor, String(last))) return;
+    (cursor as Record<string | number, unknown>)[last] = value;
 }
 
 /**

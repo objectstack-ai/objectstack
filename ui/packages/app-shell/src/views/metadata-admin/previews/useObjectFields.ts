@@ -19,6 +19,7 @@
  */
 
 import * as React from 'react';
+import { offersOwningCompany } from '@object-ui/core';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, useMetadataLocale } from '../i18n.js';
 import { readFields } from './object-fields-io.js';
@@ -37,7 +38,7 @@ export interface ObjectFieldInfo {
    *
    * Carried so a Studio field picker can tell the platform's own bookkeeping
    * columns (`system` AND `hidden` together: the `__search` companion,
-   * `owning_business_unit_id`, `organization_id`) from an author's own hidden
+   * `owning_company_id`, `organization_id`) from an author's own hidden
    * field, with the one predicate the Data rail uses
    * (`isStudioHiddenSystemField`, objectui#11780). The list-view inspector's
    * field pickers and the flow reference picker's `object-field` suggestions
@@ -186,7 +187,9 @@ export function useObjectFields(
                 ? (e.def.label as string)
                 : e.name,
             type: typeof e.def.type === 'string' ? (e.def.type as string) : 'text',
-            hidden: e.def.hidden === true,
+            // objectstack#44083 — the company column is offered once the
+            // organization has a second company. `definitions` keeps the served one.
+            hidden: e.def.hidden === true && !offersOwningCompany(e.name, e.def, obj),
             ...(e.def.system === true ? { system: true } : {}),
             ...(e.def.multiple === true ? { multiple: true } : {}),
             ...(options ? { options } : {}),

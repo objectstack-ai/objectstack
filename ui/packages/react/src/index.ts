@@ -24,6 +24,7 @@ export * from './data-invalidation.js';
 export * from './useRereadAsked.js';
 export * from './openRowEdits.js';
 export * from './relatedReaders.js';
+export type { RowRecordLink, RowRecordLinkOf } from './rowRecordLink.js';
 // A record save's one toast: the claim the write-warning channel parks a save
 // surface's answer warnings on (objectstack-ai/objectstack#28216).
 export * from './record-save-feedback.js';
@@ -177,6 +178,7 @@ export { NonGridRowCeilingNote } from './utils/nonGridRowCeiling.js';
 export {
   slugify,
   romanizeHan,
+  romanizeHanByCharacter,
   romanizerPending,
   loadHanRomanizer,
   useHanRomanizer,

@@ -303,3 +303,109 @@ describe("MasterDetailForm: a new line reads the child's create.visibleWhen (obj
     expect(offered().add).toBe(true);
   });
 });
+
+/**
+ * objectstack#45674 — the hand lock, the line rules and the totals read the
+ * header as a save of the form stores it. A control draws a value its own way,
+ * so typing in one header field must not change how another one is read.
+ */
+describe('MasterDetailForm: typing in one header field moves the lines by that field alone (objectstack#45674)', () => {
+  const EXTRA = 'extra';
+  const mountExtra = async (extra: Record<string, unknown>, stored: unknown, lock: string | undefined, details: unknown = DERIVED, schema: object = {}) => {
+    const ds = makeDS('draft');
+    ds.findOne.mockResolvedValue({ id: 'SO1', ref: 'SO-1', status: 'draft', [EXTRA]: stored } as any);
+    ds.getObjectSchema.mockImplementation(async (obj: string) => (obj === PARENT
+      ? { name: PARENT, ...(lock ? { uiReadonlyWhen: lock } : {}), fields: { ...PARENT_SCHEMA.fields, [EXTRA]: { label: 'Extra', ...extra } } }
+      : childSchema({})) as any);
+    const { container } = render(
+      <MasterDetailForm
+        schema={{ objectName: PARENT, mode: 'edit', recordId: 'SO1', fields: ['ref', 'status', EXTRA], details, ...schema } as any}
+        dataSource={ds as any}
+      />,
+    );
+    await lineLoaded(ds);
+    const control = () => container.querySelector(`[name="${EXTRA}"]`) as HTMLInputElement;
+    await waitFor(() => expect(control() ?? container.querySelector(`[data-field="${EXTRA}"]`)).toBeTruthy());
+    const typeRef = async () => {
+      fireEvent.change(screen.getByDisplayValue('SO-1'), { target: { value: 'SO-1 b' } });
+      await act(async () => {});
+      expect(screen.getByDisplayValue('SO-1 b')).toBeTruthy();
+    };
+    return { typeRef, control };
+  };
+  const OPEN = { add: true, duplicate: true, remove: true, reorder: true };
+  const SHUT = { add: false, duplicate: false, remove: false, reorder: false };
+
+  it.each([
+    ['a percent, drawn times 100', { type: 'percent' }, 0.1, 'record.extra > 0.2'],
+    ['a checkbox never set, drawn as unticked', { type: 'boolean' }, null, 'record.extra != null'],
+    ['an empty date, drawn as empty text', { type: 'date' }, null, 'record.extra != null'],
+  ] as const)('the hand lock and a line rule read %s as it is stored', async (_label, extra, stored, lock) => {
+    const { typeRef } = await mountExtra(extra, stored, lock);
+    expect(offered()).toEqual(OPEN);
+    await typeRef();
+    expect(offered()).toEqual(OPEN);
+    cleanup();
+
+    const ruled = [{ childObject: CHILD, relationshipField: 'order', columns: [{ name: 'qty', label: 'Qty', type: 'number', readonlyWhen: lock.replace('record.', 'parent.') }] }];
+    const { typeRef: typeAgain } = await mountExtra(extra, stored, undefined, ruled);
+    expect(qtyCell().disabled).toBe(false);
+    await typeAgain();
+    expect(qtyCell().disabled).toBe(false);
+  });
+
+  it('a changed percent moves the hand lock, at the scale a save stores', async () => {
+    const { control } = await mountExtra({ type: 'percent' }, 0.1, 'record.extra > 0.2');
+    fireEvent.change(control(), { target: { value: '30' } });
+    await waitFor(() => expect(offered()).toEqual(SHUT));
+  });
+
+  it('a choice whose control is no text box is read too: another pick opens the lines', async () => {
+    const ds = makeDS('draft');
+    ds.findOne.mockResolvedValue({ id: 'SO1', ref: 'SO-1', status: 'draft', [EXTRA]: 'a' } as any);
+    ds.getObjectSchema.mockImplementation(async (obj: string) => (obj === PARENT
+      ? { name: PARENT, uiReadonlyWhen: "record.extra == 'a'", fields: { ...PARENT_SCHEMA.fields, [EXTRA]: { label: 'Extra', type: 'radio', uiReadonlyWhen: 'false', options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }] } } }
+      : childSchema({})) as any);
+    mount(ds, DERIVED, 'edit', ['ref', 'status', EXTRA]);
+    await lineLoaded(ds);
+    await waitFor(() => expect(offered()).toEqual(SHUT));
+    fireEvent.click(await screen.findByRole('radio', { name: 'B' }));
+    await waitFor(() => expect(offered()).toEqual(OPEN));
+  });
+
+  it('a header field nobody filled on a new document reads as empty from the first paint', async () => {
+    const ds = makeDS('draft');
+    ds.getObjectSchema.mockImplementation(async (obj: string) => (obj === PARENT
+      ? { name: PARENT, fields: { ...PARENT_SCHEMA.fields, ref: { type: 'text', label: 'Ref', required: true }, [EXTRA]: { label: 'Extra', type: 'text' } } }
+      : childSchema({})) as any);
+    const { container } = mount(ds, [{ childObject: CHILD, relationshipField: 'order', initialRows: 1, columns: [{ name: 'qty', label: 'Qty', type: 'number', requiredWhen: "parent.extra != 'EU'" }] }] as any, 'create', ['ref', 'status', EXTRA]);
+    await waitFor(() => expect(container.querySelector('[data-cell="0-0"]')).toBeTruthy());
+    const flagged = () => container.querySelector('[data-cell="0-0"]')!.getAttribute('aria-invalid');
+    // Refused on the empty reference: a new line's empty cells are judged from here on.
+    fireEvent.click(screen.getByTestId('md-form-submit'));
+    fireEvent.change(container.querySelector('[data-cell="0-0"]')!, { target: { value: '1' } });
+    fireEvent.change(container.querySelector('[data-cell="0-0"]')!, { target: { value: '' } });
+    await waitFor(() => expect(flagged()).toBe('true'));
+    fireEvent.change(container.querySelector(`[name="${EXTRA}"]`)!, { target: { value: 'EU' } });
+    await waitFor(() => expect(flagged()).toBeNull());
+  });
+
+  describe('the document totals', () => {
+    const taxed = [{ childObject: CHILD, relationshipField: 'order', columns: [{ name: 'qty', label: 'Qty', type: 'number' }], amountField: 'qty' }];
+    const totals = () => ['md-tax', 'md-grand-total'].map((id) => screen.getByTestId(id).textContent);
+
+    it.each([
+      ['a fraction', { type: 'percent' }, 0.1],
+      ['a whole number (max over 1)', { type: 'percent', max: 100 }, 10],
+      ['a plain number', { type: 'number' }, 10],
+    ] as const)('a stored tax rate of 10%% as %s gives the same tax before and after typing elsewhere, and a new rate moves it', async (_label, extra, stored) => {
+      const { typeRef, control } = await mountExtra(extra, stored, undefined, taxed, { taxRateField: EXTRA });
+      await waitFor(() => expect(totals()).toEqual(['0.30', '3.30']));
+      expect(screen.getByTestId('md-totals').textContent).toContain('10%');
+      await typeRef();
+      expect(totals()).toEqual(['0.30', '3.30']);
+      fireEvent.change(control(), { target: { value: '20' } });
+      await waitFor(() => expect(totals()).toEqual(['0.60', '3.60']));
+    });
+  });
+});

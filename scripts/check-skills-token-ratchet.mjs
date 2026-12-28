@@ -1190,7 +1190,12 @@ export const CEILINGS = new Map([
   // depth gains only the link to `rules/security.md`, where the rule that a depth is read post
   // by post lives. 8999 -> 8987 bytes, inside the 9 KB entry budget, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8967 / 4)
-  ['skills/objectstack-data/SKILL.md', 2242],
+  // 2242 -> 2241 (#46004): LOWERED. The record hooks row also routes to `references/batch-hooks.md`
+  // (row below). PAID IN FULL: "never `NOT NULL`" leaves trap 1, which links to where
+  // `rules/field-types.md` says it, and three words of emphasis leave the first checks.
+  // 8987 -> 8984 bytes, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8964 / 4)
+  ['skills/objectstack-data/SKILL.md', 2241],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1748,6 +1753,12 @@ export const CEILINGS = new Map([
   // ⚠️ Nothing here is an invitation to grow to a number; see the shrink-only
   // section in the header for what the other direction costs.
 
+  // `references/batch-hooks.md` (#46004): NEW file, initial measurement. How a hook takes all
+  // records of one insert in one run (`batch: true`), and how to move one. A file of its own,
+  // so that only an author of such a hook loads it; `data-hooks.md` has no headroom.
+  //   ceil($(wc -c < skills/objectstack-data/references/batch-hooks.md) / 4) == ceil(3116 / 4)
+  ['skills/objectstack-data/references/batch-hooks.md', 779],
+
   // objectstack-data — the heaviest unpriced surface by a wide margin.
   // `references/data-hooks.md` alone was larger than nine of the eleven
   // SKILL.md ceilings, which is the single fact that made #12392 a defect
@@ -1832,6 +1843,15 @@ export const CEILINGS = new Map([
   // `onError` (the Before-vs-After table), "go through `ctx.api`" in Best Practices (the
   // `ctx.api` section) and "surfaces as a hook error" on an undeclared capability (the
   // troubleshooting entry). 42368 -> 42350 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42350 / 4)
+  // 10588 -> 10588 (#45316, the sentence its ruling orders for the data skill): NOT MOVED.
+  // § `result` says that an `afterInsert` hook never sets `ctx.result` to empty or to anything
+  // but a record, and that a field is hidden with `delete ctx.result.field`. PAID IN FULL inside
+  // the file, no raise, each cut keeping its other home: the `afterUpdate` comment of that
+  // block (gotcha 1, which it now names, and the `ctx.result` row of the sandbox table), "the
+  // row: `ctx.previous.id`" in gotcha 1 and on the `afterDelete` comment (the `ctx.input` row
+  // of the sandbox table), and "(mutable)" twice in the Can-modify row (the row's own label).
+  // 42350 -> 42350 bytes; the row stays AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42350 / 4)
   ['skills/objectstack-data/references/data-hooks.md', 10588],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
@@ -1993,7 +2013,39 @@ export const CEILINGS = new Map([
   // another restatement and none was found. 19640 -> 19745 bytes (+105), the measured
   // remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19745 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4937],
+  // 4937 -> 4936 (#45435, #45390): LOWERED. § Enhanced Types takes `address` out of the
+  // "No config" list and teaches `requiredParts` (the five parts, when they must be filled,
+  // what is refused). § Lookup says that a field's own `{ $record }` filters also resolve in a
+  // lookup cell of a line grid, what the line holds there, and that a path to the parent reads
+  // the header as it stands on screen. PAID IN FULL inside the file, no raise, each cut keeping
+  // its other home: the `### Formula` example (the `formula` row of § Calculated, `SKILL.md`
+  // § Field Type Selection, and objectstack-formula for the `F` import), the "Critical" line on
+  // option values (`rules/naming.md` rule 3, the example under it), "Prefer `secret` for
+  // credentials" (`SKILL.md` § Field Type Selection, the `secret` row), `set_null` refused on
+  // `master_detail`, a `tree` naming another object refused and a `user` field's declared
+  // delete behaviour (`rules/relationships.md`, the type table and § Delete Behaviors), the
+  // yes/no flag's literal and "not the `NOT NULL` dial" (`SKILL.md` § Field Type Selection and
+  // trap 1), "(approver, reviewer)" on the optional person (the `user` row of § Relational,
+  // `SKILL.md` § Relationship Patterns), and seven clauses that said their own sentence again
+  // ("No other per-type display knob exists", "encrypted on write", "decimal places are
+  // `scale`", "never `$`", "with it" after "so never `'fixed'`", "(at most one dot)", "`in`
+  // takes none"). The roll-up sentence keeps "so never `'fixed'`": it names `defaultCurrency`,
+  // and `currency-mode-family-closure.pin.test.ts` rule A reads the `fixed` condition there.
+  // 19745 -> 19741 bytes; pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19741 / 4)
+  // 4936 -> 5049 (#45627): § Currency teaches `homeAmount.rateFrom` in one paragraph after the
+  // `homeAmount` one: what it is for (a reversal takes the rate its original stored), its
+  // shape (a single-value `lookup` with `deleteBehavior: 'restrict'`, then the amount there),
+  // what a write refuses and that it never falls back to `rateDate`, what the named record
+  // can no longer change, and the destructive finding on removing or re-pointing it. The
+  // skill did not name the key, so a model wrote a reversal that converts at the rate of its
+  // own date. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST: the `password` row's "a generic `password`
+  // field", which its own sentence says ("On a generic object"). CHECKED: the file was read
+  // whole; no other sentence restates another of this file. 19741 -> 20196 bytes (+455), the
+  // measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(20196 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 5049],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
@@ -2132,7 +2184,12 @@ export const CEILINGS = new Map([
   // restates another of this file. 17382 -> 17831 bytes; the measured remainder, pinned AT the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17831 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4458],
+  // 4458 -> 4466 (#44503): the `ownership: 'none'` sentence says that `private` never goes
+  // with it, the pair an author writes for a catalog. PAID DOWN FIRST: "pure" before
+  // "junction table", one word, which nothing else on the page needs. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). 17864 bytes -> 4466 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17864 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4466],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -2421,7 +2478,12 @@ export const CEILINGS = new Map([
   // other sentence restates another of this file. 23367 -> 24200 bytes; the measured remainder,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24200 / 4)
-  ['skills/objectstack-data/rules/security.md', 6050],
+  // 6050 -> 6121 (#44503): § Positions says how a record without an owner is opened to an
+  // `external` member: a row rule, with the recipe for a whole catalogue; no page taught it. PAID DOWN
+  // FIRST: "rows reach it only through", which "owner-only for it" in the same sentence states. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). 24483 bytes -> 6121 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(24483 / 4)
+  ['skills/objectstack-data/rules/security.md', 6121],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -2838,7 +2900,18 @@ export const CEILINGS = new Map([
   // opens)", which the `submitText` bullet above it says of the same condition. 17878 -> 18117
   // bytes (+239), the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18117 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4530],
+  // 4530 -> 4563 (#46075; the ruling recorded in 8124265067 on that card orders the changed
+  // sentence into this file): § Action Parameter Patterns says that handler code is not one of
+  // the places where naming a field withholds an action from a caller who may not read it ("any
+  // field the declaration names outside its labels, messages and handler code"), and why: it
+  // runs as the system, so who may press the action is decided with `requiredPermissions`, and
+  // the handler returns nothing of a field some callers may not read. PAID DOWN FIRST, same
+  // file: the quoted error text `("has no declaration")`, which restated "the `404` of an
+  // unknown name" beside it. Raise path the standing ruling 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068, letter B). 18119 -> 18250 bytes (+131), the measured remainder,
+  // pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(18250 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4563],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
@@ -3445,7 +3518,12 @@ export const CEILINGS = new Map([
   // 3837 -> 3820: the search paragraph no longer says that `fields` / `sort` / `filters`
   // resolve a dotted path. 15348 -> 15278 bytes; LOWERED to the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15278 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3820],
+  // 3820 -> 3832 (#44503): the `ownership` row names the three values without an `owner_id`
+  // and the sharing model refused with them. PAID DOWN FIRST: "a different axis from `sharingModel`",
+  // a correction rather than a restatement: it read as if the two could be combined freely. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). 15328 bytes -> 3832 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15328 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3832],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

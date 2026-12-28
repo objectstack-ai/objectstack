@@ -12,9 +12,7 @@
  *
  * The SQLite cell always runs. The PostgreSQL and MySQL cells run where
  * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` are set and are a named skip
- * otherwise. ⚠️ No CI job provisions those variables for this package, so the
- * live cells are red-capable and un-run in CI; the PR that landed this file
- * carries their local run. Each live cell owns its table, dropped before and
+ * otherwise. CI sets both. Each live cell owns its table, dropped before and
  * after.
  */
 
@@ -180,6 +178,8 @@ for (const cell of CELLS) {
           },
         );
         expect(count).toBe(2);
+        // The update names no order, so the database may hand its rows over in any.
+        seen.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
         expect(seen).toEqual([
           ['l1', [97, 105, -8], [98, 105, -7]],
           ['l3', [97, 105, -8], [98, 105, -7]],

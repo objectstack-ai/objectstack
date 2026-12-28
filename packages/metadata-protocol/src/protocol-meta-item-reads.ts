@@ -29,7 +29,7 @@ import {
 } from '@objectstack/core';
 import { isPairOf, isSecurityCatalogType, isTenantAuthored, itemDiscriminator } from '@objectstack/metadata-core';
 import { boundObjectOf, storedItemPackageId } from '@objectstack/metadata/stored-item-package';
-import { isOwnPackageItem } from './protocol-own-package-item.js';
+import { isOwnPackageItem, isOwnViewRow } from './protocol-own-package-item.js';
 import type { FlowRegistration } from '@objectstack/spec/api';
 import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -82,6 +82,8 @@ import {
 } from './protocol-package-bindings.js';
 import type { ServedOverrideRow } from './served-override.js';
 import { withServedRowChangedAt } from './served-row-changed-at.js';
+import { countedRowsOf } from './protocol-read-beside-disabled-rows.js';
+import { servedInPlaceOfDisabledRow } from './protocol-slot-beside-disabled-rows.js';
 import { type ServedStoredRow, withServedStoredRow } from './served-stored-row.js';
 import { canonicalIsoInstant, holdsEnvironmentOwnAction } from './sys-metadata-repository.js';
 
@@ -1129,13 +1131,19 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             activeRows = [];
         }
     }
+    // [ADR-0150 D3] …less the rows hidden with a disabled package, where the
+    // read names no package ({@link countedRowsOf}): its content and its
+    // `version` come from the rows that count. The lock below keeps them all.
+    const countedRows = activeRows === undefined || request.packageId
+        ? activeRows
+        : countedRowsOf(host.engine, request.type, request.name, member, activeRows);
     // The package-less binding ({@link packagelessReadAddress}'s), selected
     // from those rows; the `version` below ({@link readVersionToken})
     // takes the same binding instead of reading it again, [#43523] over the
     // enabled packages, as the save does ({@link packagelessSaveBinding}).
     const packagelessRows = readState === 'active' && !request.packageId
         ? await host.packagelessAddress(
-            pluralToSingular(request.type), request.name, member, 'active', activeRows,
+            pluralToSingular(request.type), request.name, member, 'active', countedRows,
         )
         : undefined;
     // [#33904, ADR-0150 D4, ruling 6942962369] …except that the
@@ -1147,7 +1155,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // [#34348] …and so is the environment's own package-unbound row of a name
     // two or more enabled packages ship, as the item face judged it.
     const environmentAction = packagelessRows !== undefined
-        && (opts.environmentRow === true || holdsEnvironmentOwnAction(request.type, activeRows ?? []));
+        && (opts.environmentRow === true || holdsEnvironmentOwnAction(request.type, countedRows ?? []));
     const packagelessAddressed = environmentAction ? { ...packagelessRows, packageId: null } : packagelessRows;
     const packagelessBinding = packagelessRows === undefined || environmentAction
         ? packagelessAddressed?.packageId
@@ -1306,14 +1314,14 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 : contentPackageId !== undefined ? { packageId: contentPackageId } : {}),
             ...memberOption(member),
             ...(readState === 'active' ? { servedOverride: true } : {}),
-        }, activeRows);
+        }, countedRows);
         let record = served?.row;
         // [#28802, #28390 ruling A] A member of a bundle the address's
         // package ships and does not ship at that member: the pair's own
         // added member is the address's, served from the pair's row under
         // the pair's binding (a dependent's member never is).
         if (!record && readState === 'active' && wantedMember !== undefined && typeof contentPackageId === 'string') {
-            record = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember, activeRows);
+            record = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember, countedRows);
         }
         // [#23715] Two or more packages and no package-unbound draft: no
         // row stands at the address the save naming none resolves, and
@@ -1349,8 +1357,13 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // declines ({@link declinesPackageLessRowAt}) under a name that does
         // not: an environment's action on the key of an action a package
         // ships inside its own object. It is no item of the package's.
-        const declinedAtAddress = exactAddress !== undefined && isPackageLessRow(record)
-            && declinesPackageLessRowAt(host, request.type, request.name, record as ServedOverrideRow);
+        // [ADR-0150 D4] …and with no address, the same row on that key: the
+        // name does not decline, the row does, as at the address. What runs
+        // there is the package's action, which is no item of its own.
+        const declinedAtAddress = isPackageLessRow(record) && (exactAddress !== undefined
+            ? declinesPackageLessRowAt(host, request.type, request.name, record as ServedOverrideRow)
+            : readState === 'active' && request.type === 'action' && !storedRowDeclined
+                && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow));
         if (record && !declinedAtAddress && !(storedRowDeclined && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow))) {
             // [ADR-0168 D4.7] A pair adjustment row whose body cannot be read
             // is served as unreadable ({@link unreadablePairRowItem}), never a
@@ -1643,6 +1656,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 const alt = otherCollectionSpelling(request.type);
                 if (alt) item = host.engine.registry.getItem(alt, request.name, request.packageId, member);
             }
+            // [ADR-0150 D3] …and beside an enabled package that ships the name,
+            // a disabled package's stored row in the bare slot answers nothing:
+            // the read answers what it answers without that row.
+            item = servedInPlaceOfDisabledRow(host, request, item, activeRows ?? []);
         }
         // [#22877] A registry that does not narrow by member (a host
         // double, an older registry) can answer another member of the
@@ -1772,10 +1789,15 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // (crm, the shipper, disabled) asked the artifact lookup at hr, whose
     // by-name fallback answers crm's artifact; the item went out under crm's
     // `_packageId` and the served face withheld it as a disabled package's.
+    // [#44111] …and a package's own published `view` ({@link isOwnViewRow}),
+    // whose literal name keeps it out of {@link isOwnPackageItem}: the read
+    // naming hr served hr's own view under crm's stamp, where the list naming
+    // hr serves it under hr's.
     const ownItemPackage = exactAddress === undefined ? storedItemPackageId(item) : undefined;
     const envelopeArtifact = artifactItem !== undefined && ownItemPackage !== undefined
         && (artifactItem as { _packageId?: unknown } | null)?._packageId !== ownItemPackage
-        && isOwnPackageItem(host.engine, request.type, request.name, ownItemPackage, item)
+        && (isOwnPackageItem(host.engine, request.type, request.name, ownItemPackage, item)
+            || isOwnViewRow(host.engine, request.type, request.name, { package_id: ownItemPackage, metadata: item }))
         ? undefined
         : artifactItem;
     // [#21738] The lock is the one item-lock resolution's, over the layers

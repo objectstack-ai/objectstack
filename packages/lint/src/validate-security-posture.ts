@@ -16,6 +16,7 @@
  * | security-role-word            (error)   | ADR-0090 D3 vocabulary freeze — own function/registry entry since #8310; CLI + runtime publish gate since commit a227afa41 |
  * | security-book-audience-unknown-set(warn)| ADR-0046 §6.7 { permissionSet } |
  * | security-private-no-readscope (info)    | admin-intent mismatch class     |
+ * | security-company-scope-no-company (warn) | ADR-0117 D6: the record scope `company` goes by a record's company mark, and this object's records have none |
  * | security-master-detail-ungranted(warn)  | framework#2700 os-tianshun-mtc#43|
  * | security-grant-expired-at-authoring(err)| ADR-0091 D2 resolution filtering|
  * | security-delegation-missing-reason(err) | ADR-0091 D3 dual audit          |
@@ -132,7 +133,9 @@ import {
   isControlledByParentMasterField,
   isPrivateObjectWithoutReadableOwner,
   referenceCarrierOf,
+  resolveInjectedColumnProvenance,
 } from '@objectstack/spec/data';
+import { SystemFieldName } from '@objectstack/spec/system';
 import { describeAnchorForbiddenBits, type AnchorBindingContext } from '@objectstack/spec/security';
 import {
   indexObjectGraph,
@@ -148,6 +151,7 @@ import { subjectCollection, subjectExtensions } from './subject-reads.js';
 import { injectedColumnsFor } from './system-fields.js';
 import type { UserTextParams } from './finding-user-text.js';
 import { owdUnsetWayOutWithoutOwner, privateWithoutOwnerVerdict } from './private-object-posture.js';
+import { pushActionHiddenFieldFindings } from './validate-security-action-hidden-field.js';
 import {
   PUBLIC_READ_WRITE_WAY_OUT,
   READ_ONLY_EXTERNAL_WAY_OUT,
@@ -166,6 +170,7 @@ export const SECURITY_ANCHOR_HIGH_PRIVILEGE = 'security-anchor-high-privilege';
 export const SECURITY_ROLE_WORD = 'security-role-word';
 export const SECURITY_BOOK_AUDIENCE_UNKNOWN_SET = 'security-book-audience-unknown-set';
 export const SECURITY_PRIVATE_NO_READSCOPE = 'security-private-no-readscope';
+export const SECURITY_COMPANY_SCOPE_NO_COMPANY = 'security-company-scope-no-company';
 export const SECURITY_MASTER_DETAIL_UNGRANTED = 'security-master-detail-ungranted';
 export const SECURITY_FLS_UNQUALIFIED_KEY = 'security-fls-unqualified-key';
 export const SECURITY_FLS_UNKNOWN_FIELD = 'security-fls-unknown-field';
@@ -1711,6 +1716,9 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
   }
 
   pushCrossSetFieldReopen(findings, stack, permissionSets, flsGraph);
+  // [#46075] A set hides a field an action its holders can run names: in the
+  // handler (warning), or in a position that withholds the action (note).
+  pushActionHiddenFieldFindings(findings, stack, permissionSets, flsGraph);
 
   // ── D3 (`security-role-word`) lives in `validateSecurityRoleWord` below ──
   // [#8310] Extracted into its own registry entry when the rest of this block
@@ -1808,14 +1816,52 @@ export function validateSecurityPosture(stack: AnyRec, opts?: { nowMs?: number }
               `holders see ONLY records they own (plus explicit shares).`,
             hint: hierarchyScopesCompile
               ? `If that is intended (personal data), ignore this. Otherwise add readScope: ` +
-                `'own_and_reports' | 'unit' | 'unit_and_below' | 'org', or widen the object's sharingModel.`
-              : `If that is intended (personal data), ignore this. Otherwise add readScope: 'org', ` +
-                `or widen the object's sharingModel. Scopes 'own_and_reports', 'unit' and 'unit_and_below' ` +
+                `'own_and_reports' | 'unit' | 'unit_and_below' | 'company' | 'org', or widen the object's sharingModel.`
+              : `If that is intended (personal data), ignore this. Otherwise add readScope: ` +
+                `'company' | 'org', or widen the object's sharingModel. Scopes 'own_and_reports', 'unit' and 'unit_and_below' ` +
                 `need requires: ['hierarchy-security'], which @objectstack/security-enterprise provides.`,
             userTextParams: { permissionSet: userTextName(ps, psName), object: userNames.object(objName) },
           });
         }
       }
+    }
+  }
+
+  // ── [ADR-0117 D6] the record scope `company` where no record names one ──
+  // The scope goes by `owning_company_id`, which only an object whose records
+  // have an owning person carries, and a federated object's remote table does
+  // not. There it adds nothing once the organization has a second company, and
+  // no door refuses it. An object another package provides is not in this stack,
+  // so nothing is said of it.
+  const withoutCompany = new Set(
+    objects
+      .filter((o) => o && typeof o === 'object' && typeof o.name === 'string')
+      .filter((o) => resolveInjectedColumnProvenance(o, SystemFieldName.OWNING_COMPANY_ID) !== 'injected-provisioned')
+      .map((o) => String(o.name)),
+  );
+  for (let i = 0; i < permissionSets.length; i++) {
+    const ps = permissionSets[i];
+    if (!ps || typeof ps !== 'object') continue;
+    const psName = typeof ps.name === 'string' ? ps.name : `(permission set ${i})`;
+    const objectsMap = (ps.objects && typeof ps.objects === 'object' ? ps.objects : {}) as AnyRec;
+    for (const [objName, rawPerm] of Object.entries(objectsMap)) {
+      if (!withoutCompany.has(objName)) continue;
+      const p = (rawPerm ?? {}) as AnyRec;
+      const key = p.readScope === 'company' ? 'readScope' : p.writeScope === 'company' ? 'writeScope' : undefined;
+      if (!key) continue;
+      findings.push({
+        severity: 'warning',
+        rule: SECURITY_COMPANY_SCOPE_NO_COMPANY,
+        where: `permission set "${psName}"`,
+        path: `permissions[${i}].objects.${objName}.${key}`,
+        message:
+          `${key}: 'company' has no effect on "${objName}": its records name no company, because they have no ` +
+          `owning person or are held in another system.`,
+        hint:
+          `If the records belong to people, declare ownership: 'user' on "${objName}". If they have an owner in ` +
+          `another system, use 'org' to reach every record, or a sharing rule for some of them. Else remove ${key}.`,
+        userTextParams: { permissionSet: userTextName(ps, psName), object: userNames.object(objName) },
+      });
     }
   }
 

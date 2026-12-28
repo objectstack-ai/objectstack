@@ -254,11 +254,12 @@ import { LifecycleFacet } from './sql-driver-lifecycle.js';
 import { CrudFacet } from './sql-driver-crud.js';
 // [#29520 codemod] The sequence semantics a second face shares, stated once: the methods of the same names below hand the bodies what they read (`SequenceSemanticsHost`).
 import { SequenceSemanticsFacet } from './sql-driver-sequence-semantics.js';
-import { skipsLockedRows } from './sql-driver-skip-locked.js';
+import { serverProductOf, skipsLockedRows } from './sql-driver-skip-locked.js';
 // [#29520 codemod] Bulk & Batch Operations: the methods of the same names below hand the bodies what they read (`BulkOperationsHost`).
 import { BulkOperationsFacet } from './sql-driver-bulk-operations.js';
 import { incrementById } from './sql-driver-increment.js';
 import { rowHoldFor } from './sql-driver-read-statement.js';
+import { objectLockFor } from './sql-driver-object-lock.js';
 // [#29520 codemod] Transactions: the methods of the same names below hand the bodies what they read (`TransactionsSectionHost`).
 import { TransactionsSectionFacet } from './sql-driver-transactions-section.js';
 // [#29520 codemod] Aggregation: the methods of the same names below hand the bodies what they read (`AggregationHost`).
@@ -3445,7 +3446,7 @@ export class SqlDriver implements IDataDriver {
   }
   incrementById(object: string, id: string | number, change: DriverIncrementChange, options?: DriverOptions): Promise<Record<string, unknown> | null> { return incrementById.call(sequenceSemanticsHost.of(this), bulkOperationsHost.of(this), aggregationHost.of(this), object, id, change, options); }
   rowHoldFor(object: string, hold: DriverRowHold): ReturnType<NonNullable<IDataDriver['rowHoldFor']>> { return rowHoldFor.call(sequenceSemanticsHost.of(this), this, object, hold); }
-
+  objectLockFor(object: string): ReturnType<NonNullable<IDataDriver['objectLockFor']>> { return objectLockFor.call(sequenceSemanticsHost.of(this), crudHost.of(this), classHeadHost.of(this), this, object); }
   deleteMany(object: string, query: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#29520 codemod] The body moved to `sql-driver-bulk-operations.ts` (see `BulkOperationsHost`).
     return BulkOperationsFacet.deleteMany.call(bulkOperationsHost.of(this), object, query, options);
@@ -5473,7 +5474,7 @@ export class SqlDriver implements IDataDriver {
     // [#29520 codemod] The body moved to `sql-driver-managed-drift.ts` (see `ManagedDriftHost`).
     return ManagedDriftFacet.dialectName.call(managedDriftHost.of(this));
   }
-
+  /** [#45965] The product behind a MySQL client once connected, else `undefined`; read structurally by `plugin-sharing`. */ public get serverProduct() { return serverProductOf(this.knex); }
   /** [#41874] The exact text collation a table created now names (MySQL family), else `null`; read structurally by `service-package`. */
   public textCollationForNewTables(): Promise<string | null> {
     return RotationFacet.textCollationForNewTables.call(rotationHost.of(this));
@@ -6318,18 +6319,16 @@ export class SqlDriver implements IDataDriver {
   }
 
   /**
-   * Raw DDL for an organization-scoped unique index (ADR-0120 D3): knex's
-   * schema builder cannot express an expression key part, so the CREATE is
-   * spelled out. SQLite and Postgres take the function call as a key part
-   * directly; MySQL requires functional key parts to be parenthesized.
+   * Raw DDL for a unique index with a NULL-safe key part (ADR-0120 D1, D3):
+   * knex's schema builder has no expression key part, so the CREATE is spelled
+   * out. MySQL wants a functional key part in parentheses.
    *
-   * On a MySQL that predates functional key parts (< 8.0.13) or MariaDB, the
-   * expression form is rejected — degrade to the BARE composite so non-NULL
-   * rows keep their constraint, and say at `error` level exactly what is not
-   * enforced (the NULL-organization bucket) and what fixes it. A silent bare
-   * fallback would re-open #5030 unnamed; failing the boot would brick every
-   * such deployment for every unique field. The drift differ keeps reporting
-   * the tightening for the day the server is upgraded.
+   * MySQL < 8.0.13 and MariaDB refuse the expression form. A `'company'` key
+   * then goes into a generated column; where that fails too it is not built and
+   * is said at `error`. An organization key degrades to the BARE composite, so
+   * non-NULL rows keep their constraint, and `error` says what is not enforced
+   * and what fixes it: a silent fallback would re-open #5030, and failing the
+   * boot would brick every such deployment. The differ keeps reporting it.
    */
   protected createNullSafeUniqueIndex(
     tableName: string,
@@ -6341,6 +6340,7 @@ export class SqlDriver implements IDataDriver {
     const readIsMysql = () => this.isMysql;
     const readKnex = () => this.knex;
     const host: ThisParameterType<typeof createNullSafeUniqueIndex> = {
+      createHashShadowUniqueIndex: (...a) => this.createHashShadowUniqueIndex(...a),
       get isMysql() { return readIsMysql(); },
       get knex() { return readKnex(); },
       logDurabilityFailure: (...a) => this.logDurabilityFailure(...a),
@@ -9210,7 +9210,7 @@ export class SqlDriver implements IDataDriver {
 
   protected formatInput(object: string, data: any): any {
     // [#29520 codemod] The body moved to `sql-driver-sqlite-serialisation.ts` (see `SqliteSerialisationHost`).
-    return SqliteSerialisationFacet.formatInput.call(sqliteSerialisationHost.of(this), object, data);
+    return SqliteSerialisationFacet.formatInput.call(sqliteSerialisationHost.of(this), object, FilterHelpersFacet.bindExternalBooleans(this, object, data));
   }
 
   protected formatOutput(object: string, data: any): any {

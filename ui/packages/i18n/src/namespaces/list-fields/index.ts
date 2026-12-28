@@ -2,13 +2,13 @@
 
 /**
  * @object-ui/i18n — the `list-fields` namespace: what a list says while an
- * administrator creates a field on it (objectstack#45521).
+ * administrator creates or edits a field on it (objectstack#45521).
  *
  * ## What this is
  *
- * The `list.newField` group, one PARTIAL pack per platform locale table tag —
- * `./<tag>.ts`, each the same shape as `../../locales/<tag>.ts` holding only
- * this group (`./zh-Hant.ts` generated from `./zh-Hans.ts` by `gen:zh-hant`).
+ * The `list.newField` and `list.editField` groups, one PARTIAL pack per
+ * platform locale table tag — `./<tag>.ts`, each the same shape as
+ * `../../locales/<tag>.ts` holding only these groups (`./zh-Hant.ts` generated from `./zh-Hans.ts` by `gen:zh-hant`).
  * It was never in the packs: `locales/en.ts` is the console's one EAGER
  * catalogue, under a ceiling of its own
  * (`ui/scripts/check-eager-closure-budget.mjs`), and only an administrator who
@@ -36,7 +36,7 @@ import {
 export const LIST_FIELDS_NAMESPACE = 'list-fields';
 
 /** The pack groups its catalogues hold. */
-export const LIST_FIELDS_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['list.newField']);
+export const LIST_FIELDS_NAMESPACE_GROUPS: readonly string[] = Object.freeze(['list.newField', 'list.editField']);
 
 /**
  * A key every catalogue defines and no pack does: whether an instance can
