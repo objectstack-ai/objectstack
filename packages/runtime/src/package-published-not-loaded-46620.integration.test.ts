@@ -415,6 +415,19 @@ describe('#46620 a stored row whose JSON cannot be read', () => {
     expect((await (await boot(dir)).listed()).sort()).toEqual([`${BROKEN}@1.0.0 installed`, `${PKG}@1.0.0 installed`]);
   });
 
+  it('metadata that is JSON and not an object is readable: the restart loads the package', async () => {
+    const dir = newDir();
+    const first = await boot(dir);
+    const manifest = { id: PKG, name: PKG, version: '1.0.0', type: 'app' };
+    expect((await first.store.publish({ manifest, metadata: [] } as any)).success).toBe(true);
+    expect(await first.listed()).toEqual([`${PKG}@1.0.0 installing`]);
+    await first.destroy();
+    const p = await boot(dir);
+
+    expect(await p.listed()).toEqual([`${PKG}@1.0.0 installed`]);
+    expect((await p.store.get(PKG))?.metadata).toEqual([]);
+  });
+
   it('as the pair of a base it still holds the base, until it is deleted', async () => {
     const p = await boot(newDir());
     await p.publish(PKG);

@@ -372,11 +372,10 @@ const UNREADABLE_ROW_REASON =
   'The stored JSON of this version cannot be read, so the server does not load it. Publish the same version again to '
   + 'replace it, or delete the package.';
 
-/** A stored JSON column as the object it holds, or `undefined` when it holds none. */
-function parseStoredObject(text: unknown): object | undefined {
+/** What a stored JSON column holds, or `undefined` (never a JSON value) when its text does not parse. */
+function parseStoredJson(text: unknown): unknown {
   try {
-    const value: unknown = JSON.parse(text as string);
-    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : undefined;
+    return JSON.parse(text as string);
   } catch {
     return undefined;
   }
@@ -639,18 +638,22 @@ export class PackageServicePlugin implements Plugin {
     // be listed, replaced by publishing the version again, and deleted. Thrown on,
     // it would fail those three, and the packages beside it in the list.
     const storedRecord = (row: any): PackageRecord => {
-      const manifest = parseStoredObject(row.manifest);
-      const metadata = parseStoredObject(row.metadata);
+      const manifest = parseStoredJson(row.manifest);
+      // Any JSON value is `metadata` a publish may have stored; the boot never reads it.
+      const metadata = parseStoredJson(row.metadata);
+      const manifestRead = typeof manifest === 'object' && manifest !== null && !Array.isArray(manifest);
       const record = {
         id: row.id,
         version: row.version,
-        manifest: (manifest ?? { id: row.id, version: row.version }) as ObjectStackManifest,
-        metadata: (metadata ?? {}) as PackageMetadata,
+        manifest: (manifestRead ? manifest : { id: row.id, version: row.version }) as ObjectStackManifest,
+        metadata: (metadata === undefined ? {} : metadata) as PackageMetadata,
         hash: row.hash,
         created_at: row.created_at,
         updated_at: row.updated_at,
       };
-      return manifest && metadata ? withLoadRefusal(record) : Object.assign(record, { [LOAD_REFUSAL]: UNREADABLE_ROW_REASON });
+      return manifestRead && metadata !== undefined
+        ? withLoadRefusal(record)
+        : Object.assign(record, { [LOAD_REFUSAL]: UNREADABLE_ROW_REASON });
     };
 
     // Create the package service
