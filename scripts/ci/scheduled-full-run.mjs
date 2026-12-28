@@ -922,14 +922,14 @@ export function renderBody({
 }
 
 // ---------------------------------------------------------------------------
-// THE `next` SNAPSHOT CARD -- the lane's one reader of its two failures
+// THE `next` SNAPSHOT CARD -- the lane's one reader of its failures
 // (ADR-0125, amendment of 2026-11-06; ruling record 6677910954)
 // ---------------------------------------------------------------------------
 //
 // release.yml's `next` snapshot lane is started once a day by a cron, and
 // GitHub mails a scheduled run's failure to the cron's author alone -- the
 // committer of the workflow file, never the maintainer -- so nothing in the
-// lane may rely on that mail. The lane therefore reports the two things a
+// lane may rely on that mail. The lane therefore reports the things a
 // human must learn of through THIS card, filed and refreshed by release.yml's
 // `snapshot-next-card` job through `fileOrRefreshCard` above -- the same
 // identity rule, the same de-dup, the same body-rewritten-in-place refresh as
@@ -948,9 +948,12 @@ export function renderBody({
 //                    full-run card above;
 //   publish-failure  the snapshot job failed AFTER the maintainer approved it,
 //                    or in the automatic mode (ADR-0125, amendment of
-//                    2026-12-28), a half-finished publish included.
+//                    2026-12-28), a half-finished publish included;
+//   publish-cancelled  the snapshot job was cancelled after its version step,
+//                    by a person or by its own time limit (#46432). Part of
+//                    the group may be on npm.
 //
-// ONE fixed-title card for both cases, refreshed in place: the body says which
+// ONE fixed-title card for every case, refreshed in place: the body says which
 // case this refresh is, the reason, the run link and the candidate commit. A
 // success files nothing; a quiet skip files nothing. ⛔ The card never asks for
 // a republish into a half-published snapshot and never a touch of `latest`:
@@ -3200,7 +3203,7 @@ async function selfTest() {
       }
       if (matchesCard({ title: snap.title, body: 'x', pull_request: {} }, snap)) throw new Error('snapshot card: a PR titled like it matched');
     });
-    // The case: the two failures file, everything else files nothing.
+    // The case: a refusal, a failure and a part-way cancel file, everything else files nothing.
     await check(() => {
       if (snapshotCardCase({ preflightResult: 'failure', preflightRefusal: '', snapshotResult: 'skipped' }) !== 'refusal') throw new Error('case: an unexpected refusal did not file');
     });

@@ -1333,7 +1333,7 @@ export function snapshotWiring(yamlText, publishScriptText) {
   if (!readsRefusal(ifText)) findings.push(`\`${SNAPSHOT_JOB}\`'s \`if:\` does not require \`needs.${PREFLIGHT_JOB}.outputs.refusal == ''\`: a quiet skip is a GREEN preflight, and it would queue a prompt`);
   if (supersedeJob && !readsRefusal(guardClock(supersedeJob).text)) findings.push(`\`${SUPERSEDE_JOB}\`'s \`if:\` does not require \`needs.${PREFLIGHT_JOB}.outputs.refusal == ''\`: a quiet skip would cancel yesterday's prompt with nothing to replace it`);
 
-  // The card (header; ruled item 4): one job, two cases, the full-run card's filer.
+  // The card (header; ruled item 4): one job, three cases, the full-run card's filer.
   if (!cardJob) {
     findings.push(`release.yml has no \`${CARD_JOB}\` job: an unexpected refusal, or a publish that fails after the approval, would reach nobody (GitHub mails a scheduled run's failure to the cron's author alone)`);
   } else {
