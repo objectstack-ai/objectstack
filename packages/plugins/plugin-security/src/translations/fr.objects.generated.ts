@@ -132,7 +132,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       delegated_from: {
         label: "Délégué par",
-        help: "Le délégant dont cette ligne porte l’autorité (职务代理). Une ligne où delegated_from est renseigné n’est elle-même ni délégable ni auto-renouvelable — les chaînes sont coupées dans les deux sens."
+        help: "La personne dont cette affectation porte l’autorité pendant qu’une autre la remplace. Le remplaçant ne peut ni la déléguer à nouveau ni la prolonger."
       },
       last_certified_at: {
         label: "Dernière certification le",
@@ -195,7 +195,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       deployment_decision: {
         label: "Décision pour le déploiement",
-        help: "True lorsqu’une personne détenant manage_metadata a accepté ou ignoré la suggestion pour tout le déploiement. Seule une ligne acceptée portant cette marque élargit le poste « Tout le monde » ; une ligne traitée sans elle a été constatée par le système, ou décidée par un administrateur du locataire avant que l’acceptation ne vaille pour tout le déploiement, et elle est rouverte sauf si la base de référence contient déjà l’ensemble."
+        help: "True lorsqu’une personne autorisée à gérer les métadonnées a accepté ou ignoré la suggestion pour tout le déploiement. Seule une ligne acceptée portant cette marque élargit le poste « Tout le monde » ; une ligne traitée sans elle a été constatée par le système, ou décidée par un administrateur du locataire avant que l’acceptation ne vaille pour tout le déploiement, et elle est rouverte sauf si la base de référence contient déjà l’ensemble."
       },
       resolved_by: {
         label: "Traitée par",

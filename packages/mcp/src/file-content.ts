@@ -48,7 +48,7 @@ export interface McpReadFile {
   maxBytes: number;
   /** The file's bytes, present only when the file is within {@link maxBytes}. */
   bytes?: Uint8Array;
-  /** A short-lived download link, or `null` when the storage adapter can issue none. */
+  /** A short-lived download link, or `null` when the storage adapter can issue none or the caller may view the file and not download it. */
   download: { url: string; expiresAt: string } | null;
 }
 
@@ -122,6 +122,19 @@ export type FileContentBlock = { type: 'text'; text: string } | { type: 'image';
 // ── The answer ───────────────────────────────────────────────────────────
 
 /**
+ * [#46121] A note as it reads beside this file's link. The extractor's notes
+ * end by sending the reader to the download link; a file with none (the caller
+ * may view it and not download it) says where to look instead.
+ */
+function noteFor(file: McpReadFile, note: string): string {
+  if (file.download) return note;
+  return note.replace(
+    /(?:Download (?:it|the file) with the link instead|download the file for the rest)\.$/,
+    (advice) => (advice.startsWith('D') ? 'Open' : 'open') + ' the record in the app to see the file; it has no download link here.',
+  );
+}
+
+/**
  * `read_file`'s content blocks: first the file's facts as JSON (what it is,
  * its size, the cap, the link and how the content was read), then its text or
  * its image when there is one. Throws {@link ReadFileExtractionBusyError} when
@@ -167,9 +180,11 @@ export async function renderReadFile(file: McpReadFile): Promise<FileContentBloc
     facts.format = extracted.format;
     if (extracted.truncated) {
       facts.truncated = true;
-      facts.note =
+      facts.note = noteFor(
+        file,
         extracted.note ??
-        `The text is cut at ${READ_FILE_TEXT_MAX_CHARS} characters (or ${READ_FILE_PDF_MAX_PAGES} PDF pages); download the file for the rest.`;
+          `The text is cut at ${READ_FILE_TEXT_MAX_CHARS} characters (or ${READ_FILE_PDF_MAX_PAGES} PDF pages); download the file for the rest.`,
+      );
     }
     return [
       { type: 'text', text: JSON.stringify(facts, null, 2) },
@@ -184,6 +199,6 @@ export async function renderReadFile(file: McpReadFile): Promise<FileContentBloc
     ];
   }
   facts.content = 'none';
-  facts.note = extracted.reason;
+  facts.note = noteFor(file, extracted.reason);
   return [{ type: 'text', text: JSON.stringify(facts, null, 2) }];
 }

@@ -25,7 +25,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "Action",
-        help: "Type d’action (snake_case)",
+        help: "Ce qui a été fait, par exemple « Création », « Mise à jour » ou « Connexion ».",
         options: {
           create: "Création",
           read: "Lecture",
@@ -63,7 +63,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objet",
-        help: "Objet cible (par ex. sys_user, project_task)"
+        help: "L’objet concerné par l’événement."
       },
       record_id: {
         label: "Enregistrement",
@@ -168,7 +168,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objet",
-        help: "Nom court de l’objet cible (par ex. account, sys_user)"
+        help: "L’objet concerné par cette activité."
       },
       record_id: {
         label: "Enregistrement"
@@ -179,11 +179,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "Objet source",
-        help: "Nom d’objet de l’entité source enrichie dont cette activité est dérivée (par ex. \"sys_email\"). Null quand l’activité porte sur l’enregistrement cible lui-même."
+        help: "L’objet de l’enregistrement à l’origine de cette activité, par exemple un e-mail. Vide lorsque l’activité porte sur l’enregistrement cible lui-même."
       },
       source_id: {
         label: "ID de la source",
-        help: "Identifiant d’enregistrement de l’entité source enrichie (associé à source_object) — permet à la chronologie d’ouvrir l’enregistrement complet de l’e-mail, de l’appel ou de la réunion."
+        help: "ID de l’enregistrement à l’origine de cette activité. Son objet est celui indiqué dans « Objet source ». La chronologie s’en sert pour ouvrir l’e-mail, l’appel ou la réunion en entier."
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "Code d’origine",
-        help: "Le code d’application qui a ajouté cette entrée par la voie d’écriture des activités, sous la forme « <package>/<kind>:<name> » (par exemple « com.acme.crm/action:send_email »). Vide pour une entrée qui n’a pas été écrite par cette voie."
+        help: "Le code d’application qui a ajouté cette entrée : son package, le type de code et son nom. Vide si la plateforme a ajouté l’entrée, ou si le code d’application l’a écrite directement."
       },
       changed_fields: {
         label: "Champs modifiés",
-        help: "L’ensemble des clés du changement enregistré : pour une mise à jour, chaque champ nommé par ses anciennes/nouvelles valeurs ; vide pour toute autre ligne. Apposé par la plateforme à l’écriture ; servi restreint aux champs servis au lecteur. NULL signifie que la ligne n’est pas encore marquée (exécutez `os migrate activity-changed-fields`)."
+        help: "Les champs modifiés. Seule une mise à jour en a ; c’est vide pour tout le reste. La plateforme les renseigne et vous ne voyez que ceux que vous pouvez lire. Une entrée sans aucune valeur n’est pas encore renseignée : exécutez `os migrate activity-changed-fields`."
       },
       milestone_key: {
         label: "Clé de jalon",
@@ -233,15 +233,15 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "Fil",
-        help: "Identifiant du fil — par convention `{object}:{record_id}` (par ex. `account:9001`)"
+        help: "La conversation à laquelle appartient ce commentaire, généralement un objet et un ID d’enregistrement reliés par un deux-points, comme `account:9001`."
       },
       object_name: {
         label: "Objet parent",
-        help: "L’objet de l’enregistrement désigné par `thread_id` — apposé par la plateforme, jamais écrit par les auteurs"
+        help: "L’objet de l’enregistrement désigné par « Fil ». Renseigné par la plateforme ; les auteurs ne le peuvent pas."
       },
       record_id: {
         label: "Enregistrement parent",
-        help: "L’identifiant de l’enregistrement désigné par `thread_id` — apposé par la plateforme, jamais écrit par les auteurs"
+        help: "ID de l’enregistrement désigné par « Fil ». Renseigné par la plateforme ; les auteurs ne le peuvent pas."
       },
       parent_id: {
         label: "Commentaire parent",
@@ -400,7 +400,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "Référence de la graine",
-        help: "La ligne sys_secret qui contient la graine scellée servant à saler les colonnes de valeurs de ce point de contrôle"
+        help: "Pointe vers le secret qui contient la graine servant à saler les colonnes de valeurs de ce point de contrôle."
       },
       fencing_token: {
         label: "Jeton d’isolation"
@@ -447,7 +447,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "Référence de la clé privée",
-        help: "La ligne sys_secret qui contient la partie privée enveloppée"
+        help: "Pointe vers le secret qui contient la clé privée chiffrée."
       }
     }
   },

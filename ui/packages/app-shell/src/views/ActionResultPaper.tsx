@@ -7,7 +7,7 @@
  * field, or the table's column, its label included.
  */
 import { createPortal } from 'react-dom';
-import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { formatDateTime } from '@object-ui/core';
 import type { ResultDialogFieldSpec } from '@object-ui/core';
 import type { DrawnTable, ReportExportCell } from '@object-ui/plugin-report';
@@ -20,6 +20,7 @@ import {
   type AnswerTableColumn,
   type FieldFormat,
 } from './actionResultValues.js';
+import { useAnswerLocale } from './answerLocale.js';
 
 export interface AnswerField {
   field: ResultDialogFieldSpec;
@@ -95,7 +96,7 @@ export function ActionResultPaper({
   defaultFormat: FieldFormat | undefined;
 }) {
   const { t, language } = useObjectTranslation();
-  const locale = useDisplayLocale();
+  const locale = useAnswerLocale();
   return createPortal(
     <div data-action-result-paper="" className="hidden text-xs text-black">
       <h2 className="text-base font-semibold">{title}</h2>

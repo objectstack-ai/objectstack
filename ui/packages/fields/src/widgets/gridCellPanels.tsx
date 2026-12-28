@@ -562,7 +562,8 @@ export function GridDateCell({ kind, nativeValue, onNativeChange, notice, classN
 /**
  * A text cell's input that, while it holds the focus and its text is longer
  * than the column, floats over the cells that follow it (as far as the grid's
- * own scroll box allows) instead of scrolling its text out of sight.
+ * own scroll box allows, and short of the line's buttons, which stand over the
+ * box's end) instead of scrolling its text out of sight.
  * The column and the row keep their size: a spacer holds the cell's place.
  */
 export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.ComponentProps<typeof Input>>(
@@ -603,7 +604,10 @@ export const GrowingCellInput = React.forwardRef<HTMLInputElement, React.Compone
       // The input grows the way its line runs: to the right in English, to the left in Arabic.
       const from = cell.getBoundingClientRect();
       const to = box?.getBoundingClientRect();
-      const room = !to ? needed : (cs.direction === 'rtl' ? from.right - to.left : to.right - from.left) - 4;
+      const buttons = cell.closest('tr')?.querySelector('[data-line-actions]')?.getBoundingClientRect();
+      const room = !to
+        ? needed
+        : (cs.direction === 'rtl' ? from.right - (buttons?.right ?? to.left) : (buttons?.left ?? to.right) - from.left) - 4;
       roomRef.current = Math.max(base, room);
       setWidth(Math.max(base, Math.min(needed, room)));
     };

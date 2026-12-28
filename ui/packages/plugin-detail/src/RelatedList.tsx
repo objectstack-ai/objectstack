@@ -135,7 +135,8 @@ import { relatedTabConditionsChanged, useRelatedTabConditions } from './relatedT
 import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
 import { RelatedImportButton } from './RelatedImportButton';
 import { RelatedTabMenu } from './RelatedTabMenu';
-import { relatedListFace, type RelatedListVariant } from './relatedListFace';
+import { LINES_FRAME, LINES_TABLE, relatedListFace, type RelatedListVariant } from './relatedListFace';
+import { drawsFigures } from './relatedColumnAlign';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
 import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
@@ -671,8 +672,11 @@ const LOAD_FAILED_COPY: Record<LoadErrorKind, { title: [string, string]; message
  * says the list's no-access sentence. A producer's `userMessage` on a 403 is
  * the generic action refusal ("...perform this action"), which reads as a
  * rebuke to someone who only opened the record to read it.
+ *
+ * `framed` is the list's own card: the line then keeps its tint and drops its
+ * outline, so a failed list is one box too (objectstack#46172).
  */
-const RelatedListLoadFailed: React.FC<{ error: unknown; onRetry: () => void }> = ({ error, onRetry }) => {
+const RelatedListLoadFailed: React.FC<{ error: unknown; onRetry: () => void; framed?: boolean }> = ({ error, onRetry, framed = false }) => {
   const { t } = useDetailTranslation();
   const kind = classifyLoadError(error);
   const copy = LOAD_FAILED_COPY[kind];
@@ -693,8 +697,10 @@ const RelatedListLoadFailed: React.FC<{ error: unknown; onRetry: () => void }> =
       data-testid="related-list-load-failed"
       data-error-kind={kind}
       className={cn(
-        'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-sm',
-        refused ? 'border-border bg-muted/40' : 'border-destructive/30 bg-destructive/5',
+        'flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-3 py-2 text-sm',
+        refused ? 'bg-muted/40' : 'bg-destructive/5',
+        !framed && 'border',
+        !framed && (refused ? 'border-border' : 'border-destructive/30'),
       )}
     >
       <Icon className={cn('h-4 w-4 shrink-0', refused ? 'text-muted-foreground' : 'text-destructive/70')} aria-hidden />
@@ -1021,14 +1027,15 @@ function useBodyTableTotals(opts: {
  * the table face draws the same figures as the table's own last row, each in
  * its column (`summaryRow`). Labelled as the list's total, never as a page's.
  * `omitted`: the table face's line for the columns it left out for width
- * (objectstack#35831), the same figures under their columns' names.
+ * (objectstack#35831), the same figures under their columns' names. `ruled`
+ * draws the line that closes a table with no frame, the enlarged face's.
  */
-const BodyTableTotalsLine: React.FC<{ totals: readonly BodyTableTotal[]; omitted?: boolean }> = ({ totals, omitted }) => {
+const BodyTableTotalsLine: React.FC<{ totals: readonly BodyTableTotal[]; omitted?: boolean; ruled?: boolean }> = ({ totals, omitted, ruled }) => {
   const { t } = useDetailTranslation();
   if (totals.length === 0) return null;
   return (
     <div
-      className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-2 text-xs"
+      className={cn('mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs', ruled && 'border-t pt-2')}
       {...(omitted ? { 'data-body-table-omitted-totals': '' } : { 'data-body-table-totals': '' })}
     >
       <span className="font-medium text-muted-foreground">{t('form.masterDetail.total', { defaultValue: 'Total' })}</span>
@@ -1041,19 +1048,6 @@ const BodyTableTotalsLine: React.FC<{ totals: readonly BodyTableTotal[]; omitted
     </div>
   );
 };
-
-/**
- * A body table's density (objectstack#35742): the list's dense rows — a 32px
- * cell over the row's 1px line, 33px a row — under a 32px header at 13px, the
- * measures `object-grid` draws a list's `compact` rows with
- * (objectstack#35548). On the table's root, so it reaches every header and
- * body cell, the row-actions cell included, over the table primitive's
- * roomier defaults.
- */
-export const BODY_TABLE_DENSITY = [
-  '[&_thead_th]:h-8 [&_thead_th]:px-3 [&_thead_th]:py-0 [&_thead_th]:text-xs',
-  '[&_tbody_td]:h-8 [&_tbody_td]:px-3 [&_tbody_td]:py-0 [&_tbody_td]:text-sm [&_tbody_td]:leading-tight',
-].join(' ');
 
 /**
  * The width a body table's drawn column asks for: the inline width the table
@@ -1511,7 +1505,6 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   icon,
   onEmptyChange,
 }) => {
-  const face = relatedListFace(variant);
   // Distinguish "caller did not provide data" (auto-fetch) from
   // "caller passed an empty array" (no related records — do not fetch).
   const dataProvided = data !== undefined;
@@ -4038,6 +4031,14 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   const cardChrome = React.useContext(RelatedCardChromeContext);
   // ⤢ for a body table (`bodyTable`, read above the row cap).
   const enlargeRelated = React.useContext(RelatedEnlargeContext);
+  // objectstack#46172 — one frame per list: the card, or the frame round the
+  // table when there is no card. A phone's row cards are frames already.
+  const drawsTable = !schema && (type === 'grid' || type === 'table');
+  const phoneCards = isMobile && drawsTable;
+  const face = relatedListFace(variant, { lines: bodyTable, phoneCards });
+  // Inside a card the table runs to the card's edges, and what is not the
+  // table (the filter, a message, the pager) keeps the card's inset.
+  const flushTable = face.framed && drawsTable;
   const isCollapsible = collapsible || bodyTable;
   // objectstack#29945 — whether the body table is wider than the details
   // column it sits in (ADR-0085 keeps it there). While it is, the first
@@ -4067,6 +4068,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     setBodyTableColumnCap(null);
   }, [bodyTableColumnKeysKey]);
   const bodyTableColumnsOmitted = bodyTable && bodyTableColumnCap !== null;
+  const mayOmitColumns = enlargeRelated !== null;
   // ⤢ in words, and the overflow cue: the table scrolls, or leaves columns out.
   const bodyTableNarrow = bodyTableOverflows || bodyTableColumnsOmitted;
 
@@ -4103,25 +4105,57 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     const omitted = new Set((tableColumns ?? []).slice(bodyTableColumnCap!).map((col: any) => String(col?.accessorKey ?? '')));
     return bodyTotals.filter((entry) => omitted.has(entry.key));
   }, [bodyTableColumnsOmitted, bodyTableColumnCap, tableColumns, bodyTotals]);
+  // The columns the table is handed. A body table's figures align at the end
+  // as the edit grid's do (objectstack#46172), its total under them.
+  const drawnColumns = React.useMemo(() => {
+    if (!bodyTable) return tableColumns;
+    const drawn = bodyTableColumnsOmitted ? tableColumns.slice(0, bodyTableColumnCap!) : tableColumns;
+    return drawn.map((col: any) => {
+      if (!col || typeof col !== 'object' || col.align !== undefined) return col;
+      const field = col.accessorKey || columnIdentity(col);
+      return drawsFigures(col.type, field ? objectSchema?.fields?.[field] : undefined) ? { ...col, align: 'right' } : col;
+    });
+  }, [bodyTable, bodyTableColumnsOmitted, bodyTableColumnCap, tableColumns, objectSchema]);
+
+  // The columns the reader left in the table, in the reader's order: the
+  // column menu hides one, a header is dragged. The choice is the table's own
+  // and ends when the table is handed other columns.
+  const [readerColumns, setReaderColumns] = React.useState<{ of: unknown; keys: string[] } | null>(null);
+  const shownColumnKeys = React.useMemo(
+    () => (readerColumns?.of === drawnColumns
+      ? readerColumns!.keys
+      : (drawnColumns ?? []).map((col: any) => String(col?.accessorKey ?? ''))),
+    [readerColumns, drawnColumns],
+  );
+
   // The totals as the table's own last row, each under its column
   // (objectstack#35548's `summaryRow`): 「合计行，与列对齐」. Drawn only while
   // a drawn column has a figure in it: with every summed column left out the
   // line under the table carries them all, and an empty 「合计」 row says nothing.
-  const bodySummaryRow = React.useMemo(
-    () => (bodyTotals.length > bodyOmittedTotals.length
-      ? { lead: totalLabel, cells: Object.fromEntries(bodyTotals.map((entry) => [entry.key, entry.text])) }
-      : undefined),
-    [bodyTotals, bodyOmittedTotals, totalLabel],
-  );
+  // 「合计」 stands beside the first figure, in the cell before it, as in the
+  // edit grid (objectstack#46172); a first column with a figure carries both.
+  // Read off the columns shown, so hiding or moving one never loses the word.
+  const bodySummaryRow = React.useMemo(() => {
+    if (bodyTotals.length <= bodyOmittedTotals.length) return undefined;
+    const cells: Record<string, React.ReactNode> = Object.fromEntries(bodyTotals.map((entry) => [entry.key, entry.text]));
+    const before = shownColumnKeys[shownColumnKeys.findIndex((key) => key in cells) - 1];
+    if (!before) return { lead: totalLabel, cells };
+    cells[before] = (
+      <span className="block text-end text-xs font-normal text-muted-foreground" data-body-table-total-label="">
+        {totalLabel}
+      </span>
+    );
+    return { cells };
+  }, [bodyTotals, bodyOmittedTotals, totalLabel, shownColumnKeys]);
 
   // The column headers an empty body table still draws (objectstack#35597).
   const emptyTableHeaders = React.useMemo(
     () => (bodyTable
-      ? (tableColumns ?? [])
-        .map((col: any) => ({ key: String(col?.accessorKey || columnIdentity(col) || ''), label: columnHeader(col) ?? '' }))
+      ? (drawnColumns ?? [])
+        .map((col: any) => ({ key: String(col?.accessorKey || columnIdentity(col) || ''), label: columnHeader(col) ?? '', figures: col?.align === 'right' }))
         .filter((header: { key: string; label: string }) => header.key !== '' && header.label !== '')
       : []),
-    [bodyTable, tableColumns],
+    [bodyTable, drawnColumns],
   );
 
   // objectstack#35892 — the related tab edits cells where the list page
@@ -4248,11 +4282,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         return {
           type: 'data-table',
           data: paginatedData,
-          columns: compact
-            ? tableColumns.slice(0, 1)
-            : bodyTableColumnsOmitted ? tableColumns.slice(0, bodyTableColumnCap!) : tableColumns,
-          // The list's dense rows and header (objectstack#35742).
-          ...(bodyTable ? { className: BODY_TABLE_DENSITY } : {}),
+          columns: compact ? tableColumns.slice(0, 1) : drawnColumns,
+          // The frame is the card's, or `LINES_FRAME` round this table
+          // (objectstack#46172); a `bare` list keeps the table's own.
+          ...(bodyTable || flushTable ? { borderless: true } : {}),
+          ...(bodyTable ? {
+            className: LINES_TABLE,
+            onColumnHide: (key: string) => setReaderColumns({ of: drawnColumns, keys: shownColumnKeys.filter((shown) => shown !== key) }),
+            onColumnsReorder: (columns: Array<{ accessorKey: string }>) => setReaderColumns({ of: drawnColumns, keys: columns.map((col) => col.accessorKey) }),
+          } : {}),
           // A body table wider than its column keeps its first column, the
           // row's identity, in view while it scrolls (objectstack#29945).
           ...(bodyTable && bodyTableOverflows ? { frozenColumns: 1 } : {}),
@@ -4297,7 +4335,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       default:
         return { type: 'div', children: 'No view configured' };
     }
-  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, deletesOwnOnly, ownDelete, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, bodyTableColumnsOmitted, bodyTableColumnCap, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
+  }, [type, paginatedData, tableColumns, effectiveColumns, schema, effectivePageSize, hasRowActions, hasCustomRowActions, rowActions, onRowAction, onRowEdit, onRowDelete, handleDeleteRow, deletesOwnOnly, ownDelete, handleRowClick, isMobile, compact, enlargedFace, api, objectSchema, activeSort, handleTableSort, bodyTable, bodyTableOverflows, drawnColumns, shownColumnKeys, flushTable, bodySummaryRow, ownRelationshipId, tabColumnState, tabList, tabConditions.summaries, tabInlineEdit, face.gallery]);
 
   const enlargedGrid = enlargedFace && !schema && (type === 'grid' || type === 'table');
 
@@ -4516,6 +4554,12 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // `false` and shows none of the overflow cues.
   const bodyTableDrawn = bodyTable && !enlargedFace && !collapsed && !isEmpty && !loadFailure
     && !(loading && relatedData.length === 0);
+  // The reader's columns are the table's own, so they go when it does (folded,
+  // or a phone's row cards in its place): it comes back with every column.
+  const bodyTableMounted = bodyTableDrawn && !isMobile;
+  React.useEffect(() => {
+    if (!bodyTableMounted) setReaderColumns(null);
+  }, [bodyTableMounted]);
   React.useLayoutEffect(() => {
     const host = bodyTableDrawn ? bodyTableHostRef.current : null;
     if (!host) {
@@ -4553,7 +4597,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           }
         }
         // A box with no width has not been laid out: it leaves nothing out.
-        setBodyTableColumnCap(box.clientWidth > 0
+        // Nor does a page with no ⤢ (an authored one): nothing on it opens the
+        // columns left out, so the table scrolls to them instead.
+        setBodyTableColumnCap(mayOmitColumns && box.clientWidth > 0
           ? bodyTableColumnsThatFit(keys, bodyTableColumnWidths.current, box.clientWidth - besideColumns)
           : null);
         setBodyTableOverflows(box.scrollWidth - box.clientWidth > 1);
@@ -4593,7 +4639,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     };
     // Re-read once the table draws the columns that fit: what scrolls now is
     // the table with those columns.
-  }, [bodyTableDrawn, isMobile, bodyTableColumnKeysKey, bodyTableColumnCap]);
+  }, [bodyTableDrawn, isMobile, bodyTableColumnKeysKey, bodyTableColumnCap, mayOmitColumns]);
   // When the consumer explicitly enables `filterable`, always render the
   // filter input — they're opting in. (data-table's own auto-search is
   // suppressed via the viewSchema below to avoid a duplicate input.)
@@ -4613,8 +4659,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             <span className="truncate">{title}</span>
           </CardTitle>
         </CardHeader>
-        <CardContent className={face.content}>
-          <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800" data-testid="related-list-malformed-filter">
+        <CardContent className={cn(face.content, face.inset)}>
+          <div role="alert" className={cn('rounded-md bg-amber-50 p-3 text-sm text-amber-800', !face.framed && 'border border-amber-300')} data-testid="related-list-malformed-filter">
             {/* The headline is separately addressable because it is the half that
                 has to NAME the operator. The technical line below repeats the
                 token incidentally, so a pin that read the whole banner would
@@ -5084,13 +5130,22 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 </Button>
               </div>
             )}
-            {bodyTable && <BodyTableTotalsLine totals={bodyTotals} />}
+            {bodyTable && <BodyTableTotalsLine totals={bodyTotals} ruled />}
           </>
         )}
         {trailingDialogs}
       </section>
     );
   }
+
+  // What follows the table: under a frame, plain; at the foot of a card, one
+  // line, which is the table's own last one; a `bare` list keeps its rule.
+  const footClass = bodyTable ? 'pt-3' : flushTable ? 'border-t border-border/60 px-4 py-2' : 'mt-3 pt-3 border-t';
+  const foldMark = isCollapsible && (
+    collapsed
+      ? (<ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />)
+      : (<ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />)
+  );
 
   return (
     <Card className={cn(face.root, isEmpty && face.emptyRoot, className)} data-related-list-variant={variant}>
@@ -5099,15 +5154,14 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         onClick={handleHeaderClick}
         data-related-list-head=""
       >
-        <CardTitle className={cn('flex items-center justify-between gap-2 text-sm font-medium', compact && 'flex-wrap')}>
+        <CardTitle className={cn('flex items-center justify-between gap-2 text-sm font-medium', bodyTable && 'flex-wrap')}>
           <div className="flex items-center gap-2 min-w-0">
-            {isCollapsible && (
-              collapsed
-                ? (<ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />)
-                : (<ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />)
-            )}
-            <ObjectIconTile glyph={SectionIcon} color={sectionColor} />
-            <span className={cn('truncate', isEmpty && 'text-muted-foreground font-medium')}>
+            {/* A document's lines are headed as the editor heads them, by
+                their name alone at the frame's edge (objectstack#46172); the
+                fold mark follows it. */}
+            {!bodyTable && foldMark}
+            {!bodyTable && <ObjectIconTile glyph={SectionIcon} color={sectionColor} />}
+            <span className={cn('truncate', isEmpty && !bodyTable && 'text-muted-foreground font-medium')}>
               {title}
             </span>
             {/* No count over a failed read: "0" would be the claim the
@@ -5124,6 +5178,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 {recordCount}
               </Badge>
             )}
+            {bodyTable && foldMark}
             {/* A body table says it under its header instead, where its
                 table would be (objectstack#29944). */}
             {isEmpty && !bodyTable && (
@@ -5132,7 +5187,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          {/* In a narrow column a document's lines keep their name whole: the
+              buttons take a row of their own. */}
+          <div className="ms-auto flex items-center gap-1 shrink-0">
             {/* Child-object list actions (e.g. Invite User) — the
                 related-list equivalent of the object list's toolbar buttons.
                 Rendered before Add/New so the domain action leads. */}
@@ -5250,8 +5307,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         </CardTitle>
       </CardHeader>
       {!collapsed && loadFailure && (
-        <CardContent className={face.content}>
-          <RelatedListLoadFailed error={loadFailure.error} onRetry={handleRetryRead} />
+        <CardContent className={cn(face.content, face.inset)}>
+          <RelatedListLoadFailed error={loadFailure.error} onRetry={handleRetryRead} framed={face.framed} />
         </CardContent>
       )}
       {/* objectstack#29944, objectstack#35597 — an empty body table is
@@ -5259,13 +5316,16 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           with the entry to add the first one where the rows would be. */}
       {!collapsed && isEmpty && bodyTable && !loadFailure && (
         <CardContent className={face.content}>
-          <div className="overflow-x-auto rounded-md border border-border/60" data-body-table-empty="">
+          <div className={cn(LINES_FRAME, 'overflow-x-auto')} data-body-table-empty="">
             <table className="w-full text-xs">
               {emptyTableHeaders.length > 0 && (
                 <thead>
-                  <tr className="border-b border-border/60">
+                  <tr className="border-b border-border bg-muted/60">
                     {emptyTableHeaders.map((header) => (
-                      <th key={header.key} className="h-8 px-3 text-start font-medium text-muted-foreground whitespace-nowrap">
+                      <th
+                        key={header.key}
+                        className={cn('h-8 px-3 font-medium text-muted-foreground whitespace-nowrap', header.figures ? 'text-right' : 'text-start')}
+                      >
                         {header.label}
                       </th>
                     ))}
@@ -5301,10 +5361,10 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           </div>
         </CardContent>
       )}
-      {!collapsed && !isEmpty && !loadFailure && <CardContent className={face.content}>
+      {!collapsed && !isEmpty && !loadFailure && <CardContent className={cn(face.content, !flushTable && face.inset)}>
         {/* Filter bar — only when records justify it */}
         {showFilterInput && (
-          <div className="mb-3">
+          <div className={cn('mb-3', flushTable && 'px-4')}>
             <Input
               placeholder={t('detail.filterPlaceholder')}
               value={filterText}
@@ -5376,7 +5436,11 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         ) : (
           <div
             ref={bodyTableHostRef}
-            className={cn(loading && 'opacity-60 pointer-events-none transition-opacity')}
+            className={cn(
+              loading && 'opacity-60 pointer-events-none transition-opacity',
+              bodyTable && !phoneCards && LINES_FRAME,
+              flushTable && 'border-t border-border/60',
+            )}
             data-body-table-overflow={bodyTable ? (bodyTableNarrow ? 'true' : 'false') : undefined}
             data-body-table-columns-omitted={bodyTableColumnsOmitted ? String(tableColumns.length - bodyTableColumnCap!) : undefined}
           >
@@ -5386,12 +5450,14 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         {/* objectstack#35831 — the totals of the summed columns left out for
             width, each named, under the table that left them out. */}
         {bodyTableDrawn && <BodyTableTotalsLine totals={bodyOmittedTotals} omitted />}
+        {/* A phone's row cards have no last row to hold the totals. */}
+        {bodyTableDrawn && phoneCards && <BodyTableTotalsLine totals={bodyTotals} />}
 
         {/* objectstack#35597 — a body table past its row cap offers
             「显示全部 N 条」, which expands it in place (no pages); a list
             whose count the server did not report keeps its pages. */}
         {bodyTableShowAllOffered && (
-          <div className="mt-3 pt-3 border-t flex justify-center">
+          <div className="pt-3 flex justify-center">
             <button
               type="button"
               data-body-table-show-all=""
@@ -5405,7 +5471,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
 
         {/* Pagination controls */}
         {showPagination && !bodyTableShowAllOffered && (
-          <div className="flex items-center justify-between mt-3 pt-3 border-t">
+          <div className={cn('flex items-center justify-between', footClass)}>
             <Button
               variant="outline"
               size="sm"
@@ -5439,7 +5505,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             every row fits here (sort, filter, export, a shareable URL). An
             empty list has nothing to see in full. */}
         {onViewAll && !isEmpty && !bodyTable && (
-          <div className="mt-3 pt-3 border-t flex justify-center">
+          <div className={cn('flex justify-center', footClass)}>
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onViewAll(); }}

@@ -57,7 +57,7 @@ const detailObject = (declared: any[] = []) => ({
     created_by: { type: 'lookup', reference: 'sys_user' },
     updated_by: { type: 'lookup', reference: 'sys_user' },
     owner_id: { type: 'lookup', reference: 'sys_user' },
-    owning_business_unit_id: { type: 'lookup', reference: 'sys_business_unit' },
+    owning_company_id: { type: 'lookup', reference: 'sys_business_unit' },
     hours: { type: 'number' },
   },
   indexes: [...declared, { fields: ['organization_id'] }],
@@ -89,7 +89,7 @@ describe('the expected index set (#31882)', () => {
   it('skips multi-valued references and the system columns', () => {
     const names = expectedFor(detailObject()).map((i) => i.name);
     // `owner_id` is indexed since #33695, as a system-column key, not as a reference.
-    for (const column of ['watchers', 'tags', 'created_by', 'updated_by', 'owning_business_unit_id']) {
+    for (const column of ['watchers', 'tags', 'created_by', 'updated_by', 'owning_company_id']) {
       expect(names, column).not.toContain(implicitName(column));
     }
     // The tenant column's one index is the provisioned declaration, not a second implicit one.
@@ -193,7 +193,7 @@ describe('the boot sync on an existing database (#31882, SQLite)', () => {
     await driver.initObjects([detailObject() as any]);
     const names = await indexNames();
     // `owner_id` is indexed since #33695, as a system-column key, not as a reference.
-    for (const column of ['watchers', 'tags', 'created_by', 'updated_by', 'owning_business_unit_id']) {
+    for (const column of ['watchers', 'tags', 'created_by', 'updated_by', 'owning_company_id']) {
       expect(names, column).not.toContain(implicitName(column));
     }
   });

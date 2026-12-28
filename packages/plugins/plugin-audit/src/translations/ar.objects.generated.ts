@@ -25,7 +25,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       action: {
         label: "الإجراء",
-        help: "نوع الإجراء (snake_case)",
+        help: "ما الذي نُفّذ، مثل «إنشاء» أو «تحديث» أو «تسجيل الدخول».",
         options: {
           create: "إنشاء",
           read: "قراءة",
@@ -63,7 +63,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "الكائن",
-        help: "الكائن المستهدف (مثل sys_user وproject_task)"
+        help: "الكائن الذي يتعلق به الحدث."
       },
       record_id: {
         label: "السجل",
@@ -168,7 +168,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "الكائن",
-        help: "الاسم المختصر للكائن المستهدف (مثل account وsys_user)"
+        help: "الكائن الذي يتعلق به هذا النشاط."
       },
       record_id: {
         label: "السجل"
@@ -179,11 +179,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       source_object: {
         label: "الكائن المصدر",
-        help: "اسم كائن الكيان المصدر الغني الذي اشتُقّ منه هذا النشاط (مثل \"sys_email\"). يكون null عندما يخصّ النشاط السجل المستهدف نفسه."
+        help: "كائن السجل الذي أُنشئ منه هذا النشاط، مثل رسالة بريد إلكتروني. يكون فارغًا عندما يتعلق النشاط بالسجل المستهدف نفسه."
       },
       source_id: {
         label: "معرّف المصدر",
-        help: "معرّف سجل الكيان المصدر الغني (يقترن بـ source_object) — يتيح للخط الزمني الانتقال إلى سجل البريد/المكالمة/الاجتماع الكامل."
+        help: "معرّف السجل الذي أُنشئ منه هذا النشاط. الكائن الذي ينتمي إليه مذكور في «الكائن المصدر». يستخدمه المخطط الزمني لفتح رسالة البريد أو المكالمة أو الاجتماع بالكامل."
       },
       url: {
         label: "URL",
@@ -199,11 +199,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       origin: {
         label: "شيفرة المنشأ",
-        help: "شيفرة التطبيق التي أضافت هذا الإدخال عبر مسار كتابة النشاط، بصيغة \"<package>/<kind>:<name>\" (مثل \"com.acme.crm/action:send_email\"). يكون فارغًا في الإدخال الذي لم يُكتب عبر هذا المسار."
+        help: "كود التطبيق الذي أضاف هذا الإدخال: حزمته ونوعه واسمه. يكون فارغًا إذا أضافت المنصة الإدخال، أو إذا كتبه كود التطبيق مباشرةً."
       },
       changed_fields: {
         label: "الحقول المتغيّرة",
-        help: "مجموعة مفاتيح التغيير المسجَّل: في التحديث، كل حقل تذكره القيم القديمة/الجديدة المسجَّلة؛ وفارغة لكل صف آخر. تختمها المنصّة وقت الكتابة؛ وتُقدَّم مقصورة على الحقول المتاحة للقارئ. تعني NULL أن الصف لم يُختم بعد (شغّل `os migrate activity-changed-fields`)."
+        help: "الحقول التي تغيّرت. توجد للتحديث فقط، وتبقى فارغة في غيره. تملؤها المنصة، ولا ترى إلا الحقول المسموح لك بقراءتها. الإدخال الذي ليست له قيمة إطلاقًا لم يُملأ بعد: شغّل `os migrate activity-changed-fields`."
       },
       milestone_key: {
         label: "مفتاح المعلَم",
@@ -233,15 +233,15 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       thread_id: {
         label: "سلسلة المحادثة",
-        help: "معرّف سلسلة المحادثة — بالاصطلاح `{object}:{record_id}` (مثل `account:9001`)"
+        help: "المحادثة التي ينتمي إليها هذا التعليق، وهي عادةً كائن ومعرّف سجل تفصل بينهما نقطتان، مثل `account:9001`."
       },
       object_name: {
         label: "الكائن الأصل",
-        help: "كائن السجل الذي يحدده `thread_id` — تختمه المنصّة ولا يكتبه المؤلفون أبدًا"
+        help: "كائن السجل الذي تشير إليه «سلسلة المحادثة». تملؤه المنصة، ولا يمكن للمؤلفين ملؤه."
       },
       record_id: {
         label: "السجل الأصل",
-        help: "معرّف السجل الذي يحدده `thread_id` — تختمه المنصّة ولا يكتبه المؤلفون أبدًا"
+        help: "معرّف السجل الذي تشير إليه «سلسلة المحادثة». تملؤه المنصة، ولا يمكن للمؤلفين ملؤه."
       },
       parent_id: {
         label: "التعليق الأصل",
@@ -400,7 +400,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       seed_handle: {
         label: "مقبض البذرة",
-        help: "صف sys_secret الذي يحوي البذرة المختومة المستخدمة في تمليح أعمدة القيم في نقطة التحقق هذه"
+        help: "يشير إلى السر الذي يحفظ البذرة المستخدمة لتمليح أعمدة القيم في نقطة التحقق هذه."
       },
       fencing_token: {
         label: "رمز العزل"
@@ -447,7 +447,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       private_handle: {
         label: "مقبض المفتاح الخاص",
-        help: "صف sys_secret الذي يحوي الجزء الخاص المُغلَّف"
+        help: "يشير إلى السر الذي يحفظ المفتاح الخاص المشفّر."
       }
     }
   },

@@ -135,7 +135,11 @@ Such a column, key or not, reads as a lower-case UUID with hyphens, and it is fi
 written by that string or by its 32 hex digits, in either case. Declare the field as `text`,
 or as a `lookup` for a related record's key. Any other value is refused with a `400` before
 the statement is sent. `$contains` and the other pattern operators compare the stored bytes,
-so they do not match the UUID as it reads. A table filled with `UUID_TO_BIN(id, 1)` stores the
+so they do not match the UUID as it reads. For that reason a draft or an import gives the
+column a `text` field and marks it for review. An object imported before this may have a `file`
+field there. That field still passes validation, and `os datasource validate` shows a warning
+for it, unless the field is `id`, which validation does not compare. Change such a field to
+`text`, or to a `lookup`. A table filled with `UUID_TO_BIN(id, 1)` stores the
 parts of the UUID in another order and reads as a different UUID than its own application
 shows; each one still names its own row. The type is all the driver goes by, so a `BINARY(16)`
 column that holds something else, such as a digest or an address, reads and is written as a

@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { strictObject } from '../shared/strict-object';
 import {
+  companyUniqueWithoutCompany,
   declaresOwnOwningCompanyColumn,
   isPlatformOwningCompanyColumn,
   owningCompanyColumnReserved,
@@ -13,8 +14,9 @@ import { SystemFieldName } from '../system/constants/system-names';
 
 // [ADR-0117] What an object's own document may say about the company its
 // records belong to: the `owningCompany` declaration of an object and of an
-// object extension, judged against their field maps at parse, and the refusal of
-// a field that takes the platform column's name. Declared in its own module,
+// object extension, judged against their field maps at parse, the refusal of a
+// field that takes the platform column's name, and the refusal of
+// `unique: 'company'` where there is no such column. Declared in its own module,
 // outside the `data` barrel, so the functions do not join the package's
 // published exports (the `closed-states.ts` precedent).
 
@@ -82,6 +84,13 @@ export function refuseOwnOwningCompanyColumn(object: { name?: unknown }, ctx: z.
     path: ['fields', COLUMN],
     message: owningCompanyColumnReserved(`Object \`${String(object.name ?? '<unnamed>')}\``),
   });
+}
+
+/** Refuse, at each declaration, `unique: 'company'` on an object without the column ({@link companyUniqueWithoutCompany}). */
+export function refuseCompanyUniqueWithoutCompany(object: { name?: unknown }, ctx: z.RefinementCtx): void {
+  for (const { path, message } of companyUniqueWithoutCompany(object)) {
+    ctx.addIssue({ code: 'custom', path: [...path], message });
+  }
 }
 
 /**

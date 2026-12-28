@@ -40,6 +40,9 @@ import { PackageDetailSheet, PackagesPage, type InstalledPackageRow } from './Pa
 import type { PackageSource } from './packageSource';
 import { t, tFormat } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 // A row as objectstack serves it since objectstack#24010: `source` (the door
 // that registered it) beside `writable` (what an org may do to it).
@@ -87,7 +90,7 @@ async function serve(packages: unknown[]) {
     vi.fn(async (input: unknown, init?: { method?: string }) => {
       const path = new URL(String(input), 'http://console.test').pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
-      if (path === '/api/v1/packages') return reply(200, { success: true, data: { packages } });
+      if (path === '/api/v1/packages/summary') return reply(200, { success: true, data: { packages } });
       if (path === '/api/v1/cloud-connection/installed') return reply(404, {});
       if (path === '/api/v1/marketplace/install-local' && method === 'GET') {
         return reply(200, { success: true, data: { items: [LEDGER_TODO] } });

@@ -10,6 +10,7 @@
 import { judgePermissionSetOwnerBinding } from '@objectstack/spec/security';
 import { isPullOnlyJob } from '@objectstack/spec/system';
 import { overlaySchemaDeclaredKey } from './protocol-meta-type-schema.js';
+import { FIND_DISABLED_PACKAGE, holderPhrase, holdersPhrase, type HiddenHolderOf } from './protocol-hidden-rows.js';
 import type { MetadataIssueEntry } from './protocol-metadata-issues.js';
 
 /**
@@ -368,16 +369,19 @@ function withoutProtectionBlock(type: string, item: unknown): unknown {
  * words, for the delete receipt: its rows bound to other packages (sorted, as
  * {@link ObjectStackProtocolImplementation.packagelessAddress} answers them,
  * at most five named) and its package-less row. The receipt names them
- * instead of claiming the item gone or back at its artifact default.
+ * instead of claiming the item gone or back at its artifact default. A
+ * package `hidden` hides is counted, never named.
  */
-export function remainingRowsPhrase(packageIds: readonly string[], unbound: boolean, noun: 'row' | 'draft'): string {
+export function remainingRowsPhrase(
+    packageIds: readonly string[], unbound: boolean, noun: 'row' | 'draft', hidden?: HiddenHolderOf,
+): string {
     const parts: string[] = [];
     if (packageIds.length > 0) {
-        const shown = packageIds.slice(0, 5).map((id) => `'${id}'`).join(', ');
-        const more = packageIds.length > 5 ? ` and ${packageIds.length - 5} more` : '';
+        const shown = holdersPhrase(packageIds, hidden);
+        const anyHidden = packageIds.some((id) => hidden?.(id) !== undefined);
         parts.push(packageIds.length === 1
-            ? `its ${noun} bound to package ${shown}`
-            : `its ${noun}s bound to packages ${shown}${more}`);
+            ? `its ${noun} bound to ${anyHidden ? '' : 'package '}${shown}`
+            : `its ${noun}s bound to ${anyHidden ? `${packageIds.length} packages (${shown})` : `packages ${shown}`}`);
     }
     if (unbound) parts.push(`its package-less ${noun}`);
     const count = packageIds.length + (unbound ? 1 : 0);
@@ -392,19 +396,22 @@ export function remainingRowsPhrase(packageIds: readonly string[], unbound: bool
  * promotion's own, the ones the strict draft read naming no package answers
  * in the same state; the sentence names the drafts that remain and the
  * request that reaches them, prescription first (a 4xx message crosses the
- * REST boundary bounded at 500 characters).
+ * REST boundary bounded at 500 characters). A package `hidden` hides is
+ * counted, never named.
  */
 function packagelessPublishNoDraftRefusal(
     type: string,
     name: string,
     packageId: string,
     otherPackageIds: readonly string[],
+    hidden?: HiddenHolderOf,
 ): Error & { code: 'NO_DRAFT'; status: 404 } {
+    const findHidden = [packageId, ...otherPackageIds].some((id) => hidden?.(id) !== undefined) ? ` ${FIND_DISABLED_PACKAGE}.` : '';
     const err = new Error(
         'Name the package of the draft to publish, then send it again: on the REST door add ?package= with the '
         + `package id, in process pass packageId. Nothing was published. ${type} '${name}' has no pending draft `
-        + `bound to package '${packageId}', the package its published rows are bound to and the draft a publish `
-        + `that names no package promotes, and ${remainingRowsPhrase(otherPackageIds, false, 'draft')}.`,
+        + `bound to ${holderPhrase(packageId, hidden, `package '${packageId}'`)}, the package its published rows are bound to and the draft a publish `
+        + `that names no package promotes, and ${remainingRowsPhrase(otherPackageIds, false, 'draft', hidden)}.${findHidden}`,
     ) as Error & { code: 'NO_DRAFT'; status: 404 };
     err.code = 'NO_DRAFT';
     err.status = 404;

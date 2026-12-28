@@ -95,10 +95,10 @@ export async function findReferenceableFile(
 /**
  * [#26043] The sentence a write door answers a `'refused'` file with, for the
  * field (`label`) that named it. It names the field only: the same words for a
- * file the caller may not open and for an id that does not exist, and nothing
- * about the file or who holds it.
+ * file the caller may not open, for one they may view and not download, and for
+ * an id that does not exist, and nothing about the file or who holds it.
  */
 export function unreadableFileMessage(label: string): string {
-  return `${label} cannot reference this file: it is not a file you can open. `
-    + 'Choose a file you can open, or upload it again.';
+  return `${label} cannot reference this file: it is not a file you can open, or it is one you can only view. `
+    + 'Choose another file, or upload it again.';
 }

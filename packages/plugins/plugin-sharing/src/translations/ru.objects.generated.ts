@@ -220,7 +220,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Объект",
-        help: "Краткое имя объекта общей записи (например, ai_conversation, contracts_contract)"
+        help: "Объект, к которому относится запись, открытая по ссылке."
       },
       record_id: {
         label: "Запись",

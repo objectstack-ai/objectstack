@@ -31,6 +31,8 @@ describe('summaryRelationOf: the child field an unnamed roll-up reads through (#
     ['a lookup declared after a user field', { reviewer: { type: 'user' }, person: lookup(USER) }, USER, 'person'],
     ['a user field', { person: { type: 'user' } }, USER, 'person'],
     ['an authored owner_id', { owner_id: lookup(USER, { label: 'Rep' }) }, USER, 'owner_id'],
+    // The platform adds no such column (ADR-0117), so one the author declares is the author's.
+    ['an authored owning_business_unit_id', { owning_business_unit_id: lookup(UNIT, { label: 'Region' }), unit: lookup(UNIT) }, UNIT, 'owning_business_unit_id'],
     ['a link to an ordinary object', { order: lookup('order') }, 'order', 'order'],
   ])('takes %s', (_what, fields, parent, field) => {
     expect(relationOf(fields, parent)).toEqual(authored(field));
@@ -39,7 +41,6 @@ describe('summaryRelationOf: the child field an unnamed roll-up reads through (#
   it.each([
     ['created_by', { created_by: lookup(USER, { label: 'Author' }), person: lookup(USER) }, USER, 'person'],
     ['organization_id', { organization_id: lookup(ORG, { label: 'Company' }), client: lookup(ORG) }, ORG, 'client'],
-    ['owning_business_unit_id', { owning_business_unit_id: lookup(UNIT, { label: 'Region' }), unit: lookup(UNIT) }, UNIT, 'unit'],
   ])('a relabelled %s is still the platform\'s: a link declared after it wins', (_column, fields, parent, field) => {
     expect(relationOf(fields, parent)).toEqual(authored(field));
   });
@@ -48,7 +49,7 @@ describe('summaryRelationOf: the child field an unnamed roll-up reads through (#
     ['nothing', {}, USER, 'created_by'],
     ['a relabelled updated_by', { updated_by: lookup(USER, { label: 'Editor' }) }, USER, 'created_by'],
     ['a relabelled organization_id', { organization_id: lookup(ORG, { label: 'Company' }) }, ORG, 'organization_id'],
-    ['a relabelled owning_business_unit_id', { owning_business_unit_id: lookup(UNIT, { label: 'Region' }) }, UNIT, 'owning_business_unit_id'],
+    ['no link to a business unit', {}, UNIT, 'owning_company_id'],
     ['a user field that holds several people', { people: { type: 'user', multiple: true } }, USER, 'created_by'],
   ])('with %s of the author\'s own, takes the platform\'s column and says so', (_what, fields, parent, field) => {
     expect(relationOf(fields, parent)).toEqual(platform(field));

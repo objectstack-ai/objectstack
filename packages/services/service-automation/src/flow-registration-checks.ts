@@ -369,26 +369,8 @@ const NODE_BINDING_CONFIG_KEYS: ReadonlyArray<[string, VariableKeyPosition]> = [
     ['idVariable', 'idVariable'],
 ];
 
-/**
- * Refuse a flow that names a variable key with a reserved segment — the
- * authoring door of {@link RESERVED_VARIABLE_KEY_SEGMENTS}
- * (`./scope-key-segments.ts`). Judged at every {@link VARIABLE_KEY_POSITIONS}
- * position, in every graph the flow holds (region graphs included): each
- * node's `id`; each declared variable's `name`; each `assignment` node's
- * targets, in the shape the executor binds (the `assignments` map's keys, the
- * legacy array's `variable` / `name` / `key`, or, with no `assignments`, the
- * config's own keys); each node's `outputVariable` / `errorVariable` /
- * `iteratorVariable` / `indexVariable` / `idVariable`; and each `screen`
- * field's `name`. A name is judged TRIMMED, because executors trim some of
- * them before binding (`script`'s `outputVariable`, `screen`'s `idVariable`).
- * Every site is listed, so one save names them all.
- */
-export function validateVariableKeySegments(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-    const sites: RegistrationCheckSite[] = [];
-    const judge = (key: unknown, path: string, position: VariableKeyPosition): void => {
-        if (typeof key !== 'string' || !hasReservedVariableKeySegment(key.trim())) return;
-        sites.push({ path, from: JSON.stringify(key), detail: `the variable key \`${key}\` (${position}) at ${path}` });
-    };
+/** Hands `judge` the key at every {@link VARIABLE_KEY_POSITIONS} position of every graph `flow` holds, as written. */
+export function eachVariableKey(flow: FlowParsed, judge: (key: unknown, path: string, position: VariableKeyPosition) => void): void {
     const declared = (flow as { variables?: unknown }).variables;
     if (Array.isArray(declared)) {
         declared.forEach((v, i) => {
@@ -427,6 +409,28 @@ export function validateVariableKeySegments(flowName: string, flow: FlowParsed):
             }
         });
     }
+}
+
+/**
+ * Refuse a flow that names a variable key with a reserved segment — the
+ * authoring door of {@link RESERVED_VARIABLE_KEY_SEGMENTS}
+ * (`./scope-key-segments.ts`). Judged at every {@link VARIABLE_KEY_POSITIONS}
+ * position, in every graph the flow holds (region graphs included): each
+ * node's `id`; each declared variable's `name`; each `assignment` node's
+ * targets, in the shape the executor binds (the `assignments` map's keys, the
+ * legacy array's `variable` / `name` / `key`, or, with no `assignments`, the
+ * config's own keys); each node's `outputVariable` / `errorVariable` /
+ * `iteratorVariable` / `indexVariable` / `idVariable`; and each `screen`
+ * field's `name`. A name is judged TRIMMED, because executors trim some of
+ * them before binding (`script`'s `outputVariable`, `screen`'s `idVariable`).
+ * Every site is listed, so one save names them all.
+ */
+export function validateVariableKeySegments(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
+    const sites: RegistrationCheckSite[] = [];
+    eachVariableKey(flow, (key, path, position) => {
+        if (typeof key !== 'string' || !hasReservedVariableKeySegment(key.trim())) return;
+        sites.push({ path, from: JSON.stringify(key), detail: `the variable key \`${key}\` (${position}) at ${path}` });
+    });
     if (sites.length === 0) return undefined;
     const why =
         `${RESERVED_VARIABLE_KEY_REFUSAL} Found: ${sites.map((s) => s.detail).join('; ')}. ` +

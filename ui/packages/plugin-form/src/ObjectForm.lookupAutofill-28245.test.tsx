@@ -855,7 +855,7 @@ describe('every record form — a pick fills no field the person may not write (
         product: { type: 'lookup', label: 'Product', reference: 'product', lookupAutofill: PAIRS },
         unit_price: { type: 'number', label: 'Unit price' },
         cost: { type: 'number', label: 'Cost' },
-        // Locked by the author alone: the form's layout, and a rule.
+        // Locked by the author alone: the form's layout, and a rule that holds on the stored record.
         terms: { type: 'text', label: 'Terms' },
         summary: { type: 'text', label: 'Summary', readonlyWhen: "record.stage == 'won'" },
         stage: { type: 'text', label: 'Stage' },
@@ -943,16 +943,19 @@ describe('every record form — a pick fills no field the person may not write (
   const shown = (name: string) => (document.body.querySelector(`input[name="${name}"]`) as HTMLInputElement | null)?.value;
 
   describe.each(HOSTS)('$host', ({ host, schema }) => {
-    it.each(['create', 'edit'] as const)('%s: the refused field stays as it was, the author-locked ones fill, the save says the same', async (mode) => {
+    it.each(['create', 'edit'] as const)('%s: the refused field stays as it was, the layout-locked one fills, the save says the same', async (mode) => {
       const before = mode === 'edit' ? '80' : '';
       const { save } = mount(host, schema, mode, SELLER);
       await waitFor(() => expect(shown('unit_price')).toBe(before));
 
       await pick('product', 'Widget');
       await waitFor(() => expect(shown('terms')).toBe('Net 30'));
-      // Locked by its rule on the won record alone, where it is drawn as text.
-      if (mode === 'edit') expect(document.body.querySelector('[data-field="summary"]')?.textContent).toContain('A widget');
-      else expect(shown('summary')).toBe('A widget');
+      // Its rule locks it on the won record, where it is drawn as text; a new record is not judged (objectstack#45719).
+      if (mode === 'edit') {
+        const summary = document.body.querySelector('[data-field="summary"]')?.textContent;
+        expect(summary).toContain('Old');
+        expect(summary).not.toContain('A widget');
+      } else expect(shown('summary')).toBe('A widget');
       expect(shown('unit_price')).toBe(before);
       // `cost` is refused and not drawn: the rule that reads it saw no value.
       expect(shown('cost_note')).toBeUndefined();
@@ -1040,5 +1043,147 @@ describe('every record form — a pick fills no field the person may not write (
       if (!filled) expect(shown('amount')).toBe('');
       unmount();
     }
+  });
+});
+
+describe('an edit form — a pick leaves a field alone while its readonlyWhen locks it (objectstack#45719)', () => {
+  const PRODUCT_ROW = { id: 'p1', name: 'Widget', start: 'picked', kind: 'fixed', price: 100 };
+  const pairs = (...targets: string[]) => targets.map((target) => ({ target, source: target, overwrite: true }));
+
+  async function pickOn(
+    fields: Record<string, unknown>,
+    stored: Record<string, unknown>,
+    before?: () => Promise<void>,
+    { mode = 'edit', drawn }: { mode?: 'create' | 'edit'; drawn?: string[] } = {},
+  ) {
+    const objects: Record<string, unknown> = {
+      deal: { name: 'deal', fields },
+      product: { name: 'product', fields: { name: { type: 'text', label: 'Name' } } },
+    };
+    const ds: any = {
+      getObjectSchema: vi.fn(async (name: string) => objects[name]),
+      find: vi.fn(async () => ({ data: [{ ...PRODUCT_ROW }], total: 1 })),
+      findOne: vi.fn(async (name: string) => (name === 'deal' ? { id: 'd1', product: null, ...stored } : { ...PRODUCT_ROW })),
+      create: vi.fn(async (_o: string, d: Record<string, unknown>) => ({ id: 'd2', ...d })),
+      update: vi.fn(async (_o: string, _id: string, d: Record<string, unknown>) => d),
+    };
+    const schema = { type: 'object-form', objectName: 'deal', mode, ...(mode === 'edit' ? { recordId: 'd1' } : {}), ...(drawn ? { fields: drawn } : {}) };
+    const { container } = render(
+      <SchemaRendererContext.Provider value={{ dataSource: ds } as never}>
+        <ObjectForm schema={schema as any} dataSource={ds} />
+      </SchemaRendererContext.Provider>,
+    );
+    await input(container, 'stage');
+    await before?.();
+    await pick('product', 'Widget');
+    await act(async () => {
+      fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+    });
+    const write = mode === 'edit' ? ds.update : ds.create;
+    await waitFor(() => expect(write).toHaveBeenCalled());
+    return {
+      text: (name: string) => {
+        const row = container.querySelector(`[data-field="${name}"]`);
+        return row?.querySelector('input')?.value ?? row?.textContent ?? '';
+      },
+      saved: write.mock.calls[0][mode === 'edit' ? 2 : 1] as Record<string, unknown>,
+    };
+  }
+  const lookup = (...targets: string[]) => ({ type: 'lookup', label: 'Product', reference: 'product', lookupAutofill: pairs(...targets) });
+  const stage = { type: 'text', label: 'Stage' };
+  const text = (label: string, readonlyWhen?: string) => ({ type: 'text', label, ...(readonlyWhen ? { readonlyWhen } : {}) });
+
+  it('locked: the field keeps its value on the form, and the save sends the pick alone', async () => {
+    const { text: shownText, saved } = await pickOn(
+      { stage, product: lookup('start'), start: text('Start', "record.stage == 'active'") },
+      { stage: 'active', start: 'stored' },
+    );
+    expect(shownText('start')).toContain('stored');
+    expect(shownText('start')).not.toContain('picked');
+    expect(saved).toMatchObject({ product: 'p1' });
+    expect(saved).not.toHaveProperty('start');
+  });
+
+  it('CONTROL: while the rule is false the pick fills it, and the save sends it', async () => {
+    const { text: shownText, saved } = await pickOn(
+      { stage, product: lookup('start'), start: text('Start', "record.stage == 'active'") },
+      { stage: 'draft', start: 'stored' },
+    );
+    expect(shownText('start')).toBe('picked');
+    expect(saved).toMatchObject({ product: 'p1', start: 'picked' });
+  });
+
+  it('a rule the stored record meets still locks after an edit opened the field: the server drops it', async () => {
+    const { text: shownText } = await pickOn(
+      { stage, product: lookup('start'), start: text('Start', "record.stage == 'active'") },
+      { stage: 'active', start: 'stored' },
+      async () => {
+        fireEvent.change(document.body.querySelector('input[name="stage"]') as HTMLInputElement, { target: { value: 'draft' } });
+      },
+    );
+    expect(shownText('start')).toBe('stored');
+  });
+
+  it('a rule is judged with what the pick itself brings: the reference, and a value beside it', async () => {
+    const { text: shownText } = await pickOn(
+      {
+        stage,
+        product: lookup('kind', 'price', 'start'),
+        kind: text('Kind'),
+        price: { type: 'number', label: 'Price', readonlyWhen: "record.kind == 'fixed'" },
+        start: text('Start', "record.product == 'p1'"),
+      },
+      { stage: 'draft', kind: 'open', price: 5, start: 'stored' },
+    );
+    expect(shownText('kind')).toBe('fixed');
+    expect(shownText('price')).toContain('5');
+    expect(shownText('price')).not.toContain('100');
+    expect(shownText('start')).toContain('stored');
+  });
+
+  it('a value a lock keeps out locks nothing else', async () => {
+    const { text: shownText, saved } = await pickOn(
+      {
+        stage,
+        product: lookup('kind', 'price'),
+        kind: text('Kind', "record.stage == 'active'"),
+        price: { type: 'number', label: 'Price', readonlyWhen: "record.kind == 'fixed'" },
+      },
+      { stage: 'active', kind: 'open', price: 5 },
+    );
+    expect(shownText('kind')).toContain('open');
+    expect(shownText('price')).toBe('100');
+    expect(saved).toMatchObject({ product: 'p1', price: 100 });
+  });
+
+  it('a field the hand lock `uiReadonlyWhen` locks keeps its value too: the form leaves it out of the save', async () => {
+    const { text: shownText, saved } = await pickOn(
+      { stage, product: lookup('start'), start: { ...text('Start'), uiReadonlyWhen: "record.stage == 'active'" } },
+      { stage: 'active', start: 'stored' },
+    );
+    expect(shownText('start')).toContain('stored');
+    expect(shownText('start')).not.toContain('picked');
+    expect(saved).not.toHaveProperty('start');
+  });
+
+  it('a target the form does not draw is judged by its definition: locked it is not sent, open it is', async () => {
+    const fields = { stage, product: lookup('start'), start: text('Start', "record.stage == 'active'") };
+    const drawn = ['stage', 'product'];
+    const locked = await pickOn(fields, { stage: 'active', start: 'stored' }, undefined, { drawn });
+    expect(locked.saved).toMatchObject({ product: 'p1' });
+    expect(locked.saved).not.toHaveProperty('start');
+    cleanup();
+    const open = await pickOn(fields, { stage: 'draft', start: 'stored' }, undefined, { drawn });
+    expect(open.saved).toMatchObject({ product: 'p1', start: 'picked' });
+  });
+
+  it('CONTROL: a new record is not judged, so a pick fills a field whose rule is true', async () => {
+    const { saved } = await pickOn(
+      { stage, product: lookup('start'), start: text('Start', "record.product == 'p1'") },
+      {},
+      undefined,
+      { mode: 'create' },
+    );
+    expect(saved).toMatchObject({ product: 'p1', start: 'picked' });
   });
 });

@@ -2633,7 +2633,7 @@ function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledB
       : [];
   const labelFor = (name: string) => fields.find((f) => f.name === name)?.label || name;
   // A column the platform injects and hides (`organization_id`, the `__search`
-  // companion, `owning_business_unit_id`) is not offered to add, by the Data
+  // companion, `owning_company_id`) is not offered to add, by the Data
   // rail's own predicate; one already stored stays a chip above, by its label.
   // objectstack#41517 — a declared `acceptedFieldTypes` narrows what is
   // offered to add; a stored field of another type stays a chip, marked.

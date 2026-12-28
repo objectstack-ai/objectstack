@@ -31,7 +31,7 @@
  *
  * [#21918] The same four, for every OTHER anchor the registry injects into a
  * federated object and the object does not provision, read from the
- * registry's provenance rather than from a column name: `owning_business_unit_id`
+ * registry's provenance rather than from a column name: `owning_company_id`
  * on a business-unit delete, and `owner_id` / `created_by` / `updated_by` on a
  * user delete. Their blocks are at the foot of this file, and the predicate's
  * own pin is `federated-object.test.ts`.
@@ -294,16 +294,17 @@ describe('[#21910] the cascade atomicity plan agrees with the scan about who tak
 
 // ---------------------------------------------------------------------------
 // [#21918] Every other injected anchor of a federated object, read from the
-// registry's provenance: `owning_business_unit_id` (ADR-0117 D1) on a business
+// registry's provenance: `owning_company_id` (ADR-0117) on a business
 // unit delete, and the owner and audit lookups `owner_id` / `created_by` /
 // `updated_by` on a user delete. #21910's predicate named `organization_id`
 // alone, so on the showcase with its federated fixture a business-unit delete
-// answered 400 (`INVALID_FILTER` on `showcase_ext_customer.owning_business_unit_id`)
+// answered 400 (`INVALID_FILTER` on `showcase_ext_customer.owning_business_unit_id`, a
+// column the platform added then)
 // and a user delete answered 500 (on `created_by`). The door pins are
 // `packages/qa/dogfood/test/business-unit-and-user-delete-federated-fixture.dogfood.test.ts`.
 // ---------------------------------------------------------------------------
 
-/** The business-unit object a federated object's injected `owning_business_unit_id` names. */
+/** The business-unit object a federated object's injected `owning_company_id` names. */
 const BUSINESS_UNIT = {
   name: 'sys_business_unit',
   label: 'Business Unit',
@@ -348,12 +349,12 @@ const probedOn = (log: { probes: string[] }, object: string): string[] =>
   [...new Set(log.probes.filter((p) => p.startsWith(`${object}.`)))].sort();
 
 describe('[#21918] the cascade scan skips every injected anchor a federated object does not provision', () => {
-  it('a business-unit delete never probes a federated object on its injected owning_business_unit_id, and lands', async () => {
+  it('a business-unit delete never probes a federated object on its injected owning_company_id, and lands', async () => {
     const { engine, local, remote, log } = await makeAnchorEngine([LOCAL, FEDERATED]);
     // PREMISE: the registered anchor is the registry's own, and unprovisioned.
-    expect(resolveInjectedColumnProvenance(engine.getSchema('ext_customer'), 'owning_business_unit_id'))
+    expect(resolveInjectedColumnProvenance(engine.getSchema('ext_customer'), 'owning_company_id'))
       .toBe('injected-unprovisioned');
-    remote.failReads.set('ext_customer', unknownColumnRefusal('ext_customer', 'owning_business_unit_id'));
+    remote.failReads.set('ext_customer', unknownColumnRefusal('ext_customer', 'owning_company_id'));
 
     log.reads.length = 0;
     log.probes.length = 0;
@@ -362,7 +363,7 @@ describe('[#21918] the cascade scan skips every injected anchor a federated obje
     expect(local.has('sys_business_unit', UNIT_ID)).toBe(false);
     expect(log.reads).not.toContain('ext_customer');
     // CONTROL: the scan ran, and probed the LOCAL object's injected anchor of the same name.
-    expect(probedOn(log, 'acct')).toContain('acct.owning_business_unit_id');
+    expect(probedOn(log, 'acct')).toContain('acct.owning_company_id');
   });
 
   it('a user delete never probes a federated object on its injected owner_id, created_by or updated_by, and lands', async () => {

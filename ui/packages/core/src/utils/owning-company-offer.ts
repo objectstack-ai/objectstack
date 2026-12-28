@@ -36,6 +36,14 @@ import { platformProvisionsStorage, resolveInjectedSystemColumns } from '@object
 const COLUMN = 'owning_company_id';
 const UNIT_OBJECT = 'sys_business_unit';
 
+/**
+ * A field of a platform object in which a person chooses one company, by its
+ * object. Served `hidden` too, and shown by the same answer: with one company
+ * there is nothing to choose. `sys_webhook.record_company_id` is the company a
+ * webhook is limited to (objectstack#44090).
+ */
+const COMPANY_CHOICES: Readonly<Record<string, string>> = { sys_webhook: 'record_company_id' };
+
 let several = false;
 const listeners = new Set<() => void>();
 
@@ -80,7 +88,8 @@ export function offersOwningCompany(field: string, def: unknown, object: unknown
 }
 
 /**
- * Set `hidden` on the company column of a served object definition by the
+ * Set `hidden` on the company column of a served object definition, and on a
+ * platform object's {@link COMPANY_CHOICES choice of a company}, by the
  * session's answer. In place and idempotent, like the other ingestion passes:
  * the adapter serves one cached definition again and again, and an answer that
  * changes (another organization) has to reach it too. The server puts its own
@@ -89,6 +98,9 @@ export function offersOwningCompany(field: string, def: unknown, object: unknown
 export function applyOwningCompanyOffer<T>(schema: T): T {
   const fields = (schema as { fields?: unknown } | null | undefined)?.fields;
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return schema;
+  const choice = COMPANY_CHOICES[String((schema as { name?: unknown }).name)];
+  const chosen = choice === undefined ? undefined : (fields as Record<string, { hidden?: boolean } | undefined>)[choice];
+  if (chosen) chosen.hidden = !several;
   const def = (fields as Record<string, unknown>)[COLUMN];
   if (!isPlatformColumn(COLUMN, def, schema)) return schema;
   const hidden = !offersOwningCompany(COLUMN, def, schema);

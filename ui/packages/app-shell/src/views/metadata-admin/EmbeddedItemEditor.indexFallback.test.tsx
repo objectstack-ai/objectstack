@@ -41,6 +41,10 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { IndexSchema } from '@objectstack/spec/data';
+// The editor loads these by dynamic import, inside a case's clock; paid here, while the file is collected.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 vi.mock('./useMetadata', () => ({
   useMetadataClient: () => ({
@@ -154,9 +158,9 @@ describe('the retired keys are gone and stay gone (objectstack#5248)', () => {
 });
 
 describe('`unique` mirrors the ADR-0120 scope union', () => {
-  it('offers exactly the scope spellings protocol 18 keeps', () => {
+  it('offers exactly the scope spellings the spec keeps', () => {
     const branch = (CONSOLE_PROPS.unique.anyOf as Array<Record<string, unknown>>)[0];
-    expect(branch.enum).toEqual(['global', 'organization']);
+    expect(branch.enum).toEqual(['global', 'organization', 'company']);
     for (const scope of branch.enum as string[]) {
       expect(IndexSchema.safeParse({ fields: ['c'], unique: scope }).success).toBe(true);
     }

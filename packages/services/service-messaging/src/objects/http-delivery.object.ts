@@ -141,7 +141,7 @@ export const HttpDelivery = ObjectSchema.create({
             label: 'Source',
             required: true,
             maxLength: 32,
-            description: "Provenance domain, e.g. 'webhook' | 'flow'. UNIQUE(source, dedup_key).",
+            description: 'What sent the request, for example a webhook or a flow.',
         }),
 
         // [#31699] 384 = `declared:` (9) + the longest package id the metadata
@@ -162,7 +162,7 @@ export const HttpDelivery = ObjectSchema.create({
             label: 'Dedup Key',
             required: true,
             maxLength: 191,
-            description: 'UNIQUE(source, dedup_key) for at-most-once enqueue',
+            description: 'Makes sure that the same request is queued only once. Unique for each “Source”.',
         }),
 
         label: Field.text({
@@ -263,7 +263,9 @@ export const HttpDelivery = ObjectSchema.create({
         partition_key: Field.number({
             label: 'Partition',
             required: true,
-            description: 'hash(ref_id) mod partitionCount — precomputed for cheap WHERE',
+            description:
+              'The part of the queue this delivery belongs to. It is worked out in advance, so that each ' +
+              'worker finds its deliveries quickly.',
         }),
 
         // [#8069] The vocabulary is UNCHANGED by the drop-record work, and that

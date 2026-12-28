@@ -62,7 +62,7 @@ import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-import { RecordContextProvider } from '@object-ui/react';
+import { PreviewModeProvider, RecordContextProvider } from '@object-ui/react';
 
 import { RecordReferenceRailRenderer } from '../record-reference-rail';
 
@@ -196,7 +196,7 @@ function makeDataSource(rows: Record<string, any>[], schema: unknown | null) {
   return ds as any;
 }
 
-function renderRail(dataSource: any, relationshipField: string) {
+function renderRail(dataSource: any, relationshipField: string, previewing = false) {
   return render(
     <MemoryRouter initialEntries={[`/apps/${APP}/${PARENT}/record/${RECORD_ID}`]}>
       <Routes>
@@ -208,12 +208,14 @@ function renderRail(dataSource: any, relationshipField: string) {
               recordId={RECORD_ID}
               dataSource={dataSource}
             >
-              <RecordReferenceRailRenderer
-                schema={{
-                  hideEmpty: false,
-                  entries: [{ objectName: CHILD, relationshipField, title: 'Contacts' }],
-                }}
-              />
+              <PreviewModeProvider value={previewing}>
+                <RecordReferenceRailRenderer
+                  schema={{
+                    hideEmpty: false,
+                    entries: [{ objectName: CHILD, relationshipField, title: 'Contacts' }],
+                  }}
+                />
+              </PreviewModeProvider>
             </RecordContextProvider>
           }
         />
@@ -398,5 +400,21 @@ describe('reference rail parent scope — compiled by ARITY (objectui#8883)', ()
     // And the link survives: an unknown arity keeps today's affordance rather
     // than losing it on a suspicion.
     expect(viewAllLink()).not.toBeNull();
+  });
+});
+
+describe('reference rail on a design or preview surface (objectstack#46167)', () => {
+  it('draws the rows as plain text and links to nothing', async () => {
+    const ds = makeDataSource(SINGLE_ROWS, singleChildSchema);
+    // The control: the same rail on the record page links its rows and its list.
+    const live = renderRail(ds, SINGLE_REF);
+    expect(await screen.findByRole('link', { name: 'Ada' })).toBeInTheDocument();
+    expect(viewAllLink()).not.toBeNull();
+    live.unmount();
+
+    renderRail(ds, SINGLE_REF, true);
+    expect(await screen.findByText('Ada')).toBeInTheDocument();
+    expect(screen.getByText('Grace')).toBeInTheDocument();
+    expect(screen.queryAllByRole('link')).toEqual([]);
   });
 });

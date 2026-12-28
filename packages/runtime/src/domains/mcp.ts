@@ -2700,7 +2700,9 @@ function storeDownError(deps: DomainHandlerDeps): Error {
  *     The verb submits screen values. A run parked on any other node (a
  *     timer `wait`, for example) is refused 409 and left alone. One that
  *     shows no screen because it only needs to be continued goes on, and
- *     `unusedAnswer` names the values it did not use. [#34515] An
+ *     `unusedAnswer` names the values it did not use; where the call or its
+ *     approval names a screen, only when that is the first screen the called
+ *     flow showed. [#34515] An
  *     approval is bound to the screen it was given on (an approved hand-off's
  *     `screenNodeId` at the host door, the screen an elicited person was
  *     asked about): a run now paused on another screen is refused 409

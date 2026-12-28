@@ -80,6 +80,21 @@ describe('flow conditions under the null-guard gate (#29026)', () => {
     expect(hasOnly[0]!.message).toContain('`has(record.budget)` does not guard it');
   });
 
+  it('takes no proof from a test on the optional read, on the edge or in the start condition (#44585)', () => {
+    const edges = (condition: string) => [
+      { id: 'e1', source: 'start', target: 'triage' },
+      { id: 'e2', source: 'triage', target: 'alert', condition },
+    ];
+    const count = (startCondition: string | undefined, edge: string) => nullGuardIssues([flow({
+      nodes: [start(startCondition ? { condition: startCondition } : {}), { id: 'triage', type: 'decision' }, { id: 'alert', type: 'end' }],
+      edges: edges(edge),
+    })]).length;
+    expect(count(undefined, '!isBlank(record.?budget) && record.budget > 200000')).toBe(1);
+    expect(count(undefined, '!isBlank(record.budget) && record.budget > 200000')).toBe(0);
+    expect(count('!isBlank(record.?budget)', 'record.budget > 200000')).toBe(1);
+    expect(count('!isBlank(record.budget)', 'record.budget > 200000')).toBe(0);
+  });
+
   it('judges the start condition, and presumes what it proves at every edge downstream', () => {
     const unguardedStart = nullGuardIssues([flow({
       nodes: [start({ condition: 'health == "red" && budget > 100000' }), { id: 'triage', type: 'decision' }, { id: 'alert', type: 'end' }, { id: 'calm', type: 'end' }],
@@ -317,7 +332,7 @@ describe('a flow or hook condition over an injected system column is judged by w
 
   it('serves the trigger object with the injected columns declared, nullable by the field\'s own keys', () => {
     expect(Object.keys(served.fields)).toEqual(expect.arrayContaining([
-      'created_at', 'updated_at', 'owner_id', 'created_by', 'updated_by', 'owning_business_unit_id', 'queue',
+      'created_at', 'updated_at', 'owner_id', 'created_by', 'updated_by', 'queue',
     ]));
   });
 
@@ -356,7 +371,7 @@ describe('a flow or hook condition over an injected system column is judged by w
   });
 
   it('⭐ LIT — an unguarded ordering over an injected column a stored row can hold null in is still refused at the door', () => {
-    for (const column of ['owner_id', 'created_by', 'updated_by', 'owning_business_unit_id', 'queue']) {
+    for (const column of ['owner_id', 'created_by', 'updated_by', 'queue']) {
       const condition = `record.${column} > 'a'`;
       for (const write of writes(condition)) {
         const door = atDoor(write);
@@ -540,8 +555,8 @@ describe('a flow or hook condition over an injected system column is judged by w
     }
   });
 
-  /** The six injected columns a stored row can hold null in. */
-  const NULLABLE_INJECTED = ['owner_id', 'created_by', 'updated_by', 'owning_business_unit_id', 'queue', 'organization_id'];
+  /** The five injected columns a stored row can hold null in. */
+  const NULLABLE_INJECTED = ['owner_id', 'created_by', 'updated_by', 'queue', 'organization_id'];
 
   it('⭐ LIT — os build refuses an unguarded ordering over each injected column a stored row can hold null in, with the door\'s finding, at every flow slot and at a hook', () => {
     for (const column of NULLABLE_INJECTED) {
@@ -891,7 +906,7 @@ describe('a validation rule or requiredWhen over an injected system column is ju
   });
 
   it('⭐ LIT — the other injected columns a write can hold null in are judged too, and arithmetic as well as ordering', () => {
-    for (const column of ['updated_by', 'owning_business_unit_id', 'queue']) {
+    for (const column of ['updated_by', 'queue']) {
       for (const site of SITES) {
         const obj = objectWith(site, `record.${column} > 'a'`);
         expect(atBuild(obj).filter(nullGuardOn(column)), `${site}: ${column}`).toHaveLength(1);

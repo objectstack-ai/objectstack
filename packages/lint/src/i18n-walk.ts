@@ -125,6 +125,7 @@
  *                          (same shape as object actions)
  *   apps.<app>.label / .description
  *   apps.<app>.navigation.<id>.label
+ *     ^ an area (`areas[]`) and every entry inside it too, by their ids
  *     ^ an item another package CONTRIBUTES into the app through
  *       `manifest.navigationContributions` too, keyed under the TARGET app
  *       (#24993; see `navigationContributionsOf`)
@@ -235,7 +236,8 @@ export interface ExpectedEntry {
    * at {@link path}: a `form` item's section copy is read at
    * `forms.<name>.sections.<section>…` first and at the object-level default
    * `objects.<object>._sections.<section>…` for each key the form's node
-   * lacks. A bundle that carries either has translated the string, so the
+   * lacks, and an area named exactly as its app at `apps.<app>.label`
+   * (objectstack#46246). A bundle that carries either has translated the string, so the
    * coverage gate counts it covered, and `os i18n extract` scaffolds no
    * translated-locale value over one the default already holds.
    *
@@ -1993,6 +1995,20 @@ export function collectExpectedEntries(
     }
     const nav: any[] = Array.isArray(app.navigation) ? app.navigation : [];
     walkNavigation(nav, appName, out);
+    // An area's name and the entries inside it are keyed in the same map, the
+    // area by its own `id`: the ids `translation-target-unknown` accepts and
+    // the resolver reads.
+    const areas: any[] = Array.isArray(app.areas) ? app.areas : [];
+    for (const area of areas) {
+      // An area named exactly as its app takes the app's translated label in a
+      // language that has none for the area (`translateApp`), so that one
+      // covers it there.
+      const named = typeof area?.label === 'string' && area.label === app.label;
+      walkNavigation([area], appName, out, named ? { fallbackPath: ['apps', appName, 'label'] } : undefined);
+    }
+    for (const area of areas) {
+      if (Array.isArray(area?.navigation)) walkNavigation(area.navigation, appName, out);
+    }
   }
 
   // ── Contributed navigation (ADR-0029 D7, #24993) ─────────────────
@@ -3156,12 +3172,12 @@ function normalizeSectionName(section: any): string | undefined {
     .replace(/^_+|_+$/g, '');
 }
 
-function walkNavigation(nav: any[], appName: string, out: ExpectedEntry[]): void {
+function walkNavigation(nav: any[], appName: string, out: ExpectedEntry[], extra?: Pick<ExpectedEntry, 'fallbackPath'>): void {
   for (const item of nav) {
     if (!item) continue;
     const id = item.id ?? item.name;
     if (id && item.label) {
-      pushEntry(out, ['apps', appName, 'navigation', id, 'label'], item.label, 'navigation', { appName });
+      pushEntry(out, ['apps', appName, 'navigation', id, 'label'], item.label, 'navigation', { appName, ...extra });
     }
     if (Array.isArray(item.items)) walkNavigation(item.items, appName, out);
     if (Array.isArray(item.children)) walkNavigation(item.children, appName, out);

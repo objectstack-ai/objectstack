@@ -152,7 +152,7 @@ import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns'
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
 import { useInlineRowActionFold } from './objectGridInlineActionFold';
 import { BULK_SELECT_ALL_MATCHING_CAP } from './bulkSelectAllMatchingCap';
-import { CHANGE_OWNER_BULK_ACTION } from './components/BulkActionBar';
+import { CHANGE_OWNER_BULK_ACTION, MOVE_COMPANY_BULK_ACTION } from './components/BulkActionBar';
 import { useIsListPageGrid, useListSelectionRequest, usePublishListSelectable, usePublishListSelecting } from './listPageScope';
 import { useInfiniteRowLoad } from './objectGridInfiniteLoad';
 export type { RetiredListColumnKey, ObjectGridColumnHolds, ObjectGridColumnDraft, ObjectGridColumn } from './objectGridColumns';
@@ -508,6 +508,14 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   rowOpensRecord?: boolean;
   /**
+   * The host draws this list as a preview and turned editing off itself, on a
+   * view that allows it. A cell then says it is a preview; without this it
+   * would say the view turned editing off, which its author never did.
+   *
+   * A HOST prop, never a schema key.
+   */
+  editingHeld?: boolean;
+  /**
    * [objectstack#35684] The select-first cell model, as the HOST that owns
    * the page asks for it (the list page does). `true` ⇒ a click selects a
    * cell and never edits it or opens the record; double-click, Enter, F2 or
@@ -621,6 +629,13 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * the entry is drawn wherever `onBulkChangeOwner` is wired.
    */
   bulkChangeOwnerOffered?: boolean;
+  /**
+   * objectstack#44086 — the built-in bulk Move to Another Company, wired by the
+   * host, handed the selected rows and held back by {@link bulkMoveCompanyOffered}
+   * exactly as {@link onBulkChangeOwner} is by its own.
+   */
+  onBulkMoveCompany?: (records: any[]) => void;
+  bulkMoveCompanyOffered?: boolean;
   onCellChange?: (rowIndex: number, columnKey: string, newValue: any, row: any) => void;
   onRowSave?: (rowIndex: number, changes: Record<string, any>, row: any, startedOn?: any) => void | Promise<void>;
   onRowSelect?: (selectedRows: any[]) => void;
@@ -1051,6 +1066,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   hostCells,
   rowTint,
   rowOpensRecord,
+  editingHeld,
   cellSelection: cellSelectionProp,
   headerMenu: hostHeaderMenu,
   onColumnHide: hostOnColumnHide,
@@ -1059,6 +1075,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   onBulkDelete,
   onBulkChangeOwner,
   bulkChangeOwnerOffered,
+  onBulkMoveCompany,
+  bulkMoveCompanyOffered,
   onRowSelect,
   onRowClick,
   onNavigate,
@@ -1125,7 +1143,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // The CONTEXT VALUE is closed over, never a snapshot of its `objects`
   // getter, which reads the live cache at call time.
   const metadata = useMetadata();
-  const [objectSchema, setObjectSchema] = useState<any>(null);
+  // Starts from the definition the data source already holds, so rows a list
+  // hands down paint once: without it a phone card drew its status a frame
+  // later and grew, moving the cards below it (objectstack#39768).
+  // A grid turned to another object starts over the same way, and never draws
+  // its rows by the last object's definition.
+  const heldDefinition = () => (schema.objectName ? dataSource?.peekObjectSchema?.(schema.objectName) : undefined) ?? null;
+  const [objectSchema, setObjectSchema] = useState<any>(heldDefinition);
+  const [definitionOf, setDefinitionOf] = useState(schema.objectName);
+  if (definitionOf !== schema.objectName) {
+    setDefinitionOf(schema.objectName);
+    setObjectSchema(heldDefinition());
+  }
   // The inline-data schema read failed (the non-inline load says so through
   // `error`). Read only by the undeclared-name warning's readiness below, so a
   // failed read reports the names instead of dropping them silently.
@@ -1737,6 +1766,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
             scope: cellLockScope,
             fieldWritable: !objectName || resolveFieldAffordance('listInlineEdit', perms, objectName, columnKey),
             gridEditable,
+            editingHeld,
             objectEditable: objectInlineEditable,
             canUpdate: resolveAffordanceGrant('listInlineEdit', {
               objectSchema: objectSchema as SchemaLike | null | undefined,
@@ -1820,7 +1850,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       }
     : null), [
     hostCellSelection, opensReferencedRecords, savesRanges, objectFields, objectSchema, objectName, perms,
-    gridEditable, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
+    gridEditable, editingHeld, objectInlineEditable, approvalLocks, recordVerdict, pageRecordIds, t, tRange, leaveHeldRows, cellLockScope,
   ]);
   /** A state-machine field's value as the reader sees it. */
   function stateValueLabel(columnKey: string, value: unknown): string {
@@ -2122,6 +2152,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     (a: unknown) => String(a).toLowerCase() === 'delete',
   );
   const changeOwnerDrawn = !!onBulkChangeOwner && bulkChangeOwnerOffered !== false;
+  const moveCompanyDrawn = !!onBulkMoveCompany && bulkMoveCompanyOffered !== false;
   // [objectstack#36496] The implicit Delete answers to what THIS grid
   // declares (a block's own list, its authored defs), never to the object's
   // selection actions: those are drawn on every grid of the object, and the
@@ -2146,6 +2177,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // host wires it and has not held it back (the host judges the object and
     // the grant).
     ...(changeOwnerDrawn ? [CHANGE_OWNER_BULK_ACTION] : []),
+    // objectstack#44086 — and Move to Another Company, by the same rule.
+    ...(moveCompanyDrawn ? [MOVE_COMPANY_BULK_ACTION] : []),
   ];
   const hasBulkActions = effectiveBulkActions.length > 0 || bulkActionDefs.length > 0;
   /**
@@ -2245,7 +2278,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   } else if (schema.selectable !== undefined) {
     // Legacy support — read only when `selection` is absent.
     selectionMode = schema.selectable;
-  } else if (hasBulkActions || onBulkChangeOwner) {
+  } else if (hasBulkActions || onBulkChangeOwner || onBulkMoveCompany) {
     // Auto-enable multi-select when bulk actions exist — and where the host
     // wires the bulk Change Owner whose grant it reads only once a selection
     // is open (objectstack#35403): without the selection it never gets asked.
@@ -3209,6 +3242,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         // objectstack#35403 — the host's dialog takes the rows; the server
         // judges each one and reports every row it did not move.
         onBulkChangeOwner(expanded);
+        resetSelection();
+        return;
+      }
+      if (action === MOVE_COMPANY_BULK_ACTION && onBulkMoveCompany) {
+        onBulkMoveCompany(expanded);
         resetSelection();
         return;
       }
@@ -5132,6 +5170,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           className={cn(
             'flex min-w-0 items-center gap-3 rounded-lg border bg-card px-3 py-2 transition-colors touch-manipulation select-none',
             followsHighlights && '@container',
+            // The copy button a phone or email cell shows on hover: a finger
+            // never sees it, yet it takes room and the tap (objectstack#39768).
+            // A card drawn on a wide screen has none either: a card is one target.
+            '[&_[data-cell-copy]]:hidden',
             (rowOpensRecord !== false || cardSelecting) && 'cursor-pointer hover:bg-accent/50',
             tint.className,
             cardSelected && 'border-primary bg-primary/5',

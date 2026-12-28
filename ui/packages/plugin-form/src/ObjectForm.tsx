@@ -31,6 +31,7 @@ import {
 } from './submitRedirectNavigation';
 import { usePermissions } from '@object-ui/permissions';
 import { useComputedDefaultsSource } from './useComputedDefaultsSource';
+import { useFormCompanyField } from './formCompanyField';
 import { sectionPredicateUnsupportedWarning } from './sectionPredicateDiagnostic';
 import {
   warnUnresolvedTopLevelField,
@@ -1257,13 +1258,15 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
 
   // The expression defaults a create shows while it is open (objectstack#44589).
   const computedDefaults = useComputedDefaultsSource(schema, objectSchema);
+  // The company of a new record, as the last field (objectstack#44086).
+  const withCompany = useFormCompanyField(schema, objectSchema);
 
   // The ONE field-gate step every layout draws through (objectui#10612):
   // field-level security plus the ADR-0092 D4 managed-object lock, which this
   // arm's field generator used to stamp on its own — see `gateFormFields`.
   // A form that edits one line reads the header it is entered under
   // (objectstack#45389), handed over by the host of the lines.
-  const lineHeader = (schema as LineHeaderHandoff).lineHeader;
+  const { lineHeader, formId: lineFormId } = schema as LineHeaderHandoff;
   const gateFields = useCallback(
     (fields: FormField[]): FormField[] =>
       underLineHeader(gateFormFields(fields, {
@@ -1907,8 +1910,9 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
           <SchemaRenderer
             schema={{
               type: 'form',
+              ...(lineFormId ? { id: lineFormId } : {}),
               objectName: schema.objectName,
-              fields: laidOutFields,
+              fields: withCompany(laidOutFields),
               layout: formLayout,
               columns: formColumns,
               ...(fieldContainerClass ? { fieldContainerClass } : {}),
@@ -2067,8 +2071,9 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // Default flat form (no sections)
   const formSchema: FormSchema = {
     type: 'form',
+    ...(lineFormId ? { id: lineFormId } : {}),
     objectName: schema.objectName,
-    fields: fieldsWithMobile,
+    fields: withCompany(fieldsWithMobile),
     layout: formLayout,
     columns: autoLayoutResult.columns,
     // See the sections path above: the label is the affordance's own

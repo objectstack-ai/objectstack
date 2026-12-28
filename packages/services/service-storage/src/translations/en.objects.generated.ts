@@ -25,7 +25,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       attachment_id: {
         label: "Attachment",
-        help: "The sys_attachment row this is a version of"
+        help: "The attachment this is a version of."
       },
       version_number: {
         label: "Version",
@@ -33,7 +33,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "File",
-        help: "The sys_file row that holds the bytes of this version"
+        help: "The stored file with the content of this version."
       },
       file_name: {
         label: "File Name"
@@ -146,7 +146,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "Deleted At",
-        help: "Tombstone timestamp — set when the last sys_attachment reference to an attachments-scope file is removed; the lifecycle TTL reaps the row (and its storage bytes, via the sys_file reap guard) after the grace window. Also set on a committed file uploaded through an upload link that named no record, cleared when a record takes it, so the same TTL reclaims an upload no record ever took. NULL for every other live row."
+        help: "When the file was marked for deletion: when its last attachment was removed, when a record's file field stopped using it, or when it was uploaded through a link and has not been added to a record. After a grace period the file and its content are deleted. Cleared when a record starts to use the file."
       }
     }
   },

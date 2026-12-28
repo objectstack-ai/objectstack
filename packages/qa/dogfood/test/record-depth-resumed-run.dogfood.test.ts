@@ -23,7 +23,7 @@ import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { defineStack } from '@objectstack/spec';
 import { Field, ObjectSchema } from '@objectstack/spec/data';
 import type { Flow } from '@objectstack/spec/automation';
-import type { HierarchyScopeContext, IHierarchyScopeResolver } from '@objectstack/spec/contracts';
+import type { IHierarchyScopeResolver } from '@objectstack/spec/contracts';
 
 const DEAL = 'waited_deal';
 const FLOW = 'waited_read_deals';
@@ -67,31 +67,6 @@ async function boot(databaseFile: string): Promise<{ stack: VerifyStack; ql: any
   const stack = await bootStack(app, { automation: true, databaseFile });
   await stack.signIn();
   const ql: any = await stack.kernel.getServiceAsync('objectql');
-  const people = async (where: Record<string, unknown>): Promise<string[]> =>
-    ((await ql.find('sys_business_unit_member', { where, ...SYS })) as Array<{ user_id: string }>).map((m) => m.user_id);
-  // The contract's reader of legs: a named unit counts while it is a live anchor of the caller's.
-  const liveAnchors = async (ctx: HierarchyScopeContext): Promise<Set<string>> => {
-    const rows = (await ql.find('sys_user_position', { where: { user_id: ctx.userId }, ...SYS })) as Array<Record<string, string | null>>;
-    const now = Date.now();
-    return new Set(rows
-      .filter((a) => (ctx.organizationId === null || a.organization_id === ctx.organizationId)
-        && !(a.valid_from && Date.parse(a.valid_from) > now) && !(a.valid_until && Date.parse(a.valid_until) <= now))
-      .flatMap((a) => a.business_unit_id ?? []));
-  };
-  const resolver: IHierarchyScopeResolver = {
-    appliesDepthLegs: true,
-    async resolveOwnerIds(ctx) {
-      const owners = new Set([ctx.userId]);
-      const live = await liveAnchors(ctx);
-      for (const leg of ctx.depthLegs ?? []) {
-        if (!('units' in leg)) continue;
-        const units = leg.units?.filter((unit) => live.has(unit)) ?? ((await ql.find('sys_business_unit_member', { where: { user_id: ctx.userId }, ...SYS })) as any[]).map((m) => m.business_unit_id);
-        for (const id of await people({ business_unit_id: { $in: units } })) owners.add(id);
-      }
-      return [...owners];
-    },
-  };
-  (stack.kernel as any).registerService('hierarchy-scope-resolver', resolver);
   return { stack, ql, automation: await stack.kernel.getServiceAsync('automation') };
 }
 

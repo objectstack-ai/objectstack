@@ -143,6 +143,8 @@ const API_ITEMS = [
     // Declared and stored, never served: the matcher resolves it to nothing.
     { name: 'crm_unserved', method: 'GET', path: '/crm/unserved' },
 ];
+/** [#46075] The code of a script action's handler: served to a metadata author only. */
+const HANDLER_SOURCE = 'return { thin: ctx.record.secret_margin < ctx.record.amount / 10 };';
 const INVOICE_OBJECT = {
     name: 'invoice',
     label: 'Invoice',
@@ -150,6 +152,9 @@ const INVOICE_OBJECT = {
         amount: { type: 'number', label: 'Amount' },
         secret_margin: { type: 'number', label: 'Margin' },
     },
+    // [#46075] Its handler names a field the member cannot read: served to
+    // every caller, with its source to an author only.
+    actions: [{ name: 'check_margin', label: 'Check', type: 'script', body: { language: 'js', source: HANDLER_SOURCE, capabilities: [] } }],
 };
 const OPS_DASHBOARD = {
     name: 'ops',
@@ -169,7 +174,7 @@ const STORE: Record<string, any[]> = {
     object: [INVOICE_OBJECT],
     dashboard: [OPS_DASHBOARD],
     page: [{ name: 'home', label: 'Home', type: 'app' }],
-    action: [{ name: 'close_case', label: 'Close case', objectName: 'case', type: 'script' }],
+    action: [{ name: 'close_case', label: 'Close case', objectName: 'case', type: 'script', body: { language: 'js', source: HANDLER_SOURCE, capabilities: [] } }],
     dataset: [{ name: 'pipeline', label: 'Pipeline', object: 'opportunity' }],
     // A named import mapping, offered by label in the import wizard.
     mapping: [{ name: 'lead_feed', label: 'Lead feed', targetObject: 'lead', sourceFormat: 'csv', mode: 'insert', fieldMapping: [{ source: 'Company', target: 'company' }] }],
@@ -1311,6 +1316,31 @@ describe('[#20408] the item read: the reference moves — each probe changes Res
             }
             for (const who of ['builder', 'author'] as const) {
                 expect((await bootRest(who).read(path)).item?.instructions, `${who} ${path}`).toBe(SKILL_SECRET);
+            }
+        }
+    });
+
+    it('[#46075] handler source: served to a builder and an author, to nobody else, on both transports, list and item', async () => {
+        const cells = [
+            ['/meta/object/invoice', (answer: Answer) => answer.item?.actions?.[0]],
+            ['/meta/objects', (answer: Answer) => answer.items?.find((o: any) => o?.name === 'invoice')?.actions?.[0]],
+            ['/meta/object/invoice/layers', (answer: Answer) => answer.body?.effective?.actions?.[0] ?? answer.body?.data?.effective?.actions?.[0]],
+            ['/meta/action/close_case', (answer: Answer) => answer.item],
+            ['/meta/actions', (answer: Answer) => answer.items?.find((a: any) => a?.name === 'close_case')],
+        ] as const;
+        for (const [path, actionOf] of cells) {
+            for (const boot of [bootRest, bootDispatcher]) {
+                const transport = boot === bootRest ? 'rest' : 'dispatcher';
+                for (const who of ['holder', 'non-holder'] as const) {
+                    const answer = await boot(who).read(path);
+                    // Served: the action is there, with the rest of its body …
+                    expect(actionOf(answer)?.body, `${transport} ${who} ${path}`).toEqual({ language: 'js', capabilities: [] });
+                    // … and its code is nowhere in the answer.
+                    expect(text(answer), `${transport} ${who} ${path}`).not.toContain('"source"');
+                }
+                for (const who of ['builder', 'author'] as const) {
+                    expect(actionOf(await boot(who).read(path))?.body?.source, `${transport} ${who} ${path}`).toBe(HANDLER_SOURCE);
+                }
             }
         }
     });

@@ -541,22 +541,23 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "一意性のスコープ（ADR-0120）。未設定の場合は一意ではありません。非推奨の裸の true（global を意味します）は選択肢にありません。true を持つインデックスは、スコープを選ぶまでその値を保持します。",
         options: {
           global: "グローバル — インストール全体で 1 件、ちょうどこれらの列に対して",
-          organization: "組織 — 組織ごとに 1 件（ドライバーが組織列を先頭に追加）"
+          organization: "組織 — 組織ごとに 1 件（ドライバーが組織列を先頭に追加）",
+          company: "会社 — 会社ごとに 1 件（各レコードが示す会社で判定）"
         }
       },
       ownership: {
         label: "所有権モデル",
         helpText: "レコードの所有権モデル。未設定の場合は user として解決されます。",
         options: {
-          user: "ユーザー — 再割り当て可能な owner_id と owning_business_unit_id",
-          business_unit: "事業部門 — owning_business_unit_id のみ、owner_id なし",
+          user: "ユーザー — 再割り当て可能な owner_id と owning_company_id",
+          business_unit: "事業部門 — owner_id なし",
           org: "組織",
           none: "なし — レコードごとの所有者なし、どちらのアンカーもなし"
         }
       },
       owningCompany: {
         label: "所属会社の取得元",
-        helpText: "新しいレコードの会社をどの関連レコードから取るか。例: { \"inheritFrom\": [\"sales_order\", \"contract\"] }。このオブジェクトのこれらの参照フィールドを順に確認し、入力済みでレコードに会社がある最初のものを採用します。なければ所有者の会社になります。未設定の場合、明細は主レコードの会社、その他のレコードは所有者の会社になります。レコードの作成時に一度だけ読み取られます。"
+        helpText: "新しいレコードの会社をどの関連レコードから取るか。例: { \"inheritFrom\": [\"sales_order\", \"contract\"] }。このオブジェクトのこれらの参照フィールドを順に確認し、入力済みでレコードに会社がある最初のものを採用します。なければ所有者の会社になります。未設定の場合、明細は主レコードの会社、その他のレコードは所有者の会社になります。フローまたはフックがシステムとして作成するレコードは、所有者の会社より先に、起点となったレコードの会社を採用します。レコードの作成時に一度だけ読み取られます。"
       },
       "owningCompany.inheritFrom": {
         label: "参照フィールド",

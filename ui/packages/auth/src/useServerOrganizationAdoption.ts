@@ -9,6 +9,7 @@
 import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { organizationChangeEvents } from './organization-change-events.js';
 import { ActiveOrganizationStorage } from './ActiveOrganizationStorage.js';
+import { readSessionInTime } from './bootSession.js';
 import type { AuthClient, AuthClientSession, AuthOrganization, AuthUser } from './types.js';
 
 /**
@@ -26,7 +27,7 @@ export interface ServerOrganizationReading {
 
 /** Read the session and the organization list once, and name the active organization from them. */
 export async function readServerOrganizations(client: AuthClient): Promise<ServerOrganizationReading | null> {
-  const result = await client.getSession();
+  const result = await readSessionInTime(client);
   if (!result) return null;
   const organizations = await client.listOrganizations();
   const activeId = result.session?.activeOrganizationId;

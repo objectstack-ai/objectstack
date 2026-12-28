@@ -27,7 +27,7 @@
  */
 
 import type { Knex } from 'knex';
-import { GLOBAL_TENANT, hashShadowColumnFor, isHashShadowColumn, type DriftOp } from './schema-drift.js';
+import { GLOBAL_TENANT, NO_COMPANY, hashShadowColumnFor, isHashShadowColumn, type DriftOp } from './schema-drift.js';
 
 /**
  * A `drop_column` op as the apply loop hands it on. `keepIndexes` names the
@@ -37,7 +37,7 @@ import { GLOBAL_TENANT, hashShadowColumnFor, isHashShadowColumn, type DriftOp } 
 export type ColumnDropOp = Extract<DriftOp, { type: 'drop_column' }> & { keepIndexes?: readonly string[] };
 
 /** The digest `hashShadowDigestSql` builds, as the catalog stores it, each identifier replaced by `?`. */
-const DIGEST_PART = `(?:\\?|coalesce\\(\\?,(?:_\\w+)?\\\\?'${GLOBAL_TENANT}\\\\?'\\))`;
+const DIGEST_PART = `(?:\\?|coalesce\\(\\?,(?:_\\w+)?\\\\?'(?:${GLOBAL_TENANT}|${NO_COMPANY})\\\\?'\\))`;
 const DRIVER_DIGEST = new RegExp(`^unhex\\(sha2\\((?:${DIGEST_PART}|concat\\(${DIGEST_PART}(?:,0x1f,${DIGEST_PART})+\\)),256\\)\\)$`);
 
 /**

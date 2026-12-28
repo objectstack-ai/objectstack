@@ -18,7 +18,9 @@
  *  - §4 a 403 and a 501 show no list, each a quiet line; another failure
  *    names itself; an empty answer says so;
  *  - §5 off a `sys_user` record it renders nothing and reads nothing; a grant
- *    written on the page reads the answer again.
+ *    written on the page reads the answer again;
+ *  - §6 from the organization's second company on, which companies each of the
+ *    person's positions covers (objectstack#44093).
  *
  * `t` echoes the key with any interpolation values appended, so assertions
  * read which string was asked for and with what.
@@ -45,6 +47,12 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
   useAdapter: () => adapter,
 }));
 
+const permissions: { hasSeveralCompanies?: boolean } = {};
+vi.mock('@object-ui/permissions', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  usePermissions: () => permissions,
+}));
+
 import '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
 import {
@@ -55,6 +63,8 @@ import {
   type MetadataContextValue,
 } from '@object-ui/react';
 import './UserEffectiveAccess';
+// Loaded lazily by the card; paid here, at collection.
+import './UserPostCompanies';
 import type { SecurityEffectiveAccessSchema } from '@object-ui/types';
 import { describeOrigin, type EffectiveAccessAnswer } from './effectiveAccess';
 
@@ -104,6 +114,7 @@ async function rowsShown(): Promise<Record<string, string[]>> {
 beforeEach(() => {
   describeMock.mockReset();
   ensureTypeMock.mockClear();
+  delete permissions.hasSeveralCompanies;
   adapter = { getClient: () => ({ security: { describeEffectiveAccess: describeMock } }) };
 });
 
@@ -269,5 +280,87 @@ describe('§5 where it draws, and when it reads again', () => {
     expect(describeMock).toHaveBeenCalledTimes(1);
     notifyDataChanged({ objectName: 'sys_user_permission_set' });
     await waitFor(() => expect(describeMock).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('§6 the companies each position covers', () => {
+  const find = vi.fn(async (object: string, _query?: unknown): Promise<unknown> => {
+    if (object === 'sys_business_unit') return { data: [{ id: 'bu_east', name: 'East sales' }] };
+    return {
+      data: [
+        { id: 'p1', user_id: 'user_mia', position: 'sales', organization_id: 'org_here', business_unit_id: 'bu_east' },
+        { id: 'p2', user_id: 'user_mia', position: 'auditor', organization_id: 'org_here' },
+        { id: 'p3', user_id: 'user_mia', position: 'left', organization_id: 'org_here', business_unit_id: 'bu_old', valid_until: '2020-01-01T00:00:00.000Z' },
+        { id: 'p4', user_id: 'user_mia', position: 'elsewhere', organization_id: 'org_other', business_unit_id: 'bu_far' },
+      ],
+    };
+  });
+  const coverage = vi.fn(async (_request: { unitIds?: string[]; userIds?: string[] }): Promise<unknown> => ({
+    organizationId: 'org_here',
+    units: [{ unitId: 'bu_east', coverage: { companyIds: ['c_east'] } }],
+    users: [{ userId: 'user_mia', coverage: { companyIds: [] } }],
+    companies: [{ id: 'c_east', name: 'East Co' }],
+  }));
+  const access = (...origins: EffectiveAccessAnswer['permissionSets'][number]['origins']): EffectiveAccessAnswer => ({
+    userId: 'user_mia',
+    organizationId: 'org_here',
+    positions: ['sales', 'auditor'],
+    permissionSets: [{ name: 'sales_rep', origins }],
+  });
+
+  beforeEach(() => {
+    find.mockClear();
+    coverage.mockClear();
+    permissions.hasSeveralCompanies = true;
+    adapter = { find, getClient: () => ({ security: { describeEffectiveAccess: describeMock, describeCompanyCoverage: coverage } }) };
+  });
+
+  it('CONTROL: with one company nothing more is read or drawn', async () => {
+    permissions.hasSeveralCompanies = false;
+    describeMock.mockResolvedValueOnce(access({ kind: 'direct' }));
+    renderOn('sys_user', 'user_mia');
+    await screen.findByTestId('effective-access-list');
+    expect(screen.queryByTestId('user-post-companies')).toBeNull();
+    expect(find).not.toHaveBeenCalled();
+    expect(coverage).not.toHaveBeenCalled();
+  });
+
+  it('lists the positions held now in this organization, each with its department and companies', async () => {
+    describeMock.mockResolvedValueOnce(access({ kind: 'position', position: 'sales' }));
+    renderOn('sys_user', 'user_mia');
+    const list = await screen.findByTestId('user-post-companies-list');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(list).getByTestId('user-post-companies-p1')).toHaveTextContent('salesEast sales«setupAccess.companies.covers|East Co»');
+    expect(within(list).getByTestId('user-post-companies-p2')).toHaveTextContent('auditor«setupAccess.members.department.followUnknown»«setupAccess.companies.none»');
+    expect(coverage.mock.calls).toEqual([[{ unitIds: ['bu_east'], userIds: ['user_mia'] }]]);
+  });
+
+  it.each([
+    ['a direct grant', { kind: 'direct' as const }],
+    ['the default binding', { kind: 'default' as const }],
+    ['the standing of a member', { kind: 'position' as const, position: 'org_admin' }],
+  ])('%s has a row of its own: it counts where the person belongs', async (_what, origin) => {
+    describeMock.mockResolvedValueOnce(access(origin));
+    renderOn('sys_user', 'user_mia');
+    const row = await screen.findByTestId('user-post-companies-without-position');
+    expect(row).toHaveTextContent('«setupAccess.companies.withoutPosition»«setupAccess.companies.none»');
+  });
+
+  it('what the server does not tell is left out, and a failed read is said, never drawn as none', async () => {
+    coverage.mockResolvedValueOnce({
+      organizationId: 'org_here',
+      units: [{ unitId: 'bu_east', coverage: null }],
+      users: [{ userId: 'user_mia', coverage: null }],
+      companies: [],
+    });
+    describeMock.mockResolvedValue(access({ kind: 'direct' }));
+    const first = renderOn('sys_user', 'user_mia');
+    await waitFor(() => expect(coverage).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('company-coverage')).toBeNull();
+    first.unmount();
+    find.mockRejectedValueOnce(refusal(500, 'boom'));
+    renderOn('sys_user', 'user_mia');
+    expect(await screen.findByTestId('company-coverage-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('company-coverage')).toBeNull();
   });
 });

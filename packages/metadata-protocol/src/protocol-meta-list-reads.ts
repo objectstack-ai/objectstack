@@ -18,7 +18,7 @@
  * not move.
  */
 
-import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
+import { ITEM_KEY_DISCRIMINATORS, isCodeArtifactBody, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
 import { isListedOwnItemRow, shippedItemsFirst } from './protocol-own-package-item.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -29,6 +29,7 @@ import {
     type ItemLock,
     resolveItemLock,
     resolveOverlayLockLayer,
+    storedRowDocument,
 } from './item-lock.js';
 import { decorateMetadataItem } from './metadata-diagnostics.js';
 import { redactMetadataItem } from './metadata-redaction.js';
@@ -105,6 +106,22 @@ async function effectiveFormList(
  */
 export interface ServedListOptions {
     readonly diagnostics?: boolean;
+    /**
+     * [#46003] For a reader that can say which items it needs only once it sees
+     * them: it is handed the merged items and answers the names to keep. It is
+     * asked where `names` is applied, once every source is merged and before
+     * any item is hidden, locked, governed or redacted, so those steps run for
+     * the kept names alone and every kept item is the whole list's item. Every
+     * item of a kept name is kept, whoever holds it.
+     *
+     * The items are to be read, never changed or served: nothing is hidden or
+     * redacted yet. A throw fails the read. ⛔ Never set from a request: it is
+     * code of this process. A `form` or `view` list, and the `skill` list at the
+     * platform's own address, ignore it and answer every item, as a protocol
+     * that does not know it does; a `doc` list adds the environment's own docs
+     * to the kept ones, as it does with `names`.
+     */
+    readonly namesOf?: (merged: readonly unknown[]) => ReadonlySet<string>;
 }
 
 /** The body of `ObjectStackProtocolImplementation#getMetaItems`; the method's docblock there is its contract. */
@@ -124,9 +141,10 @@ export async function getMetaItems(host: FormReadHost, request: { type: string; 
     // generic read where the list names no package (`readEffectiveFormList`).
     if (canonical.type === 'form') return effectiveFormList(host, canonical, 'served');
     // Inside a form request's reading (`readInFormRequest`), through its scope.
-    // [#45509] …except a list read without its verdicts, which the scope (it
-    // keeps each list once per request) must not hand to a reader of them.
-    const answer = options?.diagnostics === false && canonical.type !== 'view'
+    // [#45509] …except a list read without its verdicts, or [#46003] narrowed
+    // by its reader, which the scope (it keeps each list once per request)
+    // must not hand to a reader of the whole.
+    const answer = (options?.diagnostics === false || options?.namesOf !== undefined) && canonical.type !== 'view'
         ? await host.readFlattenedMetaItems(canonical, 'served', 'effective', undefined, options)
         : await inFormRequestScope(host).readFlattenedMetaItems(canonical, 'served');
     // [ADR-0159 D7] A `view` read serves lists only.
@@ -301,6 +319,28 @@ function disabledHolderListing(
     };
 }
 
+/**
+ * [#46003] The types whose list may leave the stored rows of other names out
+ * before it parses and merges them: each item comes from one name's code item
+ * and rows. ⛔ Never `view`, whose containers expand into items of other names.
+ */
+const NARROWED_AT_THE_ROWS: ReadonlySet<string> = new Set(['object', 'action']);
+
+/**
+ * [#46003] The stored rows that can hold an item of `names`: the merge lists a
+ * row under the `name` its body states, else under the row's own, and keeps
+ * its lock by the row's own. A body that cannot be parsed throws, whatever its
+ * name, as the whole list does: which item it holds is unknown. A row of
+ * another name whose body parses is left out before it is converted, so a
+ * conversion that fails on it fails the whole list and not this one.
+ */
+function rowsNaming(rows: readonly any[], names: ReadonlySet<string>): any[] {
+    return rows.filter((row) => {
+        const body = storedRowDocument(row) as { name?: unknown } | null | undefined;
+        return names.has(row?.name) || names.has(body?.name as string);
+    });
+}
+
 /** The body of `ObjectStackProtocolImplementation#readFlattenedMetaItems`; the method's docblock there is its contract. */
 export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactLockLayerAt' | 'baseServesBundleMember' | 'convertStoredItem' | 'declinesStoredRow' | 'disabledActionsOf' | 'engine' | 'environmentId' | 'expandStoredViewContainers' | 'findEnvironmentRows' | 'flowRegistrationsOf' | 'foldObjectExtendersFromRegistry' | 'getServicesRegistry' | 'governServedObject' | 'hydrateOverlayIntoRegistry' | 'isStoredEntryOfDeclinedName' | 'isUnservedSealedOverlay' | 'isWritablePackage' | 'lookupArtifactItem' | 'namesWithOwnStoredRow' | 'readActiveOverlayRows' | 'readItemActiveRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf' | 'shippingPackagesOf' | 'shipsBundleName' | 'storedOverlayEntries'>, request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
         audience: 'served' | 'execution',
@@ -408,7 +448,9 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             && it !== null && typeof it === 'object' && storedItemPackageId(it) === undefined;
     };
     const environmentOwnDocs = environmentOwnDocNames.size > 0 ? items.filter(servesEnvironmentOwnDoc) : [];
-    items = items.filter((it) => !host.isStoredEntryOfDeclinedName(request.type, it));
+    // [#46003] A code artifact is never such an entry, and that is asked of the
+    // item alone, so it is asked first: the name's half looks each name up.
+    items = items.filter((it) => isCodeArtifactBody(it) || !host.isStoredEntryOfDeclinedName(request.type, it));
 
     // Always consult the DB so metadata persisted by the seeder /
     // bulkRegister shows up even when the registry already has unrelated
@@ -447,7 +489,17 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         // the view containers it expands through the same two calls, so
         // the two doors cannot disagree about which containers are in
         // scope for one caller.
-        const records = await readRows(request);
+        const read = await readRows(request);
+        // [#46003] A list of named objects or actions parses and merges the
+        // rows of those names alone ({@link rowsNaming}) where the rows go no
+        // further. On a kernel with no `environmentId` every row read here is
+        // also registered below, so there the list keeps them all. Whether
+        // the merge runs is asked of the rows read, not of the rows kept: it
+        // also folds the package-less code items of one name into one.
+        const records = request.names !== undefined && !packageId && host.environmentId !== undefined
+            && NARROWED_AT_THE_ROWS.has(request.type)
+            ? rowsNaming(read, new Set(request.names))
+            : read;
         lockRows = packageId ? await readRows({ type: request.type }) : records;
         const standInRows = packageId ? lockRows.filter((row) => (row?.package_id ?? null) === null) : [];
         // [#28409, ADR-0146 D8 item 2] …and a list scoped to a package
@@ -464,7 +516,7 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
         const overrideRows = pairsOfScope.length > 0
             ? lockRows.filter((row) => pairsOfScope.includes(row?.package_id))
             : [];
-        if ((records && records.length > 0) || standInRows.length > 0 || overrideRows.length > 0) {
+        if ((read && read.length > 0) || standInRows.length > 0 || overrideRows.length > 0) {
             const isView = pluralToSingular(request.type) === 'view';
             const overlays = host.storedOverlayEntries(request, records);
             // [#36894] Each parsed row's change time, carried into the merge
@@ -1038,6 +1090,12 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
     // "every item" here either: it keeps none.
     if (request.names !== undefined) {
         const wanted = new Set(request.names);
+        items = (items as any[]).filter((it) => it && typeof it === 'object' && wanted.has((it as any).name));
+    }
+    // [#46003] …and the names an in-process reader picks from the merged items
+    // ({@link ServedListOptions.namesOf}), here for the reason above.
+    if (options?.namesOf !== undefined) {
+        const wanted = options.namesOf(items as readonly unknown[]);
         items = (items as any[]).filter((it) => it && typeof it === 'object' && wanted.has((it as any).name));
     }
 

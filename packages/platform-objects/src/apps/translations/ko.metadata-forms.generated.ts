@@ -541,22 +541,23 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "고유성 범위(ADR-0120)입니다. 설정하지 않으면 고유하지 않습니다. 사용 중단된 단순 true(전역을 의미)는 제공되지 않으며, 이를 가진 색인은 범위를 고를 때까지 그 값을 유지합니다.",
         options: {
           global: "전역 — 설치 전체에서 하나의 보유자, 정확히 이 열들에 대해",
-          organization: "조직 — 조직당 하나의 보유자(드라이버가 조직 열을 앞에 추가)"
+          organization: "조직 — 조직당 하나의 보유자(드라이버가 조직 열을 앞에 추가)",
+          company: "회사 — 회사당 하나의 보유자(각 레코드가 지정한 회사 기준)"
         }
       },
       ownership: {
         label: "소유권",
         helpText: "레코드 소유권 모델입니다. 없으면 user로 해석됩니다.",
         options: {
-          user: "사용자 — 재할당 가능한 owner_id와 owning_business_unit_id",
-          business_unit: "사업 단위 — owning_business_unit_id만, owner_id 없음",
+          user: "사용자 — 재할당 가능한 owner_id와 owning_company_id",
+          business_unit: "사업 단위 — owner_id 없음",
           org: "조직",
           none: "없음 — 레코드별 소유자 없음, 두 기준 모두 없음"
         }
       },
       owningCompany: {
         label: "소속 회사 출처",
-        helpText: "새 레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 레코드를 만들 때 한 번만 읽습니다."
+        helpText: "새 레코드의 회사를 어떤 관련 레코드에서 가져올지 정합니다. 예: { \"inheritFrom\": [\"sales_order\", \"contract\"] }. 이 객체의 해당 조회 필드를 순서대로 확인하여, 값이 있고 그 레코드에 회사가 있는 첫 번째 필드를 사용합니다. 없으면 소유자의 회사를 사용합니다. 설정하지 않으면 세부 레코드는 마스터의 회사를, 그 외 레코드는 소유자의 회사를 따릅니다. 플로우나 훅이 시스템으로 만드는 레코드는 소유자의 회사보다 먼저 그 실행을 일으킨 레코드의 회사를 따릅니다. 레코드를 만들 때 한 번만 읽습니다."
       },
       "owningCompany.inheritFrom": {
         label: "조회 필드",

@@ -77,6 +77,17 @@ const HIDDEN_ICON_LABEL_NOT_FOCUSABLE =
   'group-data-[state=collapsed]:group-data-[collapsible=icon]:invisible ' +
   'group-data-[state=collapsed]:group-data-[collapsible=icon]:transition-[margin,opacity,visibility]';
 
+/**
+ * Where the sidebar sits under the shell's top bar (objectstack#39768). The
+ * desktop sidebar is `fixed` to the viewport, so with its own top and height
+ * its head, the app's logo and title, lies behind the 48 px bar `AppShell`
+ * always draws here. The two numbers are that bar's `h-12`; the pin
+ * `AppSchemaRenderer.belowTopBar-39768` reads both off the drawn elements. The
+ * console's own sidebar carries the same classes (`CONSOLE_BELOW_TOP_BAR` in
+ * `@object-ui/app-shell`, which this package cannot import).
+ */
+const BELOW_TOP_BAR = '!top-12 !h-[calc(100svh-3rem)]';
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -328,10 +339,10 @@ function MobileBottomNav({
   // lights — never a per-type spelling of either. The arguments are the ones
   // `InternalSidebar` hands `NavigationRenderer`: `basePath` and no template
   // context, which `AppSchemaRendererProps` does not carry. The election runs
-  // over the whole tree, as the sidebar's does, so at most one tab lights and
+  // over every entry this person sees, as the sidebar's does, so at most one tab lights and
   // it is the row the sidebar highlights.
   const activeId =
-    resolveActiveNavItem(items, location.pathname, location.search, basePath)?.id ?? null;
+    resolveActiveNavItem(items, location.pathname, location.search, basePath, undefined, guards)?.id ?? null;
 
   return (
     <div
@@ -446,7 +457,7 @@ function InternalSidebar({
   const [searchQuery, setSearchQuery] = useState('');
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="icon" className={BELOW_TOP_BAR}>
       {/* Header: custom slot or default branding */}
       <SidebarHeader>
         {sidebarHeader ?? (

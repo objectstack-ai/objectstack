@@ -541,22 +541,23 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Uniqueness scope (ADR-0120). Unset: not unique. The deprecated bare true (it means global) is not offered; an index that carries it keeps it until you pick a scope.",
         options: {
           global: "Global — one holder across the installation, over exactly these columns",
-          organization: "Organization — one holder per organization (the driver prepends the organization column)"
+          organization: "Organization — one holder per organization (the driver prepends the organization column)",
+          company: "Company — one holder per company, by the company each record names"
         }
       },
       ownership: {
         label: "Ownership",
         helpText: "Record-ownership model. Absent resolves to user.",
         options: {
-          user: "User — reassignable owner_id plus owning_business_unit_id",
-          business_unit: "Business unit — owning_business_unit_id only, no owner_id",
+          user: "User — reassignable owner_id plus owning_company_id",
+          business_unit: "Business unit — no owner_id",
           org: "Organization",
           none: "None — no per-record owner, neither anchor"
         }
       },
       owningCompany: {
         label: "Owning Company",
-        helpText: "Which related records give a new record its company, e.g. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. Read once, when the record is created."
+        helpText: "Which related records give a new record its company, e.g. { \"inheritFrom\": [\"sales_order\", \"contract\"] }: these lookups of this object are asked in order, and the first one that is filled and whose record has a company answers; else the company of the owner is taken. Unset: a detail takes the company of its master, any other record that of its owner. A record that a flow or hook creates as the system takes the company of the record that set it off before that of its owner. Read once, when the record is created."
       },
       "owningCompany.inheritFrom": {
         label: "Lookup fields",

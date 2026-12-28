@@ -13,7 +13,7 @@ import { createClient, type Client, type InStatement, type ResultSet } from '@li
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RemoteUnitPlaces } from './remote-unit-places.js';
 import { MAX_ASKED_BEHIND, MAX_IN_VAIN, MAX_KEPT_ROWS, MAX_ROWS_BEHIND, SCHEMA_QUESTION, UnitReads } from './remote-unit-reads.js';
-import { isUnitStep, RemoteUnit, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
+import { isUnitStep, MAX_READS_TOGETHER, RemoteUnit, type ShortTransaction, type ShortTransactionOptions, type ShortTransactionReading } from './remote-unit.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'turso-32500-reads-'));
 let files = 0;
@@ -444,5 +444,245 @@ describe('[#32500] a schema in which a write reaches more than its table', () =>
     expect(reads.recall([QUOTE])).toBeDefined();
     reads.took([`UPDATE other SET a = 1`], [answer]);
     expect(reads.recall([QUOTE])).toBeUndefined();
+  });
+});
+
+describe('[#46215] reads of one row for other columns', () => {
+  const WHOLE = 'SELECT * FROM "quote" WHERE "id" = ? LIMIT ?';
+  const NAMED = 'SELECT "id", "total" FROM "quote" WHERE "id" = ? ORDER BY "id" ASC LIMIT ?';
+
+  it('take the whole row once, whatever their limit and order, and whether the id is equal or in a list of one', async () => {
+    expect(await rowsOf(run(NAMED, ['q', 1]))).toEqual([{ id: 'q', total: 0 }]);
+    expect(await rowsOf(run('SELECT "total" FROM "quote" WHERE "id" = ?', ['q']))).toEqual([{ total: 0 }]);
+    expect(await rowsOf(run('SELECT "id" FROM "quote" WHERE "id" = ? LIMIT ?', ['q', 7]))).toEqual([{ id: 'q' }]);
+    expect(await rowsOf(run('SELECT "id" FROM "quote" WHERE ("id" IN (?)) ORDER BY "id" ASC LIMIT ?', ['q', 1]))).toEqual([{ id: 'q' }]);
+    expect(await rowsOf(run(QUOTE, ['q']))).toEqual([{ id: 'q', total: 0 }]);
+    expect(sent).toEqual([[WHOLE]]);
+  });
+
+  it('answer as the database does: the names, the places, the number of columns, and a row that may be changed', async () => {
+    const asked = 'SELECT "total", "id" FROM "quote" WHERE "id" = ?';
+    const own = await db.execute({ sql: asked, args: ['q'] });
+    await run(QUOTE, ['q']);
+    const told = await run(asked, ['q']);
+    expect(sent).toHaveLength(1);
+    expect({ columns: told.columns, types: told.columnTypes, rows: told.rows, length: told.rows[0]!.length, first: told.rows[0]![0], second: told.rows[0]![1], keys: Object.keys(told.rows[0]!) })
+      .toEqual({ columns: own.columns, types: own.columnTypes, rows: own.rows, length: 2, first: 0, second: 'q', keys: ['total', 'id'] });
+    (told.rows[0] as Record<string, unknown>).total = 99;
+    expect((await run(asked, ['q'])).rows[0]!.total).toBe(0);
+  });
+
+  it('know that there is no such row', async () => {
+    expect(await rowsOf(run(NAMED, ['none', 1]))).toEqual([]);
+    expect(await rowsOf(run('SELECT "total" FROM "quote" WHERE "id" = ?', ['none']))).toEqual([]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('may ask more of the row, in the same words and with the same values', async () => {
+    const open = (columns: string, id: string) => `SELECT ${columns} FROM "quote" WHERE ((${id}) AND ("total" IN (SELECT "amount" FROM "quote_line" WHERE "quote" = ? OR "amount" = ?)))`;
+    await db.execute(`INSERT INTO quote_line VALUES ('a', 'q', 0)`);
+    expect(await rowsOf(run(open('"id"', '"id" IN (?)'), ['q', 'q', 1]))).toEqual([{ id: 'q' }]);
+    expect(await rowsOf(run(open('"total"', '"id" = ?'), ['q', 'q', 1]))).toEqual([{ total: 0 }]);
+    expect(sent).toHaveLength(1);
+    await run(open('"total"', '"id" = ?'), ['q', 'q', 2]);
+    await run('SELECT "total" FROM "quote" WHERE "id" = ?', ['q']);
+    expect(sent).toHaveLength(3);
+  });
+
+  it.each([
+    ['UPDATE "quote" SET "total" = 6 WHERE "id" = ?', 'of its table'],
+    ['WITH x AS (SELECT 6 AS n) UPDATE quote SET total = (SELECT n FROM x) WHERE id = ?', 'whose table cannot be read'],
+  ])('are asked of the database again after a write: %s', async (write) => {
+    await run(NAMED, ['q', 1]);
+    await run(write, ['q']);
+    expect(await rowsOf(run('SELECT "total" FROM "quote" WHERE "id" = ?', ['q']))).toEqual([{ total: 6 }]);
+    // Asked behind the write (#45880), or by itself: in both cases the database has answered it.
+    expect(sent.slice(1).flat()).toEqual([write, WHOLE]);
+  });
+
+  it('are forgotten by a write that brings nothing along', async () => {
+    await run(NAMED, ['q', 1]);
+    for (let n = 0; n <= MAX_IN_VAIN.wanted; n += 1) await run('UPDATE "quote" SET "total" = ? WHERE "id" = ?', [n, 'q']);
+    sent.length = 0;
+    expect(await rowsOf(run('SELECT "total" FROM "quote" WHERE "id" = ?', ['q']))).toEqual([{ total: MAX_IN_VAIN.wanted }]);
+    expect(sent).toEqual([[WHOLE]]);
+  });
+
+  it.each([
+    ['an expression', 'SELECT "total" + 1 AS "total" FROM "quote" WHERE "id" = ?'],
+    ['a function', 'SELECT upper("id") FROM "quote" WHERE "id" = ?'],
+    ['an aggregate', 'SELECT count(*) FROM "quote" WHERE "id" = ?'],
+    ['another name', 'SELECT "total" AS "id" FROM "quote" WHERE "id" = ?'],
+    ['DISTINCT', 'SELECT DISTINCT "total" FROM "quote" WHERE "id" = ?'],
+    ['a join', 'SELECT "total" FROM "quote" JOIN "quote_line" ON 1 WHERE "id" = ?'],
+    ['an OFFSET', 'SELECT "total" FROM "quote" WHERE "id" = ? LIMIT 1 OFFSET 1'],
+    ['an OR beside the id', 'SELECT "total" FROM "quote" WHERE "id" = ? OR "total" = 0'],
+    ['a name without quotes', 'SELECT total FROM "quote" WHERE "id" = ?'],
+    ['the id without quotes', 'SELECT "total" FROM "quote" WHERE id = ?'],
+    ['a UNION', 'SELECT "total" FROM "quote" WHERE "id" = ? UNION SELECT 1'],
+  ])('with %s go to the database as they are', async (_name, asked) => {
+    await run(QUOTE, ['q']);
+    await run(asked, ['q']).catch(() => undefined);
+    expect(sent.slice(1)).toEqual([[asked]]);
+  });
+
+  it.each([[0], [-1]])('with the limit %i go to the database: the value counts, not the text', async (limit) => {
+    await run(NAMED, ['q', 1]);
+    const { rows } = await run(NAMED, ['q', limit]);
+    expect(rows).toHaveLength(limit === 0 ? 0 : 1);
+    expect(sent).toEqual([[WHOLE], [NAMED]]);
+  });
+
+  it('that asked first with an OR beside the id are not sent wider', async () => {
+    const either = 'SELECT "id" FROM "quote" WHERE ("id" = ?) OR ("total" = ?)';
+    const nested = 'SELECT "id" FROM "quote" WHERE (("id" = ?) AND "total" = ? OR 1)';
+    for (const asked of [either, nested]) expect((await run(asked, ['q', 0])).rows).toHaveLength(2);
+    expect(sent).toEqual([[either], [nested]]);
+  });
+
+  it('answer nothing when an id has two rows, and each is asked as it is', async () => {
+    await db.batch(['CREATE TABLE twice (id TEXT, n INTEGER)', `INSERT INTO twice VALUES ('q', 1), ('q', 2)`]);
+    const asked = 'SELECT "n" FROM "twice" WHERE "id" = ?';
+    expect((await run(asked, ['q'])).rows).toHaveLength(2);
+    expect(sent).toEqual([['SELECT * FROM "twice" WHERE "id" = ? LIMIT ?'], [asked]]);
+    const limited = `${asked} LIMIT ?`;
+    sent.length = 0;
+    expect((await run('SELECT "id" FROM "twice" WHERE "id" = ? LIMIT ?', ['q', 1])).rows).toHaveLength(1);
+    expect((await run(limited, ['q', 1])).rows).toHaveLength(1);
+    expect(sent[sent.length - 1]).toEqual([limited]);
+  });
+
+  it('with a name in other letters are answered by the database', async () => {
+    const asked = 'SELECT "TOTAL" FROM "quote" WHERE "id" = ?';
+    await run(QUOTE, ['q']);
+    expect((await run(asked, ['q'])).rows[0]![0]).toBe(0);
+    expect(sent[sent.length - 1]).toEqual([asked]);
+  });
+
+  it('that name a column the table has not are answered by the database', async () => {
+    const asked = 'SELECT "id", "nothing" FROM "quote" WHERE "id" = ?';
+    const own = await db.execute({ sql: asked, args: ['q'] }).then(({ rows }) => ({ rows }), (error: Error) => ({ message: error.message }));
+    const told = await run(asked, ['q']).then(({ rows }) => ({ rows }), (error: Error) => ({ message: error.message }));
+    expect(told).toEqual(own);
+  });
+});
+
+describe('[#46215] whether a short transaction may have written a table', () => {
+  const wrote = (table = 'sys_approval_request') => unit.handle.mayHaveWritten(table);
+  beforeEach(async () => {
+    await db.execute('CREATE TABLE sys_approval_request (id TEXT PRIMARY KEY)');
+  });
+
+  it('it has not before its first write, nor after one to another table', async () => {
+    expect(wrote()).toBe(false);
+    await run(QUOTE, ['q']);
+    await run(LINE, ['a', 1]);
+    expect([wrote(), wrote('quote_line'), wrote('QUOTE_LINE')]).toEqual([false, true, true]);
+  });
+
+  it.each([
+    'INSERT INTO "sys_approval_request" VALUES (?)',
+    'insert into SYS_APPROVAL_REQUEST values (?)',
+    'INSERT OR IGNORE INTO `sys_approval_request` VALUES (?)',
+    'INSERT INTO main.sys_approval_request VALUES (?)',
+    'WITH x AS (SELECT 1) INSERT INTO sys_approval_request VALUES (?)',
+    'INSERT INTO /* here */ sys_approval_request VALUES (?)',
+  ])('it has from the moment it is handed %s', async (write) => {
+    await run(QUOTE, ['q']);
+    const underWay = run(write, ['r']);
+    expect(wrote()).toBe(true);
+    await underWay;
+    expect(wrote()).toBe(true);
+  });
+
+  it('it has when a part around the write was undone, and when the write was refused', async () => {
+    await run(QUOTE, ['q']);
+    await unit.handle.transaction(async (part) => {
+      await run('INSERT INTO sys_approval_request VALUES (?)', ['r'], part);
+      expect(part.mayHaveWritten('sys_approval_request')).toBe(true);
+      throw new Error('undo');
+    }).catch(() => undefined);
+    expect(wrote()).toBe(true);
+  });
+
+  it('any table, once it wrote one in a schema where a write can reach another', async () => {
+    await db.execute('CREATE TRIGGER t AFTER INSERT ON quote_line BEGIN INSERT INTO sys_approval_request VALUES (NEW.id); END');
+    await run(QUOTE, ['q']);
+    expect(wrote()).toBe(false);
+    await run(LINE, ['a', 1]);
+    expect(wrote()).toBe(true);
+  });
+});
+
+describe('[#46325] reads asked for at the same time', () => {
+  const TOTAL = 'SELECT "total" FROM "quote" WHERE "id" = ? LIMIT ?';
+  const IDS = 'SELECT "id" FROM "quote" ORDER BY "id"';
+  const MISSING = 'SELECT "x" FROM "missing"';
+
+  it('are one request, and each caller gets the answer of their own', async () => {
+    const [quote, lines, ids] = await Promise.all([run(QUOTE, ['r']), run(LINES, ['q']), run(IDS)]);
+    expect(sent).toEqual([[QUOTE, LINES, IDS]]);
+    expect([quote.rows[0]!.id, lines.rows[0]!.s, ids.rows.map(({ id }) => id)]).toEqual(['r', null, ['q', 'r']]);
+  });
+
+  it('also when each has to compute first, but not when one needs the answer of another', async () => {
+    const later = async <T>(read: () => Promise<T>) => { for (let i = 0; i < 50; i += 1) await Promise.resolve(); return read(); };
+    await Promise.all([run(LINES, ['q']), later(() => run(IDS))]);
+    await run(QUOTE, ['q']).then(() => run(LINES, ['r']));
+    expect(sent).toEqual([[LINES, IDS], [QUOTE], [LINES]]);
+  });
+
+  it('answer the later ones as if each had been sent on its own', async () => {
+    // The read by id goes as the whole row, with or without company.
+    const [total] = await Promise.all([run(TOTAL, ['q', 1]), run(IDS)]);
+    expect(total.rows.map((row) => ({ ...row }))).toEqual([{ total: 0 }]);
+    await Promise.all([run(QUOTE, ['q']), run(IDS), run(LINES, ['q'])]);
+    expect(sent).toEqual([['SELECT * FROM "quote" WHERE "id" = ? LIMIT ?', IDS], [LINES]]);
+  });
+
+  it('never go in front of a write that was asked for before them', async () => {
+    await run(LINES, ['r']);
+    const [before, , after] = await Promise.all([run(LINES, ['q']), run(LINE, ['1', 5]), run(LINES, ['q']), run(IDS)]);
+    expect([before.rows[0]!.s, after.rows[0]!.s]).toEqual([null, 5]);
+    expect(sent.map(([first]) => first)).toEqual([LINES, LINES, LINE, IDS]);
+    expect(sent[1]).toEqual([LINES]);
+  });
+
+  it('see a write that ended before they were asked, together as well', async () => {
+    await Promise.all([run(LINES, ['q']), run(IDS)]);
+    await run(LINE, ['1', 5]);
+    const [lines] = await Promise.all([run(LINES, ['q']), run(LINES, ['r'])]);
+    expect(lines.rows[0]!.s).toBe(5);
+  });
+
+  it('of a part and of the code around it are not mixed', async () => {
+    await unit.handle.transaction(async (part) => {
+      await Promise.all([run(LINES, ['q'], part), run(IDS, [], part)]);
+      await run(LINE, ['1', 5], part);
+    });
+    await Promise.all([run(LINES, ['q']), run(QUOTE, ['q'])]);
+    expect(sent.map((request) => request.length)).toEqual([2, 2, 1]);
+    // Undone with its part, for the reads that go together too.
+    await unit.handle.transaction(async (part) => { await run(LINE, ['2', 7], part); throw new Error('no'); }).catch(() => undefined);
+    const [lines] = await Promise.all([run(LINES, ['q']), run(IDS)]);
+    expect(lines.rows[0]!.s).toBe(5);
+  });
+
+  it('are each asked on their own when the database refuses one, and only that caller is refused', async () => {
+    await run(LINE, ['1', 5]);
+    sent.length = 0;
+    const [lines, missing, ids] = await Promise.allSettled([run(LINES, ['q']), run(MISSING), run(IDS)]);
+    expect(missing).toMatchObject({ status: 'rejected', reason: { message: expect.stringContaining('no such table: missing') } });
+    expect([lines, ids]).toMatchObject([{ status: 'fulfilled', value: { rows: [{ s: 5 }] } }, { status: 'fulfilled', value: { rows: [{ id: 'q' }, { id: 'r' }] } }]);
+    expect(sent).toEqual([[LINES, MISSING, IDS], [LINES], [MISSING], [IDS]]);
+    // What the save wrote before is still there.
+    await unit.commit(unit.handle);
+    expect((await db.execute('SELECT amount FROM quote_line')).rows).toMatchObject([{ amount: 5 }]);
+  });
+
+  it('are at most so many in one request', async () => {
+    const answers = await Promise.all(Array.from({ length: MAX_READS_TOGETHER + 3 }, (_, i) => run('SELECT ? AS v', [i])));
+    expect(sent.map((request) => request.length)).toEqual([MAX_READS_TOGETHER, 3]);
+    expect(answers.map(({ rows }) => rows[0]!.v)).toEqual(answers.map((_, i) => i));
   });
 });

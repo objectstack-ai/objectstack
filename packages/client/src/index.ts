@@ -210,6 +210,7 @@ import type {
   AudienceBindingSuggestion,
   AudienceBindingSuggestionSync,
   AutomationResult,
+  CompanyCoverageAnswer,
   DelegableScope,
   EffectiveAccess,
   FlowRuntimeState,
@@ -240,7 +241,7 @@ import type { InstalledPackage } from '@objectstack/spec/kernel';
 // `/api` for the route-ledger resolver; the type lives on the system entry).
 import type { ResolvedBook } from '@objectstack/spec/system';
 import type { ConnectorDescriptor } from '@objectstack/spec/integration';
-import type { ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
+import type { CompanyCoverageRequest, ExplainDecision, ExplainOperation } from '@objectstack/spec/security';
 // [#18728] The identity wires are RELAYED from the spec, not re-declared here
 // (maintainer ruling C, batch #158 item 4). `Invitation` / `Member` /
 // `Organization` are `z.input` of the three published schemas; the schemas
@@ -390,6 +391,111 @@ export interface ChangeOwnerReport {
   notified: boolean;
   /** One outcome per relationship the request named in `cascade`; absent when it named none. */
   cascade?: ChangeOwnerCascadeOutcome[];
+}
+
+/** [#44086] One company a record can be put in. */
+export interface CompanyOption {
+  id: string;
+  name: string;
+}
+
+/** [#44086] Where `data.moveToCompany` moves the records, and what goes along. */
+export interface MoveToCompanyRequest {
+  companyId: string;
+  /** The detail objects, of those the preview lists, whose records of the same company go along. */
+  details?: string[];
+  /** To go on with details an earlier call left behind: the company they are still in, or `null` for none. */
+  from?: string | null;
+}
+
+/** [#44086] What happened to the records of one detail object. */
+export interface MoveToCompanyDetailOutcome {
+  object: string;
+  /** The detail's reference field to its master. */
+  field: string;
+  updated: number;
+  failed: number;
+  failures: Array<{ id: string; code: string; message: string }>;
+  /** Records of the former company this call did not start. */
+  remaining: number;
+  readFailure?: { code: string; message: string };
+}
+
+/** [#44086] `data.moveToCompany`'s answer, with every record that did not move listed by id. */
+export interface MoveToCompanyReport {
+  object: string;
+  field: string;
+  companyId: string;
+  updated: number;
+  /** Records that were in the company already. */
+  unchanged: number;
+  failed: number;
+  failures: Array<{ id: string; code: string; message: string }>;
+  /** Every record that moved, and the company it was in (`null` for none). */
+  moved: Array<{ id: string; from: string | null }>;
+  /** Absent when the request named no `details`. */
+  details?: MoveToCompanyDetailOutcome[];
+}
+
+/** [#44086] What one detail object of the previewed records holds. */
+export interface MoveToCompanyDetailPreview {
+  object: string;
+  label: string;
+  field: string;
+  /** Records in the same company as their master, per company the previewed records are in: these can go along. */
+  byCompany: Array<{ companyId: string | null; count: number }>;
+  /** Records without a company under a master that has one; they stay as they are. */
+  none: number;
+  /** Records of another company than their master's; they stay as they are. */
+  other: number;
+  /** The objects under this one, whose records go along by the same rule. */
+  below: Array<{ object: string; label: string }>;
+}
+
+/** [#44086] `data.previewMoveToCompany`'s answer. */
+export interface MoveToCompanyPreview {
+  object: string;
+  companies: CompanyOption[];
+  /** The records by the company they are in now. */
+  records: Array<{ companyId: string | null; count: number }>;
+  /** Ids the caller's read did not answer. */
+  unavailable: number;
+  details: MoveToCompanyDetailPreview[];
+}
+
+/** [#44086] A business unit as a save would leave it. A member that is left out does not change. */
+export interface UnitCompanyChange {
+  unitId: string;
+  kind?: string;
+  /** The unit above, `null` for none. */
+  parentId?: string | null;
+}
+
+/** [#44086] One difference such a save makes to the company of people and of records. */
+export interface UnitCompanyGroup {
+  /** `unit`: `from` is no company any more, and every record of it is meant. `people`: the records those people own in `from` are. */
+  reason: 'unit' | 'people';
+  from: CompanyOption | null;
+  /** The company after, `null` for none. */
+  to: CompanyOption | null;
+  people: number;
+  /** The departments those people are in, for `people` alone. */
+  unitIds?: string[];
+  /** The records that are meant, by object; `along` names what goes with them and is not counted. */
+  objects: Array<{ object: string; label: string; count: number; along: Array<{ object: string; label: string }> }>;
+}
+
+/** [#44086] `data.previewUnitCompanyChange`'s answer. */
+export interface UnitCompanyPreview {
+  /** The companies after the save. */
+  companies: CompanyOption[];
+  groups: UnitCompanyGroup[];
+}
+
+/** [#44086] `data.defaultCompany`'s answer. */
+export interface DefaultCompany {
+  companyId: string | null;
+  companies: CompanyOption[];
 }
 
 /**
@@ -7216,7 +7322,7 @@ export class ObjectStackClient {
    *
    * The dispatcher accepts the record id either in the URL or in the body;
    * this client always sends it in the body (`{ recordId, params }`), which
-   * both server shapes honor.
+   * both server shapes honor. `opts.browserTimeZone` joins it when given.
    *
    * Result shape is `{ success, data | error }` and this surface does NOT
    * throw — a failed business action is a toast, not a crash.
@@ -7249,11 +7355,18 @@ export class ObjectStackClient {
        * with `409 RESOURCE_CONFLICT` names its holders in `candidates`. A
        * namespace the router would not read as one (malformed, or `global`)
        * is refused before any request, as `success: false`.
+       *
+       * [#41475] `opts.browserTimeZone` is the IANA time zone of the person the
+       * call is made for (`Asia/Singapore`). An action whose target reads
+       * `${ctx.browserTimeZone}` needs it, and the server has no other source
+       * for it. In a browser it is
+       * `Intl.DateTimeFormat().resolvedOptions().timeZone`. A value not shaped
+       * like an IANA name fails the call; omitted, none is sent.
        */
       invoke: async <T = any>(
           objectName: string,
           actionName: string,
-          opts?: { recordId?: string; params?: Record<string, unknown> } & QualifiedAddressOptions,
+          opts?: { recordId?: string; params?: Record<string, unknown>; browserTimeZone?: string } & QualifiedAddressOptions,
       ): Promise<ActionInvokeResult<T>> => {
           try {
               const qualifier = actionsQualifier(opts);
@@ -7261,7 +7374,11 @@ export class ObjectStackClient {
                   `${this.baseUrl}/api/v1/actions${qualifier}/${encodeURIComponent(objectName)}/${encodeURIComponent(actionName)}`,
                   {
                       method: 'POST',
-                      body: JSON.stringify({ recordId: opts?.recordId, params: opts?.params ?? {} }),
+                      body: JSON.stringify({
+                          recordId: opts?.recordId,
+                          params: opts?.params ?? {},
+                          ...(opts?.browserTimeZone ? { browserTimeZone: opts.browserTimeZone } : {}),
+                      }),
                   },
               );
               return normalizeActionResult<T>(await this.unwrapResponse<any>(res));
@@ -7291,7 +7408,7 @@ export class ObjectStackClient {
        */
       invokeGlobal: async <T = any>(
           actionName: string,
-          opts?: { recordId?: string; params?: Record<string, unknown> } & QualifiedAddressOptions,
+          opts?: { recordId?: string; params?: Record<string, unknown>; browserTimeZone?: string } & QualifiedAddressOptions,
       ): Promise<ActionInvokeResult<T>> => {
           return this.actions.invoke<T>('global', actionName, opts);
       },
@@ -7463,6 +7580,22 @@ export class ObjectStackClient {
               `${this.baseUrl}/api/v1/security/users/${encodeURIComponent(userId)}/effective-access`,
           );
           return this.unwrapResponse<EffectiveAccess>(res);
+      },
+
+      /**
+       * ADR-0117 D6 — which companies the posts of the caller's organization
+       * cover: `unitIds` for posts held at a business unit, `userIds` for what
+       * a person holds without one (at most 200 of each). `coverage: null` is
+       * "not told" (the caller may not read that unit or that person's
+       * access), never "covers none". It describes; the server allows and
+       * refuses nothing by it.
+       */
+      describeCompanyCoverage: async (request: CompanyCoverageRequest): Promise<CompanyCoverageAnswer> => {
+          const res = await this.fetch(`${this.baseUrl}/api/v1/security/company-coverage`, {
+              method: 'POST',
+              body: JSON.stringify(request),
+          });
+          return this.unwrapResponse<CompanyCoverageAnswer>(res);
       },
 
       /**
@@ -9156,6 +9289,71 @@ export class ObjectStackClient {
     },
 
     /**
+     * [#44086] Move up to 500 records to another company of the organization:
+     * `POST /data/:object/move-company`. Each moves by its own update as the
+     * caller, which needs the transfer grant on it, and the answer lists every
+     * record that did not move with its code and sentence. `details` names the
+     * detail objects whose records of the same company go along; the others keep
+     * their company. Where `details[].remaining` is not zero, ask again for the
+     * moved records of one former company with `from` set to it. A move changes
+     * nobody's access.
+     */
+    moveToCompany: async (object: string, ids: string[], request: MoveToCompanyRequest): Promise<MoveToCompanyReport> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company`,
+            { method: 'POST', body: JSON.stringify({ ...request, ids }) },
+        );
+        return this.unwrapResponse<MoveToCompanyReport>(res);
+    },
+
+    /**
+     * [#44086] What moving these records would change, and the companies on
+     * offer: `POST /data/:object/move-company/preview`. Writes nothing. Every
+     * count is of what the caller can read.
+     */
+    previewMoveToCompany: async (object: string, ids: string[]): Promise<MoveToCompanyPreview> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company/preview`,
+            { method: 'POST', body: JSON.stringify({ ids }) },
+        );
+        return this.unwrapResponse<MoveToCompanyPreview>(res);
+    },
+
+    /**
+     * [#44086] The company a new record would be given if the create named none
+     * (`null` for none), and the companies to choose from:
+     * `POST /data/:object/move-company/default`. `record` holds the values the
+     * form has so far. Writes nothing; the create takes the choice as
+     * `owning_company_id`.
+     */
+    defaultCompany: async (object: string, record: Record<string, unknown>): Promise<DefaultCompany> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/move-company/default`,
+            { method: 'POST', body: JSON.stringify({ record }) },
+        );
+        return this.unwrapResponse<DefaultCompany>(res);
+    },
+
+    /**
+     * [#44086] What saving another kind or another parent of business units
+     * would do to the company of people and of records:
+     * `POST /data/sys_business_unit/company-change/preview`. Writes nothing.
+     * Every count is of what the caller can read. The records keep their company
+     * until somebody moves them with `moveToCompany`.
+     */
+    previewUnitCompanyChange: async (changes: UnitCompanyChange[]): Promise<UnitCompanyPreview> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/sys_business_unit/company-change/preview`,
+            { method: 'POST', body: JSON.stringify({ changes }) },
+        );
+        return this.unwrapResponse<UnitCompanyPreview>(res);
+    },
+
+    /**
      * [#26594] The field projection of ONE record —
      * `GET /data/:object/:id/field-access`, declared by
      * `GetRecordFieldAccessResponseSchema` (`@objectstack/spec/api`): the
@@ -9236,6 +9434,9 @@ export class ObjectStackClient {
      * `filter` is JSON-encoded into the query; `orderby` accepts the
      * `field:dir,field2:dir` shorthand or an object. (#3587 gap closure)
      *
+     * `fileNamePrefix` is the first part of the file's name, in the place of
+     * the object's label; the time stamp and the ending stay. (#46199)
+     *
      * A query longer than {@link MAX_EXPORT_QUERY_LENGTH} characters goes to
      * `POST /data/:object/export` instead, the same parameters in its body: a
      * server or a proxy refuses an address that long. (#44103)
@@ -9248,6 +9449,7 @@ export class ObjectStackClient {
             filter?: any;
             orderby?: string | Record<string, 'asc' | 'desc'>;
             header?: boolean;
+            fileNamePrefix?: string;
         },
     ): Promise<Response> => {
         const route = this.getRoute('data');
@@ -9261,6 +9463,7 @@ export class ObjectStackClient {
             params.set('orderby', typeof opts.orderby === 'string' ? opts.orderby : JSON.stringify(opts.orderby));
         }
         if (opts?.header !== undefined) params.set('header', String(opts.header));
+        if (opts?.fileNamePrefix !== undefined) params.set('fileNamePrefix', opts.fileNamePrefix);
         const qs = params.toString();
         if (qs.length > MAX_EXPORT_QUERY_LENGTH) {
             return this.fetch(`${this.baseUrl}${route}/${encodeURIComponent(object)}/export`, {

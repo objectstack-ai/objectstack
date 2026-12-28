@@ -114,8 +114,13 @@ Standardized answers to the recurring ambiguous cases:
   `groupBy` (`INVALID_FIELD`; no per-member buckets); so is a `formula` (at a
   dataset's compile, `DATASET_INVALID`). One widget per member, filtered
   `{ tags: { $contains: 'urgent' } }`, or a single-value axis.
-- **Filter by a parent's attribute** → a **dimension** (guaranteed to join); a
-  lookup-path *filter* is not a reliable analytics-path construct.
+- **Filter by a parent's attribute** → the parent in `include`, then a `filter` on
+  the dataset, a widget or one measure: nested, `{ movement: { type: 'issue' } }`,
+  or dotted, `{ 'movement.type': 'issue' }`. A row with no parent, or one the
+  reader may not read, is left out, under `$ne` too. Negate with `$ne`: an outer
+  `$not` counts such rows (nested) or may be refused (dotted). A dotted dataset or
+  measure filter ends that number's drilldown. A direct `/analytics/query` may
+  refuse either in a measure.
 - **Filter on a `formula` field** → refused at validate, build and publish in a
   dataset's, measure's or widget's `filter`, a dashboard filter's effective field and
   a report's `runtimeFilter` (`…-filter-field-virtual`): no stored column. Filter
@@ -128,7 +133,7 @@ Standardized answers to the recurring ambiguous cases:
 naming one is a reuse/governance call (canonical/shared metric, RLS, shared
 labels/formats → `defineDataset`). Level B only surfaces in Studio previews
 and hand-coded react-page `<ObjectChart>` blocks (a single-object inline
-`aggregate`, no dataset binding).
+`aggregate`, or a named `dataset`).
 
 - **The two paths key their result rows differently — this is the #1 way a
   chart renders blank.** A DATASET returns rows keyed by the declared measure
@@ -369,19 +374,14 @@ const options: DashboardWidget['options'] = { sortBy: 'revenue_sum', sortOrder: 
 
 ### Drilldown
 
-* **`table` / `pivot` widgets drill through.** Clicking an aggregated table row
-  or pivot cell opens a side drawer of the *exact* underlying records. No
-  per-widget config.
-* **The drawer drills to record.** Any row in it opens that record's detail.
-* **Escape hatch — "Open in list →".** The drawer header offers a link to the
-  object's *full* list page (sort / bulk-select / export / shareable URL),
-  scoped by the same drill filter. Today a relationship-path dimension
-  (`account.industry`) gets the drawer only, no link.
-* **`metric` / `chart` widgets are not click-drillable** in the dataset form
-  (aggregate only; `compareTo` still applies).
+Automatic, no config: a click on a number opens the records behind it in a
+dialog; a record's name opens its page. Clickable: a `metric` tile, a
+`table` row, a `pivot` cell, a chart's bar, point, slice or flow (not `radar`).
+Not clickable: a derived measure, or one whose own `filter` or its dataset's
+is dotted.
 
-**Reports drill the same way.** A `summary` / `matrix` report (`drilldown`
-defaults `true`) opens the identical drawer on row/cell click.
+**Reports drill the same way**: a `summary` / `matrix` report (`drilldown`
+defaults `true`), on a row or cell.
 
 ---
 

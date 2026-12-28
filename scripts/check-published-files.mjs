@@ -340,6 +340,7 @@ const EXTRA_ENTRIES = {
     'src/data/api-operation-vocabulary.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/data/tenancy-disabled.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/security/explain-batch-limit.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/security/company-coverage-limit.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/shared/snake-case-identifier.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/ui/bulk-confirm-roots.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/ui/list-view-default-page-size.ts': SPEC_ZOD_FREE_HELPER_REASON,

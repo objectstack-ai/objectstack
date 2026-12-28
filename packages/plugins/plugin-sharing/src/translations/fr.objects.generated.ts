@@ -220,7 +220,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       object_name: {
         label: "Objet",
-        help: "Nom court de l’objet de l’enregistrement partagé (p. ex. ai_conversation, contracts_contract)"
+        help: "L’objet auquel appartient l’enregistrement partagé."
       },
       record_id: {
         label: "Enregistrement",

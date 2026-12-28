@@ -4,9 +4,11 @@
  * The package list for a page that needs no manifest whole (objectstack#42688,
  * #43261). It asks `GET /api/v1/packages/summary`
  * (`ListPackageSummariesResponseSchema`), whose rows carry
- * `manifest.{id,name,scope,namespace,version}`, `writable` and, on a package
- * that restricts its types, `admittedTypes`, instead of the full list, which
- * carries every manifest whole. Two shapes of one read:
+ * `manifest.{id,name,scope,namespace,version,type,dependencies}`, the row's
+ * `source`, `status` and `enabled`, the server's `writable`, `disableable` and
+ * `uninstallable` and, on a package that restricts its types,
+ * `admittedTypes`, instead of the full list, which carries every manifest
+ * whole. Two shapes of one read:
  *
  *  - {@link fetchPackageSummaries}: the packages offered to an author, the
  *    kernel ones left out, as `fetchPackages` answers them;
@@ -14,8 +16,10 @@
  *    kernel ones included. Whether an id is installed, what an open package
  *    is, and what a base's pair or version is are asked of it.
  *
- * A page that needs `dependencies`, `description`, `enabled` or `source` reads
+ * A page that needs a `description` or a manifest whole reads
  * `fetchListedPackageManifests` (`packages-io.ts`), whose docblock names each.
+ * Setup → Installed Apps draws its list from the same door
+ * (`metadata-admin/packageListRead.ts`, objectstack#44850).
  *
  * ## Never the list from before a write
  *

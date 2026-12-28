@@ -300,8 +300,37 @@ describe('DataEventSchema', () => {
 
     it('is the only member added — every pre-existing member is still declared', () => {
       expect(Object.keys(DataEventSchema.shape).sort()).toEqual([
-        'after', 'before', 'changes', 'id', 'object', 'organizationId', 'recordId', 'timestamp', 'type', 'userId',
+        'after', 'before', 'changes', 'id', 'object', 'organizationId', 'owningCompanyId', 'recordId', 'timestamp',
+        'type', 'userId',
       ]);
+    });
+  });
+
+  // [ADR-0117] The company the record belongs to, for a consumer that routes by
+  // company. Absent for a record without one, so an organization that has no
+  // companies gets the event it got before the member existed.
+  describe('owningCompanyId', () => {
+    const base = {
+      id: '4b4720e8-97c3-4a12-9b70-b70a3d2314a8',
+      type: 'data.record.deleted',
+      object: 'invoice',
+      recordId: 'rec_1',
+      timestamp: '2026-12-27T00:00:00.000Z',
+    } as const;
+
+    it('is carried through as sent, and is not put on an event sent without it', () => {
+      expect(DataEventSchema.parse({ ...base, owningCompanyId: 'bu_east' }).owningCompanyId).toBe('bu_east');
+      expect(DataEventSchema.parse(base)).not.toHaveProperty('owningCompanyId');
+    });
+
+    it.each([['null', null], ['the empty string', ''], ['a number', 42]])('refuses %s: a record without a company has no key', (_case, value) => {
+      const result = DataEventSchema.safeParse({ ...base, owningCompanyId: value });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.path)).toEqual([['owningCompanyId']]);
+    });
+
+    it('is no member of the bulk event, which names no record', () => {
+      expect('owningCompanyId' in BulkDataEventSchema.shape).toBe(false);
     });
   });
 });

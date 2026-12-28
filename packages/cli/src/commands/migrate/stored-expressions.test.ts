@@ -64,6 +64,7 @@ const RUN_TIMEOUT = 60_000;
 /** The engine surface the command checks before it runs, and one loaded app object. */
 const engine = {
   computeStoredExpressionsOver: async () => [],
+  getObject: () => undefined,
   getConfigs: () => ({ contract: {}, sys_user: {} }),
 };
 

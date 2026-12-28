@@ -52,15 +52,25 @@ import { validateRecordInScope, normalizeBlankTypedValues, normalizeNumericStrin
 import { evaluateValidationRules, hasParentScopedRequiredWhen, stripReadonlyFields, stripReadonlyWhenFields, stripRuntimeOwnedFields } from './validation/rule-validator.js';
 import { createBatchSummaryAccumulator } from './summary-batch-accumulation.js';
 import { attachInsertSummaryDependents } from './engine-update.js';
-import { formulaValuesFor, hookMatchesObject } from './engine-top-level.js';
+import {
+  applyStoredExpressionsToPatch, autonumberFieldNames, computeStoredExpressions, formulaValuesFor, hookMatchesObject,
+  planStoredExpressions, replacedStoredExpressionFields, storedExpressionsReading,
+} from './engine-top-level.js';
+import type { FormulaPlanEntry, StoredExpressionServing } from './engine-top-level.js';
+import { withoutAwaitedNumberFaults } from './autonumber-reader-faults.js';
+import { AwaitedRequirements } from './autonumber-required-readers.js';
+import { insertRowBlanks, storedRowBlanks } from './declared-fields.js';
+import { declaredOptionLabels } from './formula-option-labels.js';
+import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
 import { resolveMasterDetailRelation } from './master-detail.js';
 import { assertRecordCurrencyCodes, CURRENCY_CODE_REQUIRED_CODE, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs, RecordCurrencyCodeRequiredError, touchesRecordCurrency } from './validation/record-currency-code.js';
 import { assertUnitCodes, isUnitCodeRefusal, organizationUnitRowsOf, readOrganizationUnits, touchesUnitCodes, UNIT_CODE_REQUIRED_CODE } from './validation/unit-code-membership.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
-import { isHomeAmountRefusal } from './home-amount-projection.js';
+import { homeAmountOutputs, homeAmountsTouched, isHomeAmountRefusal, planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
+import { fieldsMovedBy, planComputedSteps, planConversions, type Conversions } from './computed-write-steps.js';
 import { treeParentGuard } from './tree-parent-cycle.js';
 import { judgeNamedOwningCompany } from './owning-company-stamp.js';
-import { isBaseQuantityRefusal, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
+import { baseQuantitiesTouched, baseQuantityOutputs, isBaseQuantityRefusal, planBaseQuantities, projectBaseQuantitiesOntoPatch, projectBaseQuantitiesOntoRows, StaleUnitFactorError, UNIT_FACTOR_MISSING_CODE } from './base-quantity-projection.js';
 import { masterDetailHeadersCallerReads, referencesBesideStoredMembers, referencesCheckedBeforeRules } from './engine-referential-integrity.js';
 import { BatchReferenceAnswers } from './reference-check-batch.js';
 import { resolveEngineUpdateDispatch, type EngineUpdateDispatchData } from './engine-update-dispatch.js';
@@ -188,6 +198,126 @@ function addedReferences(
     if (left.length < members.length) added[name] = left;
   }
   return added;
+}
+
+/**
+ * [#46079] Put the stored computed fields on `rows` as the write puts them on
+ * the row it stores, so that `required` and the rules judge that value and a
+ * value the caller sent for such a field never stands. Everything is the
+ * write's: the plan, `computeStoredExpressions`, the door that serves the hop,
+ * and the two passes, which matter where one computed field reads another.
+ * An update is computed over its stored row with the patch laid over it.
+ *
+ * A field is left out of the row, and so not judged, where the answer would
+ * tell this caller about a value that is not theirs to read, or where there is
+ * no row to compute over:
+ *  - it reads a column of the stored row in `withheld`, itself or through a
+ *    conversion this row makes. The write computes it from the full row, so
+ *    the preview may accept what the write refuses;
+ *  - it reads through a reference and the caller may not write (`mayWrite`);
+ *  - an update holds no stored row here;
+ *  - a conversion it reads is refused.
+ *
+ * [#46080] A home amount or a base quantity one of them reads is converted
+ * first, in the write's order (`computed-write-steps.ts`), and put on the row
+ * beside it: a rule that compares the two sees the pair the write stores.
+ *
+ * Answers, per row, the fields whose sent value the write would replace, and
+ * the refusal of a conversion made here.
+ */
+async function computePreviewedExpressions(
+  host: Pick<ValidateHost, 'facade' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'homeAmountServing' | '_registry' | 'find'>,
+  plan: FormulaPlanEntry[],
+  write: {
+    object: string; schema: any; mode: 'insert' | 'update'; context: ExecutionContext | undefined; mayWrite: boolean;
+    permissionResolution: ReturnType<ObjectQL['permissionResolution']>; onFault: StoredExpressionServing['onFault'];
+  },
+  rows: Record<string, unknown>[],
+  storedRows: ReadonlyArray<Record<string, unknown> | undefined>,
+  withheld: ReadonlyArray<readonly string[]>,
+  suppliedRows: ReadonlyArray<Record<string, unknown>>,
+  skip: (i: number) => boolean,
+): Promise<{ replaced: string[][]; refusals: unknown[] }> {
+  const { object, schema, mode, context } = write;
+  const names = new Set(plan.map((entry) => entry.name));
+  const serving: StoredExpressionServing = {
+    permissionsFor: (part, records) => host.resolveFormulaPermissions(object, part, records, context, write.permissionResolution),
+    relatedFor: (part, records) => host.resolveFormulaRelated(schema, part, records, context),
+    optionLabelsFor: (part) => declaredOptionLabels(schema, part),
+    workCalendarsFor: (part, records) => formulaWorkCalendarsFor(host.facade, part, records, context),
+    blanks: mode === 'update' ? storedRowBlanks(schema) : insertRowBlanks(schema, [
+      ...homeAmountOutputs(planHomeAmounts(schema)), ...baseQuantityOutputs(planBaseQuantities(schema)),
+    ]),
+  };
+  // The write's first pass is silent. Without it the answer is the same where no computed field reads another.
+  const sinks = storedExpressionsReading(plan, names).length > 0 ? [undefined, write.onFault] : [write.onFault];
+  const steps = planComputedSteps(plan, schema);
+  const conversions = planConversions(schema);
+  const refusals: unknown[] = [];
+  const hops = write.mayWrite ? [] : plan.flatMap((entry) => [...(entry.hops?.keys() ?? [])]);
+  const sent = rows.slice();
+  // Rows that compute the same fields are computed together, so a hop is read once for all of them.
+  const together = new Map<string, { part: FormulaPlanEntry[]; at: number[] }>();
+  const judged = rows.map((row, i): FormulaPlanEntry[] => {
+    if (skip(i)) return [];
+    const unread = new Set([...hops, ...(withheld[i] ?? []).filter((name) => !names.has(name) && !(name in row))]);
+    // An update makes the conversions its row moves; the result of any other is read as stored.
+    const written = Object.fromEntries([...fieldsMovedBy(Object.keys(row), plan, conversions)].map((name) => [name, true]));
+    const unknown = fieldsMovedBy(unread, plan, mode === 'insert' ? conversions : {
+      homeAmounts: homeAmountsTouched(conversions.homeAmounts, written), baseQuantities: baseQuantitiesTouched(conversions.baseQuantities, written),
+    });
+    const left = mode === 'update' && !storedRows[i] ? plan : plan.filter((entry) => unknown.has(entry.name));
+    rows[i] = { ...row };
+    for (const { name } of left) delete rows[i]![name];
+    const part = plan.filter((entry) => !left.includes(entry));
+    const key = part.map((entry) => entry.name).join();
+    if (!together.has(key)) together.set(key, { part, at: [] });
+    together.get(key)!.at.push(i);
+    return part;
+  });
+  const image = (i: number): Record<string, unknown> => ({ ...storedRows[i], ...rows[i] });
+  const compute = async (part: FormulaPlanEntry[], at: number[], onFault: StoredExpressionServing['onFault']): Promise<void> => {
+    const computed = await computeStoredExpressions(part, at.map(image), context, { ...serving, onFault });
+    at.forEach((i, k) => {
+      if (mode === 'update') applyStoredExpressionsToPatch(rows[i]!, computed[k]!, storedRows[i]);
+      else Object.assign(rows[i]!, computed[k]);
+    });
+  };
+  const homeServing = host.homeAmountServing(context);
+  const door = {
+    readUnitRows: organizationUnitRowsOf({ _registry: host._registry, find: (o, q) => host.find(o, q as never) }, context as Record<string, unknown> | undefined),
+    organizationOf: (row: Record<string, unknown>) => ObjectQLStatics.homeAmountOrganizationOf(row, context),
+  };
+  const convert = async ({ homeAmounts, baseQuantities }: Conversions, i: number): Promise<void> => {
+    const row = { ...rows[i]! };
+    const converted = mode === 'insert' ? homeAmounts : homeAmountsTouched(homeAmounts, row);
+    if (converted.length > 0) {
+      Object.assign(row, await projectHomeAmounts(converted, { ...storedRows[i], ...row }, homeServing, {
+        object, operation: mode, organizationId: door.organizationOf({ ...storedRows[i], ...row }), recordId: storedRows[i]?.id,
+      }));
+    }
+    if (mode === 'insert') await projectBaseQuantitiesOntoRows(object, schema, [row], door, undefined, undefined, baseQuantities);
+    rows[i] = mode === 'insert' ? row : await projectBaseQuantitiesOntoPatch(object, schema, row, async () => [storedRows[i]], door, baseQuantities);
+  };
+  for (const { part, at } of together.values()) {
+    const first = steps.first.filter((entry) => part.includes(entry));
+    for (const onFault of first.length > 0 ? sinks : []) await compute(first, at, onFault);
+    let open = at;
+    for (const [r, round] of steps.rounds.entries()) {
+      const waiting = steps.rounds.slice(r).flatMap((later) => later.expressions).filter((entry) => part.includes(entry));
+      if (waiting.length === 0) break;
+      for (const i of open) {
+        // The refusal is the row's answer, given where the row is judged.
+        await convert(round, i).catch((refusal: unknown) => {
+          refusals[i] = refusal;
+          for (const { name } of waiting) delete rows[i]![name];
+        });
+      }
+      open = open.filter((i) => refusals[i] === undefined);
+      await compute(round.expressions.filter((entry) => part.includes(entry)), open, write.onFault);
+    }
+  }
+  return { refusals, replaced: judged.map((part, i) => replacedStoredExpressionFields(part.filter(({ name }) => name in rows[i]!), suppliedRows[i], sent[i], [rows[i]!])) };
 }
 
 /** The body of `ObjectQL#validate`; the method's docblock there is its contract. */
@@ -435,26 +565,6 @@ export async function validate(
     wallRefusals[rowIndex] = refusalIn(storedImageVerdicts?.[k]);
   });
 
-  const onFieldsDropped = options?.onFieldsDropped;
-  if (typeof onFieldsDropped === 'function') {
-    // [#25062] A row the wall refuses drops nothing: the write that refuses
-    // it reports no drop. So the batch union is the admitted rows' alone.
-    const admittedTook = (perRow: readonly (readonly string[])[], key: string) =>
-      perRow.some((taken, i) => !wallRefusals[i] && taken.includes(key));
-    const drops = droppedFieldEvents(
-      object,
-      computedStrip.dropped.filter((key) => admittedTook(computedStrip.droppedPerRow, key)),
-      readonlyDropped.filter((key) => admittedTook(readonlyDroppedPerRow, key)),
-    );
-    for (const drop of drops) {
-      try {
-        onFieldsDropped(drop);
-      } catch (err) {
-        this.logger.warn('onFieldsDropped listener threw — ignored', { object, error: err });
-      }
-    }
-  }
-
   // Resolved once for the whole set, exactly as the write path resolves them
   // once per batch — this is the "same posture as the real write" guarantee.
   const mediaValueShapeStrict = await this.mediaValueShapeStrictFor(schemaForValidation);
@@ -508,9 +618,12 @@ export async function validate(
   const storedRows: Array<Record<string, unknown> | undefined> = [];
   // The by-id address each stored row was read from, for a refusal that names the record.
   const storedIds: unknown[] = [];
+  // The columns of each stored row the read door did not serve this caller as stored.
+  const withheldColumns: string[][] = [];
   for (const submitted of submittedRows) {
     let stored: Record<string, unknown> | undefined;
     let storedId: unknown;
+    let withheld: string[] = [];
     if (mode === 'update' && submitted && typeof submitted === 'object') {
       const dispatch = resolveEngineUpdateDispatch(submitted as EngineUpdateDispatchData, undefined);
       if (dispatch.kind === 'by-id') {
@@ -530,12 +643,75 @@ export async function validate(
               stored[key] = value;
             }
           }
+          withheld = Object.keys(prior).filter((key) => !(key in stored!));
         }
       }
     }
     storedRows.push(stored);
     storedIds.push(storedId);
+    withheldColumns.push(withheld);
   }
+  // ⛔ Behind the caller's own create/update gate — see
+  // {@link registerWriteGateProbe}. A caller the probe refuses gets NO
+  // elevated read: `related` stays unresolved, and a traversing rule then
+  // refuses, which is the fail-closed direction and is honest about what it
+  // did not evaluate.
+  // ⛔ `submittedRows`, not `rows`: the gate's field-level arm judges WHICH
+  // FIELDS THE CALLER WROTE, and `rows` has already been through the strips,
+  // `applyFieldDefaults` / `initializeSummaryFields` above. Handing it the
+  // defaulted image would offer the plugin keys the caller never sent — the
+  // exact reading the middleware avoids by gating on `opCtx.data`, which is
+  // the raw payload (defaults are resolved inside the executor, under it).
+  // [#20805] Nor the stripped `rawRows`: the middleware runs BEFORE the
+  // write's computed-field door, so it judges the caller's keys as sent.
+  // [#44848] Both the gate and the read take the rows not refused above: one
+  // refused row is no reason to leave the others unresolved, and nothing is
+  // read for it.
+  const notRefused = (_: unknown, i: number) => !wallRefusalOf(i);
+  const mayWrite = this._writeGateProbe
+    ? await this._writeGateProbe(object, mode, options?.context, submittedRows.filter(notRefused)).catch(() => false)
+    : true;
+  const appMayFill = appMayFillBlanks(this, object, mode, options?.context);
+  // [#46079] The stored computed fields, before anything reads the rows as the
+  // write would store them. The plan of an object that declares none is empty,
+  // and nothing below runs or is read for it. Where a hook may still fill an
+  // input, a fault is not the write's answer, so it is not reported.
+  const storedExpressionPlan = planStoredExpressions(schemaForValidation);
+  const faultSink = appMayFill || !mayWrite ? undefined : this.facade['formulaFaultSink'](object);
+  const { replaced: expressionReplacedPerRow, refusals: conversionRefusals } = storedExpressionPlan.length === 0 ? { replaced: [], refusals: [] } : await computePreviewedExpressions(this, storedExpressionPlan, {
+    object, schema: schemaForValidation, mode, context: options?.context, mayWrite, permissionResolution,
+    onFault: faultSink && mode === 'insert' ? withoutAwaitedNumberFaults(faultSink, storedExpressionPlan, schemaForValidation) : faultSink,
+  }, rows, storedRows, withheldColumns, rawRows, (i) => wallRefusalOf(i) !== undefined);
+  // [#45535] A record number is issued after the write validates, so a required
+  // field that waits for one is not refused here. The insert's own condition.
+  // The driver is asked only for an object where a computed field reads a number.
+  const readsNumber = mode === 'insert' && storedExpressionsReading(storedExpressionPlan, autonumberFieldNames(schemaForValidation)).length > 0;
+  const numbering = readsNumber ? this.getDriver(object) as any : undefined;
+  const awaitedRequirements = numbering === undefined ? undefined : AwaitedRequirements.of(
+    schemaForValidation, storedExpressionPlan, numbering.supports?.autonumber !== true || typeof numbering.issueAutonumbers === 'function', messages,
+  );
+
+  const onFieldsDropped = options?.onFieldsDropped;
+  if (typeof onFieldsDropped === 'function') {
+    // [#25062] A row the wall refuses drops nothing: the write that refuses
+    // it reports no drop. So the batch union is the admitted rows' alone.
+    const admittedTook = (perRow: readonly (readonly string[])[], key: string) =>
+      perRow.some((taken, i) => !wallRefusals[i] && taken.includes(key));
+    const drops = droppedFieldEvents(
+      object,
+      computedStrip.dropped.filter((key) => admittedTook(computedStrip.droppedPerRow, key)),
+      readonlyDropped.filter((key) => admittedTook(readonlyDroppedPerRow, key)),
+      [...new Set(expressionReplacedPerRow.flat())],
+    );
+    for (const drop of drops) {
+      try {
+        onFieldsDropped(drop);
+      } catch (err) {
+        this.logger.warn('onFieldsDropped listener threw — ignored', { object, error: err });
+      }
+    }
+  }
+
   // The merged view each rule evaluates, and the one the reference reads
   // below key on: the write reads a traversed FK off the same merge
   // (`updateView` in `update()`), so a FK the patch omits resolves from the
@@ -587,26 +763,7 @@ export async function validate(
   // related row for it — and since the caller-write strips run above, the
   // preview's `rows` have lost it too, and a traversing rule answers the
   // same way on both.
-  // ⛔ Behind the caller's own create/update gate — see
-  // {@link registerWriteGateProbe}. A caller the probe refuses gets NO
-  // elevated read: `related` stays unresolved, and a traversing rule then
-  // refuses, which is the fail-closed direction and is honest about what it
-  // did not evaluate.
-  // ⛔ `submittedRows`, not `rows`: the gate's field-level arm judges WHICH
-  // FIELDS THE CALLER WROTE, and `rows` has already been through the strips,
-  // `applyFieldDefaults` / `initializeSummaryFields` above. Handing it the
-  // defaulted image would offer the plugin keys the caller never sent — the
-  // exact reading the middleware avoids by gating on `opCtx.data`, which is
-  // the raw payload (defaults are resolved inside the executor, under it).
-  // [#20805] Nor the stripped `rawRows`: the middleware runs BEFORE the
-  // write's computed-field door, so it judges the caller's keys as sent.
-  // [#44848] Both the gate and the read take the rows not refused above: one
-  // refused row is no reason to leave the others unresolved, and nothing is
-  // read for it.
-  const notRefused = (_: unknown, i: number) => !wallRefusalOf(i);
-  const mayWrite = this._writeGateProbe
-    ? await this._writeGateProbe(object, mode, options?.context, submittedRows.filter(notRefused)).catch(() => false)
-    : true;
+  // ⛔ Behind the caller's own create/update gate (`mayWrite`, above).
   const previewRelatedForRow = mayWrite
     ? await this.resolvePredicateRelated(schemaForValidation, judgedViews.filter(notRefused), options?.context)
     : () => undefined;
@@ -635,7 +792,6 @@ export async function validate(
     );
   }
 
-  const appMayFill = appMayFillBlanks(this, object, mode, options?.context);
   const declaredFields = ((schemaForValidation as { fields?: unknown } | undefined)?.fields ?? {}) as Record<string, unknown>;
 
   // [#43730] The write's refusal of a `tree` parent that would put a record
@@ -740,11 +896,14 @@ export async function validate(
       }
     };
     try {
+      // [#46080] An insert converts before it validates, so a conversion it refuses is its
+      // answer, not that the field computed from it is blank. An update meets it below.
+      if (mode === 'insert' && conversionRefusals[i] !== undefined) await admitBlanks(() => { throw conversionRefusals[i]; });
       // [#21663] `'include'` in both modes: the caller-write strips ran
       // above, so this is the payload the write stores — and the write
       // judges its readonly values' shape (insert in the same call, update
       // in a second pass after its own strip).
-      await admitBlanks(() => validateRecordInScope(schemaForValidation, row, mode, 'include', {
+      await admitBlanks(() => validateRecordInScope(awaitedRequirements?.recordSchema(row) ?? schemaForValidation, row, mode, 'include', {
         mediaValueShapeStrict, valueShapeStrict, messages, onAdmittedValueShapeViolation,
         // [#22183] The option values an import kept for this write — the
         // preview admits exactly what the write would.
@@ -870,11 +1029,11 @@ export async function validate(
       // [#44465] Named limit: the rules answer their advisory hits only when
       // they refuse nothing, so a row reports none when the app may fill a blank
       // they judge: a `requiredWhen` field, or a `required` one its `visibleWhen` shows.
-      await admitBlanks(() => warnings.push(...evaluateValidationRules(schemaForValidation as any, row, mode, {
+      const judgeRules = (schema: unknown, logger?: typeof this.logger) => evaluateValidationRules(schema as any, row, mode, {
         // [#22445] The stored row, when this row named one: the by-id
         // update's `previous: priorRecord`. Absent, the record is the patch.
         ...(storedRows[i] ? { previous: storedRows[i] } : {}),
-        logger: this.logger, currentUser, skipStateMachine, messages,
+        logger, currentUser, skipStateMachine, messages,
         // [#22474] The header the write binds: the insert's
         // `insertParentForRow`, the update's landing header and, for a
         // repoint, `roWhenPreviousParent`.
@@ -885,7 +1044,8 @@ export async function validate(
         permissions: previewPermissionsFor(row),
         formulaValues: formulaValuesFor(schemaForValidation, options?.context, previewPermissionsFor(row)),
         timezone: options?.context?.timezone,
-      })));
+      });
+      await admitBlanks(() => warnings.push(...judgeRules(awaitedRequirements?.ruleSchema(row, judgeRules) ?? schemaForValidation, this.logger)));
       if (!referencesFirst) await checkReferences();
       if (treeRow) treeParents?.accept(treeRow.id, row);
     } catch (e) {
@@ -906,7 +1066,7 @@ export async function validate(
     // them", and the write refuses an invalid row, so it drops nothing
     // (`insertMany` answers that row `ok: false`, with no drops). Absent
     // when nothing would be taken.
-    const droppedFields = droppedFieldEvents(object, computedStrip.droppedPerRow[i]!, readonlyDroppedPerRow[i]!);
+    const droppedFields = droppedFieldEvents(object, computedStrip.droppedPerRow[i]!, readonlyDroppedPerRow[i]!, expressionReplacedPerRow[i]);
     return { valid: true, errors: [], warnings, ...(droppedFields.length > 0 ? { droppedFields } : {}) };
   };
   const results: NonNullable<ValidateDataResponse['results']> = [];

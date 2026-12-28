@@ -520,11 +520,15 @@ export function packagedBaseRegimeSentence(
  * Kept under the REST door's 500-character bound for an 88-character name
  * (pinned beside the other rows).
  */
-export function regimeCDeclaredSaveSentence(type: string, name: string, declare: string): string | undefined {
+export function regimeCDeclaredSaveSentence(
+    type: string, name: string, declare: string,
+    /** `false` for an item of a disabled package, which is off already. */
+    switchable = true,
+): string | undefined {
     const singular = pluralToSingular(type);
     const row = packagedBaseRegimeRow(singular);
     if (row?.regime !== 'C') return undefined;
-    const switchOff = row.routes.switchOff ? `, or switch it off (${row.routes.switchOff})` : '';
+    const switchOff = switchable && row.routes.switchOff ? `, or switch it off (${row.routes.switchOff})` : '';
     return `Metadata item '${singular}/${name}' is provided by a managed package and is sealed against in-place edits. `
         + `${declare}${switchOff}. See ${REGIME_C_ADR}.`;
 }

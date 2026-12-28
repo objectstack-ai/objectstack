@@ -53,7 +53,9 @@
  * `{{ NAME }}` holes filled from the throw's `params` through the formula
  * template engine — the engine the flow `end` refusal renders through
  * (`renderTextSlot`, service-automation) — with only the declared names in
- * scope. An entry with no `params` is plain text and nothing is filled.
+ * scope. A translation that does not render falls back to the declared
+ * sentence, filled the same way (#45979). An entry with no `params` is plain
+ * text and nothing is filled.
  *
  * **Every path a hook runs on (#33214, ruling 6879477573 letter A).** A hook's
  * code runs as a sandboxed `body` ({@link resolveHookRefusal}, called by the
@@ -347,9 +349,10 @@ export function renderHookTemplate(
  * the entry's `message`, or, when the throw named a declared reason
  * (#33214), that reason's `message` and key. An entry that declares `params`
  * then has its holes filled from the throw's `params`
- * ({@link fillHookRefusalParams}); one that declares none is plain text both
- * ways, replaced whole. A service that throws, or a key it echoes back, picks
- * nothing; a refusal stays a refusal whatever the service does.
+ * ({@link fillHookRefusalParams}), and a translation whose holes do not render
+ * falls back to the declared sentence, filled; one that declares none is plain
+ * text both ways, replaced whole. A service that throws, or a key it echoes
+ * back, picks nothing; a refusal stays a refusal whatever the service does.
  *
  * The caller has already checked that `address.reason`, when present, is one
  * the entry declares.
@@ -378,9 +381,21 @@ function ownerRefusalMessage(
 ): string {
   const reason = declaredReason(entry, address);
   const declaredSentence = reason !== undefined ? entry.reasons![reason]!.message : entry.message;
-  const picked = pickTranslatedSentence(owner, code, reason, declaredSentence, locale, i18n, logger);
+  const translated = pickTranslatedSentence(owner, code, reason, locale, i18n, logger);
   const params = Array.isArray(entry.params) ? entry.params : [];
-  return params.length > 0 ? fillRefusalParams(owner, picked, params, address?.params, logger, unitNames) : picked;
+  if (params.length === 0) return translated ?? declaredSentence;
+  // [#45979] A translation whose holes do not render falls back to the declared
+  // sentence, filled, as a declared text's does (`hook-text.ts`): the person
+  // refused never reads its braces.
+  if (translated !== undefined) {
+    const filled = renderHookTemplate(translated, params, address?.params, unitNames);
+    if (filled.ok) return filled.value;
+    logger?.warn?.(
+      `[BodyRunner] ${owner.label}: the translation of its refusal sentence at '${owner.messageKey(code, reason)}' `
+        + `for locale '${locale}' did not render (${filled.error}), so the declared sentence is served.`,
+    );
+  }
+  return fillRefusalParams(owner, declaredSentence, params, address?.params, logger, unitNames);
 }
 
 /**
@@ -395,24 +410,23 @@ function declaredReason(entry: DeclaredRefusal, address: HookRefusalAddress | un
   return Object.prototype.hasOwnProperty.call(entry.reasons, reason) ? reason : undefined;
 }
 
-/** The translation of a declared sentence in `locale`, or the declared sentence itself. */
+/** The translation of a declared sentence in `locale`, or `undefined` when none is picked. */
 function pickTranslatedSentence(
   owner: RefusalOwner,
   code: string,
   reason: string | undefined,
-  declared: string,
   locale: string | undefined,
   i18n: HookRefusalI18nSource | undefined,
   logger?: { warn?: (...args: any[]) => void },
-): string {
-  if (typeof locale !== 'string' || locale.length === 0 || !i18n) return declared;
+): string | undefined {
+  if (typeof locale !== 'string' || locale.length === 0 || !i18n) return undefined;
   let service: HookRefusalI18nService | undefined;
   try {
     service = i18n();
   } catch {
-    return declared;
+    return undefined;
   }
-  if (!service || typeof service.t !== 'function') return declared;
+  if (!service || typeof service.t !== 'function') return undefined;
   const key = owner.messageKey(code, reason);
   try {
     const translated = readItemTranslation(service, key, negotiatedLocale(service, locale), owner.packageId ?? i18n.packageId);
@@ -423,7 +437,7 @@ function pickTranslatedSentence(
         + `(${err instanceof Error ? err.message : String(err)}), so the refusal shows its declared message.`,
     );
   }
-  return declared;
+  return undefined;
 }
 
 /** [#36877] One rendered sentence of a refusal thrown as a `reasons` list — an element of the wire's `details.refusals`. */
@@ -512,6 +526,8 @@ interface RefusalAnswerOptions {
   logger?: { warn?: (...args: any[]) => void };
   /** When the answer must be out; `hookAnswerBy`, taken as the hook starts. Absent: the fixed limit of the label read alone. */
   answerBy?: number;
+  /** Told the refusal a time-out leaves with while the label is read ({@link withUnitNames}). */
+  whileReading?: (answerNow: () => unknown) => void;
 }
 
 /** A throw whose code the catalogue declares: the code, its entry, where it points and its log-facing message. */
@@ -559,6 +575,7 @@ function answeredRefusal(
     },
     door,
     answerBy: opts.answerBy,
+    whileReading: opts.whileReading,
     logger: opts.logger,
   });
 }

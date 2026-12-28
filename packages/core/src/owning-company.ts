@@ -2,7 +2,8 @@
 
 /**
  * [ADR-0117] Which company a business unit belongs to: the one answer every
- * writer of a record's owning company (`owning_company_id`) asks for.
+ * writer of a record's owning company (`owning_company_id`) asks for. And, from
+ * the same walk, which companies a unit covers ({@link resolveCoveredCompanies}).
  *
  * ## The rule
  *
@@ -23,8 +24,8 @@
  * Through {@link OwningCompanyReader}, which the caller builds, so this module
  * decides neither the identity nor the organization of the reads. It asks for
  * the companies once (a deployment that has none pays that one read), then
- * walks up one level at a time, one read per level for the whole set of units
- * asked about. A chain that loops, or that is longer than
+ * walks up one level at a time ({@link climb}), one read per level for the whole
+ * set of units asked about. A chain that loops, or that is longer than
  * {@link OWNING_COMPANY_CHAIN_MAX_DEPTH}, ends with no answer. A chain also
  * ends where the unit above belongs to another organization.
  */
@@ -67,6 +68,44 @@ function otherOrganization(a: OwningCompanyUnit, b: OwningCompanyUnit): boolean 
 }
 
 /**
+ * The one walk: every chain that starts at `starts` upward together, one read
+ * per level, until `visit` answers `true` for a unit (that chain is done) or the
+ * chain ends. `known` holds the units already read; what the walk reads joins it.
+ */
+async function climb(
+  starts: ReadonlyArray<string>,
+  known: Map<string, OwningCompanyUnit>,
+  reader: OwningCompanyReader,
+  visit: (start: string, unit: OwningCompanyUnit) => boolean,
+): Promise<void> {
+  let chains = starts.map((start) => ({ start, at: start, below: undefined as OwningCompanyUnit | undefined, seen: new Set<string>() }));
+  for (let depth = 0; depth < OWNING_COMPANY_CHAIN_MAX_DEPTH && chains.length > 0; depth++) {
+    const missing = [...new Set(chains.map((chain) => chain.at))].filter((id) => !known.has(id));
+    if (missing.length > 0) for (const row of await reader.units(missing)) known.set(row.id, row);
+    chains = chains.flatMap((chain) => {
+      const unit = known.get(chain.at);
+      if (!unit || chain.seen.has(unit.id)) return [];
+      if (chain.below && otherOrganization(chain.below, unit)) return [];
+      chain.seen.add(unit.id);
+      if (visit(chain.start, unit)) return [];
+      const parent = idOf(unit.parent_business_unit_id);
+      return parent === undefined ? [] : [{ ...chain, at: parent, below: unit }];
+    });
+  }
+}
+
+/** Read the companies once, into `known`, and answer their ids. */
+async function readCompanies(known: Map<string, OwningCompanyUnit>, reader: OwningCompanyReader): Promise<string[]> {
+  const companies: string[] = [];
+  for (const row of await reader.companies()) {
+    if (row.kind !== COMPANY) continue;
+    known.set(row.id, row);
+    companies.push(row.id);
+  }
+  return companies;
+}
+
+/**
  * The company of each unit in `unitIds`, keyed by the id as asked. Every id
  * gets an entry: `null` where the unit has no company, does not exist, or its
  * chain ends without one. See the module header for the rule.
@@ -80,37 +119,10 @@ export async function resolveOwningCompanies(
   if (answers.size === 0) return answers;
 
   const known = new Map<string, OwningCompanyUnit>();
-  const companies: string[] = [];
-  for (const row of await reader.companies()) {
-    if (row.kind !== COMPANY) continue;
-    known.set(row.id, row);
-    companies.push(row.id);
-  }
+  const companies = await readCompanies(known, reader);
   if (companies.length === 0) return answers;
 
-  /**
-   * Walk every chain that starts at `starts` upward together, one read per
-   * level, until `visit` answers `true` for a unit (that chain is done) or the
-   * chain ends.
-   */
-  const climb = async (starts: ReadonlyArray<string>, visit: (start: string, unit: OwningCompanyUnit) => boolean): Promise<void> => {
-    let chains = starts.map((start) => ({ start, at: start, below: undefined as OwningCompanyUnit | undefined, seen: new Set<string>() }));
-    for (let depth = 0; depth < OWNING_COMPANY_CHAIN_MAX_DEPTH && chains.length > 0; depth++) {
-      const missing = [...new Set(chains.map((chain) => chain.at))].filter((id) => !known.has(id));
-      if (missing.length > 0) for (const row of await reader.units(missing)) known.set(row.id, row);
-      chains = chains.flatMap((chain) => {
-        const unit = known.get(chain.at);
-        if (!unit || chain.seen.has(unit.id)) return [];
-        if (chain.below && otherOrganization(chain.below, unit)) return [];
-        chain.seen.add(unit.id);
-        if (visit(chain.start, unit)) return [];
-        const parent = idOf(unit.parent_business_unit_id);
-        return parent === undefined ? [] : [{ ...chain, at: parent, below: unit }];
-      });
-    }
-  };
-
-  await climb([...answers.keys()], (start, unit) => {
+  await climb([...answers.keys()], known, reader, (start, unit) => {
     if (unit.kind !== COMPANY) return false;
     answers.set(start, unit.id);
     return true;
@@ -124,7 +136,7 @@ export async function resolveOwningCompanies(
   }
   if (tops.size > 0) {
     const groups = new Set<string>();
-    await climb(companies, (start, unit) => {
+    await climb(companies, known, reader, (start, unit) => {
       if (unit.id !== start && tops.has(unit.id)) groups.add(unit.id);
       return false;
     });
@@ -144,4 +156,69 @@ export async function judgeOwningCompanies(
 ): Promise<ReadonlyMap<string, boolean>> {
   const answers = await resolveOwningCompanies(unitIds, reader);
   return new Map([...answers].map(([id, company]) => [id, company === id]));
+}
+
+/** Which companies a post held at a unit covers. */
+export interface CompanyCoverage {
+  /** The ids of the covered companies. Empty where the post covers none. */
+  readonly companies: ReadonlySet<string>;
+}
+
+/** Covers nothing: a unit with no company above or below it, or one that does not exist. */
+export const NO_COMPANY_COVERED: CompanyCoverage = Object.freeze({ companies: new Set<string>() });
+
+/**
+ * [ADR-0117 D6, the note of 2026-12-27] The companies each unit in `unitIds`
+ * covers, keyed by the id as asked: its own company ({@link resolveOwningCompanies})
+ * and every company below the unit, nested ones included. Every id gets an entry.
+ *
+ * The top unit of a group is no company, so it is never listed: a post held there
+ * covers every company below, and one in a department beside the companies covers
+ * none. A post in a department of a company covers that company, and not the
+ * companies beside or below it, unless they are below the department.
+ *
+ * Downward is the same walk. A company is below a unit when its own way up
+ * passes the unit, so nothing is read level by level from the top, and a branch
+ * without a company costs nothing.
+ *
+ * A unit whose way up meets no company and does not end at the top of a group
+ * covers nothing: a tree without any company, a loop, a chain past the cap, a
+ * parent that is gone or another organization's. `active` is not read here
+ * either: who may hold a post at a unit that was switched off is the caller's
+ * question.
+ */
+export async function resolveCoveredCompanies(
+  unitIds: Iterable<string>,
+  reader: OwningCompanyReader,
+): Promise<ReadonlyMap<string, CompanyCoverage>> {
+  const asked = [...new Set(unitIds)];
+  if (asked.length === 0) return new Map();
+  const known = new Map<string, OwningCompanyUnit>();
+  const companies = await readCompanies(known, reader);
+
+  // Every way up, whole. A top unit another company's way passes is a group.
+  const ways = new Map<string, OwningCompanyUnit[]>();
+  const groups = new Set<string>();
+  const below = new Map<string, string[]>(asked.map((id) => [id, []]));
+  const isCompany = new Set(companies);
+  await climb([...new Set([...asked, ...companies])], known, reader, (start, unit) => {
+    const way = ways.get(start);
+    if (way) way.push(unit);
+    else ways.set(start, [unit]);
+    if (isCompany.has(start)) {
+      below.get(unit.id)?.push(start);
+      if (unit.id !== start && idOf(unit.parent_business_unit_id) === undefined) groups.add(unit.id);
+    }
+    return false;
+  });
+
+  return new Map(asked.map((id): [string, CompanyCoverage] => {
+    const way = ways.get(id);
+    if (!way) return [id, NO_COMPANY_COVERED];
+    const nearest = way.find((unit) => unit.kind === COMPANY && !groups.has(unit.id));
+    if (!nearest && !groups.has(way[way.length - 1]!.id)) return [id, NO_COMPANY_COVERED];
+    const covered = new Set(below.get(id)!.filter((company) => !groups.has(company)));
+    if (nearest) covered.add(nearest.id);
+    return [id, { companies: covered }];
+  }));
 }

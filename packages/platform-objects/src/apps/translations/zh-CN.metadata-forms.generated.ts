@@ -541,22 +541,23 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "唯一性范围（ADR-0120）。未设置：不唯一。已弃用的裸 true（等同于 global）不在选项中；带有它的索引会保留该值，直到你选择一个范围。",
         options: {
           global: "全局 — 整个安装内仅一条，恰好按这些列",
-          organization: "组织 — 每个组织仅一条（驱动会在前面加上组织列）"
+          organization: "组织 — 每个组织仅一条（驱动会在前面加上组织列）",
+          company: "公司 — 每家公司仅一条（按每条记录所属的公司比较）"
         }
       },
       ownership: {
         label: "归属模型",
         helpText: "记录归属模型。留空按 user 处理。",
         options: {
-          user: "用户 — 可改派的 owner_id 加 owning_business_unit_id",
-          business_unit: "业务单元 — 仅 owning_business_unit_id，无 owner_id",
+          user: "用户 — 可改派的 owner_id 加 owning_company_id",
+          business_unit: "业务单元 — 无 owner_id",
           org: "组织",
           none: "无 — 无逐条记录所有者，两个锚点都没有"
         }
       },
       owningCompany: {
         label: "归属公司来源",
-        helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。只在创建记录时读取一次。"
+        helpText: "新记录的公司取自哪些相关记录，例如 { \"inheritFrom\": [\"sales_order\", \"contract\"] }：按顺序查看本对象的这些查找字段，取第一个已填写且其记录有公司的；都没有时取负责人的公司。不设置时，明细取主记录的公司，其他记录取负责人的公司。由流程或钩子以系统身份创建的记录，先取触发它的那条记录的公司，再取负责人的公司。只在创建记录时读取一次。"
       },
       "owningCompany.inheritFrom": {
         label: "查找字段",

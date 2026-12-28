@@ -58,6 +58,14 @@ Logic that genuinely needs code still doesn't have to be a hook: a flow
 keeps the orchestration in checked metadata and the code in one named,
 testable unit.
 
+Both stop with their package: while a package is switched off, none of its
+hooks run, on its own objects or another package's, whoever reads or writes the
+record. That includes read hooks: a query that a `beforeFind` hook narrows is
+served as asked, and a result that an `afterFind` hook reshapes is served as
+stored, so a hook that hides or masks data does not do so in that time. Hooks
+run again from the first read or write after the package is switched on, and
+what was written in between is not run through them.
+
 ## Targeting objects
 
 `object` takes three forms, and the third one carries a review cost the other
@@ -193,6 +201,11 @@ names one literally is refused at save.
   the hook does not run.
 - **`runAs`, `priority` and `timeoutMs` apply to the run**, not to a record. The
   time limit is the same for one record and for two hundred.
+- **The records count towards the body's [memory limit](/docs/automation/hook-bodies).**
+  The default of 32 MB has room for 5,000 records of twenty short fields; a hook
+  handed 10,000 ends with an out-of-memory error. Raise `memoryMb`, or send fewer
+  records in one insert. The time limit is separate, and at its default it may
+  end such a hook earlier: raise `timeoutMs` as well.
 - **Inserts only.** `batch: true` is refused with any event but `beforeInsert`
   and `afterInsert`, and with `async: true`, a `retryPolicy`, `onError: 'log'`
   or an `expression` body.
@@ -334,7 +347,7 @@ optional, not a value to compare.
 rest** — CEL has no ordering or arithmetic over `null`, so the condition faults and
 the write fails. `os build` and the publish gate refuse the unguarded form. That
 holds for the columns the platform adds as well: `owner_id`, `created_by`,
-`updated_by`, `owning_business_unit_id`, `owning_company_id`, `queue` and `organization_id` are `null` on
+`updated_by`, `owning_company_id`, `queue` and `organization_id` are `null` on
 a row a system write, a seed or a guest left them empty in, and a `synced` object's
 `_sync_` columns can be `null` too (`_sync_deleted_at` always is, for now), so write
 `record.owner_id != null && record.owner_id > 'a'`. `created_at` and `updated_at`

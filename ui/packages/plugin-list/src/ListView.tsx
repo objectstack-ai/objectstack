@@ -560,6 +560,13 @@ export interface ListViewProps {
    */
   bulkChangeOwnerOffered?: boolean;
   /**
+   * objectstack#44086 — the built-in bulk Move to Another Company, forwarded to
+   * `ObjectGrid`; grid-only, as {@link onBulkChangeOwner} is.
+   */
+  onBulkMoveCompany?: (records: any[]) => void;
+  /** objectstack#44086 — forwarded to `ObjectGrid`: `false` holds the entry back while the rows stay selectable. */
+  bulkMoveCompanyOffered?: boolean;
+  /**
    * A host-drawn node rendered FIRST in the toolbar row's left group, before
    * the user filters, in a `min-w-0 flex-1` wrapper: it takes the width the
    * right-hand tool cluster leaves (objectui#12440). The console passes its
@@ -590,9 +597,11 @@ export interface ListViewProps {
    * after the search. Absent ⇒ the search alone, as before.
    *
    * objectstack#36113 — the second argument carries the list's export door
-   * (`ListToolbarTrailingState`), for a host that draws it at the bar's end
-   * too; the 视图设置 footer keeps its own export entries. The phone's row
-   * passes no export door.
+   * (`ListToolbarTrailingState`), for the host to draw at the bar's end. It
+   * is then the bar's one export: 视图设置 draws none beside it
+   * (objectstack#46212). The phone's row passes no export door, so its
+   * 视图设置 keeps the export entries, as does a list whose host passes no
+   * `toolbarTrailing`.
    *
    * A HOST prop, never a schema key.
    */
@@ -678,6 +687,14 @@ export interface ListViewProps {
    * Absent ⇒ every row and card is exactly what it was.
    */
   rowOpensRecord?: boolean;
+  /**
+   * The host draws this list as a preview and turned editing off itself, on a
+   * view that allows it. A cell then says it is a preview; without this it
+   * would say the view turned editing off, which its author never did.
+   *
+   * A HOST prop, never a schema key. Only the grid is handed it.
+   */
+  editingHeld?: boolean;
   /**
    * The VIEW'S OWN hidden fields, row height and sort, for a host that lays
    * the user's own preference over them in `schema` (objectui#12949). The
@@ -2650,7 +2667,8 @@ export interface ListToolbarLeadingState {
  * The list's export door, handed to a host that draws it in a menu
  * (objectstack#36113):
  * the formats this reader may export the list as, and the act that exports
- * the list as one of them — the same `handleExport` the 视图设置 footer runs,
+ * the list as one of them — the same `handleExport` the 视图设置 footer runs
+ * where no host is handed this door (objectstack#46212),
  * behind the same permission and format verdicts (`run` does nothing for a
  * format outside `formats`).
  */
@@ -2724,6 +2742,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   recordLinkAdornment,
   openReferencedRecord,
   rowOpensRecord,
+  editingHeld,
   compact = false,
   capped = false,
   onTotalChange,
@@ -4042,6 +4061,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     ? exportGrantLink
     : undefined;
   const exportEntryShown = exportOffered || !!exportGrant;
+  // objectstack#46212 — from `sm` up a host's end of the bar is handed the
+  // export door, and 视图设置 beside it repeats none of it. The phone's row
+  // hands no door.
+  const hostDrawsExport = !belowSm && !!toolbarTrailing;
 
   // Toolbar density, resolved from the spec-canonical `rowHeight` (#2890). The
   // legacy `densityMode` is folded into it by `normalizeListViewSchema` above —
@@ -6928,7 +6951,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * the HIDDEN `organization_id`. Now:
    *
    *   - a field the definition marks `hidden: true` (`organization_id`,
-   *     `owning_business_unit_id`, the `__search` companion) is not offered —
+   *     `owning_company_id`, the `__search` companion) is not offered —
    *     unless a condition the panel already holds filters on it, which would
    *     otherwise draw a BLANK field trigger (a filter restored from the
    *     per-user cache, saved back when "Add filter" still defaulted to
@@ -8164,7 +8187,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   const displayOffered = toolbarFlags.compactToolbar && !!(
     viewSwitcherOffered || toolbarFlags.showGroup || toolbarFlags.showColor || toolbarFlags.showDensity
     || toolbarFlags.showHideFields || currentView === 'grid'
-    || exportEntryShown
+    || (exportEntryShown && !hostDrawsExport)
   );
   // A design host around the list (Studio) keeps its own authoring.
   const hostAuthoring = useGridFieldAuthoring();
@@ -8683,15 +8706,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       onReset={onResetView ?? (onPersonalizationChange ? () => {} : resetDisplayToViewDefault)}
       resetDisabled={onResetView ? false : onPersonalizationChange ? true : undefined}
       onSave={onSaveView}
-      exportFormats={exportOffered ? exportableFormats : undefined}
-      exportGrantLink={exportGrant}
+      exportFormats={exportOffered && !hostDrawsExport ? exportableFormats : undefined}
+      exportGrantLink={hostDrawsExport ? undefined : exportGrant}
       onExport={(format) => exportAs(format)}
       exportBusy={exportBusy}
-      exportError={exportError}
+      exportError={hostDrawsExport ? null : exportError}
     />
   );
-  // objectstack#36113 — the same door, for a host that draws it at the view
-  // bar's end too (`toolbarTrailing`'s state).
+  // objectstack#36113 — the same door, for the host to draw at the view bar's
+  // end (`toolbarTrailing`'s state).
   const exportDoor: ListExportDoor | undefined = exportGrant
     ? { formats: [], run: () => {}, busy: false, error: null, grantLink: exportGrant }
     : exportOffered
@@ -9966,6 +9989,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               // prop, never a node key).
               ? { rowOpensRecord }
               : {})}
+            {...(viewComponentSchema.type === 'object-grid' && editingHeld ? { editingHeld } : {})}
             // [objectui#12081] A windowed calendar keeps drawing while the
             // next window loads (the refresh bar above says so), and shows its
             // own loading state only when it has nothing to draw.

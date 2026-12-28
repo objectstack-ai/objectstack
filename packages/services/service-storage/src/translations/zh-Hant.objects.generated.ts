@@ -25,7 +25,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       attachment_id: {
         label: "附件",
-        help: "這個版本所屬的 sys_attachment 列"
+        help: "這個版本所屬的附件。"
       },
       version_number: {
         label: "版本",
@@ -33,7 +33,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       file_id: {
         label: "檔案",
-        help: "存放這個版本內容的 sys_file 列"
+        help: "存放這個版本內容的檔案。"
       },
       file_name: {
         label: "檔案名稱"
@@ -146,7 +146,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       deleted_at: {
         label: "刪除時間",
-        help: "墓碑時間戳記——當附件作用範圍檔案的最後一個 sys_attachment 參照被移除時設定；寬限期過後，生命週期 TTL 會回收該列（並經 sys_file 回收防護回收其儲存位元組）。存活列為 NULL。"
+        help: "檔案被標記為待刪除的時間：最後一個使用它的附件被移除時、記錄中的檔案欄位不再使用它時，或者透過連結上傳後還沒有加入任何記錄時。寬限期過後，檔案及其內容會被刪除。有記錄開始使用該檔案時清空。"
       }
     }
   },

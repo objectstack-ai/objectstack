@@ -915,6 +915,38 @@ export {
   type ChangeOwnerTarget,
 } from './change-record-owner.js';
 
+// #44086 — moving records to another company (ADR-0117), as the caller: the
+// write option that asks for it, the move, its preview and its report.
+export {
+  MOVE_OWNING_COMPANY,
+  asksToMoveOwningCompany,
+  carriesCompanyColumn,
+  companyDetailsOf,
+  companyObjectDefinition,
+  moveRecordsToCompany,
+  previewMoveToCompany,
+  type CompanyCount,
+  type CompanyDetail,
+  type MoveCompanyDetailOutcome,
+  type MoveCompanyDetailPreview,
+  type MoveCompanyEngine,
+  type MoveCompanyPreview,
+  type MoveCompanyReport,
+  type OwningCompanyTarget,
+  type RecordCompany,
+} from './move-record-company.js';
+
+// [#44086, ADR-0117] What another kind or parent of a business unit does to the
+// company of people and records, read before the save.
+export {
+  previewUnitCompanyChange,
+  type UnitCompanyChange,
+  type UnitCompanyEngine,
+  type UnitCompanyGroup,
+  type UnitCompanyPreview,
+  type UnitCompanyRecords,
+} from './unit-company-change.js';
+
 // Ruling of record 6355206139 — the EXTERNAL rung's OWD seam: plugin-security
 // stamps whether a held grant's RLS speaks, plugin-sharing floors the OWD.
 export {

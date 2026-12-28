@@ -38,7 +38,7 @@ import {
 import { resolveThrownHttpError } from '@objectstack/types';
 import { ObjectQL } from './engine.js';
 import { recomputeHomeAmounts } from './home-amount-recompute.js';
-import { aggregateSummaryValue } from './summary-aggregate.js';
+import { aggregateSummaryValue, aggregateSummaryValuesTogether } from './summary-aggregate.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, recordCurrencyPairs } from './validation/record-currency-code.js';
 
 function makeDriver() {
@@ -566,7 +566,7 @@ describe('a summary rolled up through the master_detail its children follow regi
     const single = await bootFollowing();
     for (const line of LINES) await single.engine.insert('pp_line', line);
     // One batch: the recompute asks ONE aggregate grouped by the master_detail
-    // over both parents. The door admits it on the roll-up's own channel only:
+    // over both parents, and the same one again after the writes (#46117). The door admits it on the roll-up's own channel only:
     // had it refused, the insert would answer ERR_SUMMARY_RECOMPUTE and both
     // subtotals would stay stale.
     const batch = await bootFollowing();
@@ -578,8 +578,8 @@ describe('a summary rolled up through the master_detail its children follow regi
     };
     await batch.engine.insert('pp_line', LINES);
     const grouped = lineReads.filter((where) => JSON.stringify(where).includes('$in'));
-    expect(grouped).toHaveLength(1);
-    expect(JSON.stringify(grouped[0])).toContain('"invoice":{"$in":["inv_usd","inv_eur"]}');
+    expect(grouped).toHaveLength(2);
+    for (const read of grouped) expect(JSON.stringify(read)).toContain('"invoice":{"$in":["inv_usd","inv_eur"]}');
     for (const id of ['inv_usd', 'inv_eur']) {
       expect(batch.storeFor('pp_invoice').get(id).subtotal, id).toBe(single.storeFor('pp_invoice').get(id).subtotal);
     }
@@ -1053,6 +1053,20 @@ describe('the roll-up channel rides one concrete parent id (F3)', () => {
     expect(await aggregateSummaryValue(engine as never, desc as never, 'inv_usd')).toBe(100);
     for (const parentId of [{ $ne: null }, { $in: ['inv_usd', 'inv_eur'] }, '']) {
       const err = await refusalOf(aggregateSummaryValue(engine as never, desc as never, parentId as never));
+      expect(envelopeOf(err), JSON.stringify(parentId)).toEqual(INVALID_FIELD);
+      expect(err?.field).toBe('amount');
+    }
+  });
+
+  it('[#46215] and so does aggregateSummaryValuesTogether, for several totals of one parent', async () => {
+    const { engine } = await bootFollowing();
+    await engine.insert('pp_line', { title: 'u', invoice: 'inv_usd', amount: 100 });
+    await engine.insert('pp_line', { title: 'e', invoice: 'inv_eur', amount: 100 });
+    const total = (fn: string) => ({ parentObject: 'pp_invoice', summaryField: fn, childObject: 'pp_line', fkField: 'invoice', fn, sourceField: 'amount' });
+    const totals = [total('sum'), total('max')] as never;
+    expect(await aggregateSummaryValuesTogether(engine as never, totals, 'inv_usd')).toEqual([100, 100]);
+    for (const parentId of [{ $ne: null }, { $in: ['inv_usd', 'inv_eur'] }, '']) {
+      const err = await refusalOf(aggregateSummaryValuesTogether(engine as never, totals, parentId as never));
       expect(envelopeOf(err), JSON.stringify(parentId)).toEqual(INVALID_FIELD);
       expect(err?.field).toBe('amount');
     }
