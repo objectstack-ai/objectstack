@@ -4535,6 +4535,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.catalog.declaredOnly.authoredLink.sharing_rule': '组织规则',
   'engine.catalog.declaredOnly.switchReadOnly':
     '您的账号只能查看：启用或停用已声明的条目需要「管理元数据」权限。',
+  'engine.sharingRule.withinCompany': '只给记录所属公司的人',
   'engine.sharingRule.clone.action': '克隆',
   'engine.sharingRule.clone.title': '克隆共享规则',
   'engine.sharingRule.clone.body':
