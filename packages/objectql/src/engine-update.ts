@@ -37,7 +37,7 @@ import type { DriverOptions, DroppedFieldsEvent, EngineUpdateOptions, HookContex
 import type { UpdateIncrementOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 import { collectComposableReadableIds } from './filter-comparand-shape.js';
 import { refuseHookSyncProvenanceWrite, refuseSyncProvenanceWrite, snapshotSyncKeys } from './sync-provenance-write.js';
-import { refuseFieldAddedOutsideUnit, unitAsTheUpdateStarts } from './hook-write-unit.js';
+import { asksForUnit, refuseFieldAddedOutsideUnit, unitAsTheUpdateStarts } from './hook-write-unit.js';
 // [ADR-0155 D4] The fixed-read leaf seam reads the engine through the security
 // resolvers' host, built once per engine, which carries every member it reads.
 import { hooksAndFunctionsHost, securityResolversHost, summariesAndExpansionHost } from './engine-facet-hosts.js';
@@ -2788,13 +2788,16 @@ export class UpdateFacet {
                    if (noOpUpdate) {
                      result = 0;
                    } else {
+                     // [ADR-0172 D2] Whatever it carries: a hook that names fields opens no unit for the others, and follows them all the same.
+                     const matchedOnly = driver.supports?.lockRows === true
+                       && asksForUnit(hooksAndFunctionsHost.of(this.facade), ['beforeUpdate', 'afterUpdate'], object, [], true) === 'savepoint';
                      // [#44795] As on the by-id branch: the records its links name stay.
                      const outcome = await writeHoldingReferences({
                        engine: this.facade, driver, schema: updateSchema, context: opCtx.context, driverOptions, messages: updateMsgCtx,
                        rows: [{ data: hookContext.input.data, supplied: opCtx.data }], target: ast,
                      }, (driverOptions) => writeMatchedRows({
                        driver, object, schema: updateSchema, ast, driverOptions,
-                       matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH,
+                       matched: bulkPerRowRows, settled: fresh?.rows, idLimit: ObjectQL.REFERENCE_PROBE_BATCH, matchedOnly,
                        write: (reach, reachOptions) => driver.updateMany!(object, reach, hookContext.input.data as Record<string, unknown>, reachOptions),
                      }));
                      result = outcome.result;

@@ -397,6 +397,20 @@ export const ERROR_CODE_LEDGER = {
     // operator acts on, and none of them is a synonym of `RESOURCE_CONFLICT`
     // in the detector's sense or in meaning.
     'ACTION_DISABLED',
+    // [#46424] The two answers of a script action that reached its time limit,
+    // both 500 (`sandbox/quickjs-runner.ts`), each with a `userMessage` in the
+    // caller's language. They split on the one thing that decides whether the
+    // action may be sent again, which the standard `TIMEOUT` does not say:
+    //
+    //   - `ACTION_TIMED_OUT`: stopped, and nothing it wrote is stored. Answered
+    //     only when every write it asked for was in a transaction it opened and
+    //     did not commit. Sending it again is safe for the data.
+    //   - `ACTION_OUTCOME_UNKNOWN`: what it did may stand. It wrote outside a
+    //     transaction of its own, its commit had gone out, or it had sent a mail
+    //     or a timeline entry (`ctx.email.send`, `ctx.activity.append`), which no
+    //     transaction can hold. Read the record before sending it again.
+    'ACTION_OUTCOME_UNKNOWN',
+    'ACTION_TIMED_OUT',
     // [#14451] `POST /packages/:id/duplicate` was handed a source that is not a
     // BASE — a code-loaded or platform/marketplace package. 422 from the
     // `/packages` door (`domains/packages.ts`), refused BEFORE the protocol
@@ -2192,7 +2206,7 @@ export const ERROR_CODE_LEDGER = {
     // inside its `PLUGIN_CONTRACT_VIOLATION` envelope at `kernel.use()`. No
     // `status` of its own — it rides that envelope's.
     'PLUGIN_UI_REQUIRED_KEY_MISSING',
-    // The seven `defineStack` refusals (#14552, #15963) — one code per raise
+    // The `defineStack` refusals (#14552, #15963) — one code per raise
     // site, every one `status: 422` (`StackRefusalError`, `stack.zod.ts`), the
     // findings the site collected on `issues`. Raised by `os validate` /
     // `os build` and the `os serve` / `os migrate` host configs, where a throw
@@ -2200,7 +2214,6 @@ export const ERROR_CODE_LEDGER = {
     // call sites under `packages/runtime/src` + `packages/rest/src`).
     'STACK_CAPABILITY_UNKNOWN',                  // `requires` names a token no runtime provides
     'STACK_CROSS_REFERENCE_INVALID',             // items name objects the stack does not define (the ADR-0130 matrix, plus the duplicate-action-key / global-`update` / mapping-transform findings the same aggregate carries)
-    'STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED', // a HIERARCHY permission scope while `requires` omits `hierarchy-security`
     'STACK_NAMESPACE_PREFIX_INVALID',            // an object name lacks the `manifest.namespace` prefix
     // [#20367 ruling B] The provenance refusal of the same family: an input
     // `composeStacks` was handed that no stack producer built (a plain object,
@@ -2217,16 +2230,15 @@ export const ERROR_CODE_LEDGER = {
     // `door: 'none'` on the same reading as the rows around it.
     'STACK_SINGLE_APP_VIOLATION',                // an `app` or `module` package declares more than one app (ADR-0019 D3 as amended)
     'STACK_TRIGGER_CAPABILITY_REQUIRED',         // an auto-launched flow while `requires` omits `triggers` or `automation` (the pair installs its trigger)
-    // [ADR-0131 D6] The eighth `defineStack` refusal, same family and same
+    // [ADR-0131 D6] Another `defineStack` refusal, same family and same
     // reading (`door: 'none'`, `status: 422`): the package permits the
     // `unmanaged` install mode while it carries what an unmanaged install
     // cannot copy — an item of a runtime-uncreatable type, code, an extension
     // of another package's items. Its install-time counterpart is
     // `UNMANAGED_INSTALL_UNCOPYABLE` under `@objectstack/metadata-protocol`.
     'STACK_UNMANAGED_INSTALL_UNCOPYABLE',
-    // [ruling A on #24910] The third declared-capability refusal of the same
+    // [ruling A on #24910] The other declared-capability refusal of the same
     // family and reading (`door: 'none'`, `status: 422`), beside
-    // `STACK_HIERARCHY_SCOPE_CAPABILITY_REQUIRED` and
     // `STACK_TRIGGER_CAPABILITY_REQUIRED`: a declared webhook while `requires`
     // omits `webhooks` or `realtime`, the pair that dispatches it. One code for
     // every arm; which token is missing is in the finding.

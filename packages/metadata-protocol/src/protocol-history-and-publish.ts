@@ -441,7 +441,7 @@ export class ProtocolHistoryAndPublishFacet {
         }> {
         // [#28355] A refusal that carries no row of its own leaves its `denied` row here.
         return withRefusalAudit((entry) => host.recordMetadataAudit(entry), {
-            operation: 'publish', type: request.type, name: request.name, actor: request.actor,
+            operation: 'publish', type: request.type, name: request.name, packageId: request.packageId, actor: request.actor,
             source: 'protocol.publishMetaItem',
         }, () => host.publishMetaItemUnaudited(request));
     }
@@ -641,6 +641,8 @@ export class ProtocolHistoryAndPublishFacet {
             type: request.type,
             name: request.name,
             organizationId: null,
+            // [#44363] The package of the row the promotion wrote.
+            packageId: result.packageId,
             operation: 'publish',
             outcome: 'allowed',
             code: 'ok',
@@ -1147,15 +1149,20 @@ export class ProtocolHistoryAndPublishFacet {
             // the time the caller's `catch` runs, but the BATCH caller's has not.
             return withPendingAudit(
                 conflict,
-                host.optimisticConflictAuditEntry({
-                    type: request.type,
-                    name: request.name,
-                    operation: 'publish',
-                    ...(request.actor ? { actor: request.actor } : {}),
-                    source: 'protocol.publishMetaItem',
-                    expectedParent: err.expectedParent,
-                    actualHead: err.actualHead,
-                }),
+                {
+                    ...host.optimisticConflictAuditEntry({
+                        type: request.type,
+                        name: request.name,
+                        operation: 'publish',
+                        ...(request.actor ? { actor: request.actor } : {}),
+                        source: 'protocol.publishMetaItem',
+                        expectedParent: err.expectedParent,
+                        actualHead: err.actualHead,
+                    }),
+                    // [#44363] The address the promotion writes under, resolved
+                    // above (the address refusal is thrown before this point).
+                    packageId: promoteInto,
+                },
             );
         };
         const draftForGate = await held.repo.get(
@@ -2341,6 +2348,8 @@ export class ProtocolHistoryAndPublishFacet {
                     type: canonicalMetaType(v.type),
                     name: v.name,
                     organizationId: null,
+                    // [#44363] The package whose drafts this batch publishes.
+                    packageId: request.packageId,
                     operation: 'publish',
                     outcome: 'denied',
                     // The violation's own verdict, in the audit column's
@@ -2911,6 +2920,8 @@ export class ProtocolHistoryAndPublishFacet {
                     type: canonicalMetaType(causal.type),
                     name: causal.name,
                     organizationId: null,
+                    // [#44363] The package whose drafts this batch publishes.
+                    packageId: request.packageId,
                     operation: 'publish',
                     outcome: 'denied',
                     // adr0112-ok: D6b — persisted audit column, its own
@@ -3030,6 +3041,8 @@ export class ProtocolHistoryAndPublishFacet {
                 type: canonicalMetaType(p.d.type),
                 name: p.d.name,
                 organizationId: null,
+                // [#44363] The package whose drafts this batch publishes.
+                packageId: request.packageId,
                 operation: 'publish',
                 outcome: 'allowed',
                 code: 'ok',

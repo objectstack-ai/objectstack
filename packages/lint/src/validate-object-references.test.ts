@@ -691,6 +691,54 @@ describe('[#35143] validateObjectReferences — the object a seed, a flow node o
   });
 });
 
+describe('validateObjectReferences — `recordLink.object` of an action answer (#46181)', () => {
+  const link = (object: string) => ({ object, recordId: 'id' });
+  const bills = (object: string) => ({
+    path: 'bills',
+    format: 'table',
+    columns: [{ path: 'supplier' }, { path: 'number', recordLink: link(object) }],
+  });
+
+  it('errors on an unknown object, on a field and on a table column, in both blocks', () => {
+    const fields = [{ path: 'number', format: 'text', recordLink: link('crm_bil') }, bills('crm_bil')];
+    const findings = validateObjectReferences({
+      ...baseStack(),
+      actions: [{ name: 'bill', resultDialog: { fields }, preflight: { fields } }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [OBJECT_REFERENCE_UNKNOWN, 'error', 'actions[0].resultDialog.fields[0].recordLink.object'],
+      [OBJECT_REFERENCE_UNKNOWN, 'error', 'actions[0].resultDialog.fields[1].columns[1].recordLink.object'],
+      [OBJECT_REFERENCE_UNKNOWN, 'error', 'actions[0].preflight.fields[0].recordLink.object'],
+      [OBJECT_REFERENCE_UNKNOWN, 'error', 'actions[0].preflight.fields[1].columns[1].recordLink.object'],
+    ]);
+    expect(findings[1].where).toBe('action "bill" · resultDialog field "bills" · column "number"');
+  });
+
+  it('checks an action written on an object', () => {
+    const stack = baseStack();
+    (stack.objects[0] as Record<string, unknown>).actions = [{ name: 'bill', resultDialog: { fields: [bills('crm_bil')] } }];
+    expect(validateObjectReferences(stack).map((f) => f.path)).toEqual([
+      'objects[0].actions[0].resultDialog.fields[0].columns[1].recordLink.object',
+    ]);
+  });
+
+  it('resolves an own object, a platform object and an object the stack extends', () => {
+    expect(validateObjectReferences({
+      ...baseStack(),
+      objectExtensions: [{ extend: 'hr_employee', fields: {} }],
+      actions: [{ name: 'bill', resultDialog: { fields: ['crm_lead', 'sys_user', 'hr_employee'].map(bills) } }],
+    })).toEqual([]);
+  });
+
+  it('warns on a platform-prefixed name no package registers', () => {
+    const findings = validateObjectReferences({
+      ...baseStack(),
+      actions: [{ name: 'bill', resultDialog: { fields: [bills('sys_nothing_here')] } }],
+    });
+    expect(findings.map((f) => [f.rule, f.severity])).toEqual([[OBJECT_REFERENCE_UNREGISTERED_PLATFORM, 'warning']]);
+  });
+});
+
 describe('validateObjectReferences — the severity ladder', () => {
   // The `sys_approval_process` case: platform-shaped but registered by nothing.
   // ADR-0019 removed the process object when approval became a flow node.

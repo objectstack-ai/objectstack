@@ -65,6 +65,7 @@ describe('reference-integrity suite — membership', () => {
       // same dataset's date dimensions — placed beside the chart member that
       // resolves the rest of that report's bindings.
       'validateReportDateRange',
+      'validateReportUserFilters',
       // [#29900] The same report's `runtimeFilter` keys, resolved on the same
       // dataset's object graph by the dashboard twin's judgement.
       'validateReportRuntimeFilters',

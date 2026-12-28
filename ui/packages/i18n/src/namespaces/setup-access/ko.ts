@@ -98,7 +98,6 @@ const ko = {
         colFrom: "권한 출처",
         scope: {
           default: "개체 기본값",
-          levelHint: "‘{{scopeUnit}}’ 및 ‘{{scopeUnitAndBelow}}’ 범위에는 엔터프라이즈 에디션의 계층 구조가 필요합니다. 오픈 소스 에디션에서는 ‘{{scopeOwn}}’(으)로 적용됩니다.",
         },
         viaEveryone: "{{set}}(모든 구성원)",
         rulesNote: "레코드 범위는 각 권한 세트의 레코드 범위 규칙에 따라 더 넓어지며, 규칙은 OR로 결합됩니다.",

@@ -67,6 +67,7 @@ import type { FunctionEntry, FunctionRegistrationOptions, HookEntry, HookHandler
 import {
   asksForUnit, assertValidRequireTransaction, assertValidTransactionFields, canOpenUnitFor, refuseUncoveredWrite, runHandlerInUnit, type OwnWriteUnit,
 } from './hook-write-unit.js';
+import { inSeparateTransaction } from './open-transaction.js';
 import { WriteSavepoint } from './write-savepoint.js';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
 import type { ObjectQL } from './engine.js';
@@ -562,7 +563,7 @@ export class HooksAndFunctionsFacet {
     const automated = !(context as { skipAutomations?: unknown } | undefined)?.skipAutomations;
     const sideWriting = automated && (this.hooks.get(BEFORE_EVENT_OF[event]) ?? []).some((entry) =>
       entry.meta && hookMatchesObject(entry, object));
-    const required = asksForUnit(this, [BEFORE_EVENT_OF[event], event], object, payloads, open !== undefined && (sideWriting || open !== ambient));
+    const required = asksForUnit(this, [BEFORE_EVENT_OF[event], event], object, payloads, open !== undefined && (sideWriting || open !== ambient || inSeparateTransaction(this)));
     if (required) refuseUncoveredWrite(this, object, open);
     if (required === 'savepoint') {
       const savepoint = new WriteSavepoint(this.facade, object, threaded);

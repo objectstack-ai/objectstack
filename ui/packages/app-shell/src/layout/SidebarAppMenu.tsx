@@ -417,8 +417,11 @@ export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, g
   // a dragged entry would take the drop.
   const designing = useDesignModeActive();
   // Loaded as the mode starts, so the first press on the first row opens it.
+  // Best effort, so it answers its own failure (a chunk that did not arrive, a
+  // test file that ended mid-load): the menu's `React.lazy` makes its own
+  // import() when it is drawn and reports a real failure there.
   React.useEffect(() => {
-    if (designing) void loadAreaMenu();
+    if (designing) loadAreaMenu().catch(() => undefined);
   }, [designing]);
   const menu = useHoverMenu({ enabled: !designing && !!gates && offersAreas(launcherApps, openAreas, gates), onClose: reset });
 

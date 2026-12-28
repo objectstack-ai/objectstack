@@ -561,7 +561,8 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                 const result = await p.auditMetaItem(auditRequest);
                 res.json(result);
             } catch (error: any) {
-                handleRouteError(res, error);
+                // [#44363] A two-holder refusal names its holders (`details.candidates`), as the history and diff doors do.
+                handleRouteError(res, error, undefined, { packageScopedCandidates: true });
             }
         },
         metadata: {

@@ -3501,6 +3501,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Drilldown",
         helpText: "Auf eine aggregierte Zeile/Zelle klicken, um die zugrunde liegenden Datensätze zu öffnen"
       },
+      userFilters: {
+        label: "Filter für Leser",
+        helpText: "Wonach sich dieser Bericht beim Lesen filtern lässt. Die Auswahl wird nicht gespeichert."
+      },
+      "userFilters.dimensions": {
+        label: "Filtern nach",
+        helpText: "Gruppierungen der Datenquelle, die auf Datensätze verweisen, etwa ein Lager oder eine Artikelgruppe. Eine Gruppe schließt auch die Gruppen darunter ein."
+      },
       blocks: {
         label: "Blöcke",
         helpText: "An Datasets gebundene Unterberichte (nur verbundener Bericht)"

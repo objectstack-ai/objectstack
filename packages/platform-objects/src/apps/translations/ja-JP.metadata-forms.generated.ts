@@ -3501,6 +3501,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ドリルダウン",
         helpText: "集計された行またはセルをクリックして、その元になっているレコードを開きます。"
       },
+      userFilters: {
+        label: "閲覧者向けフィルター",
+        helpText: "閲覧者がこのレポートを絞り込める項目です。選んだ内容は保存されません。"
+      },
+      "userFilters.dimensions": {
+        label: "絞り込み項目",
+        helpText: "倉庫や品目グループなど、レコードを参照するデータソースのグループです。グループを選ぶと、その下のグループも含まれます。"
+      },
       blocks: {
         label: "ブロック",
         helpText: "サブレポート。それぞれ独自のデータソースを持ちます（joined レポートのみ）。"

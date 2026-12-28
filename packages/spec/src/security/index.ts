@@ -32,6 +32,8 @@ export * from './explain.zod';
 // [ADR-0117 D6] The company-coverage door's request: units and people in, the companies their posts cover out.
 export * from './company-coverage.zod';
 export * from './sharing.zod';
+// [ADR-0172 D4] Which field of an object a sharing rule may read a record's business unit from.
+export * from './record-unit-field';
 // [ADR-0142 D1/D2] The ownership queue: a named set of people records sit in.
 export * from './queue.zod';
 export * from './rls.zod';

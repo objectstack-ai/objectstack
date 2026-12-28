@@ -2416,6 +2416,14 @@ const en = {
       noSingleDateDimension: 'This report’s date range names no dimension, and the “{{dataset}}” dataset declares {{total}} date dimensions ({{found}}) where it needs exactly one. Name the date dimension in the report’s dateRange.dimension.',
       dimensionWithoutField: 'The “{{dataset}}” dataset names no field for its date dimension “{{dimension}}”, so the report can’t be limited to this period.',
     },
+    // objectstack#46446 — the filters a report gives its reader (`ReportSchema.userFilters`).
+    userFilters: {
+      label: 'Report filters',
+      covers: 'A choice includes everything below it and counts only records you can open.',
+      coversChosen: 'A choice counts only the records you pick, nothing below them.',
+      tooLarge: 'Your choice in “{{label}}” covers more than {{limit}} records with everything below it. Choose something further down to see the numbers.',
+      belowUnreadable: 'What is below your choice in “{{label}}” could not be read, so the numbers are not shown ({{reason}}).',
+    },
     aggregate: {
       count: 'Count',
       countDistinct: 'Distinct Count',

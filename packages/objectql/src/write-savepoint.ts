@@ -52,6 +52,7 @@ interface UnitEntry extends SavepointHandles {
   scope?: unknown;
   commitQueue?: UnitCommitQueue;
   savepoint?: boolean;
+  separate?: boolean;
 }
 
 /** The engine's private members this module reads, as `open-transaction.ts` reaches them. */
@@ -125,13 +126,15 @@ export class WriteSavepoint {
     const batch = this.#engine.summaryBatchStore.getStore();
     let rollUps: ReturnType<SummaryBatchScope['inSavepoint']> | undefined;
     const outer = this.#entryOf(open);
+    // Handed on to every savepoint and write inside (`inSeparateTransaction`).
+    const separate = outer.separate === true || txStore.getStore()?.transaction !== open;
     const within = [open, ...outer.within ?? []];
     // No work is left for just before the commit in here: `openUnitOfWrite` answers nothing in a savepoint.
     const queue: UnitCommitQueue = { ...newUnitCommitQueue(), beforeCommit: undefined };
     let result: T;
     try {
       result = await nestOf(open)!((nested) => {
-        const entry: UnitEntry = { ...outer, transaction: nested, savepoint: true, commitQueue: queue, within, standsFor: within };
+        const entry: UnitEntry = { ...outer, transaction: nested, savepoint: true, commitQueue: queue, within, standsFor: within, separate };
         openedUnits.set(nested, entry);
         if (batch && !batch.closed) rollUps = batch.inSavepoint(open, nested);
         // Emptied when the write settles, as every unit's entry is.

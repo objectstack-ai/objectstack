@@ -47,6 +47,26 @@ describe('defineStack requires validation', () => {
   });
 });
 
+// [ADR-0057] The record depths are part of record sharing: a grant that uses one
+// builds with or without the `hierarchy-security` token, which stays accepted.
+
+describe('defineStack — a grant at a record depth needs no capability declaration', () => {
+  const stackWith = (scope: string, requires?: string[]) =>
+    defineStack({
+      ...(requires ? { requires } : {}),
+      objects: [{ name: 'task', fields: { title: { type: 'text' } } }],
+      permissions: [{ name: 'managers', objects: { task: { allowRead: true, allowEdit: true, readScope: scope, writeScope: scope } } }],
+    } as never) as unknown as { requires?: string[]; permissions: Array<{ objects: Record<string, unknown> }> };
+
+  it.each(['unit', 'unit_and_below', 'own_and_reports'])('%s builds without `hierarchy-security`, unchanged', (scope) => {
+    expect(stackWith(scope).permissions[0].objects.task).toMatchObject({ readScope: scope, writeScope: scope });
+  });
+
+  it('a stack that still declares the token builds as before, token kept', () => {
+    expect(stackWith('unit_and_below', ['hierarchy-security']).requires).toEqual(['hierarchy-security']);
+  });
+});
+
 // The cloud runtime loader's per-environment tiers are `requires` tokens like
 // `governance`: `audit-compliance` and `access-policy-console` are accepted at
 // authoring, while their near-miss spellings are still refused as unknown —
@@ -92,10 +112,7 @@ describe('defineStack requires — the cloud-loader tokens audit-compliance and 
 // install INTO the automation service, so the pair
 // `requires: ['automation', 'triggers']` is what installs them, and the
 // `triggers`-without-`automation` arm is pinned in its own block below. The
-// sibling `validateHierarchyScopeCapability` already hard-errors the same
-// declared-capability class for hierarchy scopes (which fail CLOSED); this one
-// covers the class that fails SILENT — the flow registers, validates, builds,
-// and never fires. The refusal reuses the automation engine's boot-audit
+// class fails SILENT — the flow registers, validates, builds, and never fires. The refusal reuses the automation engine's boot-audit
 // wording (flow name, resolved trigger kind, the exact remedy).
 
 describe('defineStack trigger capability validation', () => {
@@ -225,16 +242,6 @@ describe('defineStack trigger capability validation', () => {
     expect(msg).toContain("✗ flow 'digest' declares a 'schedule' trigger");
     expect(msg).toContain("✗ flow 'hook' declares a 'api' trigger");
     expect(msg).not.toContain("'by_hand'");
-  });
-
-  it('the hierarchy-scope sibling still reports first — one throw-site family, checked in order', () => {
-    const msg = messageOf(() => build({
-      requires: ['automation'],
-      objects: [task],
-      flows: [recordFlow()],
-      permissions: [{ name: 'managers', objects: { task: { allowRead: true, readScope: 'unit_and_below' } } }],
-    }));
-    expect(msg).toMatch(/^defineStack hierarchy-scope capability validation failed/);
   });
 
   it('non-strict mode skips validation by contract (the flow passes through unrefused)', () => {

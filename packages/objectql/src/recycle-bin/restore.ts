@@ -35,8 +35,8 @@
  * Every row of the entry comes back, the master first and its details after it
  * in the order the snapshot lists them, or none does. A restore that would
  * write something it should not refuses BEFORE it writes, and the entry stays.
- * One reason is answered as the write doors answer it (below); each other one
- * is one of the 409 codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`):
+ * A reason that an edit is refused for is answered as the write doors answer it
+ * (below); these are the 409 codes (`RECYCLE_BIN_RESTORE_REFUSAL_CODES`):
  *
  *   - `RESTORE_PACKAGE_UNINSTALLED`: an object of the entry is no longer
  *     registered;
@@ -61,7 +61,11 @@
  *     organizations) is refused by the store's own constraint at the write, and
  *     that violation is answered with the same code.
  *
- * [#44008] The one that is not a 409 is a loop: a row that would come back
+ * A re-link to a restored row the caller cannot read is refused 400 by the
+ * `engine.update` that writes it, `reference_not_found` on the field, and what
+ * the restore wrote before it is undone.
+ *
+ * [#44008] A loop is a 400 too: a row that would come back
  * below itself through a `tree` field is refused `400 VALIDATION_FAILED`, one
  * `invalid_value` on the field, as an edit that closes a loop is
  * (`tree-parent-cycle.ts`), in a restore's own words. The entry's rows and its
