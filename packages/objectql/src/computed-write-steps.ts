@@ -12,8 +12,7 @@
  *
  * {@link planComputedSteps} puts each value after what it reads:
  *
- * 1. `first`: the expressions that read no converted value, in declaration
- *    order, as ever;
+ * 1. `first`: the expressions that read no converted value;
  * 2. `rounds`: some conversions, then the expressions that read them, as often
  *    as the declarations chain (`net`, `net_home`, `tax`, `tax_home`, `total`);
  * 3. `finish`: the conversions of the last round: no expression waits for them.
@@ -26,16 +25,17 @@
  * write is what it was, step by step. On any other object a conversion runs in
  * the earliest round it can, so one that nothing reads may run in the first.
  *
+ * [#46355] Expressions keep, within `first` and within a round, the order they
+ * come in: `planStoredExpressions` has put each after the expressions it reads.
+ *
  * An expression that reads the conversion of its own result (`amount` reads
- * `amount_home`) has no such order. It keeps the one it always had: it reads
- * the value the row holds before this write, and the conversion follows it.
- * Expressions that read each other are treated the same way today.
+ * `amount_home`), itself or through another expression, has no such order. It
+ * reads the value the row holds before this write, and the conversion follows it.
  *
  * Every round converts through the write's one serving, so a rate, a parent
  * row or an organization's setting is read once however many rounds there are.
  */
 
-import { formulaReadOrder } from '@objectstack/formula';
 import { baseQuantitiesTouched, baseQuantityOutputs, planBaseQuantities } from './base-quantity-projection.js';
 import type { BaseQuantityPlanEntry } from './base-quantity-projection.js';
 import { storedExpressionsReading } from './engine-top-level.js';
@@ -51,7 +51,6 @@ export interface Conversions {
 
 /** Conversions, and the expressions that can be computed once they are made. */
 export interface ComputedRound extends Conversions {
-  /** Each after the expressions of this round it reads. */
   readonly expressions: FormulaPlanEntry[];
 }
 
@@ -115,16 +114,10 @@ export function planComputedSteps(expressions: FormulaPlanEntry[], schema: unkno
     });
   }
   const roundOf = new Map<unknown, number>(nodes.map(({ entry }, i) => [entry, round[i]!] as const));
-  const inReadOrder = (at: number): FormulaPlanEntry[] => {
-    const own = readers.flatMap((_, i) => (round[i] === at ? [i] : []));
-    const reads = own.map((i) => [readers[i]!.name, own.filter((j) => needs[i]!.includes(j) && !readEachOther(i, j)).map((j) => readers[j]!.name)] as const);
-    const byName = new Map(own.map((i) => [readers[i]!.name, readers[i]!] as const));
-    return formulaReadOrder(new Map(reads)).order.map((name) => byName.get(name)!);
-  };
   const all: ComputedRound[] = Array.from({ length: Math.max(...round) + 1 }, (_, at) => ({
     homeAmounts: declared.homeAmounts.filter((entry) => roundOf.get(entry) === at),
     baseQuantities: declared.baseQuantities.filter((entry) => roundOf.get(entry) === at),
-    expressions: inReadOrder(at + 1),
+    expressions: readers.filter((entry) => roundOf.get(entry) === at + 1),
   }));
   const rounds = all.filter(({ expressions: waiting }) => waiting.length > 0);
   return {
