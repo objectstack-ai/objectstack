@@ -963,8 +963,8 @@ export function DefaultVisibilityDialog({
             ))}
           </div>
           <div className="space-y-1 text-xs text-muted-foreground" data-testid="owd-notes">
-            <p>{c('owd.who.limit')}</p>
             {audiences.includes('company') ? <p>{c('owd.who.companyNote')}</p> : null}
+            <p>{c('owd.who.limit')}</p>
           </div>
           {changed ? (
             <div

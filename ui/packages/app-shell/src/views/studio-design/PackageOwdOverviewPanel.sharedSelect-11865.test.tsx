@@ -187,7 +187,7 @@ describe('read-only draws no dial, as before', () => {
     expect(screen.queryAllByRole('combobox')).toEqual([]);
     expect(container.querySelector('select')).toBeNull();
     for (const id of DIALS) expect(screen.queryByTestId(id), id).toBeNull();
-    expect(screen.getByTestId('owd-row-p_ext')).toHaveTextContent(en('engine.studio.settings.sharingPublicReadWrite'));
+    expect(screen.getByTestId('owd-row-p_int')).toHaveTextContent(`${en('engine.studio.settings.whoEveryone')}${en('engine.studio.settings.whoOwner')}`);
   });
 
   it('CONTROL — writable: the same rows draw both dials, enabled', async () => {

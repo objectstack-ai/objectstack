@@ -762,7 +762,7 @@ const en = {
         who: {
           see: "Who can see", change: "Who can edit", owner: "Only the owner", company: "Own company", everyone: "Everyone",
           companyNote: "Only one company? You can ignore “Own company”: it means everyone then. With several, it is the people of the record’s company.",
-          limit: "Nobody edits what they cannot see, so this goes no further than who can see.",
+          limit: "“Who can edit” goes no further than “Who can see”: nobody edits what they cannot see.",
         },
         current: "Current", appDefaultTag: "App default", widening: "This is a widening.",
         mixed: "This widens one side and tightens the other.",

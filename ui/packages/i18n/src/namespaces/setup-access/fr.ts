@@ -783,7 +783,7 @@ const fr = {
         who: {
           see: "Qui peut consulter", change: "Qui peut modifier", owner: "Le propriétaire uniquement", company: "Son entreprise", everyone: "Tout le monde",
           companyNote: "Une seule entreprise ? Vous pouvez ignorer « Son entreprise » : cela veut alors dire tout le monde. S’il y en a plusieurs, ce sont les personnes de l’entreprise de l’enregistrement.",
-          limit: "Personne ne modifie ce qu’il ne voit pas : ce choix ne va donc jamais plus loin que « Qui peut consulter ».",
+          limit: "« Qui peut modifier » ne va jamais plus loin que « Qui peut consulter » : personne ne modifie ce qu’il ne voit pas.",
         },
         current: "Actuel", appDefaultTag: "Valeur par défaut de l’application", widening: "C’est un élargissement.",
         mixed: "Cette modification élargit un côté et restreint l’autre.",

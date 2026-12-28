@@ -74,17 +74,6 @@ export function owdEditOptions(value: string, audiences: readonly VisibilityAudi
     .map((edit) => ({ value: visibilityValueOf({ see, edit }), label: say(AUDIENCE_KEYS[edit]) }));
 }
 
-/** The short words of a stored value. */
-export const OWD_LABEL_KEYS: Readonly<Record<OwdModel, string>> = {
-  private: 'engine.studio.settings.sharingPrivate',
-  company_read: 'engine.studio.settings.sharingCompanyRead',
-  company_read_write: 'engine.studio.settings.sharingCompanyReadWrite',
-  public_read: 'engine.studio.settings.sharingPublicRead',
-  public_read_company_write: 'engine.studio.settings.sharingPublicReadCompanyWrite',
-  public_read_write: 'engine.studio.settings.sharingPublicReadWrite',
-  controlled_by_parent: 'engine.studio.settings.sharingControlledByParent',
-};
-
 /** What a stored value means, in a sentence. */
 export const OWD_DESC_KEYS: Readonly<Record<OwdModel, string>> = {
   private: 'engine.studio.settings.sharingDescPrivate',

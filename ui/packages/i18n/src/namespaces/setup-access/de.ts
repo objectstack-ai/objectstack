@@ -761,7 +761,7 @@ const de = {
         who: {
           see: "Wer ansehen kann", change: "Wer bearbeiten kann", owner: "Nur der Eigentümer", company: "Eigenes Unternehmen", everyone: "Alle",
           companyNote: "Nur ein Unternehmen? Dann können Sie „Eigenes Unternehmen“ ignorieren: Es bedeutet alle. Bei mehreren sind es die Personen des Unternehmens, dem der Datensatz zugeordnet ist.",
-          limit: "Niemand bearbeitet, was er nicht sieht, daher reicht dies nie weiter als „Wer ansehen kann“.",
+          limit: "„Wer bearbeiten kann“ reicht nie weiter als „Wer ansehen kann“: Niemand bearbeitet, was er nicht sieht.",
         },
         current: "Aktuell", appDefaultTag: "App-Standard", widening: "Das ist eine Erweiterung.",
         mixed: "Diese Änderung erweitert die eine Seite und schränkt die andere ein.",

@@ -284,26 +284,28 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
               refused at publish by `security-owd-unset`. The gloss is the
               Settings tab's own string for each model. */}
           <div>
-            <label className="block">
-              <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.sharingModel', locale)}</span>
-              <StudioPicker
-                value={owd}
-                options={owdSeeOptions(owd, VISIBILITY_AUDIENCES, say)}
-                onPick={(m) => setOwd(m as CustomSharingModel)}
-                className="h-auto rounded px-2 py-1 text-[12px]"
-                testId="create-object-owd"
-              />
-            </label>
-            <label className="mt-2 block">
-              <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.sharingEdit', locale)}</span>
-              <StudioPicker
-                value={owd}
-                options={editOptions}
-                onPick={(m) => setOwd(m as CustomSharingModel)}
-                className="h-auto rounded px-2 py-1 text-[12px]"
-                testId="create-object-owd-edit"
-              />
-            </label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.sharingModel', locale)}</span>
+                <StudioPicker
+                  value={owd}
+                  options={owdSeeOptions(owd, VISIBILITY_AUDIENCES, say)}
+                  onPick={(m) => setOwd(m as CustomSharingModel)}
+                  className="h-auto rounded px-2 py-1 text-[12px]"
+                  testId="create-object-owd"
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.sharingEdit', locale)}</span>
+                <StudioPicker
+                  value={owd}
+                  options={editOptions}
+                  onPick={(m) => setOwd(m as CustomSharingModel)}
+                  className="h-auto rounded px-2 py-1 text-[12px]"
+                  testId="create-object-owd-edit"
+                />
+              </label>
+            </div>
             <span className="mt-1 block text-[11px] text-muted-foreground">{t(OWD_DESC_KEYS[owd], locale)}</span>
             <span className="mt-1 block text-[11px] text-muted-foreground">{t('engine.studio.settings.whoCompanyNote', locale)}</span>
             <span className="mt-1 block text-[11px] text-muted-foreground">{t('engine.studio.data.owdHint', locale)}</span>

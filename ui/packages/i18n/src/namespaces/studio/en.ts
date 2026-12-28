@@ -2870,12 +2870,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.settings.whoCompanyNote':
     'Only one company? You can ignore “Own company”: it means everyone then. With several, it is the people of the record’s company.',
   'engine.studio.settings.sharingUnset': '(not set — publishing is refused)',
-  'engine.studio.settings.sharingPrivate': 'Only the owner can see',
-  'engine.studio.settings.sharingPublicRead': 'Everyone can see',
-  'engine.studio.settings.sharingCompanyRead': 'Own company can see',
-  'engine.studio.settings.sharingCompanyReadWrite': 'Own company can see and edit',
-  'engine.studio.settings.sharingPublicReadCompanyWrite': 'Everyone can see, own company can edit',
-  'engine.studio.settings.sharingPublicReadWrite': 'Everyone can see and edit',
   'engine.studio.settings.sharingControlledByParent': 'Follows its parent record',
   'engine.studio.settings.sharingDescUnset':
     'Not set — publishing this object is refused. Left unset, it behaves as “Only the owner can see”, but this has to be a deliberate choice, not a blank. Pick one — “Only the owner” keeps the same behaviour, chosen on purpose.',

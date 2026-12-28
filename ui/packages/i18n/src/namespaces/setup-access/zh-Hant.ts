@@ -758,7 +758,7 @@ const zhHant = {
         who: {
           see: "誰能看", change: "誰能改", owner: "僅負責人", company: "本公司", everyone: "所有人",
           companyNote: "只有一家公司的話，不用管「本公司」，它等於所有人。有多家公司時，指記錄所屬公司的人。",
-          limit: "看不到的記錄不能改，所以這裡的範圍不會超過「誰能看」。",
+          limit: "「誰能改」不會超過「誰能看」，因為看不到的記錄不能改。",
         },
         current: "當前", appDefaultTag: "應用預設", widening: "這是放寬。",
         mixed: "這次修改一邊放寬，一邊收緊。",

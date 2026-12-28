@@ -79,13 +79,12 @@ import { readFields } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
 import { audiencesFor, type VisibilityAudience } from '../defaultVisibilityChoices.js';
 import {
-  OWD_LABEL_KEYS,
   cbpMasterDetailDefaultsRequired,
   deriveMasterObject,
-  isOwdModel,
   owdEditOptions,
   owdSeeOptions,
   requireCbpMasterDetails,
+  type OwdOption,
 } from './owd-sharing.js';
 import { toast } from 'sonner';
 import {
@@ -257,10 +256,9 @@ interface OwdEdit {
   internal: string;
 }
 
-/** Short localized label for an OWD value; unset → "(not set — defaults to Private)". */
-function owdLabel(value: string, locale: SupportedLocale): string {
-  if (!value) return t('engine.studio.settings.sharingUnset', locale);
-  return isOwdModel(value) ? t(OWD_LABEL_KEYS[value], locale) : value;
+/** What a dial shows for `value`: its row, or the stored value itself where no row holds it. */
+function dialLabel(options: readonly OwdOption[], value: string): string {
+  return options.find((o) => o.value === value)?.label ?? value;
 }
 
 /**
@@ -910,6 +908,7 @@ export function PackageOwdOverviewPanel({
               {rowState.map(({ row, edit, dirty }) => {
                 const isParent = edit.internal === 'controlled_by_parent';
                 const audiences = row.audiences;
+                const seeOptions = owdSeeOptions(edit.internal, audiences, say, { unset: true, parent: true });
                 const editOptions = owdEditOptions(edit.internal, audiences, say);
                 return (
                   <tr
@@ -968,14 +967,14 @@ export function PackageOwdOverviewPanel({
                         controlled_by_parent rows. */}
                     <td className="px-2 py-2">
                       {readOnly ? (
-                        <span className="text-muted-foreground">{owdLabel(edit.internal, locale)}</span>
+                        <span className="text-muted-foreground">{dialLabel(seeOptions, edit.internal)}</span>
                       ) : (
                         <OwdPicker
                           value={edit.internal}
                           testId={`owd-internal-${row.name}`}
                           onPick={(v) => setEdit(row.name, { internal: v })}
                           className={DIAL}
-                          options={owdSeeOptions(edit.internal, audiences, say, { unset: true, parent: true })}
+                          options={seeOptions}
                         />
                       )}
                       {isParent && (
@@ -992,7 +991,9 @@ export function PackageOwdOverviewPanel({
                       )}
                     </td>
                     <td className="px-2 py-2">
-                      {!readOnly && editOptions.length > 0 && (
+                      {editOptions.length === 0 ? null : readOnly ? (
+                        <span className="text-muted-foreground">{dialLabel(editOptions, edit.internal)}</span>
+                      ) : (
                         <OwdPicker
                           value={edit.internal}
                           testId={`owd-edit-${row.name}`}

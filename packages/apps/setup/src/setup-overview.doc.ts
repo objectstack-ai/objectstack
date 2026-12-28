@@ -50,7 +50,7 @@ are the rules behind them that the screens do not show.
 - **"Can't see a record" is usually about which records, not which objects.**
   Object permissions decide which kinds of records a user works with. Which
   records of that kind they reach starts from the object's
-  **Who can see which records** setting and is widened by sharing rules and
+  **Who can see its records** setting and is widened by sharing rules and
   record shares.
 
 More in this manual:

@@ -47,10 +47,12 @@ nothing.
 **1. May this person use this object at all?** Create, read, edit and delete
 on an object come from a permission set.
 
-**2. Which records of it do they reach?** That starts from the object's
-**Who can see which records** setting in App Studio: *Only the owner can see* (the
-default), *Everyone can see*, *Everyone can see and edit*, or *Follows its
-parent record*. From there access is only widened:
+**2. Which records of it do they reach?** That starts from two settings of the
+object in App Studio: **Who can see its records** and **Who can edit them**,
+each *Only the owner* (the default), *Own company* or *Everyone*. An object can
+also follow its parent record. *Own company* is for a group with several
+companies: the people of the company a record belongs to. With one company it
+means everyone. From there access is only widened:
 
 - **Sharing rules** and **sharing details** (**Setup → Access & Sharing →
   Sharing Rules** and **Sharing Details**) give more people *read*, or *read and

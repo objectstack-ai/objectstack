@@ -783,7 +783,7 @@ const pt = {
         who: {
           see: "Quem pode ver", change: "Quem pode editar", owner: "Somente o proprietário", company: "A própria empresa", everyone: "Todos",
           companyNote: "Só uma empresa? Pode ignorar “A própria empresa”: nesse caso, equivale a todos. Se houver várias, são as pessoas da empresa do registro.",
-          limit: "Ninguém edita o que não pode ver; por isso, isto nunca vai além de “Quem pode ver”.",
+          limit: "“Quem pode editar” nunca vai além de “Quem pode ver”: ninguém edita o que não pode ver.",
         },
         current: "Atual", appDefaultTag: "Padrão do aplicativo", widening: "Isto é uma ampliação.",
         mixed: "Esta alteração amplia um lado e restringe o outro.",

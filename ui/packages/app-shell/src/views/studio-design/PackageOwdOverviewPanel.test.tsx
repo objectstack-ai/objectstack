@@ -220,9 +220,9 @@ describe('PackageOwdOverviewPanel — read-only', () => {
     await screen.findByTestId('owd-row-crm_account');
     expect(screen.queryByTestId('studio-save')).toBeNull();
     expect(screen.queryByTestId('owd-internal-crm_account')).toBeNull();
-    // The value is still shown as text.
+    // Both answers are still shown as text, each in its column.
     const row = within(screen.getByTestId('owd-row-crm_account'));
-    expect(row.getByText(/Everyone can see and edit/)).toBeTruthy();
+    expect(row.getAllByText(EVERYONE)).toHaveLength(2);
   });
 });
 

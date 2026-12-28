@@ -761,7 +761,7 @@ const zh = {
         who: {
           see: "谁能看", change: "谁能改", owner: "仅负责人", company: "本公司", everyone: "所有人",
           companyNote: "只有一家公司的话，不用管「本公司」，它等于所有人。有多家公司时，指记录所属公司的人。",
-          limit: "看不到的记录不能改，所以这里的范围不会超过「谁能看」。",
+          limit: "「谁能改」不会超过「谁能看」，因为看不到的记录不能改。",
         },
         current: "当前", appDefaultTag: "应用默认", widening: "这是放宽。",
         mixed: "这次修改一边放宽，一边收紧。",

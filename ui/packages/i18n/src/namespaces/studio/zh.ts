@@ -2613,12 +2613,6 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.settings.whoCompanyNote':
     '只有一家公司的话，不用管「本公司」，它等于所有人。有多家公司时，指记录所属公司的人。',
   'engine.studio.settings.sharingUnset': '(未设置 —— 发布会被拒绝)',
-  'engine.studio.settings.sharingPrivate': '只有负责人能看',
-  'engine.studio.settings.sharingPublicRead': '所有人能看',
-  'engine.studio.settings.sharingCompanyRead': '本公司能看',
-  'engine.studio.settings.sharingCompanyReadWrite': '本公司能看和改',
-  'engine.studio.settings.sharingPublicReadCompanyWrite': '所有人能看，本公司能改',
-  'engine.studio.settings.sharingPublicReadWrite': '所有人都能看和改',
   'engine.studio.settings.sharingControlledByParent': '跟随所属的主记录',
   'engine.studio.settings.sharingDescUnset':
     '未设置 —— 该对象无法发布。不设置时实际效果等同于「只有负责人能看」,但这一项必须明确选择,不能留空。请选择一项 —— 选「只有负责人」效果不变,只是变成了有意的选择。',
