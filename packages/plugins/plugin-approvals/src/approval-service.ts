@@ -775,6 +775,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       transitions: this.transitions, systemContext: SYSTEM_CTX, holders: this.holders, resolver: this.resolver,
       actors: this.actors, display: this.display, notifier: this.notifier,
       packageOf: async (request) => this.runs.flowPackageOf(await this.runs.requestFlowKey(request)),
+      isSatisfied: (cfg, slots, approved) => approved.size > 0
+        && this.isApprovalSatisfied(cfg.behavior ?? 'first_response', cfg, slots, cfg.__approverGroups ?? {}, approved),
       syncMovedSlate: (requestId, org, now) => this.syncMovedSlate(requestId, org, now),
       now: () => this.clock.now(),
     }, organizationId));

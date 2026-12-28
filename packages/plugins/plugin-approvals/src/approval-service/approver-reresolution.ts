@@ -96,6 +96,8 @@ export interface ReresolutionDeps {
   readonly notifier: ApprovalNotifier;
   /** The package a request's flow is written in, which a `queue` approver's name is read from. */
   packageOf(request: any): Promise<string | null>;
+  /** Whether `approved` satisfy the step's `behavior` over `slots`, counted by the groups of its snapshot. */
+  isSatisfied(cfg: any, slots: string[], approved: Set<string>): boolean;
   /** List the slate a request has now in the approver index. */
   syncMovedSlate(requestId: string, organizationId: string | null, now: string): Promise<void>;
   now(): Date;
@@ -161,7 +163,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     fields: ['id', 'action', 'acted_as', 'reassign_from', 'reassign_to', 'comment', 'created_at'],
     orderBy: [{ field: 'created_at', order: 'asc' }], limit: 1000, context,
   }) ?? [];
-  const approved = new Set(acts.filter((a) => a.action === 'approve').map((a) => String(a.acted_as ?? '')));
+  const approved = new Set(acts.filter((a) => a.action === 'approve').map((a) => String(a.acted_as ?? '')).filter(Boolean));
   const escalateTo = cfg.escalation?.action === 'reassign' ? String(cfg.escalation.escalateTo ?? '').trim() : '';
   const escalatedAt = escalateTo
     ? acts.findIndex((a) => a.action === 'escalate' && !String(a.comment ?? '').includes(ESCALATION_NOT_APPLIED)) : -1;
@@ -211,9 +213,12 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   };
 
   const refOf = ({ spec }: StepApprover): string => approverOriginRef(String(spec.type), spec.value);
-  /** Its position is on the slate as an address: that slot already goes to whoever the record's company leads to. */
-  const hasAddress = (entry: StepApprover): boolean =>
-    pending.includes(refOf(entry)) && !byHand.has(refOf(entry)) && !there.has(entry.position!);
+  /** Its position is on the slate as an address, for its group: that slot already goes to whoever the record's company leads to. */
+  const hasAddress = (entry: StepApprover): boolean => {
+    const address = refOf(entry);
+    return pending.includes(address) && !byHand.has(address) && !there.has(entry.position!)
+      && (!cfg.__approverGroups || openGroupsOf(cfg, address).includes(entry.spec.group));
+  };
   const holding = new Map<string, Promise<string[]>>();
   const holds = (position: string, slot: string): Promise<boolean> => {
     if (!holding.has(position)) holding.set(position, deps.holders.expandPositionUsers(position, org));
@@ -300,9 +305,10 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   if (!open.slots.size && !open.doubt.size) return unchanged;
 
   const looked = await slateOf([...open.specs].map(({ spec }) => spec));
+  const slateOfOthers = () => slateOf(step.filter((entry) => !open.specs.has(entry) && !crossing.has(entry)).map(({ spec }) => spec));
   const others = [...open.slots, ...open.doubt].every((slot) => looked.slate.includes(slot))
     ? { slate: [], groups: {} as Record<string, string[]> }
-    : await slateOf(step.filter((entry) => !open.specs.has(entry) && !crossing.has(entry)).map(({ spec }) => spec));
+    : await slateOfOthers();
   const unplaced = [...open.doubt].filter((slot) => !looked.slate.includes(slot) && !others.slate.includes(slot));
   if (unplaced.length) delete stamped[BY_COMPANY_SNAPSHOT_KEY];
 
@@ -341,8 +347,23 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     }
     return false;
   };
-  if (!slateNamesAPerson(next) && !await waitsOnHandOff()) {
-    // Everyone found has approved, or whoever got their slot has: the step still waits for a decision, so they are asked again.
+  /**
+   * The step waits on a slot that names no person, as one that opened with
+   * these companies does once everybody it asks has answered: who approved
+   * before does not change who has to sign. Where its entries lead to nobody at
+   * all it does not wait, it follows the rule for that.
+   */
+  const waitsOnPosition = async (): Promise<boolean> => {
+    if (!next.length) return false;
+    const named = new Set([...looked.slate, ...others.slate]);
+    if (!slateNamesAPerson([...named])) for (const slot of (await slateOfOthers()).slate) named.add(slot);
+    if (!slateNamesAPerson([...named])) return false;
+    const left = structuredClone(stamped);
+    replaceSlots(left, replaced, fresh, approved);
+    return !deps.isSatisfied(left, left.__approverGroups ? Object.keys(left.__approverGroups) : [...named], approved);
+  };
+  if (!slateNamesAPerson(next) && !await waitsOnHandOff() && !await waitsOnPosition()) {
+    // Everyone found has approved, or whoever got their slot has, and nothing is open: they are asked again.
     const again: Record<string, string[]> = {};
     for (const slot of looked.slate) {
       for (const by of [slot, ...receiversOf(slot)]) {
@@ -361,15 +382,16 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
       );
     }
     if (slateNamesAPerson(found.slate)) {
-      // The slot an entry naming another organization left is no part of this look-up: it stays beside them.
+      // The slot an entry naming another organization left is no part of this look-up, and one handed on by hand stays: both beside them.
       const addressed = pending.flatMap((slot) => {
         const position = addressedPosition(slot);
         return position === undefined ? [] : [{ request: raw, position, slot }];
       });
-      const stay = [...await deps.holders.positionSlotsLeftElsewhere(String(org), addressed)].map(({ slot }) => slot);
+      const left = [...await deps.holders.positionSlotsLeftElsewhere(String(org), addressed)].map(({ slot }) => slot);
+      const stay = pending.filter((slot) => left.includes(slot) || byHand.has(slot));
       replaced = pending.filter((slot) => !stay.includes(slot));
-      next = [...stay, ...found.slate.filter((slot) => !stay.includes(slot))];
-      fresh = Object.fromEntries(found.slate.map((slot) => [slot, found.groups[slot] ?? []]));
+      next = [...new Set([...stay, ...found.slate])];
+      fresh = Object.fromEntries(found.slate.filter((slot) => !stay.includes(slot)).map((slot) => [slot, found.groups[slot] ?? []]));
     }
   }
 

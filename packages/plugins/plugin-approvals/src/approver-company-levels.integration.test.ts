@@ -135,15 +135,16 @@ async function boot(units: Unit[], posts: Record<string, Array<[user: string, un
     const [row]: any[] = await engine.find('sys_approval_request', { where: { id }, ...SYS });
     return { ...row, slate: String(row.pending_approvers ?? '').split(',').filter(Boolean).sort(), cfg: JSON.parse(row.node_config_json) };
   };
-  /** The request as one opened before 19.0.0 is stored: no origins. */
-  const withoutOrigins = async (id: string) => {
-    const { cfg: { __approverOrigins: _origins, ...cfg } } = await stored(id);
+  /** The request as an older one is stored: no origins before 19.0.0, and no groups before the slate was kept. */
+  const without = async (id: string, ...keys: string[]) => {
+    const { cfg } = await stored(id);
+    for (const key of keys) delete cfg[key];
     await (engine as any).getDriverForObject('sys_approval_request').update('sys_approval_request', id, { node_config_json: JSON.stringify(cfg) });
   };
   const actions = (id: string, action: string): Promise<any[]> =>
     engine.find('sys_approval_action', { where: { request_id: id, action }, ...SYS });
   const seen = async (ctx: any) => (await svc.listRequests({ status: 'pending' }, ctx)).map((r) => r.id).sort();
-  return { engine, svc, insert, unit, post, leave, deal, open, stored, withoutOrigins, actions, seen, errors, warns, emits, tenancy, lookUp: positionStepSourceOf(svc) };
+  return { engine, svc, insert, unit, post, leave, deal, open, stored, without, actions, seen, errors, warns, emits, tenancy, lookUp: positionStepSourceOf(svc) };
 }
 type Rig = Awaited<ReturnType<typeof boot>>;
 
@@ -524,7 +525,7 @@ describe('the steps pending when the second company starts to count', () => {
     const steps: Array<[id: string, person: string, before: string[], after: string[]]> = [];
     const old = async (id: string, approvers: any[], extra: Record<string, unknown>, ...rest: [string, string[], string[]]) => {
       const request = await rig.open(id, 'coB', approvers, extra);
-      await rig.withoutOrigins(request.id);
+      await rig.without(request.id, '__approverOrigins');
       steps.push([request.id, ...rest]);
     };
     const [before, after] = [['m_b', 'm_c', 'u_named'], ['m_b', 'u_named']];
@@ -545,15 +546,77 @@ describe('the steps pending when the second company starts to count', () => {
     }
     await rig.post('mgr', 'm_c', 'deptA');
     await rig.post('only', 'o_c', 'deptA');
+    // The address on the slate is the slot of whoever holds the position in B now: they get no second one.
+    await rig.post('only', 'o_b', 'coB');
     expect(await rig.lookUp()).toEqual({ resolved: 3, changed: 3, failed: 0 });
     for (const [id, , , slate] of steps) expect(await rig.stored(id), id).toMatchObject({ slate, cfg: { __approversByCompany: true } });
+  });
+
+  it('⭐ a position nobody holds for the record keeps its slot, whoever approved before the second company', async () => {
+    const mgr = (group: string) => POSITION('mgr', group);
+    const named = [{ type: 'user', value: 'm_b', group: 'legal' }];
+    const cases: Array<[behavior: string, first: any[], group: string, minApprovals?: number]> = [
+      ['unanimous', mgr('line'), 'finance'], ['per_group', mgr('line'), 'finance'], ['quorum', mgr('line'), 'finance', 3],
+      // In one group both have to sign, and so does the position beside an entry that names a person.
+      ['unanimous', mgr('line'), 'line'], ['per_group', mgr('line'), 'line', 2], ['unanimous', named, 'finance'],
+    ];
+    for (const [behavior, first, group, minApprovals] of cases) {
+      const rig = await withHook(ONE, { ...both, fin: [['f_a', 'deptA']] });
+      const open = async (id: string) => (await rig.open(id, 'coB', [...first, ...POSITION('fin', group)], {
+        behavior, ...(minApprovals ? { minApprovals } : {}),
+      })).id as string;
+      const approve = async (id: string, by: any) => (await rig.svc.decide(id, { decision: 'approve' } as any, by)).request.status;
+      const before = await open('before');
+      const after = await open('after');
+      expect(await approve(before, as('m_b'))).toBe('pending');
+      rig.emits.length = 0;
+      await makeSecond(rig);
+      // Nobody is asked again, and the step says so to nobody.
+      expect(rig.emits.filter((e) => e.topic === 'approval.requested')).toEqual([]);
+      const reference = await open('reference');
+      for (const id of [after, reference]) expect(await approve(id, as('m_b'))).toBe('pending');
+      await rig.post('fin', 'f_b', 'coB');
+      for (const id of [before, after, reference]) {
+        const now = await rig.stored(id);
+        expect([now.status, now.slate, now.cfg.__approverGroups['position:fin']], `${behavior} ${group} ${id}`)
+          .toEqual(['pending', ['position:fin'], [group]]);
+        expect(await approve(id, as('f_b', ['fin']))).toBe('approved');
+      }
+    }
+  });
+
+  it('⭐ a slot handed by hand to a position stays when nobody holds it for the record', async () => {
+    const rig = await withHook(ONE, { ...both, fin: [['f_a', 'deptA']], sole: [['s_a', 'deptA'], ['s_a2', 'deptA']] });
+    const slates: Record<string, string[]> = {};
+    for (const [position, by, behavior] of [['mgr', 'm_b', 'unanimous'], ['mgr', 'm_b', 'first_response'], ['sole', 's_a', 'unanimous']]) {
+      const request = await rig.open(`${position}_${behavior}`, 'coB', POSITION(position!, 'line'), { behavior });
+      await rig.svc.reassign(request.id, { to: 'position:fin' } as any, as(by!));
+      slates[request.id] = position === 'mgr' ? ['position:fin'] : ['position:fin', 'u_boss'];
+    }
+    await makeSecond(rig);
+    for (const [id, slate] of Object.entries(slates)) {
+      const now = await rig.stored(id);
+      expect([now.slate, now.cfg.__approverGroups?.['position:fin']]).toEqual([slate, now.cfg.behavior === 'unanimous' ? ['line'] : undefined]);
+    }
+  });
+
+  it('a group is lost to no address of the same position in another group, over two passes', async () => {
+    const rig = await withHook(ONE, { only: [['o_c', 'deptA']] });
+    const request = await rig.open('d1', 'coB', [...POSITION('only', 'g1'), ...POSITION('only', 'g2'), { type: 'field', value: 'owner', group: 'g2' }, { type: 'user', value: 'u_named', group: 'g3' }], { behavior: 'per_group' });
+    await rig.without(request.id, '__approverOrigins');
+    await rig.leave('only', 'o_c');
+    await makeSecond(rig);
+    expect((await rig.stored(request.id)).cfg.__approverGroups).toEqual({ 'position:only': ['g1'], o_c: ['g2'], u_named: ['g3'] });
+    await rig.post('only', 'o_c', 'deptA');
+    expect(await rig.lookUp()).toEqual({ resolved: 1, changed: 1, failed: 0 });
+    expect((await rig.stored(request.id)).cfg.__approverGroups).toEqual({ 'position:only': ['g1', 'g2'], u_named: ['g3'] });
   });
 
   it('⭐ a slot still open is not taken for approved: who approved before an escalation decides it as well', async () => {
     const escalation = { action: 'reassign', escalateTo: 'vp', timeoutHours: 1 };
     for (const [behavior, minApprovals] of [['unanimous'], ['quorum'], ['per_group', 3]] as const) {
-      // Asked again for another group than the one they approved for, and for the same one.
-      for (const group of ['legal', 'line']) {
+      // Asked again for another group than the one they approved for, for the same one, and on a request that stores none.
+      for (const group of ['legal', 'line', ...(behavior === 'unanimous' ? ['none'] : [])]) {
         const rig = await withHook(ONE, { ...both, vp: [['v_a', 'deptA'], ['v_b', 'coB'], ['v_c', 'coB']] });
         const { id } = await rig.open('d1', 'coB', [...POSITION('mgr', 'line'), { type: 'user', value: 'v_b', group }], {
           behavior, escalation, ...(minApprovals ? { minApprovals } : {}),
@@ -563,8 +626,10 @@ describe('the steps pending when the second company starts to count', () => {
         expect(await approve('v_b'), about).toBe('pending');
         await (rig.svc as any).escalateRequest(await rig.stored(id), escalation);
         expect((await rig.stored(id)).slate, about).toEqual(['v_a', 'v_b', 'v_c']);
+        if (group === 'none') await rig.without(id, '__approverGroups');
         await makeSecond(rig);
         expect((await rig.stored(id)).slate, about).toEqual(['v_b', 'v_c']);
+        if (group === 'none') continue;
         expect(await approve('v_c'), about).toBe('pending');
         expect(await approve('v_b'), about).toBe('approved');
       }
@@ -641,10 +706,19 @@ describe('the steps pending when the second company starts to count', () => {
     const rig = await boot(ONE, both);
     const request = await rig.open('d1', 'coB', POSITION('mgr'));
     await rig.open('d2', 'coB', [{ type: 'user', value: 'u_named' }]);
+    // An organization whose companies cannot be read stops no other one.
+    const unread = await rig.open('d3', 'coB', POSITION('mgr'));
+    const driver = (rig.engine as any).getDriverForObject('sys_business_unit');
+    await driver.update('sys_approval_request', unread.id, { organization_id: 'org_g' });
     expect(await rig.lookUp()).toEqual({ resolved: 0, changed: 0, failed: 0 });
     await makeSecond(rig);
     expect((await rig.stored(request.id)).slate).toEqual(['m_a', 'm_b']);
-    expect(await rig.lookUp()).toEqual({ resolved: 1, changed: 1, failed: 0 });
+    const real = driver.find.bind(driver);
+    const failing = vi.spyOn(driver, 'find').mockImplementation(((name: string, query: any, ...rest: unknown[]) => (
+      name === 'sys_business_unit' && JSON.stringify(query?.where ?? {}).includes('org_g')
+        ? Promise.reject(Object.assign(new Error('disk I/O error'), { code: 'SQLITE_IOERR' })) : real(name, query, ...rest))) as never);
+    expect(await rig.lookUp()).toEqual({ resolved: 1, changed: 1, failed: 1 });
+    failing.mockRestore();
     expect((await rig.stored(request.id)).slate).toEqual(['m_b']);
     expect(await rig.lookUp()).toEqual({ resolved: 0, changed: 0, failed: 0 });
   });
