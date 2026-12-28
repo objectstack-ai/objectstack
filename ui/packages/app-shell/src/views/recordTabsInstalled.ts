@@ -235,7 +235,7 @@ export function installedTabsEntries(
     if (!candidate) continue;
     const details = entryDetails(storedEntry(candidate.list));
     const label = recordTabLabelToWrite(id, draft, initial, details.label);
-    shown.push(entryWithDetails(relationshipEntry(candidate.list, catalog.relationships), { label, columns: details.columns }));
+    shown.push(entryWithDetails(relationshipEntry(candidate.list, catalog.relationships), { ...details, label }));
   }
   const hidden: InstalledTabEntry[] = [];
   for (const id of draft.hidden) {
@@ -283,9 +283,9 @@ export function previewInstalledTabsObject<T extends RecordTabsObjectDef>(
     }
     const candidate = byId.get(id);
     if (!candidate) continue;
-    const { columns } = entryDetails(namingEntry(servedEntries, candidate.list));
+    const details = entryDetails(namingEntry(servedEntries, candidate.list));
     relatedLists.push(
-      entryWithDetails(relationshipEntry(candidate.list, catalog.relationships), { label: draft.labels[id], columns }),
+      entryWithDetails(relationshipEntry(candidate.list, catalog.relationships), { ...details, label: draft.labels[id] }),
     );
   }
   const hidden = draft.hidden

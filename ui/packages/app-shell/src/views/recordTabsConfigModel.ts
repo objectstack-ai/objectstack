@@ -522,7 +522,7 @@ export function recordTabsEntries(
     const stored = entryDetails(at >= 0 ? baseEntries[at] : undefined);
     const label = recordTabLabelToWrite(id, draft, initial, stored.label);
     const name = relationshipEntry(candidate.list, catalog.relationships);
-    out.push({ entry: entryWithDetails(name, { label, columns: stored.columns }), baseIndex: at });
+    out.push({ entry: entryWithDetails(name, { ...stored, label }), baseIndex: at });
   }
   // The page draws an unlisted 动态 last and an unlisted 审批 after every
   // listed tab: one the base does not name, where that puts it, stays unnamed.

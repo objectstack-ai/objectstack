@@ -1813,6 +1813,9 @@ export const LIST_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'common.printDialogHint': 'Opens your browser’s print dialog (not a PDF export)',
   'list.hideFieldsTitle': 'Hide Fields',
   'table.rowsPerPage': 'Rows per page',
+  // The card menu of a gallery whose cards lead to another record (objectstack#46178).
+  'table.open': 'Open',
+  'grid.openMenu': 'Open menu',
   'grid.toolbar.densityMode': 'Density',
   'grid.toolbar.densityCompact': 'Compact',
   'grid.toolbar.densityComfortable': 'Comfortable',

@@ -60,7 +60,7 @@ import {
     type ObjectSchemaFieldPosture,
     type ObjectSchemaMaskPosture,
 } from './object-schema-fls.js';
-import { maskDeniedFieldReferences, objectOverrideReads } from './object-schema-fls-references.js';
+import { maskDeniedFieldReferences, objectOverrideReads, recordLinkReads, withJudgedRecordLink } from './object-schema-fls-references.js';
 
 type Rec = Record<string, unknown>;
 
@@ -87,23 +87,29 @@ function extendedObjectOf(extension: Rec): string | undefined {
     return typeof extension.extend === 'string' && extension.extend !== '' ? extension.extend : undefined;
 }
 
+/** Whether a list entry names fields of its child: by `columns`, or by `recordLink` (#46178). */
+const namesChildFields = (entry: Rec): boolean => entry.columns !== undefined || entry.recordLink !== undefined;
+
+/** The names a list entry reads on its child; `columns` that is no list reads none here (judged by the callers). */
+const childNamesOf = (entry: Rec): unknown[] => [...(Array.isArray(entry.columns) ? entry.columns : []), ...recordLinkReads(entry)];
+
 /**
- * Every entry whose `columns` {@link applyObjectExtensionMask} judges, exactly
+ * Every entry whose `columns` and `recordLink` {@link applyObjectExtensionMask} judges, exactly
  * as it reaches them: a list placement (a `place` entry carrying neither a
  * `field` nor a `group` record, naming a `list`), and every `relatedLists`
- * object entry. Only those carrying `columns`.
+ * object entry. Only those carrying `columns` or a `recordLink`.
  */
 function listColumnEntries(extension: Rec): Rec[] {
     const out: Rec[] = [];
     if (Array.isArray(extension.place)) {
         for (const entry of extension.place) {
-            if (!isRecord(entry) || entry.columns === undefined) continue;
+            if (!isRecord(entry) || !namesChildFields(entry)) continue;
             if (typeof entry.field === 'string' || isRecord(entry.group) || typeof entry.list !== 'string') continue;
             out.push(entry);
         }
     }
     if (Array.isArray(extension.relatedLists)) {
-        for (const entry of extension.relatedLists) if (isRecord(entry) && entry.columns !== undefined) out.push(entry);
+        for (const entry of extension.relatedLists) if (isRecord(entry) && namesChildFields(entry)) out.push(entry);
     }
     return out;
 }
@@ -136,7 +142,7 @@ function carriedGroups(extension: Rec): Rec[] {
  * Every `(object, field)` the extension reads on an object other than the one
  * it extends: each placing field group's table keys on the child it places
  * (`objectOverrideReads`, the object mask's own reading), and each list's
- * `columns` on the list's child. Duplicates kept, in document order.
+ * `columns` and `recordLink` on the list's child. Duplicates kept, in document order.
  *
  * An entry whose `columns` the mask removes whatever the caller reads adds
  * {@link UNATTRIBUTED_LIST_READ} (once per malformed entry or column), so that
@@ -148,11 +154,11 @@ export function objectExtensionChildReads(extension: unknown): Array<{ object: s
     const reads = objectOverrideReads({ ...(extend ? { name: extend } : {}), fieldGroups: carriedGroups(extension) });
     for (const entry of listColumnEntries(extension)) {
         const child = listChild(entry.list);
-        if (child === undefined || !Array.isArray(entry.columns)) {
+        if (child === undefined || (entry.columns !== undefined && !Array.isArray(entry.columns))) {
             reads.push(UNATTRIBUTED_LIST_READ);
             continue;
         }
-        for (const column of entry.columns) {
+        for (const column of childNamesOf(entry)) {
             if (typeof column !== 'string') reads.push(UNATTRIBUTED_LIST_READ);
             // A list of the extended object's own children reads its fields:
             // judged against the readable set there, not related.
@@ -220,8 +226,9 @@ function keptNames(value: unknown, keep: (name: string) => boolean): unknown[] |
     return kept.length === 0 ? undefined : kept;
 }
 
-/** `entry` with its `columns` judged by `readable`; the key is deleted when none is left. */
-function withJudgedColumns(entry: Rec, readable: (field: string) => boolean): Rec {
+/** `entry` with its `columns` and `recordLink` judged by `readable`; a key is deleted when nothing of it is left. */
+function withJudgedColumns(stored: Rec, readable: (field: string) => boolean): Rec {
+    const entry = withJudgedRecordLink(stored, readable);
     if (entry.columns === undefined) return entry;
     const kept = keptNames(entry.columns, (column) => readable(columnRoot(column)));
     if (kept === entry.columns) return entry;
@@ -344,8 +351,8 @@ export function applyObjectExtensionMask<T>(
         .filter((read) => !readableOn(read.object)(read.field))
         .map((read) => `${read.object}.${read.field}`);
     const extendedColumnsWithheld = listColumnEntries(extension)
-        .filter((entry) => listChild(entry.list) === extend && Array.isArray(entry.columns))
-        .flatMap((entry) => (entry.columns as unknown[]).filter((c): c is string => typeof c === 'string'))
+        .filter((entry) => listChild(entry.list) === extend)
+        .flatMap((entry) => childNamesOf(entry).filter((c): c is string => typeof c === 'string'))
         .map(columnRoot)
         .filter((field) => !readable(field));
     return {
