@@ -140,6 +140,7 @@
     "strictUnknownKeyError (function)",
     "suggestFieldType (function)",
     "tmpl (function)",
+    "unreadEnvReferenceReason (function)",
     "unrecognisedMetaTypeRefusal (function)"
   ]
 }

@@ -19,7 +19,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SysSecret } from '@objectstack/platform-objects';
 import type { CryptoContext, CryptoHandle, ICryptoProvider } from '@objectstack/spec/contracts';
 import type { Connector, ConnectorProviderContext } from '@objectstack/spec/integration';
-import { PLATFORM_ENV_OLDER_NAMES, platformEnvNameReason } from '@objectstack/spec/shared';
+import { PLATFORM_ENV_OLDER_NAMES, platformEnvNameReason, unreadEnvReferenceReason } from '@objectstack/spec/shared';
 import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, type IConnectorCredentialSource } from '@objectstack/types';
 
 import { AutomationEngine, type FlowTriggerBinding } from './engine.js';
@@ -138,7 +138,8 @@ describe('a reference in metadata names a credential of the app, never a setting
 
     it.each([...PLATFORM_ENV_OLDER_NAMES, APP_NAME].flatMap((name) => [`${name}\0`, `${name}\0_REST`, `${name}\n`, `${name}=`]))(
         'a reference that is no variable name is not read from the environment: %j', (ref) => {
-            vi.stubEnv(ref.replace(/[\0\n=].*$/s, ''), DUMMY);
+            // A value that begins with `=`, so a lookup of `NAME=` would find it.
+            vi.stubEnv(ref.replace(/[\0\n=].*$/s, ''), `=${DUMMY}`);
             expect(defaultEnvCredentialResolver(ref)).toBeUndefined();
         });
 
@@ -152,6 +153,14 @@ describe('a reference in metadata names a credential of the app, never a setting
         const { engine, materialized } = await boot([bearer('PGPASSWORD\0')]);
         expect(materialized).toEqual([]);
         expect(engine.getConnectorDegradedReason('billing')).toContain('names a setting of the platform');
+    });
+
+    it.each(['PIN_APP_TOKEN=', 'PIN_APP_TOKEN\ud800'])('an instance whose reference is no variable name says so, and the next one comes up: %j', async (ref) => {
+        vi.stubEnv(APP_NAME, DUMMY);
+        const { engine, materialized } = await boot([bearer(ref), { ...bearer(APP_NAME), name: 'second' }]);
+        expect(engine.getConnectorDegradedReason('billing')).toContain(unreadEnvReferenceReason(ref));
+        expect(engine.getConnectorDegradedReason('billing')).not.toMatch(/is not set|as the environment variable/);
+        expect(materialized.map((ctx) => ctx.name)).toEqual(['second']);
     });
 
     it('CONTROL: the environment answers for a name of the app', () => {

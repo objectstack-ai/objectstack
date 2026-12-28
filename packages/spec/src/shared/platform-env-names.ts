@@ -36,7 +36,7 @@ export const PLATFORM_ENV_OLDER_NAMES: readonly string[] = Object.freeze([
 
 /**
  * Whether `name` is a setting of the platform, in any case (an environment may
- * ignore case). Judged up to the first NUL, where an environment ends a name.
+ * ignore case). Judged as the environment reads it.
  */
 export function isPlatformEnvName(name: string): boolean {
   const upper = name.split('\0', 1)[0]!.toUpperCase();
@@ -51,4 +51,25 @@ export function isPlatformEnvName(name: string): boolean {
 export function platformEnvNameReason(name: string): string {
   return `credential '${name}' names a setting of the platform, never a credential of the app. Give the credential a `
     + "name of its own, such as 'BILLING_API_TOKEN', and set its value under that name";
+}
+
+/**
+ * What no environment variable's name holds: a control character, `=`, or half of
+ * a surrogate pair. ⛔ Not the letters-digits-underscore grammar: a host's variable
+ * may have a dash or a dot.
+ */
+const NO_VARIABLE_NAME = /[\p{Cc}\p{Cs}=]/u;
+
+/**
+ * Why the environment is not read for the reference `ref`, and what to do:
+ * {@link platformEnvNameReason} for a name of the platform, a sentence of its own
+ * for a reference that is no variable name, `undefined` for one that is read. The
+ * environment arm asks this before it reads, and each door that explains a
+ * reference with no value asks it for its words. No closing full stop.
+ */
+export function unreadEnvReferenceReason(ref: string): string | undefined {
+  if (isPlatformEnvName(ref)) return platformEnvNameReason(ref);
+  if (!NO_VARIABLE_NAME.test(ref)) return undefined;
+  return `credential ${JSON.stringify(ref)} is not a name an environment variable can have. Give the credential a name of `
+    + "its own, such as 'BILLING_API_TOKEN', and set its value under that name";
 }

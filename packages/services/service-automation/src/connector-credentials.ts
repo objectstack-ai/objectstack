@@ -28,7 +28,7 @@
  */
 
 import { borrowedCredentialForms, rewrittenThrown } from '@objectstack/types';
-import { isPlatformEnvName, platformEnvNameReason } from '@objectstack/spec/shared';
+import { unreadEnvReferenceReason } from '@objectstack/spec/shared';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 
 /** The object a connector credential lives in (`sys-connector-credential.object.ts`). */
@@ -516,12 +516,13 @@ export function isSuppliedByEnv(chain: ConnectorCredentialChain, ref: string): b
 /**
  * The degraded reason of an instance whose `credentialRef` no arm answers
  * for: the reference, and the places it can be set. Names the reference,
- * never a value — there is none. A name the platform owns is answered with the
- * one thing to do about it, another name: the environment is never read for it,
+ * never a value — there is none. A name the platform owns, or a reference that is
+ * no variable name, is answered with the one thing to do about it, another name: the environment is never read for it,
  * and the reason never says whether the variable is set.
  */
 export function missingCredentialReason(ref: string, vaultWired: boolean): string {
-    if (isPlatformEnvName(ref)) return platformEnvNameReason(ref);
+    const unread = unreadEnvReferenceReason(ref);
+    if (unread !== undefined) return unread;
     return `credential '${ref}' is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
         + `(PUT /api/v1/automation/connectors/credential-refs/${encodeURIComponent(ref)}) or as the environment variable `
         + `'${ref}'${vaultWired ? ", or in the host's credential resolver" : ''}; the instance materializes once it is set, `

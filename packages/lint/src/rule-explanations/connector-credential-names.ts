@@ -31,7 +31,8 @@ export const FLOW_SECRET_PLATFORM_NAME_EXPLANATION: RuleExplanation = {
       'A name that starts with `OS_` is refused by the key\'s own schema, before this rule.',
     'The automation service never reads such a name from the environment, so every post to the flow is refused as ' +
       'unavailable. Give the secret a name of its own, such as `SRM_HEARTBEAT_SECRET`, and set its value under that ' +
-      'name where the app runs: as an environment variable, or in the host\'s credential resolver.',
+      'name where the app runs: as an environment variable, or in the host\'s own credential resolver, which is asked ' +
+      'for any name.',
     'Always an error on the command line. The save and publish doors refuse a new name, and report one the live ' +
       'flow already holds as a warning, so its other keys can still be edited.',
   ],
