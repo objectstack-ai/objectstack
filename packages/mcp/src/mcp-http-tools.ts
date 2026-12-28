@@ -3317,9 +3317,15 @@ function jsonText(value: unknown): string {
  * and the unprovisioned-anchor warning. A bare name's null guard and a root
  * the run does not bind are `os validate`'s whole-flow judgments, over the
  * flow's variables, node ids and entrances; that door does not give them, and
- * neither does the tool. The door does warn on a bare read of a name a flow
- * variable shares with a field, but the tool is never handed the flow's
- * variables, so it cannot give that warning.
+ * neither does the tool. The door also warns on a bare read of a name a flow
+ * variable shares with a field; [#33176] the tool gives that warning when it
+ * is handed the flow's `variables`.
+ *
+ * [#46630] The save runs more rules beside that walk, and some judge the
+ * expression: a choice field compared with an option's label is refused, a
+ * date-equality start condition is warned about. The same entry asks every
+ * rule the save runs for that write, from the save's own registry, so the
+ * tool names none of them here.
  */
 const VALIDATE_SITE_MAP: Record<
   string,
@@ -3377,10 +3383,15 @@ const VALIDATE_SITE_MAP: Record<
   template: { role: 'template', scope: 'record', slot: TemplateExpressionInputSchema },
 };
 
-/** [#32872] A gate pass's finding, as the tool answers it: the source it reads and the gate's sentence. */
+/**
+ * [#32872] A gate pass's finding, as the tool answers it: the source it reads
+ * and the gate's sentence, and [#46630] as `code` the rule id the save reports
+ * it under, where it has one of its own.
+ */
 interface GatePassFinding {
   source: string;
   message: string;
+  code?: string;
 }
 
 const NO_GATE_PASS_FINDINGS: { errors: GatePassFinding[]; warnings: GatePassFinding[] } = { errors: [], warnings: [] };
@@ -3463,8 +3474,8 @@ async function gatePassFindings(
   });
   const errors: GatePassFinding[] = [];
   const warnings: GatePassFinding[] = [];
-  for (const { severity: level, source, message } of findings) {
-    (level === 'warning' ? warnings : errors).push({ source, message });
+  for (const { severity: level, source, message, rule } of findings) {
+    (level === 'warning' ? warnings : errors).push({ source, message, ...(rule ? { code: rule } : {}) });
   }
   return { errors, warnings };
 }

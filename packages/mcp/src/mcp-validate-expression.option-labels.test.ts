@@ -211,3 +211,84 @@ describe('validate_expression judges label() targets as the object door does (#2
     }
   });
 });
+
+describe("validate_expression refuses a choice field compared with an option's label, as the save does (#46630)", () => {
+  const judge = (site: string, expression: string, more: Record<string, unknown> = {}) =>
+    callTool(stdioBridge(), 'validate_expression', { objectName: OBJECT, expression, site, ...more });
+  const object = (validations: unknown[] = []) => ({ name: OBJECT, label: 'P4', sharingModel: 'private', fields: AUTHORED_FIELDS, validations });
+  /** The save's refusals of a rule, and of a flow holding the condition at `slot`. */
+  const saveRule = (condition: string, severity?: string) =>
+    runRuntimeAuthoringRules({
+      type: 'object',
+      item: object([{ name: 'r', type: 'script', message: 'm', condition, ...(severity ? { severity } : {}) }]),
+    }).errors;
+  const saveFlow = (slot: 'start' | 'decision' | 'edge', condition: string) =>
+    runRuntimeAuthoringRules({
+      type: 'flow',
+      item: {
+        name: 'f', label: 'F', type: 'autolaunched', status: 'active',
+        nodes: [
+          { id: 's', type: 'start', label: 'S', config: { objectName: OBJECT, triggerType: 'record-after-update', ...(slot === 'start' ? { condition } : {}) } },
+          { id: 'd', type: 'decision', label: 'D', config: { conditions: [{ label: 'yes', expression: slot === 'decision' ? condition : 'true' }] } },
+          { id: 'e', type: 'end', label: 'E' },
+        ],
+        edges: [
+          { id: 'e1', source: 's', target: 'd' },
+          { id: 'e2', source: 'd', target: 'e', label: 'yes', ...(slot === 'edge' ? { condition } : {}) },
+        ],
+      },
+      context: { objects: [object()] },
+    }).errors;
+  const refusals = (errors: Array<{ code?: string; rule?: string }>) => errors.map((e) => e.code ?? e.rule);
+  const said = (found: Array<{ message: string; hint: string }>) => found.map((f) => `${f.message}. ${f.hint}`);
+
+  for (const expression of ["record.kind == 'Clean'", "record.kind != 'Clean'", "record.kind in ['Clean']", "previous != null && previous.stage == 'Draft'"]) {
+    it(`⭐ LIT — \`${expression}\` is refused at a validation rule and at every flow condition, in the save's words`, async () => {
+      const rule = saveRule(expression);
+      expect(refusals(rule)).toEqual(['validation-condition-option-label']);
+      for (const severity of [undefined, 'warning'] as const) {
+        const r = await judge('validation', expression, severity ? { severity } : {});
+        expect(r.ok).toBe(false);
+        expect(refusals(r.errors)).toEqual(['validation-condition-option-label']);
+        expect(r.errors.map((e: any) => e.message)).toEqual(said(rule));
+      }
+      for (const slot of ['start', 'decision', 'edge'] as const) {
+        const flow = saveFlow(slot, expression);
+        expect(refusals(flow), slot).toEqual(['flow-condition-option-label']);
+        const r = await judge('flow_condition', expression, slot === 'start' ? {} : { startCondition: 'true' });
+        expect(r.ok).toBe(false);
+        expect(refusals(r.errors), slot).toEqual(['flow-condition-option-label']);
+        expect(r.errors.map((e: any) => e.message), slot).toEqual(said(flow));
+      }
+    });
+  }
+
+  it('the refusal names the value to write', async () => {
+    const r = await judge('validation', "record.kind == 'Clean'");
+    expect(r.errors[0].message).toContain("write 'clean' in place of 'Clean'");
+  });
+
+  // `tier` is served with its shared list's options; the save does not judge it, so neither does the tool.
+  for (const expression of ["record.kind == 'clean'", "record.tier == 'Gold'"]) {
+    it(`CONTROL — \`${expression}\` reads ok at both sites, as the save accepts it`, async () => {
+      expect(saveRule(expression)).toEqual([]);
+      expect(saveFlow('edge', expression)).toEqual([]);
+      for (const site of ['validation', 'flow_condition']) {
+        const r = await judge(site, expression);
+        expect({ ok: r.ok, errors: r.errors, warnings: r.warnings }, site).toEqual({ ok: true, errors: [], warnings: [] });
+      }
+    });
+  }
+
+  it("a start condition that tests a date for equality carries the save's warning, and stays ok", async () => {
+    const r = await judge('flow_condition', 'record.first != null && today() == today()');
+    expect(r.ok).toBe(true);
+    expect(refusals(r.warnings)).toContain('flow-time-relative-antipattern');
+  });
+
+  it('a bridge that serves no definition answers as before', async () => {
+    const { servedObjectDefinitionOf: _omit, ...bridge } = stdioBridge() as McpDataBridge & Record<string, unknown>;
+    const r = await callTool(bridge as McpDataBridge, 'validate_expression', { objectName: OBJECT, expression: "record.kind == 'Clean'", site: 'validation' });
+    expect(r.ok).toBe(true);
+  });
+});

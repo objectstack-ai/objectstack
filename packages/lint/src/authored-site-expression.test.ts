@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 // verdict reads that file too.
 import { maskComments, maskCommentsAndLiterals } from '../../../scripts/js-comment-mask.mjs';
 
-import { resolveFlowTriggerKind } from '@objectstack/spec/automation';
+import { FlowSchema, resolveFlowTriggerKind } from '@objectstack/spec/automation';
 
 import {
   AUTHORED_CONDITION_ID,
@@ -24,6 +24,8 @@ import {
   type AuthoredExpressionSite,
   type AuthoredFlowTrigger,
 } from './authored-site-expression.js';
+import { AUTHORING_RULES, type AuthoringRule } from './authoring-rules.js';
+import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { runStackExpressionPasses, validateStackExpressions } from './validate-expressions.js';
 
 /** The two object-body sites; a flow condition has its own block below (#33147). */
@@ -939,6 +941,235 @@ describe('judgeAuthoredSiteExpression with the field being authored (#33147)', (
     // object does not declare: the answer says nothing about whether it exists.
     for (const expression of ['record.balance.remaining + 1', 'record.f_x + 1', "record.owner_id == 'u1' ? 1 : 0"]) {
       expect(fieldEntryOn([STORED, BAL], expression, 'not_declared')).toEqual(fieldEntryOn([STORED, BAL], expression));
+    }
+  });
+});
+
+// ── [#46630] The save's other rules ──────────────────────────────────────
+//
+// The walk is one entry of the registry the save runs; the entries beside it
+// judge the expression too. The door here is the save's own
+// (`runRuntimeAuthoringRules`), over a rule, a field and a flow written by
+// hand, never the entry's probe; what the expression adds is the door's
+// answer less its answer with `true` in the same place.
+
+describe("judgeAuthoredSiteExpression gives what the save's other rules say (#46630)", () => {
+  const DEAL: Record<string, any> = {
+    name: 'deal',
+    label: 'Deal',
+    sharingModel: 'private',
+    fields: {
+      title: { type: 'text', label: 'Title', required: true },
+      amount: { type: 'number', label: 'Amount', required: true },
+      due: { type: 'date', label: 'Due', required: true },
+      stage: {
+        type: 'select', label: 'Stage', required: true,
+        options: [{ value: 'open', label: 'Open' }, { value: 'closed_lost', label: 'Closed Lost' }],
+      },
+      topics: { type: 'multiselect', label: 'Topics', options: [{ value: 't_risk', label: 'Risk' }] },
+      locked: { type: 'select', label: 'Locked', readonly: true, options: [{ value: 'l_yes', label: 'Yes, locked' }] },
+      // As the registry serves a field bound to a shared list: its options resolved beside the name.
+      tier: { type: 'select', label: 'Tier', picklist: 'tiers', options: [{ value: 'gold', label: 'Gold Tier' }] },
+      score: { type: 'number', label: 'Score', required: true, expression: 'record.amount * 2' },
+    },
+  };
+  const V_LABEL = 'validation-condition-option-label';
+  const F_LABEL = 'flow-condition-option-label';
+  const DATE_START = 'flow-time-relative-antipattern';
+
+  type Slot = 'validation' | 'formula' | FlowSlot;
+  type FlowOpts = { kind?: AuthoredFlowTrigger; startCondition?: string; variables?: Array<Record<string, unknown>> };
+  type Verdict = [severity: string, rule: string, sentence: string];
+  const RUN_ELSEWHERE = new Set(['expression-invalid']);
+  const site = (slot: Slot): AuthoredExpressionSite => (slot === 'validation' || slot === 'formula' ? slot : 'flow_condition');
+
+  /** Everything the save says of the hand-written item, the expression walk's own findings left out (pinned above). */
+  function save(slot: Slot, expression: string, opts: FlowOpts, severity?: 'error' | 'warning'): Verdict[] {
+    const flow = () => {
+      const f = handFlow(slot as FlowSlot, expression, opts) as { nodes: Array<Record<string, any>> };
+      for (const node of f.nodes) if (node.config?.objectName) node.config.objectName = 'deal';
+      if (f.nodes[0]!.config.timeRelative) f.nodes[0]!.config.timeRelative = { object: 'deal', dateField: 'due', withinDays: 7 };
+      return f;
+    };
+    const { errors, advisories } = slot === 'validation'
+      ? runRuntimeAuthoringRules({
+          type: 'object',
+          item: {
+            ...DEAL,
+            validations: [{ name: 'hand_rule', type: 'script', message: 'm', condition: expression, ...(severity ? { severity } : {}) }],
+          },
+        })
+      : slot === 'formula'
+        ? runRuntimeAuthoringRules({
+            type: 'object',
+            item: { ...DEAL, fields: { ...DEAL.fields, hand_formula: { type: 'formula', label: 'H', expression } } },
+          })
+        : runRuntimeAuthoringRules({ type: 'flow', item: flow(), context: { objects: [DEAL] } });
+    return [...errors, ...advisories]
+      .filter((f) => !RUN_ELSEWHERE.has(f.rule))
+      .map((f) => [f.severity, f.rule, `${f.message.replace(/\.$/, '')}. ${f.hint}`]);
+  }
+  const added = (slot: Slot, expression: string, opts: FlowOpts = {}, severity?: 'error' | 'warning') => {
+    const standing = new Set(save(slot, 'true', opts, severity).map(String));
+    return save(slot, expression, opts, severity).filter((v) => !standing.has(String(v)));
+  };
+  const entry = (slot: Slot, expression: string, opts: FlowOpts = {}, severity?: 'error' | 'warning'): Verdict[] =>
+    judgeAuthoredSiteExpression({
+      site: site(slot),
+      objectName: 'deal',
+      expression,
+      objects: [DEAL],
+      ...(severity ? { severity } : {}),
+      ...(opts.kind ? { triggerKind: opts.kind } : {}),
+      ...(opts.startCondition !== undefined ? { startCondition: opts.startCondition } : {}),
+      ...(opts.variables ? { variables: opts.variables } : {}),
+    }).filter((i) => i.rule !== undefined).map((i) => [i.severity ?? 'error', i.rule!, i.message]);
+  const ids = (verdicts: Verdict[]) => verdicts.map(([, rule]) => rule);
+
+  /** Expressions of every shape the door's rules read, right and wrong. */
+  const CORPUS = [
+    "record.stage == 'Closed Lost'",
+    "'Closed Lost' == record.stage",
+    "record.stage != 'Closed Lost'",
+    "record.stage in ['open', 'Closed Lost']",
+    "!(record.stage in ['Closed Lost'])",
+    "previous.stage == 'Closed Lost'",
+    "stage == 'Closed Lost'",
+    "record.stage == 'closed_lost'",
+    "record.stage == 'nowhere'",
+    "record.topics == 'Risk'",
+    "'Risk' in record.topics",
+    "record.locked == 'Yes, locked'",
+    "record.tier == 'Gold Tier'",
+    "record.title == 'Closed Lost'",
+    'record.due == daysFromNow(3)',
+    'due == today()',
+    'record.due <= daysFromNow(3)',
+    'record.amount > 100',
+    "record.title.contains('{x}')",
+    'record.stage ==',
+  ];
+
+  it('PARITY: on every expression, at every slot, the entry says what the save adds for it', () => {
+    const spoke: Record<string, Set<string>> = {};
+    for (const slot of ['validation', 'formula', 'start', 'decision', 'edge'] as const) {
+      // A slot after the start condition is told apart by handing the start condition over.
+      const opts: FlowOpts = slot === 'decision' || slot === 'edge' ? { startCondition: 'record.amount > 1' } : {};
+      spoke[slot] = new Set();
+      for (const expression of CORPUS) {
+        const door = added(slot, expression, opts);
+        door.forEach(([, rule]) => spoke[slot]!.add(rule));
+        expect(entry(slot, expression, opts), `${slot}: ${expression}`).toEqual(door);
+      }
+    }
+    // Which rules spoke: the corpus is not vacuous, and a rule that starts to is seen.
+    expect(Object.fromEntries(Object.entries(spoke).map(([slot, rules]) => [slot, [...rules].sort()]))).toEqual({
+      validation: [V_LABEL],
+      formula: [],
+      start: [F_LABEL, DATE_START],
+      decision: [F_LABEL],
+      edge: [F_LABEL],
+    });
+  });
+
+  it('a rule added to either door is carried, wherever it locates its finding, and says nothing of the probe itself', () => {
+    const registry = AUTHORING_RULES as AuthoringRule[];
+    const spells = (stack: unknown) => JSON.stringify(stack).includes('zz_marker');
+    const finding = (rule: string) => ({ severity: 'warning' as const, rule, where: 'anywhere', path: 'nowhere', message: `${rule} says so.`, hint: 'Do that.' });
+    const make = (name: string, run: AuthoringRule['run']): AuthoringRule => ({
+      name, tier: 'gating', input: 'parsed', commands: ['validate', 'build', 'lint'], source: 'x', surfaces: ['cli', 'runtime-publish'],
+      runtimeTypes: ['object', 'flow'], run,
+    });
+    const before = registry.length;
+    registry.push(
+      make('laterRule', (stack) => (spells(stack) ? [finding('later-rule')] : [])),
+      make('probeRule', () => [finding('about-the-probe')]),
+      make('throwingRule', (stack) => { if (spells(stack)) throw new Error('boom'); return []; }),
+      // One that parses the flow first: the probe is a flow the schema takes.
+      { ...make('parsingRule', (stack) => (Array.isArray(stack.flows) && spells(stack) && FlowSchema.safeParse(stack.flows[0]).success ? [finding('parsing-rule')] : [])), runtimeTypes: ['flow'] },
+    );
+    try {
+      for (const slot of ['validation', 'formula', 'start'] as const) {
+        expect(entry(slot, "record.title == 'zz_marker'"), slot).toEqual([
+          ['warning', 'later-rule', 'later-rule says so. Do that.'],
+          ...(slot === 'start' ? [['warning', 'parsing-rule', 'parsing-rule says so. Do that.']] : []),
+        ]);
+      }
+      expect(entry('validation', "record.title == 'x'")).toEqual([]);
+    } finally {
+      registry.length = before;
+    }
+  });
+
+  it('names the stored value, at `error` whatever the severity of the rule', () => {
+    for (const severity of ['error', 'warning'] as const) {
+      const said = entry('validation', "record.stage != 'Closed Lost'", {}, severity);
+      expect(said).toEqual(added('validation', "record.stage != 'Closed Lost'", {}, severity));
+      expect(said.map(([level, rule]) => [level, rule])).toEqual([['error', V_LABEL]]);
+      expect(said[0]![2]).toContain("'closed_lost'");
+    }
+  });
+
+  it('leaves alone what the save does not judge: a stored value, a shared list, a membership in a multi-value field', () => {
+    for (const expression of ["record.stage == 'closed_lost'", "record.tier == 'Gold Tier'", "'Risk' in record.topics"]) {
+      for (const slot of ['validation', 'edge'] as const) {
+        expect(added(slot, expression), `the save, ${slot}: ${expression}`).toEqual([]);
+        expect(entry(slot, expression), `${slot}: ${expression}`).toEqual([]);
+      }
+    }
+  });
+
+  it('answers a readonly choice field as each door does: left alone in a rule, refused in a flow', () => {
+    const expression = "record.locked == 'Yes, locked'";
+    expect(ids(added('validation', expression))).toEqual([]);
+    expect(entry('validation', expression)).toEqual([]);
+    expect(ids(added('edge', expression))).toEqual([F_LABEL]);
+    expect(entry('edge', expression)).toEqual(added('edge', expression));
+  });
+
+  it("a label in the given start condition is not the judged condition's", () => {
+    const opts = { startCondition: "record.stage == 'Closed Lost'" };
+    expect(entry('edge', 'record.amount > 1', opts)).toEqual([]);
+    expect(ids(entry('edge', "record.stage == 'Closed Lost'", opts))).toEqual([F_LABEL]);
+  });
+
+  it('a flow no record starts is not judged on the record, as at the save', () => {
+    for (const kind of ['schedule', 'api', 'none'] as const) {
+      expect(entry('edge', "record.stage == 'Closed Lost'", { kind }), kind).toEqual([]);
+      expect(added('edge', "record.stage == 'Closed Lost'", { kind }), kind).toEqual([]);
+    }
+  });
+
+  // The two positions the caller does not tell apart when it hands no start
+  // condition: what either refuses is refused.
+  it('with no start condition given, both positions are judged', () => {
+    const label = "record.stage == 'Closed Lost'";
+    const swept = { kind: 'time_relative' as const };
+    expect(added('start', label, swept)).toEqual([]);
+    expect(ids(added('edge', label, swept))).toEqual([F_LABEL]);
+    expect(entry('edge', label, swept)).toEqual(added('edge', label, swept));
+
+    // A bare read of a name a variable shares with the field.
+    const shadowing = { variables: [{ name: 'stage', type: 'text' }] };
+    const bare = "stage == 'Closed Lost'";
+    expect(ids(added('start', bare, shadowing))).toEqual([F_LABEL]);
+    expect(added('edge', bare, shadowing)).toEqual([]);
+    expect(entry('start', bare, shadowing)).toEqual(added('start', bare, shadowing));
+    // With the start condition given, the variable's read is the variable's.
+    const after = { ...shadowing, startCondition: 'record.amount > 1' };
+    expect(entry('edge', bare, after)).toEqual([]);
+    expect(added('edge', bare, after)).toEqual([]);
+    // `record.` reaches the field past the variable, at both.
+    expect(ids(entry('edge', label, after))).toEqual([F_LABEL]);
+  });
+
+  it('a field the caller is not served is not judged, so no answer names its values', () => {
+    const { stage: _hidden, ...fields } = DEAL.fields;
+    for (const at of ['validation', 'flow_condition'] as const) {
+      const said = judgeAuthoredSiteExpression({
+        site: at, objectName: 'deal', expression: "record.stage == 'Closed Lost'", objects: [{ ...DEAL, fields }],
+      });
+      expect(said, at).toEqual([]);
     }
   });
 });
