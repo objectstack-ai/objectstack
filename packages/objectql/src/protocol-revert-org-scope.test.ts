@@ -49,7 +49,7 @@
 
 // Pays the lint root's first load at collection, never inside a clocked case.
 import './__fixtures__/lint-root-preload.testkit.js';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import type { ServiceObject } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
@@ -435,11 +435,13 @@ describe('a revert restores an object and the views that name its fields in one 
     it('a view that names a field still absent after the revert is refused, and the commit\'s other items are reverted', async () => {
         await publish([...both(object('note'), view('before', 'note')), ['dashboard', 'fieldback_board', { name: 'fieldback_board', label: 'before', widgets: [] }]]);
         const commitId = await publish([
-            ['view', 'requests', view('after')],
+            // The walk takes the view first, and asks it again once the dashboard is back.
             ['dashboard', 'fieldback_board', { name: 'fieldback_board', label: 'after', widgets: [] }],
+            ['view', 'requests', view('after')],
         ]);
         // The field goes in a LATER commit, which this revert does not take back.
         await publish([['object', 'fieldback_request', object()]]);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
         const res = await protocol.revertCommit({ commitId });
 
@@ -448,6 +450,9 @@ describe('a revert restores an object and the views that name its fields in one 
         expect(res.failed).toHaveLength(1);
         expect(res.failed[0]).toMatchObject({ type: 'view', name: 'requests' });
         expect(res.failed[0].error).toContain('list-view-field-unknown');
+        const logged = warn.mock.calls.filter(([line]) => String(line).includes('revert of view/requests failed'));
+        warn.mockRestore();
+        expect(logged).toHaveLength(1);
         expect((await standing()).columns).toEqual(['title']);
     });
 });

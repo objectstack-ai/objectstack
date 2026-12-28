@@ -18,7 +18,7 @@ import type { CommitPlanItem } from './protocol-bundle-members.js';
 /** An item's entry in the revert answer's `failed[]`. */
 export type RevertFailure = { type: string; name: string; error: string; code?: string };
 
-/** A refusal that wrote nothing and that another item of the commit may lift. */
+/** A judge's refusal, given before anything was written, that another item of the commit may lift. */
 export interface LiftableRefusal {
     /** The entry in `failed[]`, withdrawn when the item is walked again. */
     readonly entry: RevertFailure;
@@ -34,8 +34,8 @@ export interface LiftableRefusal {
  *
  * The caller records a refusal in `liftable` (and its entry in `failed`) while
  * it handles an item; the walk takes both back before it hands the item out
- * again. It ends: an item whose row was written is never in `liftable`, so
- * each round needs a row that no earlier round changed.
+ * again. It ends: each round needs a row that no earlier round changed, and
+ * there are never more rounds than items.
  */
 export function* revertWalk(
     order: readonly CommitPlanItem[],
@@ -44,7 +44,7 @@ export function* revertWalk(
     rowsChanged: () => number,
 ): Generator<CommitPlanItem, void, undefined> {
     yield* order;
-    for (;;) {
+    for (let round = 0; round < order.length; round += 1) {
         const again = order.filter((item) => {
             const refusal = liftable.get(item);
             return refusal !== undefined && refusal.rowsChanged < rowsChanged();

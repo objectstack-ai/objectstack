@@ -1512,8 +1512,8 @@ export class ProtocolPackageCommitsFacet {
      *   first, so an item is taken back before an item it depends on (a view
      *   before the new object it binds), except that every `form` item is
      *   walked after every `view` row the commit edited (ADR-0159 D5). Each
-     *   other item keeps its newest-first place. A restore refused with
-     *   nothing written is asked again once the revert has changed another
+     *   other item keeps its newest-first place. A restore whose body
+     *   a judge refused is asked again once the revert has changed another
      *   row ({@link revertWalk}): a view that names a field again is judged
      *   with the object that holds the field back in place.
      * - **The hold** ({@link editedViewsNotPutBack}, ADR-0067 D3): a `form`
@@ -1872,6 +1872,9 @@ export class ProtocolPackageCommitsFacet {
             // never as a revert the process acted on, and never as one that
             // wrote nothing. `notApplied` holds each such step's failure.
             let rowWritten: string | undefined;
+            // What a judge refused this item's restored body with, if one did:
+            // `restoreVersion` asks the judges before it writes anything.
+            let judgeRefusal: unknown;
             const notApplied: string[] = [];
             let notAppliedCode: string | undefined;
             // A revert that answers `success: true` is one the running process
@@ -2282,7 +2285,14 @@ export class ProtocolPackageCommitsFacet {
                         // the SINGULAR type, the spelling the write-through
                         // registers under. See {@link restoredBodyWriter}.
                         // [ADR-0146 D2] …and, for the pair's row, the override write gate.
-                        deriveRestoredBody,
+                        deriveRestoredBody: async (historyBody) => {
+                            try {
+                                return await deriveRestoredBody(historyBody);
+                            } catch (refusal) {
+                                judgeRefusal = refusal;
+                                throw refusal;
+                            }
+                        },
                         ...memberOption(member),
                         // [#37130] The platform's own record is never restored:
                         // refused into `failed[]` as {@link rollbackMetaItem}
@@ -2445,11 +2455,12 @@ export class ProtocolPackageCommitsFacet {
                 };
                 const warning = `[protocol.revertCommit] revert of ${it.type}/${it.name} failed for commit `
                     + `'${request.commitId}': ${e?.message ?? e}`;
-                // A restore a judge refused before anything was written may be
-                // lifted by an item walked later, so it is logged only if it
-                // stands after the walk. One of the refusals no item of the
-                // commit can lift (`refusedNow`) is final here.
-                if (rowWritten === undefined && restoreToVersion !== null && !refusedNow && declaresClientRefusal(e)) {
+                // Only what a judge said of the restored body may be lifted by
+                // an item walked later, so it is logged only if it stands after
+                // the walk. Every other refusal is final here: the store's own
+                // can come after its row write (`CONCURRENT_UPDATE` on a
+                // connection with no transaction), and says what is stored.
+                if (judgeRefusal !== undefined && judgeRefusal === e && declaresClientRefusal(e)) {
                     refusedForNow(it, entry, warning);
                 } else {
                     failed.push(entry);
