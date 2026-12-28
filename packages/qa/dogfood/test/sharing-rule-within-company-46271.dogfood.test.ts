@@ -207,4 +207,37 @@ describe('[#46271] a sharing rule within the record\'s company', () => {
     expect([table.status, refused.code], JSON.stringify(refused)).toEqual([400, 'VALIDATION_FAILED']);
     expect(await ql.find('sys_sharing_rule', { where: { name: 'wco_refused' }, ...SYS })).toEqual([]);
   });
+
+  it('a value that is not a boolean is refused before anything is written, and a rule that has the option keeps it', async () => {
+    const eastern = await create(OFFER, 'wco_east');
+    const save = async (name: string, option: Record<string, unknown>) => {
+      const res = await stack.apiAs(admin, 'POST', '/sharing/rules', {
+        name, label: name, object: OFFER, criteria: { stage: 'open' }, accessLevel: 'edit',
+        recipientType: 'position', recipientId: POSITION, ...option,
+      });
+      return [res.status, (await res.json() as { code?: string }).code];
+    };
+    const stored = (name: string) => ql.find('sys_sharing_rule', { where: { name }, ...SYS });
+    // The rule of the case before shares with every holder: only what is made here may reach anybody.
+    await asAdmin('DELETE', '/sharing/rules/wco_offers');
+    expect(await whoReaches(OFFER, eastern)).toEqual([]);
+
+    const attempts = ['withinRecordCompany', 'within_record_company']
+      .flatMap((spelling) => ['true', 1, 'yes', 0, null].map((value) => ({ [spelling]: value })));
+    const refusals = attempts.map((option) => [option, 400, 'VALIDATION_FAILED']);
+    const answers = async (name: string) => {
+      const all: unknown[] = [];
+      for (const option of attempts) all.push([option, ...await save(name, option)]);
+      return all;
+    };
+    expect(await answers('wco_wrong')).toEqual(refusals);
+    expect(await stored('wco_wrong')).toEqual([]);
+    expect(await whoReaches(OFFER, eastern)).toEqual([]);
+
+    expect(await save('wco_kept', { withinRecordCompany: true })).toEqual([201, undefined]);
+    const before = await stored('wco_kept');
+    expect(await answers('wco_kept')).toEqual(refusals);
+    expect(await stored('wco_kept')).toEqual(before);
+    expect(await whoReaches(OFFER, eastern)).toEqual(['anna', 'chen']);
+  });
 });

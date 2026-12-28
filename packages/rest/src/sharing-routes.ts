@@ -783,7 +783,8 @@ export function registerSharingRuleEndpoints(this: SharingRuleRouteHost, basePat
                     criteria: body.criteria ?? body.criteria_json,
                     recipientType: body.recipientType ?? body.recipient_type,
                     recipientId: body.recipientId ?? body.recipient_id,
-                    withinRecordCompany: body.withinRecordCompany ?? body.within_record_company,
+                    // Not `??`: a `null` is a value that was sent, and the service refuses it.
+                    withinRecordCompany: body.withinRecordCompany !== undefined ? body.withinRecordCompany : body.within_record_company,
                     accessLevel: body.accessLevel ?? body.access_level,
                     active: body.active,
                 };

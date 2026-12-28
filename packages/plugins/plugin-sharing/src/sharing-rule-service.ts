@@ -1137,6 +1137,13 @@ export class SharingRuleService implements ISharingRuleService {
           `(got ${JSON.stringify(input.recipientId)}) — a snake_case field name, not a principal id and not a dotted path`,
       );
     }
+    // [ADR-0117 D6] Never coerced: read as "off", a value such as `"true"` would
+    // share with more people than its author asked for.
+    if (input.withinRecordCompany !== undefined && typeof input.withinRecordCompany !== 'boolean') {
+      throw new Error(
+        `VALIDATION_FAILED: withinRecordCompany must be true or false (got ${JSON.stringify(input.withinRecordCompany)})`,
+      );
+    }
     if (input.withinRecordCompany === true && input.recipientType !== 'position') {
       throw new Error(`VALIDATION_FAILED: ${WITHIN_RECORD_COMPANY_POSITION_ONLY}`);
     }

@@ -223,6 +223,104 @@ describe('every road gives one answer', () => {
   });
 });
 
+describe('two groups in one organization', () => {
+  /** A second group beside `grp`: dora at its top, carl at its company. */
+  const secondGroup = async () => {
+    await world();
+    await unit('grp_2', 'company', null);
+    // Marked while the top was a company with none below it: the one way a record gets such a mark.
+    await insert(DEAL, { id: 'deal_g2', stage: 'open', [RECORD_COMPANY_FIELD]: 'grp_2' });
+    await unit('co_c', 'company', 'grp_2');
+    await post('p_dora', 'dora', 'grp_2');
+    await post('p_carl', 'carl', 'co_c');
+    await insert(DEAL, { id: 'deal_c', stage: 'open', [RECORD_COMPANY_FIELD]: 'co_c' });
+    await server!.drained();
+  };
+  const TWO_GROUPS = { ...BY_COMPANY, deal_none: ['chen', 'dora'], deal_g2: ['dora'], deal_c: ['carl', 'dora'] };
+  const people = [...EVERYONE, 'carl', 'dora', 'gone'];
+
+  /** Both rules, by their stored rows and by every road from none and from too many. */
+  const everyRoad = async (expected: Record<string, string[]>, why: string) => {
+    const { rules } = server!;
+    const now = async (rule: string) => without(await grants(rule));
+    const wanted = without(expected);
+    for (const [, rule] of RULES) {
+      expect(await now(rule), `${why}: stored (${rule})`).toEqual(wanted);
+      const row = (await rules.listEveryRule({}, SYSTEM)).find((r) => r.id === rule)!;
+      const start = async (full: boolean) => {
+        await emptyGrants();
+        if (!full) return;
+        await server!.driver.bulkCreate('sys_record_share', Object.keys(expected).flatMap((record) => people.map((user) => ({
+          id: `${record}_${user}`, object_name: DEAL, record_id: record, recipient_type: 'user', recipient_id: user,
+          access_level: 'read', source: 'rule', source_id: rule, organization_id: ORG,
+        }))));
+      };
+      for (const full of [false, true]) {
+        await start(full);
+        for (const record of Object.keys(expected)) await rules.evaluateAllForRecord(DEAL, record, SYSTEM);
+        expect(await now(rule), `${why}: record by record (${rule})`).toEqual(wanted);
+        await start(full);
+        for (const user of people) await rules.reconcileRuleForUser(row, user);
+        expect(await now(rule), `${why}: person by person (${rule})`).toEqual(wanted);
+      }
+      await start(true);
+      await rules.revokeRuleGrantsForRetiredRecipients(row);
+      expect(await now(rule), `${why}: the withdrawal (${rule})`).toEqual(wanted);
+      for (const [, each] of RULES) await rules.evaluateRule(each, SYSTEM);
+      expect(await now(rule), `${why}: the whole pass (${rule})`).toEqual(wanted);
+    }
+  };
+
+  it('a record marked with the top of one group goes to the holders at that top alone, whatever kind it is', async () => {
+    await secondGroup();
+    await everyRoad(TWO_GROUPS, 'a company');
+    await update('sys_business_unit', { id: 'grp_2', kind: 'division' });
+    await server!.drained();
+    await everyRoad(TWO_GROUPS, 'a division');
+  });
+
+  it('and still when no company is left below that top', async () => {
+    await secondGroup();
+    await update('sys_business_unit', { id: 'grp_2', kind: 'division' });
+    await update('sys_business_unit', { id: 'co_c', parent_business_unit_id: 'grp' });
+    await server!.drained();
+    // The top stands for no company any more, so a record without one is not its people's.
+    await everyRoad({ ...BY_COMPANY, deal_g2: ['dora'], deal_c: ['carl', 'chen'] }, 'a top without companies');
+    await remove('sys_user_position', 'p_dora');
+    await everyRoad({ ...BY_COMPANY, deal_g2: [], deal_c: ['carl', 'chen'] }, 'nobody at that top');
+  });
+
+  it('a mark that names no unit of the organization, or a unit that is neither a company nor a top, counts as none', async () => {
+    await secondGroup();
+    await server!.ql.insert('sys_business_unit', {
+      id: 'elsewhere', name: 'elsewhere', kind: 'division', parent_business_unit_id: null, active: true, organization_id: 'org_2',
+    }, { context: SYSTEM } as never);
+    const marks = { deal_other: 'elsewhere', deal_gone: 'no_such_unit', deal_dept: 'hq' };
+    for (const [id, mark] of Object.entries(marks)) {
+      await server!.driver.create(DEAL, { id, stage: 'open', organization_id: ORG, [RECORD_COMPANY_FIELD]: mark });
+    }
+    for (const [, rule] of RULES) await server!.rules.evaluateRule(rule, SYSTEM);
+    const tops = ['chen', 'dora'];
+    await everyRoad({ ...TWO_GROUPS, deal_other: tops, deal_gone: tops, deal_dept: tops }, 'counts as none');
+  });
+
+  it('many different marks cost no read of their own', async () => {
+    await secondGroup();
+    const unitReads = async () => {
+      server!.reads.length = 0;
+      await server!.rules.evaluateRule(STORED, SYSTEM);
+      return server!.reads.filter((read) => read.includes('sys_business_unit'));
+    };
+    const before = await unitReads();
+    for (let i = 0; i < 20; i += 1) {
+      await server!.driver.create('sys_business_unit', { id: `top_${i}`, name: `top_${i}`, kind: 'division', active: true, organization_id: ORG });
+      await server!.driver.create(DEAL, { id: `deal_t${i}`, stage: 'open', organization_id: ORG, [RECORD_COMPANY_FIELD]: `top_${i}` });
+    }
+    expect(await unitReads()).toEqual(before);
+    expect((await grants(STORED)).deal_t7, 'nobody is at that top').toBeUndefined();
+  });
+});
+
 describe('the grants follow', () => {
   const both = async (expected: Record<string, string[]>, why: string) => {
     for (const [, rule] of RULES) expect(await grants(rule), `${why} (${rule})`).toEqual(expected);
@@ -327,6 +425,27 @@ describe('the grants follow', () => {
     await both({ deal_a: ['anna', 'chen', 'ruth'], deal_b: ['chen'], deal_none: ['chen'] }, 'two companies');
   });
 
+  it('a second company that is new takes away, after its commit, what was given while the write was open', async () => {
+    await world({ companies: 1 });
+    // The queued pass is out of the way, so the run after the commit has to do it.
+    const pass = vi.spyOn(server!.rules, 'evaluateRule').mockRejectedValue(new Error('no pass in this test'));
+    await server!.ql.transaction(async (context: unknown) => {
+      await server!.ql.insert('sys_business_unit', {
+        id: 'co_c', name: 'co_c', kind: 'company', parent_business_unit_id: 'grp', active: true, organization_id: ORG,
+      }, { context } as never);
+      // Written by somebody who still read one company.
+      for (const [, rule] of RULES) {
+        await server!.ql.insert('sys_record_share', {
+          id: `late_${rule}`, object_name: DEAL, record_id: 'deal_a', recipient_type: 'user', recipient_id: 'bill',
+          access_level: 'read', source: 'rule', source_id: rule, organization_id: ORG,
+        }, { context } as never);
+      }
+    }, IN_ORG);
+    await both({ deal_a: ['anna', 'chen', 'ruth'], deal_b: ['chen'], deal_none: ['chen'] }, 'two companies');
+    await server!.drained();
+    pass.mockRestore();
+  });
+
   it('the option itself, switched on and off', async () => {
     await world({ within: false });
     await update('sys_sharing_rule', { id: STORED, within_record_company: true });
@@ -376,6 +495,21 @@ describe('beside any recipient but a position the option is refused', () => {
     expect(await stored('made')).toMatchObject({ within_record_company: true });
     expect(await define({ withinRecordCompany: false })).toMatchObject({ within_record_company: false });
     expect(await stored('made')).toMatchObject({ within_record_company: false });
+  });
+
+  it('a value that is not a boolean is refused, on a new rule and on one that has the option', async () => {
+    await world();
+    const wrong = ['true', 'false', 'yes', 1, 0, null, {}];
+    for (const withinRecordCompany of wrong) {
+      await expect(define({ withinRecordCompany }), JSON.stringify(withinRecordCompany)).rejects.toThrow(/^VALIDATION_FAILED: /);
+    }
+    expect(await stored('made')).toBeUndefined();
+    await define({ withinRecordCompany: true });
+    const before = await stored('made');
+    for (const withinRecordCompany of wrong) {
+      await expect(define({ label: 'Renamed', withinRecordCompany })).rejects.toThrow(/^VALIDATION_FAILED: /);
+    }
+    expect(await stored('made')).toEqual(before);
   });
 
   it('a package that carries it all the same is not served, and one that says it for a position is', () => {
