@@ -354,6 +354,8 @@ export function storedMetadataCopyRowWithoutBody<T>(row: T, judgedBy: unknown = 
   const sentence = table.sentence !== undefined && holds(table.sentence) ? table.sentence : undefined;
   if (held.length === 0 && sentence === undefined) return row;
   const whole: AnyRec = isRec(judgedBy) ? { ...judgedBy, ...row } : row;
+  // Both callers hand the whole row (the read projects the judging columns, an event passes the
+  // row after the write), so no object here is a row about no record, never a part that lacks the column.
   const writtenFor = whole[COPY_OBJECT_COLUMN];
   if (typeof writtenFor === 'string' ? !isStoredMetadataBodyObject(writtenFor) : !table.everyRowNamesAnObject) return row;
   if (copyNamesATypeWithoutHandler(table.sides(whole))) return row;
