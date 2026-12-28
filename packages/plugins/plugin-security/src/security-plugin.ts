@@ -20,6 +20,7 @@ import {
   resolveWriteEpochSource,
   type WriteEpochSource,
 } from './write-epoch-source.js';
+import { CompanyDepth, type CompanyDepthHost } from './company-depth.js';
 import { PermissionEvaluator, crudBucketForOperation, type CatalogSetLoader } from './permission-evaluator.js';
 import { composeHumanBaselinePermissionSets, PLATFORM_BASELINE_PERMISSION_SET } from './app-default-permission-set.js';
 import { DelegatedAdminGate } from './delegated-admin-gate.js';
@@ -1694,6 +1695,27 @@ export class SecurityPlugin implements Plugin {
    */
   private epoch: WriteEpochSource = localWriteEpochSource();
   /**
+   * [ADR-0117 D6] The `company` depth every record depth is asked with
+   * (`company-depth.ts`). It reads this plugin's members when it is asked, so
+   * the services `start()` binds later are the ones it sees.
+   */
+  private readonly companyDepth = new CompanyDepth(this.companyDepthHost());
+
+  private companyDepthHost(): CompanyDepthHost {
+    const readQl = () => this.ql;
+    const readLogger = () => this.logger;
+    const readEpoch = () => this.epoch;
+    const readTenancyPosture = () => this.tenancyPosture;
+    const readResolveKernelService = () => this.resolveKernelService;
+    return {
+      get ql() { return readQl(); },
+      get logger() { return readLogger(); },
+      get epoch() { return readEpoch(); },
+      get tenancyPosture() { return readTenancyPosture(); },
+      get resolveKernelService() { return readResolveKernelService(); },
+    };
+  }
+  /**
    * [#21771] The engine operations in flight through this plugin's middleware,
    * as an async scope: the middleware runs the rest of the chain (the engine's
    * hooks and driver call included) inside it, so an operation that starts
@@ -2439,7 +2461,8 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+        companyDepth: this.companyDepth,
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
@@ -2492,7 +2515,8 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readResolveKernelService = () => this.resolveKernelService;
       const readTenancyPosture = () => this.tenancyPosture;
-      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
+      const host: Pick<AuthzMiddlewareHost, 'companyDepth' | 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'controlledByParentReadFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'isRecordRowWritable' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions' | 'tenancyPosture'> = {
+        companyDepth: this.companyDepth,
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
         assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
@@ -2781,7 +2805,8 @@ export class SecurityPlugin implements Plugin {
     const readResolveKernelService = () => this.resolveKernelService;
     const readTenancyPosture = () => this.tenancyPosture;
     const readLogger = () => this.logger;
-    const host: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+    const host: Pick<ExplainAccessHost, 'companyDepth' | 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverUngrantedRead' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+      companyDepth: this.companyDepth,
       baselinePermissionSets: this.baselinePermissionSets,
       canReadObject: (...a) => this.canReadObject(...a),
       checkControlledByParentWrite: (...a) => this.checkControlledByParentWrite(...a),
@@ -2895,7 +2920,8 @@ export class SecurityPlugin implements Plugin {
     const readPermissionEvaluator = () => this.permissionEvaluator;
     const readQl = () => this.ql;
     const readResolveKernelService = () => this.resolveKernelService;
-    const host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext'> = {
+    const host: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext'> = {
+      companyDepth: this.companyDepth,
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       get logger() { return readLogger(); },
@@ -2936,7 +2962,8 @@ export class SecurityPlugin implements Plugin {
     const readQl = () => this.ql;
     const readResolveKernelService = () => this.resolveKernelService;
     const readTenancyPosture = () => this.tenancyPosture;
-    const host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+    const host: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+      companyDepth: this.companyDepth,
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       get logger() { return readLogger(); },
@@ -2977,7 +3004,8 @@ export class SecurityPlugin implements Plugin {
     const readLogger = () => this.logger;
     const readPermissionEvaluator = () => this.permissionEvaluator;
     const readQl = () => this.ql;
-    const host: Pick<SharingVerdictsHost, 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext'> = {
+    const host: Pick<SharingVerdictsHost, 'companyDepth' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext'> = {
+      companyDepth: this.companyDepth,
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       get logger() { return readLogger(); },
       get permissionEvaluator() { return readPermissionEvaluator(); },
@@ -3030,7 +3058,8 @@ export class SecurityPlugin implements Plugin {
     const readQl = () => this.ql;
     const readResolveKernelService = () => this.resolveKernelService;
     const readTenancyPosture = () => this.tenancyPosture;
-    const host: Pick<SharingVerdictsHost, 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+    const host: Pick<SharingVerdictsHost, 'companyDepth' | 'collectRLSPolicies' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+      companyDepth: this.companyDepth,
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
       get logger() { return readLogger(); },
@@ -3398,7 +3427,8 @@ export class SecurityPlugin implements Plugin {
     const readPermissionEvaluator = () => this.permissionEvaluator;
     const readQl = () => this.ql;
     const readTenancyPosture = () => this.tenancyPosture;
-    const host: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeRlsFilter' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter' | 'tenancyPosture'> = {
+    const host: Pick<ReadFilterHost, 'companyDepth' | 'computeControlledByParentFilter' | 'computeRlsFilter' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter' | 'tenancyPosture'> = {
+      companyDepth: this.companyDepth,
       computeControlledByParentFilter: (...a) => this.computeControlledByParentFilter(...a),
       computeRlsFilter: (...a) => this.computeRlsFilter(...a),
       getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),

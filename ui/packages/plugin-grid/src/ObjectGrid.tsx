@@ -520,10 +520,12 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * The host draws this list as a preview and turned editing off itself, on a
    * view that allows it. A cell then says it is a preview; without this it
    * would say the view turned editing off, which its author never did.
+   * `'designMode'` when it is the running app in Design mode, no preview
+   * (objectstack#46419): the cell names that mode instead.
    *
    * A HOST prop, never a schema key.
    */
-  editingHeld?: boolean;
+  editingHeld?: boolean | 'designMode';
   /**
    * [objectstack#35684] The select-first cell model, as the HOST that owns
    * the page asks for it (the list page does). `true` ⇒ a click selects a

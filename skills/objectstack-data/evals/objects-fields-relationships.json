@@ -839,11 +839,22 @@
     {
       "id": 42,
       "prompt": "We run three companies in one organization. The accountants at headquarters type the invoices of all three. An invoice is a detail of its customer (`crm_account`), and our customers were imported before the companies were set up, so they belong to no company and today an invoice lands in the accountant's own company. Write the `fin_invoice` object so that a new invoice belongs to the company of the sales order it is made from, or of its contract when it has no order. It has a number, an amount, its customer, the order (`crm_sales_order`) and the contract (`crm_contract`).",
-      "expected_output": "The object declares its source documents: `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`, naming two single-value `lookup` fields of `fin_invoice`, the order first. At create the platform asks them in that order and the first one that is filled and whose record has a company gives the invoice its company, which the platform writes into its own column `owning_company_id`; where neither answers, the owner's company is taken. The customer stays a `master_detail` and is not in the list: only a `lookup` can be listed, and an object that declares the list no longer takes its master's company. The object declares no field named `owning_company_id` (it is refused), no field of its own that holds the company, and no hook that copies one from the order. It authors a `sharingModel`. It does not say that the company limits who can read an invoice: the company is recorded, and no permission reads it.",
+      "expected_output": "The object declares its source documents: `owningCompany: { inheritFrom: ['sales_order', 'contract'] }`, naming two single-value `lookup` fields of `fin_invoice`, the order first. At create the platform asks them in that order and the first one that is filled and whose record has a company gives the invoice its company, which the platform writes into its own column `owning_company_id`; where neither answers, the owner's company is taken. The customer stays a `master_detail` and is not in the list: only a `lookup` can be listed, and an object that declares the list no longer takes its master's company. The object declares no field named `owning_company_id` (it is refused), no field of its own that holds the company, and no hook that copies one from the order. It authors a `sharingModel`. It does not say that the company limits who can read an invoice: the company is recorded, and of the permissions only the record scope `company` reads it.",
       "files": [],
       "assertions": {
         "must_contain": ["owningCompany", "inheritFrom"],
         "must_not_contain_in_code": ["owning_company_id: {", "owning_company_id: Field.", "\"owning_company_id\": {", "defineHook("]
+      }
+    },
+    {
+      "id": 43,
+      "prompt": "Supplier bills: `fin_bill` has `amount` in the supplier's currency (`currency_code`) with `homeAmount: { field: 'amount_home', rateDate: 'bill_date', rateField: 'amount_rate' }`. A wrong bill is never edited: accounting enters a second bill with the same amount negated, the reversal. Last month the exchange rate of one day was corrected after its bills were booked, and the reversals entered since then no longer cancel their bills in the home-currency total. Change the object so that a reversal always cancels the bill it reverses.",
+      "expected_output": "Adds a single-value `lookup` from the bill to the bill it reverses, `reverses: Field.lookup('fin_bill', { deleteBehavior: 'restrict' })`, and names it in the amount's `homeAmount` as `rateFrom: 'reverses.amount'`. While the lookup is filled, the reversal converts at the rate the original stored and not at the rate of its own date, so an amount of the same size with the other sign stores the original's home amount negated and the two cancel. A bill with an empty lookup converts at the rate of `bill_date` as before. Keeps `field`, `rateDate` and `rateField`, and keeps `amount_home` and `amount_rate` `readonly`. Does not write a hook or a flow that copies the rate, does not let a person type the rate, and does not create an app object for rates. May add that the reversed bill can no longer change its date or currency, that a reversal naming a bill in another currency is refused, and that removing `rateFrom` later is a destructive change.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["rateFrom", "homeAmount"],
+        "must_contain_any": [["deleteBehavior: 'restrict'", "deleteBehavior: \"restrict\"", "\"deleteBehavior\": \"restrict\""]],
+        "must_not_contain_in_code": ["defineHook(", "readonly: false"]
       }
     }
   ]

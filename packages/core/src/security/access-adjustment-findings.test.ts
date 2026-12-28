@@ -287,6 +287,15 @@ describe('every cell kind', () => {
     expect(classOf({ objects: { crm_account: { readScope: 'unit' } } }, app)).toEqual([['objects.crm_account.readScope', 'in_force_narrower_than_app', 'org']]);
   });
 
+  it('`company` beside a unit scope: neither covers the other, so either counts as wider', () => {
+    const classed = (value: string, shipped: string) => classOf(
+      { objects: { crm_account: { readScope: value } } },
+      { ...V410, permissions: [{ name: 'crm_sales_user', objects: { crm_account: { allowRead: true, readScope: shipped } } }] },
+    ).map(([, name]) => name);
+    expect([classed('company', 'unit_and_below'), classed('unit', 'company')]).toEqual([['in_force_wider_than_app'], ['in_force_wider_than_app']]);
+    expect([classed('company', 'org'), classed('own', 'company')]).toEqual([['in_force_narrower_than_app'], ['in_force_narrower_than_app']]);
+  });
+
   it('field cells: an unlisted field reads, and edits where the object does', () => {
     expect(classOf({ fields: { 'crm_account.name': { readable: false, editable: true } } })).toEqual([
       ['fields.crm_account.name.readable', 'in_force_narrower_than_app', true],

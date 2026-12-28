@@ -2033,7 +2033,19 @@ export const CEILINGS = new Map([
   // and `currency-mode-family-closure.pin.test.ts` rule A reads the `fixed` condition there.
   // 19745 -> 19741 bytes; pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(19741 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4936],
+  // 4936 -> 5049 (#45627): § Currency teaches `homeAmount.rateFrom` in one paragraph after the
+  // `homeAmount` one: what it is for (a reversal takes the rate its original stored), its
+  // shape (a single-value `lookup` with `deleteBehavior: 'restrict'`, then the amount there),
+  // what a write refuses and that it never falls back to `rateDate`, what the named record
+  // can no longer change, and the destructive finding on removing or re-pointing it. The
+  // skill did not name the key, so a model wrote a reversal that converts at the rate of its
+  // own date. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST: the `password` row's "a generic `password`
+  // field", which its own sentence says ("On a generic object"). CHECKED: the file was read
+  // whole; no other sentence restates another of this file. 19741 -> 20196 bytes (+455), the
+  // measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(20196 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 5049],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌

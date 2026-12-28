@@ -227,6 +227,18 @@ describe('what the edit leaves out of the set in force is judged too', () => {
     });
   });
 
+  it('`company` and a unit scope each reach what the other does not, so a change between them widens', () => {
+    const widened = (from: string, to: string) => {
+      const app = { ...APP, objects: { ...APP.objects, crm_account: { ...APP.objects.crm_account, readScope: from } } };
+      const edited = asEdited();
+      edited.objects.crm_account.readScope = to;
+      const out = derivePermissionSetAdjustment({ name: APP.name, app, inForce: app, edited });
+      return out.ok && out.derivation.widened.length > 0;
+    };
+    expect([widened('unit_and_below', 'company'), widened('company', 'unit'), widened('company', 'org')]).toEqual([true, true, true]);
+    expect([widened('org', 'company'), widened('company', 'own')]).toEqual([false, false]);
+  });
+
   it('a customer-added tab left out widens only while it hides the app', () => {
     const hidden = { ...APP, tabPermissions: { ...APP.tabPermissions, crm_admin: 'hidden' } };
     expect(derive(asEdited(), hidden)).toMatchObject({

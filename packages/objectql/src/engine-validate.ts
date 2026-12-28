@@ -811,8 +811,8 @@ export async function validate(
         ? addedReferences(schemaForValidation as any, row, storedRows[i]!, previewParents?.parents[i] ?? undefined, options?.context?.timezone)
         : undefined))
     : [];
-  const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages) =>
-    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs, undefined, undefined, answers);
+  const checkUpdateReferences = (i: number, answers: BatchReferenceAnswers | undefined, msgs?: typeof messages, treeLoops?: () => Promise<void>) =>
+    this.assertReferencesResolve(schemaForValidation, updateReferences[i], rawRows[i], options?.context, msgs, undefined, undefined, answers, treeLoops);
   const updateReferenceAnswers = updateReferences.length > 1
     ? await BatchReferenceAnswers.read({
         resolveObjectName: (target) => this.resolveObjectName(target),
@@ -820,7 +820,7 @@ export async function validate(
         callerReads: (o, ids, context) => masterDetailHeadersCallerReads.call(this, o, ids, context, 'throw'),
         find: (o, q) => this.find(o, q),
         elevated: (context) => ObjectQLStatics.referenceCheckContext(context),
-      }, options?.context, rows.length, checkUpdateReferences)
+      }, options?.context, rows.length, (i, answers) => checkUpdateReferences(i, answers))
     : undefined;
 
   // [#26684] Judged one row after another, as the write's validation loop
@@ -1019,9 +1019,10 @@ export async function validate(
             schemaForValidation, row, options?.context, messages,
           );
         }
-        if (treeRow) await treeParents?.judge(row, [treeRow]);
-        // [#44006] …and the by-id update's own check, after the tree's as there.
-        if (updateReferences[i]) await checkUpdateReferences(i, updateReferenceAnswers, messages);
+        const judgeTreeLoops = async (): Promise<void> => { if (treeRow) await treeParents?.judge(row, [treeRow]); };
+        // [#44006] …and the by-id update's own check, which judges the tree where the write's does.
+        if (updateReferences[i]) await checkUpdateReferences(i, updateReferenceAnswers, messages, judgeTreeLoops);
+        else await judgeTreeLoops();
       };
       const referencesFirst = referencesCheckedBeforeRules(options?.context);
       if (referencesFirst) await checkReferences();

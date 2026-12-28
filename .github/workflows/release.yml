@@ -214,8 +214,8 @@ name: Release
 # 2026-12-28). No `schedule` can publish a STABLE version, either way. On the
 # days the proposal has nothing new or nothing admissible to propose, the
 # preflight skips quietly (green, nothing queued, no card: `snapshot-next-
-# preflight`'s header lists the five reasons), and the lane's two failures —
-# an unexpected refusal, a publish that failed after the approval — file one
+# preflight`'s header lists the five reasons), and the lane's failures — an
+# unexpected refusal, a publish that failed or was cancelled part way — file one
 # card (`snapshot-next-card`), because GitHub mails a scheduled run's failure to
 # the cron's author alone.
 
@@ -2335,12 +2335,13 @@ jobs:
   #      watching. Everything else that stops the preflight (a NOT MEASURED
   #      read, a group that is not the publishable set, a dry run that fails, a
   #      step that died) is UNEXPECTED: red on either start;
-  #   4. THE CARD. A pass needs nothing (GitHub sends the approval request). Two
+  #   4. THE CARD. A pass needs nothing (GitHub sends the approval request). Three
   #      cases open, or refresh in place, ONE fixed-title card
   #      (`snapshot-next-card`, below, through the full-run card's own filer and
   #      de-dup in scripts/ci/scheduled-full-run.mjs — no second filer): an
   #      UNEXPECTED refusal, and a publish that FAILED after the approval, a
-  #      half-finished publish included. The card gives the reason, the run
+  #      half-finished publish included, and one CANCELLED after its version
+  #      step (#46432). The card gives the reason, the run
   #      link and the candidate commit, and says that a partial publish is
   #      fixed by a fresh complete snapshot with a new number — never a
   #      republish into it, never a touch of `latest`. A success files nothing;
@@ -2779,15 +2780,20 @@ jobs:
             exit 1
           fi
           if [ "${PUBLISH_MODE}" = 'automatic' ]; then
-            # Somebody's own act (a re-run, the switch turned off): red, and the
-            # `refusal` output keeps it off the card, whose last text may name a
-            # version that is half on npm.
-            if [ "${EVENT_NAME}" != 'schedule' ] || [ "${RUN_ATTEMPT}" != '1' ] || [ "${AUTOPUBLISH_SWITCH}" != 'true' ]; then
+            # Somebody's own act, a re-run: red, and the `refusal` output keeps it
+            # off the card, whose last text may name a version that is half on npm.
+            if [ "${EVENT_NAME}" != 'schedule' ] || [ "${RUN_ATTEMPT}" != '1' ]; then
               echo "refusal=automatic-withheld" >> "$GITHUB_OUTPUT"
-              echo "::error::an automatic snapshot is the first attempt of a scheduled run with the switch OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED on (event ${EVENT_NAME}, attempt ${RUN_ATTEMPT}, switch '${AUTOPUBLISH_SWITCH}'). Refusing; nothing was built or published by this attempt. To publish now, dispatch with snapshot_next and have it approved."
+              echo "::error::an automatic snapshot is the first attempt of a scheduled run (event ${EVENT_NAME}, attempt ${RUN_ATTEMPT}). Refusing; nothing was built or published by this attempt. To publish now, dispatch with snapshot_next and have it approved."
               exit 1
             fi
-            # A setting that does not hold: the card files.
+            # A setting that does not hold: the card files. The preflight read the
+            # repository's switch; a variable of that name in npm-next wins here,
+            # and would otherwise end every day red with nobody told.
+            if [ "${AUTOPUBLISH_SWITCH}" != 'true' ]; then
+              echo "::error::OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED reads '${AUTOPUBLISH_SWITCH}' in this job and the preflight read 'true': the switch was turned off while this run waited, or a variable of that name exists in the npm-next environment, where it wins over the repository's (delete it there). Refusing; nothing was built or published."
+              exit 1
+            fi
             if [ "${NEXT_TOKEN_SET}" != 'true' ]; then
               echo "::error::the secret NPM_NEXT_TOKEN is not set in the npm-next environment. Refusing: this lane never falls back to the stable token."
               exit 1
@@ -3015,16 +3021,16 @@ jobs:
         run: node scripts/ci/snapshot-next.mjs supersede --workflow release.yml
 
   # THE CARD (ADR-0125, amendment of 2026-11-06, landing detail 4). The lane's
-  # one reader of its two failures, because GitHub mails a scheduled run's
+  # one reader of its failures, because GitHub mails a scheduled run's
   # failure to the cron's author alone and a scheduled run is on no pull
   # request. Runs on both starts, under `always()` — its cases ARE upstream
-  # failures, which `success()` never reaches — and files, or refreshes in
+  # failures and cancels, which `success()` never reaches — and files, or refreshes in
   # place, ONE fixed-title card through the full-run card's own filer and de-dup
   # (`snapshotCardStep` in scripts/ci/scheduled-full-run-card.mjs, the body and
   # identity in scripts/ci/scheduled-full-run.mjs, both driven offline by their
   # self-tests). ⛔ No second filer.
   #
-  # The two cases, and no other:
+  # The three cases, and no other:
   #   - an UNEXPECTED refusal: the preflight job FAILED and recorded no `refusal`
   #     kind — a NOT MEASURED read (exit 3), a group that is not the publishable
   #     set, a dry run that failed, a step that died. A quiet skip is a GREEN
@@ -3036,9 +3042,12 @@ jobs:
   #     complete snapshot with a new number — and what never does: a
   #     republish into the half-published version, or a touch of `latest`. In
   #     the automatic mode the same case reads "the automatic publish failed".
-  #     An automatic run the guard step withheld (a re-run, the switch turned
-  #     off) is no case: it published nothing, and rewriting the card would wipe
-  #     what the first attempt left there.
+  #     An automatic re-run the guard step withheld is no case: it published
+  #     nothing, and rewriting the card would wipe what the first attempt left.
+  #   - a snapshot job CANCELLED after its version step ran: a person stopped it,
+  #     or it met its own `timeout-minutes`, which GitHub also calls cancelled.
+  #     Part of the group may be on npm. Cancelled before that step (a snapshot
+  #     nobody approved, one replaced in the queue), it files nothing.
   # A success files nothing; a quiet skip files nothing.
   #
   # The step reads the step module out of the checkout, so the filer is the
@@ -3046,7 +3055,7 @@ jobs:
   # find it; `contents: read` the checkout. No `actions:` grant: it cancels
   # nothing, and nothing here publishes, tags, pushes or moves a dist-tag.
   snapshot-next-card:
-    name: File or refresh the next snapshot lane's card (unexpected refusal, publish failure)
+    name: File or refresh the next snapshot lane's card (unexpected refusal, publish failure, publish cancelled)
     needs: [snapshot-next-preflight, snapshot-next]
     if: >-
       always() &&
@@ -3056,7 +3065,9 @@ jobs:
       ((needs.snapshot-next-preflight.result == 'failure' &&
         needs.snapshot-next-preflight.outputs.refusal == '') ||
        (needs.snapshot-next.result == 'failure' &&
-        needs.snapshot-next.outputs.refusal == ''))
+        needs.snapshot-next.outputs.refusal == '') ||
+       (needs.snapshot-next.result == 'cancelled' &&
+        needs.snapshot-next.outputs.version != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

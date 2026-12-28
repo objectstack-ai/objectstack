@@ -1279,6 +1279,9 @@ export const REMOTE_FACE_ANSWERS = {
   // off), and the inherited body reads that bit before anything else could
   // reach a connection. The engine then saves and deletes without a hold.
   rowHoldFor: 'inherited',
+  // [ADR-0172 D2] `undefined`: `supports.skipLockedRows` is off on this face, and
+  // the inherited body reads that bit first. What needs the lock is not served.
+  objectLockFor: 'inherited',
 } as const satisfies Record<keyof SqlDriver, RemoteFaceAnswer>;
 
 // ── Remote operation timeout ─────────────────────────────────────────────────

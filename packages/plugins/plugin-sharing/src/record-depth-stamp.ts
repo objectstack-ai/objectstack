@@ -5,7 +5,8 @@
  * context it forwards, and the one accessor that reads it.
  *
  * `__readScope` / `__writeScope` carry a {@link RecordDepth}: the scope, and
- * for a unit depth the units it applies in. They are operation-private keys
+ * for a unit depth the units it applies in, and beside it the companies of a
+ * `company` depth. They are operation-private keys
  * (`@objectstack/core`, `operation-private-keys.ts`), not fields of
  * `ExecutionContext`, so the cast lives here and nowhere else. A context with
  * no stamp, or with anything that is not a depth, reads as `own`: depth is a

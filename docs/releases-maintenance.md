@@ -232,7 +232,8 @@ Set up once, by a repository administrator, in this order:
 4. **Settings → Environments → release**: check that *Required reviewers* still lists
    someone.
 5. Last, **Settings → Secrets and variables → Actions → Variables**: create the repository
-   variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`.
+   variable `OS_RELEASE_NEXT_AUTOPUBLISH_ENABLED` with the value `true`. ⛔ Create no
+   variable of that name in the `npm-next` environment: there it wins over this one.
 
 **To stop it**, change that variable to `false` or delete it: from the next run on, the
 snapshot waits for an approval at `release` again. A run that is already queued may have
@@ -246,6 +247,14 @@ while one waits, the automatic one queues behind it. A *Re-run* is never automat
 all jobs* waits for an approval, and *Re-run failed jobs* on an automatic run is refused.
 When the token expires the publish fails and the card says so: make a new one and replace
 the secret. To publish again the same day, start a snapshot by hand.
+
+The lane keeps one card, *next snapshot lane: unexpected refusal or publish failure*. A run
+files or refreshes it when the preflight refuses for a reason it does not expect, when the
+snapshot job fails (a missing token, or a switch that reads anything but `true` in
+`npm-next`, included), and when that job is cancelled, by a person or by its own time
+limit, after its version step: the card then names the version that may be half on npm. A
+success, a day with nothing to publish, a snapshot nobody approved and a refused *Re-run*
+file nothing.
 
 There is no `rc` channel. The Cut RC lane that cut `X.Y.Z-rc.N` is retired and its
 workflow deleted, and a pre-release cycle enters pre mode with tag `next`, never `rc`.
