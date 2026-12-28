@@ -195,6 +195,27 @@ for (const posture of ['isolated', 'single'] as const) {
         }
         expect(await stagesOf(orgA)).toEqual([]);
       });
+
+      it('a before-hook that changes the rows’ organization: the write is stored as before, and the event names none', async () => {
+        await seedTasks(orgA, orgB!);
+        const automation: any = await stack.kernel.getServiceAsync('automation');
+        let moving = true;
+        ql.registerHook('beforeUpdate', (ctx: any) => {
+          if (moving) ctx.input.data.organization_id = orgB;
+        }, { object: 'fbw_task' });
+
+        const seen = await run(async () => {
+          const result = await automation.execute('fbw_bulk_update', { event: 'schedule', startedBySystem: true, tenantId: orgA });
+          expect(result?.success, JSON.stringify(result)).toBe(true);
+        });
+        moving = false;
+
+        expect(await stagesOf(orgA)).toEqual([]);
+        expect(await stagesOf(orgB!)).toEqual(['done', 'done', 'open', 'open']);
+        expect(seen.events).toHaveLength(1);
+        expect(seen.events[0]).not.toHaveProperty('organizationId');
+        expect(seen.delivered).toEqual([]);
+      });
     } else {
       it('a second organization in the install: the event names none, and an organization\'s webhook does not receive it', async () => {
         const second = await ql.insert('sys_organization', { name: 'fbw-second', slug: 'fbw-second' }, { context: SYS });

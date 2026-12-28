@@ -658,7 +658,7 @@ const BULK_EVENT_OPERATIONS: ReadonlySet<string> = new Set(['update', 'delete'])
 /**
  * Record, on a predicate update or delete that this module does not judge, the
  * verdict the engine's driver scope already holds it to, so its event names
- * that organization. Answers whether one was recorded.
+ * that organization. Answers what was recorded, or `undefined`.
  *
  * The verdict is the one ladder's, over the facts the engine projects its
  * scope from: the context's active organization and its membership set. No
@@ -675,10 +675,10 @@ async function recordBoundOrganization(
   deps: AppAutomationWallDeps,
   object: string,
   operation: string,
-): Promise<boolean> {
-  if (!opCtx.ast || !BULK_EVENT_OPERATIONS.has(operation)) return false;
+): Promise<TenantLayer0Verdict | undefined> {
+  if (!opCtx.ast || !BULK_EVENT_OPERATIONS.has(operation)) return undefined;
   const context = opCtx.context as Record<string, unknown>;
-  if (!carriesActiveOrganization(context)) return false;
+  if (!carriesActiveOrganization(context)) return undefined;
   const tenantId = String(context.tenantId);
   const set = context.accessible_org_ids;
   const carriesSet = Array.isArray(set) && set.length > 0;
@@ -687,22 +687,26 @@ async function recordBoundOrganization(
     object,
     operation,
   );
-  if (verdict.kind !== 'organization' && verdict.kind !== 'organizations') return false;
-  opCtx.tenantLayer0Verdict = carriesSet ? verdict : { kind: 'organization', organizationId: tenantId };
-  return true;
+  if (verdict.kind !== 'organization' && verdict.kind !== 'organizations') return undefined;
+  const recorded: TenantLayer0Verdict = carriesSet ? verdict : { kind: 'organization', organizationId: tenantId };
+  opCtx.tenantLayer0Verdict = recorded;
+  return recorded;
 }
 
 /**
  * {@link recordBoundOrganization} for a flow run that runs for no caller. Such
  * a run is not judged, so what would make the recorded organization untrue is
  * left out here: a federated object, which the engine hands no driver scope,
- * and a write whose own data or option bag asks for another organization. A
- * bag a before-hook widens later withdraws the record, and passes as it came.
+ * and a write whose own data or option bag asks for another organization. What
+ * the before-hooks leave is asked again, where the engine shows it: a widened
+ * bag, or a stored row whose organization is not the recorded one, withdraws
+ * the record. The write itself passes as it came.
  */
 async function recordCallerlessRunOrganization(
   opCtx: BoundWriteOperation & {
     data?: unknown;
     options?: unknown;
+    postHookWriteImageCheck?: { evaluate(rows: readonly Record<string, unknown>[]): unknown; honoured?: boolean };
     driverTenantScopeCheck?: {
       judge(asked: { tenantId?: unknown; tenantIds?: unknown }): { tenantId?: unknown; tenantIds?: unknown };
     };
@@ -714,11 +718,30 @@ async function recordCallerlessRunOrganization(
   if (elevationSource(opCtx.context as { isSystem?: unknown; flowRunId?: unknown }) !== 'flow') return;
   if (deps.isFederated(object) || bagTenantAsk(opCtx.options) !== undefined) return;
   if (payloadRows(opCtx.data).some((row) => namesOrganization(row) || emptiesOrganization(row))) return;
-  if (!(await recordBoundOrganization(opCtx, deps, object, operation))) return;
+  const recorded = await recordBoundOrganization(opCtx, deps, object, operation);
+  if (!recorded) return;
+  const withdraw = () => {
+    opCtx.tenantLayer0Verdict = undefined;
+  };
+  if (operation === 'update') {
+    const admitted = admittedOrganizations(recorded);
+    const prior = opCtx.postHookWriteImageCheck;
+    opCtx.postHookWriteImageCheck = {
+      async evaluate(images: readonly Record<string, unknown>[]) {
+        if (prior) {
+          prior.honoured = true;
+          await prior.evaluate(images);
+        }
+        const moved = (row: Record<string, unknown>) =>
+          emptiesOrganization(row) || (namesOrganization(row) && !admitted?.has(String(row[ORGANIZATION_FIELD])));
+        if (images.some(moved)) withdraw();
+      },
+    };
+  }
   // The engine asks the check only for keys beyond the scope it projects.
   opCtx.driverTenantScopeCheck ??= {
     judge: (asked) => {
-      opCtx.tenantLayer0Verdict = undefined;
+      withdraw();
       return asked;
     },
   };

@@ -882,6 +882,21 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       }
     });
 
+    it('a scheduled run keeps the record while the rows stay, and loses it when a before-hook changes their organization; nothing is refused', async () => {
+      for (const [images, kept] of [
+        [[{ id: 't_1', organization_id: 'org_a' }, { id: 't_2', organization_id: 'org_a' }], true],
+        [[{ id: 't_1' }], true],
+        [[], true],
+        [[{ id: 't_1', organization_id: 'org_a' }, { id: 't_2', organization_id: 'org_b' }], false],
+        [[{ id: 't_1', organization_id: null }], false],
+      ] as const) {
+        const opCtx = bulk('update', scheduled());
+        await applyAppAutomationOrganizationWall(opCtx, depsFor(ORG_A));
+        await expect(opCtx.postHookWriteImageCheck.evaluate(images)).resolves.toBeUndefined();
+        expect(opCtx.tenantLayer0Verdict).toEqual(kept ? ORG_A : undefined);
+      }
+    });
+
     it('a scheduled run whose option bag a before-hook widens loses the record, and the bag passes as it came', async () => {
       const opCtx = bulk('update', scheduled());
       await applyAppAutomationOrganizationWall(opCtx, depsFor(ORG_A));
