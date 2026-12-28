@@ -7,6 +7,7 @@
 
 import { Command, Flags } from '@oclif/core';
 import { isExitSignal, printError, printHeader, printInfo, printStep, printSuccess, printWarning } from '../utils/format.js';
+import { itemKey } from '../sync/documents.js';
 import { PushStop, adoptDrafts, planPush, sendPush, type Refusal } from '../sync/push.js';
 import { SyncStop, confirmed, openSyncSession, readServed, syncArgs, syncFlags, type SyncSession } from '../sync/session.js';
 import { syncedManifest, writeSyncState } from '../sync/state.js';
@@ -79,7 +80,8 @@ export default class Push extends Command {
 
     console.log(`  On ${server.url} this will:`);
     for (const line of plan.lines) console.log(`    ${line}`);
-    if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace })) {
+    const allowed = [...plan.save, ...plan.remove].some((item) => flags.allow.has(itemKey(item)));
+    if (!await confirmed('Go on?', server, { yes: flags.yes, always: flags.replace || allowed })) {
       // Somebody answered no on purpose: not a failure.
       printInfo('Stopped. Nothing was changed.');
       return true;
@@ -89,8 +91,15 @@ export default class Push extends Command {
       id, server, reader, source, folder, state, served, adopted, allowDataLoss: flags.allow,
       record: (next) => writeSyncState(session.stateFile, next),
     });
+    if (outcome.unanswered) {
+      printError(`The publish got no answer, so it is not known whether these changes are live: ${outcome.unanswered.message}`);
+      for (const what of outcome.unanswered.drafts) console.log(`    ${what}`);
+      printInfo('Push again: it finds what is live, and takes over the drafts of this push that are still there.');
+      return false;
+    }
     if (outcome.refused) {
-      printError(`The server refused the push, and none of these changes is live${plan.create ? '. The package itself was created' : ''}:`);
+      const kept = plan.create ? '. The package itself was created' : plan.manifest ? '. The change of the manifest was made and stays' : '';
+      printError(`The push was not published, and no item of the package changed${kept}:`);
       this.refusals(id, outcome.refused.reasons);
       if (outcome.refused.undiscarded.length > 0) {
         printWarning('These drafts could not be taken back. Discard them in Studio:');

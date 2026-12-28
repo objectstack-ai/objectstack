@@ -11,6 +11,6 @@ Metadata-protocol: none
 
 - The changed items are published together: all of them are live, or none is.
 - A push stops and changes nothing when the server holds a change that was not pulled, or a draft that somebody has not published.
-- A change that would lose or hide data, and the deletion of an object, need `--allow-data-loss TYPE/NAME`.
+- A change that would lose or hide data, and the deletion of an object, need `--allow-data-loss TYPE/NAME` and a yes on a terminal, which `--yes` does not give.
 
 Nothing changes for a package that does not declare the key. Nothing to migrate.

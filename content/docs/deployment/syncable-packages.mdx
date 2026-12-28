@@ -114,10 +114,17 @@ when:
 - the server holds a change that is not in your files: run `os pull` first;
 - the server holds a draft of this package that somebody has not published:
   publish or discard it in Studio;
-- a change would lose data, or hide it, such as a dropped field or a deleted
-  object. If that is meant, name it: `--allow-data-loss object/leave_request`.
-  Deleting an object takes it out of the app and leaves its table and records in
-  the database.
+- the files and the server hold different things and no sync is recorded on this
+  machine: see [How it tells what changed](#how-it-tells-what-changed).
+
+A change that would lose data, or hide it, such as a dropped field or a deleted
+object, is refused, and no item of the package changes. If it is meant, name it:
+`--allow-data-loss object/leave_request`. The push then asks on a terminal, on a
+local server too, and `--yes` does not answer that question. Deleting an object
+takes it out of the app and leaves its table and records in the database.
+
+A change of the manifest in `index.ts` is sent first and by itself. It stays when
+the items are refused after it.
 
 To move the package to another server, push it there: `os push com.acme.leave
 --url https://acme.example.com`.
@@ -135,9 +142,9 @@ edited that file since the last sync; then the file stays and is named.
 
 Review the result with `git diff` and commit it as any other change.
 
-A draft that nobody published yet is not pulled. The command names it. How a
-list view's tab is shown, such as its place, a pin or who sees it, stays on the
-server and is not pulled either.
+A draft that nobody published yet is not pulled. The command names it. Whether
+a list view's tab is pinned, and who sees it, stays on the server and is not
+pulled either. The order of the tabs is the order in the file.
 
 ### Both sides changed the same place
 
@@ -174,7 +181,8 @@ stop and say so, rather than take it for deleted.
 ### How it tells what changed
 
 Each sync is recorded in `.objectstack/sync/`, for each server. That folder
-belongs to your machine and stays out of git. On a machine with no record, the
+belongs to your machine. Add `.objectstack/` to the project's `.gitignore` if it is
+not there yet. On a machine with no record, the
 commands go on when the files and the server hold the same. When they differ, they
 list the differences and stop, because they cannot tell which side is newer.
 `os pull --replace` then makes the files equal to the server, and

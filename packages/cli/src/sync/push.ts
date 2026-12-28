@@ -11,7 +11,7 @@
  */
 
 import { documentKeyOfItem, documentsOf, itemKey, itemsOf, sameDocument, sameItem, sameValue, type StoredItem, type StoredItems } from './documents.js';
-import { describeDocument, documentKey, type Document, type FolderFiles, type PackageSource } from './package-source.js';
+import { describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
 import { SyncRequestError, issueLines, type ServedPackage, type ServerDraft, type SyncServer } from './server.js';
 import { PACKAGE_INDEX_FILE, SYNCED_FOLDERS, type SourceReader, type SyncedFolder } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
@@ -77,7 +77,8 @@ export function planPush({ id, source, state, served, replace }: PushInput): Pus
     const there = now.docs.get(key);
     if (sameDocument(here?.value, there?.value) && (here === undefined) === (there === undefined)) continue;
     const before = was?.get(key);
-    const moved = was ? !sameDocument(before?.value, there?.value) || (before === undefined) !== (there === undefined) : there !== undefined;
+    // With no sync recorded nobody can tell which side is newer, an item that only the files hold included.
+    const moved = was ? !sameDocument(before?.value, there?.value) || (before === undefined) !== (there === undefined) : served !== null;
     if (moved && !replace) notPulled.push(nameOf(key));
     else if (here) send.add(key);
     else if (there) drop.add(key);
@@ -137,12 +138,14 @@ export interface Refusal {
 }
 
 export interface PushOutcome {
+  /** Set when the publish got no answer, so that nobody can say whether it happened. */
+  unanswered?: { message: string; drafts: string[] };
   /** Set when the batch was refused: what was wrong, and nothing of the package's items changed. */
   refused?: { reasons: Refusal[]; undiscarded: string[] };
   /** Deletes that did not go through: the publish stands. */
   undeleted: Refusal[];
   commitId?: string;
-  /** Items the server stored and could not take into use at once. */
+  /** Objects the server published and could not take into use at once. */
   unregistered: string[];
 }
 
@@ -233,13 +236,35 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
     }
     if (refusals.length > 0) return refuse(refusals);
 
-    const moved = await movedSince(id, server, served, drafts);
+    const failed = (error: unknown): Refusal[] => {
+      if (!(error instanceof SyncRequestError)) throw error;
+      return [{ what: 'the publish', message: error.message, details: error.issues }];
+    };
+    let moved: string[];
+    try {
+      moved = await movedSince(id, server, served, drafts);
+    } catch (error) {
+      return refuse(failed(error));
+    }
     if (moved.length > 0) return refuse(moved.map((what) => ({ what, message: 'It changed on the server while this ran. Pull first, then push again.', details: [] })));
 
-    const answer = await server.request('POST', `/packages/${encodeURIComponent(id)}/publish-drafts`, { message: 'os push' });
+    let answer: Record<string, unknown>;
+    try {
+      answer = await server.request('POST', `/packages/${encodeURIComponent(id)}/publish-drafts`, { message: 'os push' });
+    } catch (error) {
+      const reasons = failed(error);
+      // No answer, or a gateway's: the server may have published. The next push compares afresh and takes these drafts over.
+      if ([0, 502, 503, 504].includes((error as SyncRequestError).status)) {
+        return { ...outcome, unanswered: { message: reasons[0]!.message, drafts: plan.save.map((i) => `${i.type} '${i.name}'`) } };
+      }
+      return refuse(reasons);
+    }
+    if (answer.outcome === 'nothing_to_publish') {
+      return refuse([{ what: 'the publish', message: 'The server found no draft of this push: somebody published or discarded them while it ran. Push again.', details: [] }]);
+    }
     if (answer.outcome === 'refused' || (answer.success === false && answer.outcome !== 'published_unregistered')) {
-      const failed = (Array.isArray(answer.failed) ? answer.failed : []) as Array<Record<string, unknown>>;
-      return refuse(failed.map((f) => {
+      const items = (Array.isArray(answer.failed) ? answer.failed : []) as Array<Record<string, unknown>>;
+      return refuse(items.map((f) => {
         const item = plan.save.find((i) => i.type === f.type && i.name === f.name);
         const details = issueLines(f.issues);
         return { what: `${String(f.type)} '${String(f.name)}'`, ...(item ? { file: item.file } : {}), message: details.length > 0 ? details[0]! : String(f.error), details: details.slice(1) };
@@ -247,14 +272,14 @@ export async function sendPush(plan: PushPlan, input: SendInput): Promise<PushOu
     }
     const versions = new Map((Array.isArray(answer.published) ? answer.published as StoredItem[] : []).map((p) => [`${p.type}/${p.name}`, p.version]));
     if (typeof answer.commitId === 'string') outcome.commitId = answer.commitId;
-    if (answer.outcome === 'published_unregistered') outcome.unregistered = plan.save.map((i) => `${i.type} '${i.name}'`);
+    outcome.unregistered = (Array.isArray(answer.unregistered) ? answer.unregistered as Array<Record<string, unknown>> : []).map((i) => `${String(i.type)} '${String(i.name)}'`);
     for (const { type, name, body } of plan.save) plan.settled.set(`${type}/${name}`, { type, name, body, version: versions.get(`${type}/${name}`) ?? drafts.get(`${type}/${name}`) ?? null });
   }
 
   const owed = new Map(plan.remove.map((item) => [itemKey(item), item]));
   const settle = (): void => keep({
     items: new Map([...plan.settled, ...owed]),
-    files: withUndeleted(reader, folder, input.state?.files, source, [...owed.values()]),
+    files: withUndeleted(reader, id, folder, input.state?.files, [...owed.values()]),
   });
   settle();
   for (const item of plan.remove) {
@@ -287,7 +312,7 @@ function refusalOf(item: Pick<StoredItem, 'type' | 'name'> & { file?: string }, 
   if (losesData(error)) {
     return { ...base, message: 'It would lose data, or hide it:', details: [...error.issues, `If that is meant, pass --allow-data-loss ${itemKey(item)}`] };
   }
-  if (error.status === 409) return { ...base, message: 'It changed on the server while this ran. Pull first, then push again.', details: [] };
+  if (error.code === 'METADATA_CONFLICT') return { ...base, message: 'It changed on the server while this ran. Pull first, then push again.', details: [] };
   return { ...base, message: error.message, details: error.issues };
 }
 
@@ -308,17 +333,14 @@ async function movedSince(id: string, server: SyncServer, served: ServedPackage 
  * The folder a push records as synced: as it is, with the files whose items
  * are still on the server, so that the next push sees them as deleted again.
  */
-function withUndeleted(reader: SourceReader, folder: FolderFiles, before: FolderFiles | undefined, source: PackageSource, owed: readonly StoredItem[]): FolderFiles {
+function withUndeleted(reader: SourceReader, id: string, folder: FolderFiles, before: FolderFiles | undefined, owed: readonly StoredItem[]): FolderFiles {
   let files = folder;
+  const was = before && owed.length > 0 ? readPackageSource(reader, id, before).docs : new Map<string, never>();
   for (const item of owed) {
-    const key = documentKeyOfItem(item);
-    if (source.docs.has(key) || !before) continue;
-    const { folder: dir, ending } = SYNCED_FOLDERS.find((f) => f.type === item.type)!;
-    for (const [file, text] of before) {
-      const exported = /^export const (\w+)/m.exec(text)?.[1];
-      if (!file.startsWith(`${dir}/`) || !file.endsWith(ending) || files.has(file) || !exported) continue;
-      files = withBarrelLine(reader, new Map(files).set(file, text), dir as SyncedFolder, exported, file.slice(dir.length + 1));
-    }
+    const doc = was.get(documentKeyOfItem(item));
+    if (!doc || files.has(doc.file)) continue;
+    const [dir, name] = doc.file.split('/') as [SyncedFolder, string];
+    files = withBarrelLine(reader, new Map(files).set(doc.file, before!.get(doc.file)!), dir, doc.exportName, name);
   }
   return files;
 }

@@ -10,73 +10,8 @@ import { PushStop, adoptDrafts, planPush, sendPush, type PushOutcome } from './p
 import { readPackageSource, type FolderFiles } from './package-source.js';
 import { SyncRequestError, SyncServer } from './server.js';
 import { syncedManifest, type SyncState } from './state.js';
+import { Doors } from './doors-46467.fixture.js';
 import { FILES, ID, folderWith, reader, swap } from './sync-46467.fixture.js';
-
-/** A server's package doors, in memory. */
-class Doors {
-  manifest: Record<string, unknown> | null = null;
-  readonly items = new Map<string, { body: any; version: string }>();
-  readonly drafts = new Map<string, { body: any; version: string }>();
-  readonly writes: string[] = [];
-  /** Runs before a request, to let somebody else change something. */
-  before: (method: string, path: string) => void = () => undefined;
-  /** Items a publish refuses. */
-  readonly invalid = new Set<string>();
-  readonly undeletable = new Set<string>();
-  private n = 0;
-
-  save(key: string, body: unknown): void {
-    this.items.set(key, { body: structuredClone(body), version: `p${++this.n}` });
-  }
-
-  fetch = async (input: unknown, init: RequestInit = {}): Promise<Response> => {
-    const url = new URL(String(input));
-    const method = init.method ?? 'GET';
-    const path = decodeURIComponent(url.pathname.replace('/api/v1', ''));
-    this.before(method, path);
-    if (method !== 'GET') this.writes.push(`${method} ${path}${url.search.replace(/[?&]package=[^&]*/, '').replace(/^&/, '?')}`);
-    const answer = this.answer(method, path, url.searchParams, init.body ? JSON.parse(String(init.body)) : undefined, new Headers(init.headers).get('If-Match'));
-    return new Response(JSON.stringify(answer.body), { status: answer.status });
-  };
-
-  private answer(method: string, path: string, query: URLSearchParams, body: any, pin: string | null): { status: number; body: unknown } {
-    const ok = (data: unknown) => ({ status: 200, body: data });
-    const no = (status: number, code: string, issues?: unknown) => ({ status, body: { error: code.toLowerCase(), code, issues } });
-    const [, root, type, name, tail] = path.split('/');
-    if (root === 'packages') {
-      if (!type) { this.manifest = body.manifest; return ok({ data: {} }); }
-      if (!this.manifest) return no(404, 'RESOURCE_NOT_FOUND');
-      if (name === 'export') return ok({ data: { id: ID, objects: [{}], viewItems: [{}], leftOut: [{ type: 'syncable', count: 1 }] } });
-      if (name === 'publish-drafts') {
-        const failed = [...this.drafts.keys()].filter((key) => this.invalid.has(key));
-        if (failed.length > 0) return ok({ data: { success: false, outcome: 'refused', failed: failed.map((key) => ({ type: key.split('/')[0], name: key.split('/')[1], error: 'no', issues: [{ message: 'Wrong column.', hint: 'Drop it' }] })) } });
-        const published = [...this.drafts].map(([key, { body: b }]) => { this.save(key, b); return { type: key.split('/')[0], name: key.split('/')[1], version: this.items.get(key)!.version }; });
-        this.drafts.clear();
-        return ok({ data: { success: true, outcome: 'published', published, commitId: 'c1' } });
-      }
-      if (method === 'PATCH') Object.assign(this.manifest, body);
-      return ok({ data: { manifest: { ...this.manifest }, writable: true } });
-    }
-    const key = `${type}/${name}`;
-    if (type === '_drafts') return ok({ drafts: [...this.drafts.keys()].map((k) => ({ type: k.split('/')[0], name: k.split('/')[1] })) });
-    if (!name) return ok({ items: [...this.items.keys()].filter((k) => k.startsWith(`${type}/`)).map((k) => ({ name: k.split('/')[1], _packageId: ID })) });
-    const [live, draft] = [this.items.get(key), this.drafts.get(key)];
-    if (tail === 'layers') return ok({ overlay: live?.body, overlayVersion: live?.version, draft: draft?.body ?? null });
-    if (method === 'GET') return ok({ version: draft?.version });
-    if (method === 'DELETE') {
-      const map = query.get('state') === 'draft' ? this.drafts : this.items;
-      if (map === this.items && this.undeletable.has(key)) return no(403, 'FORBIDDEN');
-      if (map.get(key)?.version !== pin) return no(409, 'METADATA_CONFLICT');
-      map.delete(key);
-      return ok({});
-    }
-    if (query.get('createOnly') ? live || draft : live?.version !== pin) return no(409, 'METADATA_CONFLICT');
-    const lost = type === 'object' && live && Object.keys(live.body.fields).find((f) => !body.fields[f]);
-    if (lost && query.get('force') !== 'true') return no(409, 'DESTRUCTIVE_CHANGE', [{ message: `Field '${lost}' removed.` }]);
-    this.drafts.set(key, { body, version: `d${++this.n}` });
-    return ok({ version: `d${this.n}` });
-  }
-}
 
 let doors: Doors;
 let server: SyncServer;
@@ -185,6 +120,14 @@ describe('stops before it writes', () => {
     expect((await push(edited, { replace: true })).lines).toEqual(["change app 'leave_app'", "delete object 'leave_extra' (its table and records stay in the database)"]);
     expect(doors.items.has('object/leave_extra')).toBe(false);
   });
+
+  it('when no sync is recorded and only the files hold something: it may have been deleted there', async () => {
+    state = null;
+    doors.items.delete('app/leave_app');
+    expect(await stopped(push(folderWith()))).toEqual(["app 'leave_app'"]);
+    expect(doors.writes).toEqual([]);
+    expect((await push(folderWith(), { replace: true })).lines).toEqual(["add app 'leave_app'"]);
+  });
 });
 
 describe('a refusal', () => {
@@ -213,6 +156,35 @@ describe('a refusal', () => {
     expect((await push(folder)).lines).toHaveLength(2);
   });
 
+  const renamed = folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'") });
+
+  it.each([
+    ['the publish door refuses the request', () => { doors.publishing = () => ({ status: 403, body: { code: 'FORBIDDEN', error: 'Not you.' } }); }, 'Not you.'],
+    ['the drafts are gone by then', () => { doors.publishing = () => ({ status: 200, body: { data: { success: false, outcome: 'nothing_to_publish', failed: [], published: [] } } }); }, 'found no draft'],
+    ['the last look before it fails', () => { doors.before = (method, path) => { if (path.endsWith('/_drafts') && doors.drafts.size > 0 && method === 'GET') throw new TypeError('fetch failed'); }; }, 'No answer from'],
+  ])('when %s: takes every draft back', async (_, arrange, said) => {
+    arrange();
+    const { refused, unanswered } = await push(renamed);
+    expect(refused!.reasons).toMatchObject([{ what: 'the publish', message: expect.stringContaining(said) }]);
+    expect([unanswered, refused!.undiscarded, doors.drafts.size]).toEqual([undefined, [], 0]);
+  });
+
+  it.each([
+    ['published', true],
+    ['did not', false],
+  ])('is not claimed when the publish got no answer; the next push is right where the server %s', async (_, landed) => {
+    doors.publishing = () => {
+      if (landed) { for (const [key, { body }] of doors.drafts) doors.save(key, body); doors.drafts.clear(); }
+      return { status: 502, body: {} };
+    };
+    const { refused, unanswered } = await push(renamed);
+    expect(refused).toBeUndefined();
+    expect(unanswered!.drafts).toEqual(["app 'leave_app'"]);
+    doors.publishing = undefined;
+    expect((await push(renamed)).lines).toEqual(landed ? [] : ["change app 'leave_app'"]);
+    expect([doors.items.get('app/leave_app')!.body.label, doors.drafts.size]).toEqual(['Time off', 0]);
+  });
+
   it('when somebody saves while it runs, or drafts something, publishes nothing', async () => {
     const folder = folderWith({ 'apps/leave_app.app.ts': swap("label: 'Leave'", "label: 'Time off'") });
     for (const other of [
@@ -229,6 +201,13 @@ describe('a refusal', () => {
       state = { ...state!, items: new Map([...await server.items(ID)]) };
     }
   });
+});
+
+it('names only the objects that the server published and did not take into use', async () => {
+  doors.publishing = () => {
+    return { status: 200, body: { data: { success: false, outcome: 'published_unregistered', commitId: 'c', published: [], unregistered: [{ type: 'object', name: 'leave_type', rule: 'object-registry-refused' }] } } };
+  };
+  expect((await push(folderWith())).unregistered).toEqual(["object 'leave_type'"]);
 });
 
 it('deletes last, and a delete that fails is owed to the next push', async () => {
@@ -251,6 +230,18 @@ it('deletes last, and a delete that fails is owed to the next push', async () =>
   doors.undeletable.clear();
   expect((await push(folder)).lines).toEqual(["delete object 'leave_type' (its table and records stay in the database)"]);
   expect((await push(folder)).lines).toEqual([]);
+});
+
+it('the record keeps the file of the owed item alone, not of a sibling that was deleted', async () => {
+  const more = (name: string, konst: string): string => FILES['objects/leave_type.object.ts']!.replaceAll('LeaveType', konst).replaceAll('leave_type', name);
+  await push(folderWith({
+    'objects/leave_one.object.ts': () => more('leave_one', 'LeaveOne'), 'objects/leave_two.object.ts': () => more('leave_two', 'LeaveTwo'),
+    'objects/index.ts': (t) => `${t}export { LeaveOne } from './leave_one.object.js';\nexport { LeaveTwo } from './leave_two.object.js';\n`,
+  }));
+  doors.undeletable.add('object/leave_one');
+  await push(folderWith());
+  expect([state!.files.has('objects/leave_one.object.ts'), state!.files.has('objects/leave_two.object.ts')]).toEqual([true, false]);
+  expect(readPackageSource(reader, ID, state!.files).findings).toEqual([]);
 });
 
 it('an interrupted first push goes on: the created package is recorded, and holds nothing of anybody else', async () => {
