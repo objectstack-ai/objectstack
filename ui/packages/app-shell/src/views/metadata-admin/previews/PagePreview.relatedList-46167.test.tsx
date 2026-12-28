@@ -45,7 +45,7 @@ import {
   CONTRACT_MEMBERS,
   CanvasWriteRefusedError,
   readOnlyCanvasSource,
-} from './readOnlyCanvasDataSource';
+} from '../../readOnlySource';
 
 const VENDOR = {
   name: 'vendor',

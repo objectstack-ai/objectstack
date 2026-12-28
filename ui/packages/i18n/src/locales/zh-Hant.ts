@@ -791,6 +791,7 @@ const zhHant = {
       noFieldPermission: '您沒有編輯此欄位的權限。',
       viewOff: '此檢視已關閉列表內編輯。',
       preview: '這裡是預覽，不能編輯單元格。',
+      designMode: '設計模式下不能修改記錄。',
       objectReadOnly: '這些記錄不能在這裡編輯。',
       noPermission: '您沒有編輯這些記錄的權限。',
       closedLocked: '此記錄在當前狀態下不能修改或刪除。',

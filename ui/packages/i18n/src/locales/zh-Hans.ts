@@ -791,6 +791,7 @@ const zh = {
       noFieldPermission: '您没有编辑此字段的权限。',
       viewOff: '此视图已关闭列表内编辑。',
       preview: '这里是预览，不能编辑单元格。',
+      designMode: '设计模式下不能修改记录。',
       objectReadOnly: '这些记录不能在这里编辑。',
       noPermission: '您没有编辑这些记录的权限。',
       closedLocked: '此记录在当前状态下不能修改或删除。',
