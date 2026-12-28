@@ -388,6 +388,9 @@ function driverChars(
 const DEFAULT_CHARS = driverChars('DEFAULT_STRING_VARCHAR_CHARS');
 const MAX_CHARS = driverChars('MAX_VARCHAR_CHARS');
 const KEYABLE_CHARS = driverChars('MAX_KEYABLE_VARCHAR_CHARS');
+/** The typescript format's text column for `field`, by the type the driver's MySQL column has. */
+const textTs = (field: Record<string, unknown>): string =>
+  MYSQL_ORACLE.columnSqlFor(field).includes(' longtext') ? "table.text('f', 'longtext')" : "table.text('f')";
 
 // ── Reading the columns the two generators emit ─────────────────────────────
 
@@ -478,16 +481,18 @@ describe('#16091 — the character column both generators emit is the driver\'s'
       'the driver moved, re-read #16091 before touching generate.ts — the authority is the ' +
       'driver, not this file.',
     ).toContain('col = keyable === null ? textColumn() : table.string(name, keyable);');
-    // `textColumn()` is createColumn's own unbounded-TEXT builder: `table.text(name)`,
-    // or on MySQL with a literal default the same `text` type via `specificType`
-    // (so the expression-form DEFAULT survives). Either way the column is TEXT.
+    // `textColumn()` is createColumn's own TEXT builder: `table.text(name)`, or on
+    // MySQL with a literal default the same type via `specificType` (so the
+    // expression-form DEFAULT survives). On MySQL a declared length that TEXT
+    // cannot hold makes it LONGTEXT; the next case has that. The sql format
+    // targets PostgreSQL only, whose `text` has no limit, so it stays TEXT.
     const prologue = SQL_DRIVER_SOURCE.slice(
       SQL_DRIVER_SOURCE.indexOf('protected createColumn('),
       SQL_DRIVER_SOURCE.indexOf('switch (type)', SQL_DRIVER_SOURCE.indexOf('protected createColumn(')),
     );
     expect(prologue, 'createColumn no longer defines its textColumn() builder').toContain('const textColumn = () => {');
-    expect(prologue).toContain("return table.specificType(name, 'text');");
-    expect(prologue).toContain('return table.text(name);');
+    expect(prologue).toContain("return table.specificType(name, longText ? 'longtext' : 'text');");
+    expect(prologue).toContain("return longText ? table.text(name, 'longtext') : table.text(name);");
 
     // MEMBERSHIP is the driver's, swept rather than listed — a type that joins
     // or leaves this arm changes what is measured here without anyone editing it.
@@ -511,6 +516,10 @@ describe('#16091 — the character column both generators emit is the driver\'s'
     // sizing an unkeyed column from it would narrow it below what the platform
     // accepts — this card's own defect pointed the other way. The KEYED half is
     // the next case, and it is the one this file first got wrong.
+    // The one thing it does decide is MySQL's LONGTEXT, past what TEXT holds
+    // there: a wider column that is still no bound.
+    expect(textTs({ type: 'text', maxLength: 16_383 })).toBe("table.text('f')");
+    expect(textTs({ type: 'text', maxLength: 16_384 })).toBe("table.text('f', 'longtext')");
     const arm = armContaining('text');
     expect(
       arm,
@@ -523,7 +532,7 @@ describe('#16091 — the character column both generators emit is the driver\'s'
         const { sql, ts } = columnsFor({ type, maxLength });
         expect(sql, `a declared maxLength sized the ${type} column in the sql format`).toBe('TEXT');
         expect(ts, `a declared maxLength sized the ${type} column in the typescript format`)
-          .toBe("table.text('f')");
+          .toBe(textTs({ type, maxLength }));
         // Anti-vacuity for the whole case: the SAME declaration, keyed, is a
         // DIFFERENT column. Without this the sweep above is satisfied by a
         // generator that answers TEXT unconditionally — which is exactly what
@@ -795,7 +804,7 @@ describe('#16091 — the character column both generators emit is the driver\'s'
       // declaration, refusing writes the declaration allows.
       const past = columnsFor({ type, maxLength: MAX_CHARS + 1 });
       expect(past.sql, `${type} past the varchar ceiling must be TEXT, not a clamp`).toBe('TEXT');
-      expect(past.ts).toBe("table.text('f')");
+      expect(past.ts).toBe(textTs({ type, maxLength: MAX_CHARS + 1 }));
       expect(past.sql).not.toBe(`VARCHAR(${MAX_CHARS})`);
     }
   });
@@ -1058,6 +1067,15 @@ class DriverOracle extends SqlDriver {
     return this.varcharColumnChars(field, keyed);
   }
 
+  /** The DDL `createColumn` itself makes for one unkeyed field `f`, in this driver's dialect. Not executed. */
+  public columnSqlFor(field: Record<string, unknown>): string {
+    return this.knex.schema
+      .createTable('t', (table) => { this.createColumn(table, 'f', field); })
+      .toSQL()
+      .map((statement) => statement.sql)
+      .join('\n');
+  }
+
   /**
    * ⭐ THE REAL CHAIN. The columns `initObjects` actually creates for one
    * object, read back out of the database it created them in.
@@ -1112,16 +1130,14 @@ const ORACLE = new DriverOracle({
  * present: knex wants one, and a value nothing can dial is the loudest possible
  * statement that nothing is meant to.
  */
+const MYSQL_ORACLE = new DriverOracle({ client: 'mysql2', connection: 'mysql://never:dialled@127.0.0.1:1/none' });
 const DIALECT_ORACLES: ReadonlyArray<{ dialect: string; oracle: DriverOracle }> = [
   { dialect: 'sqlite', oracle: ORACLE },
   {
     dialect: 'postgres',
     oracle: new DriverOracle({ client: 'pg', connection: 'postgres://never:dialled@127.0.0.1:1/none' }),
   },
-  {
-    dialect: 'mysql',
-    oracle: new DriverOracle({ client: 'mysql2', connection: 'mysql://never:dialled@127.0.0.1:1/none' }),
-  },
+  { dialect: 'mysql', oracle: MYSQL_ORACLE },
 ];
 
 afterAll(async () => {
@@ -1179,7 +1195,8 @@ function sqlWidth(column: string | null): number | null {
  * where they in fact emit the same column two ways.
  */
 function tsWidth(call: string | null, field = 'f'): number | null {
-  if (call === `table.text('${field}')`) return null;
+  // Both spellings are a column with no width; 'longtext' is MySQL's only.
+  if (call === `table.text('${field}')` || call === `table.text('${field}', 'longtext')`) return null;
   const m = call?.match(new RegExp(`^table\\.string\\('${field}'(?:, (\\d+))?\\)$`));
   if (!m) throw new Error(`not a character column: ${String(call)}`);
   return m[1] === undefined ? DEFAULT_CHARS : Number(m[1]);
@@ -1707,6 +1724,7 @@ describe('#16091 — the driver is the ORACLE, not just the source text', () => 
         `keyed text @ maxLength ${shown}: driver-sql's keyableTextLength says ${String(chars)}`,
       ).toBe(chars);
       expect(tsWidth(ts), `keyed text @ maxLength ${shown}, typescript format`).toBe(chars);
+      if (chars === null) expect(ts, `keyed text @ maxLength ${shown}`).toBe(textTs({ type: 'text', maxLength }));
     }
     // ⭐ How many declarations this sweep really carries, stated as a literal
     // for the same reason {@link KEY_PROBE_COUNT} is: round 3 hand-counted this
@@ -1732,6 +1750,7 @@ describe('#16091 — the driver is the ORACLE, not just the source text', () => 
         `email @ maxLength ${shown}: driver-sql's declaredVarcharLength says ${String(chars)}`,
       ).toBe(chars);
       expect(tsWidth(ts), `email @ maxLength ${shown}, typescript format`).toBe(chars);
+      if (chars === null) expect(ts, `email @ maxLength ${shown}`).toBe(textTs({ type: 'email', maxLength }));
     }
     expect(answers.has(null)).toBe(true);
     expect(answers.has(DEFAULT_CHARS)).toBe(true);
