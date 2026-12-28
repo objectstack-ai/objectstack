@@ -228,9 +228,12 @@ like the rest of this table.
 The same holds for the query string of `config.url`. The five names above, and
 `password2` / `password3` in a `mysql` URL (the second and third authentication
 factors), are accepted there, stored as plain text and stripped on read
-(`HIDDEN_URL_QUERY_PARAM_NAMES`). An `authMechanismProperties` parameter is
-stripped only when it holds `AWS_SESSION_TOKEN`. A parameter the client reads
-the login password from is refused instead: bind that secret.
+(`HIDDEN_URL_QUERY_PARAM_NAMES`), whichever driver the URL belongs to. An
+`authMechanismProperties` parameter is stripped only when it holds
+`AWS_SESSION_TOKEN`, and then whole. A save that returns the URL as it was
+served keeps the stripped parameters; when you edit the URL, write them again.
+A parameter the client reads the login password from is refused instead: bind
+that secret.
 
 <Callout type="warn">
 **This is a deliberate, documented trade-off, not an oversight.**

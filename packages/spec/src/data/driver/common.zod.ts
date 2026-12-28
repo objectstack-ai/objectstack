@@ -297,7 +297,7 @@ export function urlUserinfoUsername(value: string): string | undefined {
  *    login secret. The SQL driver hands every mysql url to `mysql2@3.26.1` as
  *    `{ uri }`, whose `parseUrl` copies each query name it did not already take
  *    from the url itself; `ConnectionConfig` then reads `password || password1`,
- *    and `passwordSha1` beside them. `password` is the exception to "a client
+ *    and `passwordSha1`. `password` is the exception to "a client
  *    reads it": it is seeded from userinfo, so the query copy is dropped and
  *    logs nobody in. It is refused all the same, because the spelling is
  *    unambiguous, the value would only sit in cleartext, and the bound secret

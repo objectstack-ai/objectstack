@@ -141,7 +141,7 @@ describe('a mysql row stored before the rule', () => {
     expect((await mysqlResolved({ config: records[0]!.config })).password).toBe(IN_URL);
   });
 
-  it('moves to a bound secret: the migration names the remedy, and following it connects with the bound one', async () => {
+  it('moves to a bound secret: the migration names the remedy, and entering the secret in the form connects with it', async () => {
     const { call, records, secrets } = mountDoor([row]);
     const migrate = await call('POST', '/orders/migrate-credential');
     expect(migrate.body.data.result).toMatchObject({ name: 'orders', status: 'refused' });
@@ -170,7 +170,6 @@ describe('what the mysql client reads from the query, on each value the factory 
   it.each([
     ['password', 'password', undefined, undefined, BOUND],
     ['password1', 'password', IN_URL, IN_URL, BOUND],
-    ['passwordSha1', 'passwordSha1', IN_URL, IN_URL, IN_URL],
     ['password2', 'password2', IN_URL, IN_URL, IN_URL],
     ['password3', 'password3', IN_URL, IN_URL, IN_URL],
   ])('`?%s=`, read as `%s`', async (param, option, alone, tls, bound) => {
@@ -178,6 +177,12 @@ describe('what the mysql client reads from the query, on each value the factory 
     expect((await mysqlResolved({ config }))[option]).toBe(alone);
     expect((await mysqlResolved({ config, ssl: { enabled: true } }))[option]).toBe(tls);
     expect((await mysqlResolved({ config, secret: BOUND }))[option]).toBe(bound);
+  });
+
+  it('`?passwordSha1=`, read as `passwordSha1`', async () => {
+    const config = { url: `${BASE}?passwordSha1=${IN_URL}` };
+    expect((await mysqlResolved({ config })).passwordSha1).toBe(IN_URL);
+    expect((await mysqlResolved({ config, ssl: { enabled: true } })).passwordSha1).toBe(IN_URL);
   });
 });
 

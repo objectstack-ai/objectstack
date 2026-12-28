@@ -55,20 +55,16 @@
  * `postgresql://user:pass@host/db` in `config.url` holds the same secret as
  * `config.password`, and #8082 refuses it at the publish door — so such a row
  * IS in the `/meta` `_diagnostics.valid:false` inventory this migration works
- * from. It is still refused here, on a measured asymmetry in the connect path:
- * the DSN branches of the **mysql** and **mongodb** arms hand the URL to the
- * client verbatim and drop the injected `spec.secret` entirely
- * (`buildMysqlConnection`: `if (url) return url;` — `buildMongoUrl`:
- * `if (explicit) return explicit;`). Extracting the password out of the URL and
- * binding it would therefore leave those datasources connecting with **no
- * credential at all** — a migration that reports success and breaks the row.
+ * from. It is still refused here: this action moves a whole config value, and a
+ * URL holds the credential among the parts that decide where and how the
+ * datasource connects. The mysql and mongodb DSN branches of the driver factory
+ * honour a bound secret (`bound-secret-dsn-branches.test.ts`), the mongodb one
+ * only when the URL already names a user; the step that is missing here is the
+ * rewrite of the URL.
  *
  * The remedy is stated per row instead (fallback (a) in the card's terms): the
  * operator re-enters the credential through the connection form, whose secret
- * field already binds it. Making these rows machine-migratable is a change to
- * the *producer* — the driver factory's DSN branches would have to honour the
- * injected secret — not something this action may paper over from the consumer
- * side (Prime Directive #12).
+ * field already binds it.
  */
 
 import {
@@ -224,10 +220,9 @@ export function planCredentialMigration(record: StoredDatasource): CredentialMig
       action: 'refuse',
       reason:
         `Datasource '${record.name}' carries its credential inside a connection URL `
-        + `(${urlKeys.map((k) => `config.${k}`).join(', ')}). A bound secret is not a substitute for a `
-        + "URL-embedded one on every driver: the mysql and mongodb arms hand the URL to the client "
-        + 'verbatim and drop the injected secret, so re-homing it here could leave this datasource '
-        + 'connecting with no credential at all.',
+        + `(${urlKeys.map((k) => `config.${k}`).join(', ')}). This action moves a whole config value into `
+        + 'the secret store. It does not rewrite a connection URL, because the rest of the URL decides '
+        + 'where and how the datasource connects.',
       remedy:
         'Edit the datasource in Setup → Datasources: remove the credential from the URL (the '
         + 'userinfo password and/or the credential query parameter: `?authToken=`, `?password=`, '

@@ -21,7 +21,7 @@ export const entry: SemanticMigration = {
     'bound secret; `pg-connection-string` likewise honours `?password=` over userinfo ' +
     '(measured). Only parameters a measured client actually reads are refused: mongo ' +
     'ignores `?password=` (measured), so its URLs are unaffected, and the mysql names are ' +
-    'refused from 19 on (`datasource-config-mysql-url-query-credential-refused`). ' +
+    'refused from 19.1 on (`datasource-config-mysql-url-query-credential-refused`). ' +
     'Runtime-environment DSNs (`OS_DATABASE_URL`, `OS_DATABASE_AUTH_TOKEN` and friends) ' +
     'never pass through the publish door and are unaffected by construction. There is no ' +
     'mechanical rewrite, for the same reason as the sibling entries ' +
