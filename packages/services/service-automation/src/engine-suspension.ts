@@ -67,6 +67,7 @@ import type {
     AdvanceClaim,
 } from './engine-resume.js';
 import { SuspendedRunsModule } from './engine-suspended-runs.js';
+import type { StoredRunHints } from './suspended-run-store.js';
 import { ResumeAdmissionModule } from './engine-resume-admission.js';
 import { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import { SubflowBubbleModule } from './engine-subflow-bubble.js';
@@ -380,6 +381,9 @@ export class SuspensionModule {
         childRefusal?: ChildRunRefusal,
         childDroppedFields?: readonly DroppedFieldsEvent[],
     ): Promise<AutomationResult> {
+        // [#46524] What the door read of the run ends here: the pause this
+        // resume takes is read as it is stored now, and judged again on that.
+        (this.parked.readStore() as Partial<StoredRunHints> | undefined)?.endDoorReads?.();
         // The body lives in ./run-resume.ts (#25222).
         const host: ThisParameterType<typeof resumeInternal> = {
             refuseGatedResume: (...a) => this.admission.refuseGatedResume(...a),
@@ -492,6 +496,9 @@ export class SuspensionModule {
 
     /** `SuspendedRunsModule#suspendedRunOrganization`; the method's docblock there is its contract. */
     suspendedRunOrganization(runId: string): ReturnType<SuspendedRunsModule['suspendedRunOrganization']> {
+        // [#46524] The first question a door asks about a paused run; the
+        // others it asks before the resume are answered from the same read.
+        (this.parked.readStore() as Partial<StoredRunHints> | undefined)?.beginDoorReads?.(runId);
         return this.parked.suspendedRunOrganization(runId);
     }
 
