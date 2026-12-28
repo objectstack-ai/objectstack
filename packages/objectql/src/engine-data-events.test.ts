@@ -31,6 +31,7 @@ import { dirname, join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { BulkDataEventSchema, DataEventSchema } from '@objectstack/spec/api';
 import type { IRealtimeService, RealtimeEventPayload } from '@objectstack/spec/contracts';
+import { withRequestGrantRows } from '@objectstack/core';
 import { ObjectQL } from './engine.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1156,15 +1157,83 @@ describe('#15225 / #15813 — a published BulkDataEvent names the organization t
       await other.insert('invoice', { amount: '2', status: 'open', organization_id: OTHER_ORG }, { context: sysCtx } as any);
       published.length = 0;
       const before = reads();
-      await sweepUpdate(member);
-      await sweepDelete(member);
+      // Each in a request of its own, which arrives after the organization was created.
+      await withRequestGrantRows(() => sweepUpdate(member));
+      await withRequestGrantRows(() => sweepDelete(member));
 
       expect(published.map((e) => e.type)).toEqual(['data.records.updated', 'data.records.deleted']);
       for (const i of [0, 1]) {
         expect(bulkEvent(i).matched).toBe(2);
         expect(hasOrgKey(i)).toBe(false);
       }
-      expect(reads() - before, 'one count per event').toBe(2);
+      expect(reads() - before, 'one count per request').toBe(2);
+    });
+
+    describe('one inbound request counts once', () => {
+      const system = { context: { isSystem: true } } as any;
+      let find: ReturnType<typeof vi.spyOn>;
+      const counts = () => find.mock.calls.filter(([name]: unknown[]) => name === 'sys_organization').length;
+      const named = () => published.filter((e) => e.type.startsWith('data.records.')).map((e) => (e.payload as any).organizationId);
+
+      beforeEach(async () => {
+        await organizations(ACTIVE_ORG);
+        await rows();
+        // The engine's first count registers the watch; a request that arrives later may hold one.
+        await sweepUpdate(member);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        published.length = 0;
+        find = vi.spyOn(engine, 'find');
+      });
+
+      it('two bulk writes in one request count once, two requests count twice, and outside one each event counts', async () => {
+        const twice = async () => { await sweepUpdate(member); await sweepUpdate(member); };
+        await withRequestGrantRows(twice);
+        expect(counts()).toBe(1);
+        await withRequestGrantRows(() => sweepUpdate(member));
+        expect(counts()).toBe(2);
+        await twice();
+        expect(counts()).toBe(4);
+        expect(named()).toEqual([ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG, ACTIVE_ORG]);
+      });
+
+      it('an organization written through this engine is counted at once in the same request, by whichever request wrote it', async () => {
+        await withRequestGrantRows(async () => {
+          await sweepUpdate(member);
+          await organizations(OTHER_ORG);
+          await sweepUpdate(member);
+          await engine.delete('sys_organization', { where: { id: OTHER_ORG }, ...system });
+          await sweepUpdate(member);
+        });
+        expect(counts()).toBe(3);
+        expect(named()).toEqual([ACTIVE_ORG, undefined, ACTIVE_ORG]);
+      });
+
+      it('while a unit of work that wrote an organization is open nothing is held, and after it the request counts again', async () => {
+        await withRequestGrantRows(async () => {
+          await sweepUpdate(member);
+          await engine.transaction(async () => {
+            await organizations(OTHER_ORG);
+            await sweepUpdate(member);
+            await sweepUpdate(member);
+          });
+          await sweepUpdate(member);
+          await sweepUpdate(member);
+        });
+        expect(counts()).toBe(4);
+        expect(named()).toEqual([ACTIVE_ORG, undefined, undefined, undefined, undefined]);
+      });
+
+      it('a count that fails is not held', async () => {
+        const real = ObjectQL.prototype.find.bind(engine);
+        let fail = true;
+        find.mockImplementation((async (name: string, query?: any) => {
+          if (name === 'sys_organization' && fail) { fail = false; throw new Error('connection reset'); }
+          return real(name, query);
+        }) as any);
+        await withRequestGrantRows(async () => { await sweepUpdate(member); await sweepUpdate(member); });
+        expect(counts()).toBe(2);
+        expect(named()).toEqual([undefined, ACTIVE_ORG]);
+      });
     });
 
     it('the count runs in the write’s own transaction, and a named verdict or a walled posture asks for none', async () => {
