@@ -1297,6 +1297,8 @@ export function registerStorageFamily(
     context?: StorageWriteContext,
   ): Promise<void> => {
     try {
+      // Another completion of the same upload may have finished it meanwhile.
+      if ((await store.getSession(uploadId))?.status === 'completed') return;
       await store.updateSession(uploadId, { status: 'failed' }, context);
     } catch (statusErr: any) {
       opts.logger?.warn(
@@ -1753,7 +1755,16 @@ export function registerStorageFamily(
       let eTag = '';
       if (storage.uploadChunk) {
         handUploadKeyToBackend(storage, uploadId, session.key);
-        eTag = await storage.uploadChunk(uploadId, chunkIndex + 1, data);
+        try {
+          eTag = await storage.uploadChunk(uploadId, chunkIndex + 1, data);
+        } catch (chunkErr) {
+          // The upload may have completed while this chunk's body was still
+          // arriving: the backend takes no more chunks then, and the answer is
+          // the one given above.
+          if ((await store.getSession(uploadId))?.status !== 'completed') throw chunkErr;
+          sendError(res, COMPLETED_SESSION_STATUS, COMPLETED_SESSION_CODE, COMPLETED_SESSION_CHUNK_MESSAGE);
+          return;
+        }
       }
 
       // Update session progress — each part records its size (#22283), so

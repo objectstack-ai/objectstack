@@ -549,7 +549,9 @@ const es = {
         harmless: "{{subject}}: este ajuste ya no tiene ningún efecto.",
         lost: "{{subject}}: esta restricción ya no se aplica en la nueva versión. Vuelva a configurarla.",
         renamed: "La aplicación cambió el nombre del puesto a «{{name}}».",
-        unreadable: "{{subject}}: este ajuste no se puede leer ({{reason}}), así que no se aplica. Elimínelo y vuelva a configurarlo.",
+        unreadableSet: "{{subject}}: este ajuste no se puede aplicar, así que el conjunto no concede nada hasta que el ajuste se elimine o se repare ({{reason}}).",
+        unreadablePosition: "{{subject}}: este ajuste no se puede aplicar, así que el puesto no concede ningún conjunto de permisos hasta que el ajuste se elimine o se repare ({{reason}}).",
+        unreadableObject: "{{subject}}: esta configuración no se puede aplicar, así que cada registro solo lo ve su propietario hasta que la configuración se elimine o se repare ({{reason}}).",
         vendorAdded: "La aplicación agregó el conjunto de permisos «{{set}}» a «{{position}}»; ya está vigente.",
       },
       action: {

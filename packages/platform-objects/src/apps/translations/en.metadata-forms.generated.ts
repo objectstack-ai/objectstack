@@ -160,6 +160,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Default Hidden",
         helpText: "Start the column in the grid's column chooser instead of on screen; the user can show it. A column whose field is required is always shown."
       },
+      "fieldGroups.formColumns.visibleWhen": {
+        label: "Visible When",
+        helpText: "CEL predicate over the parent record (e.g. parent.has_shelves == true). The grid has the column only while it is TRUE, or while a line holds a value in it. Unset: always there."
+      },
       "fieldGroups.inlineEdit": {
         label: "Inline Edit",
         helpText: "How the parent's forms edit the child: an editable grid, or a list whose rows open the child's full form. Unset: the grid. Only allowed with Related List.",
@@ -3867,6 +3871,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "measures.balance": {
         label: "Balance",
         helpText: "Read everything before the chosen period, or through its last day, instead of what falls within it. For sums and counts, such as a stock at the start and end of a month."
+      },
+      "measures.reverseSign": {
+        label: "Opposite Sign",
+        helpText: "Show the sum with the opposite sign, such as goods sold that are stored below zero. For sums only."
       },
       "measures.synonyms": {
         label: "Synonyms",

@@ -1653,6 +1653,9 @@ importers:
         specifier: ^4.6.6
         version: 4.6.7
     devDependencies:
+      '@objectstack/formula':
+        specifier: workspace:*
+        version: link:../formula
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5

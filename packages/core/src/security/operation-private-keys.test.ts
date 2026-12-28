@@ -11,6 +11,7 @@
 
 import { describe, it, expect } from 'vitest';
 
+import { admittedSessionOf, markAdmittedSession } from './admitted-session.js';
 import {
   OPERATION_PRIVATE_KEY_PREFIX,
   withoutOperationPrivateKeys,
@@ -30,6 +31,13 @@ describe('withoutOperationPrivateKeys', () => {
     });
 
     expect(out).toEqual({ userId: 'u1', tenantId: 't1' });
+  });
+
+  it('keeps the mark of the session that admitted the caller', () => {
+    const out = withoutOperationPrivateKeys({ ...markAdmittedSession({ userId: 'u1' }, { sessionId: 's1', userId: 'u1' }), __readScope: 'org' });
+
+    expect(admittedSessionOf(out)?.sessionId).toBe('s1');
+    expect(Object.keys(out)).toEqual(['userId']);
   });
 
   it('preserves every principal field — it strips, it does not project', () => {

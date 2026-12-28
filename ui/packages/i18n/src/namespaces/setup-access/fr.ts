@@ -549,7 +549,9 @@ const fr = {
         harmless: "{{subject}} : cet ajustement n’a plus aucun effet.",
         lost: "{{subject}} : cette restriction ne s’applique plus dans la nouvelle version. Définissez-la à nouveau.",
         renamed: "L’application a renommé le poste en « {{name}} ».",
-        unreadable: "{{subject}} : cet ajustement est illisible ({{reason}}) et ne s’applique donc pas. Supprimez-le, puis définissez-le à nouveau.",
+        unreadableSet: "{{subject}} : cet ajustement ne peut pas être appliqué ; l’ensemble n’accorde donc rien tant que l’ajustement n’est pas supprimé ou réparé ({{reason}}).",
+        unreadablePosition: "{{subject}} : cet ajustement ne peut pas être appliqué ; le poste n’accorde donc aucun ensemble d’autorisations tant que l’ajustement n’est pas supprimé ou réparé ({{reason}}).",
+        unreadableObject: "{{subject}} : ce paramètre ne peut pas être appliqué ; chaque enregistrement n’est donc visible que de son propriétaire tant que le paramètre n’est pas supprimé ou réparé ({{reason}}).",
         vendorAdded: "L’application a ajouté l’ensemble d’autorisations « {{set}} » à « {{position}} » ; il est en vigueur.",
       },
       action: {

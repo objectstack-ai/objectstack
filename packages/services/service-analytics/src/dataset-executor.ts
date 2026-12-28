@@ -35,6 +35,7 @@ import { emptyNotAdded, notAddedMeasures, type NotAddedReason, type NotAddedReas
 import { blankUncomparedBuckets, type ComparedAxis } from './compare-counterpart.js';
 import { withMeasureFilterInWhere } from './measure-filter-in-where.js';
 import { balanceQueryOf, withBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
+import { storedOrder, withReverseSignApplied, withSignsReversed } from './reverse-sign-measure.js';
 import { projectedDimensions } from './order-key-door.js';
 import { noteWholeRead, withGroupCountRequest, type GroupCountRequest, type WholeGridProof } from './dataset-group-count.js';
 
@@ -1677,11 +1678,16 @@ export class DatasetExecutor {
   ): Promise<AnalyticsResult> {
     const { measures, dimensions, baseFilter, window, groupCount, wholeness, context, balances, suffix = '', notAdded } = opts;
     const asked = (of: string[]) => (notAdded?.size ? of.filter((m) => !notAdded.has(m)) : of);
-    // A grand total with nothing left to ask for is one line and no read.
-    const read = async (query: AnalyticsQuery): Promise<AnalyticsResult> =>
-      notAdded?.size && query.measures.length === 0 && !query.dimensions?.length
-        ? { rows: [{}], fields: [] }
-        : this.service.query(query, context);
+    // Every query of this pass goes through here. [#46445] So a reverse-sign measure
+    // carries its shown sign before anything reads its number.
+    const read = async (query: AnalyticsQuery): Promise<AnalyticsResult> => {
+      // A grand total with nothing left to ask for is one line and no read.
+      if (notAdded?.size && query.measures.length === 0 && !query.dimensions?.length) return { rows: [{}], fields: [] };
+      if (!query.measures.some((m) => compiled.reversedSigns?.[m])) return this.service.query(query, context);
+      const stored = query.order ? { ...query, order: storedOrder(query.order, compiled.reversedSigns) } : query;
+      const answer = await this.service.query(withReverseSignApplied(stored), context);
+      return { ...answer, rows: withSignsReversed(answer.rows, query.measures, compiled.reversedSigns) };
+    };
     const inPeriod = measures.filter((m) => !compiled.balances?.[m]);
     const { unfiltered, filtered } = splitMeasuresByFilter(inPeriod, compiled.measureFilters);
 

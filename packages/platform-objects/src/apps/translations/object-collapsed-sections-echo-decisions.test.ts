@@ -1050,7 +1050,10 @@ describe('#19403 round 8 — the population, DERIVED from the form and a shape',
     // `width` and `defaultHidden` sub-rows, `inlineEdit` and `amountField` —
     // sixteen leaves (eight labels, eight help texts), authored in every
     // translated locale, so `openEchoes` stays at zero.
-    expect(OPEN_LEAVES.length).toBe(160);
+    // 162 since `formColumns` gained its `visibleWhen` sub-row (#46538) — label
+    // and help text, authored in every translated locale, so `openEchoes` stays
+    // at zero.
+    expect(OPEN_LEAVES.length).toBe(162);
     expect(PANEL_LEAVES.some((l) => l.path === 'fields.placeholder')).toBe(false);
     expect(OPEN_LEAVES.some((l) => l.path === 'fields.placeholder')).toBe(true);
     for (const path of ['name', 'label', 'fields', 'fields.valueDomain', 'fields.deleteBehavior', 'fields.expression']) {

@@ -535,7 +535,8 @@ export const ApprovalNodeApproverSchema = lazySchema(() => strictObject(
   resolveAs: z.enum(['user', 'department', 'position', 'team']).optional()
     .describe(
       "Expression steps only: what the expression's results name. By default each result is a person; "
-      + 'choose departments, positions or teams to make all their members approvers.',
+      + 'choose departments, positions or teams to make their members approvers. In an organization with several '
+      + "companies, a position asks only its holders nearest to the record's company.",
     ),
   /**
    * Optional group label (#3266). With `behavior: 'per_group'`, approvers that
@@ -607,8 +608,9 @@ export const DecisionOutputDefSchema = lazySchema(() => strictObject(
    * through the lookup the `expression` approver with the matching `resolveAs`
    * expands them with:
    * `user`, `department` and `team` by record id, `position` by the machine
-   * name of a position someone in the request's organization holds (a name
-   * nobody holds is refused). A `text` output is judged by shape only. A
+   * name of a position someone in the request's organization holds, or, where it
+   * has several companies, someone the record's company leads to (a name nobody
+   * there holds is refused). A `text` output is judged by shape only. A
    * decision whose output does not match is refused with
    * `400 VALIDATION_FAILED` naming `outputs.<key>`, before any write — no
    * decision is recorded and the request stays pending.

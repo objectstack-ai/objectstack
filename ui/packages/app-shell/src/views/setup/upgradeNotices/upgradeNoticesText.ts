@@ -76,6 +76,13 @@ export function subjectText(f: UpgradeFinding, c: UpgradeNoticesC, labels: Notic
   return c('subject.setCell', { set: labels.set(f.name), cell: setCellText(address, c, labels) });
 }
 
+/** What follows from an adjustment that cannot be applied, by what it adjusts. */
+const UNREADABLE_SENTENCE = {
+  permission_extension: 'sentence.unreadableSet',
+  position_extension: 'sentence.unreadablePosition',
+  object_extension: 'sentence.unreadableObject',
+} as const;
+
 /** The notice's sentence (the design's, where it gives one). */
 export function noticeSentence(f: UpgradeFinding, c: UpgradeNoticesC, labels: NoticeLabels): string {
   if (f.class === 'vendor_added_set') {
@@ -104,7 +111,7 @@ export function noticeSentence(f: UpgradeFinding, c: UpgradeNoticesC, labels: No
         : lost;
     }
     case 'unreadable':
-      return c('sentence.unreadable', { subject, reason: f.reason ?? '' });
+      return c(UNREADABLE_SENTENCE[f.type], { subject, reason: f.reason ?? '' });
     default:
       // A class this page has no sentence for: name the setting, claim nothing about it.
       return subject;

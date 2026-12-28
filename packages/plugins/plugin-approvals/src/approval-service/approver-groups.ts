@@ -61,6 +61,32 @@ function takeOut(snapshot: SlotSnapshot, keys: readonly string[]): string[] {
   return [...held];
 }
 
+/** Open a slot for `holder` beside the entry they approved: they are asked to decide it. */
+function openHandedSlot(snapshot: SlotSnapshot, groups: ApproverGroups, holder: string, held: readonly string[]): void {
+  let n = 1;
+  while (groups[`handed:${n}`] !== undefined) n++;
+  groups[`handed:${n}`] = [...held];
+  (snapshot.__handedSlots ??= {})[`handed:${n}`] = holder;
+}
+
+/**
+ * Put the slots of a slate looked up again in the place of the slots of
+ * `replaced`, in place. `fresh` is each new slot's holder with the groups it
+ * counts for. Someone who approved already decides the new slot beside the one
+ * they approved.
+ */
+export function replaceSlots(
+  snapshot: SlotSnapshot, replaced: readonly string[], fresh: Readonly<ApproverGroups>, approved: ReadonlySet<string>,
+): void {
+  const groups = snapshot.__approverGroups;
+  if (!groups) return;
+  takeOut(snapshot, replaced.flatMap((holder) => openEntriesOf(snapshot, holder)).filter((key) => !approved.has(key)));
+  for (const [holder, held] of Object.entries(fresh)) {
+    if (approved.has(holder)) openHandedSlot(snapshot, groups, holder, held);
+    else groups[holder] = [...new Set([...(groups[holder] ?? []), ...held])];
+  }
+}
+
 /**
  * Move the slots of everyone in `leavers` to the people in `to`, in place.
  * Answers whether the snapshot changed.
@@ -91,12 +117,7 @@ function handOnSlots(snapshot: SlotSnapshot, leavers: readonly string[], to: rea
       groups[holder] = [...new Set(replaced.flat())];
       continue;
     }
-    for (const held of replaced) {
-      let n = 1;
-      while (groups[`handed:${n}`] !== undefined) n++;
-      groups[`handed:${n}`] = [...held];
-      (snapshot.__handedSlots ??= {})[`handed:${n}`] = holder;
-    }
+    for (const held of replaced) openHandedSlot(snapshot, groups, holder, held);
   }
   return true;
 }
