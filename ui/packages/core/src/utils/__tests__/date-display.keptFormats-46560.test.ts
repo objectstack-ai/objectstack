@@ -42,7 +42,7 @@ describe('a kept formatter', () => {
 
   it("reads the viewer's clock off the date, and keeps no formatter that holds their zone", () => {
     const Runtime = Intl.DateTimeFormat;
-    const built = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locales, options) {
+    const built = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (locales?: Intl.LocalesArgument, options?: Intl.DateTimeFormatOptions) {
       return new Runtime(locales, options);
     } as never);
     // Half past seven the next morning, where the viewer is.

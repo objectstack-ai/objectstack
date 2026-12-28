@@ -192,7 +192,7 @@ function PageProbe() {
 let missing: string[];
 function Page() {
   const { pathname } = useLocation();
-  return missing.includes(pathname) ? <NotFoundState title="Gone" description="No such page" testId="gone" /> : <p>content</p>;
+  return missing.includes(pathname) ? <NotFoundState title="Gone" description="No such page" actions={[]} testId="gone" /> : <p>content</p>;
 }
 
 /** The console as far as this subject goes: the sidebar of the app the address names, or the home, and a page. */
