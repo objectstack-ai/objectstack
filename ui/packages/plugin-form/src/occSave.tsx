@@ -290,8 +290,12 @@ function formatVersionTime(raw: string | undefined, locale: string): string | nu
  * variant issued its raw `dataSource.update`, and render `conflictDialog`
  * anywhere in the variant's tree (it portals). A `cancelled` outcome means the
  * user kept editing — skip the success path and leave the form open.
+ *
+ * `subject` names what the host is editing. A host that can move to another
+ * record without unmounting passes it: a dialog still open when it changes is
+ * settled as **Keep editing**, so it cannot overwrite a record no longer shown.
  */
-export function useOccSave(): {
+export function useOccSave(subject?: string): {
   saveWithOcc: (args: OccSaveArgs) => Promise<OccSaveOutcome>;
   saveBatchWithOcc: (args: OccBatchArgs) => Promise<OccBatchOutcome>;
   conflictDialog: React.ReactNode;
@@ -312,9 +316,9 @@ export function useOccSave(): {
     setConflict(null);
   }, []);
 
-  // If the host unmounts mid-conflict (modal torn down), resolve as
-  // "keep editing" so the awaiting submit never hangs.
-  React.useEffect(() => () => decisionRef.current?.(false), []);
+  // If the host unmounts mid-conflict (modal torn down) or moves on to another
+  // subject, resolve as "keep editing" so the awaiting submit never hangs.
+  React.useEffect(() => () => settle(false), [settle, subject]);
 
   // Open the dialog for one 409 and wait for the user's choice. The refused
   // write is the caller's; this only asks.

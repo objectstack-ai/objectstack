@@ -125,7 +125,7 @@
  * the host half (ids, label association, required, uploads).
  */
 
-import { Suspense, useContext, useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -2780,8 +2780,12 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     ? rowsLeft.length > 0 ? rowRefusal.say(rowsLeft) : null
     : (error as string | string[] | null);
   const [loaded, setLoaded] = useState<LoadedForm | null>(null);
+  /** What the address opens now. A save that outlives it must not touch the form that replaced its own. */
+  const opened = `${identifier}?${search}`;
+  const openedRef = useRef(opened);
+  useEffect(() => { openedRef.current = opened; }, [opened]);
   /** The guarded save of an edit and its "Save conflict" dialog (objectstack#46618). */
-  const { saveWithOcc, conflictDialog } = useOccSave();
+  const { saveWithOcc, conflictDialog } = useOccSave(opened);
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [submitting, setSubmitting] = useState(false);
   /**
@@ -3249,9 +3253,14 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               mode: editingId ? 'edit' : 'create',
             });
       if (wrote) toast.success(confirmation, { id: outcomeToastId });
+      // The address opened another record while this one was being saved.
+      if (editingId && openedRef.current !== opened) return;
       // The record as this submit left it. A form that stays open compares its
       // next save with this, not with the first read, or a value put back to
-      // what it was at first would read as unchanged and never be sent.
+      // what it was at first would read as unchanged and never be sent. It
+      // draws this record too: a value the server holds and nobody typed here
+      // (another person's, a hook's) would otherwise read as changed and be
+      // taken back by the next save. What was typed since the submit stays.
       let record = loaded.record;
       if (editingId && record && wrote) {
         const saved = unwrapTransportEnvelope(result)?.record;
@@ -3261,12 +3270,22 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           ...(saved && typeof saved === 'object' ? (saved as Record<string, unknown>) : {}),
         };
         setLoaded({ ...loaded, record });
+        const stored = readPrefill(allFields, new URLSearchParams(), record);
+        setValues((now) => {
+          const next = { ...now };
+          for (const { name } of allFields) {
+            if (Object.is(now[name], values[name])) next[name] = stored[name];
+          }
+          return next;
+        });
       }
-      // These two leave the person on the form, so a submit that had nothing to
-      // write says so; every other behaviour takes them on, as after a save.
-      if (!wrote && (behavior.kind === 'continue' || behavior.kind === 'next-record')) {
-        toast.info(t('detail.fieldHistoryNone'), { id: outcomeToastId });
-      }
+      // A submit that had nothing to write goes where a save goes. Where a save
+      // would stay on this page, the form stays and says so: every panel below
+      // confirms a write.
+      const confirmHere = () => {
+        if (wrote) setSubmitted(true);
+        else toast.info(t('detail.fieldHistoryNone'), { id: outcomeToastId });
+      };
       // Behaviour after submit
       switch (behavior.kind) {
         case 'created-record': {
@@ -3291,7 +3310,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           // No id in the response, or no record page to land on. Confirm the
           // submit rather than navigate somewhere broken — the write itself
           // succeeded, so silence would be the worse answer.
-          setSubmitted(true);
+          confirmHere();
           break;
         }
         case 'redirect': {
@@ -3329,7 +3348,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
             // happen, and following it is the open redirect the ruling closed.
             toast.error(verdict.refusal);
             setRedirect({ kind: 'refused', refusal: verdict.refusal });
-            setSubmitted(true);
+            confirmHere();
             break;
           }
           setRedirect({ kind: 'pending', path: verdict.path });
@@ -3337,10 +3356,14 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           break;
         }
         case 'continue': {
-          // Reset values so the user can submit again. On an edit form that
-          // means back to the record as this submit left it — NOT to blank,
-          // which would stage a wipe of every field on the next save.
-          setValues(readPrefill(allFields, search, record, loaded.form?.defaults));
+          if (!wrote) {
+            confirmHere();
+            break;
+          }
+          // Reset values so the user can submit again. An edit form already
+          // draws the record as this submit left it; the link's `prefill_`
+          // values were staged once and are not staged again.
+          if (!editingId) setValues(readPrefill(allFields, search, null, loaded.form?.defaults));
           // A wizard starts over from its first step, as the app's wizard does.
           setWizardStep(0);
           setCompletedSteps(new Set());
@@ -3360,11 +3383,11 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               }),
             );
           }
-          setSubmitted(true);
+          confirmHere();
           break;
         case 'next-record':
         default:
-          setSubmitted(true);
+          confirmHere();
           break;
       }
     } catch (err: any) {

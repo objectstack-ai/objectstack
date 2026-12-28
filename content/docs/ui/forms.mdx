@@ -335,8 +335,8 @@ Opened with `?recordId=ID`, the same form edits that record: it reads it from
 changed, with the `updated_at` it read as `If-Match`. When somebody else saved the
 record meanwhile, nothing is written and the "Save conflict" dialog asks: **Keep
 editing** leaves the form as it is, **Overwrite** saves the changed fields over the
-newer version. A submit with nothing changed writes nothing, and a form that stays
-open after a submit says so.
+newer version. A submit with nothing changed writes nothing: it opens the page a
+save would open, and where there is none the form stays and says so.
 
 Permissions are enforced server-side just like every other authed write — no `guest_portal` profile required.
 

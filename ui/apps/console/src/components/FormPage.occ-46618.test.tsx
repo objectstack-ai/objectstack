@@ -13,9 +13,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { createI18n } from '@object-ui/i18n';
 import { FormPage, type FormPageMode } from './FormPage';
@@ -48,6 +48,8 @@ const OBJECT = {
 };
 
 let row: Row;
+/** What the server itself changes on the next save, as a record hook does. */
+let hook: Row;
 let writes: Write[];
 
 const version = (n: number) => `2026-12-28T16:00:0${n}.000Z`;
@@ -80,7 +82,7 @@ function server(form: Row = FORM) {
         currentRecord: row,
       });
     }
-    row = { ...row, ...body, updated_at: version(own++) };
+    row = { ...row, ...body, ...hook, updated_at: version(own++) };
     return answer(200, { object: 'showcase_task', id: 'task-42', record: row });
   });
 }
@@ -118,6 +120,7 @@ async function staleSave() {
 
 beforeEach(() => {
   writes = [];
+  hook = {};
   row = { id: 'task-42', title: 'Theirs', priority: 'medium', notes: null, updated_at: version(1) };
   createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
   vi.stubGlobal('fetch', server());
@@ -230,6 +233,86 @@ describe('objectstack#46618: what an edit sends', () => {
     await waitFor(() => expect(writes).toHaveLength(2));
     expect(writes[1]).toMatchObject({ ifMatch: version(5), body: { title: 'Theirs' } });
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it.each(['continue', 'next-record'])('a form that stays open (%s) after Overwrite draws the other change and never takes it back', async (kind) => {
+    vi.stubGlobal('fetch', server({ ...FORM, submitBehavior: { kind } }));
+    const dialog = await staleSave();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Overwrite' }));
+    await waitFor(() => expect(screen.getByLabelText(/Priority/)).toHaveValue('high'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled());
+
+    await retype(/Title/, 'Mine again');
+    await submit();
+    await waitFor(() => expect(writes).toHaveLength(3));
+    expect(writes[2].body).toEqual({ title: 'Mine again' });
+    expect(row.priority).toBe('high');
+  });
+
+  it('a value the server set during the save is not a change of the next submit', async () => {
+    vi.stubGlobal('fetch', server({ ...FORM, submitBehavior: { kind: 'next-record' } }));
+    hook = { notes: 'Set by a hook' };
+    open();
+    await retype(/Title/, 'Mine');
+    await submit();
+    await waitFor(() => expect(screen.getByLabelText(/Notes/)).toHaveValue('Set by a hook'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled());
+
+    await submit();
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+    expect(writes).toHaveLength(1);
+    expect(row.notes).toBe('Set by a hook');
+  });
+
+  it('a prefill_ value is staged once, so a later choice of another value stands', async () => {
+    vi.stubGlobal('fetch', server({ ...FORM, submitBehavior: { kind: 'continue' } }));
+    open('?recordId=task-42&prefill_priority=low');
+    await retype(/Priority/, 'high');
+    await submit();
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled());
+
+    await retype(/Title/, 'Mine');
+    await submit();
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].body).toEqual({ title: 'Mine' });
+  });
+
+  it.each([
+    ['thank-you', { kind: 'thank-you' }],
+    ['a refused redirect', { kind: 'redirect', url: 'https://elsewhere.example/' }],
+  ])('nothing changed never reads as a submission (%s)', async (_name, submitBehavior) => {
+    vi.stubGlobal('fetch', server({ ...FORM, submitBehavior }));
+    open();
+    await screen.findByLabelText(/Title/);
+    await submit();
+
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText(/Title/)).toHaveValue('Theirs');
+    expect(writes).toEqual([]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('opening another record settles the dialog: nothing is overwritten', async () => {
+    let go: (to: string) => void = () => {};
+    const Go = () => { go = useNavigate(); return null; };
+    render(
+      <MemoryRouter initialEntries={['/forms/showcase_task.edit?recordId=task-42']}>
+        <Go />
+        <Routes><Route path="/forms/:name" element={<FormPage mode="internal" />} /></Routes>
+      </MemoryRouter>,
+    );
+    await retype(/Title/, 'Mine');
+    elsewhere({ priority: 'high' }, 2);
+    await submit();
+    await screen.findByRole('alertdialog');
+
+    act(() => go('/forms/showcase_task.edit?recordId=task-43'));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(screen.getByLabelText(/Title/)).toHaveValue('Theirs'));
+    // The page draws no dialog while it loads, so ask again now that the form is back.
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(writes).toHaveLength(1);
   });
 });
 
