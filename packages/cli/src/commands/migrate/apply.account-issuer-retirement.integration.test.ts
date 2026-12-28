@@ -20,6 +20,14 @@ import '@objectstack/objectql';
 import '@objectstack/plugin-auth';
 import '@objectstack/plugin-security';
 import '@objectstack/plugin-audit';
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
+import '@objectstack/rest';
+import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 /**
  * [#22506] The `sys_account.issuer` retirement, end to end on the shape that
