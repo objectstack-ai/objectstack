@@ -39,7 +39,7 @@ A rule without the key is as it was.
 
 - Create such a rule only after the last server of the earlier release has stopped. Ship a declared one in a version of the app that you install after that.
 - If servers of both releases run beside such a rule, for example after a step back, its grants may lag behind a change of a record. The start of a server of this release settles them, and they stay settled from the first start after the last earlier server has stopped.
-- While both run, change, switch and delete such a rule only through a server of this release. Through the earlier one, a record can stay shared for some time after the rule stopped giving it, at the longest until the next start of a server of this release.
+- While both run, change, switch and delete such a rule only through a server of this release. Through the earlier one, a record can stay shared after the rule stopped giving it: usually for some minutes, and until the next start of a server of this release where no job service runs, or where the rule was deleted while a pass of it was owed.
 
 **BREAKING: what changes for saves of an object that declares such a field** (a lookup or a master-detail to `sys_business_unit` with one value), with a rule on it or not. FROM: `registerHook('beforeUpdate', handler, { object })` in code, where the handler sets that field. TO: `registerHook('beforeUpdate', handler, { object, requireTransaction: 'savepoint' })`.
 
