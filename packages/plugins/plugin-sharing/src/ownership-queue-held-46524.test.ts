@@ -153,6 +153,89 @@ describe('a change in the same request is seen by the next question', () => {
   });
 });
 
+describe('a change that overtakes a read', () => {
+  it('a write that lands while a read is under way ends what that read brings back', async () => {
+    const find = rig.ql.find;
+    let landed = false;
+    (rig.ql as any).find = async (object: string, ...rest: unknown[]) => {
+      const rows = await (find as any)(object, ...rest);
+      if (object === 'sys_user_position' && !landed) {
+        landed = true;
+        await rig.ql.delete('sys_user_position', { where: { id: 'up1' }, ...(context as object) } as never);
+      }
+      return rows;
+    };
+    await request(async () => {
+      expect(await ask(), 'the rows from before the write').toEqual(['q_mid']);
+      expect(landed).toBe(true);
+      expect(await ask()).toEqual([]);
+    });
+  });
+
+  it('a unit of another request that has written and not committed keeps everything unheld', async () => {
+    // One connection cannot be read beside its open transaction, so what a
+    // second one would be answered, the rows before the unit, is replayed here.
+    const committed = new Map<string, unknown>();
+    const find = rig.ql.find;
+    let open = false;
+    (rig.ql as any).find = async (object: string, query: unknown) => {
+      const key = JSON.stringify([object, query]);
+      if (open) {
+        expect(committed.has(key), key).toBe(true);
+        return structuredClone(committed.get(key));
+      }
+      const rows = await (find as any)(object, query);
+      committed.set(key, structuredClone(rows));
+      return rows;
+    };
+    await request(async () => {
+      expect(await ask()).toEqual(['q_mid']);
+      let written!: () => void;
+      const wrote = new Promise<void>((resolve) => { written = resolve; });
+      let commit!: () => void;
+      const mayCommit = new Promise<void>((resolve) => { commit = resolve; });
+      const unit = elsewhere.runInAsyncScope(() => request(() => rig.ql.transaction(async () => {
+        await rig.ql.delete('sys_user_position', { where: { id: 'up1' }, ...(context as object) } as never);
+        written();
+        await mayCommit;
+      }, SYSTEM as never)));
+      await wrote;
+      open = true;
+      expect(await ask(), 'not committed yet').toEqual(['q_mid']);
+      open = false;
+      commit();
+      await unit;
+      expect(await ask()).toEqual([]);
+    });
+  });
+
+  it('an epoch bump that is no write ends the hold: it names no object', async () => {
+    await request(async () => {
+      expect(await ask()).toEqual(['q_mid']);
+      await rig.driver.delete('sys_user_position', 'up1');
+      rig.ql.writeEpoch.bump('remote');
+      expect(await ask()).toEqual([]);
+    });
+  });
+
+  it('a request that arrived before the write watch holds nothing, also once a newer request has set it', async () => {
+    const fresh = await bootDatedUnits();
+    try {
+      await fresh.assignment('up1', 'u1', 'p_queue');
+      const question = () => fresh.queues.queuesOf('u1', ORG);
+      await request(async () => {
+        // The newer request asks first; the older one's changes before that were watched by nobody.
+        expect(await elsewhere.runInAsyncScope(() => request(question))).toEqual(['q_mid']);
+        expect(await question()).toEqual(['q_mid']);
+        await fresh.driver.delete('sys_user_position', 'up1');
+        expect(await question()).toEqual([]);
+      });
+    } finally {
+      await fresh.ql.destroy();
+    }
+  });
+});
+
 describe('units of work', () => {
   it('nothing is held while a change is not committed, and a rolled-back one leaves the old answer', async () => {
     await request(async () => {

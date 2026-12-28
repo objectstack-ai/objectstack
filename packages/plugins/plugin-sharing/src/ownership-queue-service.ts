@@ -326,7 +326,10 @@ interface HeldRows {
  * - **until a write** to any of {@link QUEUES_READ_FROM} starts on the engine,
  *   by this request or another. While one is in flight, or in a unit of work
  *   that has not ended, nothing is served and nothing is held, inside the unit
- *   or outside it;
+ *   or outside it. A write under a transaction handle this engine did not open
+ *   counts as ended when its statement returns (`runWhenOpenUnitSettles` is
+ *   never told the end of that one), so there only the request and the last
+ *   point bound what is held;
  * - **rows read inside a transaction, inside that one only**: its snapshot may
  *   be older than the request's;
  * - **until an epoch bump that is no write**: a peer's hint names no object;

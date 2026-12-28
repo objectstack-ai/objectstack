@@ -22,7 +22,7 @@ import { defineActionDescriptor } from '@objectstack/spec/automation';
 
 import { installDefaultOrganization } from './default-organization.testkit.js';
 import { AutomationEngine } from './engine.js';
-import type { SuspendedRun } from './engine-resume.js';
+import type { RunRecord, SuspendedRun } from './engine-resume.js';
 import { ObjectStoreSuspendedRunStore } from './suspended-run-store.js';
 import { SysAutomationRun } from './sys-automation-run.object.js';
 
@@ -116,6 +116,15 @@ async function boot() {
     };
 }
 
+type Rig = Awaited<ReturnType<typeof boot>>;
+
+/** The record of `run` having failed on the way on from its pause. */
+const stranded = (run: SuspendedRun): RunRecord => ({
+    runId: run.runId, flowName: run.flowName, status: 'failed', startedAt: run.startedAt,
+    finishedAt: new Date().toISOString(), durationMs: 5, nodeId: run.nodeId, error: 'it failed',
+    steps: run.steps, consumedSuspension: run,
+} as RunRecord);
+
 describe('the questions a door asks of a paused run', () => {
     it('are answered from one read inside a request, and from one each outside', async () => {
         const rig = await boot();
@@ -188,6 +197,83 @@ describe('what acts on the run reads it as it is stored then', () => {
         });
     });
 
+    it('a restore finds it too', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        await withRequestGrantRows(async () => {
+            await rig.door(runId);
+            expect(await rig.engine.restoreConsumedSuspension(runId)).toMatchObject({ refusal: 'RUN_SUSPENDED' });
+        });
+        await withRequestGrantRows(async () => {
+            await rig.door(runId);
+            await rig.elsewhere.remove(runId);
+            const restored = await rig.engine.restoreConsumedSuspension(runId);
+            expect(restored).toMatchObject({ restored: false });
+            expect(restored, 'it no longer waits').not.toMatchObject({ refusal: 'RUN_SUSPENDED' });
+        });
+    });
+
+    it.each([
+        ['save', async (rig: Rig, run: SuspendedRun) => { await rig.store.save({ ...run, nodeId: 'moved' }); }, 'moved'],
+        ['delete', async (rig: Rig, run: SuspendedRun) => { await rig.store.delete(run.runId); }, undefined],
+        ['claimSuspension', async (rig: Rig, run: SuspendedRun) => { await rig.store.claimSuspension(run.runId, { nodeId: run.nodeId }); }, undefined],
+    ] as const)('the store\'s own %s ends what the door read', async (_name, write, nodeId) => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        await withRequestGrantRows(async () => {
+            rig.store.beginDoorReads(runId);
+            const run = (await rig.store.load(runId))!;
+            expect(run.nodeId).toBe('first');
+            await write(rig, run);
+            expect((await rig.store.load(runId))?.nodeId).toBe(nodeId);
+        });
+    });
+
+    it.each([
+        ['parkIfAbsent', async (rig: Rig, run: SuspendedRun) => { expect(await rig.store.parkIfAbsent(run)).toBe('parked'); }],
+        ['takeConsumed', async (rig: Rig, run: SuspendedRun) => {
+            const from = (await rig.store.loadTerminal(run.runId))!;
+            expect(await rig.store.takeConsumed(run, from)).toBe('parked');
+        }],
+    ] as const)('%s ends what the door read, and what was known to be absent', async (name, putBack) => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        const run = (await rig.store.load(runId))!;
+        await rig.store.claimSuspension(runId, { nodeId: run.nodeId });
+        // The claim leaves the pause known as absent. A recorded end forgets that, so it is noted again.
+        if (name === 'takeConsumed') {
+            await rig.store.recordTerminal(stranded(run));
+            rig.store.noteMinted(runId);
+        }
+        await withRequestGrantRows(async () => {
+            rig.store.beginDoorReads(runId);
+            expect(await rig.store.load(runId)).toBeNull();
+            await putBack(rig, run);
+            expect((await rig.store.load(runId))?.nodeId).toBe('first');
+            rig.calls.length = 0;
+            await rig.store.save(run);
+            expect(rig.calls, 'the row is there, so it is looked for').toEqual(['find', 'update']);
+        });
+    });
+
+    it('a door\'s read is served for 30 seconds at most', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        await withRequestGrantRows(async () => {
+            const at = performance.now();
+            rig.store.beginDoorReads(runId);
+            expect(await rig.store.load(runId)).not.toBeNull();
+            await rig.elsewhere.remove(runId);
+            expect(await rig.store.load(runId), 'within the bound').not.toBeNull();
+            const clock = vi.spyOn(performance, 'now').mockReturnValue(at + 31_000);
+            try {
+                expect(await rig.store.load(runId)).toBeNull();
+            } finally {
+                clock.mockRestore();
+            }
+        });
+    });
+
     it('after a resume the same request sees the next screen', async () => {
         const rig = await boot();
         const runId = await rig.start('two');
@@ -232,6 +318,18 @@ describe('a row that cannot be there is not looked for', () => {
         expect(await rig.engine.resume(runId, {})).toMatchObject({ status: 'paused' });
         expect(rig.calls).toEqual(['find', 'find', 'delete', 'insert', 'find', 'update']);
         expect((await rig.rows()).map((row) => [row.id, row.node_id])).toEqual([[runId, 'second']]);
+    });
+
+    it('the end of a run that has waited is looked for: another process may have recorded it', async () => {
+        const rig = await boot();
+        const runId = await rig.start('one');
+        const run = (await rig.store.load(runId))!;
+        // Another process ends the run. Its store knows nothing of what this one noted.
+        await new ObjectStoreSuspendedRunStore(rig.ql as never, logger).recordTerminal(stranded(run));
+        rig.calls.length = 0;
+        await rig.store.recordTerminal({ ...stranded(run), status: 'completed' });
+        expect(rig.calls).toEqual(['find', 'update']);
+        expect((await rig.rows()).filter((row) => row.id !== runId).map((row) => row.status)).toEqual(['completed']);
     });
 
     it('an insert that fails with no row there fails as before', async () => {
