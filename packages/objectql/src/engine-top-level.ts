@@ -3424,9 +3424,10 @@ function planStoredExpressions(schema: any): FormulaPlanEntry[] {
  *
  * Fields that read each other in a circle, or one that reads itself, have no
  * such order, and nothing refuses them where they are authored. They are
- * computed in declaration order, as ever: a member reads the value this write
- * gave a member declared before it, and the value the row held of itself and of
- * one declared after it. A field that reads a circle follows all of it.
+ * computed in declaration order, as ever: a member reads the new value of a
+ * member declared before it, and the value from before of itself and of one
+ * declared after it. A field may read itself on purpose, as a high-water mark
+ * does. A field that reads a circle follows all of it.
  */
 function inReadOrder(plan: FormulaPlanEntry[]): FormulaPlanEntry[] {
   const byName = new Map(plan.map((entry) => [entry.name, entry] as const));

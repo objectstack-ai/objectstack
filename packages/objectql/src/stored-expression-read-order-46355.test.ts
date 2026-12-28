@@ -194,6 +194,9 @@ describe('a circle', () => {
     const plan = (fields: Row) => planStoredExpressions({ fields }).map((entry) => entry.name);
     expect(plan(CIRCLE.fields)).toEqual(['x', 'y', 'after', 'own']);
     expect(plan({ r: num('record.y'), x: num('record.y + record.z'), y: num('record.x'), z: num('record.a') })).toEqual(['z', 'x', 'y', 'r']);
+    // Without a reader, or read through its first member.
+    expect(plan({ x: num('record.y'), y: num('record.x + record.z'), z: num('record.a') })).toEqual(['x', 'z', 'y']);
+    expect(plan({ r: num('record.x'), x: num('record.y'), y: num('record.x') })).toEqual(['x', 'y', 'r']);
     expect(plan({ q: num('record.q + record.p'), p: num('record.a') })).toEqual(['p', 'q']);
   });
 });
