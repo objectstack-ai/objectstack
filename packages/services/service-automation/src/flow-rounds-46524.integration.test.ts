@@ -19,7 +19,7 @@ import { AsyncResource } from 'node:async_hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { withRequestGrantRows } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { ObjectQL } from '@objectstack/objectql';
+import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, ObjectQL } from '@objectstack/objectql';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 
 import { installDefaultOrganization } from './default-organization.testkit.js';
@@ -339,7 +339,9 @@ describe('another request that takes the run on ends what this one holds', () =>
         let finds = 0;
         const store = new ObjectStoreSuspendedRunStore({
             async find() { finds += 1; return stored; },
-            async insert() {}, async update() {}, async delete() { return 1; },
+            async insert() {},
+            async update(_object: string, data: Row, options?: Row) { assertEngineUpdateDispatch(data, options as never); },
+            async delete(_object: string, options?: Row) { assertEngineDeleteDispatch(options as never); return 1; },
             runWhenOpenUnitSettles(settled: () => void) { settles.push(settled); },
         } as never, logger);
         await store.delete('run_a');
