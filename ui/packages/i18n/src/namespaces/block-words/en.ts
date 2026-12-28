@@ -96,6 +96,8 @@ const en = {
     changedAt: 'While you were uploading, version {{version}} was added ({{time}}). Your file is uploaded but not in use yet.',
     view: 'View version {{version}}',
     uploadAs: 'Upload as version {{version}}',
+    notLatest: 'You are viewing version {{version}}, not the latest.',
+    viewLatest: 'View the latest',
     keepBoth: 'Keep both',
     keepBothHint: 'Saved as a separate attachment',
     asVersion: 'Upload as a new version',

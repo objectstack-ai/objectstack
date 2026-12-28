@@ -85,6 +85,8 @@ const ja = {
     changedAt: "アップロード中にバージョン {{version}} が追加されました（{{time}}）。あなたのファイルはアップロード済みですが、まだ反映されていません。",
     view: "バージョン {{version}} を見る",
     uploadAs: "バージョン {{version}} としてアップロード",
+    notLatest: "表示中のバージョン {{version}} は最新ではありません。",
+    viewLatest: "最新を表示",
     keepBoth: "両方を残す",
     keepBothHint: "別の添付ファイルとして保存",
     asVersion: "新しいバージョンにする",
