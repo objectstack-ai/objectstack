@@ -16,6 +16,7 @@ import {
   OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE,
   OWNING_COMPANY_BACKFILL_NOTE,
   backfillOwningCompanies,
+  backfillOwningCompaniesInBatchesOf,
   formatOwningCompanyBackfillReport,
   owningCompanyFillOrder,
   type OwningCompanyBackfillEngine,
@@ -381,9 +382,14 @@ describe('[ADR-0117] the company of old records', () => {
   });
 
   it('fills more records than one batch holds', async () => {
-    for (let i = 0; i < 1201; i += 1) old('account', `a${String(i).padStart(5, '0')}`, { owner_id: i % 3 ? 'zhang' : 'chen' });
-    expect(counts(await run(true))).toEqual([['org_1', 'account', { east: 800, south: 401 }, 0]]);
+    for (let i = 0; i < 12; i += 1) old('account', `a${String(i).padStart(2, '0')}`, { owner_id: i % 3 ? 'zhang' : 'chen' });
+    // Five at a time, not the run's own 500: the time of this case must not depend on the machine.
+    const report = await backfillOwningCompaniesInBatchesOf(5, engine, silent, { apply: true });
+    expect(counts(report)).toEqual([['org_1', 'account', { east: 8, south: 4 }, 0]]);
     expect(Object.values(marksOf('account')).filter((mark) => mark === null)).toEqual([]);
+    // It did cross the border, twice: the second page starts after the fifth record, the third after the tenth.
+    const starts = d.reads.filter(({ object }) => object === 'account').map(({ where }) => /"\$gt":"(\w+)"/.exec(JSON.stringify(where))?.[1]);
+    expect(starts.filter((start) => start !== undefined)).toEqual(['a04', 'a09']);
   });
 
   describe('objects that name each other', () => {
