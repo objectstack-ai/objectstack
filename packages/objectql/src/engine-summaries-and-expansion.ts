@@ -52,6 +52,7 @@ import type { SummaryDescriptor } from './summary-aggregate.js';
 import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './insert-rows-together.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { settleTotals, type WrittenTotals } from './summary-recompute-settle.js';
+import { heldUnmoved, seemUnmoved, type ComputedParent } from './summary-unmoved-parent.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { isKernelPackageScope } from './engine-actions.js';
@@ -875,6 +876,12 @@ export class SummariesAndExpansionFacet {
    * The total is read, and then written. Another save of a line can land
    * between the two, so each total is read once more after the write, and
    * written again if it moved (`summary-recompute-settle.ts`).
+   *
+   * # A total that has not moved (#46412)
+   *
+   * A parent that stores every total already is not written, so nothing of it
+   * runs and nothing above it is recomputed (`summary-unmoved-parent.ts`). It is
+   * read again after that as after a write.
    */
   static async recomputeSummaries(this: Pick<SummariesAndExpansionHost, '_registry' | 'facade' | 'getSummaryDescriptors' | 'isClosedUnitHandle' | 'logger' | 'summaryBatchStore' | 'summaryIndex' | 'summaryRetryOptions' | 'txStore' | 'update'>, childObject: string, records: any, previous: any, execCtx?: ExecutionContext): Promise<SummaryRecomputeFailure[]> {
     const descriptors = this.getSummaryDescriptors(childObject);
@@ -991,6 +998,28 @@ export class SummariesAndExpansionFacet {
         { context: systemCtx, [SUMMARY_RECOMPUTE_WRITE]: true } as any,
       ), this.summaryRetryOptions);
 
+    // [#46412] The parents that seem to store their totals already. An answer
+    // that does not come leaves none out: each is written.
+    const unmovedOf = async <P extends ComputedParent>(parents: readonly P[]): Promise<Map<P, unknown>> => {
+      try {
+        return await withTransientRetry(() => seemUnmoved(this.facade, parents, systemCtx), this.summaryRetryOptions);
+      } catch (err) {
+        this.logger.warn('Roll-up summary: what its parent records store could not be read, so each is written', {
+          childObject, error: (err as any)?.message,
+        });
+        return new Map();
+      }
+    };
+    // What the parent answers once its totals stand: its row when it stores
+    // them already, else the row the write leaves.
+    const storeTotals = async (parent: ComputedParent, unmoved: ReadonlyMap<ComputedParent, unknown>): Promise<unknown> => {
+      if (unmoved.has(parent)) {
+        const row = unmoved.get(parent) ?? await withTransientRetry(() => heldUnmoved(this.facade, parent, systemCtx), this.summaryRetryOptions);
+        if (row) return row;
+      }
+      return await writeParent(parent.parentObject, parent.parentId, parent.fields);
+    };
+
     // [#44986] A roll-up without a parent record has no total to keep, so it
     // does not fail the child's write: a cascade can remove the parent before
     // its children, and a stored link can name a record that is not there. The
@@ -1092,7 +1121,8 @@ export class SummariesAndExpansionFacet {
         if (computed.length === 0) continue;
         let answered: unknown;
         try {
-          answered = await writeParent(parentObject, parentId, fields);
+          const parent: ComputedParent = { parentObject, parentId, fields };
+          answered = await storeTotals(parent, await unmovedOf([parent]));
         } catch (err) {
           if (await parentIsAbsent(parentObject, parentId, err)) continue;
           for (const desc of computed) recordFailure(desc, parentId, err);
@@ -1109,16 +1139,18 @@ export class SummariesAndExpansionFacet {
     });
     // [#44313] Each parent's failures are kept apart until all have run, so the
     // caller reads them in the order of the parents whichever ended first.
-    const queue = [...writes.values()].map((write) => ({ ...write, failed: [] as Array<[SummaryDescriptor, unknown]> }));
+    const queue = [...writes.values()].map((write) => {
+      const computed = write.descs.filter((desc) => values.has(desc));
+      const fields = Object.fromEntries(computed.map((desc) => [desc.summaryField, values.get(desc)!.get(write.parentId)]));
+      return { ...write, computed, fields, failed: [] as Array<[SummaryDescriptor, unknown]> };
+    });
+    const unmoved = await unmovedOf(queue.filter((parent) => parent.computed.length > 0));
     const written = new Map<WrittenTotals, (typeof queue)[number]>();
     const writeOne = async (parent: (typeof queue)[number]): Promise<void> => {
-      const { parentObject, parentId, descs, failed } = parent;
-      const fields: Record<string, unknown> = {};
-      const computed = descs.filter((desc) => values.has(desc));
+      const { parentObject, parentId, computed, fields, failed } = parent;
       if (computed.length === 0) return;
-      for (const desc of computed) fields[desc.summaryField] = values.get(desc)!.get(parentId);
       try {
-        const answered = await writeParent(parentObject, parentId, fields);
+        const answered = await storeTotals(parent, unmoved);
         written.set({ parentObject, parentId, totals: new Map(computed.map((desc) => [desc, fields[desc.summaryField]])), answered }, parent);
       } catch (err) {
         if (await parentIsAbsent(parentObject, parentId, err)) return;
