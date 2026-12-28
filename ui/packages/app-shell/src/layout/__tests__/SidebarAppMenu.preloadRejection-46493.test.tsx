@@ -15,7 +15,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import * as React from 'react';
 
@@ -55,9 +55,13 @@ const onUnhandled = (reason: unknown) => {
   unhandled.push(reason);
 };
 
-/** Lets every pending load settle and Node judge its rejection (a few macrotasks). */
-async function settle() {
+/**
+ * Yields a few macrotasks: Node reports a rejection nobody handled only once
+ * the microtasks after it have run, so an absence is read after these.
+ */
+async function yieldToRejectionTracking() {
   for (let i = 0; i < 5; i += 1) {
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- yields one macrotask per turn so Node's rejection tracking runs; nothing here waits for a state
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
   }
 }
@@ -100,7 +104,8 @@ describe('the design-mode panel preload answers its own failure (objectstack#464
       </MemoryRouter>,
     );
     await vi.waitFor(() => expect(panelLoads.count).toBeGreaterThan(0));
-    await settle();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing happens: no rejection is reported once the failed load has been judged
+    await yieldToRejectionTracking();
     expect(unhandled).toEqual([]);
   });
 
@@ -110,7 +115,8 @@ describe('the design-mode panel preload answers its own failure (objectstack#464
         <SidebarAppMenu activeAppName="crm" onAppChange={() => {}} />
       </MemoryRouter>,
     );
-    await settle();
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing happens: out of the mode no load is asked for
+    await yieldToRejectionTracking();
     expect(panelLoads.count).toBe(0);
     expect(unhandled).toEqual([]);
   });
@@ -130,8 +136,9 @@ describe('the design-mode panel preload answers its own failure (objectstack#464
         </Boundary>
       </MemoryRouter>,
     );
-    expect(await screen.findByTestId('boundary')).toHaveTextContent('the design-mode panel failed to load');
-    await settle();
+    await waitFor(() => expect(screen.getByTestId('boundary')).toHaveTextContent('the design-mode panel failed to load'));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that nothing happens: the preload beside the drawn panel leaves no rejection unhandled
+    await yieldToRejectionTracking();
     expect(unhandled).toEqual([]);
   });
 });
