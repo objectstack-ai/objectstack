@@ -428,9 +428,13 @@ describe('the steps pending when the second company starts to count', () => {
   it('a slate left with nobody goes to the fallback the step declares, else to the administrators', async () => {
     const posts = { mgr: [['m_a', 'deptA']], backup: [['k_a', 'deptA'], ['k_b', 'coB']] } as Parameters<typeof boot>[1];
     const rig = await withHook(ONE, posts);
+    const answered = (value: string) => ({ onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'expression', value, resolveAs: 'position' }] });
     const cases: Array<[string, Record<string, unknown>, string[]]> = [
       ['none', {}, ['u_boss']],
       ['fallback', { onEmptyApprovers: 'fallback', fallbackApprovers: POSITION('backup') }, ['k_b']],
+      // An expression answers from the record and the submitted copy; a request does not store the flow's variables.
+      ['expression', answered("trigger.id == 'expression' ? ['backup'] : ['mgr']"), ['k_b']],
+      ['variables', answered("vars.who == 'x' ? ['mgr'] : ['backup']"), ['u_boss']],
       ['auto', { onEmptyApprovers: 'auto_approve' }, ['u_boss']],
       ['fail', { onEmptyApprovers: 'fail' }, ['u_boss']],
     ];
@@ -585,15 +589,46 @@ describe('the steps pending when the second company starts to count', () => {
     }
   });
 
-  it('⭐ a slot handed by hand to a position stays when nobody holds it for the record', async () => {
-    const rig = await withHook(ONE, { ...both, fin: [['f_a', 'deptA']], sole: [['s_a', 'deptA'], ['s_a2', 'deptA']] });
+  it('⭐ a slot that counts for fewer groups now is written, though the same people stay on the slate', async () => {
+    const rig = await withHook(ONE, both);
+    const user = (value: string, group: string) => ({ type: 'user', value, group });
+    const open = async (id: string) => {
+      const request = await rig.open(id, 'coB', [...POSITION('mgr', 'line'), user('m_a', 'finance'), user('u_named', 'legal')], { behavior: 'per_group' });
+      await rig.svc.decide(request.id, { decision: 'approve' } as any, as('u_named'));
+      return request.id as string;
+    };
+    const before = await open('before');
+    await makeSecond(rig);
+    for (const id of [before, await open('reference')]) {
+      expect((await rig.stored(id)).cfg.__approverGroups).toEqual({ m_a: ['finance'], m_b: ['line'], u_named: ['legal'] });
+      expect((await rig.svc.decide(id, { decision: 'approve' } as any, as('m_a'))).request.status).toBe('pending');
+      expect((await rig.stored(id)).slate).toEqual(['m_b']);
+      expect((await rig.svc.decide(id, { decision: 'approve' } as any, as('m_b'))).request.status).toBe('approved');
+    }
+  });
+
+  it('a step the approvals given satisfy already waits on no position: they are asked once more', async () => {
+    // The third position is held in B by the submitter alone, who may not approve: its group is gone.
+    const rig = await withHook(ONE, { ...both, fin: [['f_a', 'deptA']], third: [['t_a', 'deptA'], ['u_sub', 'coB']] });
+    const { id } = await rig.open('d1', 'coB', [...POSITION('mgr', 'g1'), ...POSITION('fin', 'g1'), ...POSITION('third', 'g2')], { behavior: 'per_group', excludeSubmitter: true });
+    const approve = async () => (await rig.svc.decide(id, { decision: 'approve' } as any, as('m_b'))).request.status;
+    expect(await approve()).toBe('pending');
+    await makeSecond(rig);
+    expect((await rig.stored(id)).slate).toEqual(['m_b']);
+    expect(await approve()).toBe('approved');
+  });
+
+  it('⭐ a slot handed by hand to a position stays when nobody holds it for the record, and the log says so', async () => {
+    const rig = await withHook(ONE, { ...both, fin: [['f_a', 'deptA']], sole: [['s_a', 'deptA'], ['s_a2', 'deptA']], own: [['o_b', 'coB']] });
     const slates: Record<string, string[]> = {};
-    for (const [position, by, behavior] of [['mgr', 'm_b', 'unanimous'], ['mgr', 'm_b', 'first_response'], ['sole', 's_a', 'unanimous']]) {
+    for (const [position, by, behavior] of [['mgr', 'm_b', 'unanimous'], ['mgr', 'm_b', 'first_response'], ['sole', 's_a', 'unanimous'], ['own', 'o_b', 'unanimous']]) {
       const request = await rig.open(`${position}_${behavior}`, 'coB', POSITION(position!, 'line'), { behavior });
       await rig.svc.reassign(request.id, { to: 'position:fin' } as any, as(by!));
-      slates[request.id] = position === 'mgr' ? ['position:fin'] : ['position:fin', 'u_boss'];
+      slates[request.id] = position === 'sole' ? ['position:fin', 'u_boss'] : ['position:fin'];
     }
     await makeSecond(rig);
+    expect(rig.warns.filter(([, meta]) => meta?.request).map(([, meta]) => [meta.request, meta.approvers]).sort())
+      .toEqual(Object.keys(slates).sort().map((id) => [id, ['position:fin']]));
     for (const [id, slate] of Object.entries(slates)) {
       const now = await rig.stored(id);
       expect([now.slate, now.cfg.__approverGroups?.['position:fin']]).toEqual([slate, now.cfg.behavior === 'unanimous' ? ['line'] : undefined]);

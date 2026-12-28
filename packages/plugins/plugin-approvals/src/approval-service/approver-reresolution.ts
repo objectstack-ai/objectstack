@@ -49,17 +49,21 @@
  * looked up and everyone else stays.
  *
  * A position nobody holds for the record leaves its address, as in a step that
- * opens with these companies. Where everyone else has answered, the step waits
- * on that slot and nobody is asked again: who has to sign does not depend on
- * who approved first. They are asked again only where the approvals given
- * satisfy the step as it stands now, because an approval has to end it.
+ * opens with these companies. Where everyone else has answered and the
+ * `behavior` needs that slot, the step waits on it and nobody is asked again:
+ * who has to sign does not depend on who approved first. They are asked again
+ * only where the approvals given satisfy the step as it stands now, because an
+ * approval has to end it. A slot handed by hand to such a position stays too,
+ * and is said at `warn`: nobody is told of it otherwise.
  *
  * A step whose entries lead to no person at all goes to its
  * `fallbackApprovers` where it declares `onEmptyApprovers: 'fallback'`, and to
  * the organization's administrators otherwise. `auto_approve` and `fail` say
  * what becomes of a step as it opens. This one is open and waiting on people,
  * and saving a business unit neither approves a record nor ends a flow run: an
- * administrator decides it.
+ * administrator decides it. An `expression` in `fallbackApprovers` that was not
+ * answered as the step opened is answered now, from the record and the submitted
+ * copy. The flow's variables are not stored, so one that reads them names nobody.
  *
  * ## What a failure does
  *
@@ -69,6 +73,7 @@
  * top) is kept for the pass once it answers, and asked again where it failed.
  */
 
+import { collectCelRootIdentifiers } from '@objectstack/formula';
 import { isObjectAbsentError, keysetWalk } from '@objectstack/types';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { approvalNotificationText } from '../approval-notification-text.js';
@@ -139,9 +144,13 @@ function namesPosition(cfg: any): boolean {
 interface NewSlate {
   readonly next: string[];
   readonly added: string[];
+  /** The people on the slate changed, or the groups one of them counts for. */
+  readonly changed: boolean;
   readonly nodeConfig: Record<string, unknown>;
   /** Who keeps a slot the request does not say the origin of: it is not marked as looked up. */
   readonly unplaced: string[];
+  /** The positions somebody handed a slot to by hand and that nobody holds for the record: it waits on nobody. */
+  readonly unheld: string[];
 }
 
 /** The slots of a step by where they came from. */
@@ -166,7 +175,6 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   const org: string | null = raw.organization_id ?? null;
   const pending = pendingSlateOf(raw);
   const stamped = { ...cfg, [BY_COMPANY_SNAPSHOT_KEY]: true };
-  const unchanged: NewSlate = { next: pending, added: [], nodeConfig: stamped, unplaced: [] };
 
   const acts: any[] = await engine.find('sys_approval_action', {
     where: { request_id: raw.id, action: { $in: ['approve', 'reassign', 'escalate'] } },
@@ -180,6 +188,13 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   // An escalation takes the slots handed on before it with all the others.
   const handOffs = acts.slice(escalatedAt + 1).filter((a) => a.action === 'reassign');
   const byHand = new Set(handOffs.map((a) => String(a.reassign_to ?? '')));
+  const handedPositions = pending.filter((slot) => byHand.has(slot) && addressedPosition(slot) !== undefined);
+  const unheld: string[] = [];
+  for (const slot of handedPositions) {
+    const asked = { ...subjectOfRequest(raw), record: parseJson(raw.payload_json, undefined), levels: Promise.resolve(levels) };
+    if (!(await deps.holders.expandPositionUsers(addressedPosition(slot)!, org, org, asked)).length) unheld.push(slot);
+  }
+  const unchanged: NewSlate = { next: pending, added: [], changed: false, nodeConfig: stamped, unplaced: [], unheld };
   const handedBy = groupedBy(handOffs, (a) => String(a.reassign_from ?? ''));
   /** Everyone who got a slot `slot` handed on, and whoever they handed it on to. */
   const receiversOf = (slot: string): string[] => {
@@ -190,7 +205,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
 
   const declared = stepApproversOf(cfg);
   const entries = [...declared.approvers, ...declared.fallback];
-  const named = entries.flatMap(({ organization }) => organization ?? []);
+  const named = [...entries, ...(cfg.fallbackApprovers ?? [])].flatMap((entry) => entry?.organization ?? []);
   const elsewhere = org ? await deps.holders.organizationsElsewhere(org, named) : new Set<string>();
   const crossing = new Set(entries.filter(({ organization }) => organization && elsewhere.has(organization)));
   /** The positions named in another organization, and those named in this one. */
@@ -217,6 +232,7 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     const groups: Record<string, string[]> = {};
     const slate = await deps.resolver.expandApprovers({ approvers }, record, org, {
       now, groups, origins: newOrigins, originLabels: newLabels, callerPackageId, slotsFollowDelegation, subject,
+      exprCtx: { trigger: parseJson(raw.payload_json, null) },
     });
     for (const slot of submitter) delete groups[slot];
     return { slate: [...new Set(slate)].filter((slot) => !submitter.includes(slot)), groups };
@@ -313,7 +329,9 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   if (!open.slots.size && !open.doubt.size) return unchanged;
 
   const looked = await slateOf([...open.specs].map(({ spec }) => spec));
-  const slateOfOthers = () => slateOf(step.filter((entry) => !open.specs.has(entry) && !crossing.has(entry)).map(({ spec }) => spec));
+  let othersNow: ReturnType<typeof slateOf> | undefined;
+  const slateOfOthers = () => (
+    othersNow ??= slateOf(step.filter((entry) => !open.specs.has(entry) && !crossing.has(entry)).map(({ spec }) => spec)));
   const others = [...open.slots, ...open.doubt].every((slot) => looked.slate.includes(slot))
     ? { slate: [], groups: {} as Record<string, string[]> }
     : await slateOfOthers();
@@ -348,12 +366,11 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   let replaced = [...open.slots];
   let next = [...new Set([...pending.filter((slot) => !open.slots.has(slot) || slot in fresh), ...Object.keys(fresh)])];
 
-  /** The step waits on the holders of a position somebody handed a slot to by hand. */
-  const waitsOnHandOff = async (): Promise<boolean> => {
-    for (const position of next.flatMap((slot) => (byHand.has(slot) ? addressedPosition(slot) ?? [] : []))) {
-      if ((await deps.holders.expandPositionUsers(position, org, org, subject)).length) return true;
-    }
-    return false;
+  /** The request's snapshot with the new slots in the place of those looked up. */
+  const withNewSlots = () => {
+    const snapshot = structuredClone(stamped);
+    replaceSlots(snapshot, replaced, fresh, approved);
+    return snapshot;
   };
   /**
    * The step waits on a slot that names no person, as one that opened with
@@ -365,11 +382,11 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     if (!next.length) return false;
     const named = [...looked.slate, ...(await slateOfOthers()).slate];
     if (!slateNamesAPerson(named)) return false;
-    const left = structuredClone(stamped);
-    replaceSlots(left, replaced, fresh, approved);
+    const left = withNewSlots();
     return !deps.isSatisfied(left, left.__approverGroups ? Object.keys(left.__approverGroups) : [...new Set([...named, ...next])], approved);
   };
-  if (!slateNamesAPerson(next) && !await waitsOnHandOff() && !await waitsOnPosition()) {
+  // A slot handed by hand to a position that has holders for the record is open: the step waits on them.
+  if (!slateNamesAPerson(next) && handedPositions.length === unheld.length && !await waitsOnPosition()) {
     // Everyone found has approved, or whoever got their slot has, and nothing is open: they are asked again.
     const again: Record<string, string[]> = {};
     for (const slot of looked.slate) {
@@ -379,7 +396,13 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
     }
     let found = { slate: Object.keys(again), groups: again };
     if (!slateNamesAPerson(found.slate) && cfg.onEmptyApprovers === 'fallback') {
-      found = await slateOf(declared.fallback.filter((entry) => !crossing.has(entry)).map(({ spec }) => spec));
+      // An expression the step did not answer as it opened; one that reads flow variables cannot be, no request stores them.
+      const unanswered = (cfg.fallbackApprovers ?? []).flatMap((spec: any, at: number) => {
+        if (spec?.type !== 'expression' || elsewhere.has(spec.organization) || cfg.__resolvedFrom?.[`fallback:expression#${at}`]) return [];
+        const read = collectCelRootIdentifiers(String(spec.value ?? ''));
+        return read.ok && !read.roots.includes('vars') ? [{ ...spec, group: spec.group || `#${at}` }] : [];
+      });
+      found = await slateOf([...declared.fallback.filter((entry) => !crossing.has(entry)).map(({ spec }) => spec), ...unanswered]);
     }
     if (!slateNamesAPerson(found.slate)) {
       const administrators = await deps.holders.organizationAdministrators(org);
@@ -403,31 +426,30 @@ async function lookUpAgain(deps: ReresolutionDeps, raw: any, levels: ApproverCom
   }
 
   const added = next.filter((slot) => !pending.includes(slot));
-  if (!added.length && next.length === pending.length) return { ...unchanged, nodeConfig: stamped, unplaced };
-  replaceSlots(stamped as SlotSnapshot, replaced, fresh, approved);
+  const nodeConfig = withNewSlots();
+  const groupsIn = (snapshot: SlotSnapshot) => JSON.stringify(next.map((slot) => openGroupsOf(snapshot, slot).sort()));
+  if (!added.length && next.length === pending.length && groupsIn(cfg) === groupsIn(nodeConfig)) return { ...unchanged, unplaced };
   // While somebody is not placed, a later pass reads the origins: they stay as the request stored them (see the header).
   if (origins || !unplaced.length) {
     const kept = Object.fromEntries(Object.entries(origins ?? {}).filter(([slot]) => unplaced.length || !replaced.includes(slot)));
     const slotOrigins = approverOriginsOnSlate({ ...newOrigins, ...kept }, next);
-    stamped[APPROVER_ORIGINS_SNAPSHOT_KEY] = slotOrigins;
-    stamped[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY] = originLabelsFor({ ...cfg[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY], ...newLabels }, slotOrigins);
+    nodeConfig[APPROVER_ORIGINS_SNAPSHOT_KEY] = slotOrigins;
+    nodeConfig[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY] = originLabelsFor({ ...cfg[APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY], ...newLabels }, slotOrigins);
   }
-  return { next, added, nodeConfig: stamped, unplaced };
+  return { next, added, changed: true, nodeConfig, unplaced, unheld };
 }
 
-/** Look one request up again and write what changed: whether its slate did, and who on it could not be placed. */
+/** Look one request up again and write what changed: whether its slate did, and which of its slots are said at `warn`. */
 async function reresolve(
   deps: ReresolutionDeps, listed: any, levels: ApproverCompanyLevels,
-): Promise<{ changed: boolean; unplaced: string[] }> {
+): Promise<Pick<NewSlate, 'changed' | 'unplaced' | 'unheld'>> {
   const { engine } = deps.transitions;
   const context = deps.systemContext;
   for (let attempt = 1; ; attempt++) {
     const [raw] = await engine.find('sys_approval_request', { where: { id: listed.id, status: 'pending' }, limit: 1, context }) ?? [];
-    if (!raw) return { changed: false, unplaced: [] };
-    const { next, added, nodeConfig, unplaced } = await lookUpAgain(deps, raw, levels);
-    const before = pendingSlateOf(raw);
-    const changed = added.length > 0 || next.length !== before.length;
-    if (!changed && unplaced.length) return { changed, unplaced };
+    if (!raw) return { changed: false, unplaced: [], unheld: [] };
+    const { next, added, changed, nodeConfig, unplaced, unheld } = await lookUpAgain(deps, raw, levels);
+    if (!changed && unplaced.length) return { changed, unplaced, unheld };
     const at = deps.now().toISOString();
     try {
       await claimTransition(deps.transitions, raw, {
@@ -440,7 +462,7 @@ async function reresolve(
       if (err instanceof LostTransitionClaim && attempt < CLAIM_ATTEMPTS) continue;
       throw err;
     }
-    if (!changed) return { changed, unplaced };
+    if (!changed) return { changed, unplaced, unheld };
     const org: string | null = raw.organization_id ?? null;
     await deps.syncMovedSlate(raw.id, org, at);
     await engine.insert('sys_approval_action', await deps.display.actionRow(raw, {
@@ -459,8 +481,8 @@ async function reresolve(
         }),
       });
     }
-    await deps.notifier.clearActNoticesOfLeavers(raw.id, before, next);
-    return { changed, unplaced };
+    await deps.notifier.clearActNoticesOfLeavers(raw.id, pendingSlateOf(raw), next);
+    return { changed, unplaced, unheld };
   }
 }
 
@@ -501,8 +523,15 @@ export async function reresolvePositionSteps(deps: ReresolutionDeps, organizatio
       if (!levelsOf.has(org)) levelsOf.set(org, await deps.holders.companyLevels(org));
       const levels = levelsOf.get(org);
       if (!levels) continue;
-      const { changed, unplaced } = await reresolve(deps, request, levels);
+      const { changed, unplaced, unheld } = await reresolve(deps, request, levels);
       if (changed) report.changed++;
+      if (unheld.length) {
+        logger?.warn?.(
+          '[approvals] a slot of a pending step was handed by hand to a position that nobody holds for the company of its '
+          + 'record, so it waits on nobody. Give the position to someone there, or have an administrator reassign the slot or decide it.',
+          { request: String(request.id), organizationId: org, approvers: unheld },
+        );
+      }
       if (!unplaced.length) {
         report.resolved++;
         continue;
