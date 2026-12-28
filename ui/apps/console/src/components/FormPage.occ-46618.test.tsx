@@ -126,6 +126,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', server());
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.info).mockClear();
+  vi.mocked(toast.error).mockClear();
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -293,26 +294,157 @@ describe('objectstack#46618: what an edit sends', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('opening another record settles the dialog: nothing is overwritten', async () => {
-    let go: (to: string) => void = () => {};
-    const Go = () => { go = useNavigate(); return null; };
+  it('nothing changed says so where the page knows no record page to open', async () => {
     render(
       <MemoryRouter initialEntries={['/forms/showcase_task.edit?recordId=task-42']}>
-        <Go />
         <Routes><Route path="/forms/:name" element={<FormPage mode="internal" />} /></Routes>
       </MemoryRouter>,
     );
+    await screen.findByLabelText(/Title/);
+    await submit();
+
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText(/Title/)).toHaveValue('Theirs');
+    expect(writes).toEqual([]);
+  });
+
+  it('what is typed while a save runs stays, and is the next change', async () => {
+    const release = hold({ ...FORM, submitBehavior: { kind: 'next-record' } });
+    open();
     await retype(/Title/, 'Mine');
+    await submit();
+    await retype(/Notes/, 'Typed meanwhile');
+    release();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled());
+    expect(screen.getByLabelText(/Notes/)).toHaveValue('Typed meanwhile');
+
+    await submit();
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].body).toEqual({ notes: 'Typed meanwhile' });
+  });
+});
+
+/** Holds every write until the returned function lets it through. */
+function hold(form: Row = FORM) {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const answer = server(form);
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    if (init?.method && init.method !== 'GET') await gate;
+    return answer(input, init);
+  }));
+  return () => release();
+}
+
+describe('objectstack#46618: the address changes around a save', () => {
+  let go: (to: string) => void = () => {};
+  const Go = () => { go = useNavigate(); return null; };
+  const at = (query: string) => `/forms/showcase_task.edit${query}`;
+  /** Opens the form of task-42 with a new title typed. */
+  async function edit() {
+    render(
+      <MemoryRouter initialEntries={[at('?recordId=task-42')]}>
+        <Go />
+        <Routes>
+          <Route
+            path="/forms/:name"
+            element={<FormPage mode="internal" recordPath={(object, id) => `/record/${object}/${id}`} />}
+          />
+          <Route path="/record/:object/:id" element={<div data-testid="record-page" />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await retype(/Title/, 'Mine');
+  }
+  /** Moves to another record and waits until its form is drawn. */
+  async function another() {
+    act(() => go(at('?recordId=task-43')));
+    await waitFor(() => expect(screen.getByLabelText(/Title/)).toHaveValue('Theirs'));
+  }
+  const settled = () => waitFor(() => expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled());
+
+  it('another record settles an open dialog: nothing is overwritten', async () => {
+    await edit();
     elsewhere({ priority: 'high' }, 2);
     await submit();
     await screen.findByRole('alertdialog');
 
-    act(() => go('/forms/showcase_task.edit?recordId=task-43'));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    await waitFor(() => expect(screen.getByLabelText(/Title/)).toHaveValue('Theirs'));
-    // The page draws no dialog while it loads, so ask again now that the form is back.
+    await another();
+    // The page draws no dialog while it loads, so this asks once the form is back.
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(writes).toHaveLength(1);
+  });
+
+  it('a conflict answered after the move opens no dialog over the other record', async () => {
+    const release = hold();
+    await edit();
+    elsewhere({ priority: 'high' }, 2);
+    await submit();
+    await another();
+    release();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(writes).toHaveLength(1);
+  });
+
+  it('a save answered after the move reports itself and leaves the other form alone', async () => {
+    const release = hold();
+    await edit();
+    await submit();
+    await another();
+    release();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(screen.queryByTestId('record-page')).toBeNull();
+    expect(screen.getByLabelText(/Title/)).toHaveValue('Theirs');
+  });
+
+  it('a refusal answered after the move marks nothing on the other form', async () => {
+    let refuse: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { refuse = resolve; });
+    const answer = server();
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method !== 'PATCH') return answer(input, init);
+      await gate;
+      return new Response(JSON.stringify({
+        error: 'Title is taken', code: 'VALIDATION_FAILED', fields: [{ field: 'title', message: 'Title is taken' }],
+      }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    }));
+    await edit();
+    await submit();
+    await another();
+    refuse();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(screen.queryByText(/Title is taken/)).toBeNull();
+    expect(screen.getByLabelText(/Title/)).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it("the shell's own parameters are no other record: the save goes where it goes", async () => {
+    const release = hold();
+    await edit();
+    await submit();
+    act(() => go(at('?recordId=task-42&palette=1')));
+    release();
+    expect(await screen.findByTestId('record-page')).toBeInTheDocument();
+  });
+
+  it("the shell's own parameters leave a conflict open and the typed text in place", async () => {
+    await edit();
+    elsewhere({ priority: 'high' }, 2);
+    await submit();
+    const dialog = await screen.findByRole('alertdialog');
+    act(() => go(at('?recordId=task-42&palette=1')));
+
+    expect(screen.getByRole('alertdialog')).toBe(dialog);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByLabelText(/Title/)).toHaveValue('Mine');
   });
 });
 

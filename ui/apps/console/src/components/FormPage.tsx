@@ -477,6 +477,19 @@ export function readFormRecordTarget(
 }
 
 /**
+ * The part of the address this page reads, as text: the record, its object and
+ * the `prefill_` values. The shell writes parameters of its own to the same
+ * address (the command palette's, the shortcuts dialog's); those open no other
+ * form, so they neither load this one again nor end a save of it.
+ */
+function readFormQuery(query: URLSearchParams): string {
+  return new URLSearchParams(
+    [...query].filter(([key]) =>
+      key === FORM_RECORD_ID_PARAM || key === FORM_RECORD_OBJECT_PARAM || key.startsWith('prefill_')),
+  ).toString();
+}
+
+/**
  * What the renderer actually does after a successful submit: every authorable
  * {@link SubmitBehavior}, plus the one behaviour the PLATFORM supplies rather
  * than the author.
@@ -2604,7 +2617,10 @@ export interface FormPageProps {
  */
 export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   const params = useParams();
-  const [search] = useSearchParams();
+  const [query] = useSearchParams();
+  const asked = readFormQuery(query);
+  // Rebuilt only when what the page reads from it changes: the load below runs on it.
+  const search = useMemo(() => new URLSearchParams(asked), [asked]);
   const navigate = useNavigate();
   const location = useLocation();
   const identifier = (mode === 'public' ? params.slug : params.name) ?? '';
@@ -2781,7 +2797,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     : (error as string | string[] | null);
   const [loaded, setLoaded] = useState<LoadedForm | null>(null);
   /** What the address opens now. A save that outlives it must not touch the form that replaced its own. */
-  const opened = `${identifier}?${search}`;
+  const opened = `${identifier}?${asked}`;
   const openedRef = useRef(opened);
   useEffect(() => { openedRef.current = opened; }, [opened]);
   /** The guarded save of an edit and its "Save conflict" dialog (objectstack#46618). */
@@ -3228,7 +3244,11 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           baseRecord: loaded.record,
         });
         // "Keep editing": nothing was written, and the form keeps every value.
-        if (outcome.status === 'cancelled') return;
+        if (outcome.status === 'cancelled') {
+          // The form that would show it is gone, so say that the save did not happen.
+          if (openedRef.current !== opened) toast.error(t('form.conflictTitle'), { id: outcomeToastId });
+          return;
+        }
         result = { record: outcome.result };
       }
       // An internal submit names the record it wrote, through the ONE builder
@@ -3391,6 +3411,13 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           break;
       }
     } catch (err: any) {
+      // The address opened another record meanwhile: its form carries no mark
+      // and no banner of this refusal.
+      if (editingId && openedRef.current !== opened) {
+        const said = err instanceof WriteRefusal ? refusalText(err, null, t) : err?.message ?? String(err);
+        toast.error(refusalContent(said), { id: outcomeToastId });
+        return;
+      }
       // The environment was still starting and executed nothing
       // (objectstack#43218): the page says so once, above the buttons, with
       // every value kept. The refused write alone is asked about.
