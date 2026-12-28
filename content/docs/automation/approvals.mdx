@@ -647,8 +647,8 @@ record, and the node's `onEmptyApprovers` decides, as in
 - The same holders answer wherever a request asks who holds a position: an
   `expression` value resolved as `position`, `fallbackApprovers`, `escalateTo`, a
   `position` decision output, a hand-off to a `position:<name>`, and a
-  `position:<name>` slot. A holder of another company is not shown such a slot
-  and cannot decide it.
+  `position:<name>` slot. Such a slot is not open to a holder of another company,
+  who cannot decide it.
 - An entry that names another [`organization`](#cross-org-approvers), on a request
   that is still open, is not looked up by company. A `position:<name>` slot it left
   stays open to every holder in the request's organization, also where the step

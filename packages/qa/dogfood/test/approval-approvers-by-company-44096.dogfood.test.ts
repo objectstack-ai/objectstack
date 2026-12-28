@@ -38,7 +38,7 @@ const app = defineStack({
       { id: 'start', type: 'start', label: 'On Create', config: { objectName: QUOTE, triggerType: 'record-after-create' } },
       {
         id: 'manager', type: 'approval', label: 'Sales manager',
-        config: { approvers: [{ type: 'position', value: 'abc_manager' }], behavior: 'first_response', lockRecord: false },
+        config: { approvers: [{ type: 'position', value: 'abc_manager' }], behavior: 'first_response', lockRecord: false, recallBy: 'record_editors' },
       },
       { id: 'approved', type: 'end', label: 'Approved' },
       { id: 'rejected', type: 'end', label: 'Rejected' },
@@ -172,6 +172,23 @@ describe('[#44096] a position\'s approvers, by the company of the record', () =>
     await refused('east', asked);
     expect(await meets('south', asked)).toEqual(ASKED);
     await approved('south', asked);
+  });
+
+  it('being asked through the position is no right to recall the request; an edit right on the record is, in either company', async () => {
+    const asked = await quote('south-rep', 'a quote nobody edits but its owner');
+    const recall = async (person: Person) => (await stack.apiAs(token[person], 'POST', `/approvals/requests/${asked.request}/recall`, {})).status;
+    const status = async () => (await ql.findOne('sys_approval_request', { where: { id: asked.request }, ...SYS })).status;
+    expect(await meets('south', asked)).toEqual(ASKED);
+    expect([await recall('south'), await recall('east'), await status()]).toEqual([403, 404, 'pending']);
+
+    await ql.insert('sys_record_share', {
+      object_name: QUOTE, record_id: asked.record, recipient_type: 'user', recipient_id: id.east, access_level: 'edit',
+      source: 'manual', organization_id: organization,
+    }, SYS);
+    const served = (await (await stack.apiAs(token.east, 'GET', `/approvals/requests/${asked.request}`)).json()) as any;
+    expect((served.data ?? served).viewer).toMatchObject({ can_act: false, can_recall_as_editor: true });
+    await refused('east', asked);
+    expect([await recall('south'), await recall('east'), await status()]).toEqual([403, 200, 'recalled']);
   });
 
   it('⭐ with no manager in the company the one above is asked, and with no company the top of the group', async () => {
