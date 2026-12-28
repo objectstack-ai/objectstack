@@ -2623,11 +2623,11 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.settings.sharingDescPublicReadWrite':
     '组织内每个用户都能查看和编辑所有记录。',
   'engine.studio.settings.sharingDescCompanyRead':
-    '记录所属公司的每个用户都能查看;只有负责人能编辑。',
+    '记录所属公司的每个用户都能查看；只有负责人能编辑。',
   'engine.studio.settings.sharingDescCompanyReadWrite':
     '记录所属公司的每个用户都能查看和编辑。',
   'engine.studio.settings.sharingDescPublicReadCompanyWrite':
-    '组织内每个用户都能查看所有记录;记录所属公司的用户能编辑。',
+    '组织内每个用户都能查看所有记录；记录所属公司的用户能编辑。',
   'engine.studio.settings.sharingDescControlledByParent':
     '谁能看到这条记录,跟随它所属的主记录(经主从关系)。',
   'engine.studio.settings.cbpRefusalSeveralRequiredMasters':
