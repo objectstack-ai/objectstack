@@ -82,6 +82,7 @@ import { TenantLayer0VerdictSchema } from '@objectstack/spec/security';
 import { isCapabilityGatedStoredMetadataType } from '@objectstack/metadata-core';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { isFederatedObject } from './federated-object.js';
+import { MiddlewareAndContextFacet } from './engine-middleware-and-context.js';
 import { carriesOwningCompany } from './owning-company-stamp.js';
 import { stripSearchCompanion } from './search-companion.js';
 import { resolveTenantFieldName, carriesOrganization } from './tenancy/system-write-organization.js';
@@ -99,7 +100,8 @@ export interface RealtimePublishHost {
   readonly realtimeService: ObjectQL['realtimeService'];
   readonly logger: ObjectQL['logger'];
   readonly _registry: ObjectQL['_registry'];
-  systemWriteOrganization: ObjectQL['systemWriteOrganization'];
+  find: ObjectQL['find'];
+  resolveEnginePosture: ObjectQL['resolveEnginePosture'];
 }
 
 /**
@@ -408,13 +410,21 @@ function bulkEventOrganizationId(recordedVerdict: unknown): string | undefined {
  * Every row of a tenant-scoped object then belongs to it, whoever made the
  * write. `undefined` in every other case.
  *
- * The answer is the engine's own `systemWriteOrganization`, the predicate that
- * decides whose organization a system insert is stamped with, so an event and
- * a new row never disagree about it. It derives nothing under a walled posture
- * and nothing where several organizations exist: the caller's active
- * organization is not consulted, because it says nothing about the rows. Its
- * count is memoised and dropped when an organization is written, so an event
- * does not buy a read.
+ * The answer is the body of the engine's own `systemWriteOrganization`, the
+ * predicate that decides whose organization a system insert is stamped with. It
+ * derives nothing under a walled posture and nothing where several
+ * organizations exist: the caller's active organization is not consulted,
+ * because it says nothing about the rows.
+ *
+ * The organizations are counted when the event is published: the body runs over
+ * a host with no memo, and the insert's own memo is neither read nor written.
+ * ⛔ Never the memo here. It is dropped only by an organization written through
+ * this engine, and an organization can be created through another one over the
+ * same database. The price is one read of at most two ids per event, on the
+ * writer's path like the publish itself, and only where no verdict named an
+ * organization and the posture is `single` (a walled posture is refused before
+ * the read). It runs in the write's own transaction, an explicit one included,
+ * so it never waits for a second connection.
  *
  * Only for an object whose rows the engine scopes to an organization, by the
  * two tests the insert asks: a federated object's rows are the remote's, and an
@@ -424,13 +434,21 @@ function bulkEventOrganizationId(recordedVerdict: unknown): string | undefined {
  * stored already and the event is still true without the key.
  */
 async function soleInstallOrganizationId(
-  host: Pick<RealtimePublishHost, 'logger' | '_registry' | 'systemWriteOrganization'>,
+  host: Pick<RealtimePublishHost, 'logger' | '_registry' | 'find' | 'resolveEnginePosture'>,
   object: string,
+  transaction: ExecutionContext['transaction'],
 ): Promise<string | undefined> {
   const objectSchema = host._registry.getObject(object);
   if (isFederatedObject(objectSchema as any) || !resolveTenantFieldName(objectSchema)) return undefined;
   try {
-    const decision = await host.systemWriteOrganization();
+    const find: ObjectQL['find'] = (name, query) =>
+      host.find(name, transaction === undefined ? query : { ...query, context: { ...query?.context, transaction } });
+    const decision = await MiddlewareAndContextFacet.systemWriteOrganization.call({
+      _registry: host._registry,
+      resolveEnginePosture: () => host.resolveEnginePosture(),
+      probeInstallOrganizations: () =>
+        MiddlewareAndContextFacet.probeInstallOrganizations.call({ _registry: host._registry, find, organizationProbeMemo: undefined }),
+    });
     return decision.kind === 'derived' ? eventOrganizationValue(decision.organizationId) : undefined;
   } catch (error) {
     host.logger.warn(
@@ -596,20 +614,20 @@ export async function publishDataEvent(
  * [#15225 / #15813] `organizationId` — the ONE organization the tenant
  * wall named for this batch, read off the Layer 0 verdict the enforcement
  * layer RECORDED on the operation context ({@link OperationContext.tenantLayer0Verdict})
- * — ⛔ no second query on the publish path, and ⛔ no re-derivation of the
+ * — ⛔ no query for the rows' organization, and ⛔ no re-derivation of the
  * wall from posture, context or schema (the #15706 mirror) — and OMITTED
  * whenever the producer cannot assert one. See {@link bulkEventOrganizationId}
  * for what is read, what is deliberately not, and for why `absent` here
  * means "not asserted", not the per-record "belongs to no organization".
  * Under `single` there is no wall to name one, and the install's only
- * organization is named ({@link soleInstallOrganizationId}).
+ * organization is named, counted at this moment ({@link soleInstallOrganizationId}).
  *
  * Same two disciplines as the per-record twin: validate before publish, and
  * never throw — a realtime transport problem must not roll back a committed
  * write.
  */
 export async function publishBulkDataEvent(
-  this: Pick<RealtimePublishHost, 'realtimeService' | 'logger' | '_registry' | 'systemWriteOrganization'>,
+  this: Pick<RealtimePublishHost, 'realtimeService' | 'logger' | '_registry' | 'find' | 'resolveEnginePosture'>,
   action: 'updated' | 'deleted',
   object: string,
   input: { matched: unknown; context?: ExecutionContext; tenantLayer0Verdict?: unknown },
@@ -643,12 +661,13 @@ export async function publishBulkDataEvent(
     const userId = eventUserId(input.context);
     // [#15225 / #15813] The organization the WALL named for the whole batch
     // — read off the verdict the wall RECORDED on the operation, never off
-    // a row (there is none), never the context, never the posture (the
-    // mirror #15706 deleted). Omitted, never `''`/`undefined`, because
-    // absence has exactly one spelling in the schema. Where no wall named one,
-    // a `single` install with one organization names that one.
+    // a row (there is none), and never worked out again from the context or
+    // the posture (the mirror #15706 deleted). Omitted, never `''`/`undefined`,
+    // because absence has exactly one spelling in the schema. Only where no
+    // wall named one is the posture asked: a `single` install with exactly one
+    // organization names that one.
     const organizationId =
-      bulkEventOrganizationId(input.tenantLayer0Verdict) ?? (await soleInstallOrganizationId(this, object));
+      bulkEventOrganizationId(input.tenantLayer0Verdict) ?? (await soleInstallOrganizationId(this, object, input.context?.transaction));
     const event: BulkDataEvent = BulkDataEventSchema.parse({
       id: generateEventUuid(),
       type: `data.records.${action}`,

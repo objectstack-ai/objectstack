@@ -2524,7 +2524,7 @@ export class ObjectQL implements IObjectQLEngine {
     const host: ThisParameterType<typeof publishBulkDataEvent> = {
       get realtimeService() { return readRealtimeService(); },
       get logger() { return readLogger(); },
-      get _registry() { return readRegistry(); }, systemWriteOrganization: () => this.systemWriteOrganization(),
+      get _registry() { return readRegistry(); }, find: (...a) => this.find(...a), resolveEnginePosture: () => this.resolveEnginePosture(),
     };
     return publishBulkDataEvent.call(host, action, object, input);
   }

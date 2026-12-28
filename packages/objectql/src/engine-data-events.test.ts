@@ -1128,6 +1128,84 @@ describe('#15225 / #15813 — a published BulkDataEvent names the organization t
       expect(hasOrgKey()).toBe(false);
     });
 
+    it('an organization created through another engine over the same database is counted: ABSENT', async () => {
+      const { driver } = makeStubDriver();
+      const boot = async () => {
+        const one = new ObjectQL();
+        one.registerDriver(driver, true);
+        await one.init();
+        one.registry.registerObject(invoice);
+        one.registry.registerObject(organization as any);
+        one.setTenancyPostureProvider(() => 'single');
+        return one;
+      };
+      engine = await boot();
+      engine.setRealtimeService(realtime);
+      const other = await boot();
+      const organizationReads = vi.spyOn(driver, 'find');
+      const reads = () => organizationReads.mock.calls.filter(([name]) => name === 'sys_organization').length;
+
+      await organizations(ACTIVE_ORG);
+      // An insert that carries no organization fills this engine's own memo.
+      await engine.insert('invoice', { amount: '1', status: 'open' }, { context: { isSystem: true } } as any);
+      published.length = 0;
+      await sweepUpdate(member);
+      expect(bulkEvent().organizationId).toBe(ACTIVE_ORG);
+
+      await other.insert('sys_organization', { id: OTHER_ORG, name: OTHER_ORG }, { context: { isSystem: true } } as any);
+      await other.insert('invoice', { amount: '2', status: 'open', organization_id: OTHER_ORG }, { context: sysCtx } as any);
+      published.length = 0;
+      const before = reads();
+      await sweepUpdate(member);
+      await sweepDelete(member);
+
+      expect(published.map((e) => e.type)).toEqual(['data.records.updated', 'data.records.deleted']);
+      for (const i of [0, 1]) {
+        expect(bulkEvent(i).matched).toBe(2);
+        expect(hasOrgKey(i)).toBe(false);
+      }
+      expect(reads() - before, 'one count per event').toBe(2);
+    });
+
+    it('the count runs in the write’s own transaction, and a named verdict or a walled posture asks for none', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      const find = vi.spyOn(engine, 'find');
+      const counts = () => find.mock.calls.filter(([name]) => name === 'sys_organization');
+      const transaction = { handle: 'trx' };
+
+      await sweepUpdate({ ...member, transaction });
+      expect(counts()).toEqual([
+        ['sys_organization', { fields: ['id'], limit: 2, context: { isSystem: true, transaction } }],
+      ]);
+
+      find.mockClear();
+      recorded = { kind: 'organization', organizationId: ACTIVE_ORG };
+      await sweepUpdate(member);
+      recorded = NOT_SET;
+      engine.setTenancyPostureProvider(() => 'isolated');
+      await sweepUpdate(member);
+      expect(counts()).toEqual([]);
+    });
+
+    it('a federated object, whose rows are the remote’s: ABSENT, with exactly one organization here', async () => {
+      await organizations(ACTIVE_ORG);
+      await rows();
+      const local = engine.registry.getObject('invoice') as any;
+      const getObject = engine.registry.getObject.bind(engine.registry);
+      await sweepUpdate(member);
+      expect(bulkEvent().organizationId).toBe(ACTIVE_ORG);
+
+      vi.spyOn(engine.registry, 'getObject').mockImplementation(((name: string) =>
+        name === 'invoice' ? { ...local, external: { remoteName: 'invoices', writable: true } } : getObject(name)) as any);
+      published.length = 0;
+      await sweepUpdate(member);
+
+      expect(published).toHaveLength(1);
+      expect(bulkEvent().matched).toBe(2);
+      expect(hasOrgKey()).toBe(false);
+    });
+
     it('no organization, and an object not scoped to one: ABSENT', async () => {
       await engine.insert('invoice', [{ amount: '1', status: 'open', organization_id: ACTIVE_ORG }], { context: sysCtx } as any);
       published.length = 0;
@@ -1147,7 +1225,11 @@ describe('#15225 / #15813 — a published BulkDataEvent names the organization t
     it('a count that cannot be read is reported, and the event is still published, ABSENT', async () => {
       await organizations(ACTIVE_ORG);
       await rows();
-      vi.spyOn(engine, 'systemWriteOrganization').mockRejectedValue(new Error('connection reset'));
+      const find = engine.find.bind(engine);
+      vi.spyOn(engine, 'find').mockImplementation(async (name: string, query?: any) => {
+        if (name === 'sys_organization') throw new Error('connection reset');
+        return find(name, query);
+      });
 
       await sweepUpdate(member);
 

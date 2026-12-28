@@ -882,6 +882,19 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       }
     });
 
+    it('a job’s bulk write records nothing, with a declared organization and with none', async () => {
+      for (const context of [appAuthoredSystemContext('job'), appAuthoredSystemContext('job', { tenantId: 'org_a' })]) {
+        for (const operation of ['update', 'delete']) {
+          const deps = depsFor(ORG_A);
+          const opCtx = bulk(operation, context);
+          await applyAppAutomationOrganizationWall(opCtx, deps);
+          expect(opCtx.tenantLayer0Verdict).toBeUndefined();
+          expect(opCtx.ast.where).toEqual({ a: 1 });
+          expect(deps.callerLayer0).not.toHaveBeenCalled();
+        }
+      }
+    });
+
     it('a scheduled run keeps the record while the rows stay, and loses it when a before-hook changes their organization; nothing is refused', async () => {
       for (const [images, kept] of [
         [[{ id: 't_1', organization_id: 'org_a' }, { id: 't_2', organization_id: 'org_a' }], true],
