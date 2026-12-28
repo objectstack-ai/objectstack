@@ -3202,8 +3202,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
       } else if (!editingId) {
         result = await submitInternal(loaded.object, payload, null, channel);
       } else if (Object.keys(payload).length === 0) {
-        // Nothing was changed, so nothing is written and nothing is reported
-        // as saved; the form goes where a submit of this record goes.
+        // Nothing was changed: nothing is written, and no save is reported.
         wrote = false;
         result = { record: loaded.record };
       } else {
@@ -3250,6 +3249,24 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               mode: editingId ? 'edit' : 'create',
             });
       if (wrote) toast.success(confirmation, { id: outcomeToastId });
+      // The record as this submit left it. A form that stays open compares its
+      // next save with this, not with the first read, or a value put back to
+      // what it was at first would read as unchanged and never be sent.
+      let record = loaded.record;
+      if (editingId && record && wrote) {
+        const saved = unwrapTransportEnvelope(result)?.record;
+        record = {
+          ...record,
+          ...payload,
+          ...(saved && typeof saved === 'object' ? (saved as Record<string, unknown>) : {}),
+        };
+        setLoaded({ ...loaded, record });
+      }
+      // These two leave the person on the form, so a submit that had nothing to
+      // write says so; every other behaviour takes them on, as after a save.
+      if (!wrote && (behavior.kind === 'continue' || behavior.kind === 'next-record')) {
+        toast.info(t('detail.fieldHistoryNone'), { id: outcomeToastId });
+      }
       // Behaviour after submit
       switch (behavior.kind) {
         case 'created-record': {
@@ -3300,7 +3317,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
             // the very blank we refused to send into a URL. The server echo
             // below still supplies the value the producer resolved. An edit's
             // payload is its changes alone, so the record it changed is under it.
-            ...(loaded.record ?? {}),
+            ...(record ?? {}),
             ...payload,
             ...(written && typeof written === 'object' ? (written as Record<string, unknown>) : {}),
             ...(writtenId ? { id: writtenId } : {}),
@@ -3322,15 +3339,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         case 'continue': {
           // Reset values so the user can submit again. On an edit form that
           // means back to the record as this submit left it — NOT to blank,
-          // which would stage a wipe of every field on the next save, and not
-          // to the first read, which the next save is no longer compared with.
-          const saved = unwrapTransportEnvelope(result)?.record;
-          const record = loaded.record && {
-            ...loaded.record,
-            ...payload,
-            ...(saved && typeof saved === 'object' ? (saved as Record<string, unknown>) : {}),
-          };
-          if (record) setLoaded({ ...loaded, record });
+          // which would stage a wipe of every field on the next save.
           setValues(readPrefill(allFields, search, record, loaded.form?.defaults));
           // A wizard starts over from its first step, as the app's wizard does.
           setWizardStep(0);

@@ -23,7 +23,7 @@ import { FormPage, type FormPageMode } from './FormPage';
 // here pays that load at collection, outside every case's wait.
 import '../specApiSchemas';
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }));
 
 type Row = Record<string, unknown>;
 interface Write { method: string; url: string; ifMatch: string | null; contentType: string | null; body: Row }
@@ -122,6 +122,7 @@ beforeEach(() => {
   createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
   vi.stubGlobal('fetch', server());
   vi.mocked(toast.success).mockClear();
+  vi.mocked(toast.info).mockClear();
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -204,8 +205,19 @@ describe('objectstack#46618: what an edit sends', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('a form that stays open saves again on its own last version, also back to the first value', async () => {
-    vi.stubGlobal('fetch', server({ ...FORM, submitBehavior: { kind: 'continue' } }));
+  it.each(['continue', 'next-record'])('a form that stays open (%s) says that nothing was changed', async (kind) => {
+    vi.stubGlobal('fetch', server({ ...FORM, submitBehavior: { kind } }));
+    open();
+    await screen.findByLabelText(/Title/);
+    await submit();
+
+    await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(1));
+    expect(writes).toEqual([]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it.each(['continue', 'next-record'])('a form that stays open (%s) saves again on its own last version, also back to the first value', async (kind) => {
+    vi.stubGlobal('fetch', server({ ...FORM, submitBehavior: { kind } }));
     open();
     await retype(/Title/, 'Mine');
     await submit();
