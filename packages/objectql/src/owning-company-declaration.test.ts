@@ -77,7 +77,7 @@ describe('[ADR-0117] the registry and the owning company', () => {
   });
 
   describe("[ADR-0120, note of 2026-12-27] unique: 'company'", () => {
-    const STOCK: Body = { name: 'stock', label: 'Stock', ownership: 'business_unit', sharingModel: 'public_read', fields: { code: { type: 'text', label: 'Code' } } };
+    const STOCK: Body = { name: 'stock', label: 'Stock', ownership: 'org', sharingModel: 'public_read', fields: { code: { type: 'text', label: 'Code' } } };
     const number = (unique: unknown) => ({ erp_ref: { type: 'text', label: 'ERP number', unique } });
     let error: ReturnType<typeof vi.spyOn>;
     beforeEach(() => { error = vi.spyOn(console, 'error').mockImplementation(() => {}); });
