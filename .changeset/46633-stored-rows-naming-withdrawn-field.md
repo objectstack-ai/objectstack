@@ -15,7 +15,7 @@ The platform no longer adds that field to objects. A stored row rule on it match
 - The report has a new list, `retiredFieldReferences` under `--json` and in the answer of `POST /api/v1/meta/_migrate-stored`. Each entry has the row's `id`, `type`, `name`, `organizationId`, `packageId` and `state`, and the `field`, `path`, `object` and `status` of the place. `status` is `missing` when the object does not have the field and `unread` when the object could not be resolved.
 - An object that declares a field of that name itself is never listed.
 - No run rewrites these rows. Use the unit field your app declares, or declare the field on the object.
-- **A run that was green can now exit `1`**, and `clean` is then `false`, until each listed row is corrected. A flow expression on a record whose object the flow does not name does not count while some object has the field.
+- **A run that was green can now exit `1`**, and `clean` is then `false`, until each listed row is corrected. A flow expression on a record whose object the flow does not name is listed as `unread` and does not count: it may read a payload that carries the name.
 - At start, a server logs one warning with the number of places in active rows and the command that lists them. It logs nothing when there are none, and reads nothing more from the database for it.
 
-New exports: `WITHDRAWN_SYSTEM_FIELD_NAMES` from `@objectstack/metadata-core`, the type `StoredRetiredFieldReference` from `@objectstack/metadata-protocol`, and the optional `StoredMigrationReport.retiredFieldReferences`.
+New exports: `WITHDRAWN_SYSTEM_FIELD_NAMES` from `@objectstack/metadata-core`, the function `retiredFieldReferenceIsOpen` and the type `StoredRetiredFieldReference` from `@objectstack/metadata-protocol`, and the optional `StoredMigrationReport.retiredFieldReferences`.

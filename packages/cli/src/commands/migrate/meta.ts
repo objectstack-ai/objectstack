@@ -2164,7 +2164,7 @@ export default class MigrateMeta extends Command {
         );
       }
 
-      const { formatStoredMigrationReport, storedMigrationClean } =
+      const { formatStoredMigrationReport, retiredFieldReferenceIsOpen, storedMigrationClean } =
         await import('@objectstack/metadata-protocol');
 
       // No `canonicalizeFlow` is threaded from here. The automation engine
@@ -2285,8 +2285,7 @@ export default class MigrateMeta extends Command {
         }
         // The same for a row rule, view or flow that names a field the platform
         // no longer adds: listed above with its place, and nothing rewrites it.
-        const retired = (report.retiredFieldReferences ?? [])
-          .filter((r) => r.status === 'missing' || r.object !== null).length;
+        const retired = (report.retiredFieldReferences ?? []).filter(retiredFieldReferenceIsOpen).length;
         if (retired > 0) {
           printError(
             `${retired} place(s) in stored row rules, views or flows name a field the platform no longer adds. `

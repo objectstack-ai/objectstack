@@ -70,11 +70,11 @@ const READ_TYPES: ReadonlySet<string> = new Set(['permission', 'view', 'flow', '
 
 /**
  * Must a person act on this place? Everything but a flow expression whose
- * record the flow does not name while some object does have the field: that one
- * may be right as it stands, and nothing could ever take it off the list.
+ * record the flow does not name: it may read a payload that carries the name,
+ * so it may be right as it stands, and only a rename could take it off the list.
  */
-export function retiredFieldReferenceIsOpen(place: Pick<RetiredFieldPlace, 'object' | 'status'>): boolean {
-  return place.status === 'missing' || place.object !== null;
+export function retiredFieldReferenceIsOpen(place: Pick<RetiredFieldPlace, 'object'>): boolean {
+  return place.object !== null;
 }
 
 /**
@@ -180,7 +180,6 @@ function rowCount(references: readonly StoredRetiredFieldReference[]): number {
 }
 
 function objectPhrase(object: string | null): string {
-  if (object === null) return 'a record, and no object here has the field';
   return object === '*' ? 'every object, and none here has the field' : `\`${object}\``;
 }
 
@@ -447,13 +446,10 @@ class PlaceFinder {
   }
 
   private judge(object: string | undefined): Pick<RetiredFieldPlace, 'object' | 'status'> | undefined {
-    if (object === undefined || object === '*') {
-      // No object is named. Where none here has the field the answer is known all
-      // the same. Where one has it, a rule over every object works there and
-      // matches nothing elsewhere, as it did before.
-      if (!this.someObjectHasField()) return { object: object ?? null, status: 'missing' };
-      return object === '*' ? undefined : { object: null, status: 'unread' };
-    }
+    if (object === undefined) return { object: null, status: 'unread' };
+    // Where one object has the field, a rule over every object works there and
+    // matches nothing elsewhere, as it did before.
+    if (object === '*') return this.someObjectHasField() ? undefined : { object, status: 'missing' };
     const fields = servedFields(this.objects.getObject(object));
     if (fields === undefined) return { object, status: 'unread' };
     return hasOwn(fields, this.field) ? undefined : { object, status: 'missing' };

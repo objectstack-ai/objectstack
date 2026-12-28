@@ -1504,7 +1504,7 @@ describe('migrateStoredMetadata — a row that names a field the platform no lon
         expect(formatStoredMigrationReport(report).join('\n')).toContain('were NOT judged');
     });
 
-    it('stays clean for the one place no edit could clear: a flow record of an unnamed object', () => {
+    it('stays clean for the one place that may be right: a flow record of an unnamed object', () => {
         const row = { id: 'r', type: 'flow', name: 'f', organizationId: null, packageId: null, state: 'active' as const };
         const report = {
             apply: false, protocol: '19.0.0', scanned: 1, canonical: 1, pending: 0, rewritten: 0, skipped: 0, failed: 0,

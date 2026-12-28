@@ -336,6 +336,7 @@ export type {
   StoredViewAllFieldsReview,
 } from './stored-migration.js';
 export type { StoredOwnFieldRow } from './stored-own-field-rows.js';
+export { retiredFieldReferenceIsOpen } from './stored-retired-fields.js';
 export type { StoredRetiredFieldReference } from './stored-retired-fields.js';
 
 export {

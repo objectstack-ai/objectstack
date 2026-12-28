@@ -163,10 +163,10 @@ describe('flows', () => {
     })).toEqual([]);
   });
 
-  it('says a record whose object the flow does not name was not judged while some object has the field', () => {
+  it('says a record whose object the flow does not name was not judged, whether or not an object has the field', () => {
     const body = flow(start({ condition: `record.${F} != null` }));
     expect(places('flow', body)).toEqual(['nodes[0].config.condition null unread']);
-    expect(places('flow', body, reader(['task']))).toEqual(['nodes[0].config.condition null missing']);
+    expect(places('flow', body, reader(['task']))).toEqual(['nodes[0].config.condition null unread']);
   });
 });
 

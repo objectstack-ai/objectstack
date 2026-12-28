@@ -392,8 +392,8 @@ export interface StoredViewAllFieldsReview {
  * reason an INVALID row does: a row rule on such a field matches no record, and
  * a green run would hide that. A person fixes the row and the next run is
  * clean. The one listed place that does not is a flow expression whose record
- * the flow does not name while some object has the field: it may be right, and
- * no edit could take it off the list ({@link retiredFieldReferenceIsOpen}).
+ * the flow does not name: it may read a payload that carries the name, and only
+ * a rename could take it off the list ({@link retiredFieldReferenceIsOpen}).
  */
 export function storedMigrationClean(report: StoredMigrationReport): boolean {
   // `?? 0`: a report from a protocol older than the field (the CLI reads the
