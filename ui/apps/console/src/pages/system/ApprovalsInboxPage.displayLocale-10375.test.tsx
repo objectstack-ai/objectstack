@@ -165,7 +165,7 @@ describe('ApprovalsInboxPage — the past-30-days date follows the display local
     const calls = await recordLocaleArgumentsAsync(async () => {
       await queueCell('de-CH', OLD);
     });
-    const dates = calls.filter((c) => c.api === 'Date.prototype.toLocaleDateString');
+    const dates = calls.filter((c) => c.api === 'Intl.DateTimeFormat' || c.api.startsWith('Date.prototype.'));
     expect(dates.length, `saw: ${JSON.stringify(calls).slice(0, 2000)}`).toBeGreaterThan(0);
     expect(dates.every((c) => c.locale === 'de-CH'), `saw: ${JSON.stringify(dates)}`).toBe(true);
     expect(calls.filter(isMachineLocale), 'these call sites formatted in the machine locale').toEqual([]);

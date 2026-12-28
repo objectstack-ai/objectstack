@@ -157,6 +157,8 @@ function inZone(timeZone: string | undefined): Intl.DateTimeFormatOptions {
 }
 
 const faceFormats = new Map<string, Intl.DateTimeFormat>();
+/** The constructor {@link faceFormats} were built with. */
+let faceFormatsBuiltBy: typeof Intl.DateTimeFormat | undefined;
 
 /** The viewer's wall clock at `date`, as the instant at which UTC's clock says the same. */
 function viewerClockAsUtc(date: Date): Date {
@@ -173,7 +175,8 @@ function viewerClockAsUtc(date: Date): Date {
  * every time: a list draws one date per row and column, and building it costs
  * about a millisecond (objectstack#46560). The viewer's own zone is not named
  * to the formatter but read off the `Date`, so no kept formatter holds a zone
- * the machine has since left.
+ * the machine has since left. A runtime whose `Intl.DateTimeFormat` is replaced
+ * (a polyfill, an instrument that records what it is asked) is asked anew.
  */
 function writeFace(
   date: Date,
@@ -181,6 +184,10 @@ function writeFace(
   locale: string | undefined,
   face: Omit<Intl.DateTimeFormatOptions, 'timeZone'>,
 ): string {
+  if (faceFormatsBuiltBy !== Intl.DateTimeFormat) {
+    faceFormats.clear();
+    faceFormatsBuiltBy = Intl.DateTimeFormat;
+  }
   const key = JSON.stringify([locale ?? '', timeZone ?? '', face]);
   let format = faceFormats.get(key);
   if (!format) {
