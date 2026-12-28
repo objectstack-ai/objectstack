@@ -630,10 +630,14 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
   // defaults folded in below: `previous` must be the row as the server last
   // stored it, not "the row plus what a blank column would default to". It is
   // also the from-state a `state_machine` select narrows by (#25933).
+  // A form that edits one line is handed the stored line by its host: it has no
+  // `recordId`, so it reads and saves nothing itself (objectstack#46430).
   const previousValues =
-    schema.mode === 'edit' && schema.recordId && initialData && typeof initialData === 'object'
-      ? (initialData as Record<string, any>)
-      : undefined;
+    schema.mode !== 'edit'
+      ? undefined
+      : schema.recordId && initialData && typeof initialData === 'object'
+        ? (initialData as Record<string, any>)
+        : (schema as LineHeaderHandoff).storedLine;
   // objectui#11000 — why `gateFields` locked every field, when the lock is the
   // form-wide one: the affordance for the mode is closed. Rendered above the
   // fields by `ClosedAffordanceNotice`.
