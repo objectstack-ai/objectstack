@@ -247,8 +247,7 @@ export {
   unsupportedFilterError, withheldFilterDiagnosticOf, withheldFilterError,
 } from './sql-driver-top-level.js';
 // [#29520 codemod] Class head: dialect probes, logger, configuration: the methods of the same names below hand the bodies what they read (`ClassHeadHost`).
-import { withReportedConnectFailure } from './pg-connect-attempt.js';
-import { ClassHeadFacet } from './sql-driver-class-head.js';
+import { ClassHeadFacet, withReportedConnectFailure } from './sql-driver-class-head.js';
 // [#29520 codemod] Lifecycle: the methods of the same names below hand the bodies what they read (`LifecycleHost`).
 import { LifecycleFacet } from './sql-driver-lifecycle.js';
 // [#29520 codemod] CRUD — IDataDriver core: the methods of the same names below hand the bodies what they read (`CrudHost`).

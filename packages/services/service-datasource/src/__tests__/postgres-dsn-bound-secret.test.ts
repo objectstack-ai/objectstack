@@ -92,6 +92,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// The factory loads the driver on demand; its first load is paid here, not inside a clocked case.
+import '@objectstack/driver-sql';
 import {
   createDefaultDatasourceDriverFactory,
   POSTGRES_DSN_PARAMETERS,
