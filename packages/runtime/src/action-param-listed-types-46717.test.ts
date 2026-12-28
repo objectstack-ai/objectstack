@@ -73,7 +73,7 @@ describe('[#46717] the listed type is the type the run accepts, for every field 
         }
     });
 
-    it('CONTROL — the walk sees every kind, and `OPEN` names no type that is closed', () => {
+    it('the walk sees every kind, and `OPEN` names no type that is closed', () => {
         expect(new Set(EVERY.map(([type, multiple]) => listedRow(type, multiple).type))).toEqual(new Set(WORDS));
         expect(FieldType.options.filter((type) => acceptedKinds(type).length > 1).sort()).toEqual(Object.keys(OPEN).sort());
     });
