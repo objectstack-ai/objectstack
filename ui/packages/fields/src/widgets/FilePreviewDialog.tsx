@@ -936,7 +936,7 @@ export function FilePreviewDialog({
     tooLargeByDeclaration ||
     state.status === 'tooLarge' ||
     state.status === 'blocked' ||
-    (state.status === 'door' && state.refusal !== 'converterBusy') ||
+    (state.status === 'door' && state.refusal !== 'converterBusy' && state.refusal !== 'limitReached') ||
     ((kind === 'pdf' || kind === 'office') && state.status === 'ready' && undrawable === state.url);
   let body: React.ReactNode;
   if (access === 'checking' && state.status === 'error') {
