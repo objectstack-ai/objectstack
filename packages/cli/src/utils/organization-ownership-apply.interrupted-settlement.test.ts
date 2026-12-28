@@ -23,6 +23,7 @@ import {
 
 // Pay the first load of what the source under test reaches through dynamic
 // `import()`s at MODULE LOAD, outside the clocked cases.
+import '@objectstack/cloud-connection';
 import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
 import '@objectstack/metadata-protocol';
@@ -31,6 +32,7 @@ import '@objectstack/plugin-security';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+import '@objectstack/spec/migrations';
 
 const ORG = 'org_default';
 const PKG = 'com.example.app';

@@ -34,6 +34,10 @@
  *     with a table put back in the v17 shape, so the guard decides on the
  *     marker and not on columns — and serves the declared rules.
  *
+ *  3. The certified file with two settled clones beside their declarations: the
+ *     plan and `--apply` say the same of both, and `--apply` finishes the one
+ *     the database proves.
+ *
  * The same verdict without a boot — the blocking, the checkpointed re-run and
  * the seeding legs, and a host departure of the same id that still blocks — is
  * `utils/organization-ownership-apply.declared-rule-mirrors.test.ts`.
@@ -41,9 +45,9 @@
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import Database from 'better-sqlite3';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ORGANIZATION_OWNERSHIP_MIGRATION_ID } from '@objectstack/spec/system';
 import { bootStack } from '@objectstack/verify';
@@ -161,6 +165,28 @@ async function run(args: string[]): Promise<{ payload: any; exitCode: number }> 
     process.exitCode = savedExit;
     vi.restoreAllMocks();
   }
+}
+
+/** Every file under `root`: a SQLite file as its schema and every row, any other by its bytes. */
+function everythingIn(root: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    const key = relative(root, path);
+    if (!entry.name.endsWith('.db')) {
+      out[key] = readFileSync(path, 'base64');
+      continue;
+    }
+    const db = new Database(path, { readonly: true });
+    try {
+      const schema = db.prepare('SELECT type, name, sql FROM sqlite_master ORDER BY type, name').all() as Array<{ type: string; name: string }>;
+      out[key] = { schema, rows: schema.filter((s) => s.type === 'table').map((s) => [s.name, db.prepare(`SELECT * FROM "${s.name}"`).all()]) };
+    } finally {
+      db.close();
+    }
+  }
+  return out;
 }
 
 describe('os migrate organization-ownership on a database whose packages declare sharing rules', () => {
@@ -299,5 +325,75 @@ describe('os migrate organization-ownership on a database whose packages declare
     } finally {
       await served.stop();
     }
+  }, CASE_TIMEOUT_MS);
+
+  it('on the certified file, plan and --apply say the same of two settled clones: one is finished, the other only reported', async () => {
+    // The case above put this column back for the boot guard; the ceremony dropped it.
+    sql('ALTER TABLE sys_job DROP COLUMN organization_id');
+    const clone = (id: string, name: string, packageId: string | null) =>
+      sql(
+        'INSERT INTO sys_sharing_rule (id, organization_id, name, label, object_name, criteria_json, recipient_type, recipient_id, access_level, ' +
+          `active, managed_by, customized, package_id) SELECT ?, organization_id, ?, ?, object_name, criteria_json, recipient_type, recipient_id, ` +
+          `access_level, 1, 'admin', 0, ? FROM sys_sharing_rule WHERE id = 'rule_organization'`,
+        id, name, name, packageId,
+      );
+    clone('rule_clone_1', `${DECLARED[0]}_custom`, 'com.test.declared_rule_mirrors');
+    clone('rule_clone_2', `${DECLARED[1]}_custom`, null);
+    // The lifecycle-classed objects have a database of their own, so the plan reads two.
+    const telemetry = new Database(join(dir, 'telemetry.db'));
+    telemetry.exec(`CREATE TABLE sys_audit_log (id TEXT PRIMARY KEY, object_name TEXT, record_id TEXT, old_value TEXT, new_value TEXT);
+      INSERT INTO sys_audit_log (id, object_name, record_id) VALUES ('aud_1', 'crm_deal', 'deal_1')`);
+    telemetry.close();
+    process.env.OS_TELEMETRY_DB = join(dir, 'telemetry.db');
+    const planFile = join(dir, 'plan-2.json');
+    const planArgs = ['--dev', '--database-url', `file:${file}`, '--json', '--out'];
+    const before = everythingIn(dir);
+    let plan: Awaited<ReturnType<typeof run>>;
+    let unloadable: Awaited<ReturnType<typeof run>>;
+    let outside: Awaited<ReturnType<typeof run>>;
+    try {
+      plan = await run([...planArgs, planFile]);
+      // The plan's boots — the one that holds the declarations among them — wrote the plan file and nothing else.
+      const { 'plan-2.json': written, ...after } = everythingIn(dir);
+      expect(written).toBeDefined();
+      expect(after).toEqual(before);
+
+      // A configuration that does not load, and none at all: the plan answers the rest and says this part was not checked.
+      const config = join(dir, 'objectstack.config.mjs');
+      renameSync(config, join(dir, 'kept.mjs'));
+      outside = await run([...planArgs, join(dir, 'plan-3.json')]);
+      writeFileSync(config, `throw new Error('refused by the test');\n`);
+      unloadable = await run([...planArgs, join(dir, 'plan-4.json')]);
+      renameSync(join(dir, 'kept.mjs'), config);
+    } finally {
+      delete process.env.OS_TELEMETRY_DB;
+    }
+    for (const [{ payload, exitCode }, why] of [[outside, /no objectstack\.config\.ts/], [unloadable, /refused by the test/]] as const) {
+      expect(payload.error, JSON.stringify(payload).slice(0, 800)).toBeUndefined();
+      expect(exitCode).toBe(0);
+      expect(payload.plan.tables.length).toBe(plan.payload.plan.tables.length);
+      expect(payload.plan.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^NOT CHECKED in full: /)]));
+      expect(payload.plan.warnings.find((w: string) => w.startsWith('NOT CHECKED'))).toMatch(why);
+    }
+    expect(plan.payload.error, JSON.stringify(plan.payload).slice(0, 800)).toBeUndefined();
+    expect(plan.payload.plan.siblings).toHaveLength(1);
+    expect(plan.payload.plan.warnings.filter((w: string) => w.startsWith('NOT CHECKED'))).toEqual([]);
+    const said = plan.payload.plan.warnings.filter((w: string) => w.startsWith('sys_sharing_rule rule_clone_'));
+    expect(said).toEqual([
+      expect.stringMatching(new RegExp(`^sys_sharing_rule rule_clone_1: .*--apply switches ${DECLARED[0]} off`)),
+      expect.stringMatching(/^sys_sharing_rule rule_clone_2: .*neither is changed/),
+    ]);
+
+    const apply = await run([
+      '--dev', '--apply', '--backup-taken', '--plan-file', planFile, '--database-url', `file:${file}`, '--json',
+      '--out', join(dir, 'apply-2.json'),
+    ]);
+    expect(apply.payload.error, JSON.stringify(apply.payload).slice(0, 800)).toBeUndefined();
+    const { report } = apply.payload;
+    expect([apply.exitCode, report.complete, report.blocking]).toEqual([0, true, 0]);
+    expect(report.warnings.filter((w: string) => w.startsWith('sys_sharing_rule rule_clone_'))).toEqual(said);
+    expect(sql(`SELECT name, package_id, active FROM sys_metadata_activation WHERE metadata_type = 'sharing_rule'`)).toEqual([
+      { name: DECLARED[0], package_id: 'com.test.declared_rule_mirrors', active: 0 },
+    ]);
   }, CASE_TIMEOUT_MS);
 });

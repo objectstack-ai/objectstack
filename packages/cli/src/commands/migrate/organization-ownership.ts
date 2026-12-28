@@ -24,6 +24,7 @@ import {
   isExitSignal,
 } from '../../utils/format.js';
 import { bootSchemaStack, describeTelemetryDatabase } from '../../utils/schema-migrate.js';
+import type { SchemaMigrationComposition } from '../../utils/schema-migration-plugins.js';
 import { TELEMETRY_DATASOURCE } from '../../utils/telemetry-datasource.js';
 import { OCCUPANCY_STOP_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy } from '../../utils/sqlite-occupancy.js';
@@ -37,6 +38,7 @@ import {
   ceremonyDialectOf,
   PRIMARY_DATABASE,
   type OrganizationOwnershipPlan,
+  type PlanReader,
 } from '../../utils/organization-ownership-plan.js';
 import {
   HostFateSupplementRefusal,
@@ -59,7 +61,37 @@ import {
   type OrganizationOwnershipApplyReport,
   type ReviewedPlan,
 } from '../../utils/organization-ownership-apply.js';
-import { declaredPortsOf } from '../../utils/organization-ownership-declared-ports.js';
+import { declaredPortsOf, settledCloneWarnings } from '../../utils/organization-ownership-declared-ports.js';
+
+/** The boot every face of this command shares: schema DDL held back, on the database the flags name. */
+const bootOf = (flags: { 'database-url'?: string; json?: boolean; dev?: boolean }) => ({
+  jsonOutput: Boolean(flags.json),
+  ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
+  deferSchemaDdl: true,
+  // [#23816] A transport that cannot defer DDL boots with no schema sync instead.
+  deferredDdlUnsupported: 'skip-schema-sync' as const,
+  serveFlags: { dev: flags.dev === true },
+});
+
+/** What makes that boot hold the deployment's own declarations. */
+const SERVED_COMPOSITION = {
+  composeHostStack: true,
+  composeServedPlatform: true,
+  composeAuthGatedSecurity: true,
+  // [#44990] The served catalog holds what INSTALLED packages ship: a grant
+  // of one of their permission sets resolves here as it does there.
+  composeInstalledPackages: true,
+} as const;
+
+/** Why a served composition declares less than its deployment, or `null` when it holds all of it. */
+function undeclaredReasonOf(composition: SchemaMigrationComposition): string | null {
+  if (composition.hostConfigPath !== null && !composition.hostConfigLoaded) {
+    return `${composition.hostConfigPath} did not load (${composition.hostConfigError ?? 'no detail'})`;
+  }
+  if (!composition.servedBoot.mirrored) return 'this directory has no objectstack.config.ts and no compiled artifact, so run the plan in the deployment\'s own project directory';
+  const unread = unreadInstalledPackages(composition);
+  return unread > 0 ? `${unread} installed package(s) did not load` : null;
+}
 
 /** Who the ceremony's metadata saves name as their actor. */
 const CEREMONY_ACTOR = 'os migrate organization-ownership';
@@ -545,18 +577,29 @@ export default class OrganizationOwnershipCeremony extends Command {
       const { normalizeRows } = await import('@objectstack/metadata-protocol');
       const client = (stack.driver.config as { client?: unknown } | undefined)?.client;
       const { siblings, homeOf } = await ceremonySiblings(stack);
+      const reader: PlanReader = {
+        dialect,
+        ...(typeof client === 'string' ? { client } : {}),
+        query: async (sql, params) => normalizeRows(await exec(sql, params ? [...params] : [])),
+      };
       plan = await buildOrganizationOwnershipPlan({
-        reader: {
-          dialect,
-          ...(typeof client === 'string' ? { client } : {}),
-          query: async (sql, params) => normalizeRows(await exec(sql, params ? [...params] : [])),
-        },
+        reader,
         posture,
         database: stack.dbLabel,
         siblings: siblings.map((d) => ({ name: d.name, database: d.database, reader: d.executor })),
         homeOf,
         ...(inventory ? { inventory } : {}),
       });
+      // What `--apply` finishes or only reports, said here first.
+      plan.warnings.push(...(await settledCloneWarnings({
+        plan,
+        reader,
+        siblings,
+        declaring: async () => {
+          const served = await bootSchemaStack({ ...bootOf(flags), ...SERVED_COMPOSITION, readOnlyProbe: true });
+          return { kernel: served.kernel, incomplete: undeclaredReasonOf(served.composition), shutdown: () => served.shutdown() };
+        },
+      })));
     } catch (error: unknown) {
       if (isExitSignal(error)) throw error;
       if (error instanceof OrganizationOwnershipPlanRefusal) {
@@ -726,20 +769,7 @@ export default class OrganizationOwnershipCeremony extends Command {
     }
     let stack;
     try {
-      stack = await bootSchemaStack({
-        jsonOutput: json,
-        ...(flags['database-url'] ? { databaseUrl: flags['database-url'] } : {}),
-        deferSchemaDdl: true,
-        // [#23816] As the plan boots: no schema sync on a transport that cannot defer DDL.
-        deferredDdlUnsupported: 'skip-schema-sync',
-        composeHostStack: true,
-        composeServedPlatform: true,
-        composeAuthGatedSecurity: true,
-        // [#44990] The served catalog holds what INSTALLED packages ship: a grant
-        // of one of their permission sets resolves here as it does there.
-        composeInstalledPackages: true,
-        serveFlags: { dev: flags.dev === true },
-      });
+      stack = await bootSchemaStack({ ...bootOf(flags), ...SERVED_COMPOSITION });
     } catch (error: unknown) {
       await reservation.release();
       await refuse({ reason: 'boot-failed', detail: String((error as Error)?.message ?? error) }, String((error as Error)?.message ?? error));
