@@ -125,6 +125,8 @@ describe('the page and home skeletons (objectstack#39927)', () => {
     const [greeting, tiles, lists] = Array.from(inner.children);
     expect(greeting.children.length).toBe(2);
     expect(tiles.children.length).toBe(4);
+    // The desktop home lists the apps in its left menu (objectstack#46560).
+    expect(tiles.className).toContain('lg:hidden');
     expect(lists.children.length).toBe(2);
   });
 });

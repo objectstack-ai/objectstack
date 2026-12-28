@@ -112,9 +112,9 @@ describe('resolveLandingPath — 5. the first product app (a hidden workbench, o
     expect(resolveLandingPath(served, null)).toBe('/apps/sales');
   });
 
-  it('a workbench record that is hidden or switched off is skipped the same way', () => {
+  it('a workbench record that is hidden is skipped the same way; `active: false` does not switch it off (objectstack#46560)', () => {
     expect(resolveLandingPath([{ ...WORKBENCH, hidden: true }, SETUP, { name: 'sales' }])).toBe('/apps/sales');
-    expect(resolveLandingPath([{ ...WORKBENCH, active: false }, SETUP, { name: 'sales' }])).toBe('/apps/sales');
+    expect(resolveLandingPath([{ ...WORKBENCH, active: false }, SETUP, { name: 'sales' }])).toBe(WB);
   });
 
   it('skips the platform built-ins, hidden and switched-off apps (objectui#4048)', () => {
@@ -151,6 +151,9 @@ describe('resolveLandingPath — 6. /home, the no-apps page', () => {
     expect(resolveLandingPath([SETUP], null, null, null, [SETUP, WORKBENCH])).toBe(home);
     expect(resolveLandingPath([], null, null, null, [WORKBENCH])).toBe(home);
     expect(resolveLandingPath([{ ...WORKBENCH, hidden: true }, SETUP])).toBe(home);
+    // An override cannot switch it off.
+    expect(resolveLandingPath([SETUP, { ...WORKBENCH, active: false }])).toBe(home);
+    expect(resolveLandingPath([SETUP], null, null, null, [SETUP, { ...WORKBENCH, active: false }])).toBe(home);
     // An app they can open, and the app they had last, still come first.
     expect(resolveLandingPath([SETUP, { name: 'crm' }], null, null, null, [SETUP, { name: 'crm' }, WORKBENCH])).toBe('/apps/crm');
     expect(resolveLandingPath([SETUP], 'setup', null, null, [SETUP, WORKBENCH])).toBe('/apps/com.objectstack.setup');

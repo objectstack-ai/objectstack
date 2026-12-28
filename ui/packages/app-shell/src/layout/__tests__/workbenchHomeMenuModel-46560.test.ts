@@ -48,6 +48,28 @@ describe('configurableHomeEntries', () => {
     expect(configurableHomeEntries(items(HOME, APPROVALS, INBOX, TASKS), []).map((e) => e.id)).toEqual([TASKS.id]);
   });
 
+  it('judges by what an entry opens: a fixed id pointed elsewhere stays, under an id of its own', () => {
+    const own = { id: HOME.id, type: 'url', label: 'Portal', url: '/apps/crm/page/portal' };
+    const list = { id: 'nav_workbench_approvals', type: 'object', label: 'To sign', objectName: 'contract' };
+    const kept = configurableHomeEntries(items(own, list, TASKS), []);
+    expect(kept.map((e) => e.label)).toEqual(['Portal', 'To sign', 'Tasks']);
+    const taken = fixedHomeEntries({ segment: 'w', labels, unread: 0, approvals: 0 }).map((e) => e.id);
+    expect(kept.filter((e) => taken.includes(e.id))).toEqual([]);
+  });
+
+  it.each([
+    ['/apps/com.objectstack.workbench/component/workbench/home', false],
+    ['/apps/com.objectstack.workbench', false],
+    ['/apps/workbench/', false],
+    ['/apps/workbench/system/approvals', false],
+    ['/apps/crm/component/approvals/inbox', false],
+    ['/apps/crm', true],
+    ['/apps/workbench/inbox/activity', true],
+    ['/apps/workbench/system/approvals?status=approved', true],
+  ])('a link to %s is kept: %s', (url, stays) => {
+    expect(configurableHomeEntries(items({ id: 'x', type: 'url', label: 'X', url }), [])).toHaveLength(stays ? 1 : 0);
+  });
+
   it('looks inside groups, and drops a group left with nothing', () => {
     const nav = items(
       { id: 'g1', type: 'group', label: 'One', children: [HOME] },

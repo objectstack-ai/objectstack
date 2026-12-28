@@ -905,8 +905,8 @@ inside that app is [the next section](#landing-per-audience).
 
 Someone with none of these can open no app of their own and lands on the
 [workbench](#the-workbench)'s home, even where a permission set hides the
-workbench. Only a server that ships no workbench shows the no-apps page at
-`/home`.
+workbench. The no-apps page at `/home` is left for a server that ships no
+workbench, or an override whose `requiredPermissions` the person lacks.
 
 Steps 2 to 5 choose among the apps the person's permission sets show: an app
 that a held set marks `hidden` is not among them, and a hidden workbench comes back only as
@@ -918,7 +918,9 @@ still has that entry; every other app opens on its menu.
 
 The **workbench** (app `workbench`, package `com.objectstack.workbench`) is a
 platform app that the stock boot registers in every environment, beside Setup
-and Account. It is everybody's home, and nothing switches it off.
+and Account. It is everybody's home: an override with `active: false` does not
+switch it off. One that gives it `requiredPermissions` does withhold it from whoever
+lacks them, so leave that key off.
 
 On a desktop (a window from 1024 px wide) its left menu holds, from the top:
 

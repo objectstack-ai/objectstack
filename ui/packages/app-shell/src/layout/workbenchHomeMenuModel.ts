@@ -15,7 +15,8 @@
 
 import type { NavigationArea, NavigationItem } from '@object-ui/types';
 import type { NavEntryTileColors } from '@object-ui/layout';
-import { WORKBENCH_HOME_COMPONENT_REF } from '../console/workbench/workbenchApp.js';
+import { WORKBENCH_APP_NAME, WORKBENCH_APP_PACKAGE_ID } from '../console/workbenchApp.js';
+import { WORKBENCH_HOME_COMPONENT_REF, WORKBENCH_HOME_ROUTE } from '../console/workbench/workbenchApp.js';
 import { INBOX_PAGE_SEGMENT, inboxPagePath } from '../views/inbox/inboxPageModel.js';
 
 /** The component an Approvals menu entry mounts. */
@@ -101,26 +102,45 @@ export function fixedHomeEntries({ segment, labels, unread, approvals }: FixedEn
   return entries as NavigationItem[];
 }
 
-/** Whether a served entry opens what a fixed entry opens already. */
+/** The pages the fixed entries open, as a path under any app: each is mounted for every app. */
+const FIXED_PAGES: ReadonlySet<string> = new Set([
+  WORKBENCH_HOME_ROUTE,
+  INBOX_PAGE_SEGMENT,
+  `component/${APPROVALS_COMPONENT_REF.replace(':', '/')}`,
+  'system/approvals',
+]);
+const FIXED_IDS: ReadonlySet<string> = new Set([HOME_ENTRY_ID, NOTIFICATIONS_ENTRY_ID, APPROVALS_ENTRY_ID]);
+
+/**
+ * Whether a served entry opens what a fixed entry opens already. Read off what
+ * it opens, never its id: an override starts from a copy of the default menu,
+ * so an entry pointed somewhere else keeps the id it was copied with. An
+ * address with a query or a fragment is a view of its own.
+ */
 function repeatsFixedEntry(item: NavigationItem): boolean {
-  if (item.id === HOME_ENTRY_ID || item.id === APPROVALS_ENTRY_ID || item.id === NOTIFICATIONS_ENTRY_ID) return true;
   if (item.type === 'component') {
     return item.componentRef === WORKBENCH_HOME_COMPONENT_REF || item.componentRef === APPROVALS_COMPONENT_REF;
   }
-  return (
-    item.type === 'url' &&
-    typeof item.url === 'string' &&
-    new RegExp(`^/apps/[^/]+/${INBOX_PAGE_SEGMENT}/?$`).test(item.url)
-  );
+  if (item.type !== 'url' || typeof item.url !== 'string') return false;
+  const [, segment, page] = /^\/apps\/([^/?#]+)(?:\/([^?#]*?))?\/?$/.exec(item.url) ?? [];
+  if (!segment) return false;
+  // The workbench's own root opens the home.
+  if (!page) return segment === WORKBENCH_APP_PACKAGE_ID || segment === WORKBENCH_APP_NAME;
+  return FIXED_PAGES.has(page);
 }
 
+/**
+ * The served entries less the repeats. One that keeps a fixed entry's id but
+ * opens something else gets an id of its own, so the two are told apart.
+ */
 function withoutFixedEntries(items: readonly NavigationItem[]): NavigationItem[] {
   return items.flatMap((item): NavigationItem[] => {
     if (repeatsFixedEntry(item)) return [];
-    if (!item.children?.length) return [item];
-    const children = withoutFixedEntries(item.children);
-    if (item.type === 'group' && children.length === 0) return [];
-    return [{ ...item, children }];
+    const own = FIXED_IDS.has(item.id) ? { ...item, id: `${item.id}:own` } : item;
+    if (!own.children?.length) return [own];
+    const children = withoutFixedEntries(own.children);
+    if (own.type === 'group' && children.length === 0) return [];
+    return [{ ...own, children }];
   });
 }
 

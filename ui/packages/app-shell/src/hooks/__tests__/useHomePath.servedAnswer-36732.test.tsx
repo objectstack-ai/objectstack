@@ -109,6 +109,21 @@ describe('objectstack#36732 — the desktop Home target and a set-hidden app', (
     await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/sales$/));
   });
 
+  it('objectstack#46560 — a member whose sets hide every app still has the workbench as their Home', async () => {
+    state.apps = [
+      { name: 'setup', _packageId: 'com.objectstack.setup' },
+      { name: 'workbench', _packageId: 'com.objectstack.workbench' },
+    ];
+    state.lastApp = null;
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ apps: [] }), { status: 200 }));
+    render(
+      <LauncherAppsProvider endpoint={ENDPOINT} fetcher={fetcher as unknown as typeof fetch}>
+        <HomeProbe />
+      </LauncherAppsProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('home')).toHaveTextContent(/^\/apps\/com\.objectstack\.workbench$/));
+  });
+
   it('objectstack#39872 — CONTROL: the same list with the workbench served lands on it', async () => {
     state.apps = [
       { name: 'setup', _packageId: 'com.objectstack.setup' },

@@ -112,6 +112,7 @@ describe('objectstack#39872 — the landing and the Home are one answer', () => 
     { label: 'the same, the first of them hidden', apps: [{ name: 'crm', _packageId: 'com.vendor.a', hidden: true }, { name: 'crm', _packageId: 'com.vendor.b' }, WORKBENCH] },
     { label: 'a packaged and a package-less app of one name', apps: [{ name: 'crm', _packageId: 'com.vendor.a' }, { name: 'crm' }, WORKBENCH] },
     { label: 'a package whose second app shares a name', apps: [{ name: 'ops', _packageId: 'com.vendor.a' }, { name: 'crm', _packageId: 'com.vendor.b' }, { name: 'crm', _packageId: 'com.vendor.a' }] },
+    { label: 'a workbench an override switched off', apps: [SETUP, { name: 'workbench', _packageId: 'com.objectstack.workbench', active: false }, { name: 'sales' }] },
     { label: 'built-ins listed first, then products', apps: [SETUP, STUDIO, { name: 'hidden_app', hidden: true }, { name: 'off', active: false }, { name: 'sales' }] },
   ];
   const RECORDS = [null, undefined, 'crm', 'ops', 'setup', 'workbench', 'cloud_control', 'removed', 'hidden_app', 'off', 'com.vendor.a', 'com.vendor.b'];

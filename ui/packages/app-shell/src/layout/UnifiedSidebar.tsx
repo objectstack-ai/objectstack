@@ -123,14 +123,14 @@ import { usePhoneAppHomeSlot } from './PhoneAppHome.js';
 import { useSidebarFooterSlot } from './sidebarFooterSlot.js';
 import { SidebarDocsNavTarget } from './sidebarDocsNavSlot.js';
 import { useSidebarSections } from '../context/SidebarSectionsProvider.js';
-import { isWorkbenchApp } from '../console/workbenchApp.js';
+import { isSwitchedOn, isWorkbenchApp } from '../console/workbenchApp.js';
 import { WorkbenchRecentSection } from './workbenchRecentRow.js';
 import { HomeAppsSection, HomeMenuHead } from './WorkbenchHomeMenu.js';
 import { HOME_ENTRY_TILE_COLORS, configurableHomeEntries, fixedHomeEntries } from './workbenchHomeMenuModel.js';
 import { groupNotifications } from './inboxGrouping.js';
 import { useDesktopHome } from '../hooks/useDesktopHome.js';
 import { useApprovalsServed } from '../hooks/useApprovalsServed.js';
-import { useServedApps } from '../hooks/useLauncherApps.js';
+import { useLauncherApps, useServedApps } from '../hooks/useLauncherApps.js';
 import { useSharedInboxFeed, useSharedPendingApprovalRequests } from '../hooks/sharedUserFeeds.js';
 import { isAiServiceNavItem, useAiServiceState } from '../hooks/useAiService.js';
 
@@ -362,9 +362,9 @@ export function UnifiedSidebar({
   const homePath = useHomePath();
   // Filter switcher to non-hidden apps; active-app lookup spans all so
   // direct navigation to /apps/account still renders.
-  const activeApps = apps.filter((a: any) => a.active !== false && a.hidden !== true);
+  const activeApps = apps.filter((a: any) => isSwitchedOn(a) && a.hidden !== true);
   // ADR-0048 (A) — route segment may be a package id; match by it (name fallback).
-  const enabledApps = apps.filter((a: any) => a.active !== false);
+  const enabledApps = apps.filter(isSwitchedOn);
   const activeApp = matchAppBySegment(enabledApps, activeAppName || currentAppName) || activeApps[0];
   // objectstack#43614 — what this sidebar keeps per app is keyed by the app,
   // not by a name another package's app may share.
@@ -699,7 +699,11 @@ export function UnifiedSidebar({
   );
   // A permission set that hides the workbench takes the entries it serves out
   // of the menu; the home, its fixed entries and its apps are everybody's.
-  const workbenchHidden = useServedApps(homeMenu ? [activeApp] : []).length === 0;
+  // Until the first answer says whether one does, none is drawn and then taken
+  // away.
+  const { pending: servedAppsPending } = useLauncherApps(apps);
+  const servesWorkbench = useServedApps(homeMenu ? [activeApp] : []).length > 0;
+  const workbenchHidden = servedAppsPending || !servesWorkbench;
   const homeLabel = t('home.nav', { defaultValue: 'Home' });
   const notificationsLabel = t('sidebar.notifications', { defaultValue: 'Notifications' });
   const approvalsLabel = t('sidebar.approvals', { defaultValue: 'Approvals' });

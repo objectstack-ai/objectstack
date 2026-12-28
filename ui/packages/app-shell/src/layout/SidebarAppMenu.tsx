@@ -69,7 +69,7 @@ import { matchAppBySegment } from '../utils/index.js';
 import { appAddressSegment, appIdentityKey, appStudioDesignPath, isSameApp } from '../utils/appRoute.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
-import { appSwitcherOrder, isSetupApp } from '../console/workbenchApp.js';
+import { appSwitcherOrder, isSetupApp, isSwitchedOn } from '../console/workbenchApp.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } from '../hooks/useAddAppEntries.js';
 import { AppMark } from './AppMark.js';
@@ -459,7 +459,7 @@ export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, g
   // app the viewer's permission sets hide): the row still names where they are.
   // Resolved among every app the route opens, so a key read back here names the
   // app it was made for.
-  const activeApp = matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName);
+  const activeApp = matchAppBySegment(apps.filter(isSwitchedOn), activeAppName);
   if (!activeApp) return null;
   const activeLabel = appLabel(activeApp);
   const activeArea =

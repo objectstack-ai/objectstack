@@ -10,8 +10,8 @@
  * One order at every width ({@link resolveLandingPath}, objectstack#39872):
  * the declared default, a held permission set's `default_on` app, the last
  * app, the workbench, the first product app, the workbench even where a
- * permission set hides it — and only a viewer of a server that ships no
- * workbench is left on `/home`, which then draws the no-apps empty state.
+ * permission set hides it — and only a viewer the server serves no workbench
+ * is left on `/home`, which then draws the no-apps empty state.
  *
  * Whether the app list is known at all is a separate question, answered
  * before the policy runs — see {@link isAppListConclusive} (objectui#4233).
@@ -123,9 +123,9 @@ function isProductApp(app: LandingApp): boolean {
  */
 const WORKBENCH_PACKAGE_ID = 'com.objectstack.workbench';
 
-/** An app this viewer can see: not switched off, not hidden. */
+/** An app this viewer can see: not switched off (the workbench never is), not hidden. */
 function isVisible(app: LandingApp): boolean {
-  return app.active !== false && app.hidden !== true;
+  return (app.active !== false || app._packageId === WORKBENCH_PACKAGE_ID) && app.hidden !== true;
 }
 
 /**
@@ -158,7 +158,8 @@ function isVisible(app: LandingApp): boolean {
  *   6. else the workbench again, out of `everyApp`: a permission set that hides
  *      it takes entries out of its menu, never the home itself, so a member who
  *      can open no app starts there (objectstack#46560);
- *   7. else, on a server that ships no workbench, `/home`, which draws only the
+ *   7. else, where the server serves no workbench (it ships none, or an override
+ *      gives it `requiredPermissions` this member lacks), `/home`, which draws only the
  *      no-apps empty state.
  *
  * A deep link is not part of this order because it never reaches `/`:
@@ -207,7 +208,7 @@ export function resolveLandingPath(
   if (first) return to(first);
   const served = everyApp ?? [];
   const home = served.find(
-    (a): a is LandingApp & { name: string } => a?._packageId === WORKBENCH_PACKAGE_ID && Boolean(a.name) && a.active !== false,
+    (a): a is LandingApp & { name: string } => a?._packageId === WORKBENCH_PACKAGE_ID && Boolean(a.name),
   );
   return home ? `/apps/${landingSegment(served, home)}` : '/home';
 }

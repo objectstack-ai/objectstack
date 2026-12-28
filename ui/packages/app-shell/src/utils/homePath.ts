@@ -46,7 +46,7 @@ import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/setupApp.js';
 // The workbench is matched by its package id alone (ADR-0048: one app per
 // package, and its address): it is code-delivered and always carries one, so an
 // app merely NAMED `workbench` is somebody's product app.
-import { WORKBENCH_APP_PACKAGE_ID } from '../console/workbenchApp.js';
+import { WORKBENCH_APP_PACKAGE_ID, isSwitchedOn } from '../console/workbenchApp.js';
 
 /**
  * The retired workspace launcher's address. It resolves the landing order like
@@ -94,9 +94,9 @@ export function resolveDeclaredHomePath(
   return declared ? `/apps/${appAddressSegment(apps, declared)}` : null;
 }
 
-/** An app this viewer can see: not switched off, not hidden. */
+/** An app this viewer can see: not switched off (the workbench never is), not hidden. */
 export function isVisible(app: DeclaredHomeApp): boolean {
-  return app.active !== false && app.hidden !== true;
+  return isSwitchedOn(app) && app.hidden !== true;
 }
 
 /**
@@ -189,6 +189,6 @@ export function resolveHomePath(
   if (next) return `/apps/${appAddressSegment(apps, next)}`;
   const first = list.find((a) => isVisible(a) && isProductApp(a));
   if (first) return `/apps/${appAddressSegment(apps, first)}`;
-  const home = (everyApp ?? []).find((a) => a?._packageId === WORKBENCH_APP_PACKAGE_ID && a.active !== false);
+  const home = (everyApp ?? []).find((a) => a?._packageId === WORKBENCH_APP_PACKAGE_ID);
   return home ? `/apps/${appAddressSegment(everyApp, home)}` : HOME_LAUNCHER_PATH;
 }

@@ -135,7 +135,7 @@ describe('resolveHomePath', () => {
 
   it('a hidden or switched-off workbench record is skipped too', () => {
     expect(resolveHomePath([{ ...WORKBENCH, hidden: true }, CRM], null)).toBe('/apps/com.acme.crm');
-    expect(resolveHomePath([{ ...WORKBENCH, active: false }, CRM], null)).toBe('/apps/com.acme.crm');
+    expect(resolveHomePath([{ ...WORKBENCH, active: false }, CRM], null)).toBe('/apps/com.objectstack.workbench');
   });
 
   it('a hidden workbench is the last landing, behind every product app (objectstack#46560)', () => {

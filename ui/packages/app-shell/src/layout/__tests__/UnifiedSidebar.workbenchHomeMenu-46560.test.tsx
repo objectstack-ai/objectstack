@@ -111,12 +111,14 @@ vi.mock('../../hooks/sharedUserFeeds', async (importOriginal) => ({
 vi.mock('../../hooks/useApprovalsServed', () => ({ useApprovalsServed: () => feeds.approvalsServed }));
 /** The apps a permission set of the person hides. */
 let hiddenApps: string[] = [];
+/** The first answer that says so is still out. */
+let launcherPending = false;
 vi.mock('../../hooks/useLauncherApps', async (importOriginal) => {
   const shown = (apps: any[]) => (apps ?? []).filter((app) => !hiddenApps.includes(app.name));
   return {
     ...(await importOriginal<Record<string, unknown>>()),
     useServedApps: shown,
-    useLauncherApps: (apps: any[]) => ({ apps: shown(apps), pending: false }),
+    useLauncherApps: (apps: any[]) => ({ apps: shown(apps), pending: launcherPending }),
   };
 });
 /** The way into Studio the gate answers, `null` for who may not customize. */
@@ -166,8 +168,8 @@ function setViewportWidth(width: number) {
   });
 }
 
-function renderHome(navigation: unknown[] = [HOME, APPROVALS, TASKS]) {
-  metadataState = { apps: [workbench(navigation), SETUP, ERP, CRM], objects: [] };
+function renderHome(navigation: unknown[] = [HOME, APPROVALS, TASKS], home: Record<string, unknown> = {}) {
+  metadataState = { apps: [{ ...workbench(navigation), ...home }, SETUP, ERP, CRM], objects: [] };
   return render(
     <MemoryRouter initialEntries={['/apps/workbench/component/workbench/home']}>
       <LocationProbe />
@@ -197,6 +199,7 @@ beforeEach(() => {
   setViewportWidth(1440);
   Object.assign(feeds, { unread: 0, approvals: 0, approvalsServed: true });
   hiddenApps = [];
+  launcherPending = false;
   vi.stubGlobal(
     'fetch',
     vi.fn(async () => ({ headers: new Headers(), ok: true, status: 200, json: async () => ({ data: [] }) })),
@@ -252,6 +255,17 @@ describe('the workbench home’s left menu (objectstack#46560)', () => {
     hiddenApps = ['workbench'];
     renderHome();
     expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'ERP', 'CRM', 'All apps', 'Pipeline board']);
+  });
+
+  it('until the first answer says what a permission set hides, neither the app’s entries nor the apps are drawn', () => {
+    launcherPending = true;
+    renderHome();
+    expect(menu()).toEqual(['Home', 'Notifications', 'Approvals', 'Pipeline board']);
+  });
+
+  it('an override with `active: false` does not take the home away', () => {
+    renderHome(undefined, { active: false });
+    expect(menu().slice(0, 4)).toEqual(['Home', 'Notifications', 'Approvals', 'Tasks']);
   });
 
   it('no Approvals where the deployment serves none', () => {

@@ -3,7 +3,8 @@
  *
  * Skeleton loading placeholder for a home (objectstack#39927), in the layout
  * the home draws (`WorkbenchHomePage`, the page `/home` lands a new person
- * on): the greeting line and the line under it, a row of app tiles, then two
+ * on): the greeting line and the line under it, a row of app tiles below the
+ * desktop home's 1024 px (from there up the left menu lists the apps), then two
  * list cards side by side from 1280 px (stacked below it), each a title over
  * three rows.
  * @module
@@ -27,7 +28,7 @@ export function SkeletonHome() {
         </div>
 
         {/* The app tiles. */}
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:hidden">
           {Array.from({ length: TILES }).map((_, i) => (
             <div key={`tile-${i}`} className="flex items-center gap-3 rounded-lg border p-3">
               <Skeleton className="size-9 rounded-md" />

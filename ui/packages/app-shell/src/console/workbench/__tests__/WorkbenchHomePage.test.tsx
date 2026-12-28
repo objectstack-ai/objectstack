@@ -125,10 +125,16 @@ vi.mock('../../../hooks/useStudioDesignGate', async (importOriginal) => ({
     return studioEntry;
   },
 }));
+let tenancyPosture: string | undefined;
+vi.mock('../../../hooks/useTenancyPosture', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useTenancyPosture: () => tenancyPosture,
+}));
 // The `page` list the provider serves (a hand-rolled context: always ready).
 let pagesFixture: any[] = [WORKBENCH_HOME_PAGE];
+let pagesStatus: 'ready' | 'loading' = 'ready';
 vi.mock('../../../providers/MetadataProvider', () => ({
-  useMetadata: () => ({ apps: appsFixture, loading: metadataLoading, pages: pagesFixture }),
+  useMetadata: () => ({ apps: appsFixture, loading: metadataLoading, pages: pagesFixture, getTypeStatus: () => pagesStatus }),
 }));
 let recentFixture: any[] = [];
 vi.mock('../../../hooks/useRecentItems', () => ({ useRecentItems: () => ({ recentItems: recentFixture }) }));
@@ -233,6 +239,8 @@ beforeEach(() => {
   appsFixture = [SETUP, WORKBENCH, CRM];
   metadataLoading = false;
   pagesFixture = [WORKBENCH_HOME_PAGE];
+  pagesStatus = 'ready';
+  tenancyPosture = undefined;
   agentsFixture = [{ name: 'ask' }];
   buildCapable = false;
   approvalsWaiting = 2;
@@ -342,6 +350,44 @@ describe('WorkbenchHomePage', () => {
     setViewportWidth(DOCK_WIDTH);
     render(<WorkbenchHomePage />);
     expect(screen.queryByTestId('workbench-customize-home')).not.toBeInTheDocument();
+  });
+
+  it('behind an organization wall a read-only entry into Studio draws no Customize home, an editing one does (objectstack#46560)', () => {
+    setViewportWidth(1024);
+    tenancyPosture = 'isolated';
+    studioEntry = { path: '/studio/com.objectstack.workbench', posture: 'view' };
+    const { unmount } = render(<WorkbenchHomePage />);
+    expect(screen.queryByTestId('workbench-customize-home')).not.toBeInTheDocument();
+    unmount();
+    studioEntry = { path: '/studio/com.objectstack.workbench', posture: 'edit' };
+    render(<WorkbenchHomePage />);
+    expect(screen.getByTestId('workbench-customize-home')).toBeInTheDocument();
+  });
+
+  it('a return draws the arrangement of the last visit while the page is read again, at the same scroll position (objectstack#46560)', () => {
+    const host = (page: React.ReactNode) => (
+      <div data-testid="scroller" style={{ overflowY: 'auto', height: 100 }}>
+        {page}
+      </div>
+    );
+    // The first visit draws its skeleton before the page.
+    metadataLoading = true;
+    const view = render(host(<WorkbenchHomePage />));
+    const scroller = view.getByTestId('scroller');
+    expect(screen.getByTestId('workbench-home-loading')).toBeInTheDocument();
+    metadataLoading = false;
+    view.rerender(host(<WorkbenchHomePage />));
+    scroller.scrollTop = 240;
+    fireEvent.scroll(scroller);
+    view.rerender(host(<p>another page</p>));
+    scroller.scrollTop = 0;
+
+    pagesFixture = [];
+    pagesStatus = 'loading';
+    view.rerender(host(<WorkbenchHomePage />));
+    expect(screen.queryByTestId('workbench-home-loading')).not.toBeInTheDocument();
+    expect(screen.getByTestId('workbench-today')).toBeInTheDocument();
+    expect(scroller.scrollTop).toBe(240);
   });
 
   it('a page without the greeting keeps Customize home, on a line of its own (objectstack#46560)', () => {
