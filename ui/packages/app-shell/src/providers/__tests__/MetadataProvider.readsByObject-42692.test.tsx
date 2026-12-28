@@ -296,7 +296,7 @@ describe('a record embedded in the inbox reads by object (objectstack#42692)', (
   it('an object its slotted page lists is read as well, though it does not point at the record', async () => {
     slottedPage = {
       name: 'deal_page', type: 'record', object: 'sales_deal', kind: 'slotted',
-      slots: { tabs: [{ type: 'record:related_list', properties: { objectName: 'unrelated' } }] },
+      slots: { details: [{ type: 'record:related_list', properties: { objectName: 'unrelated' } }] },
     };
     const { calls } = await open('sales_deal');
     expect(drawn.first).toContain('unrelated');

@@ -949,7 +949,7 @@ describe('a record route with a slotted page reads the objects its slots list (o
   const related = (objectName: string) => ({ type: 'record:related_list', properties: { objectName } });
   const slotted = (...objectNames: string[]) => ({
     name: 'account_detail', type: 'record', object: 'crm_account', kind: 'slotted', isDefault: true,
-    slots: { tabs: { type: 'page:tabs', items: objectNames.map((name) => ({ label: name, children: [related(name)] })) } },
+    slots: { details: [{ type: 'record:details' }, { type: 'page:section', children: objectNames.map(related) }] },
   });
   const open = async (page: Doc, app = CRM_APP as Doc, url = `/apps/${String(app.name)}/crm_account/record/r1`) => {
     server.pages = [page];
@@ -972,7 +972,7 @@ describe('a record route with a slotted page reads the objects its slots list (o
   it('a reference rail entry in a slot is read the same way', async () => {
     await open({
       ...slotted(),
-      slots: { aside: { type: 'record:reference_rail', properties: { entries: [{ objectName: 'crm_campaign' }] } } },
+      slots: { details: { type: 'record:reference_rail', properties: { entries: [{ objectName: 'crm_campaign' }] } } },
     });
     expect(recordViewRenders[0]).toContain('crm_campaign');
   });
