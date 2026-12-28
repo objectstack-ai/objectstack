@@ -19,7 +19,7 @@
  *   sent before this record existed.
  */
 
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -65,17 +65,71 @@ const MYSQL = process.env.OS_TEST_MYSQL_URL;
 const dir = mkdtempSync(join(tmpdir(), 'os-46460-'));
 let files = 0;
 
-const CELLS: Array<{ label: string; concurrent: boolean; config: (() => Record<string, unknown>) | null }> = [
+/**
+ * A live server is shared with every other live file of the step, so each
+ * live cell works in a place of its own and nowhere else: a schema on
+ * PostgreSQL (reached through `searchPath`), a database on MySQL. The cell
+ * creates it before its first case and drops it after its last, whether the
+ * cases passed or not; `wipe` empties tables of that place only.
+ */
+const SPACE = `os_first_use_46460_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+
+interface Cell {
+  label: string;
+  concurrent: boolean;
+  /** The connection of one kernel, or `null` when the cell's server is not given. */
+  config: (() => Record<string, unknown>) | null;
+  /** Statements on the server itself, outside the cell's place: `[create, drop]`. */
+  place?: { client: string; url: string; create: string; drop: string };
+}
+
+/** The MySQL URL with the cell's own database in place of the shared one. */
+const ownDatabase = (url: string): string => {
+  const target = new URL(url);
+  target.pathname = `/${SPACE}`;
+  return target.toString();
+};
+
+const CELLS: Cell[] = [
   // One connection: a second writer cannot start while the first one's unit is open.
   { label: 'sqlite', concurrent: false, config: () => ({ client: 'better-sqlite3', connection: { filename: join(dir, `${++files}.db`) }, useNullAsDefault: true }) },
-  { label: 'live postgres', concurrent: true, config: PG ? () => ({ client: 'pg', connection: PG, pool: { min: 0, max: 6 } }) : null },
-  { label: 'live mysql', concurrent: true, config: MYSQL ? () => ({ client: 'mysql2', connection: MYSQL, pool: { min: 0, max: 6 } }) : null },
+  {
+    label: 'live postgres', concurrent: true,
+    config: PG ? () => ({ client: 'pg', connection: PG, searchPath: [SPACE], pool: { min: 0, max: 6 } }) : null,
+    ...(PG ? { place: { client: 'pg', url: PG, create: `CREATE SCHEMA ${SPACE}`, drop: `DROP SCHEMA IF EXISTS ${SPACE} CASCADE` } } : {}),
+  },
+  {
+    label: 'live mysql', concurrent: true,
+    config: MYSQL ? () => ({ client: 'mysql2', connection: ownDatabase(MYSQL), pool: { min: 0, max: 6 } }) : null,
+    ...(MYSQL ? { place: { client: 'mysql2', url: MYSQL, create: `CREATE DATABASE ${SPACE}`, drop: `DROP DATABASE IF EXISTS ${SPACE}` } } : {}),
+  },
 ];
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-for (const { label, concurrent, config } of CELLS) {
+for (const { label, concurrent, config, place } of CELLS) {
   describe.skipIf(!config)(`[#46460] the first stored amount locks the home currency: ${label}`, () => {
+    /** One statement on the server, over a connection of its own. */
+    const onServer = async (statement: string) => {
+      if (!place) return;
+      const server = new SqlDriver({ client: place.client, connection: place.url } as never);
+      try {
+        await server.connect();
+        await server.execute(statement);
+      } finally {
+        await server.disconnect().catch(() => undefined);
+      }
+    };
+    beforeAll(async () => {
+      if (!place) return;
+      await onServer(place.drop);
+      await onServer(place.create);
+    }, 60_000);
+    // After every case of the cell, failed ones included: nothing of this file stays on the server.
+    afterAll(async () => {
+      if (place) await onServer(place.drop);
+    }, 60_000);
+
     let kernel: ObjectKernel | undefined;
     let made: Record<string, unknown>;
 
