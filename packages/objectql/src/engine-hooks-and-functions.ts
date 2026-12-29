@@ -249,10 +249,9 @@ export class HooksAndFunctionsFacet {
         { event, object: options?.object, hookName: options?.hookName },
       );
     }
-    if (!this.hooks.has(event)) {
-        this.hooks.set(event, []);
-    }
-    const entries = this.hooks.get(event)!;
+    // A new list each time, as in `unregisterHooksByPackage`: a dispatch that is
+    // going through the old one keeps its places, so no hook runs twice in it.
+    const entries = [...this.hooks.get(event) ?? []];
     entries.push({
       handler,
       object: options?.object,
@@ -268,6 +267,7 @@ export class HooksAndFunctionsFacet {
     });
     // Sort by priority (lower runs first)
     entries.sort((a, b) => a.priority - b.priority);
+    this.hooks.set(event, entries);
     // The exclusion face is reported alongside the allow face: a registration's
     // scope is BOTH halves (#5928), and a log that printed only `object` would
     // describe a global hook for an entry that is global-minus-twenty-tables.
