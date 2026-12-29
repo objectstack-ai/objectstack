@@ -89,8 +89,10 @@ describe('a total that cannot be added up, in a report', () => {
     it('a phone’s cross-tab too', async () => {
       setWindowWidth(390);
       draw(MATRIX);
-      const row = Array.from((await screen.findByTestId('report-phone-matrix-total')).querySelectorAll('td')).map((el) => el.textContent);
-      expect(row).toEqual(['10', `—${CURRENCY}`, '3', '7', `—${CURRENCY}`, '4', `—${UNIT}`, `—${CURRENCY}`, '7']);
+      const texts = (line: HTMLElement) => Array.from(line.querySelectorAll('td')).map((el) => el.textContent);
+      // A row's own total, then the total row.
+      expect(texts(await screen.findByTestId('report-phone-matrix-row')).slice(-3)).toEqual([`—${UNIT}`, `—${CURRENCY}`, '7']);
+      expect(texts(screen.getByTestId('report-phone-matrix-total'))).toEqual(['10', `—${CURRENCY}`, '3', '7', `—${CURRENCY}`, '4', `—${UNIT}`, `—${CURRENCY}`, '7']);
     });
   });
 });
