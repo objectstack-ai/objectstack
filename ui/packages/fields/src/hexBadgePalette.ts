@@ -133,16 +133,24 @@ function readableOnSurface(
   return contrastRatio(black, surface) >= contrastRatio(white, surface) ? black : white;
 }
 
+/**
+ * The palettes derived so far. A list draws one badge per row and option
+ * column, from the few colours its options declare, and each derivation walks
+ * four hues in a hundred steps (objectstack#46560).
+ */
+const palettes = new Map<string, HexBadgePalette>();
+const PALETTES_KEPT = 200;
+
 /** The six pill colors plus the two dot colors derived from one declared hex. */
 export interface HexBadgePalette {
-  bg: string;
-  fg: string;
-  border: string;
-  bgDark: string;
-  fgDark: string;
-  borderDark: string;
-  dot: string;
-  dotDark: string;
+  readonly bg: string;
+  readonly fg: string;
+  readonly border: string;
+  readonly bgDark: string;
+  readonly fgDark: string;
+  readonly borderDark: string;
+  readonly dot: string;
+  readonly dotDark: string;
 }
 
 /**
@@ -158,6 +166,17 @@ export interface HexBadgePalette {
  * lightness puts them ΔE 8.0 apart instead.
  */
 export function deriveHexBadgePalette(color: string): HexBadgePalette | undefined {
+  const known = palettes.get(color);
+  if (known) return known;
+  const palette = derivePalette(color);
+  if (palette) {
+    if (palettes.size >= PALETTES_KEPT) palettes.clear();
+    palettes.set(color, palette);
+  }
+  return palette;
+}
+
+function derivePalette(color: string): HexBadgePalette | undefined {
   const rgb = parseHexColor(color);
   if (!rgb) return undefined;
   const { h, s, l } = rgbToHsl(rgb);

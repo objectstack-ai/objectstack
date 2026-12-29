@@ -24,6 +24,7 @@
  */
 
 import type { NavigationItem } from '@object-ui/types';
+import { isSwitchedOn } from '../console/workbenchApp.js';
 import { studioItemPath, studioMetadataItemAddress } from '../views/studio-design/studioAddress.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
 
@@ -241,7 +242,7 @@ const SETUP_APP_SEGMENT = 'setup';
 
 /**
  * The apps a user can actually open, in metadata order. `active === false`
- * deactivates an app; `hidden === true` keeps it out of the launcher (personal
+ * deactivates an app, the workbench excepted (`isSwitchedOn`); `hidden === true` keeps it out of the launcher (personal
  * settings and similar chrome). Neither is a place to send someone.
  *
  * One definition, because "an app the user can open" has to mean the same thing
@@ -260,7 +261,7 @@ const SETUP_APP_SEGMENT = 'setup';
  */
 export function filterActiveApps<T extends AppRouteLike>(apps: readonly T[] | null | undefined): T[] {
   if (!apps) return [];
-  return apps.filter((a) => a?.active !== false && a?.hidden !== true);
+  return apps.filter((a) => isSwitchedOn(a) && a?.hidden !== true);
 }
 
 /**

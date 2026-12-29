@@ -2,7 +2,7 @@
  * ObjectUI — the print stylesheet of a page that declares `print`
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  *
  * objectui#11958, card ② of the ruling of record on objectstack#8346 (letter

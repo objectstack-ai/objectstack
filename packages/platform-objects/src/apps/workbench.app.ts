@@ -19,15 +19,19 @@
  *
  * Menu: 首页 · 审批 · 任务 · 备忘 · 通讯录 — approvals first after the home, as
  * the maintainer asked.
- *   - Not 通知: the sidebar bell and its 「查看全部」 own notifications.
+ *   - From 1024 px up the Console supplies 首页, 通知 and 审批 itself, first
+ *     and in that order, and draws this menu's 首页 and 审批 once, as those
+ *     (objectstack#46560). The two stay declared for a narrower window.
+ *   - Not 通知: the Console's own entry, and below that width the bell.
  *   - Not an AI conversation entry: AI lives in the 「问 AI」 drawer only.
  *
  * No `requiredPermissions`: every signed-in person may enter it. Unlike a
  * gate, a permission set's `tabPermissions: { workbench: 'hidden' }` takes it
- * out of that person's launchers (`/me/apps`) like any app: visible to
- * everyone by default, hideable by an administrator for some or all (a
- * customer who does not want it hides it for everyone). Hiding is UI
- * visibility, not access: the app keeps opening from a direct URL.
+ * out of that person's launchers (`/me/apps`) and takes 任务, 备忘 and 通讯录
+ * out of their home menu. The home itself, 通知, 审批 and the apps stay: the
+ * workbench is everybody's home and cannot be switched off
+ * (objectstack#46560). Hiding is UI visibility, not access: the entries keep
+ * opening from a direct URL.
  */
 
 import type { App } from '@objectstack/spec/ui';

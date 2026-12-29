@@ -91,7 +91,9 @@ export const SharingLevel = enumWithRetiredValues([
  * - `user` — a single user id.
  * - `team` — every member of a `sys_team` (flat collaboration grouping;
  *   ADR-0090 D3 renamed the pre-D3 `group` vocabulary to `team`).
- * - `position` — every holder of a position (flat; ADR-0090 D3).
+ * - `position` — every holder of a position (flat; ADR-0090 D3). With
+ *   `withinRecordCompany` (ADR-0117 D6), of those holders the ones whose post
+ *   covers the company of each matched record, decided per record.
  * - `unit_and_subordinates` — a business unit plus every descendant unit's
  *   members (ADR-0057 D5 subtree widening).
  * - `business_unit` — exactly one business unit's members (no subtree).
@@ -221,7 +223,30 @@ const BaseSharingRuleSchema = strictObject(
       "`type: 'field'`, the snake_case name of a user-typed field on the record whose value names the " +
       'user or users to share each matched record with',
     ),
+    withinRecordCompany: z.boolean().optional().describe(
+      "Only with `type: 'position'`. `true` shares each matched record only with the holders of the position " +
+      'whose post covers the company the record is marked with: a post in that company or one of its departments, ' +
+      'or above it, the top of the group included, and not a post in a company nested below it. A record marked ' +
+      'with no company goes to the holders at the top of the group, and to nobody where no unit stands above the ' +
+      'companies. Off by default: every holder of the position, whatever company they work in. It changes nothing ' +
+      'in an organization with fewer than two companies. It chooses whom this rule shares with and takes no ' +
+      'access away that comes from anywhere else',
+    ),
   }).superRefine((recipient, ctx) => {
+    // [ADR-0117 D6, the note of 2026-12-27] The option reads the unit a post is
+    // held at, and only a position is held at one. Everywhere else it would say
+    // something the rule does not do, so it is refused, `false` included: the key
+    // has no meaning there.
+    if (recipient.withinRecordCompany !== undefined && recipient.type !== 'position') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['withinRecordCompany'],
+        message:
+          `\`sharedWith.withinRecordCompany\` works only when \`type\` is 'position' (got '${recipient.type}'). ` +
+          'It picks the holders of a position by the business unit their post is held at, and no other recipient ' +
+          'has such a post. Remove the key, or share with a position.',
+      });
+    }
     // [#14103] A `field` recipient's `value` is a FIELD NAME, not a principal id,
     // so it has a grammar the other members' opaque ids do not: the machine-name
     // shape every `FieldSchema.name` carries. Refusing here, at authoring, keeps

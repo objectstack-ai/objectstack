@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-charts",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Chart components plugin for ObjectUI, powered by Recharts",
   "homepage": "https://objectstack.ai/docs/frontend/plugins/plugin-charts",
   "repository": {
@@ -82,6 +82,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

@@ -96,7 +96,7 @@ describe('SidebarSectionsProvider (objectstack#39948)', () => {
   it('a fresh member: Favorites open, Recent closed, and no row is written', async () => {
     const { adapter } = fakeAdapter(null);
     const { result } = renderHook(() => useSidebarSections(), { wrapper: wrapperWith(adapter) });
-    expect(result.current.sections).toEqual({ favorites: true, recent: false });
+    expect(result.current.sections).toEqual({ favorites: true, recent: false, apps: true });
     await waitFor(() => expect(adapter.load).toHaveBeenCalled());
     await flushWrites();
     expect(adapter.save).not.toHaveBeenCalled();
@@ -109,16 +109,16 @@ describe('SidebarSectionsProvider (objectstack#39948)', () => {
     await waitFor(() => expect(adapter.load).toHaveBeenCalled());
 
     act(() => first.result.current.setSectionOpen('recent', true));
-    expect(first.result.current.sections).toEqual({ favorites: true, recent: true });
+    expect(first.result.current.sections).toEqual({ favorites: true, recent: true, apps: true });
     act(() => first.result.current.setSectionOpen('favorites', false));
     await flushWrites();
     // Debounced: the two toggles are one write of the state they leave.
-    expect(adapter.saves).toEqual([[{ favorites: false, recent: true }]]);
+    expect(adapter.saves).toEqual([[{ favorites: false, recent: true, apps: true }]]);
     first.unmount();
 
     // A reload with no adapter yet: the first render reads the browser copy.
     const second = renderHook(() => useSidebarSections(), { wrapper: wrapperWith(null) });
-    expect(second.result.current.sections).toEqual({ favorites: false, recent: true });
+    expect(second.result.current.sections).toEqual({ favorites: false, recent: true, apps: true });
   });
 
   it('a toggle to the state already shown writes nothing', async () => {
@@ -133,9 +133,9 @@ describe('SidebarSectionsProvider (objectstack#39948)', () => {
     localStorage.setItem(COPY_KEY, JSON.stringify([{ favorites: true, recent: false }]));
     const { adapter } = fakeAdapter([{ favorites: false, recent: true }]);
     const { result } = renderHook(() => useSidebarSections(), { wrapper: wrapperWith(adapter) });
-    await waitFor(() => expect(result.current.sections).toEqual({ favorites: false, recent: true }));
+    await waitFor(() => expect(result.current.sections).toEqual({ favorites: false, recent: true, apps: true }));
     // The browser copy follows the row; reading it is not a write of the row.
-    expect(JSON.parse(localStorage.getItem(COPY_KEY)!)).toEqual([{ favorites: false, recent: true }]);
+    expect(JSON.parse(localStorage.getItem(COPY_KEY)!)).toEqual([{ favorites: false, recent: true, apps: true }]);
     expect(adapter.save).not.toHaveBeenCalled();
   });
 
@@ -148,20 +148,20 @@ describe('SidebarSectionsProvider (objectstack#39948)', () => {
       release();
       await Promise.resolve();
     });
-    expect(result.current.sections).toEqual({ favorites: true, recent: true });
+    expect(result.current.sections).toEqual({ favorites: true, recent: true, apps: true });
   });
 
   it('outside a provider the defaults apply and a toggle lasts as long as the caller', () => {
     const { result } = renderHook(() => useSidebarSections());
     expect(result.current.sections).toEqual(DEFAULT_SIDEBAR_SECTIONS);
     act(() => result.current.setSectionOpen('recent', true));
-    expect(result.current.sections).toEqual({ favorites: true, recent: true });
+    expect(result.current.sections).toEqual({ favorites: true, recent: true, apps: true });
     expect(localStorage.length).toBe(0);
   });
 
   it('reads a stored value leniently: a section it does not name keeps its default', () => {
-    expect(readSidebarSections([{ recent: true }])).toEqual({ favorites: true, recent: true });
-    expect(readSidebarSections([{ favorites: 'no', recent: false }])).toEqual({ favorites: true, recent: false });
+    expect(readSidebarSections([{ recent: true }])).toEqual({ favorites: true, recent: true, apps: true });
+    expect(readSidebarSections([{ favorites: 'no', recent: false }])).toEqual({ favorites: true, recent: false, apps: true });
     expect(readSidebarSections([])).toBeNull();
     expect(readSidebarSections(null)).toBeNull();
   });

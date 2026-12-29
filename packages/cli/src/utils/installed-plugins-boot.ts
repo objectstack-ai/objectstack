@@ -10,7 +10,7 @@ import {
   type InstalledPluginsLoad,
 } from '@objectstack/runtime';
 import { isExitSignal } from './format.js';
-import { readDefaultDatasourceChannel } from './internal-default-datasource-channel.js';
+import { readDefaultDatasourceChannel, readProjectDatabaseChannel } from './internal-default-datasource-channel.js';
 import { pluginEnvironmentId } from './plugin-install.js';
 import { readTrustedKeys } from './plugin-trust-read.js';
 
@@ -102,6 +102,7 @@ export async function loadHostInstalledPlugins(
         const read = await readTrustedKeys(keyIds, {
           databaseUrl: process.env.OS_DATABASE_URL,
           databaseUrlDatasource: readDefaultDatasourceChannel(process.env),
+          databaseUrlFromProject: readProjectDatabaseChannel(process.env),
           json: false,
         });
         if (!read.ok) throw new Error(read.message);

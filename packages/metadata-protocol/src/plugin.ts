@@ -352,8 +352,10 @@ export function assembleMetadataProtocol(
                     // `sys_metadata_activation`: a repair beside the schema-sync
                     // build above, for a boot whose schema sync ran no pass.
                     // Never throws, and a refusal it already reported this boot
-                    // is not reported again.
-                    await ensureRuntimeIndexes();
+                    // is not reported again. [#46588] And the first moment the
+                    // two that replace an index may be built on a database the
+                    // ownership guard could still have refused.
+                    await ensureRuntimeIndexes({ bootWentOn: true });
                     // #8686 rides the same gate, with one difference worth
                     // stating: the repair above builds INDEXES, while this one
                     // moves stored ROWS. That is why it is

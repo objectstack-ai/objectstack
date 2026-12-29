@@ -91,7 +91,9 @@
  * canonical key names, strips it for EVERY driver: the write door's refusal
  * list is measured per client (`CREDENTIAL_URL_QUERY_PARAMS`), but serving a
  * parameter literally named `password` back in cleartext is a leak under any
- * boundary. The redacted shape (parameter absent) is again exactly what the
+ * boundary. The read list is the wider one (`HIDDEN_URL_QUERY_PARAM_NAMES`): it
+ * adds the secrets a client reads from the query that have no binder slot, the
+ * URL twins of {@link PASSTHROUGH_SECRET_PATHS}. The redacted shape (parameter absent) is again exactly what the
  * write door accepts.
  *
  * ## What stays in `service-datasource`
@@ -104,9 +106,9 @@
 
 import {
   CANONICAL_CREDENTIAL_KEYS,
-  CREDENTIAL_URL_QUERY_PARAM_NAMES,
   credentialQueryParamOf,
   FORMER_CREDENTIAL_ALIASES,
+  HIDDEN_URL_QUERY_PARAM_NAMES,
   MONGO_OPTIONS_CREDENTIAL_PATHS,
 } from './driver/common.zod';
 import { getDriverConfigSchema, resolveDriverId } from './driver/config-registry.zod';
@@ -451,7 +453,7 @@ export function redactUrlPassword(value: string): string {
  */
 export function redactUrlCredentialQueryParams(
   value: string,
-  params: readonly string[] = CREDENTIAL_URL_QUERY_PARAM_NAMES,
+  params: readonly string[] = HIDDEN_URL_QUERY_PARAM_NAMES,
 ): string {
   const hashIdx = value.indexOf('#');
   const head = hashIdx === -1 ? value : value.slice(0, hashIdx);
@@ -474,9 +476,17 @@ export function redactUrlCredentialQueryParams(
  * compares a patched value against `redact(stored)`, so a redaction the
  * restore side does not mirror would turn every untouched "Save" on an
  * affected legacy row into silent credential deletion.
+ *
+ * `params` defaults to every hidden name. A caller that asks "does this url
+ * bring its own LOGIN?" passes `CREDENTIAL_URL_QUERY_PARAM_NAMES` instead and
+ * compares: a proxy password or a key passphrase is hidden, but it is not what
+ * a bound secret replaces.
  */
-export function redactUrlCredentials(value: string): string {
-  return redactUrlCredentialQueryParams(redactUrlPassword(value));
+export function redactUrlCredentials(
+  value: string,
+  params: readonly string[] = HIDDEN_URL_QUERY_PARAM_NAMES,
+): string {
+  return redactUrlCredentialQueryParams(redactUrlPassword(value), params);
 }
 
 /** A driver `config` with its credential material removed, and what was removed. */

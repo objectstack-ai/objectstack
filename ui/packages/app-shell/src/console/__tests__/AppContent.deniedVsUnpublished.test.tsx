@@ -77,6 +77,10 @@
  * stubbed; none of their internals are part of the question.
  */
 
+// The source loads these on demand; loading them here keeps that out of a test's time limit.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Module scope as well as in the `vi.mock` factory below: the cold transform is paid
@@ -266,6 +270,7 @@ vi.mock('../../hooks/useLauncherApps', async (importOriginal) => ({
 }));
 
 import '@objectstack/lint';
+import { REMEMBERED_PAGE_STATE } from '../../components/RememberedPageFallback';
 import { AppContent } from '../AppContent';
 
 function LocationProbe() {
@@ -284,7 +289,7 @@ function NavProbe() {
   );
 }
 
-function renderConsoleAt(initialUrl: string) {
+function renderConsoleAt(initialUrl: string | { pathname: string; state: object }) {
   return render(
     <MemoryRouter initialEntries={[initialUrl]}>
       <LocationProbe />
@@ -403,6 +408,15 @@ describe('AppContent — every screen here states what the probe measured (objec
     expect(screen.getByText(UNREACHABLE_COPY)).toBeInTheDocument();
     expect(screen.queryByText(NOT_FOUND_COPY)).not.toBeInTheDocument();
     expect(screen.queryByTestId('app-access-denied')).not.toBeInTheDocument();
+  });
+
+  it('a transport failure keeps the address of the page last open in the app, for Retry (objectstack#46560)', async () => {
+    byName.finance = () => {
+      throw new Error('network down');
+    };
+    renderConsoleAt({ pathname: '/apps/finance/invoice/record/7', state: { [REMEMBERED_PAGE_STATE]: '/apps/finance' } });
+    expect(await screen.findByTestId('app-unreachable-retry')).toBeInTheDocument();
+    expect(screen.getByTestId('pathname')).toHaveTextContent('/apps/finance/invoice/record/7');
   });
 
   it('an adapter that cannot answer the probe asserts nothing at all', async () => {

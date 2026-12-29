@@ -54,7 +54,6 @@ import {
 import { isMissingTableError } from '@objectstack/types';
 import {
   INVITATION_OBJECT,
-  INVITATION_PLACEMENT_FIELD,
   PENDING_INVITATION_STATUS,
   isBeforeExpiry,
 } from './business-unit-pending-invitation-delete-refusal.js';
@@ -172,11 +171,12 @@ async function pendingInvitationsNaming(engine: HeldNameEngine, name: string, co
   // A deployment composed without the identity objects invites nobody.
   if (!engine.getSchema?.(INVITATION_OBJECT)) return 0;
   const now = Date.now();
-  // The store drops the expired and the unplaced; `positions` is a stored list,
-  // which no predicate reads the same way on every driver, so it is read here.
+  // The store drops the expired; `positions` is a stored list, which no predicate
+  // reads the same way on every driver, so it is read here. Nothing else narrows
+  // the read: an invitation needs no unit to assign its positions.
   const rows = await readOr<Array<Record<string, unknown>>>(INVITATION_OBJECT, [], () => engine.find(INVITATION_OBJECT, {
-    where: { status: PENDING_INVITATION_STATUS, expires_at: { $gt: new Date(now).toISOString() }, [INVITATION_PLACEMENT_FIELD]: { $ne: null } },
-    fields: ['id', 'expires_at', INVITATION_PLACEMENT_FIELD, 'positions'],
+    where: { status: PENDING_INVITATION_STATUS, expires_at: { $gt: new Date(now).toISOString() } },
+    fields: ['id', 'expires_at', 'positions'],
     context,
   }));
   return rows.filter((row) => isBeforeExpiry(row.expires_at, now) && readPlacementIntent(row)?.positions.includes(name)).length;
