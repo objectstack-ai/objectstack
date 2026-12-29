@@ -585,7 +585,7 @@ its header or query parameter. The rules:
   an administrator sets it; the next request after that reads with it, with no restart.
 - **Rotation.** A credential set again in the connector credential store reaches the
   next request. One the upstream refuses with a `401` is obtained afresh once and the
-  request retried, which also picks up a rotated environment variable; a second `401`
+  request retried, which also picks up a rotated value of a listed environment variable; a second `401`
   answers `503`.
 
 ## 5. Writes (double opt-in)

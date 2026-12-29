@@ -92,6 +92,7 @@ describe("a connector's failure text carries no credential part the connector me
   beforeAll(async () => {
     previousRef = process.env[REF];
     process.env[REF] = 'cft-resolved-reference-value';
+    process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
     stack = await bootShowcase({});
     ql = await stack.kernel.getServiceAsync<any>('objectql');
     admin = await stack.signIn();
@@ -134,6 +135,7 @@ describe("a connector's failure text carries no credential part the connector me
 
   afterAll(async () => {
     await stack?.stop?.();
+    delete process.env.OS_CONNECTOR_ENV_CREDENTIALS;
     if (previousRef === undefined) delete process.env[REF];
     else process.env[REF] = previousRef;
   });

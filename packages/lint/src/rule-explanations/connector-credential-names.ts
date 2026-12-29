@@ -14,7 +14,7 @@ export const CONNECTOR_CREDENTIAL_PLATFORM_NAME_EXPLANATION: RuleExplanation = {
       'The rule judges a connector\'s `auth.credentialRef` and `auth.vendorPublicKeyRef`.',
     'The automation service never reads such a name from the environment, so a connector that names one is degraded, ' +
       'whether or not a variable of that name is set. Give the credential a name of its own, such as ' +
-      '`BILLING_API_TOKEN`, and set its value under that name: as an environment variable, under Setup → ' +
+      '`BILLING_API_TOKEN`, and set its value under that name: as an environment variable the operator lists, under Setup → ' +
       'Integrations & Developer → Connector Credentials, or in the host\'s credential resolver.',
     'Always an error on the command line. The save and publish doors refuse a new name, and report one the live ' +
       'connector already holds as a warning, so its other keys can still be edited.',

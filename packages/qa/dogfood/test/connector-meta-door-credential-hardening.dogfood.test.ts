@@ -129,6 +129,7 @@ describe('connector metadata doors: inline credentials are refused on write and 
     upstreamUrl = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
     previousRef = process.env[CONTROL_REF];
     process.env[CONTROL_REF] = PLACEHOLDERS.resolvedRef;
+    process.env.OS_CONNECTOR_ENV_CREDENTIALS = CONTROL_REF;
 
     stack = await bootShowcase({});
     ql = await stack.kernel.getServiceAsync<any>('objectql');
@@ -143,6 +144,7 @@ describe('connector metadata doors: inline credentials are refused on write and 
   afterAll(async () => {
     await stack?.stop?.();
     await new Promise<void>((r) => (upstream ? upstream.close(() => r()) : r()));
+    delete process.env.OS_CONNECTOR_ENV_CREDENTIALS;
     if (previousRef === undefined) delete process.env[CONTROL_REF];
     else process.env[CONTROL_REF] = previousRef;
   });

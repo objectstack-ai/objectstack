@@ -380,7 +380,8 @@ describe('[#27237] the value appears nowhere it is not used', () => {
 describe('[#27237] an environment variable of the same name wins', () => {
     it('the listing says `source: env`, the instance gets the env value, and the door will not store a shadowed value', async () => {
         process.env[REF] = DUMMY_ENV_VALUE;
-        envKeys.push(REF);
+        envKeys.push(REF, 'OS_CONNECTOR_ENV_CREDENTIALS');
+        process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
         const { engine, provider } = await boot([billing()]);
         expect(provider.tokenOf(provider.state.materialized[0])).toBe(DUMMY_ENV_VALUE);
         const [entry] = await engine.listConnectorCredentialRefs();
@@ -476,7 +477,8 @@ describe('[#27237] a wrong value degrades the instance and marks the row rejecte
 describe('[#27237] seat review r1: only a stored value holds its instance', () => {
     it('an environment value refused on a call retries on the backoff, says so, and recovers', async () => {
         process.env[REF] = DUMMY_ENV_VALUE;
-        envKeys.push(REF);
+        envKeys.push(REF, 'OS_CONNECTOR_ENV_CREDENTIALS');
+        process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
         const out = captureOutput();
         const { engine, provider, call, reload } = await boot([billing()]);
         expect(await call()).toMatchObject({ status: 200 });
@@ -665,7 +667,8 @@ describe('[#27237] seat review r1: under a walled posture the store is not in th
 
     it('an environment variable still resolves under a walled posture', async () => {
         process.env[REF] = DUMMY_ENV_VALUE;
-        envKeys.push(REF);
+        envKeys.push(REF, 'OS_CONNECTOR_ENV_CREDENTIALS');
+        process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
         const { engine, provider } = await boot([billing()], { posture: 'isolated' });
         expect(provider.tokenOf(provider.state.materialized[0])).toBe(DUMMY_ENV_VALUE);
         expect((await engine.listConnectorCredentialRefs())[0]).toMatchObject({ source: 'env', status: 'set', writable: false });
@@ -832,7 +835,8 @@ describe('[#28016] a dispatch to an instance held on a refused stored credential
 
     it('control: an environment value refused on a call is on the backoff, and the refusal says the platform retries it', async () => {
         process.env[REF] = DUMMY_ENV_VALUE;
-        envKeys.push(REF);
+        envKeys.push(REF, 'OS_CONNECTOR_ENV_CREDENTIALS');
+        process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
         const { engine, provider, call } = await boot([billing()]);
         provider.state.callStatus = 403;
         await call();
@@ -1042,7 +1046,8 @@ describe('a call\'s failure carries no spelling of the instance\'s credential, w
     it.each(['object', 'env', 'vault'] as const)('%s', async (arm) => {
         if (arm === 'env') {
             process.env[REF] = VALUE;
-            envKeys.push(REF);
+            envKeys.push(REF, 'OS_CONNECTOR_ENV_CREDENTIALS');
+            process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
         }
         const { engine, call } = await boot([billing()], {
             provider: echoingProvider(),

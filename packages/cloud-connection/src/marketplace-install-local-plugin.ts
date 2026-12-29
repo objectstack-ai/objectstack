@@ -499,7 +499,7 @@ import {
     type ObjectOwnerDeclaration,
     type RedeclaredOwnerFieldRefusal,
 } from '@objectstack/metadata-protocol';
-import { resolveThrownHttpError, type ThrownHttpError } from '@objectstack/types';
+import { CONNECTOR_ENV_CREDENTIALS_ENV, resolveThrownHttpError, type ThrownHttpError } from '@objectstack/types';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import {
     describeSeedTally,
@@ -2113,9 +2113,11 @@ export function installedCredentialNote(refs: readonly string[], opts: { door?: 
         + "administrator — not set, refused by the upstream, or unreadable now (each entry's `status` says which). The "
         + 'connector instances naming them are installed degraded and materialize once each is set: '
         + (opts.door === false
-            ? "as a server environment variable of the same name, or in the host's credential resolver. This environment "
+            ? `as a server environment variable of the same name that the operator lists in ${CONNECTOR_ENV_CREDENTIALS_ENV}, `
+                + "or in the host's credential resolver. This environment "
                 + 'does not store connector credentials through the credential door.'
-            : 'PUT /api/v1/automation/connectors/credential-refs/:ref, or a server environment variable of the same name.')
+            : 'PUT /api/v1/automation/connectors/credential-refs/:ref, or a server environment variable of the same name '
+                + `that the operator lists in ${CONNECTOR_ENV_CREDENTIALS_ENV}.`)
     );
 }
 

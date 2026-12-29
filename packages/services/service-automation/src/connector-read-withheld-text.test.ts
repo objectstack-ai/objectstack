@@ -269,6 +269,7 @@ describe('a connector failure text carries no credential part the connector meta
             const REF = 'CONNECTOR_READ_WITHHELD_TEXT_TEST_REF';
             const previous = process.env[REF];
             process.env[REF] = PLACEHOLDERS.resolved;
+            process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
             try {
                 const { kernel, engine } = await boot(
                     [entry('call_refused', { baseUrl: CREDENTIAL_URL }, { auth: { type: 'bearer', credentialRef: REF } })],
@@ -284,6 +285,7 @@ describe('a connector failure text carries no credential part the connector meta
                 expect(holdsAPlaceholder(reason)).toBe(false);
                 await kernel.shutdown();
             } finally {
+                delete process.env.OS_CONNECTOR_ENV_CREDENTIALS;
                 if (previous === undefined) delete process.env[REF];
                 else process.env[REF] = previous;
             }

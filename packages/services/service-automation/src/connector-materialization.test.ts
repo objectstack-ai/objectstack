@@ -336,6 +336,7 @@ describe('ADR-0097 — declarative connector materialization', () => {
     it('falls back to environment variables for credentialRef (open tier)', async () => {
         const { factory, calls } = makeFakeProvider();
         process.env.TEST_ADR96_TOKEN = 'from-env';
+        process.env.OS_CONNECTOR_ENV_CREDENTIALS = 'TEST_ADR96_TOKEN';
         try {
             const kernel = await boot(
                 [providerConnector('billing', { auth: { type: 'bearer', credentialRef: 'TEST_ADR96_TOKEN' } })],
@@ -345,6 +346,7 @@ describe('ADR-0097 — declarative connector materialization', () => {
             await kernel.shutdown();
         } finally {
             delete process.env.TEST_ADR96_TOKEN;
+            delete process.env.OS_CONNECTOR_ENV_CREDENTIALS;
         }
     });
 
@@ -465,7 +467,7 @@ describe('ADR-0150 D3 — a declared connector name resolves by (package, name) 
     describe('[#31699 review M1] the credential listing reads each declaring entry\'s own instance', () => {
         const REF = 'TEST_31699_LISTING_REF';
         const auth = { type: 'bearer', credentialRef: REF } as ConnectorInstanceAuth;
-        afterEach(() => { delete process.env[REF]; });
+        afterEach(() => { delete process.env[REF]; delete process.env.OS_CONNECTOR_ENV_CREDENTIALS; });
         /** A's instance reaches its upstream; B's cannot (degraded). */
         const factory: ConnectorProviderFactory = (ctx) => {
             if (ctx.label === `billing from ${B}`) throw new ConnectorUpstreamUnavailableError(`connector '${ctx.name}' could not reach its server: connect ECONNREFUSED`);
@@ -477,6 +479,7 @@ describe('ADR-0150 D3 — a declared connector name resolves by (package, name) 
 
         it('two packages\' instances of one name, one ready and one degraded: each entry reports its own state', async () => {
             process.env[REF] = 'dummy-31699';
+            process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
             const registry = new SchemaRegistry();
             registry.logLevel = 'silent';
             for (const id of [A, B]) {
@@ -491,6 +494,7 @@ describe('ADR-0150 D3 — a declared connector name resolves by (package, name) 
 
         it.each(['sys_metadata', '__runtime__'])('an entry stamped %s (no package of its own) over a one-holder name reports the holder\'s instance state', async (stamp) => {
             process.env[REF] = 'dummy-31699';
+            process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
             const registry = new SchemaRegistry();
             registry.logLevel = 'silent';
             registry.installPackage({ id: A, name: A, version: '1.0.0', type: 'app', namespace: 'billing_a' } as never, 'code');

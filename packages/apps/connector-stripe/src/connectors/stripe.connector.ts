@@ -37,7 +37,7 @@ export const STRIPE_READ_OPERATIONS = [
  * and `bearer` HTTP schemes (`Authorization: Bearer <api_key>`); the `bearer`
  * auth below is folded into exactly that header by the executor. The key is
  * never in this file — `credentialRef` names it, and the administrator
- * supplies the value (an environment variable of that name, or Setup →
+ * supplies the value (a server variable of that name the operator lists, or Setup →
  * Integrations → Connector Credentials).
  *
  * `include` repeats the trimmed document's whole operation set on purpose: an

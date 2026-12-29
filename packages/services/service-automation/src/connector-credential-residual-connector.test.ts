@@ -101,8 +101,9 @@ afterEach(async () => {
 });
 
 function setEnv(key: string, value: string): void {
-    envKeys.push(key);
+    envKeys.push(key, 'OS_CONNECTOR_ENV_CREDENTIALS');
     process.env[key] = value;
+    process.env.OS_CONNECTOR_ENV_CREDENTIALS = key; // listed, so a connector reads it
 }
 
 /** Boot the engine and the automation plugin; register `stack` through the `manifest` service at init. */

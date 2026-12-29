@@ -44,7 +44,7 @@ import { installedManifestsOf, pairOf, walledCatalogWriteVerdict, type Installed
 // SAME inputs the platform-admin derivation reads — the requested posture, the
 // wall predicate, the declared-administrator variable and the set name — so
 // the sentence cannot name a remedy the resolver does not honour.
-import { PLATFORM_OWNER_EMAIL_ENV, resolveTenancyPosture } from '@objectstack/types';
+import { CONNECTOR_ENV_CREDENTIALS_ENV, PLATFORM_OWNER_EMAIL_ENV, resolveTenancyPosture } from '@objectstack/types';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { CoreServiceName } from '@objectstack/spec/system';
@@ -895,8 +895,8 @@ export function connectorCredentialWalledMessage(posture: TenancyPosture): strin
     return (
         `Connector credentials are environment-level, and this environment runs the '${posture}' tenancy posture, `
         + 'where several organizations share it, so this door does not store or list them here. A declarative '
-        + "connector's credentialRef still resolves from a server environment variable of the same name, unless the reference "
-        + 'is a setting of the platform or no name a variable can have.'
+        + "connector's credentialRef still resolves from a server environment variable of the same name that the operator lists "
+        + `in ${CONNECTOR_ENV_CREDENTIALS_ENV}, unless that name is a setting of the platform.`
     );
 }
 

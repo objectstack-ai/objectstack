@@ -85,7 +85,15 @@ import {
     type ConnectorCredentialResolution,
 } from './connector-credentials.js';
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
-import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
+import {
+    CONNECTOR_CREDENTIAL_SOURCE_SERVICE,
+    CONNECTOR_ENV_CREDENTIALS_ENV,
+    connectorEnvCredentialListProblems,
+    readConnectorEnvCredentialList,
+    rewrittenThrown,
+    unlistedConnectorEnvCredentialMessage,
+    unlistedConnectorEnvCredentials,
+} from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
 import { SyncPullStarter } from './sync-pull-start.js';
 import { ConnectorSourceTrials } from './connector-source-trial.js';
@@ -1849,6 +1857,8 @@ export class AutomationServicePlugin implements Plugin {
      * a row.
      */
     private credentialRefusals = new Map<string, { source: 'env' | 'vault'; reason: string }>();
+    /** The references {@link warnUnlistedEnvCredentials} has already named in this process. */
+    private readonly unlistedEnvCredentialsSaid = new Set<string>();
     /**
      * [#27237] The backoff count of an instance refused on such a value, by
      * instance name. Kept across a re-materialization — a rest or openapi
@@ -2576,6 +2586,10 @@ export class AutomationServicePlugin implements Plugin {
         if (!this.engine) {
             ctx.logger.warn('[Automation] start() called before init() — engine missing, skipping');
             return;
+        }
+
+        for (const problem of connectorEnvCredentialListProblems(readConnectorEnvCredentialList())) {
+            ctx.logger.warn(`[Automation] ${problem}`);
         }
 
         // Trigger hook to notify engine is ready — other plugins can start registering nodes
@@ -3922,6 +3936,7 @@ export class AutomationServicePlugin implements Plugin {
                 );
             }
         }
+        this.warnUnlistedEnvCredentials(ctx, [...desired.values()].map((d) => d.entry));
         const credentialSources = new Map<string, string>();
         for (const d of desired.values()) {
             for (const ref of credentialRefsOf(d.entry.auth)) {
@@ -4703,6 +4718,30 @@ export class AutomationServicePlugin implements Plugin {
         const posture = await this.readTenancyPosture(ctx);
         if (posture !== undefined && postureEnforcesWall(posture)) return { vault };
         return { store: this.connectorCredentialStoreOrNone(), vault };
+    }
+
+    /**
+     * Tell the operator, in the server log, what a connector would read from the
+     * environment and does not, because the variable is set and not on
+     * `OS_CONNECTOR_ENV_CREDENTIALS`: the connector, the name, and the line to
+     * write. Said once per name, at the first reconcile that meets it, so at boot
+     * for a connector the boot serves; also when a stored value answers for the
+     * name, since that is another value than the variable's.
+     */
+    private warnUnlistedEnvCredentials(ctx: PluginContext, entries: readonly DeclaredConnectorItem[]): void {
+        const users = new Map<string, Set<string>>();
+        for (const entry of entries) {
+            const { name } = entry;
+            if (name === undefined) continue;
+            for (const ref of credentialRefsOf(entry.auth)) users.set(ref, (users.get(ref) ?? new Set<string>()).add(name));
+        }
+        const list = readConnectorEnvCredentialList();
+        const uses = [...users].map(([ref, connectors]) => ({ ref, connectors: [...connectors] }));
+        for (const use of unlistedConnectorEnvCredentials(uses)) {
+            if (this.unlistedEnvCredentialsSaid.has(use.ref)) continue;
+            this.unlistedEnvCredentialsSaid.add(use.ref);
+            ctx.logger.warn(`[Automation] ${unlistedConnectorEnvCredentialMessage(use, list)}`);
+        }
     }
 
     /** [#27237] The store, or one with no data engine — which stores nothing and reads every row as absent. */
@@ -5570,7 +5609,7 @@ export class AutomationServicePlugin implements Plugin {
                 + (unread !== undefined
                     ? `And ${unread}. `
                     : "A declarative connector's credentialRef still resolves from a server environment variable of the same "
-                        + "name, or the host's credential resolver. ")
+                        + `name that the operator lists in ${CONNECTOR_ENV_CREDENTIALS_ENV}, or the host's credential resolver. `)
                 + 'Nothing was changed.',
             'PERMISSION_DENIED',
             403,

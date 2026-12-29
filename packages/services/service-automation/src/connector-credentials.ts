@@ -27,7 +27,12 @@
  * a status and a revision, never the value.
  */
 
-import { borrowedCredentialForms, rewrittenThrown } from '@objectstack/types';
+import {
+    borrowedCredentialForms,
+    CONNECTOR_ENV_CREDENTIALS_ENV,
+    readConnectorEnvCredentialList,
+    rewrittenThrown,
+} from '@objectstack/types';
 import { unreadEnvReferenceReason } from '@objectstack/spec/shared';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 
@@ -494,7 +499,7 @@ export function withoutCredentialThrown(err: unknown, secret: WithheldCredential
 
 /** The three arms of the chain, as the plugin composes them. */
 export interface ConnectorCredentialChain {
-    /** The environment arm. Defaults to {@link defaultEnvCredentialResolver}. */
+    /** The environment arm. Defaults to {@link listedEnvCredential}. */
     readonly env?: (ref: string) => string | undefined;
     /** The stored arm. Absent under a walled tenancy posture, where it is not consulted. */
     readonly store?: ConnectorCredentialStore;
@@ -502,8 +507,17 @@ export interface ConnectorCredentialChain {
     readonly vault?: CredentialResolver;
 }
 
+/**
+ * The environment variable of the same name, when the operator lists it: a
+ * connector reads only the server variables on `OS_CONNECTOR_ENV_CREDENTIALS`. A
+ * name that is not listed answers as an unset variable does.
+ */
+function listedEnvCredential(ref: string): string | undefined {
+    return readConnectorEnvCredentialList().names.has(ref) ? (defaultEnvCredentialResolver(ref) as string | undefined) : undefined;
+}
+
 function envValue(chain: ConnectorCredentialChain, ref: string): string | undefined {
-    const read = chain.env ?? ((r: string) => defaultEnvCredentialResolver(r) as string | undefined);
+    const read = chain.env ?? listedEnvCredential;
     const value = read(ref);
     return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
@@ -525,7 +539,10 @@ export function missingCredentialReason(ref: string, vaultWired: boolean): strin
     if (unread !== undefined) return unread;
     return `credential '${ref}' is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
         + `(PUT /api/v1/automation/connectors/credential-refs/${encodeURIComponent(ref)}) or as the environment variable `
-        + `'${ref}'${vaultWired ? ", or in the host's credential resolver" : ''}; the instance materializes once it is set, `
+        + `'${ref}'${readConnectorEnvCredentialList().names.has(ref)
+            ? ''
+            : `, which is not listed: a connector reads only the server variables the operator lists, so add ${ref} to ${CONNECTOR_ENV_CREDENTIALS_ENV}`}`
+        + `${vaultWired ? ", or in the host's credential resolver" : ''}; the instance materializes once it is set, `
         + 'with no restart';
 }
 

@@ -649,6 +649,11 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   },
   { site: 'mappings[] (an import)', stack: { mappings: [{ name: 'm', mode: 'upsert' }] }, entries: ['mapping-upsert-key-unmatchable-refused'] },
   { site: 'analyticsCubes[]', stack: { analyticsCubes: [{ name: 'c' }] }, entries: ['cube-member-key-identifier-required'] },
+  {
+    site: 'connectors[]',
+    stack: { connectors: [{ name: 'c' }] },
+    entries: ['connector-credential-platform-name-refused', 'connector-credential-server-variable-not-listed'],
+  },
   { site: 'webhooks[]', stack: { webhooks: [{ name: 'w' }] }, entries: ['webhook-without-an-object-sends-app-records-only'] },
   { site: 'datasets[]', stack: { datasets: [{ name: 'ds' }] }, entries: ['dataset-record-mode-measure-ungrouped-refused', 'dataset-filter-on-formula-field-refused'] },
   { site: 'reports[]', stack: { reports: [{ name: 'r' }] }, entries: ['dataset-filter-on-formula-field-refused'] },
