@@ -29,7 +29,10 @@
  *   for, which is stored by then. So a loop that inserts or deletes lines gains
  *   nothing beside such a hook. A row the engine deletes or changes itself, for
  *   another write, is asked about in the same way;
- * - it is a restore from the recycle bin.
+ * - it is a restore from the recycle bin;
+ * - it is a delete that takes other rows with it, once those are known and before
+ *   the recycle bin and the judge of a delete of one's own record read them
+ *   (`engine-delete-and-aggregate.ts`). So also in a batch.
  *
  * Only inside a transaction: outside one, each write commits by itself, with its
  * totals. A hook whose errors are only logged opens none of its own.

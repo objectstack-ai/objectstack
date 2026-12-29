@@ -19,6 +19,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { RECYCLE_BIN_ENTRY_FIELDS } from '@objectstack/spec/data';
 
 type Any = any;
 const P = 'rest_loop46908_';
@@ -257,3 +258,55 @@ for (const cell of CELLS) {
     });
   });
 }
+
+// The bin reads a cascade's rows from the driver. The region holds no total, the customer it takes along does.
+// SQLite alone: the bin's table has one name, and the live databases are shared.
+describe("[#46908] what the recycle bin keeps of a customer that goes with its region, after its lines moved away", () => {
+  const [REGION, HELD, ITEM, SAVED] = ['region', 'held', 'item', 'saved'].map((n) => P + n) as [string, string, string, string];
+  const { organization_id: _organization, ...binFields } = RECYCLE_BIN_ENTRY_FIELDS as Any;
+  const objects: Any[] = [
+    { name: SAVED, fields: { title: text } },
+    { name: REGION, fields: { title: text } },
+    { name: HELD, fields: { region: { type: 'lookup', reference: REGION, deleteBehavior: 'cascade' }, total: sum(ITEM, 'amount', 'held') } },
+    { name: ITEM, fields: { held: { type: 'lookup', reference: HELD }, amount: { type: 'number' } } },
+    { name: 'sys_recycle_bin', managedBy: 'engine-owned', fields: { ...binFields, organization_id: text } },
+  ];
+
+  async function kept(how: 'hook' | 'batch', eachLine: boolean) {
+    const driver: Any = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as Any);
+    const engine: Any = new ObjectQL({ logger: QUIET } as Any);
+    engine.registerDriver(driver, true);
+    await engine.init();
+    for (const object of objects) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object) }, 'com.objectstack.test.h46908');
+    await engine.syncSchemas();
+    try {
+      await engine.insert(SAVED, { id: 's1' }, SYS);
+      await engine.insert(REGION, { id: 'r1' }, SYS);
+      for (const row of [{ id: 'h1', region: 'r1' }, { id: 'h2' }]) await engine.insert(HELD, row, SYS);
+      for (const id of ['i1', 'i2', 'i3']) await engine.insert(ITEM, { id, held: 'h1', amount: 10 }, SYS);
+      const work = async (update: (id: string) => Promise<unknown>, remove: () => Promise<unknown>) => { for (const id of ['i1', 'i2', 'i3']) await update(id); await remove(); };
+      if (how === 'hook') {
+        if (eachLine) engine.registerHook('afterUpdate', () => {}, { object: HELD, packageId: 'each-line' });
+        const bound = bindHooksToEngine(engine, [{ name: 'moves', object: SAVED, events: ['afterUpdate'], handler: (ctx: Any) => work((id) => ctx.api.object(ITEM).update({ id, held: 'h2' }), () => ctx.api.object(REGION).delete({ where: { id: 'r1' } })) }] as Any, { packageId: 'com.objectstack.test.h46908.app', logger: QUIET } as Any);
+        expect(bound.errors).toEqual([]);
+        await engine.update(SAVED, { id: 's1', title: 'go' }, SYS);
+      } else {
+        await engine.transaction(async (context: Any) => {
+          const steps = () => work((id) => engine.update(ITEM, { id, held: 'h2' }, { context }), () => engine.delete(REGION, { where: { id: 'r1' }, context }));
+          await (eachLine ? steps() : engine.deferSummaryRecompute(steps, { readsCurrent: true }));
+        }, SYS.context);
+      }
+      const [entry] = await driver.knex('sys_recycle_bin').select();
+      const { rows } = typeof entry.snapshot === 'string' ? JSON.parse(entry.snapshot) : entry.snapshot;
+      await engine.restore(entry.id, SYS);
+      const total = async (id: string) => Number((await driver.knex(HELD).where({ id }).first()).total);
+      return { inTheBin: Number(rows.find((row: Any) => row.object === HELD).values.total), restored: await total('h1'), other: await total('h2') };
+    } finally { await driver.disconnect(); }
+  }
+
+  it.each(['hook', 'batch'] as const)('in a %s: the total it had without them', async (how) => {
+    const each = await kept(how, true);
+    expect(each).toEqual({ inTheBin: 0, restored: 0, other: 30 });
+    expect(await kept(how, false)).toEqual(each);
+  });
+});
