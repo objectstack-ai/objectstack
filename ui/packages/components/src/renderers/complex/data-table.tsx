@@ -7,7 +7,7 @@
  */
 
 // Enterprise-level DataTable Component (Airtable-like)
-import React, { useContext, useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
+import React, { startTransition, useContext, useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { cn } from '../../lib/utils';
 import { resolveIcon } from '../action/resolve-icon';
 import { hasDeclaredVisibilityGate } from '../action/visibility-gate';
@@ -27,6 +27,7 @@ import type { ClipboardCell, ClipboardTable } from './dataTableCellClipboard';
 import { CellRangeLayer, CellRangeMark, pastedTable, readTable, useTableRange, type RangeTable } from './dataTableRange';
 import { readClipboardCell } from './dataTableRangeWrite';
 import { CELL_OVERLAY_HOST_CLASS, isCellContentTruncated, type CellOverlaySize } from './dataTableCellOverlayDom';
+import { RowsInSteps } from './rowsInSteps';
 import { ComponentRegistry, compareByOptionOrder, compareSortValues, csvBlob, evalRowPredicate, formatDate, hasDeclaredPredicate, isActionSwitchedOff, formatDateTime, fromDateTimeInputValue, getSortValue, isEmptyValue, isImpossibleStoredDay, optionRanksOf, toDateInputValue, toDateTimeInputValue } from '@object-ui/core';
 import type { DataTableSchema, TableColumn, TableSortItem, TableColumnType } from '@object-ui/types';
 import type { SortDirection } from '@objectstack/spec/shared';
@@ -4741,7 +4742,12 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   // moved, so a read can never feed itself.
   //
   // Skipped while a cell is edited: its display element is unmounted for the
-  // editor, and a read then would size its column without it.
+  // editor, and a read then would size its column without it. Skipped too while
+  // rows arrive in steps (objectstack#46313): the last step is a change of the
+  // body, so the observer reads all of them once. That one read redraws the
+  // table as a transition, for with thousands of rows a redraw takes a second.
+  const rowsArrivingRef = useRef(false);
+  const sizesOwedRef = useRef(false);
   const tableBodyRef = useRef<HTMLTableSectionElement | null>(null);
   const drawnSignatureRef = useRef<string | null>(null);
   // The last read, mirrored so an equal read writes no state at all (and so
@@ -4751,7 +4757,10 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
   useLayoutEffect(() => {
     readDrawnSizesRef.current = (force = false) => {
       const body = tableBodyRef.current;
-      if (!body || editingCellRef.current) return;
+      if (rowsArrivingRef.current) sizesOwedRef.current = true;
+      if (!body || editingCellRef.current || rowsArrivingRef.current) return;
+      const write = sizesOwedRef.current ? startTransition : (set: () => void) => set();
+      sizesOwedRef.current = false;
       const { heads, cells } = drawnSizeTargets(headerRowRef.current, body);
       const signature = drawnSizeSignature([...heads, ...cells]);
       if (!force && signature === drawnSignatureRef.current) return;
@@ -4768,14 +4777,14 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
           const need = col.chips === true ? next.cellPx[col.accessorKey] : undefined;
           if (need !== undefined) floors[col.accessorKey] = need;
         }
-        setChipFloors((prev) => (sameNumberRecord(prev, floors) ? prev : floors));
+        write(() => setChipFloors((prev) => (sameNumberRecord(prev, floors) ? prev : floors)));
       }
       // A read with nothing laid out is not remembered, so the next commit or
       // resize reads again instead of keeping the text-only estimate.
       drawnSignatureRef.current = next.px ? signature : null;
       if (drawnSizesRef.current && sameDrawnSizes(drawnSizesRef.current, next)) return;
       drawnSizesRef.current = next;
-      setDrawnSizes(next);
+      write(() => setDrawnSizes(next));
     };
     readDrawnSizesRef.current();
   });
@@ -5420,7 +5429,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
               </TableRow>
             ) : (
               <>
-                {bodyItems.map((item) => {
+                <RowsInSteps arrivingRef={rowsArrivingRef} rows={bodyItems.map((item) => {
                   if (item.kind === 'band') {
                     return (
                       <TableRow
@@ -6261,7 +6270,7 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
                     )}
                     </ActiveListRow>
                   );
-                })}
+                })} />
                 {/* Add record row (Airtable-style) */}
                 {showAddRow && (
                   <TableRow
