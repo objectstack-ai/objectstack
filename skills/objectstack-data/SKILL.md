@@ -96,7 +96,7 @@ As JSON (in TypeScript the same literal goes inside `ObjectSchema.create({...})`
 
 ```json
 { "name": "crm_account", "label": "Account", "pluralLabel": "Accounts", "icon": "building",
-  "color": "blue", "sharingModel": "public_read_write",
+  "sharingModel": "public_read_write",
   "fields": { "name": { "type": "text", "label": "Name", "required": true } } }
 ```
 
@@ -114,7 +114,7 @@ As JSON (in TypeScript the same literal goes inside `ObjectSchema.create({...})`
 - Author `pluralLabel` and `icon` beside `label`. The record title is
   `nameField`: one stored text or email field, never a text formula.
 
-Every other key, and whose company: [examples-objects.md](./references/examples-objects.md#object-keys).
+Every other key, and whose company: [examples-objects.md](./references/examples-objects.md).
 
 ### Field Type Selection
 
@@ -139,7 +139,7 @@ More: [Field Types](./rules/field-types.md#choosing-a-type).
 | Many-to-many | multi-value `lookup` (`multiple: true`), an **array of ids**; with attributes, a junction object with two `lookup` fields |
 | Record status / lifecycle | a `select` on the business object (plus a `state_machine` validation), never a separate status / stage / step table |
 | Approval, review, routing, audit trail | not objects: an approval is a flow node (**objectstack-automation**) and its trail is platform history; model only the people, as `user` fields |
-| Record owner | the platform's `owner_id` (`ownership: 'user'`, the default), also when the request says assignee, 负责人 or 处理人; never a hand-added owner field, which owner-scoped visibility and "My records" views never read |
+| Record owner | the platform's `owner_id`, also when the request says assignee, 负责人 or 处理人; never a hand-added owner field, which owner-scoped visibility and "My records" views never read |
 
 The rest, and a handler named apart from the owner:
 [Relationships](./rules/relationships.md).
@@ -153,7 +153,7 @@ publish refuses it. **There is NO `unique` validation type**:
 uniqueness is a unique index with its scope
 ([Validation](./rules/validation.md#uniqueness--use-unique-indexes)).
 
-### Access depth
+### Access depth (scope-depth) — the ERP "see my unit / my unit and below" axis
 
 Grants take `readScope` and `writeScope`, beyond what `sharingModel`
 opens: `own` (default),
