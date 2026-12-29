@@ -137,6 +137,22 @@ export interface OwningCompanyHost {
   readonly transaction?: object;
 }
 
+/** Per inbound request, what stands for each engine it writes through. One engine's rows never answer another's. */
+const enginesOfRequest = new WeakMap<object, WeakMap<ObjectQL, object>>();
+/** Everything {@link engineInRequest} has answered, to tell it from a transaction. */
+const requestKeys = new WeakSet<object>();
+
+/** What `engine` keeps its reads under for the inbound request that runs, or `undefined` outside one. */
+function engineInRequest(engine: ObjectQL): object | undefined {
+  const request = currentInboundRequest();
+  if (!request) return undefined;
+  let engines = enginesOfRequest.get(request);
+  if (!engines) { engines = new WeakMap(); enginesOfRequest.set(request, engines); }
+  let key = engines.get(engine);
+  if (!key) { key = {}; engines.set(engine, key); requestKeys.add(key); }
+  return key;
+}
+
 /**
  * What stands for the open transaction `context` runs in, as {@link OwningCompanyHost.transaction}
  * wants it: the engine's own record of the unit, which is new for every unit even
@@ -145,15 +161,15 @@ export interface OwningCompanyHost {
  * rollback to it takes back rows that a read in it has seen, so nothing read
  * there is kept.
  *
- * With no transaction open it is the inbound request the write is part of, if
- * any: see "One request reads the units once".
+ * With no transaction open it stands for this engine in the inbound request the
+ * write is part of, if any: see "One request reads the units once".
  */
 export function openTransactionOf(engine: ObjectQL, context: ExecutionContext | undefined): object | undefined {
   const ambient = engine['txStore'].getStore() as { transaction?: unknown; savepoint?: boolean } | undefined;
   if (ambient?.savepoint) return undefined;
   const named: unknown = context?.transaction;
   const handle = named !== undefined && !engine['isClosedUnitHandle'](named) ? named : ambient?.transaction;
-  if (handle === undefined) return currentInboundRequest();
+  if (handle === undefined) return engineInRequest(engine);
   if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return undefined;
   return engine['openedUnits'].get(handle) ?? trioCommitQueueOf(handle) ?? handle;
 }
@@ -254,6 +270,7 @@ interface ReadRows {
  * transaction is open the UNITS, and nothing else, are kept by the request
  * (`currentInboundRequest`), and served while a fresh read would agree:
  *
+ * - to the engine that read them, and to no other the request writes through;
  * - until a write of a unit starts, by this request or another. While one runs,
  *   or in a unit of work that has not ended, nothing is kept or answered: at
  *   the commit or the rollback they are read again;
@@ -359,7 +376,7 @@ export class OrganizationReads implements OwningCompanyReader {
     const { transaction } = this.host;
     const readAt = performance.now();
     const name = StorageNameMapping.resolveTableName(this.host.getObject(object) as never);
-    const ofRequest = transaction !== undefined && transaction === currentInboundRequest();
+    const ofRequest = transaction !== undefined && requestKeys.has(transaction);
     const version = !ofRequest ? versionOf(name) : object === UNIT_OBJECT ? committedVersionOf(name, readAt) : undefined;
     if (transaction !== undefined && version !== undefined) {
       let kept = readsOfTransaction.get(transaction);

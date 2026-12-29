@@ -116,7 +116,7 @@ describe('[ADR-0117] the company of a new record', () => {
     return { code: error.code, fields: (error.fields ?? error.details?.fields ?? []).map((f: any) => [f.field, f.code]), message: String(error.message) };
   };
 
-  beforeEach(async () => {
+  const boot = async () => {
     engine = new ObjectQL();
     d = makeDriver();
     engine.registerDriver(d.driver, true);
@@ -137,7 +137,8 @@ describe('[ADR-0117] the company of a new record', () => {
       name, account: { ...lookup('account'), type: 'master_detail' }, opportunity: lookup('opportunity'), order: lookup('order') } });
     define({ name: 'quote_line', fields: { name, quote: { ...lookup('quote'), type: 'master_detail' } } });
     define({ name: 'order', fields: { name } });
-  });
+  };
+  beforeEach(boot);
 
   it('is the company above the owner, for a person\'s create and an API caller\'s', async () => {
     expect(await markedAsAsked('opportunity', { name: 'A', owner_id: 'zhang' }, as('zhang'))).toBe('east');
@@ -567,6 +568,21 @@ describe('[ADR-0117] the company of a new record', () => {
         await mark();
         expect(unitReads()).toBe(0);
       });
+    });
+
+    it('two engines in one request each answer from their own units, and each reads them once', async () => {
+      const first = { engine, d };
+      await boot();
+      const second = { engine, d };
+      second.d.storeFor('sys_business_unit').get('east_sales')!.parent_business_unit_id = 'south';
+      const through = (one: typeof first) => { ({ engine, d } = one); return mark(); };
+      await request(async () => {
+        for (let i = 0; i < 2; i++) {
+          expect(await through(first)).toBe('east');
+          expect(await through(second)).toBe('south');
+        }
+      });
+      for (const one of [first, second]) { ({ d } = one); expect(unitReads()).toBe(1); }
     });
 
     it('asks again after 30 seconds, for a change another server made', async () => {
