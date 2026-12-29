@@ -7,8 +7,8 @@
  * ADR-0097 §3). Ruling A on #27230 gives the name three places to resolve
  * from, in order:
  *
- *   1. an environment variable of the same name — a self-hosted operator keeps
- *      today's path, and it wins, so a listing reports `source: 'env'` and the
+ *   1. an environment variable of the same name, when the operator lists it in
+ *      `OS_CONNECTOR_ENV_CREDENTIALS` — a self-hosted operator's path, and it wins, so a listing reports `source: 'env'` and the
  *      credential door refuses to shadow it;
  *   2. a `sys_connector_credential` row an administrator set
  *      (`sys-connector-credential.object.ts`) — the `Field.secret()` channel,
@@ -34,7 +34,7 @@ import {
     rewrittenThrown,
     unlistableConnectorEnvCredentialReason,
 } from '@objectstack/types';
-import { unreadEnvReferenceReason } from '@objectstack/spec/shared';
+import { shownCredentialReference, unreadEnvReferenceReason } from '@objectstack/spec/shared';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 
 /** The object a connector credential lives in (`sys-connector-credential.object.ts`). */
@@ -539,9 +539,9 @@ export function missingCredentialReason(ref: string, vaultWired: boolean): strin
     const unread = unreadEnvReferenceReason(ref);
     if (unread !== undefined) return unread;
     const vault = vaultWired ? ", or in the host's credential resolver" : '';
-    const unset = `credential '${ref}' is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
-        + `(PUT /api/v1/automation/connectors/credential-refs/${encodeURIComponent(ref)})`;
     const unlistable = unlistableConnectorEnvCredentialReason(ref);
+    const unset = `credential ${shownCredentialReference(ref)} is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
+        + `(PUT /api/v1/automation/connectors/credential-refs/${unlistable === undefined ? encodeURIComponent(ref) : ':ref'})`;
     if (unlistable !== undefined) return `${unset}${vault}. ${unlistable}; the instance materializes once it is set`;
     const listed = readConnectorEnvCredentialList().names.has(ref);
     return `${unset} or as the environment variable '${ref}'${listed

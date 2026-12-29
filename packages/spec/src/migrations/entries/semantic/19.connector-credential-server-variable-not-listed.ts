@@ -13,7 +13,8 @@ export const entry: SemanticMigration = {
     + 'environment variable of the same name',
   replacement:
     'List each such name on the server, for example OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN,CRM_API_KEY, or set '
-    + 'the value under Setup → Integrations & Developer → Connector Credentials.',
+    + 'the value under Setup → Integrations & Developer → Connector Credentials. A name that can be listed has ASCII letters, '
+    + 'digits, `_`, `-` and `.`, and starts with a letter or `_`; rename a variable with another name, and the reference.',
   reason:
     'A connector reads only the server variables the operator lists, by exact name. The list is empty until the operator '
     + 'writes it, on every server and in every tenancy posture, and a name that is not listed behaves as an unset '

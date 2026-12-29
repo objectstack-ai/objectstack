@@ -131,6 +131,7 @@
     "renderDiffMessage": "src/shared/external-errors.ts#renderDiffMessage (function)",
     "resilientFetch": "src/shared/resilient-fetch.ts#resilientFetch (function)",
     "safeParsePretty": "src/shared/error-map.zod.ts#safeParsePretty (function)",
+    "shownCredentialReference": "src/shared/platform-env-names.ts#shownCredentialReference (function)",
     "singularToPlural": "src/meta-spelling/manifest-collection-spelling.ts#singularToPlural (function)",
     "strictUnknownKeyError": "src/shared/suggestions.zod.ts#strictUnknownKeyError (function)",
     "suggestFieldType": "src/shared/field-type-suggestion.ts#suggestFieldType (function)",

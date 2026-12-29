@@ -84,6 +84,7 @@ import {
     type ConnectorCredentialResolution,
 } from './connector-credentials.js';
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
+import { unreadEnvReferenceReason } from '@objectstack/spec/shared';
 import {
     CONNECTOR_CREDENTIAL_SOURCE_SERVICE,
     CONNECTOR_ENV_CREDENTIALS_ENV,
@@ -312,7 +313,7 @@ export interface AutomationServicePluginOptions {
     /**
      * The host's credential resolver — the third arm of a declarative
      * connector's `auth.credentialRef` chain (ADR-0097 §3, #27237): an
-     * environment variable of the same name wins, then the
+     * environment variable of the same name wins when the operator lists it, then the
      * `sys_connector_credential` row an administrator set, then this. An
      * enterprise host injects a vault/KMS-backed resolver here without touching
      * the materialization path. A ref no arm answers for registers the instance
@@ -5608,7 +5609,7 @@ export class AutomationServicePlugin implements Plugin {
             `Connector credentials are environment-level, and this environment runs the '${posture}' tenancy posture, `
                 + 'where several organizations share it, so none is stored here. '
                 + (unread !== undefined
-                    ? `And ${unread}. `
+                    ? `And ${unread}. ${unreadEnvReferenceReason(ref) === undefined ? "The host's credential resolver can still answer it. " : ''}`
                     : "A declarative connector's credentialRef still resolves from a server environment variable of the same "
                         + `name that the operator lists in ${CONNECTOR_ENV_CREDENTIALS_ENV}, or the host's credential resolver. `)
                 + 'Nothing was changed.',

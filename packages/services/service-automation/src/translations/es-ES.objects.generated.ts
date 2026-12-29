@@ -92,7 +92,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Credencial de conector",
     pluralLabel: "Credenciales de conectores",
-    description: "Almacén de credenciales de conectores en el que solo se puede escribir, nunca leer: un registro cifrado por cada referencia que configuró un administrador. Si el servidor tiene una variable de entorno con el mismo nombre, se usa esa.",
+    description: "Almacén de credenciales de conectores en el que solo se puede escribir, nunca leer: un registro cifrado por cada referencia que configuró un administrador. Si el servidor tiene una variable de entorno con el mismo nombre y el operador la ha incluido en la lista, se usa esa.",
     fields: {
       ref: {
         label: "Referencia de la credencial",

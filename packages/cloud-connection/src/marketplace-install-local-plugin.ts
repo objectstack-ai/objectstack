@@ -500,6 +500,7 @@ import {
     type RedeclaredOwnerFieldRefusal,
 } from '@objectstack/metadata-protocol';
 import { CONNECTOR_ENV_CREDENTIALS_ENV, resolveThrownHttpError, unlistableConnectorEnvCredentialReason, type ThrownHttpError } from '@objectstack/types';
+import { shownCredentialReference } from '@objectstack/spec/shared';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import {
     describeSeedTally,
@@ -2107,7 +2108,7 @@ export interface InstalledCredentialRef {
  * an administrator to a route that will refuse.
  */
 export function installedCredentialNote(refs: readonly string[], opts: { door?: boolean } = {}): string {
-    const list = refs.map((r) => `'${r}'`).join(', ');
+    const list = refs.map(shownCredentialReference).join(', ');
     return (
         `Connector credential${refs.length === 1 ? '' : 's'} ${list} ${refs.length === 1 ? 'needs' : 'need'} an `
         + "administrator — not set, refused by the upstream, or unreadable now (each entry's `status` says which). The "

@@ -92,7 +92,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "连接器凭据",
     pluralLabel: "连接器凭据",
-    description: "连接器凭据的存放处，只能写入，不能读出。管理员设置的每个凭据引用对应一条加密记录。如果服务器上有同名的环境变量，则优先使用环境变量。",
+    description: "连接器凭据的存放处，只能写入，不能读出。管理员设置的每个凭据引用对应一条加密记录。如果服务器上有同名的环境变量，并且运维人员已把它列入名单，则优先使用环境变量。",
     fields: {
       ref: {
         label: "凭据引用",

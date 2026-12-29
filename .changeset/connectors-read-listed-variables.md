@@ -23,8 +23,8 @@ A connector's `auth.credentialRef` or `auth.vendorPublicKeyRef` is answered by t
 
 **What to change:** list the variables your connectors read. FROM `BILLING_API_TOKEN=…` alone TO the same variable and `OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN`. That restores the earlier behaviour for the names listed. Run `os doctor` before the upgrade is served: it names each connector, its variable and the line to write, and so does the server log at startup. Neither prints a value.
 
-A name that can be listed has letters, digits, `_`, `-` and `.`, and starts with a letter or `_`. A variable with another name has to be renamed, together with the connector's reference, or its value stored under Connector Credentials.
+A name that can be listed has ASCII letters, digits, `_`, `-` and `.`, and starts with a letter or `_`. A variable with another name has to be renamed, together with the connector's reference, or its value stored under Connector Credentials.
 
 A value stored under Connector Credentials is used as before, and a host that injects its own `credentialResolver` keeps its own rule.
 
-`@objectstack/types` exports `CONNECTOR_ENV_CREDENTIALS_ENV`, `readConnectorEnvCredentialList`, `connectorEnvCredentialListProblems`, `connectorEnvCredentialLine`, `isListableConnectorEnvCredential`, `unlistableConnectorEnvCredentialReason`, `unlistedConnectorEnvCredentials` and `unlistedConnectorEnvCredentialMessage`, with the types `ConnectorEnvCredentialList` and `ConnectorCredentialUse`.
+`@objectstack/types` exports `CONNECTOR_ENV_CREDENTIALS_ENV`, `readConnectorEnvCredentialList`, `connectorEnvCredentialListProblems`, `connectorEnvCredentialLine`, `isListableConnectorEnvCredential`, `unlistableConnectorEnvCredentialReason`, `unlistedConnectorEnvCredentials` and `unlistedConnectorEnvCredentialMessage`, with the types `ConnectorEnvCredentialList` and `ConnectorCredentialUse`. `@objectstack/spec/shared` exports `shownCredentialReference`, the one way a sentence shows a reference.

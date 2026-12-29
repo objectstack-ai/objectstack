@@ -62,7 +62,7 @@ describe('os doctor names the server variables a connector would read and the op
     vi.stubEnv(ref, VALUE);
     const rows = connectorEnvCredentialChecks(reading(''), [{ name: 'billing', auth: { type: 'bearer', credentialRef: ref } }]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.message).toContain(`'${ref}' is a name that cannot be listed in OS_CONNECTOR_ENV_CREDENTIALS`);
+    expect(rows[0]!.message).toContain(`'${ref.replace('\u00c9', '\\u00c9')}' is a name that cannot be listed in OS_CONNECTOR_ENV_CREDENTIALS`);
     expect(rows[0]!.message).not.toContain('OS_CONNECTOR_ENV_CREDENTIALS=');
     expect(JSON.stringify(rows)).not.toContain(VALUE);
   });

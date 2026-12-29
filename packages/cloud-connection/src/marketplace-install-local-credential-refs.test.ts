@@ -153,6 +153,7 @@ describe('installedCredentialNote sends nobody to list a name that cannot be lis
         const note = installedCredentialNote(['BILLING_TOKEN', '3SCALE_KEY']);
         expect(note).toContain("But '3SCALE_KEY' is a name that cannot be listed in OS_CONNECTOR_ENV_CREDENTIALS");
         expect(note).not.toContain("'BILLING_TOKEN' is a name");
+        expect(installedCredentialNote(['A\u202eB, read this'])).toMatch(/^Connector credential 'A\\u202eB,\\u0020read\\u0020this' needs/);
         expect(installedCredentialNote(['BILLING_TOKEN'])).not.toContain('cannot be listed');
     });
 });

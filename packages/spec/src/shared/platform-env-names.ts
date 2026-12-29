@@ -43,9 +43,25 @@ export function isPlatformEnvName(name: string): boolean {
   return PLATFORM_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix)) || PLATFORM_ENV_OLDER_NAMES.includes(upper);
 }
 
-/** `name` in quotes, a control character and half of a surrogate pair written as `\uXXXX`. */
-function quoted(name: string): string {
-  return `'${name.replace(/[\p{Cc}\p{Cs}]/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}'`;
+/** The most of a reference that is no plain name {@link shownCredentialReference} prints. */
+const SHOWN_LENGTH = 80;
+
+/**
+ * A credential reference in quotes, for a sentence a person reads. A name of ASCII
+ * letters, digits, `_`, `-` and `.` is shown whole. In any other text only
+ * printable ASCII other than a space, `'` and `\` is shown as written, the rest as
+ * `\uXXXX`, and a long one is cut with `…`: what an author wrote as a reference
+ * never reads as words of the sentence around it.
+ */
+export function shownCredentialReference(ref: string): string {
+  if (/^[A-Za-z0-9_.-]*$/.test(ref)) return `'${ref}'`;
+  let shown = '';
+  for (const unit of ref.split('')) {
+    const next = /[!-&(-[\]-~]/.test(unit) ? unit : `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`;
+    if (shown.length + next.length > SHOWN_LENGTH) return `'${shown}…'`;
+    shown += next;
+  }
+  return `'${shown}'`;
 }
 
 /**
@@ -54,7 +70,7 @@ function quoted(name: string): string {
  * closing full stop, so a caller can end or continue it.
  */
 export function platformEnvNameReason(name: string): string {
-  return `credential ${quoted(name)} names a setting of the platform, never a credential of the app. Give the credential a `
+  return `credential ${shownCredentialReference(name)} names a setting of the platform, never a credential of the app. Give the credential a `
     + "name of its own, such as 'BILLING_API_TOKEN', and set its value under that name";
 }
 
@@ -75,7 +91,7 @@ const NO_VARIABLE_NAME = /[\p{Cc}\p{Cs}=]/u;
 export function unreadEnvReferenceReason(ref: string): string | undefined {
   if (isPlatformEnvName(ref)) return platformEnvNameReason(ref);
   if (!NO_VARIABLE_NAME.test(ref)) return undefined;
-  return `credential ${quoted(ref)} is not a name an environment variable can have. Give the credential a name of its own, `
+  return `credential ${shownCredentialReference(ref)} is not a name an environment variable can have. Give the credential a name of its own, `
     + "such as 'BILLING_API_TOKEN', and set its value under that name, or answer this one from a stored credential or the "
     + "host's credential resolver, where the server has them";
 }

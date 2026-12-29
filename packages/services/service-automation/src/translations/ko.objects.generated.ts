@@ -92,7 +92,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "커넥터 자격 증명",
     pluralLabel: "커넥터 자격 증명",
-    description: "커넥터 자격 증명을 보관하는 곳입니다. 쓰기만 가능하고 읽을 수는 없습니다. 관리자가 설정한 자격 증명 참조마다 암호화된 기록이 하나씩 있습니다. 서버에 같은 이름의 환경 변수가 있으면 환경 변수를 먼저 사용합니다.",
+    description: "커넥터 자격 증명을 보관하는 곳입니다. 쓰기만 가능하고 읽을 수는 없습니다. 관리자가 설정한 자격 증명 참조마다 암호화된 기록이 하나씩 있습니다. 서버에 같은 이름의 환경 변수가 있고 운영자가 목록에 올렸으면 환경 변수를 먼저 사용합니다.",
     fields: {
       ref: {
         label: "자격 증명 참조",

@@ -503,7 +503,7 @@ OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN,CRM_API_KEY
   the connector writes it, on Windows too. There is no wildcard
   and no prefix form: an entry such as `*` lists nothing, and the server says so
   in a line at startup.
-- **A name that can be listed** has letters, digits, `_`, `-` and `.`, and starts
+- **A name that can be listed** has ASCII letters, digits, `_`, `-` and `.`, and starts
   with a letter or `_`. A variable with any other name has to be renamed, together
   with the reference in the connector, or its value stored under Connector
   Credentials.
@@ -521,7 +521,7 @@ log and `os doctor` tell the operator which connector, which variable, and the
 line to write, or that the name cannot be listed. Neither prints a value. `os doctor` sees the connectors of the
 project and of its installed packages; the server log names the ones stored in
 the environment as well. What an app author reads says only that the name is not
-listed.
+listed, or cannot be.
 
 #### Setting a credential
 

@@ -17,14 +17,14 @@
  * by `os doctor`. ⛔ Never a second parser.
  */
 
-import { isPlatformEnvName, unreadEnvReferenceReason } from '@objectstack/spec/shared';
+import { isPlatformEnvName, shownCredentialReference, unreadEnvReferenceReason } from '@objectstack/spec/shared';
 
 /** The server setting that lists them. */
 export const CONNECTOR_ENV_CREDENTIALS_ENV = 'OS_CONNECTOR_ENV_CREDENTIALS';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** An environment variable's name: a letter or `_`, then letters, digits, `_`, and the `-` and `.` some hosts use. */
+/** An environment variable's name: an ASCII letter or `_`, then letters, digits, `_`, and the `-` and `.` some hosts use. */
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 
 /** What {@link CONNECTOR_ENV_CREDENTIALS_ENV} says. */
@@ -103,8 +103,8 @@ export function unlistableConnectorEnvCredentialReason(ref: string): string | un
     const unread = unreadEnvReferenceReason(ref);
     if (unread !== undefined) return unread;
     if (isListableConnectorEnvCredential(ref)) return undefined;
-    return `'${ref}' is a name that cannot be listed in ${CONNECTOR_ENV_CREDENTIALS_ENV}, so no connector reads a server variable of `
-        + "that name. To supply it from one, give the credential a name of letters, digits, '_', '-' and '.' that starts with a letter "
+    return `${shownCredentialReference(ref)} is a name that cannot be listed in ${CONNECTOR_ENV_CREDENTIALS_ENV}, so no connector reads a server variable of `
+        + "that name. To supply it from one, give the credential a name of ASCII letters, digits, '_', '-' and '.' that starts with a letter "
         + "or '_', such as 'BILLING_API_TOKEN'";
 }
 
@@ -133,8 +133,9 @@ export function unlistedConnectorEnvCredentialMessage(
     unlisted: readonly ConnectorCredentialUse[],
 ): string {
     const one = use.connectors.length === 1;
+    const ref = shownCredentialReference(use.ref);
     const named = `${one ? 'connector' : 'connectors'} ${use.connectors.map((name) => `'${name}'`).join(', ')} ${one ? 'names' : 'name'} credential `
-        + `'${use.ref}'. The environment variable '${use.ref}' is set but not listed, so it is not read. `;
+        + `${ref}. The environment variable ${ref} is set but not listed, so it is not read. `;
     const unlistable = unlistableConnectorEnvCredentialReason(use.ref);
     if (unlistable !== undefined) return `${named}${unlistable}. Rename the variable to match.`;
     const add = [use, ...unlisted].map(({ ref }) => ref).filter(isListableConnectorEnvCredential);

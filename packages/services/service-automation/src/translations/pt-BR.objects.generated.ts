@@ -92,7 +92,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Credencial de conector",
     pluralLabel: "Credenciais dos conectores",
-    description: "Armazenamento de credenciais de conectores que só aceita gravação e nunca é lido de volta: um registro criptografado para cada referência definida por um administrador. Uma variável de ambiente do servidor com o mesmo nome tem prioridade.",
+    description: "Armazenamento de credenciais de conectores que só aceita gravação e nunca é lido de volta: um registro criptografado para cada referência definida por um administrador. Uma variável de ambiente do servidor com o mesmo nome tem prioridade quando o operador a inclui na lista.",
     fields: {
       ref: {
         label: "Referência da credencial",

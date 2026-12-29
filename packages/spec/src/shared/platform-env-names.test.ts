@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { isPlatformEnvName, PLATFORM_ENV_OLDER_NAMES, platformEnvNameReason, unreadEnvReferenceReason } from './platform-env-names';
+import { isPlatformEnvName, PLATFORM_ENV_OLDER_NAMES, platformEnvNameReason, shownCredentialReference, unreadEnvReferenceReason } from './platform-env-names';
 
 describe('isPlatformEnvName', () => {
   it.each(['OS_AUTH_SECRET', 'os_auth_secret', 'Os_X', 'OBJECTSTACK_HOME', 'objectstack_home', 'auth_secret', ...PLATFORM_ENV_OLDER_NAMES])(
@@ -20,6 +20,18 @@ describe('isPlatformEnvName', () => {
       "credential 'OS_X' names a setting of the platform, never a credential of the app. Give the credential a name of its own, "
         + "such as 'BILLING_API_TOKEN', and set its value under that name",
     );
+  });
+});
+
+describe('shownCredentialReference', () => {
+  it.each([
+    ['BILLING_API_TOKEN', "'BILLING_API_TOKEN'"], ['3SCALE_KEY', "'3SCALE_KEY'"], ['A,B', "'A,B'"], ['*', "'*'"], ['', "''"],
+    ['JETON_\u00c9', "'JETON_\\u00c9'"], ['A\u202eB', "'A\\u202eB'"], ['A\u2028B', "'A\\u2028B'"], ["x' is", "'x\\u0027\\u0020is'"], ['a\\u0041', "'a\\u005cu0041'"],
+  ])('%j is shown as %s', (ref, shown) => { expect(shownCredentialReference(ref)).toBe(shown); });
+
+  it('a plain name is shown whole, any other long text is cut', () => {
+    expect(shownCredentialReference('A'.repeat(200))).toBe(`'${'A'.repeat(200)}'`);
+    expect(shownCredentialReference('A,'.repeat(200))).toBe(`'${'A,'.repeat(40)}…'`);
   });
 });
 

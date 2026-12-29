@@ -92,7 +92,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Konnektor-Anmeldedaten",
     pluralLabel: "Konnektor-Anmeldedaten",
-    description: "Speicher für die Anmeldedaten von Konnektoren, der nur beschrieben und nie ausgelesen werden kann: ein verschlüsselter Datensatz je Referenz, die ein Administrator gesetzt hat. Eine gleichnamige Umgebungsvariable des Servers hat Vorrang.",
+    description: "Speicher für die Anmeldedaten von Konnektoren, der nur beschrieben und nie ausgelesen werden kann: ein verschlüsselter Datensatz je Referenz, die ein Administrator gesetzt hat. Eine gleichnamige Umgebungsvariable des Servers hat Vorrang, wenn der Betreiber sie freigegeben hat.",
     fields: {
       ref: {
         label: "Referenz der Anmeldedaten",

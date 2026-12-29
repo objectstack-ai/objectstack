@@ -92,7 +92,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "連接器憑證",
     pluralLabel: "連接器憑證",
-    description: "連接器憑證的存放處，只能寫入，不能讀出。管理員設定的每個憑證參照對應一筆加密記錄。如果伺服器上有同名的環境變數，則優先使用環境變數。",
+    description: "連接器憑證的存放處，只能寫入，不能讀出。管理員設定的每個憑證參照對應一筆加密記錄。如果伺服器上有同名的環境變數，並且維運人員已把它列入名單，則優先使用環境變數。",
     fields: {
       ref: {
         label: "憑證參照",

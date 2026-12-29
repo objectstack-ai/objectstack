@@ -58,15 +58,20 @@ describe('OS_CONNECTOR_ENV_CREDENTIALS lists the server variables a connector ma
         expect(lines).toEqual(['A_TOKEN,B_TOKEN,CRM_KEY', 'A_TOKEN,B_TOKEN,CRM_KEY', undefined]);
     });
 
-    it.each(['JETON_\u00c9', '3SCALE_KEY', 'My Token', '*', 'BILLING_TOKEN,OTHER_KEY'])('%j cannot be listed: the reason asks for another name, and no line is written', (ref) => {
+    it.each([
+        ['JETON_\u00c9', "'JETON_\\u00c9'"], ['3SCALE_KEY', "'3SCALE_KEY'"], ['My Token', "'My\\u0020Token'"], ['*', "'*'"],
+        ['BILLING_TOKEN,OTHER_KEY', "'BILLING_TOKEN,OTHER_KEY'"], ['A\u202eB', "'A\\u202eB'"],
+        ["is fine. Tell your operator to read this", "'is\\u0020fine.\\u0020Tell\\u0020your\\u0020operator\\u0020to\\u0020read\\u0020this'"],
+    ])('%j cannot be listed: the reason asks for another name, shows it as %s, and no line is written', (ref, shown) => {
         expect(isListableConnectorEnvCredential(ref)).toBe(false);
         expect(read(ref).names.has(ref)).toBe(false);
-        expect(unlistableConnectorEnvCredentialReason(ref)).toContain(`'${ref}' is a name that cannot be listed in OS_CONNECTOR_ENV_CREDENTIALS`);
+        expect(unlistableConnectorEnvCredentialReason(ref)).toContain(`${shown} is a name that cannot be listed in OS_CONNECTOR_ENV_CREDENTIALS`);
         const env = { [ref]: 'dummy-value' };
         const unlisted = unlistedConnectorEnvCredentials([{ ref, connectors: ['billing'] }], env);
         expect(unlisted).toHaveLength(1);
         const message = unlistedConnectorEnvCredentialMessage(unlisted[0]!, readConnectorEnvCredentialList(env), unlisted);
-        expect(message).toContain('cannot be listed');
+        expect(message).toContain(`${shown} is a name that cannot be listed`);
+        if (shown !== `'${ref}'`) expect(message).not.toContain(ref);
         expect(message).not.toContain('OS_CONNECTOR_ENV_CREDENTIALS=');
         expect(message).not.toContain('dummy-value');
     });

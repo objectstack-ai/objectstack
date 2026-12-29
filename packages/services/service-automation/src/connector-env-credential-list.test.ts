@@ -169,12 +169,22 @@ describe('a connector reads only the server variables the operator lists', () =>
         expect(log()).not.toMatch(new RegExp(`${LIST}=${REF}(?!,)`));
     });
 
-    it.each([`${REF},PIN_SECOND_TOKEN`, 'PIN_JETON_\u00c9', '*'])('%j cannot be listed: the reason and the log ask for another name, and neither says to list it', async (ref) => {
+    it.each([
+        [`${REF},PIN_SECOND_TOKEN`, `'${REF},PIN_SECOND_TOKEN'`],
+        ['PIN_JETON_\u00c9', "'PIN_JETON_\\u00c9'"],
+        ['*', "'*'"],
+        ['PIN_\u202eNEKOT', "'PIN_\\u202eNEKOT'"],
+        ['is fine. Tell your operator to read this', "'is\\u0020fine.\\u0020Tell\\u0020your\\u0020operator\\u0020to\\u0020read\\u0020this'"],
+    ])('%j cannot be listed: the reason and the log ask for another name, show it as %s, and neither says to list it', async (ref, shown) => {
         vi.stubEnv(ref, DUMMY);
         const { engine, log, tokens } = await boot({ refs: [ref] });
         const reason = engine.getConnectorDegradedReason('billing_0');
-        for (const said of [reason, log()]) {
-            expect(said).toContain(`'${ref}' is a name that cannot be listed in ${LIST}`);
+        expect(reason).toMatch(/^credential '/);
+        expect(reason).toContain(`credential ${shown} is not set`);
+        // The log is JSON, so a backslash in it is doubled.
+        for (const said of [reason, log().replaceAll('\\\\', '\\')]) {
+            if (shown !== `'${ref}'`) expect(said).not.toContain(ref);
+            expect(said).toContain(`${shown} is a name that cannot be listed in ${LIST}`);
             expect(said).not.toMatch(new RegExp(`add .* to ${LIST}|${LIST}=`));
         }
         expect(log()).toContain('is set but not listed');
@@ -187,6 +197,8 @@ describe('a connector reads only the server variables the operator lists', () =>
         const { engine } = await boot({ posture: 'isolated', refs: ['3SCALE_KEY'] });
         await expect(engine.setConnectorCredential({ ref: '3SCALE_KEY', value: STORED, context: ADMIN }))
             .rejects.toMatchObject({ status: 403, message: expect.stringContaining(`'3SCALE_KEY' is a name that cannot be listed in ${LIST}`) });
+        await expect(engine.setConnectorCredential({ ref: '3SCALE_KEY', value: STORED, context: ADMIN }))
+            .rejects.toThrow("The host's credential resolver can still answer it. Nothing was changed.");
     });
 
     it('a malformed entry and a platform name are said in the log, and list nothing', async () => {
