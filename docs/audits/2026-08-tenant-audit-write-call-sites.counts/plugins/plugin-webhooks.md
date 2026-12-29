@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 1 |
+| Write call sites | 2 |
 | Object name statically decidable | 0 |
-| Object name chosen at run time | 1 |
+| Object name chosen at run time | 2 |
 | Object name spelled inline | 0 |
 | Object name spelled through a `const` | 0 |
 | Object name is an `object: string` parameter | 0 |
-| Object name is some other run-time expression | 1 |
+| Object name is some other run-time expression | 2 |
 | Against a tenancy-enabled object | 0 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 0 |
+| Threading a tenant context | 1 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 1 |
 | …and decidably tenancy-enabled | 0 |
-| Threading a decidably elevated (`isSystem`) context | 0 |
+| Threading a decidably elevated (`isSystem`) context | 1 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 1 |
-| Receiver carried a readable engine type | 1 |
+| Receiver carried a readable engine type | 2 |
 | Receiver erased, placed by the object NAME | 0 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -48,3 +48,4 @@ a row or a number here — fix the code, or the census, and regenerate.
 | file | verb | object | tenancy | tenant context | n |
 |---|---|---|---|---|---:|
 | `packages/plugins/plugin-webhooks/src/migrate-webhook-secrets.ts` | `update` | `subscriptionsObject` | undecidable | options unreadable | 1 |
+| `packages/plugins/plugin-webhooks/src/webhook-save-permission-gate.ts` | `update` | `WEBHOOK_OBJECT` | undecidable | elevated | 1 |

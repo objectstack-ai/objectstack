@@ -152,6 +152,43 @@ shows; each one still names its own row. The type is all the driver goes by, so 
 column that holds something else, such as a digest or an address, reads and is written as a
 UUID too. `VARBINARY(16)` is left as it is.
 
+**A SQL Server `uniqueidentifier` column takes UUIDs only.** The driver reads which columns
+have that type from the catalog, once per table: before its first write, or before the first
+comparison with a text or a number that is not a UUID. A filter value (the text operators
+aside), a record id, or the key a new or changed row holds in its `id` or in a lookup is
+refused with a `400` when it is not a UUID, before the statement is sent. A PostgreSQL `uuid`,
+a MySQL `BINARY(16)` and an Oracle `RAW(16)` column answer the same `400`; on PostgreSQL the
+statement is sent, and the refusal is read from the server's error. A UUID with other
+characters after it is refused too: SQL Server drops them, so it would reach the record of the
+shorter one. If the column is changed to a text type in the remote database, the refusal ends
+without a reconnect: before the driver refuses a value by a reading ten seconds old or older, it
+reads the catalog again. Reconnect the datasource after such a change all the same, because two
+other things keep the old type until then. A text operator such as `$startsWith` that was used on
+the object before the change still compares the column as a UUID, in lower case and by its first
+36 characters, so it can miss records without an error. And the answer to a write that the
+database refused can name a field whose value the changed column would store.
+
+**A value you write that the remote table refuses is a client error on every database.** A
+duplicate key answers `409 UNIQUE_VIOLATION`. A missing value, one of the wrong type and one
+too long for its column answer `400 VALIDATION_FAILED` with the field. MySQL, SQL Server and
+Oracle before 23ai do not say which column a duplicate is in, so that answer names no field
+there. A value that a trigger of the remote table could not store is not one you sent, and
+stays a `500`.
+
+SQL Server and Oracle do not say which column refused a value of the wrong type, so the driver
+names a field only when its value cannot be stored under any regional setting. A text sent for a
+date or time column is named when it has no digit, or when it begins with a date written year
+first, such as `2024-02-30`, whose day, or the hour and minute after it, exists under none of
+them. Any other text the database refuses there stays a `500`, whether it is a date in another
+spelling (`13/01/2024`) or no date at all (`ref 17`). The same holds on Oracle for a number with a
+comma for its point, such as `1,5`: send it with a point. To a field declared as a `date` or a
+`datetime`, send an ISO 8601 date. A field declared as text over a date column passes its text on
+as it is written, and there Oracle can refuse an ISO 8601 date too.
+
+A value that is only compared is another matter. Over a UUID column it is refused as above, but a
+word in a filter on a number column ends in the database's own error, a `500`, on PostgreSQL, SQL
+Server and Oracle.
+
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
@@ -182,11 +219,21 @@ mapped with `columnMap: { order_no: 'id' }` and keeps the label "Order No". The 
 A `rename` of your own wins. An OData datasource needs no such mapping, because
 [its driver answers the entity key as `id`](/docs/data-modeling/odata-datasources).
 
-When you create a record in such a table, send its key as `id`. Without one, a text key such as
-`order_no` is stored with a value the platform makes, which is no order number of yours. A number key
-that the database does not generate has to be sent too: on PostgreSQL and MySQL the create does not
-succeed without it. SQLite takes text in any key column but an `INTEGER PRIMARY KEY`, so there a
-`bigint`, `numeric` or `date` key is stored with the platform's text as well.
+**A key that nobody makes is required.** An import looks at who makes the key of a new row. Where the
+database does (an identity, `AUTO_INCREMENT`, a default or a trigger that may set it), or where the key
+is a uuid, a create needs no `id`. Any other key is one only you know, such as an order number, so the
+import marks the field with `required: true`. A create that sends no `id`, `null` or an empty text is
+then refused with `400 VALIDATION_FAILED` and `required` on the field `id`, before anything reaches the
+remote table. The New form in the Console asks for the key by its label, and every row of a file import
+that makes a record has to bring it. An update is not asked for it. A text key that the table itself
+calls `id` is left as it is: without one, it gets the platform's id.
+
+The mark counts wherever you declare it on an external object, also in code. An object imported before
+this rule has none, and importing its table again does not add it: without a key, a text key such as
+`order_no` is stored with a value the platform makes. To ask for the key there, set `required: true` on
+its field `id`. Saved over the metadata API, this is first refused with `DESTRUCTIVE_CHANGE`, because the
+platform cannot tell whether every row has a value; a key always has one, so send it again with
+`?force=true`. To stop asking for a key, remove `required`.
 
 Nothing is mapped by guess. In these cases the `review` names the table, the reason and what to do:
 
@@ -661,7 +708,8 @@ A write sends only columns the remote has. The platform's own `created_at`, `upd
 `fields` declares them or an `external.columnMap` entry names them. A row created without
 an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
 MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
-`AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
+`AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key. Where the
+object declares `id` required, nothing is made up and the create is refused.
 An `id` sent as `null` or as an empty text counts as none.
 
 <Callout type="warn">
@@ -867,10 +915,11 @@ What is different from the other SQL drivers:
   lower-case text, `LOWER(CONVERT(nvarchar(36), col))`, so a fragment copied from a
   read finds its row. The case-exact operators follow that read form, so
   `$startsWith: '3f2504e0'` matches and `$startsWith: '3F2504E0'` does not;
-  `$icontains` and `$ilike` match either case. The driver learns which columns
-  are GUIDs from the remote catalog
-  (`INFORMATION_SCHEMA.COLUMNS`) the first time a read uses a text operator on the
-  object, never from the shape of the value you filter by.
+  `$icontains` and `$ilike` match either case. Any other filter value that is not a
+  GUID is refused with a `400` (see section 2). The driver learns which columns are
+  GUIDs from the remote catalog, never from the shape of the value you filter by: for a
+  text operator from `INFORMATION_SCHEMA.COLUMNS`, the first time a read uses one on the
+  object, and for the refusal as section 2 says.
 - **Text matching** follows the platform's contract, not the database's collation:
   `$contains` / `$startsWith` / `$endsWith` / `$like` are case-exact even on SQL
   Server's case-insensitive default collations, and `$icontains` folds A–Z only.

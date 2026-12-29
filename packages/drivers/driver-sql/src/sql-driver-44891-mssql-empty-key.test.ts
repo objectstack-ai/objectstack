@@ -204,12 +204,15 @@ if (!MSSQL_FEDERATION_CELL.available) {
       expect(await titles(NUMBERS, { title: { $ne: ' ' } })).toEqual(['0', '1']);
     });
 
-    it('an ordinary id sends the statement alone, and a blank one adds one catalog read per table', async () => {
+    it('an id sends the statement alone once its table was read, and the types are read once per table', async () => {
       await createTables('int');
       // The first list of an object also reads which column orders its pages.
       for (const object of [NUMBERS, CHILDREN, TEXTS]) await driver.find(object, {} as never, BYPASS);
-      // `7` may be an instant, so a filter on a field other than `id` reads the types for that.
+      statements = [];
+      // [#46598] An id that is no uuid asks whether the key is one, once.
+      await titles(NUMBERS, { id: '7' });
       await titles(CHILDREN, { parent: '7' });
+      expect(catalogReads()).toBe(2);
       statements = [];
       const sent = async (call: () => Promise<unknown>) => {
         const before = statements.length;
@@ -235,7 +238,8 @@ if (!MSSQL_FEDERATION_CELL.available) {
           expect(await titles(TEXTS, { id })).toEqual([]);
         }
       }
-      expect(catalogReads()).toBe(2);
+      // The one table that was not read yet.
+      expect(catalogReads()).toBe(1);
     });
 
     it('reads the columns of a view, a synonym and another spelling of the key, inside a transaction too', async () => {
@@ -304,7 +308,7 @@ describe('the SQL Server rule, with no server', () => {
   });
 
   it('takes any text over a key that is no number', async () => {
-    for (const type of ['nvarchar', 'varchar', 'char', 'uniqueidentifier', 'datetime2']) {
+    for (const type of ['nvarchar', 'varchar', 'char', 'datetime2']) {
       const { keys, filter } = over(type);
       for (const id of [...BLANKS, '-']) {
         await expect(keys(id), `${type} ${JSON.stringify(id)}`).resolves.toBeUndefined();
@@ -330,12 +334,18 @@ describe('the SQL Server rule, with no server', () => {
     }
   });
 
-  it('reads no catalog for a whole number or a text with a letter, nor for a value that is no text', async () => {
+  it('leaves a whole number and a text with a letter to the server, for one catalog read, and reads none for a uuid or no value', async () => {
     const { raw, keys, filter } = over('bigint');
-    for (const id of ['1', '-1', ' 1 ', 'abc', '1abc', '99999999999999999999', '\u6771', 0, null, undefined]) {
+    for (const id of [null, undefined, '6f9619ff-8b86-4011-b42d-00c04fc964ff']) {
       await expect(keys(id), String(id)).resolves.toBeUndefined();
       await expect(filter(id), String(id)).resolves.toBeUndefined();
     }
     expect(raw).not.toHaveBeenCalled();
+    // [#46598] Each of these may be compared with a `uniqueidentifier`, which only the catalog tells.
+    for (const id of ['1', '-1', ' 1 ', 'abc', '1abc', '99999999999999999999', '\u6771', 0]) {
+      await expect(keys(id), String(id)).resolves.toBeUndefined();
+      await expect(filter(id), String(id)).resolves.toBeUndefined();
+    }
+    expect(raw).toHaveBeenCalledTimes(1);
   });
 });

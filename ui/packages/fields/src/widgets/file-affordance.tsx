@@ -201,7 +201,7 @@ export function FileValueAffordance({
       }}
       data-slot="file-download-link"
       className={cn(
-        'inline-flex min-w-0 max-w-full items-center gap-1 align-middle text-blue-600 hover:text-blue-800 hover:underline',
+        'inline-flex min-w-0 max-w-full items-center gap-1 align-middle text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 hover:underline',
         className,
       )}
     >
