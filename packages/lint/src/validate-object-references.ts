@@ -49,7 +49,9 @@
  *   - [#46695] the object a lookup, a master-detail or a roll-up that an
  *     `object_extension` adds points at (`fields.X.reference`,
  *     `fields.X.summaryOperations.object`), at the publish door only: see
- *     {@link ObjectReferenceExtensionWrite}.
+ *     {@link ObjectReferenceFieldWrite}. [#46731] There such a target, and one
+ *     of the written object's own fields, must also be inside the package's
+ *     closure (`field-target-outside-closure`).
  *   - a view container's own `object` (#20216) — `ViewSchema.object`, the
  *     binding a stack-level `views: [...]` entry uses to say which object its
  *     views belong to. `getViewsByObject()` indexes views by exactly this key,
@@ -147,6 +149,8 @@ const RELATIONSHIP_TARGET_FIELD_TYPES: ReadonlySet<string> = new Set(['lookup', 
 
 export const OBJECT_REFERENCE_UNKNOWN = 'object-reference-unknown';
 export const OBJECT_REFERENCE_UNREGISTERED_PLATFORM = 'object-reference-unregistered-platform';
+/** [#46731] A field of a written object or extension points at an object of a package its own does not declare. */
+export const FIELD_TARGET_OUTSIDE_CLOSURE = 'field-target-outside-closure';
 
 export type ObjectRefSeverity = 'error' | 'warning';
 
@@ -182,9 +186,10 @@ type AnyRec = Record<string, unknown>;
  * another package's. A build cannot: it judges an object's fields on its own
  * ladder below, and an extension's not at all.
  *
- * Judged is whether the target EXISTS, for every package alike. Whether an
- * existing one is inside the package's closure is not
- * (`EXTENSION_FIELD_TARGET_CLOSURE_JUDGED`, `runtime-gate.ts`).
+ * Two questions, for every package alike: does the target EXIST, and [#46731]
+ * is it inside the package's closure. The second is asked only where the
+ * package can widen that closure by declaring a dependency
+ * (`fieldTargetsOutsideClosure`, `runtime-gate.ts`).
  */
 export interface ObjectReferenceFieldWrite {
   /**
@@ -194,11 +199,16 @@ export interface ObjectReferenceFieldWrite {
    */
   readonly deploymentObjectNames?: ReadonlySet<string>;
   /**
+   * [#46731] The objects the written package may not point at, each with the
+   * package that defines it. Absent, every object that exists is a target.
+   */
+  readonly undeclaredTargets?: ReadonlyMap<string, string>;
+  /**
    * What is live today in the place of the written item: the package's
    * published extension of the same object, or the object as served. A field
    * it already points at the same object is not judged: its target left after
-   * it was published (an app was uninstalled), and the other fields are saved
-   * in the same item.
+   * it was published (an app was uninstalled), or was never declared, and the
+   * other fields are saved in the same item.
    */
   readonly live?: { readonly fields?: unknown };
 }
@@ -220,17 +230,18 @@ function writtenFieldTarget(field: AnyRec): { name: string; key: string; subject
 }
 
 /**
- * [#46695, #46730] The written fields whose target is no published object. No
- * ladder: `deployment` holds a platform object too, so a name it does not hold
- * is no published object, whatever its prefix. It may still be a saved draft,
- * which the sentence must not deny. An empty collection means the host
- * supplied none, and nothing is judged.
+ * [#46695, #46730] The written fields whose target is no published object, and
+ * [#46731] those whose target is an object of a package `packageId` does not
+ * declare. No ladder: `deployment` holds a platform object too, so a name it
+ * does not hold is no published object, whatever its prefix. It may still be a
+ * saved draft, which the sentence must not deny. An empty collection means the
+ * host supplied none, and nothing is judged.
  */
-function missingFieldTargets(
+function refusedFieldTargets(
   fields: unknown,
   write: ObjectReferenceFieldWrite,
   deployment: ReadonlySet<string>,
-  at: { readonly where: string; readonly path: string },
+  at: { readonly where: string; readonly path: string; readonly packageId: string | undefined },
 ): ObjectRefFinding[] {
   if (deployment.size === 0) return [];
   const livePoints = new Map(
@@ -238,13 +249,31 @@ function missingFieldTargets(
   );
   return recordsOf(fields).flatMap((field) => {
     const target = writtenFieldTarget(field);
-    if (!target || deployment.has(target.name) || livePoints.get(field.name) === target.name) return [];
+    if (!target || livePoints.get(field.name) === target.name) return [];
     const fieldName = strName(field.name) ?? '?';
-    return [{
+    const place = {
       severity: 'error' as const,
-      rule: OBJECT_REFERENCE_UNKNOWN,
       where: `${at.where} · field "${fieldName}"`,
       path: `${at.path}.fields.${fieldName}.${target.key}`,
+    };
+    const definedBy = write.undeclaredTargets?.get(target.name);
+    if (definedBy !== undefined) {
+      return [{
+        ...place,
+        rule: FIELD_TARGET_OUTSIDE_CLOSURE,
+        message:
+          `${target.subject} "${target.name}" is an object of package "${definedBy}", which package ` +
+          `"${at.packageId}" does not declare in its \`dependencies\`, so "${at.packageId}" may be installed where ` +
+          `"${target.name}" does not exist.`,
+        hint:
+          `Add "${definedBy}" to the \`dependencies\` of "${at.packageId}"'s manifest, or point the field at an ` +
+          'object of the package itself, of a package it declares, or of the platform',
+      }];
+    }
+    if (deployment.has(target.name)) return [];
+    return [{
+      ...place,
+      rule: OBJECT_REFERENCE_UNKNOWN,
       message:
         `${target.subject} "${target.name}" is not a published object of this deployment (no installed package, ` +
         `platform object or published object has that name; a draft does not count), so ${target.effect}.` +
@@ -350,7 +379,8 @@ function artifactProvidedObjectNames(stack: AnyRec): string[] {
  * @param options.objectWrite [#46730] Set on an `object` write: ONLY the fields
  *   of the object named are judged, and no other site of this rule. The ladder
  *   below reads a stack narrowed to a closure, and an object may point outside
- *   it (ADR-0141 D1: the save door does not judge a lookup against it).
+ *   it: a field it holds already stays, and `undeclaredTargets` says which
+ *   others may not (#46731).
  */
 export function validateObjectReferences(
   stack: AnyRec,
@@ -372,16 +402,17 @@ export function validateObjectReferences(
     if (n) ownObjects.add(n);
   }
 
-  // ── The written object's own fields → does the target exist? (#46730) ──
+  // ── The written object's own fields → is the target there, and declared? (#46730, #46731) ──
   const objectWrite = options.objectWrite;
   if (objectWrite) {
     const oi = objects.findIndex((obj) => obj.name === objectWrite.name);
     const held = objectWrite.deploymentObjectNames ?? ownObjects;
     // The object may point at itself, also where it is new.
     const deployment = oi < 0 || held.size === 0 ? held : new Set([...held, objectWrite.name]);
-    return oi < 0 ? [] : missingFieldTargets(objects[oi]!.fields, objectWrite, deployment, {
+    return oi < 0 ? [] : refusedFieldTargets(objects[oi]!.fields, objectWrite, deployment, {
       where: `object "${objectWrite.name}"`,
       path: `objects[${oi}]`,
+      packageId: closure?.packageId,
     });
   }
 
@@ -580,13 +611,14 @@ export function validateObjectReferences(
     }
   }
 
-  // ── The written extension's fields → does the target exist? (#46695) ──
+  // ── The written extension's fields → is the target there, and declared? (#46695, #46731) ──
   const extensionWrite = options.extensionWrite;
   if (extensionWrite) {
     recordsOf(stack.objectExtensions).forEach((ext, ei) => {
-      findings.push(...missingFieldTargets(ext.fields, extensionWrite, extensionWrite.deploymentObjectNames ?? ownObjects, {
+      findings.push(...refusedFieldTargets(ext.fields, extensionWrite, extensionWrite.deploymentObjectNames ?? ownObjects, {
         where: `object "${strName(ext.extend) ?? '?'}" · objectExtensions[${ei}]`,
         path: `objectExtensions[${ei}]`,
+        packageId: closure?.packageId,
       }));
     });
   }

@@ -24,7 +24,6 @@ Not refused:
 - a draft save, because the object may be a draft of the same package;
 - a package publish that carries the object too;
 - a save over a published extension for a field that already points at the same missing object, so the package's other fields can still be changed after an app is uninstalled;
-- an object that exists in a package the extension's package does not declare in `dependencies`, as before;
 - a restart.
 
 `os validate`, `os build` and `os lint` judge what they judged before: a build does not carry every package an extension reaches. `validateObjectReferences` of `@objectstack/lint` gains an optional `extensionWrite` option; without it the function answers as before. `OS_ALLOW_UNLINTED_METADATA_WRITES=1` lets such a save through with a log line while a deployment migrates.

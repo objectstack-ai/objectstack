@@ -10,7 +10,7 @@ In Studio's Organization customization package, a Lookup or a roll-up added to U
 
 The package dialog shows the server's own reason when a save is refused with a conflict. It says "A package with this id already exists" only when a new package takes an id that is in use.
 
-`@objectstack/lint` exports `EXTENSION_FIELD_TARGET_CLOSURE_JUDGED`: whether the server judges the object a field of an `object_extension` points at against the package's dependencies. It is `false`, which is what the publish rules and the extension save gate do today; a test on each holds it to that.
+`@objectstack/lint` exports `fieldTargetsOutsideClosure`, the rule the server and Studio's object picker both read: which objects a field of this package may not point at.
 
 Clause-②: yes (widening)
 Metadata-protocol: none

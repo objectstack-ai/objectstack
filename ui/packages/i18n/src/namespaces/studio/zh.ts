@@ -1118,8 +1118,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.refusal.publishUnlocated': '未发布：服务端拒绝了此草稿。详情中说明了原因。',
   'engine.studio.refusal.publishPlain': '未发布：{reason}',
   // objectstack#44714 — 显示了其他软件包对象的条目被拒绝发布，以及解决办法。
-  'engine.studio.refusal.outsidePackage': '其中显示了这里不能使用的对象。',
-  'engine.studio.refusal.outsidePackageUse': '这里显示了软件包「{owner}」的{objects}。要使用其他软件包的对象，「{package}」需要先在依赖中声明那个软件包。',
+  'engine.studio.refusal.outsidePackage': '其中用到了这里不能使用的对象。',
+  'engine.studio.refusal.outsidePackageUse': '这里用到了软件包「{owner}」的{objects}。要使用其他软件包的对象，「{package}」需要先在依赖中声明那个软件包。',
   'engine.studio.refusal.outsidePackageDeclared': '「{package}」已在依赖中声明「{owner}」。请再次保存或发布。',
   'engine.studio.refusal.outsidePackageUnpublished': '{objects}还没有发布。请先发布，再重新发布此项。',
   'engine.studio.refusal.outsidePackageWhoCan': '您的账号不能修改此软件包的信息。持有「管理元数据」权限的人可以修改，该权限由平台管理员持有。',

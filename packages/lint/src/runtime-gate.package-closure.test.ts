@@ -28,7 +28,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  EXTENSION_FIELD_TARGET_CLOSURE_JUDGED,
+  fieldTargetsOutsideClosure,
   datasetBoundObjectNames,
   narrowObjectsToPackageClosure,
   runRuntimeAuthoringRules,
@@ -779,48 +779,80 @@ describe('a dataset outside the closure: its filter keys are judged against its 
 });
 
 /**
- * [#46631] `EXTENSION_FIELD_TARGET_CLOSURE_JUDGED` says what the gate does with
- * the target of a field an `object_extension` adds. It mirrors the gate, so the
- * real gate is asked here and the constant is held to its answer: whoever makes
- * the gate judge these targets against the closure turns these cases red, sets
- * the constant, and Studio's object picker follows.
+ * [#46731] The target of a field must be inside the written package's closure:
+ * one rule for the fields of its own object and for those an extension adds,
+ * asked of the real gate. A package whose dependencies the platform keeps fixed
+ * is not asked for one it cannot declare.
  */
-describe('EXTENSION_FIELD_TARGET_CLOSURE_JUDGED mirrors what the gate does today (#46631)', () => {
-  const objects = [obj('crm_account', OWN), obj('analytics_cube', STRANGER), obj('sys_user', PLATFORM, { isSystem: true })];
-  /** The real gate on one field added to `sys_user` by the written package, under its closure. */
-  const refusesTarget = (field: AnyRec) => {
-    const result = runRuntimeAuthoringRules({
-      type: 'object_extension',
-      item: { extend: 'sys_user', fields: { added__c: { label: 'Added', ...field } } },
-      context: { objects },
-      packageScope: SCOPE,
-    });
-    // The reference rules did run: a `false` below is their answer, not their absence.
-    expect(result.rulesRun).toContain('validateReferenceIntegrity');
-    return result.errors.length > 0;
-  };
+describe('the target of a field is inside the package\'s closure (#46731)', () => {
+  const objects = [
+    obj('crm_account', OWN), obj('analytics_cube', STRANGER), obj('sys_user', PLATFORM, { isSystem: true }),
+    obj('hr_person', DEP), obj('free_thing', undefined), obj('kept_thing', 'sys_metadata'),
+  ];
+  const WRITES: Array<[string, (fields: AnyRec) => AnyRec, string]> = [
+    ['object', (fields) => obj('crm_visit', OWN, { fields: { name: { type: 'text' }, ...fields } }), 'objects.crm_visit.fields'],
+    ['object_extension', (fields) => ({ extend: 'sys_user', fields }), 'fields'],
+  ];
+  const KINDS: Array<[string, (target: string) => AnyRec, string]> = [
+    ['lookup', (t) => ({ type: 'lookup', reference: t }), 'reference'],
+    ['master_detail', (t) => ({ type: 'master_detail', reference: t }), 'reference'],
+    ['summary', (t) => ({ type: 'summary', summaryOperations: { object: t, function: 'count' } }), 'summaryOperations.object'],
+  ];
+  const CASES = WRITES.flatMap(([type, body, at]) => KINDS.map(([kind, field, key]) => ({ type, kind, body, at, field, key })));
+  const judge = (type: string, item: AnyRec, more: AnyRec = {}) =>
+    runRuntimeAuthoringRules({ type, item, context: { objects }, packageScope: SCOPE, ...more }).errors
+      .filter((e) => e.rule === 'field-target-outside-closure' || e.rule === 'object-reference-unknown');
+  const added = (field: AnyRec) => ({ added__c: { label: 'Added', ...field } });
 
-  it('the object these fields point at is outside the closure', () => {
-    const inside = (narrowObjectsToPackageClosure(objects, SCOPE) as AnyRec[]).map((o) => o.name);
-    expect(inside).toEqual(['crm_account', 'sys_user']);
+  it.each(CASES)('$type · $kind: an object of an undeclared package is refused at the key that names it, naming both packages', ({ type, body, at, field, key }) => {
+    const errors = judge(type, body(added(field('analytics_cube'))));
+    expect(errors.map((e) => e.rule)).toEqual(['field-target-outside-closure']);
+    expect(errors[0]!.path.endsWith(`${at}.added__c.${key}`), errors[0]!.path).toBe(true);
+    expect(errors[0]!.message).toContain(`"analytics_cube" is an object of package "${STRANGER}", which package "${OWN}" does not declare`);
+    expect(errors[0]!.hint).toContain(`Add "${STRANGER}" to the \`dependencies\` of "${OWN}"'s manifest`);
   });
 
-  it.each([
-    ['a lookup', { type: 'lookup', reference: 'analytics_cube' }],
-    ['a master-detail', { type: 'master_detail', reference: 'analytics_cube' }],
-    ['a roll-up', { type: 'summary', summaryOperations: { object: 'analytics_cube', function: 'count' } }],
-  ])('%s to an object outside the closure is refused exactly when the constant says so', (_kind, field) => {
-    expect(refusesTarget(field)).toBe(EXTENSION_FIELD_TARGET_CLOSURE_JUDGED);
+  it.each(CASES)('CONTROL $type · $kind: its own object, a declared package\'s, the platform\'s and one of no package are targets', ({ type, body, field }) => {
+    for (const target of ['crm_account', 'hr_person', 'sys_user', 'free_thing', 'kept_thing']) {
+      expect(judge(type, body(added(field(target)))), target).toEqual([]);
+    }
   });
 
-  it('CONTROL: under the same closure a list view of that object is refused, so the closure is in force', () => {
-    const result = runRuntimeAuthoringRules({
-      type: 'view',
-      item: listViewOn('analytics_cube', ['name']),
-      context: { objects },
-      packageScope: SCOPE,
-    });
-    expect(result.errors.map((e) => e.rule)).toContain('list-view-object-outside-closure');
+  it.each(CASES)('$type · $kind: with fixed dependencies every object that exists is a target, and one that does not is still refused', ({ type, body, field }) => {
+    const fixed = { packageScope: { packageId: OWN, dependencies: [], dependenciesFixed: true } };
+    for (const target of ['analytics_cube', 'hr_person', 'sys_user']) expect(judge(type, body(added(field(target))), fixed), target).toEqual([]);
+    expect(judge(type, body(added(field('no_such_thing'))), fixed).map((e) => e.rule)).toEqual(['object-reference-unknown']);
+  });
+
+  it.each(CASES)('$type · $kind: a field that is live with that target stays saveable; a new or retargeted one is refused', ({ type, body, field }) => {
+    const held = added(field('analytics_cube'));
+    const live = (fields: AnyRec) => type === 'object'
+      ? { context: { objects: [...objects, body(fields)] } }
+      : { liveObjectExtension: { extend: 'sys_user', packageId: OWN, fields } };
+    const both = { ...held, note__c: { type: 'text', label: 'Note' } };
+    expect(judge(type, body(both), live(held))).toEqual([]);
+    expect(judge(type, body(both), live(added(field('crm_account')))).map((e) => e.rule)).toEqual(['field-target-outside-closure']);
+    expect(judge(type, body({ ...both, second__c: { label: 'Second', ...field('analytics_cube') } }), live(held)).map((e) => e.path))
+      .toEqual([expect.stringContaining('second__c')]);
+  });
+
+  it.each(CASES)('$type · $kind: no closure in force, or an object the same install or copy writes, is not judged', ({ type, body, field }) => {
+    const item = body(added(field('analytics_cube')));
+    expect(judge(type, item, { packageScope: undefined })).toEqual([]);
+    expect(judge(type, item, { plannedObjectNames: ['analytics_cube'] })).toEqual([]);
+  });
+
+  it('fieldTargetsOutsideClosure is what the closure leaves out, by the package that defines it', () => {
+    expect([...fieldTargetsOutsideClosure(objects, SCOPE)]).toEqual([['analytics_cube', STRANGER]]);
+    expect(fieldTargetsOutsideClosure(objects, undefined).size).toBe(0);
+    expect(fieldTargetsOutsideClosure(objects, { ...SCOPE, dependenciesFixed: true }).size).toBe(0);
+    // `dependenciesFixed` widens nothing else: the closure itself is the same.
+    expect(narrowObjectsToPackageClosure(objects, { ...SCOPE, dependenciesFixed: true })).toEqual(narrowObjectsToPackageClosure(objects, SCOPE));
+  });
+
+  it('a build does not judge it: `os validate` and `os build` state no closure', () => {
+    const stack = { objects: [obj('crm_account', OWN)], objectExtensions: [{ extend: 'sys_user', fields: added({ type: 'lookup', reference: 'analytics_cube' }) }] };
+    expect(validateObjectReferences(stack)).toEqual([]);
   });
 });
 
@@ -856,8 +888,8 @@ describe('the target of a field an object extension adds must exist (#46695)', (
     }
   });
 
-  it.each(KINDS)('CONTROL: a %s to an object the deployment holds is not: its own, another package\'s, a platform one', (_type, field) => {
-    for (const target of ['crm_account', 'analytics_cube', 'sys_user']) {
+  it.each(KINDS)('CONTROL: a %s to an object the deployment holds is not: its own, a platform one', (_type, field) => {
+    for (const target of ['crm_account', 'sys_user']) {
       const rules = judge({ added__c: { label: 'Added', ...field(target) } }).errors.map((e) => e.rule);
       expect(rules, target).not.toContain('object-reference-unknown');
     }
@@ -908,8 +940,8 @@ describe('the target of a field of a package\'s own object must exist (#46730)',
     }
   });
 
-  it.each(KINDS)('CONTROL: a %s to an object the deployment holds is not: its own, an undeclared package\'s, a platform one, itself', (_type, field) => {
-    for (const target of ['crm_account', 'analytics_cube', 'sys_user', 'crm_visit']) expect(judge(field(target)), target).toEqual([]);
+  it.each(KINDS)('CONTROL: a %s to an object the deployment holds is not: its own, a platform one, itself', (_type, field) => {
+    for (const target of ['crm_account', 'sys_user', 'crm_visit']) expect(judge(field(target)), target).toEqual([]);
   });
 
   it('an object the same install writes next is a target; a planned name alone opens nothing else', () => {

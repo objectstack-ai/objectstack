@@ -6,6 +6,9 @@
  * of one draft, a package publish, a restore, an unmanaged install, a package
  * copy and the move into a package.
  *
+ * [#46731] And at an object its package may use: of the package, of one it
+ * declares, or the platform's.
+ *
  * What the check must NOT refuse is pinned beside it: two objects that point
  * at each other, whichever is written first, and a published field whose target
  * went away since.
@@ -46,8 +49,10 @@ afterEach(async () => {
 const TIMEOUT = 60_000;
 /** A package made here. */
 const PKG = 'com.acme.visits';
-/** Another one, which `PKG` does not declare. */
+/** Another one, which `PKG` declares as a dependency. */
 const OTHER = 'com.acme.other';
+/** A third, which it does not. */
+const STRANGER = 'com.acme.stranger';
 const NOWHERE = 'vis_no_such_thing';
 
 type Fields = Record<string, unknown>;
@@ -68,8 +73,9 @@ async function boot() {
     (engine.registry as unknown as { logLevel: string }).logLevel = 'silent';
     await engine.syncSchemas();
     const p = new ObjectStackProtocolImplementation(engine as any, () => new Map()) as any;
-    await p.installPackage({ manifest: { id: PKG, name: 'visits', version: '0.1.0', type: 'app', namespace: 'vis' } });
     await p.installPackage({ manifest: { id: OTHER, name: 'other', version: '0.1.0', type: 'app', namespace: 'oth' } });
+    await p.installPackage({ manifest: { id: STRANGER, name: 'stranger', version: '0.1.0', type: 'app', namespace: 'str' } });
+    await p.installPackage({ manifest: { id: PKG, name: 'visits', version: '0.1.0', type: 'app', namespace: 'vis', dependencies: { [OTHER]: '*' } } });
 
     const save = (item: { name: string }, mode: 'draft' | 'publish' = 'publish', packageId = PKG) =>
         p.saveMetaItem({ type: 'object', name: item.name, item: structuredClone(item), mode, packageId });
@@ -82,6 +88,7 @@ async function boot() {
         await save(object('oth_thing'), 'publish', OTHER);
         await save(object('vis_visit', { ref: lookup('oth_thing') }));
         await p.deletePackage({ packageId: OTHER });
+        p.updatePackage({ packageId: PKG, patch: { dependencies: {} } });
         expect(engine.registry.getObject('oth_thing')).toBeUndefined();
     };
     /** The object's row as stored before packages were required: bound to none. */
@@ -89,7 +96,14 @@ async function boot() {
         const [row] = await engine.find('sys_metadata', { where: { type: 'object', name }, context: { isSystem: true } });
         await engine.update('sys_metadata', { package_id: null }, { where: { id: (row as any).id }, context: { isSystem: true } } as any);
     };
-    return { p, save, field, rows, withGoneTarget, unbind };
+    /** `vis_visit.ref` points at an object of a package `PKG` no longer declares: live since before the check. */
+    const withUndeclaredTarget = async () => {
+        await save(object('str_thing'), 'publish', STRANGER);
+        p.updatePackage({ packageId: PKG, patch: { dependencies: { [OTHER]: '*', [STRANGER]: '*' } } });
+        await save(object('vis_visit', { ref: lookup('str_thing') }));
+        p.updatePackage({ packageId: PKG, patch: { dependencies: { [OTHER]: '*' } } });
+    };
+    return { p, save, field, rows, withGoneTarget, withUndeclaredTarget, unbind };
 }
 
 const refusalOf = async (run: () => Promise<unknown>): Promise<any> => {
@@ -101,6 +115,12 @@ const expectRefused = (caught: any, path: string, target = NOWHERE) => {
     const issue = caught.issues?.find((i: any) => i.rule === 'object-reference-unknown');
     expect(issue?.path, JSON.stringify(caught.issues)).toBe(path);
     expect(issue.message).toContain(`"${target}" is not a published object of this deployment`);
+};
+const expectUndeclared = (caught: any, path: string, packageId = PKG) => {
+    expect({ code: caught?.code, status: caught?.status }, caught?.message).toEqual({ code: 'INVALID_METADATA', status: 422 });
+    expect(caught.issues?.map((i: any) => [i.rule, i.path])).toEqual([['field-target-outside-closure', path]]);
+    expect(caught.issues[0].message).toContain(`"str_thing" is an object of package "${STRANGER}", which package "${packageId}" does not declare`);
+    expect(JSON.stringify(caught.issues[0])).toContain(`Add \\"${STRANGER}\\" to the \`dependencies\``);
 };
 
 describe('[#46730] a field of an own object that points at no object is refused at every door that makes it live', () => {
@@ -117,7 +137,7 @@ describe('[#46730] a field of an own object that points at no object is refused 
         expect(await rig.rows()).toEqual(['vis_visit:draft']);
     }, TIMEOUT);
 
-    it('CONTROL: itself, an object of the package and one of a package it does not declare are targets', async () => {
+    it('CONTROL: itself, an object of the package and one of a package it declares are targets', async () => {
         const rig = await boot();
         await rig.save(object('oth_thing'), 'publish', OTHER);
         await rig.save(object('vis_route'));
@@ -207,5 +227,77 @@ describe('[#46730] a published field whose target went away since', () => {
         const caught = await refusalOf(() => rig.p.rollbackMetaItem({ type: 'object', name: 'vis_visit', toVersion: 1 }));
         expectRefused(caught, 'objects.vis_visit.fields.ref.reference', 'oth_thing');
         expect(rig.field('vis_visit')).toBeUndefined();
+    }, TIMEOUT);
+});
+
+describe('[#46731] a field of an own object that points at an object of a package its own does not declare', () => {
+    it.each([
+        ['a lookup', lookup('str_thing'), 'reference'],
+        ['a master-detail', { type: 'master_detail', label: 'Ref', reference: 'str_thing' }, 'reference'],
+        ['a roll-up', { type: 'summary', label: 'Ref', summaryOperations: { object: 'str_thing', function: 'count' } }, 'summaryOperations.object'],
+    ])('%s: the live save and the publish of the draft are refused, naming the package to declare', async (_kind, ref, key) => {
+        const rig = await boot();
+        await rig.save(object('str_thing'), 'publish', STRANGER);
+        const visit = object('vis_visit', { ref });
+        await rig.save(visit, 'draft');
+        expectUndeclared(await refusalOf(() => rig.p.publishMetaItem({ type: 'object', name: 'vis_visit', packageId: PKG })), `objects.vis_visit.fields.ref.${key}`);
+        expectUndeclared(await refusalOf(() => rig.save(visit)), `objects.vis_visit.fields.ref.${key}`);
+        expect(await rig.rows()).toEqual(['vis_visit:draft']);
+    }, TIMEOUT);
+
+    it('publishes once the dependency is declared', async () => {
+        const rig = await boot();
+        await rig.save(object('str_thing'), 'publish', STRANGER);
+        await rig.save(object('vis_visit', { ref: lookup('str_thing') }), 'draft');
+        const refused = await rig.p.publishPackageDrafts({ packageId: PKG });
+        expect(refused.publishedCount).toBe(0);
+        expect(refused.failed.map((f: any) => [f.name, f.code])).toEqual([['vis_visit', 'INVALID_METADATA']]);
+        rig.p.updatePackage({ packageId: PKG, patch: { dependencies: { [OTHER]: '*', [STRANGER]: '*' } } });
+        const done = await rig.p.publishPackageDrafts({ packageId: PKG });
+        expect(done.failed, JSON.stringify(done)).toEqual([]);
+        expect(rig.field('vis_visit').reference).toBe('str_thing');
+    }, TIMEOUT);
+
+    it('an unmanaged install is refused and leaves nothing, unless its manifest declares the package', async () => {
+        const rig = await boot();
+        await rig.save(object('str_thing'), 'publish', STRANGER);
+        const body = (more: Fields = {}) => ({
+            id: 'com.vendor.trips', name: 'Trips', version: '1.0.0', type: 'app', namespace: 'trp',
+            objects: [object('trp_stop'), object('trp_trip', { ref: lookup('str_thing') })], ...more,
+        });
+        const caught = await refusalOf(() => rig.p.importUnmanagedPackage({ manifest: body() }));
+        expect({ status: caught?.status, message: caught?.message }).toEqual({ status: 422, message: expect.stringContaining('field-target-outside-closure') });
+        expect(await rig.rows('com.vendor.trips-copy')).toEqual([]);
+        expect((await rig.p.importUnmanagedPackage({ manifest: body({ dependencies: { [STRANGER]: '*' } }) })).copiedCount).toBe(2);
+    }, TIMEOUT);
+
+    it('a field already live there stays: its object is saved, copied and published; a new field may not point there', async () => {
+        const rig = await boot();
+        await rig.withUndeclaredTarget();
+        await rig.save(object('vis_visit', { ref: lookup('str_thing'), note: text('Note') }));
+        expect(rig.field('vis_visit', 'note')).toBeDefined();
+        await rig.save(object('vis_visit', { ref: lookup('str_thing'), note: text('Note 2') }), 'draft');
+        const published = await rig.p.publishPackageDrafts({ packageId: PKG });
+        expect(published.failed, JSON.stringify(published)).toEqual([]);
+        const second = object('vis_visit', { ref: lookup('str_thing'), note: text('Note 2'), second: lookup('str_thing', 'Second') });
+        expectUndeclared(await refusalOf(() => rig.save(second)), 'objects.vis_visit.fields.second.reference');
+        const copy = await rig.p.duplicatePackage({ sourcePackageId: PKG, targetPackageId: 'com.acme.visits2', targetNamespace: 'vis2' });
+        expect(copy.failed ?? [], JSON.stringify(copy)).toEqual([]);
+        expect(rig.field('vis2_visit').reference).toBe('str_thing');
+    }, TIMEOUT);
+
+    it('moves with its object into a package', async () => {
+        const rig = await boot();
+        await rig.withUndeclaredTarget();
+        await rig.unbind('vis_visit');
+        const answer = await rig.p.moveIntoPackage({ targetPackageId: PKG, items: [{ type: 'object', name: 'vis_visit' }] });
+        expect(answer.outcome, JSON.stringify(answer)).toBe('moved');
+    }, TIMEOUT);
+
+    it('is not brought back by a restore of an earlier version', async () => {
+        const rig = await boot();
+        await rig.withUndeclaredTarget();
+        await rig.p.saveMetaItem({ type: 'object', name: 'vis_visit', item: object('vis_visit'), mode: 'publish', packageId: PKG, force: true });
+        expectUndeclared(await refusalOf(() => rig.p.rollbackMetaItem({ type: 'object', name: 'vis_visit', toVersion: 1 })), 'objects.vis_visit.fields.ref.reference');
     }, TIMEOUT);
 });

@@ -99,8 +99,9 @@ export const LeaveRequest = ObjectSchema.create({
 });
 ```
 
-A lookup may point at another package's object, and a menu entry may open one
-when it carries `requiresObject`. A list view and a dataset are built on an object
+A lookup may point at an object of a package yours declares in
+[`dependencies`](/docs/deployment/app-dependencies), and a menu entry may open another
+package's object when it carries `requiresObject`. A list view and a dataset are built on an object
 of the package, and a dataset may read the columns of another object through a
 lookup. A report and a dashboard read the package's own datasets, and the menu
 opens its own reports and dashboards. A dashboard filter may take its choices from

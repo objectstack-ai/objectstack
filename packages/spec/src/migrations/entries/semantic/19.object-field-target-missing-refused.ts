@@ -26,7 +26,8 @@ export const entry: SemanticMigration = {
     + 'until the other exists, so save them as drafts and publish the package. A draft still saves. A published object '
     + 'is not rewritten or refused at boot, and saving over it is not refused for a field that already points at the '
     + 'same missing object. A copy of a package and a move into one carry such a field as it is. An object that exists '
-    + 'in a package the object\'s package does not declare in `dependencies` is accepted, as before. `os validate`, '
+    + 'in a package the object\'s package does not declare in `dependencies` is '
+    + '`field-target-outside-closure-refused`\'s to judge. `os validate`, '
     + '`os lint` and `os build` judge what they judged before.',
   acceptanceCriteria:
     'Every package publish that holds an `object` draft names none of them in `failed[]`.',

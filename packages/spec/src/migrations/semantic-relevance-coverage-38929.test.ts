@@ -316,6 +316,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the objects it stores',
   },
+  '19:field-target-outside-closure-refused': {
+    class: 'deployment',
+    why: 'saves, publishes and installs on a running server, and the objects it stores',
+  },
   '19:webhook-without-triggers-refused-at-save': {
     class: 'deployment',
     why: 'saves, publishes and installs on a running server, and the webhooks it stores',

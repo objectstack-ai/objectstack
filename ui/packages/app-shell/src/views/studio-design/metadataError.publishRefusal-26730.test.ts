@@ -281,6 +281,9 @@ describe('an object of another package is told by the rule and read off the body
   it.each([
     ['view', 'views[0].config.data.object', 'list-view-object-outside-closure', { name: 'v', viewKind: 'list', config: { data: { provider: 'object', object: 'crm_customer' } } }],
     ['page', 'pages[0].regions[0].components[1].properties.object', 'page-object-outside-closure', { name: 'v', regions: [{ components: [{}, { properties: { object: 'crm_customer' } }] }] }],
+    // objectstack#46731 — the target of a field: a lookup's, on an object, and a roll-up's, on an extension.
+    ['object', 'objects.v.fields.site.reference', 'field-target-outside-closure', { name: 'v', fields: { site: { type: 'lookup', reference: 'crm_customer' } } }],
+    ['object_extension', 'objectExtensions[0].fields.n.summaryOperations.object', 'field-target-outside-closure', { extend: 'sys_user', fields: { n: { type: 'summary', summaryOperations: { object: 'crm_customer', function: 'count' } } } }],
   ])('a %s', (type, path, rule, body) => {
     const issues = [outside(path, rule)];
     const refusal = publishRefusal({ type, name: 'v', error: 'refused', issues }, type, body, 'en', PKG);

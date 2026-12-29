@@ -1579,11 +1579,26 @@ describe('[#46695] a field an extension adds must point at an object that exists
         expect((await rig.fieldsOn()).registry).not.toContain('ref__c');
     }, 60_000);
 
-    it('CONTROL: an object of the base, and one of a package this one does not declare, publish', async () => {
+    it('[#46731] CONTROL: an object of the base publishes; one of a package this one does not declare does not, until it is declared', async () => {
         const rig = await boot();
         await rig.protocol.saveMetaItem({ type: 'object', name: 'other_thing', item: { name: 'other_thing', ...plain('Thing') }, mode: 'publish', packageId: OTHER });
-        for (const target of [TARGET, 'other_thing']) await rig.saveAndPublish(PAIR, regionBody({ fields: lookup(target) }));
+        await rig.saveAndPublish(PAIR, regionBody({ fields: lookup(TARGET) }));
+        for (const run of [
+            () => rig.saveAndPublish(PAIR, regionBody({ fields: lookup('other_thing') })),
+            () => rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: regionBody({ fields: lookup('other_thing') }), mode: 'publish', packageId: PAIR }),
+        ]) {
+            const caught = await refusalOf(run);
+            expect({ code: caught?.code, status: caught?.status }, caught?.message).toEqual({ code: 'INVALID_METADATA', status: 422 });
+            expect(caught.issues.map((i: any) => [i.rule, i.path])).toEqual([['field-target-outside-closure', expect.stringMatching(/fields\.ref__c\.reference$/)]]);
+            expect(caught.issues[0].message).toContain(`"other_thing" is an object of package "${OTHER}"`);
+        }
+        rig.protocol.updatePackage({ packageId: PAIR, patch: { dependencies: { [BASE]: '^3', [OTHER]: '*' } } });
+        await rig.saveAndPublish(PAIR, regionBody({ fields: lookup('other_thing') }));
         expect((rig.engine.registry.getObject(TARGET) as any).fields.ref__c.reference).toBe('other_thing');
+        // Live now, so it stays saveable where the declaration goes again.
+        rig.protocol.updatePackage({ packageId: PAIR, patch: { dependencies: { [BASE]: '^3' } } });
+        await rig.saveAndPublish(PAIR, regionBody({ fields: { ...lookup('other_thing'), region__c: { type: 'text', label: 'Region' } } }));
+        expect((await rig.fieldsOn()).registry).toEqual(expect.arrayContaining(['ref__c', 'region__c']));
     }, 60_000);
 
     it('a package-wide publish takes the object and the field that points at it together', async () => {
@@ -1617,6 +1632,7 @@ describe('[#46695] a field an extension adds must point at an object that exists
         const rig = await boot();
         const gone = 'other_thing';
         await rig.protocol.saveMetaItem({ type: 'object', name: gone, item: { name: gone, ...plain('Thing') }, mode: 'publish', packageId: OTHER });
+        rig.protocol.updatePackage({ packageId: PAIR, patch: { dependencies: { [BASE]: '^3', [OTHER]: '*' } } });
         await rig.saveAndPublish(PAIR, regionBody({ fields: lookup(gone) }));
         await rig.protocol.deletePackage({ packageId: OTHER });
         expect(rig.engine.registry.getObject(gone)).toBeUndefined();

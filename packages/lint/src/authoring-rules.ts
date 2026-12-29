@@ -564,6 +564,15 @@ export interface AuthoringRuleContext {
    */
   deploymentObjectNames?: ReadonlySet<string>;
   /**
+   * [#46731] The objects a field of the written `object` or `object_extension`
+   * may not point at, each with the package that defines it: outside the
+   * written package's closure, which can be widened by declaring the package
+   * (`fieldTargetsOutsideClosure` in `runtime-gate.ts`). Set by the runtime
+   * publish gate on those two write types, and only when there is one. Read by
+   * `validateObjectReferences`.
+   */
+  undeclaredFieldTargets?: ReadonlyMap<string, string>;
+  /**
    * [#46695] Set by the runtime gate on an `object_extension` write only: the
    * written package's own published extension of the target, which the write
    * replaces, as the host stated it (`runRuntimeAuthoringRules`). Read by

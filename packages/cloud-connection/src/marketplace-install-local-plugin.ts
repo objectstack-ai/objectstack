@@ -480,8 +480,8 @@ import { installArrangementRefusals, type ArrangementInstallRegistry, type Deliv
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
 // [#42515] The organization customization package, checked whole before its first write.
 import {
-    addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody, plannedObjectsOf,
-    removeCreatedPair, replacesLiveFields, undoneDetails, undoSentences, wasLiveSentence,
+    addedDetails, addedMeanwhile, causeOf, checkPairItems, createdPairStays, declareFileDependencies, leftBehindSentences, pairCheckFailureBody, pairCheckRefusalBody, plannedObjectsOf,
+    removeCreatedPair, replacesLiveFields, undoneDetails, undoSentences, wasLiveSentence, type DeclaredFileDependencies,
 } from './marketplace-install-local-pair-check.js';
 import { checkOrganizationCustomizationItems, inOrganizationWriteOrder, nothingWrittenSentence, organizationCheckRefusalBody, requestObjectExtensionsOf } from './marketplace-install-local-organization-check.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
@@ -7161,7 +7161,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     about every item, in load order, before one is written, and is told
      *     the items before it, so items of one body may need each other. Any
      *     refusal answers the first one's status and code and lists every
-     *     refused item (`details.refused`); no item is written;
+     *     refused item (`details.refused`); no item is written. [#46731] The
+     *     packages the file declares and the pair does not are declared on the
+     *     pair first, taken back by a refusal, and named in the answer
+     *     (`addedDependencies`);
      *  5. every item, in load order, through `saveMetaItem` with `mode:
      *     'publish'` and the pair as its package — the save door a Studio edit
      *     takes, which judges each item as it judges that edit.
@@ -7343,10 +7346,31 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // The slot holds the class: only it carries the doors asked for above.
         const facade = protocol as ObjectStackProtocolImplementation;
         const saves = undoableMetaItemSaves(facade, manifestId);
+        // [#46731] The packages the file declares: the door judges each item by them.
+        let declared: DeclaredFileDependencies;
+        try {
+            declared = await declareFileDependencies(facade, manifestId,
+                (getInstalled(manifestId) as { manifest?: unknown } | undefined)?.manifest, declaredPackageManifest(converted));
+        } catch (err: any) {
+            const resolved = resolveThrownHttpError(err, 500);
+            ctx.logger?.error?.(`[MarketplaceInstallLocal] declaring the dependencies of ${manifestId} for its install failed: ${err?.message ?? err}`);
+            const residue = created ? await removeCreatedPair(remove.bind(protocol), manifestId, userId) : undefined;
+            if (residue !== undefined) this.logCreatedPairResidue(ctx, manifestId, residue);
+            return refuse(resolved.status, resolved.code, `Package '${manifestId}' cannot be installed: its dependencies could not be `
+                + `declared (${clientFacingFailureText(err, 'the reason is in the server log')}). None of its items was written.`);
+        }
+        const takeBackDependencies = async () => {
+            const why = created || declared.added.length === 0 ? undefined : await declared.undo();
+            if (why !== undefined) {
+                ctx.logger?.error?.(`[MarketplaceInstallLocal] the install of ${manifestId} failed, and the dependencies it added stay `
+                    + `declared (${declared.added.join(', ')}): ${why}. Remove them from the package's dependencies.`);
+            }
+        };
         const check = await checkPairItems({
             protocol: facade, packageId: manifestId, items: plan.items, actor: userId, refusalText: pairDoorRefusalText,
         });
         if (check.outcome !== 'clean') {
+            await takeBackDependencies();
             // Nothing was written, so whatever the created pair holds is somebody else's.
             const { added, unread } = created ? await addedMeanwhile(saves) : { added: [] };
             const residue = created && added.length === 0
@@ -7402,10 +7426,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     + `${created ? ', and the pair this install created is removed again' : ''}. Correct the item and install the `
                     + 'package again.',
                 );
-                return this.pairInstallWriteFailure(c, ctx, remove.bind(protocol), {
+                const answer = await this.pairInstallWriteFailure(c, ctx, remove.bind(protocol), {
                     manifestId, baseId, created, userId, err, failed: entry, written, notWritten, saves,
                     ...(isVersionGapItem(versionGap, entry) ? { versionGap } : {}),
                 });
+                await takeBackDependencies();
+                return answer;
             }
         }
         if (replacedAdjustments.length > 0) {
@@ -7420,7 +7446,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         ctx.logger?.info?.(
             `[MarketplaceInstallLocal] installed ${manifestId} into the writable pair of '${baseId}'`
             + `${created ? ', created by its ensure door,' : ''}: ${written.length} item(s) written through the save door`
-            + `${userId ? ` by ${userId}` : ''}. Nothing is registered as code or ledgered under '${manifestId}'.`,
+            + `${userId ? ` by ${userId}` : ''}. Nothing is registered as code or ledgered under '${manifestId}'.`
+            + `${declared.added.length > 0 ? ` The pair now declares ${declared.added.join(', ')}, as the file does.` : ''}`,
         );
         if (withheldMaps.length > 0) ctx.logger?.warn?.(withheldMapsLogLine(manifestId, 'into its writable pair', withheldMaps));
         await this.warnAgentsWithoutAiService(ctx, manifestId, manifest);
@@ -7434,6 +7461,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // What a pair install did, in place of a managed install's
                 // `hotLoaded` / `storageDir`: the pair the items went into.
                 customizationPair: { basePackageId: baseId, packageId: manifestId, created, writable: true },
+                // [#46731] The dependencies the pair took over from the file. Omitted when none was new.
+                ...(declared.added.length > 0 ? { addedDependencies: [...declared.added] } : {}),
                 writtenCount: written.length,
                 written,
                 // [ADR-0168 D2] The access adjustments this install replaced

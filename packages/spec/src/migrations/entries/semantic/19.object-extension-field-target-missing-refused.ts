@@ -24,7 +24,7 @@ export const entry: SemanticMigration = {
     + 'package. A published extension is not rewritten or refused at boot, and saving over it is not refused for a field '
     + 'that already points at the same missing object, so its other fields can still be changed after an app is '
     + 'uninstalled. An object that exists in a package the extension\'s package does not declare in `dependencies` is '
-    + 'accepted, as before. `os validate`, `os lint` and `os build` do not judge these fields, because a build does not '
+    + '`field-target-outside-closure-refused`\'s to judge. `os validate`, `os lint` and `os build` do not judge these fields, because a build does not '
     + 'carry every package an extension reaches.',
   acceptanceCriteria:
     'Every package publish that holds an `object_extension` draft names none of them in `failed[]`.',

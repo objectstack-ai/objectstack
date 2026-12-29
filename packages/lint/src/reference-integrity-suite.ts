@@ -299,6 +299,7 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
           ? {
               extensionWrite: {
                 ...(ctx.deploymentObjectNames !== undefined ? { deploymentObjectNames: ctx.deploymentObjectNames } : {}),
+                ...(ctx.undeclaredFieldTargets !== undefined ? { undeclaredTargets: ctx.undeclaredFieldTargets } : {}),
                 ...(ctx.liveObjectExtension !== undefined ? { live: ctx.liveObjectExtension } : {}),
               },
             }
@@ -309,6 +310,7 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
               objectWrite: {
                 ...ctx.writtenObject,
                 ...(ctx.deploymentObjectNames !== undefined ? { deploymentObjectNames: ctx.deploymentObjectNames } : {}),
+                ...(ctx.undeclaredFieldTargets !== undefined ? { undeclaredTargets: ctx.undeclaredFieldTargets } : {}),
               },
             }
           : {}),
@@ -1152,6 +1154,12 @@ export interface ReferenceIntegrityRunOptions {
    * (#46695, #46730), by `validateObjectReferences`.
    */
   deploymentObjectNames?: ReadonlySet<string>;
+  /**
+   * [#46731] On those two writes, the objects a field may not point at, each
+   * with the package that defines it; spells the same key as
+   * `AuthoringRuleContext.undeclaredFieldTargets`.
+   */
+  undeclaredFieldTargets?: ReadonlyMap<string, string>;
   /**
    * [#46695] On an object extension write, the extension that is live today;
    * spells the same key as `AuthoringRuleContext.liveObjectExtension`. Read by

@@ -465,6 +465,42 @@ describe('[#44074] a refused install of an app\'s customization package changes 
       expect((await served('object', 'showcase_custom_ring_b')).item?.fields?.ref?.reference).toBe('showcase_custom_ring_a');
     }, CASE);
 
+    it('[#46731] a field may point at an object of another app when the file declares that app, and a refused install takes the declaration back', async () => {
+      const OTHER = 'com.example.sites46731';
+      expect((await call('POST', '/packages', { manifest: { id: OTHER, name: 'Sites', version: '1.0.0', type: 'app', namespace: 'sit' } })).status).toBe(201);
+      const plain = (name: string, fields: Item = {}): Item => ({ name, label: name, sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' }, ...fields } });
+      expect((await call('PUT', `/meta/object/sit_site?package=${OTHER}`, plain('sit_site'))).status).toBe(200);
+      const site = { site_x__c: { type: 'lookup', label: 'Site', reference: 'sit_site' } };
+      const items = { objects: [plain('showcase_custom_tour', { site: site.site_x__c })], objectExtensions: [{ extend: 'showcase_account', fields: site }] };
+      const declaring = (more: Record<string, Item[]> = {}) => ({ ...file({ ...items, ...more }), dependencies: { [SHOWCASE]: '^0', [OTHER]: '^1' } });
+      const installFile = (manifest: Item) => call('POST', '/marketplace/install-local', { manifest });
+      const declared = () => Object.keys(ql.registry.getPackage(PAIR).manifest.dependencies);
+      const before = { stored: await stored(), declared: declared() };
+
+      const undeclared = await installFile(file(items));
+      expect(undeclared.status).toBe(422);
+      expect(problems(undeclared)).toEqual(['object/showcase_custom_tour', 'object_extension/showcase_account']);
+      for (const refused of undeclared.body.error.details.refused) {
+        expect(refused.issues.map((issue: Item) => issue.rule)).toEqual(['field-target-outside-closure']);
+        expect(refused.issues[0].message).toContain(`"sit_site" is an object of package "${OTHER}"`);
+      }
+      // Refused by the check, then at a write: the declaration goes with the items.
+      expect((await installFile(declaring({ reports: [refusedReport] }))).status).toBe(422);
+      expect({ stored: await stored(), declared: declared() }).toEqual(before);
+      const atWrite = await installFile(declaring({ pages: [recordPage('showcase_custom_p1', true), recordPage('showcase_custom_p2', true)] }));
+      expect(atWrite.body.error.code).toBe('DEFAULT_RECORD_PAGE_CONFLICT');
+      expect({ stored: await stored(), declared: declared() }).toEqual(before);
+
+      const res = await installFile(declaring());
+      expect(res.status, JSON.stringify(res.body?.error)).toBe(200);
+      expect(res.body.data.addedDependencies).toEqual([OTHER]);
+      expect(declared()).toEqual([...before.declared, OTHER]);
+      expect((await served('object', 'showcase_custom_tour')).item?.fields?.site?.reference).toBe('sit_site');
+      const again = await installFile(declaring());
+      expect(again.status, JSON.stringify(again.body?.error)).toBe(200);
+      expect(again.body.data).not.toHaveProperty('addedDependencies');
+    }, CASE);
+
     it('two default record pages for one object fail at the write, and everything reads as it did', async () => {
       const task = async () => Object.keys((await served('object', 'showcase_task')).item.fields);
       const before = { stored: await stored(), view: await served('view', VIEW), position: await served('position', POSITION), task: await task() };

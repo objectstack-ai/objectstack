@@ -147,7 +147,10 @@ The server judges them when they go live: a `lookup`, `master_detail` or `summar
 an extension adds must point at an object the deployment holds, and a publish, a live save
 or a restore of one that does not is refused `422 INVALID_METADATA` with
 `object-reference-unknown` at the field. A draft still saves, and a package publish takes
-the object and the field together.
+the object and the field together. An object that an installed app outside your manifest's
+`dependencies` ships is refused as well, with `field-target-outside-closure`, until you
+[declare that app](/docs/deployment/app-dependencies). The organization customization package,
+which cannot declare any, may point at every installed app's objects.
 
 Write `after` or `before`, not both; neither means the end. An anchor may be an item
 another placement brings, in whatever order the two are written or installed. An anchor

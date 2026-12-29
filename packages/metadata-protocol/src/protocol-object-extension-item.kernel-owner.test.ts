@@ -18,8 +18,9 @@ import { objectExtensionItemRefusal, storedKernelObjectExtensionLine } from './p
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { kernelPackageScope, kernelPackageScopeIn } from './protocol-customization-package.js';
+import { resolveWritePackageScope } from './protocol-write-package-scope.js';
 import { installedManifestsOf } from '@objectstack/metadata-core';
-import { EXTENSION_FIELD_TARGET_CLOSURE_JUDGED, narrowObjectsToPackageClosure } from '@objectstack/lint';
+import { fieldTargetsOutsideClosure } from '@objectstack/lint';
 
 const APP = 'com.example.todo';
 const PAIR = `${APP}.custom`;
@@ -352,14 +353,11 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
 });
 
 /**
- * [#46631] `EXTENSION_FIELD_TARGET_CLOSURE_JUDGED` (`@objectstack/lint`) tells
- * Studio's object picker whether the server judges the object a field of an
- * extension points at against the package's closure. The lint rules hold it to
- * their answer in their own test; this gate is the other door, so its answer
- * is held here. If you made this gate judge the target (#46695), set the
- * constant in the same change: the picker follows it.
+ * [#46731] The publish rules (`@objectstack/lint`) refuse a field that points
+ * outside the package's closure. This gate does not repeat it: it also judges a
+ * draft, and a draft may point anywhere until it is published.
  */
-describe('the target of a field an extension adds, under the package\'s closure (#46631)', () => {
+describe('the target of a field an extension adds is the publish rules\' question, not this gate\'s (#46631, #46731)', () => {
     const scope = { packageId: ORG, dependencies: [] };
     const askTarget = (field: Record<string, unknown>, target = 'sys_user', binding = ORG): Refusal =>
         objectExtensionItemRefusal('object_extension', {
@@ -374,15 +372,27 @@ describe('the target of a field an extension adds, under the package\'s closure 
         ['a lookup', { type: 'lookup', reference: 'todo_task' }],
         ['a master-detail', { type: 'master_detail', reference: 'todo_task' }],
         ['a roll-up', { type: 'summary', summaryOperations: { object: 'todo_task', function: 'count' } }],
-    ])('%s to an installed app\'s object is refused exactly when the constant says so', (_kind, field) => {
-        expect(narrowObjectsToPackageClosure([registry.getObject('todo_task')], scope)).toEqual([]);
-        expect(askTarget(field) !== undefined).toBe(EXTENSION_FIELD_TARGET_CLOSURE_JUDGED);
+    ])('%s to an installed app\'s object outside the closure passes here', (_kind, field) => {
+        expect([...fieldTargetsOutsideClosure([registry.getObject('todo_task')], scope).keys()]).toEqual(['todo_task']);
+        expect(askTarget(field)).toBeUndefined();
     });
 
     it('CONTROL: under such a closure the EXTENDED object is judged, so the closure is in force', () => {
         const refused = askTarget({ type: 'text' }, 'todo_task', 'com.example.other');
         expect(refused?.issues?.map((i) => i.path)).toEqual(['extend']);
         expect(refused?.message).toContain("outside the package's dependency closure");
+    });
+});
+
+describe('resolveWritePackageScope says whose dependencies the platform keeps fixed (#46731)', () => {
+    const scopeOf = (id: string, reg: unknown = registry) => resolveWritePackageScope.call({ engine: { registry: reg } as never }, id);
+
+    it('the organization customization package, and no other', () => {
+        expect(scopeOf(ORG)).toEqual({ packageId: ORG, dependencies: [], dependenciesFixed: true });
+        expect(scopeOf(PAIR)).toEqual({ packageId: PAIR, dependencies: [APP] });
+        // The id alone is not the package (`isOrganizationCustomizationManifest`).
+        const other = { ...registry, getPackage: (id: string) => ({ manifest: { ...manifests[id], namespace: 'elsewhere' } }) };
+        expect(scopeOf(ORG, other)).toEqual({ packageId: ORG, dependencies: [] });
     });
 });
 
