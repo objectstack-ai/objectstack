@@ -124,7 +124,7 @@ describe('ObjectTimesheet: clearing a cell somebody else has changed (objectstac
     colleague('r1', { hours: 5 });
     // The Chinese week starts on Monday.
     type(SUN, '');
-    expect((await screen.findByTestId('timesheet-cell-error')).textContent).toBe('未保存：该记录已被他人修改');
+    await waitFor(() => expect(screen.getByTestId('timesheet-cell-error').textContent).toBe('未保存：该记录已被他人修改'));
   });
 
   it('says it on a cell the change has locked', async () => {
