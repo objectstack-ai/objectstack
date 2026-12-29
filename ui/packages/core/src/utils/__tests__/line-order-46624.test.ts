@@ -14,7 +14,7 @@ import { defaultListViewSort, documentLineOrder, relatedLineOrder } from '../lin
 
 const ID = { field: 'id', order: 'asc' };
 const def = (...names: string[]) => ({
-  fields: { ...Object.fromEntries(names.map((name) => [name, { type: 'text' }])), order: { type: 'master_detail', reference: 'sales_order' } },
+  fields: { ...Object.fromEntries(names.map((name) => [name, { type: 'number' }])), order: { type: 'master_detail', reference: 'sales_order' } },
 });
 
 describe('documentLineOrder', () => {
@@ -35,6 +35,14 @@ describe('documentLineOrder', () => {
 
   it('goes by the position field without one, before the date of creation', () => {
     expect(documentLineOrder(def('created_at', 'position'))).toEqual([{ field: 'position', order: 'asc' }, ID]);
+  });
+
+  it('goes by no field of another type for its name (objectstack#46726)', () => {
+    for (const type of ['text', 'select', 'autonumber', 'formula']) {
+      const lines = { fields: { ...def('created_at').fields, sequence: { type } } };
+      expect(documentLineOrder(lines), type).toEqual([{ field: 'created_at', order: 'asc' }, ID]);
+      expect(documentLineOrder({ fields: { ...lines.fields, ...def('line_no').fields } }), type).toEqual([{ field: 'line_no', order: 'asc' }, ID]);
+    }
   });
 
   it('goes by the date of creation else, and names only fields the reader is served', () => {
