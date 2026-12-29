@@ -335,7 +335,7 @@ describe('whether every page can be read', () => {
             ['three pages, whose last answers `page=2`', paged(250, 100), { state: 'zero_based' }],
             ['two pages, whose second answers `page=1`', paged(150, 100), { state: 'zero_based' }],
             ['one page, so that `page=1` is empty', paged(50, 100), { state: 'zero_based' }],
-            ['page 1 fails', (q) => (q.page === 1 ? ok({}, 500) : paged(250, 100)(q)), { state: 'second_page_failed', sourceStatus: 500 }],
+            ['page 1 fails', (q) => (q.page === 1 ? ok({}, 500) : paged(250, 100)(q)), { state: 'second_page_failed', sourceStatus: 500, startUnchecked: true }],
             ['page 1 is no list', (q) => (q.page === 1 ? ok({ error: 'x' }) : paged(250, 100)(q)), { state: 'second_page_failed' }],
         ])('a guessed page is not proven: %s', async (_what, answer, paging) => {
             const s = source(answer);
@@ -381,7 +381,7 @@ describe('whether every page can be read', () => {
             for (const base of [0, 1]) {
                 const report = await source(plainly(without, base), { waitMs: 20 }).run({ paging: PAGE });
                 expect(report).toMatchObject({ outcome: 'records', records: 100, calls: 3 });
-                expect(report.paging).toEqual({ ...PAGE, state: 'second_page_failed', ...status });
+                expect(report.paging).toEqual({ ...PAGE, state: 'second_page_failed', startUnchecked: true, ...status });
             }
         });
 
@@ -403,12 +403,23 @@ describe('whether every page can be read', () => {
             ['page 0, which a source that counts from 1 answers with nothing', 1, ok([]), 0, { state: 'proven' }],
             ['page 0, which it refuses', 1, ok({}, 400), 0, { state: 'proven' }],
             ['page 0, which it reads as page 1', 1, ok(range(1, 100)), 0, { state: 'proven' }],
-            ['page 0, on which it fails', 1, ok({}, 500), 0, { state: 'second_page_failed', sourceStatus: 500 }],
+            ['page 0, on which it fails', 1, ok({}, 500), 0, { state: 'second_page_failed', sourceStatus: 500, startUnchecked: true }],
             ['page 1, which is compared with itself', 1, ok({}, 500), 1, { state: 'proven' }],
         ])('a source that always fails without the parameter is asked for a page in the fixed query: %s', async (_what, base, zero, fixed, paging) => {
             const s = source((q) => (q.page === 0 ? zero : plainly(ok({}, 500), base)(q)));
             expect((await s.run({ query: { page: fixed }, paging: PAGE })).paging).toEqual({ ...PAGE, ...paging });
             expect(s.sent.map((i) => i.query)).toEqual([{ page: 1 }, { page: 2 }, { page: fixed }]);
+        });
+
+        it.each<[string, Partial<ConnectorSourceTrialInput>]>([
+            ['guessed', {}], ['declared', { paging: PAGE }],
+            ['declared, with page 0 in the fixed query', { paging: PAGE, query: { page: 0 } }], ['declared, with page 1 there', { paging: PAGE, query: { page: 1 } }],
+        ])('a source that allows two calls is told from one whose second page fails: %s', async (_what, more) => {
+            const report = await source((q, n) => (n > 2 ? ok({}, 429) : paged(250, 100, 1)(q))).run(more);
+            expect(report).toMatchObject({ outcome: 'records', records: 100, calls: 3 });
+            expect(report.paging).toEqual({ ...PAGE, state: 'second_page_failed', sourceStatus: 429, startUnchecked: true });
+            const failing = await source((q, n) => (n > 1 ? ok({}, 429) : paged(250, 100, 1)(q))).run(more);
+            expect(failing.paging).toEqual({ ...PAGE, state: 'second_page_failed', sourceStatus: 429 });
         });
 
         describe('a slow source', () => {
