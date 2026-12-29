@@ -1724,7 +1724,8 @@ export const REFUSED_WRITES_RELAY_LEAD =
  * object; the reason is the text marked for the user where there is one, else
  * the refusal's own, and it stands last because it is data. An entry off the
  * declared shape adds no line, so an action's own return value under this name
- * is not read as one.
+ * is not read as one. The lead says what to do with it, so the tool
+ * descriptions, whose size is bounded, do not.
  */
 function actionResult(value: unknown) {
   const answer = textResult(value);
@@ -5738,7 +5739,7 @@ export function registerActionTools(
         'person, or its author declares ai.requiresConfirmation: false when it is safe unattended. ' +
         // [#32757] The answer's second text block carries the reason.
         'A flow action that fails answers FLOW_FAILED: tell the user the reason in the second text block, never ' +
-        'the flow and node chain. A second text block on a success names records that were not saved: tell the user.' +
+        'the flow and node chain.' +
         // [#15705] Named only where `resume_run` is actually registered below,
         // so this description never points an agent at a tool it cannot call.
         (canResume
@@ -5895,8 +5896,7 @@ export function registerActionTools(
           'ai.requiresConfirmation: true the person is asked (you are answered status "pending_confirmation") and ' +
           'the run stays paused until they approve. Under an AI service account\'s own key the call is refused ' +
           'whatever it sends and the run stays paused. A run that fails: tell the user the reason in the second ' +
-          'text block, never the flow and node chain. On a success that block names records that were not saved: ' +
-          'tell the user.',
+          'text block, never the flow and node chain.',
         inputSchema: strictToolInput(
           {
             surface: 'this resume_run call',

@@ -41,7 +41,6 @@ const store = {
     // Declared, never called: with no rollback the step goes one by one, and an
     // engine without this member is not the platform's own.
     async insertMany() { throw new Error('not reached'); },
-    async update() { throw Object.assign(new Error('no'), { status: 403, code: 'PERMISSION_DENIED' }); },
 };
 
 function makeEngine(): AutomationEngine {
