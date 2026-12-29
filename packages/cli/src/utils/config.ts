@@ -10,6 +10,8 @@ import type { Plugin } from 'esbuild';
 import { hasStackProvenance, stackConversionsOf, type ConversionNotice } from '@objectstack/spec';
 import { printErrorToStderr, printWarningToStderr } from './format.js';
 import { bundleHandlers, logicExportsPlugin, takeLogicExports, type HandlerBundling, type LogicExports } from './bundle-handlers.js';
+import { REFUSED_SEED_PRELUDE, SEED_HELPER, documentArgument } from './authored-source-seed-helper.js';
+import { REFUSED_CALL_PRELUDE } from './authored-source-refused.js';
 import { configLoadRefusal, isRawZodError, type EvaluatedConfigBundle } from './config-load-refusal.js';
 
 export interface LoadedConfig {
@@ -485,9 +487,15 @@ async function authoredSourceHelpersOf(
  * verdict reads like the loader's `defineStack validation failed` block rather
  * than as a JSON dump. An error that already carries prose keeps its message.
  *
+ * `asAuthored` picks what a refused call hands on: the argument that is the
+ * author's document. That is the first one, except for `defineSeed(object,
+ * dataset)`, whose dataset comes second and takes the object's name
+ * (`authored-source-seed-helper.ts`).
+ *
  * `__recordStack` is the hand-over hook the `defineStack` wrap alone passes:
  * it records the stack it hands through, with the options it was called
- * with, in the load's one hand-through record.
+ * with, in the load's one hand-through record, and notes the call for the
+ * command's verdict (`authored-source-refused.ts`).
  *
  * `__keepAuthored` is the other `defineStack`-only hook, for the call that
  * SUCCEEDS: it keeps the argument beside the stack the real call returned,
@@ -511,7 +519,7 @@ const AUTHORED_SOURCE_PRELUDE: readonly string[] = [
   `    && typeof __specRoot.formatZodError === 'function'`,
   `    ? __specRoot.formatZodError(error, label + ' validation failed')`,
   `    : (error && error.message) || String(error);`,
-  `const __tolerant = (label, call, handOver, keep) => (...authored) => {`,
+  `const __tolerant = (label, call, asAuthored, handOver, keep) => (...authored) => {`,
   `  let built;`,
   `  try {`,
   `    built = call(...authored);`,
@@ -522,13 +530,15 @@ const AUTHORED_SOURCE_PRELUDE: readonly string[] = [
   `      + __refusal(label, error),`,
   `    );`,
   `    if (handOver) handOver(authored);`,
-  `    return authored[0];`,
+  `    return asAuthored(authored);`,
   `  }`,
   `  if (keep) keep(built, authored);`,
   `  return built;`,
   `};`,
   `const __recordStack = (authored) => {`,
-  `  if (authored[0] !== null && typeof authored[0] === 'object') __handedThrough.set(authored[0], authored[1]);`,
+  `  if (authored[0] === null || typeof authored[0] !== 'object') return;`,
+  `  __handedThrough.set(authored[0], authored[1]);`,
+  `  __recordRefused({ stack: authored[0], again: (stack) => __specRoot.${STACK_PRODUCER}(stack, authored[1]) });`,
   `};`,
   `const __authoredKey = Symbol.for(${JSON.stringify(AUTHORED_ARGUMENT_KEY)});`,
   `const __keepAuthored = (built, authored) => {`,
@@ -559,7 +569,7 @@ const AUTHORED_SOURCE_PRELUDE: readonly string[] = [
   `const __tolerantMembers = (owner, ownerName, members) => {`,
   `  const wrapped = new Map(members.map((member) => [`,
   `    member,`,
-  `    __tolerant(ownerName + '.' + member, (...authored) => owner[member](...authored)),`,
+  `    __tolerant(ownerName + '.' + member, (...authored) => owner[member](...authored), (authored) => authored[0]),`,
   `  ]));`,
   `  return new Proxy(owner, {`,
   `    get: (target, prop) => (wrapped.has(prop) ? wrapped.get(prop) : Reflect.get(target, prop)),`,
@@ -601,6 +611,9 @@ const AUTHORED_SOURCE_PRELUDE: readonly string[] = [
  *   try { return realDefineView(...authored); } catch { return authored[0]; }
  * };
  * ```
+ *
+ * `defineSeed(object, dataset)` hands its second argument through instead, with
+ * the object's name on it as the real helper sets it.
  *
  * A factory is wrapped in place on its owner: `ObjectSchema` stays the real
  * schema for every other member (`parse`, `shape`, …), and only `create` is
@@ -727,11 +740,16 @@ function authoredSourcePlugin(configPath: string): Plugin {
           `import { handedThrough as __handedThrough } from ${JSON.stringify(HANDED_THROUGH_MODULE)};`,
           `export * from ${spec};`,
           ...AUTHORED_SOURCE_PRELUDE,
+          ...REFUSED_SEED_PRELUDE,
+          REFUSED_CALL_PRELUDE,
         ];
         for (const name of defineHelpers) {
+          const asAuthored = name === SEED_HELPER
+            ? `__refusedSeed(__real.${name})`
+            : `(authored) => authored[${documentArgument(name)}]`;
           const handOver = name === STACK_PRODUCER ? ', __recordStack, __keepAuthored' : '';
           lines.push(
-            `export const ${name} = __tolerant(${JSON.stringify(name)}, (...authored) => __real.${name}(...authored)${handOver});`,
+            `export const ${name} = __tolerant(${JSON.stringify(name)}, (...authored) => __real.${name}(...authored), ${asAuthored}${handOver});`,
           );
         }
         for (const [owner, members] of factories) {

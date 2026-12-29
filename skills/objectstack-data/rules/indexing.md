@@ -41,6 +41,7 @@ import type { ObjectIndex } from '@objectstack/spec/data';
 const indexes: ObjectIndex[] = [
   { fields: ['status', 'created_at'] },                // plain composite
   { fields: ['email'], unique: 'organization' },       // unique per org
+  { fields: ['invoice_no'], unique: 'company' },       // unique per company
   { fields: ['hostname'], unique: 'global' },          // unique platform-wide
   { name: 'idx_acct_status', fields: ['status'] },     // custom name
 ];
@@ -49,11 +50,12 @@ const indexes: ObjectIndex[] = [
 ## Unique scope — always state it (ADR-0120)
 
 A unique index must say **which boundary** the value is unique within. There are
-exactly two, and the same words work on a field and on a declared index:
+three, and the same words work on a field and on a declared index:
 
 | Scope | Meaning | Materializes as |
 |-------|---------|-----------------|
 | `unique: 'organization'` | One holder **per organization** | `(COALESCE(organization_id, '__global__'), …fields)` |
+| `unique: 'company'` | One holder **per company** of an organization | `(organization_id, COALESCE(owning_company_id, '__none__'), …fields)` |
 | `unique: 'global'` | One holder across the **whole installation** | exactly the listed columns |
 
 ```typescript
@@ -78,6 +80,15 @@ Notes an author has to know:
 - **On a FIELD, `unique: true` means `'organization'`** and stays valid forever;
   `'organization'` is just the preferred spelling in new code. Only on a
   *declared index* is bare `true` refused (stored metadata converts it to `'global'`).
+- **`'company'` is for a number each company issues itself**: two companies
+  may each hold invoice `INV-0001`. It compares the company
+  the record names in `owning_company_id`
+  ([A record's company](../references/examples-objects.md#a-records-company-owningcompany)),
+  and records without one form one group per organization. What one value
+  must find for the whole organization stays `'organization'`. Not on an
+  `autonumber`: its counter runs per organization and rendered prefix. Refused
+  at parse unless the object is `ownership: 'user'`, stored by the platform.
+  MongoDB does not serve an object that declares it.
 - **You never write the posture.** The same declaration is correct under every
   tenancy posture — state the business boundary, not the deployment shape.
 - **`'tenant'` and `'org'` are rejected.** The word is `'organization'`.
@@ -98,25 +109,6 @@ const indexes: ObjectIndex[] = [
   // - WHERE status = 'active'
   // - WHERE status = 'active' ORDER BY created_at DESC
   // - WHERE status = 'active' AND created_at > '2026-01-01'
-];
-```
-
-### Unique Index
-
-<!-- os:check -->
-```typescript
-import type { ObjectIndex } from '@objectstack/spec/data';
-
-const indexes: ObjectIndex[] = [
-  // Single column, one holder per organization
-  { fields: ['email'], unique: 'organization' },
-
-  // Composite, one holder per organization — the organization key part is
-  // supplied by the driver; do not list organization_id yourself
-  { fields: ['department', 'username'], unique: 'organization' },
-
-  // Single column, one holder across the whole installation
-  { fields: ['hostname'], unique: 'global' },
 ];
 ```
 
@@ -209,18 +201,6 @@ const index: ObjectIndex = {
 **Auto-generated pattern:** `idx_{object}_{field1}_{field2}_{...}`
 
 ## Common Query Patterns
-
-### Filter by Status + Sort by Date
-
-<!-- os:check -->
-```typescript
-import type { ObjectIndex } from '@objectstack/spec/data';
-
-// Query: WHERE status = 'active' ORDER BY created_at DESC LIMIT 50
-const indexes: ObjectIndex[] = [
-  { fields: ['status', 'created_at'] },
-];
-```
 
 ### Multi-Tenant Queries
 

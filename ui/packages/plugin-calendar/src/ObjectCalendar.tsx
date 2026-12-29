@@ -53,11 +53,15 @@ import {
   useResolvedFilter,
   classifyLoadError,
   usePredicateScope,
+  notifyDataChanged,
 } from '@object-ui/react';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
   RecordDetailPanel,
+  currentValuesOf,
   deriveRecordPageHref,
+  isConcurrentUpdateError,
+  updateAsSeen,
 } from '@object-ui/plugin-detail';
 import { usePermissions } from '@object-ui/permissions';
 import { ChevronRight, Lock } from 'lucide-react';
@@ -1451,10 +1455,10 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
     // the static half closed the gesture below) — takes no write, and a fresh
     // array identity puts the event back where the record has it.
     const lockDefs = objectSchema?.fields as Record<string, Record<string, unknown> | undefined> | undefined;
-    if (
-      fieldReadOnlyByHand(lockDefs?.[startDateField], record, { object: objectSchema, scope: predicateScope }) ||
-      (writesEnd && fieldReadOnlyByHand(lockDefs?.[endDateField as string], record, { object: objectSchema, scope: predicateScope }))
-    ) {
+    const lockedOver = (over: Record<string, unknown>) =>
+      fieldReadOnlyByHand(lockDefs?.[startDateField], over, { object: objectSchema, scope: predicateScope }) ||
+      (writesEnd && fieldReadOnlyByHand(lockDefs?.[endDateField as string], over, { object: objectSchema, scope: predicateScope }));
+    if (lockedOver(record)) {
       setData((prev) => prev.slice());
       return;
     }
@@ -1479,12 +1483,22 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
     );
 
     try {
-      await dataSource.update(schema.objectName, id, patch);
+      // The dates the event was dragged from are what the person saw.
+      const written = await updateAsSeen({ dataSource, objectName: schema.objectName, recordId: id, patch, seen: record, lockedOver });
+      if (written === 'locked') setData(prevData);
       // Parent (e.g. ObjectView) listens on onMutation and will refetch.
       // In standalone mode the mutation subscription bumps refreshKey.
     } catch (err) {
       // Roll back optimistic state
       setData(prevData);
+      const overtaken = isConcurrentUpdateError(err);
+      if (overtaken) {
+        // Their dates are what the event shows now; whoever owns the records
+        // (this calendar or its list) reads them again.
+        const now = currentValuesOf(err, patch);
+        setData((prev) => prev.map((r) => ((r?.id ?? r?._id) === id ? { ...r, ...now } : r)));
+        notifyDataChanged({ objectName: schema.objectName, recordId: String(id) });
+      }
       console.error('[ObjectCalendar] Failed to persist drag-and-drop reschedule:', err);
       // Surface the failure — never silently snap the event back. A row-level
       // security denial (403) is the common case: the user lacks permission to
@@ -1499,9 +1513,11 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
       // contract draws — a marked 409 or 400 renders identically.
       toast.error(
         declaredUserMessage(err) ??
-          // A write the object's external datasource does not admit is not a
-          // missing permission: say the table is read-only (ADR-0015).
-          (isExternalWriteRefusal(err)
+          (overtaken
+            ? tt('detail.concurrentUpdateTitle', 'This record was modified by someone else')
+            // A write the object's external datasource does not admit is not a
+            // missing permission: say the table is read-only (ADR-0015).
+            : isExternalWriteRefusal(err)
             ? tt('form.readOnlyExternalSource', 'This table is read-only. Its records come from an external data source that does not accept changes.')
             : isPermissionError(err)
             ? tt('errors.unauthorized', 'You are not authorized to perform this action.')

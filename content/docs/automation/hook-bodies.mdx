@@ -162,6 +162,14 @@ if (!ctx.input.currency) {
 
 It is read together with `ctx.timezone`, for the same organization: a job reads its `organization`'s. It is `undefined`, never a guess, when no currency is set, for an anonymous request, and in a hook that fires on a read of a platform table (`sys_*`) made by the system. It can also be `undefined` although a currency is set: for a short time, 30 seconds by default, after the settings could not be read. A body cannot tell the two apart, so take `undefined` as "not known now", and refuse the record, as above, rather than write a currency of your own. An action `handler` registered in code has no `ctx.currency`.
 
+The first exchange rate, or the first record of an object that stores a [home amount](/docs/data-modeling/currency#the-home-currency), records the currency in the database, for the organization it belongs to or, when it belongs to none, for the deployment. From then on the record is what a body reads, also after `OS_LOCALIZATION_CURRENCY` is removed. **A job that names no `organization`** reads, in this order:
+
+1. the currency recorded for the deployment;
+2. the currency recorded for the only organization, when there is exactly one and organizations are not isolated from each other;
+3. the settings: `OS_LOCALIZATION_CURRENCY`, else the setting of that only organization, else the deployment's.
+
+With several organizations it is never told the recorded currency or the setting of one of them, so when nothing is recorded or set for the deployment itself `ctx.currency` is `undefined`. Declare the job's [`organization`](/docs/automation/jobs#the-organization-a-job-runs-as) to read that organization's.
+
 ### Refuse a unit of measure by its name
 
 A body holds the code of a unit, such as `H87`; every screen shows its name, "piece". Throw the code, and let the declared sentence print the name:

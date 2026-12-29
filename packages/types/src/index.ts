@@ -6,6 +6,10 @@ export * from './degraded-boot.js';
 // (plugin-auth) both read — see the module doc for why it must be one.
 export * from './email-verified.js';
 export * from './env.js';
+// Which server environment variables an app's connector may read
+// (`OS_CONNECTOR_ENV_CREDENTIALS`): the one parser of the list and the words the
+// operator is told in, for the automation service and for `os doctor`.
+export * from './connector-env-credentials.js';
 // [#22258] The one rule for an in-process better-auth `getSession` read: a
 // request carrying a session cookie reads without renewal, so a renewal never
 // lands where its cookie cannot be re-issued. Its readers live in `rest`,

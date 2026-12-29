@@ -7867,7 +7867,7 @@ export function selfTest({ tier = 'full' } = {}) {
     '...and an if: with no event clause reads notOnPullRequest FALSE',
     jobIfReading("${{ !cancelled() && needs.filter.outputs.console != 'false' }}")?.notOnPullRequest === false,
   );
-  // Ruling record 7146156389: the QUEUE-PATH clause `temporal-conformance` carries —
+  // Ruling record 7146156389: the QUEUE-PATH clause the `temporal-conformance` legs carry —
   // never on the PR, on the queue only when its output matched, always on the full battery.
   const QUEUE_PATH = "github.event_name != 'pull_request' && (github.event_name != 'merge_group' || needs.filter.outputs.temporal_live != 'false')";
   const queuePathReading = jobIfReading(`\${{ !cancelled() && needs.filter.outputs.core != 'false' && ${QUEUE_PATH} }}`);
