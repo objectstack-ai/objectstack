@@ -175,7 +175,7 @@ export function AppSwitcher({
       <span
         data-testid="app-switcher-single-app"
         title={appLabelText}
-        className="flex min-w-0 items-center gap-1.5 px-1.5 py-1 text-sm font-medium text-foreground/80 max-w-[40vw] sm:max-w-none"
+        className="flex min-w-0 sm:min-w-10 items-center gap-1.5 px-1.5 py-1 text-sm font-medium text-foreground/80 max-w-[40vw] sm:max-w-none"
       >
         <AppMark app={activeApp} size="sm" />
         <span className="truncate whitespace-nowrap max-sm:sr-only">{appLabelText}</span>
@@ -245,8 +245,10 @@ export function AppSwitcher({
   const switchApps = workbenchFirst(setupApp ? activeApps.filter((app) => app !== setupApp) : activeApps);
   const setupPath = setupApp ? `/apps/${appRouteSegment(setupApp) ?? setupApp.name}` : null;
 
-  // `min-w-0` lets the pill shrink inside the bar's left zone, so a long app
-  // name truncates instead of spilling over the search (objectui#12472).
+  // The pill shrinks inside the bar's left zone, so a long app name truncates
+  // instead of spilling over the search (objectui#12472). It stops at its own
+  // glyph and arrow: below that they would lie under the chip and the crumbs
+  // that follow it (objectstack#46632).
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -254,7 +256,7 @@ export function AppSwitcher({
           type="button"
           data-testid="app-switcher-trigger"
           title={appLabelText}
-          className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm font-medium text-foreground/80 hover:bg-accent hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring max-w-[40vw] sm:max-w-none max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
+          className="flex min-w-0 md:min-w-15 items-center gap-1.5 rounded-md px-1.5 py-1 text-sm font-medium text-foreground/80 hover:bg-accent hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring max-w-[40vw] sm:max-w-none max-md:min-h-11 max-md:min-w-11 max-md:justify-center"
         >
           <AppMark app={activeApp} size="sm" />
           {/* Below `sm` the pill is the glyph alone; `title` names the app

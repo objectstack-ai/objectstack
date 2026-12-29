@@ -18,13 +18,13 @@ import { ExternalDatasourceService } from '../external-datasource-service.js';
 const col = (name: string, type = 'text'): IntrospectedColumn => ({ name, type, nullable: true, primaryKey: false });
 const key = (name: string, type = 'text'): IntrospectedColumn => ({ name, type, nullable: false, primaryKey: true });
 
-type Definition = { external: { columnMap?: Record<string, string> }; fields: Record<string, { type: string; label: string }> };
+type Definition = { external: { columnMap?: Record<string, string> }; fields: Record<string, { type: string; label: string; required?: boolean }> };
 
 /** The federation service over one table `orders` of `columns`, and what its imports saved. */
-function over(columns: IntrospectedColumn[], dialect = 'postgres') {
+function over(columns: IntrospectedColumn[], dialect = 'postgres', newKeyMaker?: 'database' | 'uuid' | 'none') {
   const saved = new Map<string, Record<string, unknown>>();
   const service = new ExternalDatasourceService({
-    introspect: async () => ({ dialect, tables: { orders: { name: 'orders', indexes: [], columns } } }) as unknown as IntrospectedSchema,
+    introspect: async () => ({ dialect, tables: { orders: { name: 'orders', indexes: [], columns, ...(newKeyMaker ? { newKeyMaker } : {}) } } }) as unknown as IntrospectedSchema,
     getDatasource: async (name) => ({ name, schemaMode: 'external' }),
     getObject: async (name) => saved.get(name) as never,
     listObjects: async () => [...saved.values()] as never,
@@ -169,5 +169,41 @@ describe('an object imported earlier is not rewritten', () => {
     const named = await run({ rename: { order_no: 'id' } });
     expect(named.names).toEqual(['id', 'title']);
     expect(named.review).toEqual([]);
+  });
+});
+
+describe('a create owes the key where nobody else makes a right one', () => {
+  it.each<[string, IntrospectedColumn, 'database' | 'uuid' | 'none' | undefined, true | undefined]>([
+    ['a text key with a name of its own', key('order_no'), 'none', true],
+    ['a number key', key('order_no', 'integer'), 'none', true],
+    ['a number key that is called `id`', key('id', 'integer'), 'none', true],
+    ['a date key', key('order_day', 'date'), 'none', true],
+    ['a text key that is called `id`', key('id'), 'none', undefined],
+    ['a text key that is called `ID`', key('ID'), 'none', undefined],
+    ['a key the database makes', key('order_no', 'integer'), 'database', undefined],
+    ['a uuid', key('order_no', 'uuid'), 'uuid', undefined],
+    ['a driver that does not say', key('order_no'), undefined, undefined],
+  ])('%s', async (_, column, maker, required) => {
+    const service = over([column, col('title')], 'postgres', maker);
+    const { definition, source } = await service.draft();
+    expect((definition as unknown as Definition).fields.id?.required).toBe(required);
+    expect(source.includes('required: true')).toBe(required === true);
+    expect(() => ObjectSchema.parse(definition)).not.toThrow();
+    expect((await service.import()).fields.id?.required).toBe(required);
+  });
+
+  it('a column that is no key and is renamed to `id` is not one', async () => {
+    const drafted = await over([col('order_no'), col('title')], 'postgres', 'none').read({ rename: { order_no: 'id' } });
+    expect(drafted.fields.id!.required).toBeUndefined();
+  });
+
+  it('an object imported earlier is not made to ask for it, and keeps what was set on it', async () => {
+    const { saved, import: run } = over([key('order_no'), col('title')], 'postgres', 'none');
+    await run();
+    const stored = saved.get('orders') as unknown as Definition;
+    delete stored.fields.id!.required;
+    expect((await run()).fields.id!.required).toBeUndefined();
+    (saved.get('orders') as unknown as Definition).fields.id!.required = true;
+    expect((await run()).fields.id!.required).toBe(true);
   });
 });

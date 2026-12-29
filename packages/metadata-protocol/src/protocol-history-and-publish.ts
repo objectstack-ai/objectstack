@@ -63,6 +63,7 @@ import type { PreflightViolationCode } from './protocol-audit-entry.js';
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import { heldNameCreateRefusal } from './protocol-held-name.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { draftsNamedByItems, publishPinsOf, readPublishItemsRequest, type PublishItem } from './protocol-publish-items.js';
 import { withWrittenVersions } from './protocol-commit-changed-since.js';
 import type { SeedAppliedLandedParsed } from '@objectstack/spec/api';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
@@ -813,15 +814,15 @@ export class ProtocolHistoryAndPublishFacet {
              * [#36601] `PublishMetaItemRequestSchema.parentVersion`: the
              * caller's pin on the active row this promotion replaces — a
              * token, `null` for "no active row here", absent for unpinned.
-             * Stated by the per-item publish only; a package publish pins
-             * nothing.
+             * Stated by the per-item publish, and by a package publish whose
+             * request pinned this item ([#47009]).
              */
             parentVersion?: string | null;
             /**
              * [#36350] `PublishMetaItemRequestSchema.draftVersion`: the
              * caller's pin on the draft this promotion reads — a token, absent
-             * for unpinned. Stated by the per-item publish only; a package
-             * publish pins nothing.
+             * for unpinned. Stated by the per-item publish, and by a package
+             * publish whose request pinned this item ([#47009]).
              */
             draftVersion?: string;
             /**
@@ -1169,6 +1170,12 @@ export class ProtocolHistoryAndPublishFacet {
             { type: singularType, name: request.name, org: 'env' } as Parameters<typeof repo.get>[0],
             { state: 'draft', packageId: draftKey, ...memberOption(request.member) },
         );
+        // [ADR-0146 D3, the note of 2026-12-29] …and the type gate again, with
+        // the draft: a translation is taken by its keys.
+        const wrongKeys = organizationCustomizationTypeRefusal(
+            host.engine, { type: singularType, name: request.name, packageId: promoteInto, item: draftForGate?.body }, 'publish',
+        );
+        if (wrongKeys) throw wrongKeys;
         // [ruling 7168616260 on #36350] The caller's pin on the DRAFT this
         // promotion reads (`PublishMetaItemRequestSchema.draftVersion`),
         // judged before any rule judges the draft: a token is matched in keyed
@@ -2000,6 +2007,12 @@ export class ProtocolHistoryAndPublishFacet {
          * the package.
          */
         message?: string;
+        /**
+         * [#47009] The drafts to publish, each with the pins of the per-item
+         * publish (`PublishPackageDraftsRequestSchema.items`). Absent, every
+         * pending draft of the package; the others stay pending.
+         */
+        items?: readonly PublishItem[];
         /** [#32656] The locales the door states for the findings' user sentences (stated by the door, never read from the body; see `SaveMetaItemRequestSchema.userTextLocales`). */
         userTextLocales?: readonly (string | undefined)[];
         /** ADR-0067 — AI model that authored the turn (absent for human/CLI). */
@@ -2117,6 +2130,7 @@ export class ProtocolHistoryAndPublishFacet {
         // [#24253] The request's own shape is judged before any server state
         // is read; what it names is judged against the drafts below.
         const backfillRequest = readPublishBackfillRequest(request.packageId, request.backfill, request.context);
+        const publishItems = readPublishItemsRequest(request.packageId, request.items);
         await this.ensureOverlayIndex();
         // Environment-wide drafts only: the environment repository lists the
         // environment's rows (a legacy organization's is left out off the
@@ -2124,7 +2138,28 @@ export class ProtocolHistoryAndPublishFacet {
         // is never promoted here (it waits for the promotion ceremony,
         // ADR-0131 C7).
         const repo = this.getOverlayRepo();
-        const drafts = await repo.listDrafts({ packageId: request.packageId });
+        const pendingDrafts = await repo.listDrafts({ packageId: request.packageId });
+        // [#47009] A request that names its drafts publishes those alone: the
+        // batch below is judged, promoted and recorded as if no other draft of
+        // the package were pending. A named item with no draft refuses it
+        // whole, before anything is judged, and leaves no audit row: the
+        // per-item publish leaves none for `NO_DRAFT` either, and the name may
+        // be no item at all.
+        const named = publishItems && draftsNamedByItems(pendingDrafts, publishItems);
+        if (named && named.missing.length > 0) {
+            return {
+                success: false,
+                outcome: 'refused',
+                publishedCount: 0,
+                failedCount: named.missing.length,
+                published: [],
+                failed: named.missing.map(({ type, name }) => {
+                    const { message, code } = noPendingDraftError(type, name);
+                    return { type, name, error: message, code };
+                }),
+            };
+        }
+        const drafts = named ? pendingDrafts.filter((d) => named.chosen.has(d)) : pendingDrafts;
         // [#24253] Before anything is promoted: a backfill entry that cannot be
         // honoured refuses the request whole, so a publish never lands with
         // half of what its caller asked for.
@@ -2615,6 +2650,10 @@ export class ProtocolHistoryAndPublishFacet {
             // second time, aborting the batch) and left the
             // other member's draft pending.
             ...memberOption(d.member),
+            // [#47009] …and with the pins the request named it with, judged as
+            // the per-item publish judges them: one that does not hold refuses
+            // the batch.
+            ...publishPinsOf(named?.chosen.get(d)),
             // [#10377] The whole batch's own declarations, so
             // this member is judged against the package it is
             // being published AS PART OF and not against the

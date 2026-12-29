@@ -375,6 +375,23 @@ describe('publishPackageDrafts judges each draft against the BATCH closure (#103
         expect(res).toMatchObject({ success: true, publishedCount: 2, failedCount: 0 });
     });
 
+    it('[#47009] refuses the dashboard published by name alone while its dataset stays a draft; named together, both publish', async () => {
+        const { engine } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await stageDraft(protocol, 'dataset', customerDataset('customer_dataset'));
+        await stageDraft(protocol, 'dashboard', boardBoundTo('customer_dataset'));
+        const board = { type: 'dashboard', name: 'customer_dashboard' };
+
+        const alone = await (protocol as any).publishPackageDrafts({ packageId: PKG, items: [board] });
+        expect([alone.outcome, alone.publishedCount]).toEqual(['refused', 0]);
+        expect(alone.failed.map((f: any) => [f.name, f.code])).toEqual([['customer_dashboard', 'INVALID_METADATA']]);
+
+        const both = await (protocol as any).publishPackageDrafts({
+            packageId: PKG, items: [board, { type: 'dataset', name: 'customer_dataset' }],
+        });
+        expect([both.outcome, both.publishedCount]).toEqual(['published', 2]);
+    });
+
     it('STILL rolls back a dashboard bound to a genuinely absent dataset', async () => {
         // ⭐ The boundary in the other direction: the closure is the package's
         // own drafts plus the live universe, NOT "anything goes". A name that is

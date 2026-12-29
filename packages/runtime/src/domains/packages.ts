@@ -19,6 +19,9 @@ import { FIELD_FILE_SERVICE, type IFieldFileService } from '@objectstack/spec/co
 // ViewItems, flattened overlays, edited expanded items) travels under the
 // declared `viewItems:` channel the registration loop ingests.
 import { ASSEMBLED_VIEW_ITEMS_KEY, partitionAssembledViewArtifacts } from '@objectstack/spec/ui';
+// The rule the source loaders expand a package's containers by, so that the
+// export folds what an import of it will expand again (#45030).
+import { deriveViewContainerObject, expandPackagedViewContainer, packageBodyDeclaresObject } from '@objectstack/metadata/view-container';
 import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
 } from '@objectstack/core';
@@ -3653,7 +3656,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 // went ahead and every history row recorded the default note,
                 // and the caller never learnt its note was ignored.
                 //
-                // ⛔ Only `message` is judged here. `backfill` keeps its one
+                // ⛔ Only `message` is judged here. `backfill`, like `items`, keeps its one
                 // refusal, the protocol's shape judgement below (same status,
                 // code and `issues[]` as before); parsing it here too would be a
                 // second judge with a second sentence. Unknown keys are not
@@ -3680,7 +3683,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                             handled: true,
                             response: deps.error(
                                 `Invalid publish-drafts body — ${located}. Nothing was published: the body is a JSON `
-                                + 'object, { "message"?: string, "backfill"?: [...] }; send one, or send no body to '
+                                + 'object, { "message"?: string, "items"?: [...], "backfill"?: [...] }; send one, or send no body to '
                                 + 'publish with the sentence naming the package as the note.',
                                 400,
                             ),
@@ -3718,6 +3721,8 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                         // its shape and what it names, and refuses the whole
                         // request before anything is published.
                         ...(body?.backfill !== undefined ? { backfill: body.backfill } : {}),
+                        // [#47009] …and so is the list of drafts to publish.
+                        ...(body?.items !== undefined ? { items: body.items } : {}),
                         // [#32656] The languages the findings' `userMessage` is
                         // composed in: the request's locale, then the workspace
                         // default, off THIS caller's execution context.
@@ -5800,7 +5805,12 @@ context: HttpProtocolContext,
         // loop's own expansion recreates them); the rest — standalone
         // ViewItems, overlays, edited expansions — go to `viewItems:`.
         if (plural === 'views') {
-            const { views, viewItems } = partitionAssembledViewArtifacts(items.map(clean));
+            // A container filed under another name than its object's comes from
+            // the runtime door, which names its lists itself: judged as before.
+            const ownsObject = (object: string): boolean => packageBodyDeclaresObject(pkg?.manifest, object)
+                || registry?.getObjectOwner?.(object)?.packageId === packageId;
+            const { views, viewItems } = partitionAssembledViewArtifacts(items.map(clean), (base, container) =>
+                expandPackagedViewContainer(base, container, deriveViewContainerObject(container) !== base || ownsObject(base)));
             if (views.length > 0) manifest[plural] = views;
             if (viewItems.length > 0) manifest[ASSEMBLED_VIEW_ITEMS_KEY] = viewItems;
             total += views.length + viewItems.length;

@@ -2232,7 +2232,7 @@ export class ObjectQL implements IObjectQLEngine {
     return resolveNavObjectNames(app, namespace);
   }
 
-  private registerPlugin(plugin: any, parentId: string, parentNamespace?: string, parentVersion?: string) {
+  private registerPlugin(plugin: any, parentId: string, parentNamespace?: string, parentVersion?: string, packageBody?: unknown) {
     // [#25522 cut 17] The body moved to `engine-package-registration.ts`, its docblock with it (see `PackageRegistrationHost`).
     const readLogger = () => this.logger;
     const readRegistry = () => this._registry;
@@ -2242,12 +2242,12 @@ export class ObjectQL implements IObjectQLEngine {
       resolveNavObjectNames: (...a) => this.resolveNavObjectNames(...a),
       registerMetadataCollections: (...a) => this.registerMetadataCollections(...a),
     };
-    return registerPlugin.call(host, plugin, parentId, parentNamespace, parentVersion);
+    return registerPlugin.call(host, plugin, parentId, parentNamespace, parentVersion, packageBody);
   }
 
-  private registerMetadataCollections(source: any, ownerId: string, sourceLabel: string, ownerVersion?: string) {
+  private registerMetadataCollections(source: any, ownerId: string, sourceLabel: string, ownerVersion?: string, packageBody?: unknown) {
     // [#29986 codemod] The body moved to `engine-registration.ts`, its docblock with it (see `RegistrationHost`).
-    return RegistrationFacet.registerMetadataCollections.call(registrationHost.of(this), source, ownerId, sourceLabel, ownerVersion);
+    return RegistrationFacet.registerMetadataCollections.call(registrationHost.of(this), source, ownerId, sourceLabel, ownerVersion, packageBody);
   }
 
   /**
@@ -4321,15 +4321,15 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** Whether a read of `object` may plan its relation condition on `target` as a semi-join (`relation-semi-join.ts`). */
-  private relationSemiJoinServes(object: string, target: string): boolean {
+  private relationSemiJoinServes(object: string, target: string, plansFind?: boolean): boolean {
     const host: ThisParameterType<typeof relationSemiJoinServes> = {
       uncomposableReadableIdsParent: (...a) => this.uncomposableReadableIdsParent(...a),
-      hasHooksFor: (...a) => this.hasHooksFor(...a),
+      hasHooksFor: (...a) => this.hasHooksFor(...a), afterFindHooks: () => this.hooks.get('afterFind'),
       getDriver: (...a) => this.getDriver(...a),
       getObjectSchema: (name) => this._registry.getObject(name),
       resolveEnginePosture: () => this.resolveEnginePosture(),
     };
-    return relationSemiJoinServes.call(host, object, target);
+    return relationSemiJoinServes.call(host, object, target, plansFind);
   }
 
   private withResolvedWhere<T extends { where?: unknown; context?: ExecutionContext } | undefined>(

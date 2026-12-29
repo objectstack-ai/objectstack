@@ -36,6 +36,7 @@ function deployment(options: {
     getObject: () => ({ fields: { qty: { type: 'number' }, twice: { type: 'number' } } }),
     getDriverForObject: () => driver,
     insert: async () => ({}),
+    updateEach: async (_object: string, entries: unknown[]) => ({ changed: entries.length, unchanged: [] }),
     registerMiddleware: (fn: (typeof middlewares)[number]) => { middlewares.push(fn); },
     async update(object: string, data: Row) {
       const context: any = { object, operation: 'update', data };
@@ -79,6 +80,16 @@ describe('sealedView', () => {
     expect([...d.rows.amended]).toEqual([`${OBJECT}/r1`]);
   });
 
+  it('refuses a list of writes to a sealed object, on a rehearsal too, and lets one to another object through', async () => {
+    const d = deployment();
+    const entries = [{ where: { id: 'r1' }, data: { qty: 5 } }];
+    for (const apply of [true, false]) {
+      await expect(d.view(apply).updateEach(OBJECT, entries)).rejects.toThrow('written one by one, each after its amendment');
+      expect(await d.view(apply).updateEach('app_open', entries)).toEqual({ changed: 1, unchanged: [] });
+    }
+    expect(d.stored()).toMatchObject({ qty: 2 });
+  });
+
   it('decides the same on a rehearsal, and stores nothing', async () => {
     const d = deployment();
     await d.view(false).update(OBJECT, { id: 'r1', qty: 5 });
@@ -94,6 +105,7 @@ describe('sealedView', () => {
     expect(d.stored()).toMatchObject({ qty: 2, twice: null });
     expect(d.rows.stopped?.message).toContain(`Stopped at sealed row ${OBJECT} r1`);
     await expect(view.update(OBJECT, { id: 'r1', qty: 6 })).rejects.toBe(d.rows.stopped);
+    await expect(view.updateEach('app_open', [{ where: { id: 'o1' }, data: { qty: 6 } }])).rejects.toBe(d.rows.stopped);
   });
 
   it('another session wrote the row meanwhile: only what this run wrote is put back, and the run stops', async () => {

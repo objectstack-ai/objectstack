@@ -22,7 +22,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Button, Input } from '@object-ui/components';
 import { getLazyFieldWidget } from '@object-ui/fields';
-import { extractWriteErrorMessage, notifyDataChanged } from '@object-ui/react';
+import { extractWriteErrorMessage, notifyDataChanged, serverFaultMessage } from '@object-ui/react';
 import { useAdapter } from '../../providers/AdapterProvider.js';
 import type { TFn } from '../home/HomeRail.js';
 
@@ -126,6 +126,7 @@ export function WorkbenchTaskQuickAdd({ userId, t }: { userId: string; t: TFn })
       setPhase({
         kind: 'failed',
         message:
+          serverFaultMessage(err, t) ??
           extractWriteErrorMessage(err) ??
           t('workbench.tasks.quickAdd.failed', { defaultValue: 'The task could not be added.' }),
       });

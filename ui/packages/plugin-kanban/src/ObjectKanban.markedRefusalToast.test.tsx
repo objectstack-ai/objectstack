@@ -218,11 +218,11 @@ describe('ObjectKanban — a marked refusal reaches the card-move toast (#5902)'
     expect(await dropAndReadToast()).toBe(MARKED);
   });
 
-  it('keeps the generic string for an UNMARKED 409', async () => {
+  it('says in its own words that somebody else changed the record on an UNMARKED 409', async () => {
     await mountBoard(makeDataSource(conflict()));
     const said = await dropAndReadToast();
     expect(said).not.toBe(MARKED);
-    expect(said).toBe('Record was modified by another user');
+    expect(said).toBe('This record was modified by someone else');
   });
 
   it('keeps the generic string for an UNMARKED 400', async () => {
@@ -278,5 +278,18 @@ describe('ObjectKanban — a card move on a read-only external object says the t
     // The order every other write door uses: the marking wins first.
     await mountBoard(makeDataSource(externalWriteForbidden(MARKED)));
     expect(await dropAndReadToast()).toBe(MARKED);
+  });
+});
+
+describe('ObjectKanban — a card move the server crashed on (objectstack#46557)', () => {
+  it('reads the shared sentence, not the fixed phrase', async () => {
+    await mountBoard(makeDataSource(normaliseClientError(Object.assign(new Error('Internal server error'), {
+      httpStatus: 500,
+      code: 'INTERNAL_ERROR',
+      details: { error: 'Internal server error', code: 'INTERNAL_ERROR' },
+    }))));
+    expect(await dropAndReadToast()).toBe(
+      'The action did not finish because of an error on the server. Try again. If it keeps happening, contact your administrator.',
+    );
   });
 });
