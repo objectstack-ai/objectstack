@@ -554,7 +554,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "نموذج ملكية السجلات. عند الغياب يُحَلّ إلى user.",
         options: {
           user: "المستخدم — owner_id قابل لإعادة التعيين مع owning_company_id",
-          business_unit: "وحدة العمل — بلا owner_id",
           org: "المؤسسة",
           none: "لا شيء — بلا مالك لكل سجل، ولا أيٌّ من المرتكزين"
         }
@@ -572,7 +571,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "رؤية السجلات الافتراضية على مستوى المؤسسة للمستخدمين الداخليين. الكائن المخصّص الذي يُغفله يُحَلّ إلى private وقت التشغيل (ADR-0090 D1).",
         options: {
           private: "خاص — المالك فقط",
+          company_read: "قراءة لشركة السجل — شركة السجل تقرأ، المالك يكتب",
+          company_read_write: "قراءة وكتابة لشركة السجل — شركة السجل تقرأ وتكتب",
           public_read: "قراءة عامة — الجميع يقرأ، المالك يكتب",
+          public_read_company_write: "قراءة عامة وكتابة لشركة السجل — الجميع يقرأ، شركة السجل تكتب",
           public_read_write: "قراءة/كتابة عامة — الجميع يقرأ ويكتب",
           controlled_by_parent: "يتحكم به الأصل — مشتق من السجل الرئيسي"
         }

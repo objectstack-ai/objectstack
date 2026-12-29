@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -75,6 +75,7 @@ const DRAFT: Record<string, unknown> = {
 
 const PICKERS = [
   'owd-internal-select',
+  'owd-edit-select',
   'name-field-select',
   'stage-field-select',
   'highlight-add-select',
@@ -83,6 +84,7 @@ const PICKERS = [
 /** The labelled pickers, by the i18n key of the label that names each. */
 const NAMED_BY: ReadonlyArray<readonly [string, string]> = [
   ['owd-internal-select', 'engine.studio.settings.sharingModel'],
+  ['owd-edit-select', 'engine.studio.settings.sharingEdit'],
   ['name-field-select', 'engine.studio.settings.nameField'],
   ['stage-field-select', 'engine.studio.settings.stageField'],
 ];
@@ -136,7 +138,8 @@ describe('the object settings pickers are the shared Select (objectui#11865)', (
       shown[id] = trigger.textContent ?? '';
     }
     expect(shown).toEqual({
-      'owd-internal-select': en('engine.studio.settings.sharingPublicRead'),
+      'owd-internal-select': en('engine.studio.settings.whoEveryone'),
+      'owd-edit-select': en('engine.studio.settings.whoOwner'),
       'name-field-select': 'Name (name)',
       'stage-field-select': 'Status (status)',
       'highlight-add-select': en('engine.studio.settings.addFieldOption'),
@@ -168,10 +171,13 @@ describe('the object settings pickers are the shared Select (objectui#11865)', (
  */
 const WRITES: ReadonlyArray<readonly [string, string, string | null, readonly string[]]> = [
   ['owd-internal-select', en('engine.studio.settings.sharingUnset'), '{}', ['sharingModel']],
-  ['owd-internal-select', en('engine.studio.settings.sharingPrivate'), '{"sharingModel":"private"}', []],
-  ['owd-internal-select', en('engine.studio.settings.sharingPublicRead'), null, []],
-  ['owd-internal-select', en('engine.studio.settings.sharingPublicReadWrite'), '{"sharingModel":"public_read_write"}', []],
+  ['owd-internal-select', en('engine.studio.settings.whoOwner'), '{"sharingModel":"private"}', []],
+  ['owd-internal-select', en('engine.studio.settings.whoCompany'), '{"sharingModel":"company_read"}', []],
+  ['owd-internal-select', en('engine.studio.settings.whoEveryone'), null, []],
   ['owd-internal-select', en('engine.studio.settings.sharingControlledByParent'), '{"sharingModel":"controlled_by_parent"}', []],
+  ['owd-edit-select', en('engine.studio.settings.whoOwner'), null, []],
+  ['owd-edit-select', en('engine.studio.settings.whoCompany'), '{"sharingModel":"public_read_company_write"}', []],
+  ['owd-edit-select', en('engine.studio.settings.whoEveryone'), '{"sharingModel":"public_read_write"}', []],
   ['name-field-select', en('engine.studio.settings.autoDerive'), '{}', ['nameField']],
   ['name-field-select', 'Name (name)', null, []],
   ['name-field-select', 'Status (status)', '{"nameField":"status"}', []],

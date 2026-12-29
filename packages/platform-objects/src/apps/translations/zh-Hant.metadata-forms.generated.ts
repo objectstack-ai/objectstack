@@ -554,7 +554,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "記錄歸屬模型。留空依 user 處理。",
         options: {
           user: "使用者 — 可改派的 owner_id 加 owning_company_id",
-          business_unit: "業務單位 — 無 owner_id",
           org: "組織",
           none: "無 — 無逐筆記錄擁有者，兩個錨點都沒有"
         }
@@ -572,7 +571,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "面向內部使用者的組織級預設記錄可見性（OWD）。自訂物件若不宣告，執行時依 private 處理（ADR-0090 D1）。",
         options: {
           private: "私有 — 僅擁有者",
+          company_read: "本公司唯讀 — 本公司可讀，擁有者可寫",
+          company_read_write: "本公司讀寫 — 本公司可讀可寫",
           public_read: "公開唯讀 — 所有人可讀，擁有者可寫",
+          public_read_company_write: "公開唯讀，本公司可寫 — 所有人可讀，本公司可寫",
           public_read_write: "公開讀寫 — 所有人可讀可寫",
           controlled_by_parent: "由父記錄控制 — 繼承自主記錄"
         }

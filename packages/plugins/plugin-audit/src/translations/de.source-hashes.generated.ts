@@ -19,6 +19,7 @@
 
 export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_activity.fields.url.label": "2203b0b9f72534f7",
+  "objects.sys_audit_log._views.downloads.label": "ae4fc51f9f23e4c7",
   "objects.sys_audit_log.fields.action.options.export": "cdfbf4ace38f5a21",
   "objects.sys_audit_log.fields.action.options.import": "05c80d3a61ec3290",
   "objects.sys_audit_signing_key.fields.status.label": "64a420165247654b",

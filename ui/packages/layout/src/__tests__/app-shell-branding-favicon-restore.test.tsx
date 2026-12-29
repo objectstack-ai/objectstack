@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -75,7 +75,7 @@ afterEach(() => {
 describe('environment control', () => {
   it('happy-dom reflects `link.href` writes into the attribute, and resolves an empty attribute to the page URL', () => {
     const link = addIconLink({ id: 'favicon', href: '' });
-    // The console's own icon link ships `href=""`. Reading it through the
+    // A host page may ship `href=""`. Reading it through the
     // property hands back the resolved page URL, not the empty string — which
     // is why the restore must capture the attribute.
     expect(link.getAttribute('href')).toBe('');
@@ -124,6 +124,19 @@ describe('`useAppShellBranding` scopes the favicon to the mount (objectui#10040)
     expect(link.getAttribute('href')).toBe(SENTINEL_HREF);
   });
 
+  it('the icon\'s stated `type` is absent while the app\'s icon stands, and comes back with the previous icon', () => {
+    // The console's own icon is an SVG; an app may name a PNG or an ICO.
+    const link = addIconLink({ id: 'favicon', href: './favicon.svg' });
+    link.setAttribute('type', 'image/svg+xml');
+    const view = render(<HookOnly branding={{ favicon: '/assets/favicon.ico' }} />);
+    expect(link.getAttribute('href')).toBe('/assets/favicon.ico');
+    expect(link.hasAttribute('type')).toBe(false);
+
+    view.unmount();
+    expect(link.getAttribute('href')).toBe('./favicon.svg');
+    expect(link.getAttribute('type')).toBe('image/svg+xml');
+  });
+
   it('a shell with no `favicon` writes no icon and restores nothing', () => {
     // The mirror of the title's "no `title` restores nothing": an absent
     // favicon must not turn the cleanup into a writer. Something else changes
@@ -140,7 +153,7 @@ describe('`useAppShellBranding` scopes the favicon to the mount (objectui#10040)
 });
 
 describe('the restore puts back the attribute bytes it found', () => {
-  it('an empty `href` (the console icon link before an operator favicon exists) comes back empty, not as the page URL', () => {
+  it('an empty `href` (a host page that names no icon) comes back empty, not as the page URL', () => {
     const link = addIconLink({ id: 'favicon', href: '' });
     const view = render(<HookOnly branding={{ favicon: BRANDED_A }} />);
     expect(link.getAttribute('href')).toBe(BRANDED_A);

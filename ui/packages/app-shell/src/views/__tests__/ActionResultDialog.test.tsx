@@ -1,11 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
 import { formatDateTime, setDisplayTimeZone } from '@object-ui/core';
 import type { ResultDialogSpec, ResultDialogFieldSpec } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { ActionResultDialog, ResultField } from '../ActionResultDialog';
+import { AnswerLocale } from '../answerLocale';
 // Imported here so that the dialog's lazy `import()` of it resolves at once.
 import '@object-ui/plugin-report';
 
@@ -872,5 +873,101 @@ describe('ActionResultDialog — a table can be printed and exported (objectstac
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('dashboardActions.exportFailed(message=disk full)'));
     expect(screen.getByRole('button', { name: 'list.export' })).toHaveAttribute('aria-busy', 'false');
+  });
+});
+
+/**
+ * objectstack#39768. Two of its hosts drop the answer as they close the
+ * dialog, which then fades out: it read "Save this value now" over a raw
+ * `undefined` for that moment.
+ */
+describe('ActionResultDialog — it keeps its words while it fades out', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  beforeEach(() => {
+    const read = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = read(element, pseudo);
+      if (!element.hasAttribute('data-state')) return style;
+      // Read live, as the browser's own style is.
+      return new Proxy(style, {
+        get: (target, key) => {
+          if (key === 'animationName') return element.getAttribute('data-state') === 'open' ? 'enter' : 'exit';
+          const value = Reflect.get(target, key, target) as unknown;
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    });
+  });
+
+  type State = Parameters<typeof ActionResultDialog>[0]['state'];
+  const CLOSED: State = { open: false };
+  const drawn = (state: State, locale?: string) => (
+    <AnswerLocale.Provider value={locale}>
+      <ActionResultDialog state={state} onAcknowledge={() => {}} />
+    </AnswerLocale.Provider>
+  );
+
+  it('draws the answer until it is off the page, and lets go of it then', async () => {
+    const readTitle = vi.fn(() => 'New key');
+    const spec: ResultDialogSpec = {
+      get title() { return readTitle(); },
+      acknowledge: 'Done',
+      fields: [{ path: 'key', label: 'Key', format: 'text' }],
+    };
+    const { rerender } = render(drawn({ open: true, spec, data: { key: 'k-1' } }));
+    const dialog = screen.getByRole('dialog', { name: 'New key' });
+
+    rerender(drawn(CLOSED));
+    expect(dialog).toHaveAttribute('data-state', 'closed');
+    expect(dialog).toHaveTextContent(/New key.*Key.*k-1.*Done/);
+
+    fireEvent.animationEnd(dialog, { animationName: 'exit' });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    // The answer goes as the focus goes back, a moment after the dialog left:
+    // from then on a render reads nothing of it.
+    await waitFor(() => {
+      readTitle.mockClear();
+      rerender(drawn({ open: false }));
+      expect(readTitle).not.toHaveBeenCalled();
+    });
+  });
+
+  it('starts each answer with its own fields, one that comes during the fade too', () => {
+    const spec: ResultDialogSpec = { title: 'New key', fields: [{ path: 'key', label: 'Key', format: 'secret' }] };
+    const { rerender } = render(drawn({ open: true, spec, data: { key: 'k-1' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'actions.resultDialog.showValue' }));
+    expect(screen.getByText('k-1')).toBeInTheDocument();
+
+    rerender(drawn(CLOSED));
+    rerender(drawn({ open: true, spec, data: { key: 'k-2' } }));
+    expect(screen.getByRole('dialog', { name: 'New key' })).toHaveAttribute('data-state', 'open');
+    expect(screen.getByRole('button', { name: 'actions.resultDialog.showValue' })).toBeInTheDocument();
+    expect(screen.queryByText('k-2')).not.toBeInTheDocument();
+  });
+
+  it('keeps the locale the answer came with', () => {
+    const at = '2026-03-04T12:00:00.000Z';
+    const spec: ResultDialogSpec = { title: 'Run', fields: [{ path: 'at', label: 'At', format: 'datetime' }] };
+    const { rerender } = render(drawn({ open: true, spec, data: { at } }, 'de-DE'));
+    const dialog = screen.getByRole('dialog', { name: 'Run' });
+    const words = dialog.textContent;
+    expect(words).toContain('März');
+
+    // The host has no answer any more, so it hands no locale over.
+    rerender(drawn(CLOSED));
+    expect(dialog).toHaveAttribute('data-state', 'closed');
+    expect(dialog.textContent).toBe(words);
+  });
+
+  it('prints nothing any more', () => {
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    const spec: ResultDialogSpec = { title: 'Run', fields: [{ path: 'rows', format: 'table', columns: [{ path: 'a' }] }] };
+    const { rerender } = render(drawn({ open: true, spec, data: { rows: [{ a: '1' }] } }));
+    rerender(drawn(CLOSED));
+    fireEvent.click(screen.getByRole('button', { name: 'list.print', hidden: true }));
+    expect(print).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

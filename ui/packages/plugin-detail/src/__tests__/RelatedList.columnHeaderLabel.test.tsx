@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -55,10 +55,12 @@ const fields = {
       { value: 'running', label: 'Running' },
     ],
   },
+  // A label is optional on a field.
+  note: { type: 'text' },
 };
 
 const rows = [
-  { id: 't1', status: 'planned' },
+  { id: 't1', status: 'planned', extra: 'x', note: 'Call back' },
   { id: 't2', status: 'running' },
 ];
 
@@ -113,14 +115,44 @@ describe('RelatedList — the spec `label` reaches the adapter as `header` (#535
     expect(screen.queryByText('ignored')).not.toBeInTheDocument();
   });
 
-  it('leaves a column with no display text headerless — nothing is invented', async () => {
-    // Deliberately NOT derived from the field def here: the object-schema
-    // fallback belongs to the bare-string branch, which is where an author who
-    // supplied no column object at all asked for a derived title. An object
-    // column that names no text keeps rendering as it did.
-    renderList([{ field: 'status' }]);
-    await waitFor(() => expect(document.querySelectorAll('thead th').length).toBeGreaterThan(0));
-    expect(headers()).toEqual(['']);
-    expect(screen.queryByText('SchemaLabel')).not.toBeInTheDocument();
+  it('gives a column without a text of its own the label of its field, in both forms', async () => {
+    // This case held the opposite until objectstack#39768: an object column that
+    // names no text drew an empty header. The spec calls a column's `label` an
+    // OVERRIDE, and the string form of the same column shows the field's label.
+    const { unmount } = renderList([{ field: 'status' }]);
+    await waitFor(() => expect(headers()).toEqual(['SchemaLabel']));
+    unmount();
+    renderList(['status']);
+    await waitFor(() => expect(headers()).toEqual(['SchemaLabel']));
+  });
+
+  it('shows the name of a field that has no label, in both forms', async () => {
+    renderList(['note', { field: 'note' }]);
+    await waitFor(() => expect(headers()).toEqual(['note', 'note']));
+    expect(screen.getAllByText('Call back')).toHaveLength(2);
+  });
+
+  it('leaves blank a header authored blank, and one of a column that is no field', async () => {
+    renderList([{ field: 'status', label: '' }, { accessorKey: 'status', header: '' }, { accessorKey: 'extra' }, 'status']);
+    // The string entry is the control: the object's fields have been read.
+    await waitFor(() => expect(headers()).toEqual(['', '', '', 'SchemaLabel']));
+  });
+});
+
+/**
+ * objectstack#39768 — at 390 px the buttons left the title so little of its line
+ * that it read "Li…". happy-dom lays nothing out, so the case reads the class
+ * that lets the buttons take a row of their own below the phone breakpoint; the
+ * measured pictures are with the card.
+ */
+describe('RelatedList — the head on a phone', () => {
+  it('lets the buttons take a row of their own, on a phone only', async () => {
+    renderList(['status']);
+    const head = document.querySelector('[data-related-list-head]')!;
+    const line = Array.from(head.querySelectorAll('*')).find((el) => el.className.includes?.('justify-between'))!;
+    expect(line).toHaveClass('max-sm:flex-wrap');
+    expect(line).not.toHaveClass('flex-wrap');
+    // More buttons than one row holds take the next, instead of leaving the screen.
+    expect(line.lastElementChild).toHaveClass('max-sm:flex-wrap', 'max-sm:shrink');
   });
 });

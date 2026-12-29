@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -88,7 +88,7 @@ import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
 import { LinesNotRead, linesStatus, type LinesRead, type LinesStatus } from './linesRead';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies, lineColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
-import { isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
+import { deriveInlineGridSortField, isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
 // objectui#11396 — one `details` entry, by reference: the spec's own type for
 // `ComponentPropsMap['object-master-detail-form'].details[]`. Type-only.
 import type { ObjectMasterDetailFormProps } from '@objectstack/spec/ui';
@@ -416,6 +416,10 @@ type DetailResolution =
    */
   | 'underivable';
 
+/** A detail that names its relationship and gives every column a `type`: nothing of it is derived. */
+const isFullyConfigured = (d: MasterDetailDetailConfig): boolean =>
+  !!d.relationshipField && !!d.columns?.length && d.columns.every((c) => !!c.type);
+
 /**
  * One authored detail collection, plus the two pieces of per-entry metadata a
  * bare `MasterDetailDetailConfig[]` could not carry: WHICH entry this is, and
@@ -442,9 +446,9 @@ interface DetailEntry {
    * drag-reorder persists: `deriveDetail`'s pick (the child object's
    * `position` / `sort_order` / … field), handed to the grid as `sortField`.
    * Derived only, never authored (objectui#11070 round 9), so it lives here
-   * beside the other resolved state rather than on the authored config. Absent
-   * when the entry was not derived (a fully configured entry loads no child
-   * schema) or the child has no such field.
+   * beside the other resolved state rather than on the authored config. A fully
+   * configured entry takes it off the child too (objectstack#46750). Absent
+   * when the child could not be read or has no such field.
    */
   sortField?: string;
   /** objectstack#46624 — the order the lines are read in: `deriveDetail`'s, like `sortField`. */
@@ -453,7 +457,7 @@ interface DetailEntry {
    * The child object's own definition of `config.amountField`, kept from the
    * schema the resolve effect loaded, so the document totals stack can read the
    * amount's currency off the FIELD (objectui#11132). A fully configured entry
-   * skips that load and gets it where the lines are drawn (objectstack#45940).
+   * gets it where the lines are drawn (objectstack#45940).
    * Absent when no schema was loaded or the child declares no such field; the
    * stack then resolves to the tenant's currency. Internal state, never part of
    * the authored config.
@@ -1205,9 +1209,9 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       return {
         ...entry,
         config: { ...d, columns, amountField },
-        // An entry with every column typed skips the resolve effect's read, and
-        // its amounts, and the totals over them, are in the currency their
-        // fields say all the same (objectstack#45940).
+        // An entry with every column typed takes no field facts in the resolve
+        // effect, and its amounts, and the totals over them, are in the currency
+        // their fields say all the same (objectstack#45940).
         amountFieldDef: entry.amountFieldDef ?? childFieldDef(childSchemas[d.childObject], amountField),
         parentCurrencyFields: entry.parentCurrencyFields ?? parentCurrencyFieldsOf(childFields, d.relationshipField),
         currencyFields: entry.currencyFields ?? currencyFieldDefsOf(childFields),
@@ -1683,9 +1687,13 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // (DataSource.getObjectSchema). We also resolve when columns are hand-authored
   // as bare `{ name, label }` (no `type`): those need their widget type
   // hydrated from the child schema, else every cell falls back to a text input.
-  const needsDerive = rawDetails.some(
-    (d) => !d.relationshipField || !d.columns?.length || d.columns.some((c) => !c.type),
-  );
+  // A detail configured in full keeps its columns as authored, and still reads
+  // the child for the lines' position field and order, which no key states
+  // (objectstack#46750). A data source with no `getObjectSchema` cannot answer
+  // that, and leaves such a detail as it is.
+  const needsDerive = rawDetails.some((d) => !isFullyConfigured(d));
+  const readsChildren = needsDerive
+    || (typeof (dataSource as any)?.getObjectSchema === 'function' && rawDetails.some((d) => !!d.childObject));
   /**
    * Per-entry identity, synthesized ONCE from the incoming config — the anchor
    * everything below is addressed by (objectui#6371). Recomputed only when the
@@ -1730,10 +1738,10 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       rawDetails.map((d, i) => ({
         id: detailIds[i],
         config: d,
-        status: needsDerive ? ('pending' as const) : ('ready' as const),
+        status: readsChildren ? ('pending' as const) : ('ready' as const),
       })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [schema.details, detailIds, needsDerive],
+    [schema.details, detailIds, readsChildren],
   );
 
   const [resolvedEntries, setResolvedEntries] = useState<DetailEntry[] | null>(null);
@@ -1759,7 +1767,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   );
 
   useEffect(() => {
-    if (!needsDerive) { setResolvedEntries(baseEntries); return; }
+    if (!readsChildren) { setResolvedEntries(baseEntries); return; }
     if (!dataSource || typeof (dataSource as any).getObjectSchema !== 'function') return;
     let cancelled = false;
     (async () => {
@@ -1773,7 +1781,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       let parentFieldGroups: unknown;
       try {
         const asked = headerReadRef.current?.feed.objectSchemaAnswer;
-        const parent = (await (asked ?? dataSource.getObjectSchema(schema.objectName))) as { fieldGroups?: unknown } | null | undefined;
+        const parent = !needsDerive ? undefined : (await (asked ?? dataSource.getObjectSchema(schema.objectName))) as { fieldGroups?: unknown } | null | undefined;
         parentFieldGroups = parent?.fieldGroups;
       } catch {
         parentFieldGroups = undefined;
@@ -1781,9 +1789,17 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
       const out = await Promise.all(
         baseEntries.map(async (entry): Promise<DetailEntry> => {
           const d = entry.config;
-          const columnsTyped = d.columns?.length ? d.columns.every((c) => !!c.type) : false;
-          // Fully configured (FK + every column typed) — nothing to resolve.
-          if (d.relationshipField && columnsTyped) return { ...entry, status: 'ready' };
+          // Fully configured (FK + every column typed): the columns stay as
+          // authored. Only the position field and the order of the lines are
+          // read off the child (objectstack#46750); a child that cannot be read
+          // leaves the entry without them.
+          if (isFullyConfigured(d)) {
+            try {
+              const child = d.childObject ? await dataSource.getObjectSchema(d.childObject) : undefined;
+              if (child) return { ...entry, status: 'ready', sortField: deriveInlineGridSortField(child), lineOrder: documentLineOrder(child) };
+            } catch { /* The entry stands without them. */ }
+            return { ...entry, status: 'ready' };
+          }
           // Decline to fetch when the child object never resolved (objectui#5940).
           // `childObject` is REQUIRED on `MasterDetailDetailConfig`, but a detail
           // entry reaches this renderer straight off an authored schema, so a
@@ -1974,7 +1990,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
    * form's are its own from the start. An entry whose columns and relationship
    * are still being derived has nothing to read by yet: it is loading.
    */
-  const derivesEntries = needsDerive && typeof (dataSource as any)?.getObjectSchema === 'function';
+  const derivesEntries = readsChildren && typeof (dataSource as any)?.getObjectSchema === 'function';
   const linesStatusOf = useCallback(
     (entry: DetailEntry): LinesStatus => {
       if (!isEdit || !dataSource) return 'read';
@@ -3326,7 +3342,7 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
               <Button
                 type="button"
                 onClick={handleSave}
-                disabled={saving || (needsDerive && !resolvedEntries) || uploadGate.uploading}
+                disabled={saving || (readsChildren && !resolvedEntries) || uploadGate.uploading}
                 className="min-h-[44px] sm:min-h-0"
                 data-testid="md-form-submit"
               >
