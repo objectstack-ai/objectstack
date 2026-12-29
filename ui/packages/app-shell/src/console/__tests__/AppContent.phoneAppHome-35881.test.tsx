@@ -185,6 +185,16 @@ describe('a phone\'s app root is the app home, not a redirect (objectstack#35881
     expect(screen.queryByTestId('dashboard-view')).toBeNull();
   });
 
+  it('375 px: the workbench\'s root opens the platform home, with a menu or without one (objectstack#46639)', async () => {
+    for (const navigation of [crmApp.navigation, []]) {
+      metadataApps = [crmApp, { name: 'workbench', label: 'Workbench', _packageId: 'com.objectstack.workbench', navigation }];
+      const view = renderConsoleAt('/apps/com.objectstack.workbench', { initialPermissions: permissionsDenying() });
+      await waitFor(() => expect(pathname()).toBe('/apps/com.objectstack.workbench/component/workbench/home'));
+      expect(screen.queryByTestId('phone-app-home')).toBeNull();
+      view.unmount();
+    }
+  });
+
   it('375 px: an app that shows the member no entry still says so', async () => {
     metadataApps = [{ name: 'crm', label: 'CRM', navigation: [] }];
     renderConsoleAt('/apps/crm', { initialPermissions: permissionsDenying() });
