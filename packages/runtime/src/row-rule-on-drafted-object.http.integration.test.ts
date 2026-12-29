@@ -17,6 +17,9 @@
  * composes the row rule into the read, and sqlite.
  */
 
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
@@ -49,6 +52,9 @@ let protocol: any;
 let engine: any;
 let token: string | undefined;
 let prevNodeEnv: string | undefined;
+// Which packages are disabled is kept under OS_HOME, and one case disables one.
+const prevHome = process.env.OS_HOME;
+const home = mkdtempSync(join(tmpdir(), 'os-46713-home-'));
 
 async function call(method: string, path: string, payload?: unknown): Promise<{ status: number; body: any }> {
   const res: Response = await app.request(`${ORIGIN}${path}`, {
@@ -62,6 +68,7 @@ async function call(method: string, path: string, payload?: unknown): Promise<{ 
 
 beforeAll(async () => {
   prevNodeEnv = process.env.NODE_ENV;
+  process.env.OS_HOME = home;
   process.env.NODE_ENV = 'development'; // the dev-admin seed, as `objectstack dev` arms it
   kernel = new ObjectKernel();
   await kernel.use(new ObjectQLPlugin());
@@ -89,6 +96,9 @@ afterAll(async () => {
   try { await kernel?.shutdown?.(); } catch { /* best-effort */ }
   if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
   else process.env.NODE_ENV = prevNodeEnv;
+  if (prevHome === undefined) delete process.env.OS_HOME;
+  else process.env.OS_HOME = prevHome;
+  rmSync(home, { recursive: true, force: true });
 }, 60_000);
 
 /** The MCP draft tools, over the kernel's own protocol. */
