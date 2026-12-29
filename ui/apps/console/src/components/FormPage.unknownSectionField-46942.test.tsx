@@ -127,7 +127,7 @@ describe('a section names a field that the object definition does not have (obje
       },
     });
     open(`${INTERNAL}?prefill_zz_other=linked`);
-    expect(await screen.findByLabelText('Title')).toHaveValue('Drafted');
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Drafted'));
     await user.click(screen.getByRole('button', { name: /Submit/ }));
     await waitFor(() => expect(writes).toHaveLength(1));
     // The form starts over with its defaults: the second record is as clean.
@@ -141,10 +141,9 @@ describe('a section names a field that the object definition does not have (obje
     const user = userEvent.setup();
     serve({ form: simple({ fields: ['title', MISSING] }) });
     open(`${INTERNAL}?recordId=v1&prefill_${MISSING}=linked`);
-    const title = await screen.findByLabelText('Title');
-    expect(title).toHaveValue('First');
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('First'));
     expect(screen.getAllByRole('textbox')).toHaveLength(1);
-    await user.type(title, ' visit');
+    await user.type(screen.getByLabelText('Title'), ' visit');
     await user.click(screen.getByRole('button', { name: /Submit/ }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({ method: 'PATCH', body: { title: 'First visit' } });
