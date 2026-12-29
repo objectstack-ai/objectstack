@@ -224,7 +224,8 @@ function boot() {
         listObjects: async () => Object.values(OBJECTS),
         getObject: async (name: string) => OBJECTS[name],
     };
-    const automation = { execute: vi.fn(), getFlow: async (name: string) => (name === FLOW.name ? FLOW : null) };
+    const executeFlow = vi.fn(async (_flow: string, _context: any) => ({ success: true, output: {} }));
+    const automation = { execute: executeFlow, getFlow: async (name: string) => (name === FLOW.name ? FLOW : null) };
     const services: Record<string, unknown> = { objectql: ql, data: ql, metadata, automation };
     const resolve = (name: string) => services[name] ?? null;
     const kernel: any = {
@@ -256,7 +257,7 @@ function boot() {
     const host = (posture: 'rest' | 'ai', params: Record<string, unknown>) => dispatchAction(kernel, {
         executionContext: context.executionContext, environmentId: 'platform', objectName: OBJECT, actionName: 'declared', recordId: ID, params, posture,
     });
-    return { executeAction, tool, rest, host };
+    return { executeAction, executeFlow, tool, rest, host };
 }
 
 describe('[#46717] the full rows of list_actions, read by a member over MCP', () => {
@@ -413,6 +414,14 @@ describe('[#46717] a `json` param refuses the text of a list or an object from a
             expect((await run(door, payload)).isError, JSON.stringify(payload)).toBe(false);
             expect(door.executeAction.mock.calls[0][2].params).toMatchObject({ payload });
         }
+    });
+
+    it('CONTROL — an input of a flow whose action declares no params is no declared param: it reaches the flow as sent', async () => {
+        const door = boot();
+        const payload = JSON.stringify(LINES);
+        const answer = await door.tool('run_action', { actionName: 'start_flow', objectName: OBJECT, recordId: ID, params: { payload } });
+        expect(answer.isError, answer.text).toBe(false);
+        expect(door.executeFlow.mock.calls[0][1].params).toMatchObject({ payload });
     });
 
     it('CONTROL — at REST the text reaches the body as text, as before', async () => {

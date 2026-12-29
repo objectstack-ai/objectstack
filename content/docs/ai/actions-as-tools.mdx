@@ -138,11 +138,12 @@ Each param of a full row carries the JSON `type` of the value `run_action` takes
 an `address`, a `location` and a `composite` are objects. A `json` param takes a
 list or an object and is listed as `object`. Where the word is not enough, the
 `description` ends with what to send, such as `List of record ids`. Send the
-list or the object itself, never its JSON text: `run_action` refuses the text
-**400** `VALIDATION_ERROR` on every param that takes one, a `json` param
-included, and says to send the value itself. Any other string is a legal value of
-a `json` param. Over REST a `json` param still accepts the text and hands it to
-the action as text.
+list or the object itself, never its JSON text: on a param the action declares,
+a `json` one included, `run_action` refuses the text **400** `VALIDATION_ERROR`
+and says to send the value itself. Any other string is a legal value of a `json`
+param. Over REST a `json` param still accepts the text and hands it to the action
+as text. The inputs of a flow, listed for an action that declares no params, are
+handed to the flow as they are sent.
 
 `ai.paramHints` is what a full row says of a param: its `description` takes the
 place of the param's label and help text, and its `enum` the place of its
