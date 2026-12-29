@@ -44,6 +44,12 @@ import {
   unsupportedPoolIssue,
 } from './datasource-pool-support.js';
 import { connectFailureRemedy } from './connect-failure-remedy.js';
+import {
+  datasourceFileRefusal,
+  openDatabaseFile,
+  PROJECT_DATA_DIRECTORY,
+  type DatasourceProvenance,
+} from './datasource-file-place.js';
 import type { Logger } from './logger.js';
 import type { IDataDriver, IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { ConnectorCredentialHandle, IConnectorCredentialSource } from '@objectstack/types';
@@ -175,6 +181,19 @@ export interface DatasourceConnectionServiceConfig {
   envCredentials?: DatasourceEnvCredentialSource;
   /** Injectable connect policy. Defaults to {@link allowAllConnectPolicy}. */
   policy?: DatasourceConnectPolicy;
+  /**
+   * The platform's data directory, when the host keeps it elsewhere than
+   * `.objectstack/data` under the working directory (`OS_HOME`). Read by the
+   * judge of the file a datasource names (`datasource-file-place.ts`), beside
+   * that default.
+   */
+  dataDirectory?: string;
+  /**
+   * Where a datasource left out for the file it names is reported; `logger`
+   * when unset. A plugin whose host gave it no logger passes the kernel's, so
+   * the line never goes missing from a start.
+   */
+  refusalLogger?: Pick<Logger, 'warn'>;
   logger?: Logger;
 }
 
@@ -327,6 +346,9 @@ export function isDatasourceAddressed(
   return false;
 }
 
+/** The datasource a host registers for the platform's own log data (`OS_TELEMETRY_DB`). */
+const TELEMETRY_DATASOURCE_NAME = 'telemetry';
+
 export class DatasourceConnectionService {
   private readonly cfg: DatasourceConnectionServiceConfig;
   private readonly policy: DatasourceConnectPolicy;
@@ -403,6 +425,13 @@ export class DatasourceConnectionService {
      * (d) never fires, which is the pre-#4462 behavior.
      */
     mappedObjects?: Readonly<Record<string, readonly string[]>>;
+    /**
+     * The names among `datasources` that an INSTALLED package declares, as the
+     * caller knows it from the install; every other one is the host project's
+     * own. ⛔ Never read from a record. An installed package's datasource names
+     * its file inside the platform's data directory (`datasource-file-place.ts`).
+     */
+    installed?: readonly string[];
   }): Promise<ConnectResult[]> {
     const objects = input.objects ?? [];
     const mappedObjects = input.mappedObjects ?? {};
@@ -423,6 +452,7 @@ export class DatasourceConnectionService {
             objects: bound,
             mappedObjects: mapped,
             context: { origin: ds.origin ?? 'code', trigger: 'declared-auto' },
+            installed: input.installed?.includes(ds.name) === true,
           }),
         );
       } catch (err) {
@@ -528,6 +558,8 @@ export class DatasourceConnectionService {
        * credentials. Ignored without `asDefault`.
        */
       credentialDatasource?: string;
+      /** An installed package declares this datasource: see {@link connectDeclared}'s `installed`. */
+      installed?: boolean;
     } = {},
   ): Promise<ConnectResult> {
     try {
@@ -608,9 +640,34 @@ export class DatasourceConnectionService {
     }
   }
 
+  /**
+   * Why `ds` may not open the file its config names, or `undefined` when it
+   * may (`datasource-file-place.ts`). The admin service asks it at Test and at
+   * Save; {@link connect} asks it before it builds a driver.
+   */
+  fileRefusal(
+    ds: { name?: string; driver: string; config?: unknown },
+    provenance: DatasourceProvenance = 'stored',
+  ): string | undefined {
+    if (provenance === 'host') return undefined;
+    const engine = this.cfg.engine();
+    const defaultDriver = engine?.getDefaultDriverName?.();
+    const own = [
+      defaultDriver === undefined ? undefined : engine?.getDriverByName?.(defaultDriver),
+      // Registered by the host as a driver, so this service never connected it.
+      this.states.get(TELEMETRY_DATASOURCE_NAME)?.status === 'connected'
+        ? undefined
+        : engine?.getDriverByName?.(TELEMETRY_DATASOURCE_NAME),
+    ];
+    return datasourceFileRefusal(ds, provenance, {
+      dataDirectories: [PROJECT_DATA_DIRECTORY, ...(this.cfg.dataDirectory ? [this.cfg.dataDirectory] : [])],
+      storeFiles: own.map(openDatabaseFile).filter((file): file is string => file !== undefined),
+    });
+  }
+
   private async attemptConnect(
     record: ConnectableDatasource,
-    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string } = {},
+    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string; installed?: boolean } = {},
   ): Promise<ConnectResult> {
     const name = record.name;
     const engine = this.cfg.engine();
@@ -681,6 +738,19 @@ export class DatasourceConnectionService {
     // {@link assertDeclaredPoolsAreHonoured}; this covers the runtime-admin
     // (`registerPool`) path and any host calling `connect()` directly.
     assertDatasourcePoolSupported({ driver: record.driver, pool: record.pool, name });
+
+    // The file it names. Who declared it is the caller's to say: the host's
+    // own code (`declared-auto`, and the default), unless the caller names an
+    // installed package; every other connect is a stored datasource. A refusal
+    // is a decision, not a fault, so the start goes on without the datasource.
+    const refusal = this.fileRefusal(
+      record,
+      opts.installed ? 'package' : opts.asDefault || opts.context?.trigger === 'declared-auto' ? 'host' : 'stored',
+    );
+    if (refusal) {
+      (this.cfg.refusalLogger ?? this.logger)?.warn?.(`datasource '${name}' is not connected: ${refusal}`);
+      return { name, status: 'skipped-policy', reason: refusal };
+    }
 
     // Policy gate (fail-closed on throw).
     let decision: DatasourceConnectDecision;

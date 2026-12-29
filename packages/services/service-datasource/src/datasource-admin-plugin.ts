@@ -234,6 +234,8 @@ export interface DatasourceAdminServicePluginOptions {
    * both code-defined auto-connect and runtime-admin pool registration.
    */
   connectPolicy?: DatasourceConnectPolicy;
+  /** The platform's data directory (`DatasourceConnectionServiceConfig.dataDirectory`). */
+  dataDirectory?: string;
   logger?: Logger;
 }
 
@@ -397,6 +399,8 @@ export class DatasourceAdminServicePlugin implements Plugin {
         : {}),
       connectorCredentials,
       policy: this.options.connectPolicy,
+      dataDirectory: this.options.dataDirectory,
+      refusalLogger: this.options.logger ?? ctx.logger,
       logger: this.options.logger,
     });
     ctx.registerService('datasource-connection', this.connection);
@@ -437,6 +441,8 @@ export class DatasourceAdminServicePlugin implements Plugin {
 
     const config: DatasourceAdminServiceConfig = {
       probe: (input) => this.probe(factory(), input),
+
+      fileRefusal: (ds) => this.connection?.fileRefusal(ds),
 
       // [ADR-0015 D7] The borrow the connect path makes, asked at save: a
       // handle is lent or refused, and a lent one is dropped unused.
@@ -999,7 +1005,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
     // [#27512] A probe persists nothing, so it may create nothing either.
     // Judged before the factory builds anything: every file-backed driver
     // opens its database the way a writing boot does and creates the file.
-    const fileRefusal = await absentDatabaseFileRefusal(input);
+    const fileRefusal = this.connection?.fileRefusal(input) ?? await absentDatabaseFileRefusal(input);
     if (fileRefusal) return { ok: false, error: fileRefusal };
 
     // [ADR-0015 D7] A draft that borrows a connector instance's credential is

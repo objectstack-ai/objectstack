@@ -1190,6 +1190,7 @@ export class AppPlugin implements Plugin {
                       datasources: any[];
                       objects?: Array<{ name?: string; datasource?: string }>;
                       mappedObjects?: Record<string, string[]>;
+                      installed?: readonly string[];
                   }) => Promise<Array<{ name: string; status: string }>>;
               }
             | undefined;
@@ -1213,6 +1214,7 @@ export class AppPlugin implements Plugin {
                 datasources: routedTo,
                 objects: Array.isArray(declaredObjects) ? declaredObjects : [],
                 mappedObjects,
+                installed: this.installedDatasourceNames(ctx, ql),
             });
             // A connection opened here, before any `start()`, serves its name
             // for every package this boot composes that declares it too.
@@ -1318,6 +1320,20 @@ export class AppPlugin implements Plugin {
     }> {
         this.codeDatasourceOwners ??= this.resolveCodeDefinedDatasourceOwners(ctx);
         return this.codeDatasourceOwners;
+    }
+
+    /**
+     * The datasources of this composition that an installed package declares,
+     * by the origin the engine's registry recorded for the package. Every
+     * other one is the project's own.
+     */
+    private installedDatasourceNames(ctx: PluginContext, ql: IObjectQLEngine): string[] {
+        const isInstalled = (id: string | undefined) => id !== undefined
+            && (ql.registry?.getPackage?.(id) as { source?: unknown } | undefined)?.source === 'marketplace';
+        return this.codeDefinedDatasourceOwners(ctx)
+            .filter(({ owner }) => isInstalled(owner.packageId))
+            .map(({ datasource }) => datasource?.name)
+            .filter((name): name is string => typeof name === 'string');
     }
 
     /** The resolution {@link codeDefinedDatasourceOwners} memoizes. */
@@ -1661,6 +1677,7 @@ export class AppPlugin implements Plugin {
                     owned: () => this.codeDefinedDatasourceOwners(ctx),
                     objects,
                     mappedObjects: this.resolveMappedObjects(ql, objects),
+                    installedNames: this.installedDatasourceNames(ctx, ql),
                 });
             }
         }

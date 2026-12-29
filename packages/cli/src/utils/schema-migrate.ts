@@ -80,6 +80,7 @@ import {
   standaloneTelemetryPrimary,
   TELEMETRY_DATASOURCE,
 } from './telemetry-datasource.js';
+import { platformDataDirectory } from './platform-data-directory.js';
 import { oneShotEnvCredentials } from './one-shot-env-credentials.js';
 
 export type { PendingSchemaWork };
@@ -777,7 +778,7 @@ export class DeclaredDatasourceConnectionPlugin {
   /** ADR-0116: the service `init()` registers on every path. */
   providesServices = [DATASOURCE_CONNECTION_SERVICE];
 
-  constructor(private readonly options: { readOnlyProbe?: boolean } = {}) {}
+  constructor(private readonly options: { readOnlyProbe?: boolean; projectRoot?: string } = {}) {}
 
   init = async (ctx: any) => {
     // Lazy, as every driver-adjacent import in this module is (#5726).
@@ -793,6 +794,7 @@ export class DeclaredDatasourceConnectionPlugin {
         try { return ctx.getService('data'); } catch { return undefined; }
       },
       policy: MANAGED_DATASOURCES_ONLY,
+      dataDirectory: await platformDataDirectory(this.options.projectRoot ?? process.cwd()),
       logger: ctx.logger,
       ...(envCredentials ? { envCredentials } : {}),
     }));
@@ -1599,7 +1601,7 @@ export async function bootSchemaStack(
     opts.composeDeclaredDatasources === true
     && !publishesDatasourceConnection([...stack.plugins, ...composition.plugins, ...(opts.extraPlugins ?? [])])
   ) {
-    await kernel.use(new DeclaredDatasourceConnectionPlugin({ readOnlyProbe: opts.readOnlyProbe === true }) as any);
+    await kernel.use(new DeclaredDatasourceConnectionPlugin({ readOnlyProbe: opts.readOnlyProbe === true, projectRoot }) as any);
   }
   await runtime.start();
 

@@ -381,8 +381,10 @@ describe('an installed app that brings its own datasource (#44990)', () => {
     // Asked for by the other member's binding alone.
     ['another member of its bundle', (store: string) => installBundle([{ name: STORE, ...storeAt(store), autoConnect: false }])],
   ])('plan and apply create its tables in that datasource, and none in the primary: declared by %s', async (_shape, declare) => {
-    const store = join(dir, `store-${cases}.db`);
-    declare(store);
+    // An installed package names its file inside the data directory, relative to the project.
+    const inDirectory = join('.objectstack', 'data', `store-${cases}.db`);
+    const store = join(dir, inDirectory);
+    declare(inDirectory);
     const planned = await run(MigratePlan, '--json');
     expect(planned.payload.pending.filter((w: any) => /^inst_/.test(w.table)).map((w: any) => w.table).sort()).toEqual(['inst_log', 'inst_note']);
     expect(planned.printed, planned.printed).not.toContain('is NOT in the plan below');
@@ -394,9 +396,13 @@ describe('an installed app that brings its own datasource (#44990)', () => {
 
   it.each([
     // A directory is no SQLite file.
-    ['does not open', () => installWith({ datasources: [{ name: STORE, ...storeAt(dir) }] })],
+    ['does not open', () => {
+      const folder = join('.objectstack', 'data', 'folder.db');
+      mkdirSync(join(dir, folder), { recursive: true });
+      installWith({ datasources: [{ name: STORE, ...storeAt(folder) }] });
+    }],
     // Refused before a connection is attempted, so it has no connection state.
-    ['is refused as declared', () => installWith({ datasources: [{ name: STORE, ...storeAt(join(dir, 'pooled.db')), pool: { max: 5 } }] })],
+    ['is refused as declared', () => installWith({ datasources: [{ name: STORE, ...storeAt(join('.objectstack', 'data', 'pooled.db')), pool: { max: 5 } }] })],
   ])('names every object it did not examine when that datasource %s, and creates nothing in the primary', async (_why, declare) => {
     declare();
     const { payload } = await run(MigrateApply, '--yes', '--json');

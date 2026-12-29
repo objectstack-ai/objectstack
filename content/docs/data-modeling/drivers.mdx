@@ -125,6 +125,31 @@ silent: a misspelled key was dropped, the driver fell back to its own defaults,
 and the datasource connected to `localhost` while every signal — the parse, the
 save, the connection probe — reported success.
 
+### Which file a datasource may name
+
+Four settings name a file on the server: `config.filename` of `sqlite` and
+`sqlite-wasm`, a `file:` `config.url` of `turso`, and `config.persistence.path`
+of `memory`. Which file is accepted depends on who declares the datasource:
+
+| Declared in | The file it may name |
+| :--- | :--- |
+| The configuration of the project the server runs | Any file |
+| Setup, or the API | Any file except the ones the server keeps for itself |
+| An installed package | A relative path inside the server's data directory, such as `.objectstack/data/my_app.db`, whose file name does not begin with a dot |
+
+The server keeps for itself the platform's own database, the files SQLite keeps
+beside it (`-wal`, `-shm`, `-journal`), and the environment files `.env` and
+`.env.*`. A `memory` datasource writes only to a new file or to one it wrote
+before. The data directory is `.objectstack/data` in the project, or
+`$OS_HOME/data` when `OS_HOME` is set. A path is judged where it leads, symbolic
+links and `..` included. `:memory:` names no file and is always accepted.
+
+Test connection and Save refuse another file and name the setting. A datasource
+that is already stored, or that an installed package declares, is left
+unconnected: the start goes on, and the datasource list shows the reason. When a
+package needs a file elsewhere, declare the datasource in the configuration of
+the project instead.
+
 Two things live **outside** `config`, because they are not driver-specific:
 
 - **Pool sizing** — the `pool` block on the datasource (`min`, `max`,

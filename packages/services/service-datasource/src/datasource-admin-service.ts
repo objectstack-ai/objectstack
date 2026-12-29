@@ -368,6 +368,12 @@ export interface DatasourceCreateLanding {
 export interface DatasourceAdminServiceConfig {
   /** Probe a connection live (driver connect + cheap round-trip). */
   probe: (input: ProbeInput) => Promise<TestConnectionResult>;
+  /**
+   * Why a datasource created here may not open the file its config names, or
+   * `undefined` when it may: the judgement the connect makes
+   * (`DatasourceConnectionService.fileRefusal`), asked at Test and at Save.
+   */
+  fileRefusal?: (ds: { driver: string; config?: unknown }) => string | undefined;
   /** Read every datasource record (code + runtime). */
   listDatasourceRecords: () => Promise<StoredDatasource[]>;
   /** Read one datasource record by name. */
@@ -1620,7 +1626,9 @@ export class DatasourceAdminService implements IDatasourceAdminService {
       ? result.issues.map((issue) => (issue.path.length ? `config.${issue.path.join('.')}: ${issue.message}` : issue.message))
       : [];
     if (issues.length === 0) {
-      const filenameIssue = await sqliteDatabaseFilenameIssue(driver, config);
+      // Which file first: the next judgement says what is on the disk.
+      const filenameIssue = this.config.fileRefusal?.({ driver, config })
+        ?? await sqliteDatabaseFilenameIssue(driver, config);
       if (filenameIssue) issues.push(filenameIssue);
     }
     if (issues.length === 0) return;

@@ -950,6 +950,23 @@ function buildMemoryConfig(spec: DatasourceConnectionSpec): Record<string, unkno
 }
 
 /**
+ * The file a `memory` datasource saves its data to, or `undefined` when it
+ * saves to none. Read from the config the driver is built with, so the judge
+ * of that file (`datasource-file-place.ts`) and the driver name the same one.
+ */
+export function memoryPersistencePath(spec: DatasourceConnectionSpec): string | undefined {
+  const persistence = buildMemoryConfig(spec).persistence as
+    | { type?: unknown; path?: unknown; adapter?: unknown }
+    | false
+    | undefined;
+  if (!persistence || typeof persistence !== 'object' || persistence.adapter) return undefined;
+  if (persistence.type !== 'file' && persistence.type !== 'auto') return undefined;
+  return typeof persistence.path === 'string' && persistence.path
+    ? persistence.path
+    : join('.objectstack', 'data', 'memory-driver.json');
+}
+
+/**
  * Build a mongodb connection URL from a spec's config + secret.
  *
  * Two keys became real here in #4410. `password` was declared on

@@ -147,6 +147,7 @@ import {
   hasMetadataPlugin,
 } from '../utils/stack-collections.js';
 import { redactConnectionUrl, describeDriverConnection, describeDriverSqliteFile } from '../utils/connection-display.js';
+import { platformDataDirectory } from '../utils/platform-data-directory.js';
 import { captureServedDatabaseFile, watchServedDatabaseFile } from '../utils/served-database-file.js';
 // The posture prose `os serve` and `os doctor` BOTH print, declared once
 // (#12492) — and, since #12579, the multi-org runtime SPELLING those two
@@ -6022,6 +6023,7 @@ export default class Serve extends Command {
             new DatasourceAdminServicePlugin({
               driverFactory: createDefaultDatasourceDriverFactory(),
               secrets,
+              dataDirectory: await platformDataDirectory(standaloneDatabaseInput?.projectRoot),
             }),
           );
           trackPlugin('DatasourceAdminServicePlugin');
