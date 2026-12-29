@@ -23,12 +23,17 @@
  *   pending total, whatever columns or answer it asks for;
  * - the object read or written has a computed field that comes from one, over any
  *   number of formulas;
- * - a write runs an `after*` hook registered in code for that object by name.
+ * - a write runs an `after*` hook registered in code, for that object by name or
+ *   on every object, unless one on every object says `settledRollUps`. Its read of
+ *   a total must not hold the row it runs for, which is stored by then. So a loop
+ *   that inserts or deletes lines gains nothing beside such a hook.
  *
  * Nor where such an object stores more than totals on that write
  * ({@link storesBesideTotals}): the history would keep one entry of the computed
  * value where it kept one for each line, and a lock that lets a recompute pass
- * because it writes totals alone could refuse it.
+ * because it writes totals alone could refuse it. Nor where a rule of such an
+ * object can refuse that write ({@link rulesCanRefuse}): the refusal belongs to
+ * the line that caused it, where the hook can catch it before it writes the next.
  *
  * What differs from a recompute after every line: the parent has one update, so
  * one event; a failure to store a total names the parent and
@@ -68,6 +73,23 @@ export function storesBesideTotals(fields: ReturnType<RollUpReads['fieldsOf']>):
   return [...convertedFields(declared)].some(([amount, filled]) => declared[amount]?.type === 'summary' && filled.length > 0);
 }
 
+/**
+ * Can a rule of `schema` refuse an update whatever it stores? A validation rule
+ * that judges the whole row, on every update, or a field that is required when a
+ * condition holds. A rule that only judges a field the write names is not one: a
+ * recompute names totals, and a total a rule reads is not deferred at all
+ * (`summary-rule-reads.ts`). Whether a row of the object fails the rule is not
+ * asked: one too many costs only time.
+ */
+export function rulesCanRefuse(schema: { validations?: unknown; fields?: unknown } | null | undefined): boolean {
+  const rules = Array.isArray(schema?.validations) ? schema.validations as Array<{ type?: unknown; active?: unknown; severity?: unknown; events?: unknown } | null> : [];
+  if (rules.some((rule) => rule !== null && typeof rule === 'object' && rule.active !== false && (rule.severity ?? 'error') === 'error'
+    && (!Array.isArray(rule.events) || rule.events.includes('update')) && !NAMED_FIELD_RULES.has(rule.type))) return true;
+  const fields = (schema?.fields ?? {}) as Record<string, { requiredWhen?: unknown; required?: unknown; visibleWhen?: unknown } | null | undefined>;
+  return Object.values(fields).some((def) => !!def?.requiredWhen || (!!def?.required && !!def.visibleWhen));
+}
+const NAMED_FIELD_RULES: ReadonlySet<unknown> = new Set(['state_machine', 'format', 'json_schema']);
+
 /** Every name of a value that comes from one of `held`, and the objects with a field that does. */
 function reachOf(held: ReadonlyMap<string, ReadonlySet<string>>, objects: readonly { name: string }[], reads: RollUpReads): { names: Set<string>; objects: Set<string> } {
   const names = new Set<string>();
@@ -105,7 +127,7 @@ export function hookCouldTell(host: Pick<SummariesAndExpansionHost, '_registry' 
   if (namesOneOf(predicate, reach.names)) return true;
 
   const after = AFTER_EVENT_OF[op.operation];
-  if (after && reads.hooksOn(after).some((entry) => !entry.meta && byName(entry, op.object))) return true;
+  if (after && reads.hooksOn(after).some((entry) => !entry.meta && hookMatchesObject(entry, op.object) && (entry.settledRollUps !== true || byName(entry, op.object)))) return true;
   // One registered since: what is pending runs now, and nothing is recorded after it.
   return holderIsHooked(held.keys(), reads);
 }

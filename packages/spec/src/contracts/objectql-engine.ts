@@ -556,7 +556,10 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
              * Say it only when the hook does nothing on a write that stores
              * roll-ups, or nothing that a later run would not do again. Do not
              * say it for a hook that may refuse such a write, counts its runs,
-             * or acts on a total that stands for a moment only.
+             * or acts on a total that stands for a moment only. Nor for one on
+             * every object that reads a roll-up of another record: for the
+             * line it runs for, it may read a total that holds that line
+             * already. The engine does not check any of this.
              *
              * NOT mirrored onto the authorable `HookSchema`: an app's hook
              * always counts.

@@ -58,8 +58,10 @@ interface Case {
   outer?: 'transaction' | 'batch' | 'defer';
   /** The line has a formula that reads its customer's total. */
   lineFormula?: true;
-  /** The customer has a validation rule on its total. */
-  customerRule?: true;
+  /** The customer refuses an update while this holds of the row. */
+  customerRule?: string;
+  /** The customer needs a flag while this holds of the row. */
+  flagRequiredWhen?: string;
   /** Something above the lines counts as a hook: as many writes in both runs. */
   hooked?: true;
   /** Changes the engine once the hooks are bound. */
@@ -105,6 +107,9 @@ const CASES: Case[] = [
   { title: 'the line has a hook before its save that reads the total', hooks: [onDoc(loop()), { object: LINE, events: ['beforeUpdate'], run: async (ctx, { say }) => say(await totals(ctx)) }] },
   { title: 'the line has a hook in code that reads the total', hooks: [onDoc(loop())], code: [{ event: 'afterUpdate', object: LINE, run: async (ctx, { say }) => say(await totals(ctx)) }] },
   { title: 'the line has a hook in code that writes another line', hooks: [onDoc(loop())], code: [{ event: 'afterUpdate', object: LINE, run: async (ctx, { say }) => { if (ctx.previous?.id === 'l2') { await ctx.api.object(LINE).update({ id: 'x1', amount: 500 }); say(await totals(ctx)); } } }] },
+  { title: 'a hook in code on every object reads the total after a line is inserted', hooks: [onDoc(async (ctx) => { for (const i of [1, 2, 3]) await ctx.api.object(LINE).insert({ id: `n${i}`, doc: 'd1', customer: 'c1', amount: i, status: 'open' }); })], arrange: (engine, { say }) => engine.registerHook('afterInsert', async (ctx: Any) => { if (ctx.object === LINE) say(await totals(ctx)); }, { packageId: 'code' }), writes: [6, 6] },
+  { title: 'a hook in code on every object reads the total after a line is deleted', hooks: [onDoc(async (ctx) => { for (const id of IDS.slice(0, 3)) await ctx.api.object(LINE).delete({ where: { id } }); })], arrange: (engine, { say }) => engine.registerHook('afterDelete', async (ctx: Any) => { if (ctx.object === LINE) say(await totals(ctx)); }, { packageId: 'code' }), writes: [6, 6] },
+  { title: 'a hook in code on every object but those above reads the total after a line is updated', hooks: [onDoc(loop())], arrange: (engine, { say }) => engine.registerHook('afterUpdate', async (ctx: Any) => { if (ctx.object === LINE) say(await totals(ctx)); }, { excludeObjects: [CUSTOMER, GRP], packageId: 'code' }), writes: [12, 12] },
   { title: 'a raw command reads the total', hooks: [onDoc(loop(async (_ctx, { engine, say }) => { const rows = await engine.execute(`select total from ${CUSTOMER} order by id`, { transaction: engine['txStore'].getStore()?.transaction }); say((rows.rows ?? (Array.isArray(rows[0]) ? rows[0] : rows)).map((row: Any) => Number(row.total))); }))] },
   { title: 'lines that move to the other customer', hooks: [onDoc(async (ctx, { say }) => { for (const [i, id] of IDS.entries()) { await ctx.api.object(LINE).update({ id, customer: i < 3 ? 'c2' : 'c1', amount: 100 + i }); if (i === 3) say(await totals(ctx)); } })] },
   { title: 'inserts and deletes lines', hooks: [onDoc(async (ctx, { say }) => { for (const i of [1, 2, 3]) await ctx.api.object(LINE).insert({ id: `n${i}`, doc: 'd1', customer: 'c2', amount: i, status: 'open' }); await ctx.api.object(LINE).delete({ where: { id: 'l1' } }); await ctx.api.object(LINE).delete({ where: { id: 'l2' } }); say(await totals(ctx)); await ctx.api.object(LINE).delete({ where: { id: 'x1' } }); })] },
@@ -127,7 +132,13 @@ const CASES: Case[] = [
   { title: 'ABOVE: a hook sets a flag of the customer from its total', hooked: true, hooks: [onDoc(loop()), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.input.data.total !== undefined) ctx.input.data.flag = Number(ctx.input.data.total) < 25 ? 'low' : 'high'; } }] },
   { title: 'ABOVE: a flag that is set when the total passes a value and stays', hooked: true, hooks: [onDoc(async (ctx) => { await ctx.api.object(LINE).update({ id: 'l1', amount: 900 }); await ctx.api.object(LINE).update({ id: 'l1', amount: 10 }); }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (Number(ctx.input.data.total) > 500) ctx.input.data.flag = 'was high'; } }] },
   { title: 'ABOVE: the customer refuses a total between two lines', hooked: true, hooks: [onDoc(async (ctx) => { await ctx.api.object(LINE).update({ id: 'l1', amount: 900 }); await ctx.api.object(LINE).update({ id: 'l2', amount: -900 }); }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (Number(ctx.input.data.total) > 500) throw new Error('over the limit'); } }] },
-  { title: 'ABOVE: a validation rule of the customer refuses a total between two lines', customerRule: true, hooks: [onDoc(async (ctx) => { await ctx.api.object(LINE).update({ id: 'l1', amount: 900 }); await ctx.api.object(LINE).update({ id: 'l2', amount: -900 }); })], writes: [0, 0] },
+  { title: 'ABOVE: a validation rule of the customer refuses a total between two lines', customerRule: 'record.total > 500', hooks: [onDoc(async (ctx) => { await ctx.api.object(LINE).update({ id: 'l1', amount: 900 }); await ctx.api.object(LINE).update({ id: 'l2', amount: -900 }); })], writes: [0, 0] },
+  // `title` is empty on every customer, so the rule refuses each update and reads no total.
+  { title: 'ABOVE: a rule of the customer that reads no total refuses every update', customerRule: 'record.title == null', hooks: [onDoc(loop())], writes: [0, 0] },
+  { title: 'ABOVE: such a rule, and the hook catches the refusal of each line', customerRule: 'record.title == null', hooks: [onDoc(async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch((e: Any) => say(`refused ${id} ${e.code}`)); })], writes: [0, 0] },
+  { title: 'ABOVE: such a rule, and the hook\'s error is only logged', customerRule: 'record.title == null', outer: 'transaction', hooks: [onDoc(loop(), { onError: 'log' })], writes: [0, 0] },
+  { title: 'ABOVE: a rule of the customer that no row fails', customerRule: 'record.title == "closed"', hooks: [onDoc(loop())], writes: [12, 12] },
+  { title: 'ABOVE: a field of the customer that is required on a condition no one can judge', flagRequiredWhen: 'record.title > 3', hooks: [onDoc(async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch((e: Any) => say(`refused ${id} ${e.code}`)); })], writes: [0, 0] },
   { title: 'ABOVE: the customer refuses the last total', hooked: true, hooks: [onDoc(loop()), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.previous?.id === 'c1' && Number(ctx.input.data.total) < 25) throw new Error('too low'); } }] },
   { title: 'ABOVE: the hook catches the refusal of one line and goes on', hooked: true, hooks: [onDoc(async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch(() => say(`refused ${id}`)); }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.previous?.id === 'c1' && Number(ctx.input.data.total) < 25) throw new Error('too low'); } }] },
   { title: 'ABOVE: the customer refuses, and the hook\'s error is only logged, in a transaction of the caller', hooked: true, outer: 'transaction', hooks: [onDoc(loop(), { onError: 'log' }), { object: CUSTOMER, events: ['beforeUpdate'], run: async (ctx) => { if (ctx.previous?.id === 'c1' && Number(ctx.input.data.total) < 25) throw new Error('too low'); } }] },
@@ -147,11 +158,11 @@ for (const cell of CELLS) {
     let driver: Any;
     let sent: string[] = [];
     const plain = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, (key, value) => (/_at$/.test(key) ? !!value : typeof value === 'string' && /^-?\d+(\.0+)?$/.test(value) ? Number(value) : value)));
-    const setUp = async ({ lineFormula, customerRule }: Partial<Case> = {}) => {
+    const setUp = async ({ lineFormula, customerRule, flagRequiredWhen }: Partial<Case> = {}) => {
       const engine: Any = new ObjectQL({ logger: QUIET } as Any);
       engine.registerDriver(driver, true);
       await engine.init();
-      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}), ...(customerRule && object.name === CUSTOMER ? { validations: [{ name: 'limit', type: 'script', severity: 'error', events: ['update'], message: 'over the limit', condition: 'record.total > 500' }] } : {}) }, 'com.objectstack.test.h46908');
+      for (const object of OBJECTS) engine.registry.registerObject({ label: object.name, tenancy: { enabled: false }, ...structuredClone(object), ...(lineFormula && object.name === LINE ? { fields: { ...object.fields, customer_total: formula('record.customer.total') } } : {}), ...(customerRule && object.name === CUSTOMER ? { validations: [{ name: 'limit', type: 'script', severity: 'error', events: ['update'], message: 'over the limit', condition: customerRule }] } : {}), ...(flagRequiredWhen && object.name === CUSTOMER ? { fields: { ...object.fields, flag: { type: 'text', requiredWhen: flagRequiredWhen } } } : {}) }, 'com.objectstack.test.h46908');
       return engine;
     };
 
