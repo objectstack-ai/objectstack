@@ -61,6 +61,7 @@ function deployment() {
     find,
     registerMiddleware: (fn: (typeof middlewares)[number]) => { middlewares.push(fn); },
     insert: async () => ({}),
+    updateEach: async () => { throw new Error('the seam let a list of writes through'); },
     async update(object: string, data: Row, options?: Row) {
       assertEngineUpdateDispatch(data, options);
       const context: any = { object, operation: 'update', data };
@@ -102,6 +103,11 @@ describe('runWithSealedObjects', () => {
     const withheld = [{ object: 'app_bare', field, packageId: 'com.example.ext' }];
     expect((await run(walk, false)).report).toMatchObject({ withheldColumns: withheld, sealed: { refused: [] } });
     expect((await run(walk, true)).report).toMatchObject({ withheldColumns: withheld, rewritten: 1, sealed: { refused: [] } });
+  });
+
+  it('a walk that writes a list of rows to a sealed object is held at the seam, never let through', async () => {
+    const walk = ({ engine }: SealedRunPass) => engine.updateEach('app_sealed', [{ where: { id: 'r1' }, data: { level: '1' } }]);
+    await expect(run(walk, true)).rejects.toThrow('written one by one, each after its amendment');
   });
 
   it.each(WALKS)('%s: a sealed row the object\'s own rules refuse is a failure of the dry run too', async (_command, _field, walk) => {

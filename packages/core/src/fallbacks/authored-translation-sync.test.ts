@@ -191,3 +191,28 @@ describe('authored-translation sync drives the declared replaceAuthoredTranslati
     expect(i18n.loadTranslations).not.toHaveBeenCalled();
   });
 });
+
+describe('one key two stored items translate (#46672)', () => {
+  const users = (name: string, packageId: string | null, label: string) => ({
+    ...row(name, { locale: 'zh-CN', objects: { sys_user: { fields: { name: { label } } } } }), package_id: packageId,
+  });
+  const labelOf = async (rows: AnyRecord[]) =>
+    ((await readAuthoredTranslationLayer(engineOf(rows)))!['zh-CN'] as AnyRecord).objects.sys_user.fields.name.label;
+  const ORG = 'com.objectstack.organization-customization';
+
+  it('the later item name wins, whichever package holds it and in whatever order the store answers', async () => {
+    const studio = users('sys_user_fields_zh_cn', ORG, '姓名甲');
+    const earlier = users('people_zh_cn', 'com.zeta.words', '名称甲');
+    const later = users('zh_cn', 'com.acme.words', '名称乙');
+    for (const rows of [[studio, earlier], [earlier, studio]]) expect(await labelOf(rows)).toBe('姓名甲');
+    for (const rows of [[studio, later], [later, studio]]) expect(await labelOf(rows)).toBe('名称乙');
+  });
+
+  it('two items of one name: the later package id wins, and a row of no package comes first', async () => {
+    const acme = users('zh_cn', 'com.acme.words', '名称甲');
+    const zeta = users('zh_cn', 'com.zeta.words', '名称乙');
+    const loose = users('zh_cn', null, '名称丙');
+    for (const rows of [[acme, zeta, loose], [zeta, loose, acme], [loose, zeta, acme]]) expect(await labelOf(rows)).toBe('名称乙');
+    for (const rows of [[acme, loose], [loose, acme]]) expect(await labelOf(rows)).toBe('名称甲');
+  });
+});

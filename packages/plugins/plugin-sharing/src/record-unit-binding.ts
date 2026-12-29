@@ -75,14 +75,14 @@ export class RecordUnitBinding {
       late(error);
     }
   }
+}
 
-  /** Hear of every saved or published item, but for a draft, which changes no registry; returns how to stop, where there is one. */
-  followMutations(protocol: unknown): (() => void) | undefined {
-    const source = protocol as { onMetadataMutation?(listener: (event: MetadataMutation) => void): unknown } | null | undefined;
-    if (typeof source?.onMetadataMutation !== 'function') return undefined;
-    const stop = source.onMetadataMutation((event) => {
-      if (event?.state !== 'draft') void this.refresh();
-    });
-    return typeof stop === 'function' ? stop as () => void : undefined;
-  }
+/** Hear of every saved or published item, but for a draft, which changes no registry; returns how to stop, where there is one. */
+export function followMutations(protocol: unknown, changed: () => void): (() => void) | undefined {
+  const source = protocol as { onMetadataMutation?(listener: (event: MetadataMutation) => void): unknown } | null | undefined;
+  if (typeof source?.onMetadataMutation !== 'function') return undefined;
+  const stop = source.onMetadataMutation((event) => {
+    if (event?.state !== 'draft') changed();
+  });
+  return typeof stop === 'function' ? stop as () => void : undefined;
 }

@@ -113,6 +113,11 @@ export default defineStack({
 | Settings UI shell copy (the source badge on a settings row) | `settingsCommon.sourceLabels.<layer>` — the per-namespace settings copy under `settings` is **platform-only**: an app bundle carrying it is refused by name, and the platform's own strings are translated in `@objectstack/service-settings`'s bundle |
 | A label written as an inline locale map (`label: { en: 'Members', 'zh-CN': '成员' }`) | Nowhere — it is written on the metadata and resolved at render time; see **Current boundaries** below |
 
+`os validate`, `os lint` and `os build` judge the `{{ }}` holes of a translated hook or
+action refusal message as they judge those of the declared sentence. Where the entry
+declares `params`, a translation whose holes do not render is answered with the declared
+sentence, filled.
+
 The metadata types resolved per request are **object, view, action, app,
 dashboard, dataset, report, page, form, picklist, position, permission, queue,
 book and mapping** — a field's labels are translated as part of its object
@@ -349,7 +354,8 @@ lists, forms and record pages to people who use the deployment's source
 language, even where the package ships a translation in that language. In every
 other language the package's translation stays until somebody changes the label
 there: App Studio saves the label of a field or an option typed in another
-language as that language's translation in the pair.
+language as that language's translation in the pair, and for Users and
+Organizations in the organization customization package.
 
 ## Organizing the files
 
@@ -388,6 +394,11 @@ export default defineTranslation({
 Published items are picked up at boot and again on every publish, without a
 restart. They layer **over** the file bundles, so an authored value wins over a
 shipped one for the same key, and deleting the item restores the shipped value.
+
+Two published items may translate one key for one locale, in one package or in two. The items
+of a locale are merged in the order of their names and the later name wins, whichever package
+holds it: `zh_cn` over `crm_lead_fields_zh_cn`. Two items of the same name go by their package
+ids, the later one winning.
 
 Two things to know:
 

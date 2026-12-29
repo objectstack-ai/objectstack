@@ -214,6 +214,19 @@ describe('suggestColumnMappings', () => {
   const byCol = (s: ReturnType<typeof suggestColumnMappings>) =>
     Object.fromEntries(s.map((x) => [x.columnIndex, x.fieldName]));
 
+  it('gives 公司 to Company and 组织 to Organization, whichever comes first (objectstack#46632)', () => {
+    const fields: MappableField[] = [
+      { name: 'organization_id', label: 'Organization', type: 'lookup' },
+      { name: 'company', label: 'Company', type: 'text' },
+    ];
+    for (const list of [fields, [...fields].reverse()]) {
+      expect(suggestColumnMappings(['公司'], list)[0].fieldName).toBe('company');
+      expect(suggestColumnMappings(['组织'], list)[0].fieldName).toBe('organization_id');
+    }
+    // With one of the two alone the wider group still matches.
+    expect(suggestColumnMappings(['公司'], [fields[0]])[0].fieldName).toBe('organization_id');
+  });
+
   it('matches exact and normalized header names with high confidence', () => {
     const s = suggestColumnMappings(['Full Name', 'email'], FIELDS);
     expect(s[0]).toMatchObject({ fieldName: 'full_name', confidence: 'high' });

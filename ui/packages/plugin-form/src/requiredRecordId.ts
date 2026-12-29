@@ -23,6 +23,7 @@
 
 import { platformProvisionsStorage } from '@objectstack/spec/browser-safe';
 import { fieldStaticallyReadOnlyByHand } from '@object-ui/core';
+import { isCreateFormMode } from './schemaDefaults';
 
 const RECORD_ID = 'id';
 
@@ -33,8 +34,12 @@ export function createAsksForId(objectSchema: unknown): boolean {
 }
 
 /** Is this field the key of an external record that is being edited? No update sends it, so nobody may type in it. */
-export function editKeepsId(fieldName: string, mode: string | undefined, objectSchema: unknown): boolean {
-  return fieldName === RECORD_ID && mode === 'edit' && !platformProvisionsStorage(objectSchema);
+export function editKeepsId(
+  fieldName: string,
+  form: { mode?: string | null; recordId?: unknown },
+  objectSchema: unknown,
+): boolean {
+  return fieldName === RECORD_ID && !isCreateFormMode(form) && !platformProvisionsStorage(objectSchema);
 }
 
 /**

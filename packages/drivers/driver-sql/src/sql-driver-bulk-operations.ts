@@ -182,12 +182,12 @@ export class BulkOperationsFacet {
     });
     // [#43179] A numeric id on a text key is written as its text, on every dialect.
     await textKeyFromNumber(this, object, rows, options);
-    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
-    await assertExactRowKeys(this, object, rows, options);
     this.auditMissingTenant(object, 'bulkCreate', options, rows);
     for (const row of rows) {
       if (row && typeof row === 'object') this.injectTenantOnInsert(object, row, options);
     }
+    // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
+    await assertExactRowKeys(this, object, rows, options, rows.length === 1 || insertsRowByRow(this.knex, rows) ? 'insertOne' : 'insertSeveral');
 
     // #6943. A stale counter costs this path more than it costs `create()`.
     // Each row reserves its own number in its own committed transaction, and
@@ -451,7 +451,7 @@ export class BulkOperationsFacet {
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
     // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
-    await assertExactRowKeys(this, object, [data], options);
+    await assertExactRowKeys(this, object, [data], options, 'updateSeveral');
     this.auditMissingTenant(object, 'updateMany', options);
 
     // `data ?? {}` keeps the nullish tolerance this door already had on the
@@ -546,7 +546,7 @@ export class BulkOperationsFacet {
   }
 
   /** The body of `SqlDriver#count`; the method's docblock there is its contract. */
-  static async count(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'getBuilder' | 'isMssql' | 'isOracle' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'unresolvableFilterColumnRefusal'>, object: string, query?: DriverQuery, options?: DriverOptions): Promise<number> {
+  static async count(this: Pick<BulkOperationsHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'getBuilder' | 'isMssql' | 'isOracle' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'unresolvableFilterColumnRefusal'>, object: string, query?: DriverQuery, options?: DriverOptions): Promise<number> {
     // [#31395] SQL Server: which columns are GUIDs, before a text operator compiles.
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query?.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.

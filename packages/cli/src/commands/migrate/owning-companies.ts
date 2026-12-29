@@ -17,7 +17,12 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
+import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
+import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { pluginEnvironmentId } from '../../utils/plugin-install.js';
+import { OwnBoot, QUIET, SEALED_ROWS_LEFT } from '../../utils/sealed-object-run.js';
+import { fillWithSealedRecords, sameReachAs } from '../../utils/sealed-owning-companies.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   flushBeforeWriting,
@@ -54,6 +59,51 @@ const NO_BUSINESS_UNITS =
   + 'auth secret is set and the `auth` tier is on, or the host config does: run this with the environment, `--preset` and '
   + '`--dev` the deployment boots with.';
 
+/** The plugins `os plugin install` installed here, as this run leaves them out: the `installedPlugins` member of its `--json`. */
+interface InstalledPluginsLeftOut {
+  /** The installations file, which follows `OS_HOME`, the environment and the project directory. */
+  readonly file: string;
+  /** Those the server loads and this run does not. A disabled one and one that waits for its uninstall it does not load either. */
+  readonly leftOut: ReadonlyArray<{ id: string; version: string }>;
+  /** Why the file could not be read, or `null`. `leftOut` says nothing then. */
+  readonly unread: string | null;
+}
+
+/** The `incomplete` of a run that left installed plugins out, or could not read which there are. */
+const INSTALLED_PLUGINS_NOT_COMPOSED = 'installed_plugins_not_composed';
+
+/** Read from the installations file alone: no plugin is imported, verified or removed. */
+async function readInstalledPluginsLeftOut(): Promise<InstalledPluginsLeftOut> {
+  const { installedPluginDisabledIds, loadPluginInstallations, pluginInstallationsFile } = await import('@objectstack/runtime');
+  const environmentId = pluginEnvironmentId();
+  const file = pluginInstallationsFile(environmentId);
+  try {
+    const active = loadPluginInstallations(environmentId).filter(({ status }) => status !== 'uninstall-pending');
+    const disabled = active.length > 0 ? installedPluginDisabledIds(environmentId) : new Set<string>();
+    return { file, leftOut: active.filter(({ id }) => !disabled.has(id)).map(({ id, version }) => ({ id, version })), unread: null };
+  } catch (error) {
+    return { file, leftOut: [], unread: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** What a person reads of them, the first line first; nothing when none was left out. The warning before a write adds `more`. */
+function describeInstalledPluginsLeftOut({ file, leftOut, unread }: InstalledPluginsLeftOut, more = ''): string[] {
+  if (unread !== null) {
+    return ['Which plugins `os plugin install` installed here could not be read, so the answer of this command is INCOMPLETE. A record '
+      + `made from a record of one of them can get its owner's company, for good.${more} The error: ${unread}`];
+  }
+  if (leftOut.length === 0) return [];
+  return [
+    `${leftOut.length} plugin(s) installed by \`os plugin install\` (${file}) are left out of this command, so its answer is `
+      + 'INCOMPLETE where one of them declares an object: its records are not examined, and a record made from one of them '
+      + `can get its owner's company, for good.${more}`,
+    ...leftOut.map(({ id, version }) => `${id}@${version}`),
+  ];
+}
+
+/** Added while there is still time to stop: the dry run counts per object and company what `--apply` writes. */
+const DRY_RUN_FIRST = ' A dry run (without --apply) shows what would be written: how many records of each object get which company.';
+
 /**
  * `os migrate owning-companies`: write the company into the records that were
  * there before the platform wrote one (ADR-0117).
@@ -79,6 +129,20 @@ const NO_BUSINESS_UNITS =
  * dry run goes on over what loads, names the app, and never answers "nothing to
  * fill". A host config that cannot be loaded, and a composition without business
  * units, refuse both. No deployment flag is recorded: nothing depends on the run.
+ *
+ * A plugin `os plugin install` installed is not composed here. The answer names
+ * each one and calls itself incomplete; `--apply` also names them before the
+ * prompt and the first write, because what it then writes from a plugin's record
+ * is for good. It is not refused over them,
+ * unlike an app that could not be read: a version of that app can be installed
+ * that loads, and no version of a plugin is composed, so a refusal would leave
+ * such a deployment without the command.
+ *
+ * ## A sealed record
+ *
+ * One of an object that declares `lifecycle.seal` is amended before it is
+ * written, or refused (ADR-0154 D7): `../../utils/sealed-owning-companies.ts`.
+ * A company that was sealed empty stands in clear, so that record is refused.
  */
 export default class MigrateOwningCompanies extends Command {
   static override description =
@@ -115,12 +179,34 @@ export default class MigrateOwningCompanies extends Command {
       options: Object.keys(STACK_TIER_PRESETS),
     }),
     json: Flags.boolean({ description: 'Output as JSON (implies non-interactive; requires --yes to apply)' }),
+    'sealer-stopped': sealerStoppedFlag,
   };
 
+  /** This command's own boot, and the process exit when a sealed object made it load the host. */
+  private readonly own = new OwnBoot();
+
   async run(): Promise<void> {
+    await this.migrate();
+    await this.own.leave();
+  }
+
+  private async migrate(): Promise<void> {
     const { flags } = await this.parse(MigrateOwningCompanies);
     const timer = createTimer();
     const apply = flags.apply;
+    // In JSON mode keep stdout parseable — route warnings to stderr.
+    const logger = flags.json
+      ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
+      : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
+    const warnOfPlugins = ([first, ...plugins]: string[]): void => {
+      if (first === undefined) return;
+      logger.warn(first);
+      for (const plugin of plugins) {
+        const line = `      • ${plugin}`;
+        if (flags.json) console.error(line);
+        else console.log(chalk.yellow(line));
+      }
+    };
 
     if (!flags.json) printHeader('Migrate · owning-companies');
 
@@ -152,6 +238,9 @@ export default class MigrateOwningCompanies extends Command {
       printWarning(`Could not check whether the database is in use — ${occupancy.detail}`);
     }
 
+    // Before the prompt and before any write. The probe above has loaded the project's .env files, which can name the environment.
+    if (apply) warnOfPlugins(describeInstalledPluginsLeftOut(await readInstalledPluginsLeftOut(), DRY_RUN_FIRST));
+
     if (apply && !flags.yes) {
       if (flags.json || !process.stdin.isTTY) {
         if (flags.json) {
@@ -176,30 +265,35 @@ export default class MigrateOwningCompanies extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
     }
 
-    let stack;
+    const serveFlags = { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) };
+    let stack: SchemaStack;
     try {
       // The dry run boots read-only; `--apply` holds the schema DDL back and runs
       // it before it writes, so that the column is there (`rewritingBoot`).
-      const booted = await bootSchemaStack({
-        jsonOutput: flags.json,
-        databaseUrl: flags['database-url'],
-        composeHostStack: true,
-        // Organizations and people (auth) and business units (sharing): the served platform brings them.
-        composeServedPlatform: true,
-        serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
-        composeInstalledPackages: true,
-        composeDeclaredDatasources: true,
-        extraPlugins: await buildDataMigrationPlugins(),
-        ...rewritingBoot(apply),
+      let refused = null as ReturnType<typeof verifiedRunRefusal>;
+      const booted = await this.own.start(async () => {
+        const up = await bootSchemaStack({
+          jsonOutput: flags.json,
+          databaseUrl: flags['database-url'],
+          composeHostStack: true,
+          // Organizations and people (auth) and business units (sharing): the served platform brings them.
+          composeServedPlatform: true,
+          serveFlags,
+          composeInstalledPackages: true,
+          composeDeclaredDatasources: true,
+          extraPlugins: await buildDataMigrationPlugins(),
+          ...rewritingBoot(apply),
+        });
+        // Without the host config not even the business units are known, so a dry run has no answer either.
+        const unloadable = describeUnloadableHostConfig(up.composition, { noDdlExecuted: true });
+        refused = apply || unloadable !== null
+          ? verifiedRunRefusal(up.composition, 'a record made from one of theirs would get its owner\'s company instead, for good.',
+              unloadable, 'Nothing was written.')
+          : null;
+        return refused === null ? flushBeforeWriting(up, apply) : up;
       });
-      // Without the host config not even the business units are known, so a dry run has no answer either.
-      const unloadable = describeUnloadableHostConfig(booted.composition, { noDdlExecuted: true });
-      const refused = apply || unloadable !== null
-        ? verifiedRunRefusal(booted.composition, 'a record made from one of theirs would get its owner\'s company instead, for good.',
-            unloadable, 'Nothing was written.')
-        : null;
       if (refused !== null) {
-        await booted.shutdown();
+        await this.own.stop();
         if (flags.json) {
           await emitJson({ ...refused, installedPackages: installedPackagesOf(booted.composition) }, 0, { compact: true });
         } else {
@@ -209,7 +303,7 @@ export default class MigrateOwningCompanies extends Command {
         this.exit(1);
         return;
       }
-      stack = await flushBeforeWriting(booted, apply);
+      stack = booted;
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -237,44 +331,75 @@ export default class MigrateOwningCompanies extends Command {
 
       const { backfillOwningCompanies, formatOwningCompanyBackfillReport } = await import('@objectstack/objectql');
 
-      // In JSON mode keep stdout parseable — route warnings to stderr.
-      const logger = flags.json
-        ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
-        : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
+      // The walk is over this boot's objects, as this boot declares them, also where it runs on the sealed objects'
+      // boot: that one holds the objects of the host's installed plugins too, whose tables this run brings nowhere.
+      const schemas = engine.getConfigs();
+      const schemaOf = (object: string): unknown => engine.getObject(object);
+      const refuseIfLost = sameReachAs(stack.kernel, Object.keys(schemas));
 
-      // The read-only boot creates no table: one that is not there holds no record.
-      // Nor does it add a column: the tables that still lack this one hold empty records only.
-      const lacking = new Set(apply ? [] : stack.pendingSchemaWork
-        .filter(({ kind, columns }) => kind === 'add_columns' && columns.includes(SystemFieldName.OWNING_COMPANY_ID))
-        .map(({ table }) => table));
-      const reads = absentTableReads(stack, (object) => engine.getObject(object));
-      const report = await backfillOwningCompanies({
-        getObject: (name) => engine.getObject(name),
-        getConfigs: () => engine.getConfigs(),
-        find: (object, options) => reads.rows(object, () => engine.find(object, options)),
-        updateEach: (object, entries, options) => engine.updateEach(object, entries, options),
-      }, logger, { apply, columnAbsent: (object) => lacking.has(StorageNameMapping.resolveTableName(engine.getObject(object) as never)) });
-      reads.notice(flags.json === true);
+      const report = await fillWithSealedRecords({
+        command: 'os migrate owning-companies',
+        own: this.own,
+        candidates: Object.keys(schemas),
+        apply,
+        sealerStopped: flags['sealer-stopped'],
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        serveFlags,
+        warn: (line) => logger.warn(line),
+        fill: async ({ stack, engine, apply, objects }, handOver) => {
+          // The first pass, on the command's own boot, only learns what the run would write.
+          const rehearsal = handOver !== undefined && objects === undefined;
+          refuseIfLost(stack.kernel);
+          // The read-only boot creates no table: one that is not there holds no record.
+          // Nor does it add a column: the tables that still lack this one hold empty records only.
+          // An --apply added both before it read anything, also where this pass only decides.
+          const lacking = new Set(flags.apply ? [] : stack.pendingSchemaWork
+            .filter(({ kind, columns }) => kind === 'add_columns' && columns.includes(SystemFieldName.OWNING_COMPANY_ID))
+            .map(({ table }) => table));
+          const lacksColumn = (object: string): boolean =>
+            lacking.has(StorageNameMapping.resolveTableName(schemaOf(object) as never));
+          const reads = absentTableReads(stack, schemaOf);
+          const filled = await backfillOwningCompanies({
+            getObject: schemaOf,
+            getConfigs: () => schemas,
+            find: (object, options) => reads.rows(object, () => engine.find(object, options)),
+            updateEach: (object, entries, options) => engine.updateEach(object, entries, options),
+          }, rehearsal ? QUIET : logger, {
+            apply,
+            columnAbsent: lacksColumn,
+            handOver,
+          });
+          if (!rehearsal) reads.notice(flags.json === true);
+          return filled;
+        },
+      });
+      stack = this.own.stack;
 
       // What the walk could not read: an installed app. (A host config that does not load was refused above.)
       const incomplete = verifiedRunIncomplete(stack.composition, 'No record without a company found', null);
+      const installedPlugins = await readInstalledPluginsLeftOut();
+      const pluginLines = describeInstalledPluginsLeftOut(installedPlugins);
+      const covered = incomplete === null && pluginLines.length === 0;
 
       if (flags.json) {
         await emitJson({
           database: stack.dbLabel,
           installedPackages: installedPackagesOf(stack.composition),
           // Why the walk does not cover the whole deployment, or `null`.
-          incomplete: incomplete?.error ?? null,
+          incomplete: incomplete?.error ?? (covered ? null : INSTALLED_PLUGINS_NOT_COMPOSED),
+          installedPlugins,
           apply,
           report,
           duration: timer.elapsed(),
         });
-        if (report.failures.length > 0) this.exit(1);
+        if (report.failures.length > 0 || sealedRowsFail(report)) this.exit(1);
         return;
       }
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       printInstalledPackages(stack.composition, 'Its tables were not walked.');
+      warnOfPlugins(pluginLines);
       console.log('');
       // The report ends "no record or table was written"; on a SQLite file the
       // connect may still have switched the journal mode, which is its header.
@@ -283,11 +408,14 @@ export default class MigrateOwningCompanies extends Command {
         ? ` ${JOURNAL_MODE_SWITCH_NOTE}`
         : '';
       // While the run is incomplete, its closing answer takes the place of the body's clean line.
-      console.log(`${withoutCleanAnswer(formatOwningCompanyBackfillReport(report), incomplete).join('\n')}${journalNote}`);
+      console.log(`${withoutCleanAnswer(formatOwningCompanyBackfillReport(report), covered ? null : {}).join('\n')}${journalNote}`);
       console.log('');
 
+      printSealedRows(report);
       if (report.failures.length > 0) {
-        printError(`${report.failures.length} record(s) could not be written. Re-run to finish them.`);
+        printError(`${report.failures.length} record(s) ${apply ? 'could not be written. Re-run to finish them' : 'would not be written'}.`);
+      } else if (sealedRowsFail(report)) {
+        printWarning(SEALED_ROWS_LEFT);
       } else if (apply && report.written > 0) {
         printSuccess(`Wrote the company of ${report.written} record(s).`);
       } else if (incomplete !== null) {
@@ -299,19 +427,21 @@ export default class MigrateOwningCompanies extends Command {
           + `${report.undecided > 0 ? `, and ${report.undecided} have no company that can be decided` : ''}.`);
       } else if (report.undecided > 0) {
         printWarning(`Nothing to write: ${report.undecided} record(s) have no company and none can be decided.`);
+      } else if (!covered) {
+        printWarning('No record without a company found in what was examined, which leaves out the installed plugins (see above).');
       } else {
         printSuccess('Nothing to fill.');
       }
       console.log(chalk.dim(`  ${timer.display()}`));
       console.log('');
-      if (report.failures.length > 0) this.exit(1);
+      if (report.failures.length > 0 || sealedRowsFail(report)) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
     } finally {
-      await stack.shutdown();
+      await this.own.stop();
     }
   }
 }

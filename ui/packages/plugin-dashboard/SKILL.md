@@ -63,7 +63,7 @@ object, so an unknown key is rejected rather than ignored:
 | Key | Meaning |
 |---|---|
 | `kind: 'previousPeriod'` | The window just before the current one, by the one rule every surface reads (`previousWindow`, `@objectstack/spec`): a window of **whole calendar months** (a month, a quarter, a year, February to April) steps back by that many months, so March is compared with February; **any other window** (a week, the last 30 days, a hand-picked range) steps back by its number of days. |
-| `kind: 'previousYear'` | The same window shifted back one calendar year. Date macros are read one year back, and a hand-picked range moves its own dates: 3 to 20 December 2026 is compared with 3 to 20 December 2025. A window that starts or ends on 29 February starts or ends on 28 February the year before. In a chart by day, 29 February has no point to compare with, in either direction; a total still counts it. |
+| `kind: 'previousYear'` | The same window shifted back one calendar year. Date macros are read one year back, and a hand-picked range moves its own dates: 3 to 20 December 2026 is compared with 3 to 20 December 2025. A window that starts or ends on 29 February starts or ends on 28 February the year before. In a chart by day, 29 February has no point to compare with, in either direction, unless its days go n-th beside n-th (below); a total still counts it. |
 | `dimension` | Optional. Names the dataset time dimension whose window is shifted. **Omit it** unless the widget's window covers more than one date field — the executor resolves it, and says so loudly (listing the candidates) when there is not exactly one. |
 
 The earlier spellings are retired: the bare strings `"previousPeriod"` /
@@ -81,12 +81,40 @@ so the widget's `filter` must date the measure with both ends —
 dashboard's own date-range filter bound to that widget). The renderer lowers
 that window into the dataset query's time dimension for the executor to shift.
 
-A half-open `{ "$gte": … }`, an exclusive `$lt`, or no date condition at all
-leaves nothing to shift, and the widget surfaces the executor's error instead of
-rendering a comparison that silently isn't one. An `object-metric` tile and an
+A half-open `{ "$gte": … }` or an exclusive `$lt` leaves nothing to shift, and
+the widget surfaces the executor's error instead of rendering a comparison that
+silently isn't one. A filter that dates nothing at all is no error: the widget
+asks for no comparison and shows its numbers alone, because a reader brings that
+about by picking All time. An `object-metric` tile and an
 `object-chart` (the inline path, no dataset) read an exclusive `$lt` as an end
 too; with no window closed on both ends they draw their number without a
-comparison (`previousYear` still moves a date macro that stands alone).
+comparison (`previousYear` still moves a date macro that stands alone, unless the
+filter also bounds a date field by a date written by hand, with an open end or
+inside `$or`: that date would not move with it).
+
+#### Which days the window is
+
+The days are those of the workspace's time zone, for every widget, on a dataset
+or on an object: `windowDays` (`@objectstack/spec`) is the one rule the server
+and the Console read.
+
+- A bare day (`2026-03-01`) is a day of the workspace.
+- Bounds written with a time cover days of the workspace when the start is the
+  first moment of one. In Shanghai, `2026-02-28T16:00:00Z` to
+  `2026-03-31T15:59:59.999Z` is March, compared with February. With `$lt` the end is
+  `2026-03-31T16:00:00Z`; as an inclusive end that is the first moment of 1 April.
+- Bounds that are the ends of days in UTC, and not in the workspace, cover UTC
+  days, and are compared with the UTC days before them. London in winter opens a day
+  with UTC, so there the end decides.
+- **A start partway through a day** (`{24_hours_ago}`, `2026-03-10T10:00:00Z`) has
+  no days to step back by, and with `previousPeriod` the two paths part here: an
+  `object-metric` tile and an `object-chart` draw no comparison, and a widget on a
+  dataset compares with the same length of time just before the window, or with
+  whole days when it is cut into days, weeks or longer. With `previousYear` a
+  window of date macros is compared with the same hours a year earlier on both.
+- On a `date` field a bound with a time is the day it is written on. `$gt` with a
+  bare day starts on the next day on a `date` field, and on that day itself on a
+  `datetime` field.
 
 ### Trend label i18n
 
@@ -152,9 +180,13 @@ measure — its aggregate, field, format, and currency — is declared once on t
 ```
 
 Renders a line of monthly order counts for the current year with a dashed,
-50%-opacity overlay of last year's counts on the same axis. Comparison-period
-points are aligned to current-period buckets by groupBy value when possible,
-otherwise by sorted index (the common case for time series).
+50%-opacity overlay of last year's counts on the same axis. Each earlier
+date group is drawn beside its counterpart, in a dataset chart and in an
+`object-chart` alike: the n-th group of the earlier window beside the n-th of the
+current one, and with `previousYear` the group of the same date a year on. A
+group with no counterpart (29 to 31 January beside February) is not drawn. An
+`object-chart` reads date words one year back, where a window such as this week
+can start on another date; its days and weeks then go n-th beside n-th.
 
 ### Naming the dimension (only when the window is ambiguous)
 
@@ -189,5 +221,5 @@ running over a window nobody asked for.
 - Date macros: `@object-ui/core` → `resolveDateMacros`
 - Comparison utilities: `@object-ui/core` → `shiftFilterByCompareTo`,
   `comparePeriodLabelKey`, `compareToTrendLabelKey`, `CompareToConfig`
-- The rule: `@objectstack/spec` → `previousWindow`
+- The rule: `@objectstack/spec` → `previousWindow`, `windowDays`
 - Spec: `@objectstack/spec` → `DashboardWidgetSchema.compareTo`

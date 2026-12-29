@@ -2839,7 +2839,7 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
   amountField: z.string().min(1, { error: () => AMOUNT_FIELD_EMPTY }).optional()
     .describe("Numeric child column summed for the running total and for the `totalField` rollup; an empty string is refused. Required with `totalField`: no column is summed for its name, so a panel with no `amountField` draws no running total and saves no parent total"),
   totalField: z.string().optional()
-    .describe('Parent field to receive the rolled-up sum on save. Requires `amountField`, the child column summed: `totalField` alone is refused'),
+    .describe('Parent field to receive the rolled-up sum on save. Requires `amountField`, the child column summed: `totalField` alone is refused. Lines in several currencies, or in another currency than this field, have no one total: the save empties the field and the form says so'),
   title: I18nLabelSchema.optional()
     .describe('Panel title — a string or an inline locale map ({ en, "zh-CN", … }), resolved to the current language at render (pickLocalized); renderer default: the localized "Line Items"'),
   readonly: z.boolean().optional()
@@ -6924,7 +6924,7 @@ const formFieldNameList = () => z.array(z.string({
  * `allowAdd` / `allowDelete` (each `!== false` and off on a read-only or
  * disabled grid), `minRows` / `maxRows` (Remove stops at `minRows`, and Add,
  * Duplicate and the blank entry row stop at `maxRows`), `totalField` (summed
- * into the footer), `sortField` (stamped on every row by `emit`),
+ * into the footer), `sortField` (holds the order of the rows),
  * `allowReorder` and `addLabel`. That is the whole read set: a key the widget
  * does not read is not declared.
  *
@@ -6959,7 +6959,7 @@ function objectFormRuntimeFieldGridMembers() {
     addLabel: z.string().optional()
       .describe('Label of a `grid` field\'s Add button, also named in its empty state (the locale\'s own wording when unset). A plain string. Read only by the `grid` widget'),
     sortField: z.string().optional()
-      .describe('A field on each row that a `grid` field stamps with the row\'s index (0, 1, 2, …) on every change, so the order a drag-reorder leaves is saved with the rows (rows carry no position when unset). A row field, not one of `columns`: a column of that name has its typed value overwritten. Read only by the `grid` widget'),
+      .describe('The field on each row in which a `grid` field keeps the order of its rows, so the order a drag-reorder leaves is saved with them (rows carry no position when unset). The grid stamps it with the row\'s index (0, 1, 2, …) whenever a row is added, removed or moved. Where one of `columns` has that name and people can type in it, their numbers stay instead: a removed row changes no other row\'s number, an added row goes on from the highest one, and a move hands the same numbers out in the new order, changing one only where it is empty or the order needs a higher one. Read only by the `grid` widget'),
   };
 }
 /** One of the `grid` widget's camelCase field-level keys ({@link objectFormRuntimeFieldGridMembers}). */
@@ -7755,7 +7755,7 @@ function masterDetailDetailEntry() {
     // A tombstone: the line-position field is derived from the child object,
     // never authored — see MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED above.
     sortField: retiredKey(MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED),
-    totalField: z.string().optional().describe('Parent field to receive the rolled-up sum on save. Requires `amountField` on the same entry, the child column summed: `totalField` alone is refused'),
+    totalField: z.string().optional().describe('Parent field to receive the rolled-up sum on save. Requires `amountField` on the same entry, the child column summed: `totalField` alone is refused. Lines in several currencies, or in another currency than this field, have no one total: the save empties the field and the form says so'),
     title: z.string().optional().describe('Section title'),
     minRows: z.number().optional().describe('Minimum number of rows'),
     maxRows: z.number().optional().describe('Maximum number of rows'),

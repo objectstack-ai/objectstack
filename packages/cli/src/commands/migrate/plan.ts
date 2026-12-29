@@ -22,6 +22,7 @@ import {
   distinctDatabaseDrivers,
   renderPlan,
   renderPendingSchemaWork,
+  selfCreatedTables,
   summarize,
   summarizePendingSchemaWork,
   SKIPPED_SCHEMA_SYNC_NOTE,
@@ -594,7 +595,7 @@ export default class MigratePlan extends Command {
       // below reads as it always has.
       const held = await readHeldDrops(new DropGateReads(), objectql, drift);
 
-      await renderPendingSchemaWork(pending);
+      await renderPendingSchemaWork(pending, selfCreatedTables(stack));
       // [#32460] Between the two, as `apply` performs them: its flush runs the
       // held-back DDL and then builds these; the drift is applied after.
       for (const line of renderSchemaSyncIndexes(schemaSyncIndexes)) console.log(line);

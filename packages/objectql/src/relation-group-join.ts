@@ -84,7 +84,8 @@
  * a driver outside {@link RELATION_GROUP_JOIN_COMPILING_DRIVERS} that does
  * declare the bit (memory and Turso keep their FK-expand), a federated
  * object, a field that is not a single-valued relation to the named object,
- * or a related object `relationSemiJoinServes` keeps the id read for; and
+ * or a related object `relationSemiJoinServes` keeps the id read for (here any
+ * `afterFind` hook on it counts, whatever its `condition`); and
  * after planning, when the related read was not provably one planned
  * statement, when the outer read's driver options are not the related read's
  * own, or when the aggregate itself is not one the driver answers natively

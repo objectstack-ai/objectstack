@@ -42,7 +42,7 @@ import { FILTER_DATE_LIKE_TYPES } from '@object-ui/types';
 import { Loader2 } from 'lucide-react';
 import { RecordDetailDrawer } from './RecordDetailDrawer';
 import { drillColumnFields, drillListConditions } from './drillConditions';
-import { drillListFields, uniformColumns } from './drillListColumns';
+import { drillAddedUpFields, drillCardOptions, drillListFields, uniformColumns } from './drillListColumns';
 import { drillRecordOrigin } from './drillRecordSteps';
 
 /** The registry key of the standard list (`@object-ui/plugin-list`). */
@@ -134,6 +134,8 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
   }, [definition, resolved, countedFields]);
 
   const [added, setAdded] = React.useState<string[]>([]);
+  // The columns the reader hid: the phone cards show none of them either.
+  const [hidden, setHidden] = React.useState<readonly string[]>([]);
   const [summaries, setSummaries] = React.useState<Record<string, Summary>>({});
   const shown = React.useRef<{
     ids: string[];
@@ -173,6 +175,15 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
   const listColumns = uniformColumns(listedFields.map((field) =>
     summaries[field] ? { field, summary: summaries[field] } : field,
   ));
+  // objectstack#46955 — a phone draws the list as cards, which cut the columns
+  // after the first few. The options are the grid's own host props: the list
+  // forwards the ones it does not read. The table reads neither.
+  const definitions = (definition as DrillObjectDefinition)?.fields ?? {};
+  const cardOptions = drillCardOptions(
+    listedFields.filter((field) => field !== nameField && !hidden.includes(field)),
+    drillAddedUpFields(filter, defaultColumns ?? [], definitions),
+    definitions,
+  );
   const schema = {
     type: DRILL_LIST_COMPONENT,
     // The page node's binding (`PageComponentSchema.dataSource`): the block
@@ -196,6 +207,8 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
       initialFilters={conditions.chips}
       hostDrawnConditionFields={conditions.quietFields}
       showViewSwitcher={false}
+      {...cardOptions}
+      onHiddenFieldsChange={setHidden}
       addedFields={added}
       onAddedFieldsChange={setAdded}
       onColumnSummaryPick={(field: string, summary: Summary | null) => {

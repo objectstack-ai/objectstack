@@ -13,5 +13,5 @@ import type { MetadataType } from './metadata-plugin.zod';
  * one. A client reads the row, ⛔ never this constant.
  */
 export const SYNCABLE_PACKAGE_METADATA_TYPES = Object.freeze(
-  ['object', 'view', 'dataset', 'report', 'dashboard', 'app', 'translation'] as const satisfies readonly MetadataType[],
+  ['object', 'hook', 'action', 'view', 'dataset', 'report', 'dashboard', 'app', 'translation'] as const satisfies readonly MetadataType[],
 );
