@@ -3598,7 +3598,8 @@ export class SharingRuleService implements ISharingRuleService {
     if (this.isInertMatchAll(rule)) return null;
     const context = this.sweepContextOrReport(rule);
     if (!context) return null;
-    const filter = { ...((rule.criteria ?? {}) as any), id: recordId };
+    // The criteria as written, on this one record: the answer the whole pass gives for it.
+    const filter = { $and: [rule.criteria ?? {}, { id: recordId }] };
     const fields = ['id', ...this.recipientColumnsOf(rule)];
     try {
       const rows = await this.engine.find(rule.object_name, {
