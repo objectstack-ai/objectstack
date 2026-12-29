@@ -1121,7 +1121,7 @@ function comparesDateTextAgainstUndeclared(
 ): KeptDateTextComparison | null {
   let ast: unknown;
   try {
-    ast = env.parse(rewriteNullableTernary(rewriteIndexedHas(source))).ast;
+    ast = env.parse(rewriteNullableTernary(rewriteIndexedHas(source), source)).ast;
   } catch {
     return {};
   }
@@ -1712,7 +1712,7 @@ function typeMismatchIn(
     // A null-guarded numeric branch (`cond ? n : null`) faults cel-js's ternary
     // unifier *before* the check reaches an inner date-arith overload; rewrite it
     // first (same pass the runtime uses) so the real fault surfaces (#3306).
-    const parsed = rewriteNullableTernary(rewriteIndexedHas(source));
+    const parsed = rewriteNullableTernary(rewriteIndexedHas(source), source);
     const result = env.parse(parsed).check?.() as
       | { valid?: boolean; error?: { message?: string; node?: { start?: unknown; end?: unknown } } }
       | undefined;
@@ -2104,7 +2104,7 @@ export function firstDateTextVerdict(
   const rootTypes = scope === 'flattened' ? recordRootTypes : undefined;
   try {
     const env = buildTypedEnv(fieldCelTypes, scope, 'date-text', rootTypes, options.throughEquality ?? true);
-    const result = env.parse(rewriteNullableTernary(rewriteIndexedHas(source))).check?.() as
+    const result = env.parse(rewriteNullableTernary(rewriteIndexedHas(source), source)).check?.() as
       | { valid?: boolean; type?: unknown; error?: { message?: string } }
       | undefined;
     if (!result) return null;
@@ -2218,7 +2218,7 @@ export function firstDateTextCall(
   const anyDateOnly = [...dateOnlyFields].some((name) => isDate(name, dateFields) || isDate(name, rootDateFields));
   try {
     const env = buildTypedEnv(dateFields, scope, 'text', rootDateFields);
-    const parsed = env.parse(rewriteNullableTernary(rewriteIndexedHas(source)));
+    const parsed = env.parse(rewriteNullableTernary(rewriteIndexedHas(source), source));
     // The whole expression checking clean is the common case: nothing to find,
     // unless a date-only field can reach `timestamp()`, which checks clean.
     const wholeFaulted = (parsed.check?.() as { valid?: boolean } | undefined)?.valid === false;
@@ -2372,12 +2372,14 @@ function wrapInDate(node: CelNode): CelNode {
  * The text a rewritten tree is evaluated as: {@link printCel}'s, which keeps the
  * author's tree, wherever the engine accepts it.
  *
- * TEMPORARY (#46951): the one place that still reads cel-js's `serialize`. That
+ * TEMPORARY (#46951, until #46989 refuses the two kinds below and removes this
+ * function): the one place that still reads cel-js's `serialize`. That
  * printer drops brackets, and two kinds of formula are accepted only because it
  * does: one with no answer as written (`c ? -(a > b) : null` runs as `-a > b`),
- * and one nested to the parser's `maxDepth`. Refusing them is a decision of its
- * own; until it is made they keep the text they ran as before, whole, and so the
- * answer too, right or wrong. Once it is made, this function is `printCel`.
+ * and one nested to the parser's `maxDepth`. Until then they keep the text they
+ * ran as before, whole, and so the answer too, right or wrong, and
+ * {@link warnKeptText} says so. `authored` is the formula to name there: the
+ * rewrites run one after another, and only the first reads the author's text.
  *
  * Accepted means that the text parses, bounds included, and type-checks, which
  * is what `compile` asks at publish. A fault that only a row raises is NOT asked:
@@ -2386,12 +2388,41 @@ function wrapInDate(node: CelNode): CelNode {
  * {@link rewriteFaultedOperands}, which runs only after such a fault, prints
  * with `printCel`.
  */
-function printRewrite(ast: unknown): string {
+function printRewrite(ast: unknown, authored: string): string {
   const printed = printCel(ast);
   const unbracketed = serialize(ast as Parameters<typeof serialize>[0]);
   // The same text needs no verdict, and the date-binding rewrite asks per row.
   if (printed === unbracketed || isAcceptedCel(printed)) return printed;
-  return isAcceptedCel(unbracketed) ? unbracketed : printed;
+  if (!isAcceptedCel(unbracketed)) return printed;
+  warnKeptText(authored, unbracketed);
+  return unbracketed;
+}
+
+/** The formulas {@link warnKeptText} has named, oldest out first. */
+const keptTextWarned = new Set<string>();
+const KEPT_TEXT_WARNED_MAX = 500;
+
+/**
+ * One warning per formula, for the process, that it runs as another text.
+ *
+ * Both texts are the author's metadata and never a row's data: the rewrites wrap
+ * nodes of the parsed source, and where one reads the row (the date-binding arm)
+ * the value only decides WHETHER to wrap. The object and the field are not known
+ * here. Past the bound the oldest formula is forgotten, so it may be named again.
+ */
+function warnKeptText(authored: string, ran: string): void {
+  if (keptTextWarned.has(authored)) return;
+  if (keptTextWarned.size >= KEPT_TEXT_WARNED_MAX) {
+    const first = keptTextWarned.values().next().value;
+    if (first !== undefined) keptTextWarned.delete(first);
+  }
+  keptTextWarned.add(authored);
+  console.warn(
+    '[formula] A formula has no answer as it is written, or its brackets are nested too deep: ' +
+      `${JSON.stringify(authored)}. It is read as before, without some of its brackets, as: ` +
+      `${JSON.stringify(ran)}. Its answer may not be the one its author meant. ` +
+      'Rewrite the formula so that it has an answer with its brackets.',
+  );
 }
 
 /** True when `source` parses and type-checks in the environment `compile` uses. */
@@ -2432,7 +2463,7 @@ function isAcceptedCel(source: string): boolean {
  * the source alone. The Date-valued-BINDING arm (#7168) cannot be — see
  * {@link rewriteTemporalEquality}.
  */
-function rewriteTemporalCallEquality(source: string): string {
+function rewriteTemporalCallEquality(source: string, authored: string): string {
   if (typeof source !== 'string' || !source.trim()) return source;
   const cached = temporalRewriteCache.get(source);
   if (cached !== undefined) return cached;
@@ -2462,7 +2493,7 @@ function rewriteTemporalCallEquality(source: string): string {
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  const out = changed ? printRewrite(ast) : source;
+  const out = changed ? printRewrite(ast, authored) : source;
   rememberRewrite(source, out);
   return out;
 }
@@ -2578,7 +2609,7 @@ function isDateBindingPair(c: BindingEqualityCandidate, scope: Record<string, un
  *
  * Returns the rewritten source, or null when no operand qualifies.
  */
-function rewriteDateBindingEquality(source: string, scope: Record<string, unknown>): string | null {
+function rewriteDateBindingEquality(source: string, scope: Record<string, unknown>, authored: string): string | null {
   let ast: unknown;
   try {
     ast = (recordScopeEnv ??= buildScopedEnv([])).parse(source).ast;
@@ -2604,7 +2635,7 @@ function rewriteDateBindingEquality(source: string, scope: Record<string, unknow
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  return changed ? printRewrite(ast) : null;
+  return changed ? printRewrite(ast, authored) : null;
 }
 
 /**
@@ -2630,13 +2661,15 @@ function rewriteDateBindingEquality(source: string, scope: Record<string, unknow
  * occurrences whose verdict could depend on a scope at all. Sources without one
  * — the overwhelming majority — take the memoized static path and never reparse.
  */
-export function rewriteTemporalEquality(source: string, scope?: Record<string, unknown>): string {
-  const out = rewriteTemporalCallEquality(source);
+export function rewriteTemporalEquality(
+  source: string, scope?: Record<string, unknown>, authored = source,
+): string {
+  const out = rewriteTemporalCallEquality(source, authored);
   if (!scope) return out;
   const candidates = bindingEqualityCandidates(out);
   if (candidates.length === 0) return out;
   if (!candidates.some((c) => isDateBindingPair(c, scope))) return out;
-  return rewriteDateBindingEquality(out, scope) ?? out;
+  return rewriteDateBindingEquality(out, scope, authored) ?? out;
 }
 
 /** True when `node` is the CEL `null` literal (`{ op: 'value', args: null }`). */
@@ -2678,7 +2711,7 @@ function wrapInDyn(node: CelNode): CelNode {
  * Returns the (possibly rewritten) source; only reserializes when a rewrite
  * actually happened. Memoized; a parse fault returns the source unchanged.
  */
-export function rewriteNullableTernary(source: string): string {
+export function rewriteNullableTernary(source: string, authored = source): string {
   if (typeof source !== 'string' || !source.trim()) return source;
   const cached = nullableTernaryCache.get(source);
   if (cached !== undefined) return cached;
@@ -2712,7 +2745,7 @@ export function rewriteNullableTernary(source: string): string {
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  const out = changed ? printRewrite(ast) : source;
+  const out = changed ? printRewrite(ast, authored) : source;
   rememberNullableRewrite(source, out);
   return out;
 }
@@ -2796,7 +2829,7 @@ export function rewriteIndexedHas(source: string): string {
     return { op: 'rcall', args: ['hasValue', { op: '.?', args: selection.args }, []] };
   };
   const lowered = lower(ast);
-  const out = changed ? printRewrite(lowered) : source;
+  const out = changed ? printRewrite(lowered, source) : source;
   rememberIndexedHasRewrite(source, out);
   return out;
 }
@@ -3335,7 +3368,7 @@ export function compileCel(source: string): CelCompileOutcome {
     // ternary unifier otherwise rejects (`int`/`double`/`string` ≠ `null`). Same
     // rewrite the runtime uses, so build and eval agree on what is valid.
     // #25267 — and `has()` over an indexed receiver, lowered the same way.
-    parsed = rewriteNullableTernary(rewriteIndexedHas(source));
+    parsed = rewriteNullableTernary(rewriteIndexedHas(source), source);
     const compiled = env.parse(parsed);
     // Surface check errors eagerly. cel-js's `check()` returns a
     // `TypeCheckResult` object (`{ valid, type?, error? }`) — NOT an array —
@@ -3429,7 +3462,9 @@ export const celEngine: DialectEngine = {
         // ternary unifier. #25267 — and lower `has()` over an indexed receiver,
         // which cel-js's macro refuses, to the spec-equivalent `e.?f.hasValue()`.
         // All rewrites are no-ops for sources that don't need them.
-        const evalSource = rewriteNullableTernary(rewriteTemporalEquality(rewriteIndexedHas(source), scope));
+        const evalSource = rewriteNullableTernary(
+          rewriteTemporalEquality(rewriteIndexedHas(source), scope, source), source,
+        );
         readSource = evalSource;
         try {
           const raw = runProgram(env, evalSource, scope);

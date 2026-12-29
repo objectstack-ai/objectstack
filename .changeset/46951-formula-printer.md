@@ -18,7 +18,7 @@ The engine rewrites some formulas before it runs them: `condition ? value : null
 
 A formula that has no answer for a record as it is written, and got one only because brackets were lost, now fails on that record and gives no value, as it does without its condition. In one such case the answer from before was right: two whole numbers written into a nested sum, such as `1 + (1 + record.x)`. Write `2 + record.x`, or `1.0 + (1.0 + record.x)`. A record saved while its stored formula fails stores no value there.
 
-**No formula is refused that was accepted.** Two kinds keep the text they ran as, and so the answer they gave: one with no meaning as written (`record.ok ? -(record.a > record.b) : null`), and one with brackets nested about 30 deep.
+**No formula is refused that was accepted.** Two kinds keep the text they ran as, and so the answer they gave: one with no meaning as written (`record.ok ? -(record.a > record.b) : null`), and one with brackets nested about 30 deep. Such a formula writes one warning to the log, with the formula and the text it runs as.
 
 **What to do after the upgrade**
 

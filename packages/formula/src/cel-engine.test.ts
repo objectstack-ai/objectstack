@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { buildEnv, celEngine, rewriteTemporalEquality, collectCelRootIdentifiers, timestampReturningFunctions } from './cel-engine';
 import { CEL_STDLIB_FUNCTIONS } from './validate';
@@ -1014,6 +1014,45 @@ describe('celEngine: a rewritten formula answers what its author wrote (#46951)'
     expect(celEngine.evaluate(cel(`record.a < 1 ? null : ${formula}`), ctx)).toEqual(plain);
   });
 
+  // Generated from a fixed seed, so a failure names the same formula on each run.
+  // A formula with no answer as written is skipped: it has no answer to compare,
+  // and the `Cannot mix BigInt` fault of #46986 is one of those.
+  it('600 generated formulas answer the same with a condition around them', () => {
+    let seed = 46951;
+    const random = (): number => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const pick = <T>(from: readonly T[]): T => from[Math.floor(random() * from.length)];
+    const number = (depth: number): string => {
+      if (depth === 0 || random() < 0.15) return pick(['2', '1.5', 'record.a', 'record.t', 'record.p', 'record.x']);
+      const shape = random();
+      if (shape < 0.08) return `-(${number(depth - 1)})`;
+      if (shape < 0.18) return `(${truth(depth - 1)} ? ${number(depth - 1)} : ${number(depth - 1)})`;
+      return `(${number(depth - 1)}) ${pick(['+', '-', '*', '/', '%'])} (${number(depth - 1)})`;
+    };
+    const truth = (depth: number): string => {
+      if (depth === 0 || random() < 0.15) return pick(['true', 'record.no']);
+      const operand = random() < 0.5 ? number : truth;
+      const ops = operand === number ? ['==', '!=', '<', '>='] : ['==', '!=', '&&', '||'];
+      return `(${operand(depth - 1)}) ${pick(ops)} (${operand(depth - 1)})`;
+    };
+    const differ: unknown[] = [];
+    let compared = 0;
+    for (let i = 0; i < 600; i++) {
+      const formula = (i % 2 ? number : truth)(3);
+      const plain = celEngine.evaluate(cel(formula), ctx);
+      if (!plain.ok) continue;
+      compared++;
+      const conditional = celEngine.evaluate(cel(`record.a > 1 ? ${formula} : null`), ctx);
+      if (!conditional.ok || !Object.is(conditional.value, plain.value)) differ.push({ formula, plain, conditional });
+    }
+    expect(differ).toEqual([]);
+    expect(compared).toBeGreaterThan(300);
+  });
+
   // The other rewrites print too: each formula takes one, or two of them.
   it.each([
     ['a date field against today()', 'record.d == today() && record.t - (record.p - record.r) == 70', true],
@@ -1069,5 +1108,63 @@ describe('celEngine: a formula accepted only without its brackets keeps its text
     expect(plain).toMatchObject({ ok: false, error: { kind: 'runtime' } });
     expect(conditional).toMatchObject({ ok: false, error: { kind: 'runtime' } });
     expect(evaluate(when('now() - duration("1h") - record.at')).ok, 'the text it ran as before').toBe(true);
+  });
+});
+
+// #46951: a formula that runs as another text than the author's is never silent.
+describe('celEngine: a formula that keeps its text says so once (#46951)', () => {
+  const SECRET = 'value-of-the-record';
+  const record = { a: 3, t: 100, p: 41234, r: 20, s: SECRET, d: '2031-07-19', rows: [{ n: 1 }] };
+  const ctx = { now: new Date('2026-06-20T10:00:00Z'), record, previous: { d: new Date('2031-07-19T00:00:00Z') } };
+  const evaluate = (source: string, over: Record<string, unknown> = {}) =>
+    celEngine.evaluate(cel(source), { ...ctx, record: { ...record, ...over } });
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => { warn = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+  afterEach(() => { warn.mockRestore(); });
+  const warnings = (): string[] => warn.mock.calls.map((args) => args.join(' '));
+
+  // Each formula is used by this test alone: a formula is named once per process.
+  it.each([
+    ['no answer as written', 'record.a > 1 ? -(record.p > record.t) : null', 'record.a > 1 ? dyn(-record.p > record.t) : null'],
+    ['nested to the depth limit', `record.a > 2 ? ${'1 - ('.repeat(30)}1 - 1${')'.repeat(30)} : null`, '1 - 1 - 1 - 1'],
+    ['two rewrites', 'record.d == today() ? -(record.t > record.p) : null', 'record.d == today() ? dyn(-record.t > record.p) : null'],
+    ['has() over an indexed receiver first', 'has(record.rows[0].n) ? -(record.t > record.r) : null', '.?n.hasValue() ? dyn(-record.t > record.r) : null'],
+  ])('%s: one warning, published and evaluated on many rows', (_label, source, ran) => {
+    expect(celEngine.compile(source).ok).toBe(true);
+    for (let row = 0; row < 5; row++) expect(evaluate(source, { r: row }).ok).toBe(true);
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).toContain(JSON.stringify(source));
+    expect(warnings()[0]).toContain(ran);
+  });
+
+  it('a rewrite that depends on the row warns once and writes no value of the record', () => {
+    const source = 'record.d == previous.d && record.s != "" && -(record.p > record.t) == false';
+    // The second row's date is not one, so the rewrite does not run for it.
+    for (const d of ['2031-07-19', 'x', '2031-07-19']) evaluate(source, { d });
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]).toContain('date(record.d) == previous.d');
+    for (const value of [SECRET, '2031', '41234']) expect(warnings()[0]).not.toContain(value);
+  });
+
+  it.each([
+    'record.a > 1 ? record.t - (record.p - record.r) : null',
+    'record.a > 1 ? record.t - (record.p + record.r) : null',
+    'record.t - (record.p - record.r)',
+    // Refused with its brackets and without them: nothing is kept.
+    'record.a > 1 ? -("x") : null',
+  ])('%s: no warning', (source) => {
+    celEngine.compile(source);
+    evaluate(source);
+    expect(warnings()).toEqual([]);
+  });
+
+  it('forgets the oldest formula past its bound, and still names each new one', () => {
+    const nth = (n: number): string => `record.a > ${n} ? -(record.p > record.a) : null`;
+    for (let n = 1000; n < 1501; n++) celEngine.compile(nth(n));
+    expect(warnings()).toHaveLength(501);
+    celEngine.compile(nth(1500));
+    expect(warnings()).toHaveLength(501);
+    celEngine.compile(nth(1000));
+    expect(warnings()).toHaveLength(502);
   });
 });
