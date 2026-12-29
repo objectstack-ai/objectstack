@@ -370,6 +370,29 @@ export const BODY_UNRUNNABLE_WRITE_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const BODY_UNRUNNABLE_READ_EXPLANATION: RuleExplanation = {
+  rule: 'body-unrunnable-read',
+  covers: 'which reads a script can run',
+  paragraphs: [
+    'A script reads with `find`, `findOne`, `count` and `aggregate` on `ctx.api.object(NAME)`. `ctx.api` itself has no ' +
+      'read, so `ctx.api.findOne(…)` is "not a function", and so are `get`, `findById`, `list` and `first` on the ' +
+      'object. A query key the method does not take is refused: a condition on a field belongs inside `where`, ' +
+      '`sort` is `orderBy`, `select` is `fields`, and `count` and `aggregate` take no sort, projection or limit. A ' +
+      '`findOne` that names no record is refused too: `findOne()`, `findOne({})`, `findOne({ id })`, or an empty ' +
+      '`where` with no `orderBy` and no `search`.',
+    'Each of these throws whatever the data is, which is why the finding is an error: an action fails on every use, ' +
+      'and a hook, under its default `onError: \'abort\'`, fails the write that ran it. A read that throws only ' +
+      'sometimes is not reported. `find({ id })` is one: it throws when `id` has a value, and when `id` is empty it ' +
+      'answers every record, so write the `where` there as well. Neither is a query held in a variable, or one with ' +
+      'a spread. A name that the script also uses for a parameter or a function is not followed.',
+    BODY_GATES_READING,
+    'For one record, write `ctx.api.object(NAME).findOne({ where: { id } })`; it answers the record or `null`. For ' +
+      'many, write `find({ where: { … }, orderBy: [{ field, order: \'desc\' }], limit: 20 })`. For the newest one, ' +
+      'write `findOne({ orderBy: [{ field: \'created_at\', order: \'desc\' }] })`. For a number, write `count({ where: ' +
+      '{ … } })`. Each needs the `api.read` capability.',
+  ],
+};
+
 export const HOOK_ASYNC_RESULT_WRITE_EXPLANATION: RuleExplanation = {
   rule: 'hook-async-result-write',
   covers: 'why an async hook cannot change the result',

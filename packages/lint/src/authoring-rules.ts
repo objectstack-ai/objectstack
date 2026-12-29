@@ -170,6 +170,7 @@ import { validateBodyUpdateOptions } from './validate-body-update-options.js';
 import { validateBodyDeleteOptions } from './validate-body-delete-options.js';
 import { validateAsyncHookResultWrites } from './validate-async-hook-result-writes.js';
 import { validateHookInsertResults } from './validate-hook-insert-results.js';
+import { validateBodyUnrunnableReads } from './validate-body-unrunnable-reads.js';
 import { validateBodyUnrunnableWrites } from './validate-body-unrunnable-writes.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
@@ -3993,6 +3994,20 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['action', 'object', 'hook'],
     run: (stack) => validateBodyUnrunnableWrites(stack),
+  },
+  // Its sibling for reads (`body-unrunnable-read`): `ctx.api.findOne(…)`,
+  // `.get(…)`, `findOne({ id })`, `find({ sort: … })` and the other reads that
+  // throw at every call. Gating, read and dispatched as the rows above, for the
+  // same reasons.
+  {
+    name: 'validateBodyUnrunnableReads',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-unrunnable-reads.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyUnrunnableReads(stack),
   },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from

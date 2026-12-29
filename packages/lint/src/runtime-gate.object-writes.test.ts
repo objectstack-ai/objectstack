@@ -232,6 +232,9 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // A write method no script can run (`upsert`, `updateMany`, …). Door cases
       // in `validate-body-unrunnable-writes.test.ts`.
       'validateBodyUnrunnableWrites',
+      // Its sibling for a read that always throws. Door cases in
+      // `validate-body-unrunnable-reads.test.ts`.
+      'validateBodyUnrunnableReads',
       'validateRuleSchemaFormats',
       // [#39441] A validation rule's predicate comparing a choice field with an
       // option label: the object write carries the rules it judges. Door cases
@@ -643,6 +646,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateBodyUpdateOptions', // see the roster pin above
       'validateBodyDeleteOptions', // see the roster pin above
       'validateBodyUnrunnableWrites', // see the roster pin above
+      'validateBodyUnrunnableReads', // see the roster pin above
       'validateRuleSchemaFormats',
       'validateValidationRuleOptionLabels', // [#39441] — see the roster pin above
       'validateActionDeleteConfirmation', // see the roster pin above

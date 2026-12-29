@@ -1353,6 +1353,7 @@ export {
 export { BODY_UPDATE_FIELDS_AS_OPTIONS } from './validate-body-update-options.js';
 export { BODY_DELETE_OPTIONS_INVALID } from './validate-body-delete-options.js';
 export { BODY_UNRUNNABLE_WRITE } from './validate-body-unrunnable-writes.js';
+export { BODY_UNRUNNABLE_READ } from './validate-body-unrunnable-reads.js';
 export { HOOK_ASYNC_RESULT_WRITE } from './validate-async-hook-result-writes.js';
 export { HOOK_INSERT_RESULT_NOT_RECORD } from './validate-hook-insert-results.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so

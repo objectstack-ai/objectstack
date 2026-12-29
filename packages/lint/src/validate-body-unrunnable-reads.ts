@@ -51,7 +51,8 @@
  * which does nothing; `ctx.api.sudo()` and any other handle than
  * `ctx.api.object(…)`, the parameter of a `ctx.api.transaction` callback
  * included; `filter` for `where`, `top` for `limit`, and `lockRows` on `find`
- * and `findOne`, which all run. The other methods that are missing on
+ * and `findOne`, which all run; a name the body sets itself
+ * (`repo.get = …`). The other methods that are missing on
  * `ctx.api` (`update`, `delete`) are writes, and are not judged here.
  *
  * A name that the body also binds as a parameter, a function or a class is not
@@ -212,34 +213,27 @@ interface RefusedRead {
   hint: string;
 }
 
-/** The `where` that holds the fields of `keys`: a shorthand key stays one. */
-function whereOf(fields: readonly string[], keys: ReadonlyMap<string, Span | undefined>): string {
-  return `where: { ${fields.length > 0 ? listed(fields.map((key) => (keys.get(key) ? `${key}: …` : key))) : '…'} }`;
-}
-
 /** What to write for the keys `method` does not take. */
 function hintForKeys(method: string, strays: readonly string[], keys: ReadonlyMap<string, Span | undefined>): string {
   const legal = READ_OPTION_KEYS[method];
-  const fields = strays.filter((key) => !QUERY_WORDS.has(key));
   const steps: string[] = [];
-  const parts: string[] = [];
-  if (fields.length > 0) parts.push(whereOf(fields, keys));
+  const fields = strays.filter((key) => !QUERY_WORDS.has(key));
+  if (fields.length > 0) {
+    // A shorthand key stays one; conditions already under `where` stay beside the new ones.
+    const beside = [...FILTER_KEYS].some((key) => keys.has(key)) ? '…, ' : '';
+    const conditions = listed(fields.map((key) => (keys.get(key) ? `${key}: …` : key)));
+    steps.push(`A condition on a field goes inside \`where\`: write ${method}({ where: { ${beside}${conditions} } }).`);
+  }
   const removed: string[] = [];
   for (const key of strays) {
     if (fields.includes(key)) continue;
     const canonical = RPC_QUERY_ALIAS_SLOTS.find((slot) => slot.aliases.includes(key))?.canonical;
-    if (canonical && legal.has(canonical)) parts.push(CANONICAL_FORMS[canonical]);
+    if (canonical && legal.has(canonical)) steps.push(`Write \`${CANONICAL_FORMS[canonical] ?? canonical}\` in place of \`${key}\`.`);
     else removed.push(key);
   }
-  if (parts.length > 0) {
-    if (method === 'findOne' && fields.length === 0 && ![...FILTER_KEYS].some((key) => keys.has(key))) parts.unshift('where: { … }');
-    steps.push(`Write ${method}({ ${parts.join(', ')} }).${fields.length > 0 ? ' Conditions on fields go inside `where`.' : ''}`);
-  }
-  if (removed.length > 0) {
-    steps.push(
-      `Remove ${listed(removed)}: ${method} takes no such option.` +
-        (removed.some((key) => !legal.has(key) && AGGREGATE_KEYS.has(key)) ? ' To group and total, call aggregate({ where: { … }, groupBy, aggregations }).' : ''),
-    );
+  if (removed.length > 0) steps.push(`Remove ${listed(removed)}: ${method} takes no such option.`);
+  if (removed.some((key) => AGGREGATE_KEYS.has(key) && !FIND_KEYS.has(key))) {
+    steps.push('To group and total, call aggregate({ where: { … }, groupBy: [ … ], aggregations: [ … ] }).');
   }
   return steps.join(' ');
 }
@@ -345,7 +339,9 @@ function withoutShadowedNames(masked: string): string | undefined {
   for (const { 0: name, index } of masked.matchAll(/(?<![\w$])[A-Za-z_$][\w$]*/g)) {
     const previous = before(index);
     if (previous.endsWith('.') && !previous.endsWith('...')) continue; // a member
-    places.set(name, [...(places.get(name) ?? []), index]);
+    const seen = places.get(name);
+    if (seen) seen.push(index);
+    else places.set(name, [index]);
     const next = after(index + name.length);
     const bound =
       next.startsWith('=>') || NAMES_A_FUNCTION.test(previous) || (!/^(?:[.([]|\?\.)/.test(next) && inParameters(around[index]));
@@ -365,7 +361,13 @@ export function bodyReadsThatAlwaysThrow(source: string): RefusedRead[] {
   const masked = maskBodySource(source);
   const readable = withoutShadowedNames(masked);
   if (readable === undefined) return [];
-  const { onObject, onApi } = bodyApiCallSites(readable, [...SANDBOX_API_READ_METHODS, ...UNRUNNABLE_READ_METHODS], UNRUNNABLE_API_CALLS);
+  /** A body that puts a member of its own under one of these names (`repo.get = …`) may call it. */
+  const notSet = (names: readonly string[]): string[] => names.filter((name) => !new RegExp(String.raw`\.\s*${name}\s*=(?![=>])`).test(masked));
+  const { onObject, onApi } = bodyApiCallSites(
+    readable,
+    [...SANDBOX_API_READ_METHODS, ...notSet(UNRUNNABLE_READ_METHODS)],
+    notSet(UNRUNNABLE_API_CALLS),
+  );
   const calls = onApi.map(({ leaf }): RefusedRead => ({
     call: `ctx.api.${leaf}(…)`,
     why: `ctx.api.${leaf} is not a function`,
