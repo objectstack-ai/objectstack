@@ -94,7 +94,7 @@ vi.mock('./packageSummaryRead.js', async (importOriginal) => {
     manifest: { id, name, version: '1.0.0', scope: 'project' },
   });
   // Read when asked: the constants above are not initialised when this factory runs.
-  const all = () => [summary(ORG, 'Organization customization', true, ['position', 'permission', 'view', 'object_extension']), summary(AUTH, 'Authentication', false), summary(CRM, 'CRM', false)];
+  const all = () => [summary(ORG, 'Organization customization', true, ['position', 'permission', 'view', 'object_extension', 'translation']), summary(AUTH, 'Authentication', false), summary(CRM, 'CRM', false)];
   return {
     ...(await importOriginal<Record<string, unknown>>()),
     fetchListedPackageSummaries: async () => new Map(all().map((p) => [p.id, p])),

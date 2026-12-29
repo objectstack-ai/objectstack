@@ -151,7 +151,7 @@ describe('dogfood: shared views in the organization customization package', () =
 
   it('the package row serves the types it takes', async () => {
     const row = await call(source, admin, 'GET', `/packages/${ORG}`);
-    expect(row.body?.data?.admittedTypes).toEqual(['position', 'permission', 'view', 'object_extension']);
+    expect(row.body?.data?.admittedTypes).toEqual(['position', 'permission', 'view', 'object_extension', 'translation']);
   });
 
   it('a view of an app object is refused at publish; the draft is kept and nothing is served', async () => {
@@ -203,7 +203,7 @@ describe('dogfood: shared views in the organization customization package', () =
     const refused = await call(target, targetAdmin, 'POST', INSTALL, { manifest });
     expect(refused.status, JSON.stringify(refused.body)).toBe(422);
     expect(refused.body?.error?.details?.refused?.map((item: any) => `${item.type}/${item.name}`)).toEqual([`view/${flagged.name}`]);
-    expect(refused.body?.error?.message).toContain('No object extension, permission set, position or view was written.');
+    expect(refused.body?.error?.message).toContain('No object extension, permission set, position, view or translation was written.');
     expect(await servedViews(target, targetAdmin, 'sys_user')).toEqual([]);
 
     const corrected = { ...manifest, viewItems: manifest.viewItems.filter((view: any) => view.name !== flagged.name) };

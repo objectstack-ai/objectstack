@@ -45,7 +45,9 @@ import {
     ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME,
     UNMANAGED_INSTALL_KEY_DISPOSITIONS,
     isOrganizationCustomizationMetadataType,
+    strayOrganizationTranslationKeys,
 } from '@objectstack/spec/kernel';
+import { EXTENSIBLE_IDENTITY_OBJECTS } from '@objectstack/spec/system';
 
 /** The ensure door's route, named in every sentence that sends an administrator to it. */
 export const ORGANIZATION_CUSTOMIZATION_ENSURE_ROUTE = '/api/v1/packages/ensure-organization-customization';
@@ -137,6 +139,9 @@ export function organizationCustomizationManifestRefusal(
         + `with \`POST ${ORGANIZATION_CUSTOMIZATION_ENSURE_ROUTE}\`. Nothing was installed.`;
 }
 
+/** How many keys a refused translation's sentence names. */
+const STRAY_KEYS_NAMED = 5;
+
 /** What a type-gate refusal says was attempted. */
 export type OrganizationCustomizationTypeVerb = 'save' | 'publish' | 'install' | 'rollback';
 
@@ -147,13 +152,22 @@ export type OrganizationCustomizationTypeVerb = 'save' | 'publish' | 'install' |
  * save, a commit revert as a rollback). The admitted types are
  * `@objectstack/spec/kernel`'s {@link ORGANIZATION_CUSTOMIZATION_METADATA_TYPES},
  * never re-spelled. `undefined` when the type is admitted.
+ *
+ * [ADR-0146 D3, the note of 2026-12-29] A `translation` is admitted by its
+ * keys, so a door that holds the body hands it as `body`: one that names
+ * anything but Users and Organizations
+ * (`@objectstack/spec/kernel`'s {@link strayOrganizationTranslationKeys}) is
+ * refused, naming the keys. Without a body the type alone is judged. Every
+ * other type's body is its own gates' to judge.
  */
 export function organizationCustomizationTypeRefusalMessage(
     type: string,
     name: string,
     verb: OrganizationCustomizationTypeVerb,
+    body?: unknown,
 ): string | undefined {
-    if (isOrganizationCustomizationMetadataType(type)) return undefined;
+    const stray = type === 'translation' ? strayOrganizationTranslationKeys(body) : [];
+    if (isOrganizationCustomizationMetadataType(type) && stray.length === 0) return undefined;
     const admitted = ORGANIZATION_CUSTOMIZATION_METADATA_TYPES.map((t) => `\`${t}\``).join(', ');
     const instead = verb === 'publish'
         ? 'Discard the draft, or save it into another writable package.'
@@ -164,9 +178,20 @@ export function organizationCustomizationTypeRefusalMessage(
                 : 'Save it into another writable package, or create one.';
     const done = verb === 'publish' ? 'published' : verb === 'install' ? 'installed' : verb === 'rollback' ? 'restored' : 'written';
     const act = verb === 'rollback' ? 'roll back' : verb;
-    return `Cannot ${act} ${type} '${name}' into package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}': it is the `
-        + 'deployment\'s organization customization package (ADR-0146 D3), which takes positions, permission '
-        + `sets, views and object extensions only (types ${admitted}). ${instead} Nothing was ${done}.`;
+    const opening = `Cannot ${act} ${type} '${name}' into package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}': it is the `
+        + 'deployment\'s organization customization package (ADR-0146 D3), which takes ';
+    if (stray.length > 0) {
+        const objects = EXTENSIBLE_IDENTITY_OBJECTS.map((object) => `\`objects.${object}\``).join(' and ');
+        const keys = stray.slice(0, STRAY_KEYS_NAMED).map((key) => `\`${key}\``).join(', ');
+        const more = stray.length > STRAY_KEYS_NAMED ? ` (+${stray.length - STRAY_KEYS_NAMED} more)` : '';
+        const otherwise = verb === 'install'
+            ? 'Remove them from the body, or install the item in another package.'
+            : `Keep only those two here${verb === 'save' ? ', and save the rest into another writable package' : ''}.`;
+        return `${opening}a translation of Users and Organizations only (${objects}). This one also carries ${keys}${more}. `
+            + `${otherwise} Nothing was ${done}.`;
+    }
+    return `${opening}positions, permission sets, views, object extensions and translations of Users and `
+        + `Organizations only (types ${admitted}). ${instead} Nothing was ${done}.`;
 }
 
 /**
