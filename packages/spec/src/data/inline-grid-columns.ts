@@ -32,8 +32,8 @@
  * `curateColumns`). Every child field, in the field map's own order, except:
  *
  *   - a name in {@link INLINE_GRID_SYSTEM_FIELDS} (identity, audit, tenancy and
- *     ownership columns) or {@link INLINE_GRID_SORT_FIELDS} (a line's sort
- *     position: the grid stamps it on drag-reorder instead);
+ *     ownership columns), and a line-position field ({@link isLinePosition}:
+ *     the grid stamps it on drag-reorder instead);
  *   - the relationship field back to the parent, and any name in `exclude`;
  *   - a field flagged `system`, `readonly`, `uiReadonly` or `hidden` (a cell is
  *     an edit by hand, so the hand lock skips it as the server lock does);
