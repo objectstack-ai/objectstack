@@ -46,5 +46,13 @@ only what the README does not say.
 - Look at the first frame (it must not be blank) and at one frame of every scene.
 - You can measure loudness, but not judge how the voice and the music sound. Say so, and ask the person to listen.
 - Name sample data on screen that should perhaps not be public, such as "Dev Admin".
-- Give the person the MP4. Uploading or publishing it needs their explicit go-ahead for that file and that
-  destination; never ask for a key in chat.
+- Keep the film before the machine is gone: `node docs/screenshots/product-demo/upload.mjs draft <film.mp4>` puts it
+  in a private bucket and prints a link that plays it for 7 days. This needs no go-ahead. Whoever has the link can
+  watch, so give it to the person, never to a public issue, pull request or page. The bucket deletes the film after
+  30 days; `upload.mjs link draft <key>` makes a new link until then.
+- When the person accepts a film, keep it and the work directory of its run for later changes:
+  `upload.mjs archive <dir> <film>`. Look through the directory first: no key and no customer's data goes there.
+- Where the command says that a variable is not set, give the person the MP4 itself and say so. Never ask for a key
+  in chat.
+- Publishing a film, on www.objectos.ai or anywhere else, needs the person's explicit go-ahead for that file and that
+  destination.
