@@ -219,9 +219,8 @@ export class NumberLookup {
   }
 }
 
-/** A wider name that found two records may itself be such a number; one that was refused or found its record asks for none. */
+/** A wider name that found two records may itself be such a number. */
 function fieldsToAsk(fields: readonly string[], plain: RefMatch): readonly string[] {
-  if (plain.scopeDenied || plain.scopeUnqueryable || plain.scopeUnanswered) return [];
   return plain.ambiguous ? fields.filter((f) => f === plain.matchedField) : fields;
 }
 

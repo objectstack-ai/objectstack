@@ -21,7 +21,7 @@ const TEXT = { type: 'text' };
 const CO = 'owning_company_id';
 
 const DECLARATIONS: Record<string, Row> = {
-  cr_order: { nameField: 'title', fields: { title: TEXT, ref: { type: 'text', unique: 'company' }, code: { type: 'text', unique: 'company' }, [CO]: TEXT } },
+  cr_order: { nameField: 'title', fields: { title: TEXT, ref: { type: 'text', unique: 'company' }, code: { type: 'text', unique: 'company' }, sum: { type: 'formula', unique: 'company' }, account: TEXT, [CO]: TEXT } },
   cr_account: { nameField: 'name', fields: { name: { type: 'text', unique: 'company' }, [CO]: TEXT } },
   cr_doc: { nameField: 'title', fields: { title: TEXT, [CO]: TEXT } },
   cr_payment: { nameField: 'no', fields: { no: { type: 'text', unique: 'organization' }, ref: { type: 'text', unique: 'company' }, order: TEXT, [CO]: TEXT } },
@@ -34,6 +34,10 @@ const metaMap = new Map<string, ExportFieldMeta>([
   ['order', { name: 'order', type: 'lookup', label: 'Order', reference: 'cr_order' }],
   ['second', { name: 'second', type: 'lookup', label: 'Second', reference: 'cr_order' }],
   ['orders', { name: 'orders', type: 'lookup', label: 'Orders', reference: 'cr_order', multiple: true }],
+  // A number looked for within the account the row names.
+  ['of', { name: 'of', type: 'lookup', label: 'Of', reference: 'cr_order', dependsOn: [{ field: 'account', param: 'account' }] }],
+  // And one whose scope is the number itself.
+  ['by', { name: 'by', type: 'lookup', label: 'By', reference: 'cr_order', dependsOn: [{ field: 'no', param: 'ref' }] }],
   ['account', { name: 'account', type: 'lookup', label: 'Account', reference: 'cr_account' }],
   ['doc', { name: 'doc', type: 'lookup', label: 'Document', reference: 'cr_doc' }],
   ['before', { name: 'before', type: 'lookup', label: 'Before', reference: 'cr_payment' }],
@@ -140,6 +144,10 @@ describe('[#47053] the company a number is looked up in', () => {
     const done = await run(w, [{ orders: 'X-1;X-2' }, { orders: 'X-1;X-3' }]);
     expect(w.createData.mock.calls.map(([a]) => a.data.orders)).toEqual([['o1', 'p1']]);
     expect(done.results[1]).toMatchObject({ ok: false, code: 'reference_not_found', error: PER_COMPANY('X-3', 'Orders') });
+    // No record takes its company from such a cell, so nothing is asked with one.
+    const asked = w.owningCompaniesOf.mock.calls.flatMap(([a]) => a.records);
+    expect(asked.filter((r) => r.orders !== undefined && !Array.isArray(r.orders))).toEqual([]);
+    expect(w.findData.mock.calls.some(([a]) => 'sum' in a.query.where)).toBe(false);
   });
 
   it('a row that updates a record: the one the record is in, also where the row names another', async () => {
@@ -170,6 +178,12 @@ describe('[#47053] the company a number is looked up in', () => {
     }
   });
 
+  it('⛔ a key that is unique inside a company does not make a doubtful number certain', async () => {
+    const w = world({ sources: [['order', 'cr_order']], rows: { cr_payment: [{ id: 'p1', ref: 'R-1', [CO]: 'c1' }] } });
+    expect((await run(w, [{ ref: 'R-1', order: 'X-1' }], upsert(['ref']))).results).toEqual(refused(PER_COMPANY('X-1')));
+    expect(w.updateData).not.toHaveBeenCalled();
+  });
+
   it('two rows of one file with the same number as their key write nothing', async () => {
     const w = world();
     const done = await run(w, [{ no: 'N-1', order: 'X-1' }, { no: 'N-2', order: 'X-1' }, { no: 'N-3', order: 'X-1', [CO]: 'Unit c2' }], upsert(['order']));
@@ -183,6 +197,26 @@ describe('[#47053] the company a number is looked up in', () => {
     ]);
     expect(done.results.map((r) => r.code)).toEqual([undefined, undefined, undefined, undefined, 'reference_not_found']);
     expect(w.createData.mock.calls.map(([a]) => a.data.before)).toEqual([undefined, undefined, 'new2', 'new1']);
+  });
+
+  it('a row whose other reference is an earlier row of the file has its company only then', async () => {
+    const w = world({ sources: [['before', 'cr_payment']] });
+    const done = await run(w, [{ no: 'N-1', [CO]: 'Unit c2' }, { no: 'N-2', before: 'N-1', order: 'X-1' }]);
+    expect(done.results.map((r) => r.error)).toEqual([undefined, undefined]);
+    expect(linked(w)).toEqual([undefined, 'o2']);
+  });
+
+  it('a number that an earlier row of the file gave a stored record, or a new one that was written in a batch', async () => {
+    const w = world({ rows: { cr_payment: [{ id: 'p1', no: 'N-1', [CO]: 'c1' }] } });
+    w.updateData.mockImplementation(async ({ id, data }: any) => Object.assign(w.stored.cr_payment!.find((r) => r.id === id)!, data));
+    expect((await run(w, [{ no: 'N-1', ref: 'S-1' }, { no: 'N-2', before: 'S-1' }], upsert(['no']))).ok).toBe(2);
+    expect(w.createData.mock.calls.map(([a]) => a.data.before)).toEqual(['p1']);
+
+    const batched = world();
+    batched.p.createManyData = async ({ object, records }) => ({ records: await Promise.all(records.map((data) => batched.createData({ object, data }))) });
+    const rows = Array.from({ length: 200 }, (_, i): Row => ({ ref: `S-${i}` }));
+    expect((await run(batched, [...rows, { no: 'last', before: 'S-1' }])).ok).toBe(201);
+    expect(batched.createData.mock.calls.at(-1)![0].data.before).toBe(batched.stored.cr_payment![1]!.id);
   });
 });
 
@@ -216,6 +250,22 @@ describe('[#47053] what is not certain is refused, and nothing is written', () =
     expect(done.results[0]).toMatchObject({ ok: false, code: 'reference_not_found' });
     expect(w.owningCompaniesOf).not.toHaveBeenCalled();
     expect(w.createData).not.toHaveBeenCalled();
+  });
+
+  it('each cell of a row says its own: a number that nobody has is not one of each company\'s', async () => {
+    const w = world({ person: 'c3' });
+    expect((await run(w, [{ order: 'X-9', second: 'X-1' }])).results).toEqual(refused(PLAIN('X-9')));
+    expect((await run(w, [{ order: 'X-1', second: 'X-9' }])).results).toEqual(refused(PER_COMPANY('X-1')));
+  });
+
+  it('a holder outside the scope of the cell', async () => {
+    const w = world({ rows: {
+      cr_account: [{ id: 'a1', name: 'Acme', [CO]: 'c1' }, { id: 'a2', name: 'Globex', [CO]: 'c1' }],
+      cr_order: [order('o1', 'c1', 'X-1', { account: 'a1' })],
+    } });
+    const done = await run(w, [{ account: 'Acme', of: 'X-1' }, { account: 'Globex', of: 'X-1' }, { no: 'X-1', by: 'X-2' }]);
+    expect(done.results.map((r) => r.ok)).toEqual([true, false, false]);
+    expect(done.results[1]!.code).toMatch(/^reference_/);
   });
 
   it('a holder whose company the caller is not told', async () => {
@@ -300,14 +350,14 @@ describe('[#47053] a document and its lines', () => {
     ['item', { name: 'item', type: 'lookup', label: 'Item', reference: 'cr_order' }],
     [CO, { name: CO, type: 'lookup', label: 'Company', reference: 'sys_business_unit' }],
   ]);
-  const documents = (w: ReturnType<typeof world>, rows: Row[], lines: Row[], declaration: Row = {}) => {
+  const documents = (w: ReturnType<typeof world>, rows: Row[], lines: Row[], declaration: Row = {}, matchFields = ['no']) => {
     const stored = w.p.getMetaItem!;
     w.p.getMetaItem = vi.fn(async (a: any) => (a.name === 'cr_line' ? { item: { name: 'cr_line', fields: { invoice: { type: 'master_detail' } }, ...declaration } } : stored(a))) as any;
     return runDocumentImport({
-      p: w.p, context: { tenantId: 'org' }, objectName: 'cr_payment', metaMap, writeMode: 'upsert', matchFields: ['no'], dryRun: true,
+      p: w.p, context: { tenantId: 'org' }, objectName: 'cr_payment', metaMap, writeMode: 'upsert', matchFields, dryRun: true,
       runAutomations: false, trimWhitespace: true, createMissingOptions: false, skipBlankMatchKey: false, rows,
       filled: rows.map(() => true), documentLabel: 'Payment', unit: async (ctx: any, write: (c: any) => Promise<unknown>) => write(ctx),
-      lines: { objectName: 'cr_line', metaMap: lineMeta, relationshipField: 'invoice', rows: lines, filled: lines.map(() => true), requiredFields: new Set() },
+      lines: { objectName: 'cr_line', metaMap: lineMeta, relationshipField: 'invoice', rows: lines, filled: lines.map((l) => Object.keys(l).length > 0), requiredFields: new Set() },
     } as unknown as Parameters<typeof runDocumentImport>[0]);
   };
   const says = (done: Awaited<ReturnType<typeof documents>>) => done.results.map((r) => r.error);
@@ -326,5 +376,32 @@ describe('[#47053] a document and its lines', () => {
     const declared = { owningCompany: { inheritFrom: ['item'] } };
     expect(says(await documents(world(), [{ no: 'N-1' }], [{ item: 'X-1' }], declared))).toEqual([undefined]);
     expect(says(await documents(world(), [{ no: 'N-1', [CO]: 'Unit c2' }], [{ item: 'X-1' }], declared))).toEqual([PER_COMPANY('X-1', 'Item')]);
+  });
+
+  it('the document\'s own number is of its company: the stored one of a document that is there', async () => {
+    const stored = world({ rows: { cr_order: [order('o2', 'c2', 'X-1'), order('o1', 'c1', 'Y-1')], cr_payment: [{ id: 'p2', no: 'N-1', [CO]: 'c2' }] } });
+    expect(says(await documents(stored, [{ no: 'N-1', order: 'X-1' }], [{}]))).toEqual([undefined]);
+    expect(stored.findData.mock.calls.filter(([a]) => a.object === 'cr_payment')).toHaveLength(1);
+    expect(says(await documents(stored, [{ no: 'N-1', order: 'Y-1' }], [{}]))).toEqual([PER_COMPANY('Y-1')]);
+  });
+
+  it('rows of one document name one record by two numbers, also where that is the key', async () => {
+    const same = () => world({ rows: { cr_order: [order('o1', 'c1', 'X-1', { code: 'K-1' }), order('o2', 'c2', 'X-1', { code: 'K-1' })] } });
+    for (const key of [['no'], ['order']]) {
+      const done = await documents(same(), [{ no: 'N-1', order: 'X-1' }, { no: 'N-1', order: 'K-1' }], [{}, {}], {}, key);
+      expect([says(done), done.documents.total], key[0]).toEqual([[undefined, undefined], 1]);
+    }
+  });
+
+  it('a key that two companies have is two documents, each with the number of its own', async () => {
+    const done = await documents(world(), [{ ref: 'R-1', order: 'X-1', [CO]: 'Unit c1' }, { ref: 'R-1', order: 'X-1', [CO]: 'Unit c2' }], [{}, {}], {}, ['ref']);
+    expect([says(done), done.documents.total]).toEqual([[undefined, undefined], 2]);
+  });
+
+  it('a document that is refused has no company, so a number in its lines is not looked up in the person\'s', async () => {
+    const w = world();
+    const done = await documents(w, [{ no: 'N-1', [CO]: 'Nowhere' }, { no: 'N-1' }], [{}, { item: 'X-1' }]);
+    expect(done.results.map((r) => r.ok)).toEqual([false, false]);
+    expect(w.owningCompaniesOf).not.toHaveBeenCalled();
   });
 });
