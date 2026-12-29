@@ -1995,6 +1995,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.form.noConfigNeeded': '“{value}”无需额外配置。',
   'engine.form.readOnly': '只读',
   'engine.form.loadingEditor': '正在加载编辑器…',
+  'engine.form.bundledScript': '这段脚本由 os push 用软件包里 {file} 的 {name} 生成。请在那个文件里修改：在这里改了也不会写回去。',
   'engine.packages.title': '已安装应用',
   'engine.packages.description': '创建、发布和管理本系统中安装的软件包。',
   'engine.packages.refresh': '刷新',

@@ -3811,6 +3811,10 @@ hook 'order_guard' line 12, column 9 (called from line 30, column 3)
 
 - `-a, --artifact <path>` — The artifact the server ran (default: `dist/objectstack.json`)
 
+For a [package that syncs](/docs/deployment/syncable-packages#functions-in-logic),
+`os push` keeps the maps in `.objectstack/sync/body-maps/` on the machine that
+pushed, and `os locate` run in that project reads them too.
+
 Each build replaces the maps of the one before, so keep the folder with the
 release, or build that release again. The command exits 1 when the log names no
 failed body, or names one the folder has no map for. How a log line reads is in

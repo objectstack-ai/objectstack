@@ -155,6 +155,22 @@ export function logicOwner(relative: string | null): string | null | undefined {
   return match ? (match[1] ?? null) : undefined;
 }
 
+/** Where the functions of handlers live, and the files a bundle may take in. */
+export interface LogicLayout {
+  /** The folder every imported file is in, relative to the root, with its `/`. */
+  readonly sources: string;
+  /** The `logic/` folder a file is in, as {@link logicOwner} answers it. */
+  ownerOf(relative: string | null): string | null | undefined;
+}
+
+const APP_LAYOUT: LogicLayout = { sources: 'src/', ownerOf: logicOwner };
+
+/** [ADR-0171] A syncable package, whose root is its own folder: `logic/`, and nothing outside it. */
+export const SYNCED_PACKAGE_LAYOUT: LogicLayout = {
+  sources: 'logic/',
+  ownerOf: (relative) => (relative?.startsWith('logic/') ? null : undefined),
+};
+
 /** The app root of a config file, as the bundler reports paths: with symbolic links resolved. */
 export function appRootOf(configPath: string): string {
   const dir = path.dirname(path.resolve(configPath));
@@ -359,7 +375,7 @@ function importCycle(inputs: Metafile['inputs'], first: string): string[] | unde
 }
 
 /** Refuse an import that a body cannot carry; `importer` and the target are app-relative. */
-function importRules(root: string, owner: string | null, tsconfigAliases: readonly RegExp[]): Plugin {
+function importRules(root: string, layout: LogicLayout, owner: string | null, tsconfigAliases: readonly RegExp[]): Plugin {
   return {
     name: 'objectstack:handler-imports',
     setup(build) {
@@ -385,10 +401,10 @@ function importRules(root: string, owner: string | null, tsconfigAliases: readon
         if (found.errors.length > 0) return { errors: found.errors };
         const relative = appRelative(root, found.path);
         const target = relative ?? found.path;
-        if (relative === null || !relative.startsWith('src/')) {
-          return refuse(`${imports} ${target}, which is outside \`src/\`.`);
+        if (relative === null || !relative.startsWith(layout.sources)) {
+          return refuse(`${imports} ${target}, which is outside \`${layout.sources}\`.`);
         }
-        const targetOwner = logicOwner(relative);
+        const targetOwner = layout.ownerOf(relative);
         if (targetOwner !== undefined && targetOwner !== null && targetOwner !== owner) {
           return refuse(`${imports} ${target}, which belongs to the package in \`src/${targetOwner}/\`. `
             + 'Move what both need to `src/logic/`.');
@@ -415,6 +431,7 @@ async function bundleFunction(
   slot: HandlerSlot,
   capabilities: readonly string[],
   tsconfigAliases: readonly RegExp[],
+  layout: LogicLayout,
 ): Promise<Bundle> {
   const { build } = await import('esbuild');
   const file = appRelative(root, from.file) as string;
@@ -440,7 +457,7 @@ async function bundleFunction(
     tsconfigRaw: '{}',
     metafile: true,
     logLevel: 'silent',
-    plugins: [importRules(root, logicOwner(file) ?? null, tsconfigAliases)],
+    plugins: [importRules(root, layout, layout.ownerOf(file) ?? null, tsconfigAliases)],
   }).catch((error: { errors?: Array<{ text: string; location?: { file: string; line: number } | null }> }) => {
     if (!Array.isArray(error.errors)) throw error;
     const lines = error.errors.map(({ text, location }) => {
@@ -478,7 +495,7 @@ async function bundleFunction(
     ? `the bundle is ${kilobytes(bytes)}. A hook runs for every record, and its text is read each time: keep it under `
       + `${kilobytes(HOOK_REMARK_BYTES)}. ${largest()}`
     : undefined;
-  const files = Object.keys(result.metafile.inputs).filter((input) => input.startsWith('src/')).sort();
+  const files = Object.keys(result.metafile.inputs).filter((input) => input.startsWith(layout.sources)).sort();
   return { source, map: JSON.stringify(parsedMap), files, sizeRemark };
 }
 
@@ -702,6 +719,7 @@ export async function bundleHandlers(
   config: any,
   configPath: string,
   logicExports: LogicExports,
+  layout: LogicLayout = APP_LAYOUT,
 ): Promise<{ config: any; bundling: HandlerBundling }> {
   if (!isRecord(config)) return { config, bundling: NOTHING_BUNDLED };
 
@@ -790,7 +808,7 @@ export async function bundleHandlers(
     // Two scripts for one definition, or a slot that would never run it: the
     // definition's own schema says so, and needs both keys to say it.
     if (item.body !== undefined || item.target !== undefined || item.pull !== undefined) return;
-    const folder = logicOwner(file);
+    const folder = layout.ownerOf(file);
     for (const index of inPackages) {
       if (typeof folder !== 'string' || ownerOf(folder, index) === index) continue;
       refuse(`the function belongs to the package in \`src/${folder}/\`, and another package names it. Move it to `
@@ -798,7 +816,7 @@ export async function bundleHandlers(
       return;
     }
     try {
-      const { source, map, files, sizeRemark } = await bundleFunction(root, from, slot, capabilities as string[], aliases);
+      const { source, map, files, sizeRemark } = await bundleFunction(root, from, slot, capabilities as string[], aliases, layout);
       const { timeoutMs, memoryMb } = item;
       const body = {
         language: 'js',

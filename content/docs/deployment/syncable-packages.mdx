@@ -84,7 +84,9 @@ The definitions are data. Write each value itself: text, a number, `true`,
 `false`, `null`, a list or an object. The calls in the table and the `Field.*`
 helpers are the only calls allowed. A constant, a spread, a template with a value
 in it or an import from another file is refused, because a change made in Studio
-could not be written back to it. Comments are welcome and are kept.
+could not be written back to it. One import is allowed: the function that a hook or
+an action names in `handler`, see [Functions in `logic/`](#functions-in-logic).
+Comments are welcome and are kept.
 
 ```ts
 // packages/com.acme.leave/objects/leave_request.object.ts
@@ -143,14 +145,64 @@ What a script may do, and what `capabilities` allows, is in
 [Hook bodies](/docs/automation/hook-bodies). The text is a template literal, so write
 `\\` for a backslash, `` \` `` for a backtick and `\${` for `${`: the pattern `/^\d+$/` is
 written `/^\\d+$/`. With one backslash the server would get another script. `os pull`
-writes these for you. A function in `handler`, an import and code from `logic/` are
-not synced: they belong to a package in `src/`.
+writes these for you.
 
 A script that somebody writes or edits in Studio comes back with `os pull` like
 any other change, line by line. The plan that `os push` prints names each script
 that is new or changed, what it may use, and whether it runs as the system, which
 every action's script does. Read those lines before you answer yes: whoever pushes
 a script decides what runs on that server.
+
+### Functions in `logic/`
+
+A longer script is easier to write and to test as a function. Put it in the
+package's `logic/` folder and name it in `handler`, as in an app's `src/logic/`:
+
+```ts
+// packages/com.acme.leave/logic/rules.ts
+import type { HookContext } from '@objectstack/spec/data';
+import { atLeastHalf } from './days';
+
+export function checkDays(ctx: HookContext) {
+  const { days } = ctx.input as { days?: number };
+  if (days !== undefined && !atLeastHalf(days)) throw new Error('A request needs at least half a day.');
+}
+```
+
+```ts
+// packages/com.acme.leave/hooks/check_days.hook.ts
+import * as Data from '@objectstack/spec/data';
+import { checkDays } from '../logic/rules.js';
+
+export const CheckDaysHook: Data.Hook = {
+  name: 'check_days',
+  object: 'leave_request',
+  events: ['beforeInsert', 'beforeUpdate'],
+  handler: checkDays,
+  capabilities: [],
+};
+```
+
+`os push` makes one script of the function and what it imports from `logic/`, as
+`os build` does for an app, and sends that. The rules are the same too: see
+[Hook bodies](/docs/automation/hook-bodies). A type error in `logic/` stops the push.
+`os generate types` writes the types of the package's objects too, so the name of an
+object or a field is checked, in the editor and by the push.
+
+This script goes one way, from the files to the server:
+
+- Studio shows it read-only and names the file it came from.
+- A setting beside it, such as `events`, a label or a condition, is still changed on
+  either side and comes back with `os pull`.
+- When the script was changed on the server all the same, for example over the
+  API, `os pull` names the item, saves the server's text under `.objectstack/sync/`
+  and exits with 1. Carry the change into `logic/` by hand; the next `os push` puts
+  the function's script back.
+- `os pull` never writes or deletes a file in `logic/`.
+
+An action inside an object's file cannot name a function. Give it a file of its own
+in `actions/`. When a script fails on the server, [`os locate`](/docs/deployment/cli#os-locate)
+finds the line in `logic/` from the log, on the machine that ran `os push`.
 
 ### Everything else goes in another package
 
