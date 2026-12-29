@@ -26,7 +26,7 @@ export const salesUser = definePermissionSet({
 - **Whose rows.** `allowEdit` alone edits only the caller's rows, unless `sharingModel`
   opens update to everyone or to the record's company. A position the description gives work on others' rows
   takes `writeScope: 'org'` beside it, with `readScope: 'org'` unless
-  everyone reads them: ⛔ never one kept to its own or its team's rows. A `controlled_by_parent`
+  everyone reads them: ⛔ never one kept to its own, its team's or its company's rows. A `controlled_by_parent`
   detail follows its master's row: scopes go on the master; verbs stay its own.
 - `allowDelete` removes only the caller's rows, `public_read_write` included: ⚠️ not a
   creator no longer owning it; no `edit` share widens it. `writeScope: 'org'` beside
@@ -318,7 +318,7 @@ A set's `fields` entry (`'OBJECT.FIELD': { readable, editable }`) may carry
 **`type: 'secret'`: query a credential only for presence.** A `secret` / `password`
 column is never a filter, sort, group-by or import `matchFields` key (`400
 INVALID_FIELD`). Search never scans it: keep it out of `searchableFields`. For `api_key:
-{ type: 'secret', label: 'API Key' }`: `where: { api_key: { $null: false } }` (ObjectQL,
+{ type: 'secret' }`: `where: { api_key: { $null: false } }` (ObjectQL,
 hook `query.filter`) or `filter: [{ field: 'api_key', operator: 'is_not_null' }]` (list
 view); also `null`, `$exists`, `$empty` / `is_not_empty`.
 
