@@ -2817,7 +2817,7 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
     sortField: '`record:line_items` does not read `sortField`: its grid stamps no line position, so a '
       + 'drag-reorder is not saved. No block takes an authored `sortField` for child records: an '
       + '`object-master-detail-form` detail entry derives the line-position field from the child '
-      + `object's ${INLINE_GRID_SORT_FIELD_LIST} field.`,
+      + `object's number field named ${INLINE_GRID_SORT_FIELD_LIST}.`,
     formFields: '`record:line_items` draws an editable grid only, with no per-row expand form, so it '
       + 'does not read `formFields`. It belongs to an `object-master-detail-form` detail entry.',
     inlineMode: '`record:line_items` draws an editable grid only, so it does not read `inlineMode`. It '
@@ -7717,8 +7717,8 @@ const MASTER_DETAIL_DETAIL_HISTORY =
  * the one an inline `grid` form field declares
  * ({@link objectFormRuntimeFieldGridMembers}), for the rows of its own value.
  *
- * The live mechanism is the child object's own field: its first field named
- * one of {@link INLINE_GRID_SORT_FIELD_LIST}, on an entry the renderer
+ * The live mechanism is the child object's own field: its first `number` field
+ * named one of {@link INLINE_GRID_SORT_FIELD_LIST}, on an entry the renderer
  * resolves. An entry that names `relationshipField` and at least one column
  * and gives every column a `type` is kept exactly as authored: the renderer
  * loads no child schema for it, so it stamps no line position.
@@ -7732,7 +7732,7 @@ const MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED =
   + '(ADR-0087 D2) — the console reads no authored value: the field the line grid stamps with each '
   + 'line\'s position on drag-reorder is derived from the child object, so an authored `sortField` was '
   + 'accepted and dropped. Delete the key. For a drag-reorder to be saved, give the child object a '
-  + `field named ${INLINE_GRID_SORT_FIELD_LIST}: the renderer stamps the child's first field with one `
+  + `number field named ${INLINE_GRID_SORT_FIELD_LIST}: the renderer stamps the child's first number field with one `
   + 'of those names — except on an entry that names `relationshipField` and at least one column and '
   + 'gives every column a `type`, which the renderer keeps exactly as authored and stamps no line '
   + 'position on. '
