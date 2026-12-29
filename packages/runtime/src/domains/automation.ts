@@ -5293,13 +5293,13 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
                 // run shows, which is what the caller sent it to prevent.
                 for (const [field, member] of [['screenNodeId', 'nodeId'], ['screenVisitId', 'visitId']] as const) {
                     const value = b[field];
-                    if (value === undefined || (typeof value === 'string' && value !== '')) continue;
-                    valueFailures.push({
-                        field,
-                        code: value === '' ? 'invalid_value' : 'invalid_type',
-                        message: `expected the id of the screen this answers (the \`${member}\` of the \`screen\` the run was `
-                            + `answered with), received ${value === '' ? 'an empty string' : jsonTypeOf(value)}`,
-                    });
+                    const expected = `expected the id of the screen this answers (the \`${member}\` of the \`screen\` the run `
+                        + 'was answered with), received';
+                    if (value === '') {
+                        valueFailures.push({ field, code: 'invalid_value', message: `${expected} an empty string` });
+                    } else if (value !== undefined && typeof value !== 'string') {
+                        valueFailures.push({ field, code: 'invalid_type', message: `${expected} ${jsonTypeOf(value)}` });
+                    }
                 }
                 if (valueFailures.length > 0) {
                     throw validationFailure(
