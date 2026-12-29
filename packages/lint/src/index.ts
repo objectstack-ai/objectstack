@@ -425,6 +425,8 @@ export {
   APPROVAL_DECISION_OUTPUTS_RESERVED,
   APPROVAL_APPROVER_CROSS_ORG_UNSUPPORTED,
   APPROVAL_APPROVER_PLATFORM_ADMIN_AUTHORED,
+  APPROVAL_EXCLUDE_FIELD_UNKNOWN,
+  APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
 } from './validate-approval-approvers.js';
 export type { ApprovalApproverFinding, ApprovalApproverSeverity, ValidateApprovalApproversOptions } from './validate-approval-approvers.js';
 
@@ -567,6 +569,7 @@ export {
   SHARING_RULE_RUNTIME_VARIABLE_CONDITION,
   SHARING_RULE_OBJECT_NOT_SHAREABLE,
   SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT,
+  SHARING_RULE_OBJECT_WITHOUT_COMPANY,
 } from './validate-sharing-rule-enforceability.js';
 export type {
   SharingRuleEnforceabilityFinding,
@@ -1502,6 +1505,18 @@ export { isCredentialShapedLiteral } from './credential-literal.js';
 // The same predicate over a declarative connector's four header/env maps.
 export { lintConnectorCredentialLiterals, CONNECTOR_CREDENTIAL_LITERAL } from './lint-connector-credential-literals.js';
 export type { ConnectorCredentialLiteralFinding } from './lint-connector-credential-literals.js';
+// A connector's credential reference, or an api flow's secret reference, that is
+// the name of a platform setting.
+export {
+  validateConnectorCredentialNames,
+  validateFlowSecretNames,
+  connectorPlatformCredentialNameSites,
+  flowPlatformSecretNameSites,
+  CONNECTOR_CREDENTIAL_PLATFORM_NAME,
+  FLOW_SECRET_PLATFORM_NAME,
+  type PlatformCredentialNameFinding,
+  type PlatformCredentialNameSite,
+} from './validate-connector-credential-names.js';
 
 export { lintLivenessProperties } from './lint-liveness-properties.js';
 // #11624 — the ledger's warn set, as a decision procedure. `os lint` runs the
@@ -1686,6 +1701,7 @@ export type { UserTextEntry, UserTextParams } from './finding-user-text.js';
 // `runtime.ts`'s header carries the measurement and what the narrowing buys.
 export {
   buildRuntimeWriteSnapshots,
+  EXTENSION_FIELD_TARGET_CLOSURE_JUDGED,
   narrowObjectsToPackageClosure,
   resolvePackageClosure,
   runRuntimeAuthoringRules,

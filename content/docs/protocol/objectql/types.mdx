@@ -1339,11 +1339,19 @@ declares, and so does a keyed column whose bound exceeds 768 characters — see
 the `text` type above for why, and for what the driver does when a keyed column
 cannot be bounded.
 
+On MySQL a `TEXT` column holds 65,535 bytes, and a longer value is refused. A
+field whose declared `maxLength` is above 16383 characters is `LONGTEXT` there
+instead, so declare one on a text field that must hold more. An existing `TEXT`
+column under such a field is listed by `os migrate plan`
+(`widen_text_to_longtext`) and widened by `os migrate apply`, by a boot of
+`os dev`, and by publishing the object. No value is lost. MySQL rewrites the
+table and holds back writes to it until that is done.
+
 † The string family takes the field's declared `maxLength` verbatim, in both
 directions — a declared 1024 is a `VARCHAR(1024)` and a declared 20 is a
 `VARCHAR(20)`. A field that declares no `maxLength` keeps `VARCHAR(255)`, and so
 does one whose declaration is not a positive integer. Above 16383 characters
-(MySQL's utf8mb4 `VARCHAR` ceiling) the column is `TEXT` instead of being
+(MySQL's utf8mb4 `VARCHAR` ceiling) the column is `TEXT` (`LONGTEXT` on MySQL) instead of being
 clamped, since a clamp would refuse writes the declaration permits; the bound is
 still enforced at write time by the record validator's `max_length` check.
 

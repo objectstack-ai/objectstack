@@ -4328,7 +4328,10 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // [#36167] `multiple` joined: with `type`, it says whether the field's
     // value is a list (`isMultiValueField`), handed to the validator as
     // `ExprSchemaHint.multiValueFields`.
-    expected: ['defaultValue', 'multiple', 'options', 'reference', 'required', 'summaryOperations', 'type'],
+    // `referenceNameVisible` joined: the advisory for a reference into a
+    // table whose name its own read alone serves reads the key where it is
+    // declared (`ownReadNameVisibleReferencesOf`).
+    expected: ['defaultValue', 'multiple', 'options', 'reference', 'referenceNameVisible', 'required', 'summaryOperations', 'type'],
     declaredBy: 'FieldSchema',
     keys: () => Object.keys(FieldSchema.shape),
   },

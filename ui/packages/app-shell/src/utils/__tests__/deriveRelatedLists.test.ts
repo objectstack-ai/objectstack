@@ -26,6 +26,7 @@ describe('deriveRelatedLists', () => {
         isOwned: true,
         isPrimary: false,
         isPlaceable: true,
+        sort: [{ field: 'id', order: 'asc' }],
       },
     ]);
   });

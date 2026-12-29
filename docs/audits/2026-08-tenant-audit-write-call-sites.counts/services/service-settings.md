@@ -19,8 +19,8 @@ a row or a number here — fix the code, or the census, and regenerate.
 | Object name chosen at run time | 5 |
 | Object name spelled inline | 6 |
 | Object name spelled through a `const` | 2 |
-| Object name is an `object: string` parameter | 0 |
-| Object name is some other run-time expression | 5 |
+| Object name is an `object: string` parameter | 2 |
+| Object name is some other run-time expression | 3 |
 | Against a tenancy-enabled object | 8 |
 | Against an object declaring tenancy off | 0 |
 | Threading a tenant context | 10 |

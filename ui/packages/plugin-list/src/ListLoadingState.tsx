@@ -17,6 +17,10 @@
  * table: app-shell's geometry test renders both and holds them equal, so a
  * change to one side without the other goes red.
  *
+ * On a return to rows the reader has seen, the grey bars stay away for 200 ms:
+ * the held rows come sooner, and bars drawn before them would only flash
+ * (objectstack#46560).
+ *
  * Every other wait (a later reload that emptied the rows, a first load in a
  * kanban, calendar or gallery) keeps the stack of rows it drew before. Every
  * grey bar is the shared `Skeleton` primitive, the one pulse every skeleton
@@ -24,7 +28,7 @@
  */
 
 import * as React from 'react';
-import { Skeleton } from '@object-ui/components';
+import { cn, Skeleton } from '@object-ui/components';
 
 /** Columns of grey bars in a skeleton row, as `SkeletonGrid` draws them. */
 const GRID_SKELETON_COLUMNS = 5;
@@ -81,6 +85,8 @@ export function useListFirstLoad(loading: boolean): boolean {
 export interface ListLoadingStateProps {
   /** The list has not answered once yet (`useListFirstLoad`). */
   firstLoad: boolean;
+  /** The reader returns to rows they have seen (`hasShownRows`): the grey bars come only when the rows take long. */
+  returning?: boolean;
   /** The visualization the list draws (`grid`, `kanban`, …). */
   view: string;
   /** The screen-reader line, already translated. */
@@ -88,11 +94,15 @@ export interface ListLoadingStateProps {
 }
 
 /** The list's content area while it waits for rows (see the module note). */
-export function ListLoadingState({ firstLoad, view, label }: ListLoadingStateProps) {
+export function ListLoadingState({ firstLoad, returning = false, view, label }: ListLoadingStateProps) {
   const gridShaped = firstLoad && view === 'grid';
   return (
     <div
-      className={gridShaped ? 'flex h-full min-h-[200px] flex-col' : 'flex h-full min-h-[200px] flex-col gap-2 p-4'}
+      className={cn(
+        'flex h-full min-h-[200px] flex-col',
+        !gridShaped && 'gap-2 p-4',
+        returning && 'transition-opacity delay-200 duration-150 starting:opacity-0',
+      )}
       data-testid="list-loading"
       data-first-load={gridShaped ? 'grid' : undefined}
       role="status"

@@ -25,6 +25,7 @@ import { useMemo } from 'react';
 import { platformLocaleTagOf } from '@objectstack/spec/browser-safe';
 import { useObjectTranslation } from './provider.js';
 import { I18N_PROBE_FLAG } from './i18n.js';
+import { servedObjectTexts, type ServedObjectTexts } from './servedObjectTexts.js';
 
 /**
  * Built-in Object UI top-level locale keys — not app namespaces.
@@ -199,6 +200,26 @@ export function useObjectLabel() {
       // Graceful degradation when i18n provider is not available
     }
     return fallback;
+  };
+
+  /**
+   * {@link resolve} for a text of an object, its fields or their options, which
+   * an administrator can change on an installed package (objectstack#46634).
+   * For a reader of the deployment's source language, a text the bundle
+   * translates is answered with what the server served for it, because the
+   * server has already set the changed text against the package's translation.
+   * In any other language the bundle answers. A text the bundle does not
+   * translate is the caller's `fallback`, so `''` still asks whether it does.
+   */
+  const resolveServed = (
+    suffixes: string[],
+    servedText: (texts: ServedObjectTexts) => string | undefined,
+    fallback: string,
+  ): string => {
+    const translated = resolve(suffixes, '');
+    if (!translated) return fallback;
+    const texts = servedObjectTexts(i18n, i18n.language || 'en');
+    return (texts && servedText(texts)) || translated;
   };
 
   /**
@@ -461,7 +482,7 @@ export function useObjectLabel() {
 
   /** The singular object label; `objectPluralLabel` falls back to it. */
   const objectLabel = (objectDef: { name: string; label: string }) =>
-    resolve(objectSuffixes(objectDef.name, 'label'), objectDef.label);
+    resolveServed(objectSuffixes(objectDef.name, 'label'), (texts) => texts.object(objectDef.name, 'label'), objectDef.label);
 
   return {
     /**
@@ -491,7 +512,7 @@ export function useObjectLabel() {
      * declares one — and is fixed there.
      */
     objectPluralLabel: (objectDef: { name: string; label: string; pluralLabel?: string }) =>
-      resolve(objectSuffixes(objectDef.name, 'pluralLabel'), '')
+      resolveServed(objectSuffixes(objectDef.name, 'pluralLabel'), (texts) => texts.object(objectDef.name, 'pluralLabel'), '')
         || objectDef.pluralLabel
         || objectLabel(objectDef),
 
@@ -500,21 +521,30 @@ export function useObjectLabel() {
      */
     objectDescription: (objectDef: { name: string; description?: string }) => {
       if (!objectDef.description) return undefined;
-      return resolve(objectSuffixes(objectDef.name, 'description'), objectDef.description);
+      return resolveServed(
+        objectSuffixes(objectDef.name, 'description'),
+        (texts) => texts.object(objectDef.name, 'description'),
+        objectDef.description,
+      );
     },
 
     /**
      * Resolve translated field label, falling back to the provided fallback string.
+     * A changed label is read by the source language's readers: see `resolveServed`.
      */
     fieldLabel: (objectName: string, fieldName: string, fallback: string) =>
-      resolve(fieldSuffixes(objectName, fieldName), fallback),
+      resolveServed(fieldSuffixes(objectName, fieldName), (texts) => texts.field(objectName, fieldName), fallback),
 
     /**
      * Resolve a translated select option label for a given object field.
      * Falls back to the provided fallback (usually the English option label).
      */
     fieldOptionLabel: (objectName: string, fieldName: string, optionValue: string, fallback: string) =>
-      resolve(optionSuffixes(objectName, fieldName, optionValue), fallback),
+      resolveServed(
+        optionSuffixes(objectName, fieldName, optionValue),
+        (texts) => texts.option(objectName, fieldName, optionValue),
+        fallback,
+      ),
 
     /**
      * Translate all options for a given field, returning a new options array
@@ -528,7 +558,11 @@ export function useObjectLabel() {
     ): Array<{ value: string; label: string; [key: string]: any }> =>
       options.map(opt => ({
         ...opt,
-        label: resolve(optionSuffixes(objectName, fieldName, opt.value), opt.label),
+        label: resolveServed(
+          optionSuffixes(objectName, fieldName, opt.value),
+          (texts) => texts.option(objectName, fieldName, String(opt.value)),
+          opt.label,
+        ),
       })),
 
     /**

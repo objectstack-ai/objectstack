@@ -25,6 +25,7 @@
 
 import { servedFromStoredBatch, storedObjectRowsBatch } from './stored-object-rows-batch.js';
 import { serveStoredItemConversion } from './protocol-stored-item-conversion.js';
+import { mayNameRetiredField, retiredFieldBootLine, storedRetiredFieldReferences } from './stored-retired-fields.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
@@ -1669,10 +1670,12 @@ export class ProtocolDiffDeleteLoadFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#loadMetaFromDb`; the method's docblock there is its contract. */
-    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean }> {
+    static async loadMetaFromDb(host: Pick<ProtocolHost, 'classifyObjectContribution' | 'convertStoredItem' | 'engine' | 'ensureOverlayMembersBackfilled' | 'environmentId' | 'findEnvironmentRows' | 'hydrateOverlayIntoRegistry' | 'isArtifactBacked' | 'isHostCodeDatasource' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'originGatedRemovalRefusal' | 'overlayPackageMismatchError' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'registryAllowsOverlay' | 'reportPageRequiresAbsentAtLoad' | 'reportSealedOverlayRows' | 'resolveSduiManifest' | 'shippedArtifactsOf' | 'storeHydratedIntoRegistry'>): Promise<{ loaded: number; errors: number; invalid: number; storeUnavailable: boolean; retiredFieldNotice?: () => string | undefined }> {
         let loaded = 0;
         let errors = 0;
         let invalid = 0;
+        /** The rows whose text names a field the platform no longer adds, kept for `retiredFieldNotice`. */
+        const namingRetired: any[] = [];
         /** #5897 — see the TSDoc: set only on the non-benign outer-catch branch. */
         let storeUnavailable = false;
         // [#23298] From here on the registry takes this kernel's stored rows,
@@ -1791,6 +1794,7 @@ export class ProtocolDiffDeleteLoadFacet {
                         }
                         if (normalizedType === 'object') continue;
                     }
+                    if (mayNameRetiredField(normalizedType, record.metadata)) namingRetired.push(record);
                     // [ADR-0168 D4.7] A pair adjustment row whose body cannot be
                     // read is served closed, never refused and never dropped:
                     // its parse failure is read here, not thrown to the catch.
@@ -2105,7 +2109,22 @@ export class ProtocolDiffDeleteLoadFacet {
                 );
             }
         }
-        return { loaded, errors, invalid, storeUnavailable };
+        if (namingRetired.length === 0) return { loaded, errors, invalid, storeUnavailable };
+        // There only when a row's text names a field the platform no longer adds.
+        // Answers the one line to log about the row rules, views and flows whose
+        // object does not have the field, or `undefined` when every object does.
+        // Judged when asked, not here: a package may still register its objects
+        // later in this boot, and a verdict taken now would call them absent. It
+        // reads the rows of this load from memory, never the store again.
+        const retiredFieldNotice = (): string | undefined => retiredFieldBootLine(namingRetired.flatMap((record) =>
+            storedRetiredFieldReferences(
+                {
+                    id: String(record.id ?? ''), type: pluralToSingular(record.type), name: String(record.name ?? ''),
+                    organizationId: null, packageId: record.package_id ?? null, state: 'active',
+                },
+                record.metadata, host.engine.registry,
+            )));
+        return { loaded, errors, invalid, storeUnavailable, retiredFieldNotice };
     }
 
     /** The body of `ObjectStackProtocolImplementation#findReferencesToMeta`; the method's docblock there is its contract. */

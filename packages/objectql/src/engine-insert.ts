@@ -60,6 +60,8 @@ import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
 import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from './validation/unit-code-membership.js';
+import { withRowRuns } from './unit-row-runs.js';
+import { openTransactionKind } from './open-transaction.js';
 import { homeAmountOutputs, planHomeAmounts, projectHomeAmounts, readRateSources } from './home-amount-projection.js';
 import { baseQuantityOutputs, planBaseQuantities, projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
@@ -1883,39 +1885,41 @@ export class InsertFacet {
         const afterRows = afterContexts.map((context) => ({ context }));
         const afterInStretches = runsInStretches(insertHooks, 'afterInsert', afterRows); // [#46004] as before the insert
         const storedResults = afterInStretches ? afterContexts.map((rowCtx) => rowCtx.result) : undefined;
-        if (afterInStretches) await dispatchInsertHooks(insertHooks, 'afterInsert', afterRows);
-        for (const [k, rowCtx] of afterContexts.entries()) {
-          const stored = storedResults ? storedResults[k] : rowCtx.result;
-          if (!afterInStretches) await this.triggerHooks('afterInsert', rowCtx);
-          // After the last hook, so a later one still reads what an earlier one left.
-          answerStoredRecord(rowCtx, stored, notRecords);
-          // [#7642] The 201 create body is the surface most likely to be missed
-          // on this card, and the one no read-path fix reaches: `createData`
-          // returns `engine.insert`'s value verbatim as `record`, so the
-          // companion the `beforeInsert` stamp just wrote came straight back to
-          // the client. A write has no projection to consult, so there is no
-          // "asked for it by name" case to honour — the strip is unconditional.
-          // AFTER the hook dispatch, matching the read path: `afterInsert`
-          // handlers still observe the whole stored row.
-          stripSearchCompanion(rowCtx.result);
-          // [#7823] `internal` fields are deliberately NOT stripped here. An
-          // earlier revision omitted them from this create result (#7728's
-          // "two write-response sites"), which conflated two different
-          // guarantees: "never returned on the generic data path" (the flag's
-          // sentence) and "never returned to the engine-level caller that
-          // performed the write". For `sys_session.token` those are OPPOSITE
-          // requirements — better-auth's `createWithHooks` reads the minted
-          // session row back off exactly this result, so the strip here broke
-          // `signIn`/`signUp` outright (measured: `verify signIn: no token in
-          // response`). Maintainer ruling 2026-08-13 (A-prime, #7823): the
-          // write-response strip lives at the GENERIC-DATA-PATH INGRESS —
-          // `omitInternalFieldsFromWriteResponse` in
-          // `@objectstack/metadata-protocol`, applied by every `*Data` write
-          // face and held there by a tripwire test — while engine-level write
-          // results keep the stored row whole for the privileged server-side
-          // caller that just wrote it. The generic READ path is unchanged:
-          // {@link omitInternalFields} still runs on every find/findOne.
-        }
+        await withRowRuns(afterContexts, openTransactionKind(this, opCtx.context?.transaction) !== 'none', async () => {
+          if (afterInStretches) await dispatchInsertHooks(insertHooks, 'afterInsert', afterRows);
+          for (const [k, rowCtx] of afterContexts.entries()) {
+            const stored = storedResults ? storedResults[k] : rowCtx.result;
+            if (!afterInStretches) await this.triggerHooks('afterInsert', rowCtx);
+            // After the last hook, so a later one still reads what an earlier one left.
+            answerStoredRecord(rowCtx, stored, notRecords);
+            // [#7642] The 201 create body is the surface most likely to be missed
+            // on this card, and the one no read-path fix reaches: `createData`
+            // returns `engine.insert`'s value verbatim as `record`, so the
+            // companion the `beforeInsert` stamp just wrote came straight back to
+            // the client. A write has no projection to consult, so there is no
+            // "asked for it by name" case to honour — the strip is unconditional.
+            // AFTER the hook dispatch, matching the read path: `afterInsert`
+            // handlers still observe the whole stored row.
+            stripSearchCompanion(rowCtx.result);
+            // [#7823] `internal` fields are deliberately NOT stripped here. An
+            // earlier revision omitted them from this create result (#7728's
+            // "two write-response sites"), which conflated two different
+            // guarantees: "never returned on the generic data path" (the flag's
+            // sentence) and "never returned to the engine-level caller that
+            // performed the write". For `sys_session.token` those are OPPOSITE
+            // requirements — better-auth's `createWithHooks` reads the minted
+            // session row back off exactly this result, so the strip here broke
+            // `signIn`/`signUp` outright (measured: `verify signIn: no token in
+            // response`). Maintainer ruling 2026-08-13 (A-prime, #7823): the
+            // write-response strip lives at the GENERIC-DATA-PATH INGRESS —
+            // `omitInternalFieldsFromWriteResponse` in
+            // `@objectstack/metadata-protocol`, applied by every `*Data` write
+            // face and held there by a tripwire test — while engine-level write
+            // results keep the stored row whole for the privileged server-side
+            // caller that just wrote it. The generic READ path is unchanged:
+            // {@link omitInternalFields} still runs on every find/findOne.
+          }
+        });
 
         if (notRecords.length > 0) warnInsertLeftWithoutRecord(this.logger, object, notRecords);
 

@@ -47,7 +47,7 @@ import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import * as React from 'react';
 import type { ReactNode } from 'react';
 
@@ -722,6 +722,8 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
       .getAllByTestId(/^sidebar-app-menu-row-/)
       .map((row) => row.dataset.testid);
 
+  const Address = () => <output data-testid="address">{useLocation().pathname}</output>;
+
   /** Render behind the real launcher provider, `/me/apps` answering `served`. */
   async function renderServed(served: string[], active = 'crm') {
     // The provider reads `/me/apps` once per signed-in user.
@@ -733,6 +735,7 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
       <MemoryRouter>
         <LauncherAppsProvider endpoint="/me-apps-double" fetcher={fetcher as unknown as typeof fetch}>
           <SidebarAppMenu activeAppName={active} onAppChange={vi.fn()} />
+          <Address />
         </LauncherAppsProvider>
       </MemoryRouter>,
     );
@@ -753,6 +756,22 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
       'sidebar-app-menu-row-service',
       'sidebar-app-menu-row-setup',
     ]);
+  });
+
+  it('on a desktop it goes to the home page itself, not to the app root that redirects there (objectstack#46560)', async () => {
+    apps = [CRM, WORKBENCH];
+    await renderServed(['crm', 'workbench']);
+    fireEvent.click(menu().getByTestId('sidebar-app-menu-row-workbench'));
+    expect(screen.getByTestId('address')).toHaveTextContent('/apps/com.objectstack.workbench/component/workbench/home');
+  });
+
+  it('an override with `active: false` takes neither the row nor the name of the workbench away (objectstack#46560)', async () => {
+    apps = [CRM, { ...WORKBENCH, active: false }];
+    await renderServed(['crm', 'workbench']);
+    expect(rowIds()[0]).toBe('sidebar-app-menu-row-workbench');
+    cleanup();
+    await renderServed(['crm', 'workbench'], 'com.objectstack.workbench');
+    expect(menu().getByTestId('sidebar-app-menu-row-workbench').querySelector('svg.lucide-check')).not.toBeNull();
   });
 
   it('first, and checked, inside the workbench', async () => {

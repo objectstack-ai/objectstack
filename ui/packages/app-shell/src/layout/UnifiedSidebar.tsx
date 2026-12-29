@@ -113,7 +113,7 @@ import { resolveAiApiBase } from '../hooks/aiApiBase.js';
 import { useDesignModeActive } from './designMode.js';
 import type { DesignModeAreas } from './designModeAreas.js';
 import { areaAddressesRoute, electSidebarArea, pickedArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
-import { areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAreas, type OpenAppAreas } from './appAreas.js';
+import { appMenus, areasAsDrawn, areasOnAppAddress, hasAreas, landingAreaId, visibleAppAreas, type OpenAppAreas } from './appAreas.js';
 import { pageToRemember, readAreaMemory, rememberArea } from './areaPages.js';
 import { useAreaPageScope } from './useAreaNavigation.js';
 import { usePublishOpenAppAreas } from './OpenAppAreasContext.js';
@@ -123,8 +123,15 @@ import { usePhoneAppHomeSlot } from './PhoneAppHome.js';
 import { useSidebarFooterSlot } from './sidebarFooterSlot.js';
 import { SidebarDocsNavTarget } from './sidebarDocsNavSlot.js';
 import { useSidebarSections } from '../context/SidebarSectionsProvider.js';
-import { isWorkbenchApp } from '../console/workbenchApp.js';
+import { isSwitchedOn, isWorkbenchApp } from '../console/workbenchApp.js';
 import { WorkbenchRecentSection } from './workbenchRecentRow.js';
+import { HomeAppsSection, HomeMenuHead } from './WorkbenchHomeMenu.js';
+import { HOME_ENTRY_TILE_COLORS, configurableHomeEntries, fixedHomeEntries } from './workbenchHomeMenuModel.js';
+import { groupNotifications } from './inboxGrouping.js';
+import { useDesktopHome } from '../hooks/useDesktopHome.js';
+import { useApprovalsServed } from '../hooks/useApprovalsServed.js';
+import { useLauncherApps, useServedApps } from '../hooks/useLauncherApps.js';
+import { useSharedInboxFeed, useSharedPendingApprovalRequests } from '../hooks/sharedUserFeeds.js';
 import { isAiServiceNavItem, useAiServiceState } from '../hooks/useAiService.js';
 
 /**
@@ -355,9 +362,9 @@ export function UnifiedSidebar({
   const homePath = useHomePath();
   // Filter switcher to non-hidden apps; active-app lookup spans all so
   // direct navigation to /apps/account still renders.
-  const activeApps = apps.filter((a: any) => a.active !== false && a.hidden !== true);
+  const activeApps = apps.filter((a: any) => isSwitchedOn(a) && a.hidden !== true);
   // ADR-0048 (A) — route segment may be a package id; match by it (name fallback).
-  const enabledApps = apps.filter((a: any) => a.active !== false);
+  const enabledApps = apps.filter(isSwitchedOn);
   const activeApp = matchAppBySegment(enabledApps, activeAppName || currentAppName) || activeApps[0];
   // objectstack#43614 — what this sidebar keeps per app is keyed by the app,
   // not by a name another package's app may share.
@@ -538,14 +545,24 @@ export function UnifiedSidebar({
     [activeAppKey, areaUserId, areaOrgId],
   );
 
+  // Every menu a page can be remembered for: the areas, or the one menu of an
+  // app without any (objectstack#46560). The workbench is the home, which
+  // opens on its first page.
+  const drawnMenus =
+    context === 'app' && !isWorkbenchApp(activeApp)
+      ? areas.length > 0
+        ? drawnAreas
+        : areasAsDrawn(appMenus([], readableAppNavigation), areaGates)
+      : [];
+
   // Of the entries, not the areas alone: one that is judged late (it waits for a
   // read) can be the open page's, in an area other entries had shown already.
-  const drawnEntryIds = JSON.stringify(drawnAreas.map((area) => [area.id, area.navigation.map((entry) => entry.id)]));
+  const drawnEntryIds = JSON.stringify((areas.length > 0 ? drawnAreas : drawnMenus).map((area) => [area.id, area.navigation.map((entry) => entry.id)]));
   const statePick = pickedArea(location.state);
 
   // Re-elect when the app, the entries drawn or the route changes. The
-  // current area stays while it is still visible and the page is one of its
-  // entries' (or no area's), so merely REVEALING a new area never steals the
+  // current area stays while it is still visible and holds the page or its
+  // object, or no area does (`electSidebarArea`), so merely REVEALING a new area never steals the
   // user's selection, and a user's own pick holds on a page it addresses.
   //
   // The page is remembered for the area elected here, not for the one shown a
@@ -553,8 +570,8 @@ export function UnifiedSidebar({
   React.useEffect(() => {
     const id = electArea(activeAreaId);
     setAreaChoice((prev) => (prev.appKey === activeAppKey && prev.id === id ? prev : { appKey: activeAppKey, id }));
-    const elected = drawnAreas.find((area) => area.id === id);
-    if (elected && areaRoute && activeAppKey && hasAreas(visibleAreas) && areaAddressesRoute(elected, areaRoute)) {
+    const elected = areas.length > 0 ? drawnMenus.find((area) => area.id === id) : drawnMenus[0];
+    if (elected && areaRoute && activeAppKey && areaAddressesRoute(elected, areaRoute)) {
       rememberArea(
         { userId: areaUserId, orgId: areaOrgId },
         activeAppKey,
@@ -665,8 +682,63 @@ export function UnifiedSidebar({
     return items;
   }, [t, isWorkspaceAdmin, homePath]);
 
+  // objectstack#46560 — on a desktop the workbench is the home: its menu starts
+  // with the console's own entries, then the ones the app serves, and lists the
+  // person's apps. While its menu is being designed the editor shows the app's.
+  const workbench = context === 'app' && isWorkbenchApp(activeApp);
+  const desktopHome = useDesktopHome();
+  const homeMenu = workbench && shellChrome && desktopHome && !designMode && !docsNav;
+  // The feeds the bell reads: held, and asked once for every reader of them.
+  // Asked for only where this menu shows their counts.
+  const { value: inboxMessages } = useSharedInboxFeed({ enabled: homeMenu });
+  const approvalsServed = useApprovalsServed(apps);
+  const { value: approvalPage } = useSharedPendingApprovalRequests({ enabled: homeMenu });
+  const unreadTopics = React.useMemo(
+    () => (homeMenu ? groupNotifications(inboxMessages).filter((topic) => topic.unreadCount > 0).length : 0),
+    [homeMenu, inboxMessages],
+  );
+  // A permission set that hides the workbench takes the entries it serves out
+  // of the menu; the home, its fixed entries and its apps are everybody's.
+  // Until the first answer says whether one does, none is drawn and then taken
+  // away.
+  const { pending: servedAppsPending } = useLauncherApps(apps);
+  const servesWorkbench = useServedApps(homeMenu ? [activeApp] : []).length > 0;
+  const workbenchHidden = servedAppsPending || !servesWorkbench;
+  const homeLabel = t('home.nav', { defaultValue: 'Home' });
+  const notificationsLabel = t('sidebar.notifications', { defaultValue: 'Notifications' });
+  const approvalsLabel = t('sidebar.approvals', { defaultValue: 'Approvals' });
+  // Memoised for cost only: the rows are memoised on their entries.
+  const homeMenuEntries = React.useMemo(
+    () =>
+      homeMenu
+        ? [
+            ...fixedHomeEntries({
+              segment: appAddressSegment(apps, activeApp) ?? activeApp.name,
+              labels: { home: homeLabel, notifications: notificationsLabel, approvals: approvalsLabel },
+              unread: unreadTopics,
+              approvals: approvalsServed ? approvalPage.total : null,
+            }),
+            ...(workbenchHidden ? [] : configurableHomeEntries(readableAppNavigation ?? [], visibleAreas)),
+          ]
+        : [],
+    [
+      homeMenu,
+      workbenchHidden,
+      apps,
+      activeApp,
+      homeLabel,
+      notificationsLabel,
+      approvalsLabel,
+      unreadTopics,
+      approvalsServed,
+      approvalPage.total,
+      readableAppNavigation,
+      JSON.stringify(visibleAreas.map((area) => area.id)),
+    ],
+  );
+
   // Determine which navigation to show based on context
-  const navigationItems = context === 'home' ? homeNavigation : appNavigation;
+  const navigationItems = context === 'home' ? homeNavigation : homeMenu ? homeMenuEntries : appNavigation;
   // ADR-0048 (A) — the app's one address among the full metadata list, the
   // list `/apps/SEGMENT` resolves on: its package id when that reaches this
   // app, else its name (a package's second app shares the first app's id).
@@ -709,8 +781,8 @@ export function UnifiedSidebar({
     [setSectionOpen],
   );
   const onRecentOpenChange = React.useCallback((open: boolean) => setSectionOpen('recent', open), [setSectionOpen]);
+  const onAppsOpenChange = React.useCallback((open: boolean) => setSectionOpen('apps', open), [setSectionOpen]);
   const recentLabelId = React.useId();
-  const workbench = context === 'app' && isWorkbenchApp(activeApp);
 
   // objectstack#35881 — on a phone the app's root is the app's home, its whole
   // menu: this sidebar draws its own navigation tree into the slot that page
@@ -976,12 +1048,16 @@ export function UnifiedSidebar({
              favoritesCollapsed={!sections.favorites}
              // objectstack#39946 — the workbench's Favorites follow its menu.
              favoritesPlacement={workbench ? 'end' : 'start'}
+             afterEntries={
+               homeMenu ? <HomeAppsSection apps={apps} open={sections.apps} onOpenChange={onAppsOpenChange} /> : undefined
+             }
              onFavoritesCollapsedChange={where === 'home' ? undefined : onFavoritesCollapsedChange}
              pinnedOrder={pinnedIds}
              onPinnedReorder={reorderPins}
              resolveTargetLabel={resolveNavTargetLabel}
              resolveTargetIcon={resolveNavTargetIcon}
              resolveTargetColor={resolveNavTargetColor}
+             entryTileColors={homeMenu ? HOME_ENTRY_TILE_COLORS : undefined}
              locale={language}
              onAction={dispatchNavAction}
              t={t}
@@ -1040,6 +1116,8 @@ export function UnifiedSidebar({
               // objectstack#37197 — the portal is in no app: a neutral head
               // that opens the app list, with no app checked.
               <SidebarDocsPortalMenu onAppChange={(segment) => confirmUnsavedLeave(() => onAppChange?.(segment))} gates={areaGates} />
+            ) : homeMenu ? (
+              <HomeMenuHead />
             ) : (
               <SidebarAppMenu
                 activeAppName={activeAppName ?? activeAppKey ?? activeApp.name}
@@ -1107,8 +1185,10 @@ export function UnifiedSidebar({
                none. */}
 
            {/* Recent Items — a disclosure whose state is kept (objectstack#39948).
-               The workbench lists every app's, compact (`workbenchRecentRow`). */}
-           {workbench ? (
+               The workbench lists every app's, compact (`workbenchRecentRow`);
+               its desktop menu lists none, because the home page does
+               (objectstack#46560). */}
+           {homeMenu ? null : workbench ? (
              <WorkbenchRecentSection
                apps={enabledApps}
                title={t('sidebar.recent', { defaultValue: 'Recent' })}

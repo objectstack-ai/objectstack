@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bindHooksToEngine } from '@objectstack/objectql';
 import { SysRecycleBin } from '@objectstack/platform-objects/system';
 import { bootRecordUnits, CASE, EAST, SOUTH, type RecordUnitDatabase } from './__tests__/record-unit.testkit.js';
-import { DEAL, IN_ORG, ORG, SYSTEM } from './__tests__/rule-pass.testkit.js';
+import { DEAL, IN_ORG, ORG, POSITION, SYSTEM } from './__tests__/rule-pass.testkit.js';
 import { bootUnitDatabase, DATABASES, DECLARED, declaredRule, RULE, type UnitDatabase, type UnitDatabaseOptions } from './__tests__/unit-rule-pass.testkit.js';
 import { RECORD_UNIT_HOOK_PACKAGE } from './record-unit-hooks.js';
 
@@ -190,6 +190,20 @@ for (const database of DATABASES) {
         await t.by.insert({ id: 'd1', unit_id: EAST });
         await t.evaluate(t.one, DECLARED);
         expect(await t.rowsOf(DECLARED)).toEqual([]);
+      });
+
+      it('a row that shares within the record\'s company as well: one that names a field is served by its unit, one that names a position by nothing', async () => {
+        const both = { recipient_expand_as: 'business_unit', within_record_company: true };
+        t = await bootRecordUnits(database, { recordHooks: true });
+        await t.create('sys_user_position', { id: 'p_anna', user_id: 'anna', position: POSITION, organization_id: ORG });
+        await t.unitFieldRule(both);
+        await t.rule({ id: 'srule_both', name: 'both', recipient_type: 'position', recipient_id: POSITION, ...both });
+        await t.by.insert({ id: 'd1', unit_id: EAST });
+        const rows = async () => (await t.read('sys_record_share', { source: 'rule' })).map((row) => [row.source_id, row.recipient_type, row.recipient_id]);
+        expect(await rows(), 'the save').toEqual([[RULE, 'business_unit', EAST]]);
+        await t.evaluate();
+        await t.evaluate(t.one, 'srule_both');
+        expect(await rows(), 'the whole pass').toEqual([[RULE, 'business_unit', EAST]]);
       });
     });
   });

@@ -817,7 +817,14 @@ export type {
     HomeAmountRecomputeLogger,
     HomeAmountRecomputeOptions,
 } from './home-amount-recompute.js';
-export type { HomeAmountReads, HomeAmountServing, ExchangeRateRow } from './home-amount-projection.js';
+export type {
+  HomeAmountReads,
+  HomeAmountServing,
+  ExchangeRateRow,
+  HomeCurrencyUnsetRefused,
+  HomeCurrencyUnsetWording,
+  HomeCurrencyUnsetWordingInput,
+} from './home-amount-projection.js';
 // [ADR-0158 L1, U7 R2] The explicit recompute of stored base quantities behind
 // `os migrate recompute-base-quantities`: the write's own projection over stored rows.
 export {

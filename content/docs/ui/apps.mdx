@@ -319,7 +319,8 @@ something for you…"), drawn only where the runtime serves the `ask` agent:
   label **Scope: all apps**, and the conversation is filed under *All* in the
   chat history. Opened from inside an app, the drawer keeps that app's scope.
 - **Suggested questions**, at most four chips, in this order: *Which of my tasks
-  are overdue?* while the reader has an open task past its due time; *What is
+  are overdue?* where the home page shows the person's tasks and one is past its
+  due time; *What is
   waiting for my approval?* while an approval waits on them; then the
   `suggestions` of each installed app's `ai:chat` entry, in launcher order; and,
   for an administrator who may build where the build agent is served, one
@@ -481,12 +482,11 @@ Console's app menu lists them under the app's name, and the first row of the
 sidebar reads *App / Area*.
 
 Pressing an area opens the page the person last had open in it, in this
-browser, and otherwise the first entry of the area they can open. Pressing
-another app with areas opens the area they last used there, and otherwise the
-app's [`landing`](#landing-per-audience). A page opened from a link or the
-search shows the area that holds its entry. On a phone the sheet that switches
-apps lists the areas the same way, and the app's home shows the area last used,
-else the one holding the `landing` entry, else the first.
+browser, and otherwise the first entry of the area they can open. A page opened
+from a link or the search shows the area that holds its entry. On a phone the
+sheet that switches apps lists the areas the same way, and the app's home shows
+the area last used, else the one holding the `landing` entry, else the first.
+Pressing another app is described under [Switching apps](#switching-apps).
 
 An administrator edits an area's menu where it is seen, in the Console's
 [design mode](/docs/build-without-code). The app menu then lists the areas of
@@ -905,10 +905,14 @@ inside that app is [the next section](#landing-per-audience).
    Setup or Studio. Someone whose permission sets hide the workbench, and who
    has no last app, lands here.
 
-With none of these, `/home` shows the no-apps page.
+Someone with none of these can open no app of their own and lands on the
+[workbench](#the-workbench)'s home, even where a permission set hides the
+workbench. The no-apps page at `/home` is left for a server that ships no
+workbench, or an override whose `requiredPermissions` the person lacks.
 
 Steps 2 to 5 choose among the apps the person's permission sets show: an app
-that a held set marks `hidden` is never the landing, the workbench included. On
+that a held set marks `hidden` is not among them, and a hidden workbench comes back only as
+the last resort above. On
 a phone a landing on the workbench goes on to its Home page, while its menu
 still has that entry; every other app opens on its menu.
 
@@ -916,8 +920,36 @@ still has that entry; every other app opens on its menu.
 
 The **workbench** (app `workbench`, package `com.objectstack.workbench`) is a
 platform app that the stock boot registers in every environment, beside Setup
-and Account. Its menu is Home, Approvals (where the approvals service runs),
-Tasks, Notes and People.
+and Account. It is everybody's home: an override with `active: false` does not
+switch it off. One that gives it `requiredPermissions` does withhold it from whoever
+lacks them, so leave that key off.
+
+On a desktop (a window from 1024 px wide) its left menu holds, from the top:
+
+- **Home, Notifications and Approvals** (where the approvals service runs).
+  The Console supplies these three, first and in this order, whatever an
+  override of the app says. Notifications shows how many are unread, Approvals
+  how many wait for this person.
+- **The app's own entries**: Tasks, Notes and People by default.
+- **Apps**: one row per product app the person may open. The heading folds the
+  list, as Favorites' does, and the person's choice is kept. An app with several
+  [areas](#areas) has an arrow that lists them. **All apps** below opens a panel
+  of every app they may open: a search field, the product apps, then the
+  platform's own apps (Setup, Studio) under **Platform**. Someone who may add
+  apps also finds **New blank app** and **Install from Marketplace** there.
+- **Favorites**, from every app.
+
+The home page has **Customize home** at its top right for the administrators
+who may customize the workbench: it opens the home page in Studio's page editor.
+There each of the home's blocks is a named card, **Add block** offers the ones
+the page does not have, and a saved change shows on the home once it is
+published. The home's menu is the workbench app's, under **Apps** of the same
+package in Studio. What the person opened last stands on the home
+page, beside the activity feed.
+
+In a narrower window and on a phone the menu is the app's own entries, Home and
+Approvals among them, and Home shows the product apps itself, ending in an
+**All apps** tile.
 
 - **Editable.** It carries no lock: an administrator customizes it, its menu
   included, through its paired customization package
@@ -926,16 +958,13 @@ Tasks, Notes and People.
   a menu item the platform adds to the workbench in a later version does not
   appear under the override until you add it there by hand. Deleting the
   override brings back the default app, menu and all.
-- **Hideable, with no switch that turns it off.** It declares no
+- **Its entries can be hidden, the home cannot.** It declares no
   `requiredPermissions`, so everyone is offered it.
-  `tabPermissions: { workbench: 'hidden' }` on a permission set takes it out of
-  the holders' launchers, for some people or for everyone. That is visibility,
-  not access: its URL still opens.
-- **All apps.** Home shows the person's product apps in one row that ends in an
-  **All apps** tile. The tile opens a panel of every app they may open: a search
-  field, the product apps, then the platform's own apps (Setup, Studio) under
-  **Platform**. Someone who may add apps also finds **New blank app** and
-  **Install from Marketplace** there.
+  `tabPermissions: { workbench: 'hidden' }` on a permission set takes the app's
+  own entries (Tasks, Notes, People, and any you added) out of the holders'
+  desktop menu, and the workbench out of their launchers. Home, Notifications,
+  Approvals and the apps stay. That is visibility, not access: the entries'
+  URLs still open.
 - **People.** The directory of the organization's colleagues: search by name,
   department or email address, or pick a department to list its people and those
   of every department under it. A person opens as a card beside the list with
@@ -964,9 +993,39 @@ Tasks, Notes and People.
   component, such as an announcement (`element:text`), a KPI
   (`element:number`) or a link (`element:button`), drawn as on any page, with
   its own `visibleWhen`. The menu and the workbench's other pages are untouched
-  by the override. Leaving out `workbench:start` hides the start wizard for
-  everyone; removing the override brings back the default home, wizard
+  by the override. `workbench:apps` draws below 1024 px only: on a desktop the
+  menu lists the apps, so no layout can take away the way into one.
+  `workbench:recent` draws beside `workbench:activity` on a desktop, in its own
+  place on a phone, and not at all in between, where the menu lists the recent
+  items. One more block, `workbench:tasks`, is not in the default page: add it
+  and Home lists the open tasks assigned to the person, and counts them in the
+  greeting. Leaving out `workbench:start` hides the start wizard for everyone; removing the override brings back the default home, wizard
   included.
+
+## Switching apps
+
+On a desktop or a tablet, pressing an app opens the page the person last had
+open in it, from the app menu and from the workbench alike. In the app menu the
+row says which one: *Last at "Opportunities"*, by the name of the menu entry the
+page belongs to. An app without areas remembers its last page as an app with
+areas does. An app this person has not opened yet in this browser opens on its
+[`landing`](#landing-per-audience).
+
+- What is remembered is an address, in this browser, for this person and this
+  organization. Another person who signs in on the same browser starts afresh.
+- The filters and the search of a list are part of its address and come back
+  with it. A drawer or a dialog that was open does not, and neither does a form
+  that creates or edits a record.
+- Only a page the app's menu leads to is remembered: an entry's own page, or a
+  record of an object whose list the menu holds. A view alone does not hold its
+  records.
+- A page whose menu entry moved to another area opens there.
+- When the page is not in the menu any more, or its record, dashboard, report or
+  page was deleted or is closed to the person by now, the app's landing opens
+  instead of an error.
+- The workbench is the home, so opening it always opens its first page.
+
+On a phone an app opens on its home screen, as before.
 
 ## Landing per audience
 

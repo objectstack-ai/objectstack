@@ -238,7 +238,7 @@ describe('the sidebar’s Favorites and Recent keep their open state (objectstac
     expect(favoritesButton()).toHaveAttribute('aria-expanded', 'false');
     expect(recentButton()).toHaveAttribute('aria-expanded', 'true');
     expect(within(group(recentButton())).getByRole('link', { name: /Jane Doe/ })).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem(SIDEBAR_SECTIONS_PREFERENCE_KEY)!)).toEqual([{ favorites: false, recent: true }]);
+    expect(JSON.parse(localStorage.getItem(SIDEBAR_SECTIONS_PREFERENCE_KEY)!)).toEqual([{ favorites: false, recent: true, apps: true }]);
   });
 });
 

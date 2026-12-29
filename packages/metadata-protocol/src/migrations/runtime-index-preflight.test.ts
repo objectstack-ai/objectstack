@@ -108,7 +108,7 @@ describe('kernel:ready index pre-flight (#8725)', () => {
         // index refuses. Controls: the same key in ANOTHER organization, and a
         // real user's row for the same topic and channel, are both legal.
         db.exec(`CREATE TABLE sys_notification_preference (
-            id TEXT PRIMARY KEY, organization_id TEXT, user_id TEXT, topic TEXT, channel TEXT
+            id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, user_id TEXT, topic TEXT, channel TEXT
         );`);
         const pref = db.prepare(
             'INSERT INTO sys_notification_preference (id, organization_id, user_id, topic, channel) VALUES (?,?,?,?,?)',

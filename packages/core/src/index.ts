@@ -98,6 +98,8 @@ export * from './nameable-companies.js';
 export * from './record-material-envelope.js';
 // The one place a plugin hands a boot report that no request waits for.
 export * from './after-boot.js';
+// What one boot reads many times, read once (#46671).
+export * from './boot-read-memo.js';
 export * from './beside-boot.js';
 // The async storage a kernel-lived instance gives back at teardown. Here
 // because its owners (`@objectstack/objectql`, `@objectstack/plugin-security`,
@@ -349,6 +351,10 @@ export * from './record-change-chain.js';
 // Here because the runner that opens the scope and the driver that reads it
 // share no other package.
 export * from './lock-wait-limit.js';
+
+// The runs of one bulk write take turns: one works while the others wait for an outside
+// service. Here because the engine that has the runs and the flow steps that wait share no other package.
+export { forkTurn, keepTurn, runInTurns, waitOutside, withTimeLimit, type TurnRun } from './run-turns.js';
 
 // The calls of one batch of a caller. Here because the doors that run the batch
 // and the plugin that counts for all its calls share no other package.

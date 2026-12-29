@@ -21,12 +21,19 @@ import type { Page } from '@objectstack/spec/ui';
  *    ask-AI box, and the person's apps (one row of product apps, then 「All
  *    apps」). On a phone the console moves the apps up, right under the
  *    greeting, as a grid: the same blocks, rearranged for a narrow screen.
- *  - `main` — one column the full width of the page: 「Today」 (my tasks,
- *    awaiting approval, notifications), 「Recent」 (a phone only: from 768 px
- *    up the sidebar lists the same rows), the 「Add app」 start wizard, the
+ *    From 1024 px up the home's left menu lists the apps and the console
+ *    draws no apps block (objectstack#46560).
+ *  - `main` — one column the full width of the page: 「Today」 (awaiting
+ *    approval, notifications), 「Recent」 (on a phone; from 1024 px
+ *    up it moves to the right of the activity feed, and between the two the
+ *    sidebar lists the same rows), the 「Add app」 start wizard, the
  *    builder's pending drafts, the activity feed, and the connect-an-AI-
  *    assistant card. Each block draws nothing for a caller who may not read
  *    its source.
+ *
+ * One more block is registered and left out here: `workbench:tasks`, the open
+ * tasks assigned to the person. An override that names it gets the card, and the
+ * greeting then counts the tasks (objectstack#46560).
  *
  * The block types live in the `workbench:` namespace, which the spec's own
  * component vocabulary does not claim (`component-type-vocabulary.ts`), the
