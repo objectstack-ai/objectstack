@@ -10,6 +10,9 @@
  * Those two are offered where the server serves such a rule. Where it does not, its
  * sentence stands under the list instead. A stored rule keeps its own choice on
  * screen whatever the server answers.
+ *
+ * A rule by position that is limited to the record's company shows that limit under
+ * the list where the form itself does not draw it (`CompanyLimitBox.tsx`).
  */
 
 import * as React from 'react';
@@ -27,7 +30,8 @@ import {
 import { optionDisplayLabel } from '@object-ui/core';
 import { FIELD_RECIPIENT_TYPE, SelectField, toDomProps, type FieldWidgetComponentProps } from '@object-ui/fields';
 import { SetupAccessInlineFrame, useSetupAccessWords } from '../positions/setupAccessWords.js';
-import { RECORD_UNIT_CHOICES, choiceOfRow, columnsOf } from './recipientChoice.js';
+import { CompanyLimitBox } from './CompanyLimitBox.js';
+import { POSITION, RECORD_UNIT_CHOICES, choiceOfRow, columnsOf, isCompanyLimited } from './recipientChoice.js';
 import { useShareableUnits } from './shareableObjects.js';
 
 /** The form's own minimum height for a control on a phone. */
@@ -56,11 +60,17 @@ export function RecipientKindField(props: RecipientKindProps): React.ReactElemen
 }
 
 function RecipientKindList({
-  value, onChange, field, readonly, error, className, dependentValues, onAutofill, dataSource: _dataSource, ...rest
+  value, onChange, field, readonly, error, className, dependentValues, onAutofill, dataSource, ...rest
 }: RecipientKindProps): React.ReactElement {
   const { say } = useSetupAccessWords('sharingRule');
   const units = useShareableUnits(!readonly);
   const row: Record<string, unknown> = { ...dependentValues, recipient_type: value };
+  const rule = row.id ?? null;
+  // What the rule's limit was when its kind left `position`, for the way back.
+  const left = React.useRef<{ rule: unknown; limit: unknown }>(undefined);
+  // Once a rule is seen limited its box stays, so a tick taken off can be put back.
+  const [limited, setLimited] = React.useState<{ rule: unknown }>();
+  if (isCompanyLimited(row) && limited?.rule !== rule) setLimited({ rule });
   const chosen = choiceOfRow(row);
   const answered = units !== 'loading' && units !== null ? units : undefined;
   // With no sibling writer the width could not be stored, so the choices that need it are not offered.
@@ -87,7 +97,8 @@ function RecipientKindList({
       onChange(choice);
       return;
     }
-    const { type, siblings } = columnsOf(choice, row);
+    if (value === POSITION) left.current = { rule, limit: row.within_record_company };
+    const { type, siblings } = columnsOf(choice, row, left.current?.rule === rule ? left.current.limit : undefined);
     onChange(type);
     onAutofill(siblings);
   };
@@ -120,6 +131,14 @@ function RecipientKindList({
           {group(say('groupRecord'), onRecord, 'mt-1 border-t pt-1')}
         </SelectContent>
       </Select>
+      {limited?.rule === rule && value === POSITION && onAutofill && (
+        <CompanyLimitBox
+          checked={isCompanyLimited(row)}
+          onChange={(within_record_company) => onAutofill({ within_record_company })}
+          disabled={rest.disabled}
+          dataSource={dataSource}
+        />
+      )}
       {answered?.notServed && (
         <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground" data-testid="record-unit-not-served">
           {answered.notServed}

@@ -213,7 +213,7 @@ const zhHans: CatalogWords = {
       + '（名为 `warehouse` 的数据源读取 `OS_DATASOURCE_WAREHOUSE_PASSWORD`），'
       + '`os serve` / `os start` 默认启用此方式（`OS_DATASOURCE_ENV_CREDENTIALS=on`）。',
   },
-  ssl: { title: '使用 SSL/TLS', description: '启用 TLS。证书填写在数据源级别的 `ssl` 配置块中。' },
+  ssl: { title: '使用 SSL/TLS', description: '启用 TLS。证书填写在数据源级别的 `ssl` 配置块中，须为 PEM 文本，不能是文件路径。' },
   allowPublicKeyRetrieval: {
     title: '允许获取公钥',
     description:
@@ -269,7 +269,7 @@ const zhHant: CatalogWords = {
       + '（名為 `warehouse` 的資料來源讀取 `OS_DATASOURCE_WAREHOUSE_PASSWORD`），'
       + '`os serve` / `os start` 預設啟用此方式（`OS_DATASOURCE_ENV_CREDENTIALS=on`）。',
   },
-  ssl: { title: '使用 SSL/TLS', description: '啟用 TLS。憑證填寫在資料來源層級的 `ssl` 設定區塊中。' },
+  ssl: { title: '使用 SSL/TLS', description: '啟用 TLS。憑證填寫在資料來源層級的 `ssl` 設定區塊中，須為 PEM 文字，不能是檔案路徑。' },
   allowPublicKeyRetrieval: {
     title: '允許取得公鑰',
     description:
@@ -337,7 +337,7 @@ const es: CatalogWords = {
       + 'de datos llamado `warehouse`), que `os serve` / `os start` respetan por defecto '
       + '(`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'Usar SSL/TLS', description: 'Activa TLS. Los certificados van en el bloque `ssl` del origen de datos.' },
+  ssl: { title: 'Usar SSL/TLS', description: 'Activa TLS. Los certificados van en el bloque `ssl` del origen de datos, como texto PEM, no como ruta de archivo.' },
   allowPublicKeyRetrieval: {
     title: 'Permitir la obtención de la clave pública',
     description:
@@ -400,7 +400,7 @@ const ar: CatalogWords = {
       + '(`OS_DATASOURCE_WAREHOUSE_PASSWORD` لمصدر بيانات اسمه `warehouse`)، ويعتمده `os serve` / `os start` '
       + 'افتراضيًا (`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'استخدام SSL/TLS', description: 'يفعّل TLS. توضع الشهادات في كتلة `ssl` على مستوى مصدر البيانات.' },
+  ssl: { title: 'استخدام SSL/TLS', description: 'يفعّل TLS. توضع الشهادات في كتلة `ssl` على مستوى مصدر البيانات، كنص PEM وليس كمسار ملف.' },
   allowPublicKeyRetrieval: {
     title: 'السماح بجلب المفتاح العام',
     description:
@@ -474,7 +474,7 @@ const fr: CatalogWords = {
   },
   ssl: {
     title: 'Utiliser SSL/TLS',
-    description: 'Active TLS. Les certificats se placent dans le bloc `ssl` de la source de données.',
+    description: 'Active TLS. Les certificats se placent dans le bloc `ssl` de la source de données, sous forme de texte PEM et non de chemin de fichier.',
   },
   allowPublicKeyRetrieval: {
     title: 'Autoriser la récupération de la clé publique',
@@ -546,7 +546,7 @@ const ptBR: CatalogWords = {
       + 'da fonte de dados (`OS_DATASOURCE_WAREHOUSE_PASSWORD` para uma fonte de dados chamada `warehouse`), que '
       + '`os serve` / `os start` respeitam por padrão (`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'Usar SSL/TLS', description: 'Ativa o TLS. Os certificados ficam no bloco `ssl` da fonte de dados.' },
+  ssl: { title: 'Usar SSL/TLS', description: 'Ativa o TLS. Os certificados ficam no bloco `ssl` da fonte de dados, como texto PEM, não como caminho de arquivo.' },
   allowPublicKeyRetrieval: {
     title: 'Permitir a obtenção da chave pública',
     description:
@@ -618,7 +618,7 @@ const ru: CatalogWords = {
   },
   ssl: {
     title: 'Использовать SSL/TLS',
-    description: 'Включает TLS. Сертификаты задаются в блоке `ssl` на уровне источника данных.',
+    description: 'Включает TLS. Сертификаты задаются в блоке `ssl` на уровне источника данных в виде текста PEM, а не пути к файлу.',
   },
   allowPublicKeyRetrieval: {
     title: 'Разрешить получение открытого ключа',
@@ -691,7 +691,7 @@ const de: CatalogWords = {
       + 'namens `warehouse`); `os serve` / `os start` berücksichtigen sie standardmäßig '
       + '(`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'SSL/TLS verwenden', description: 'Aktiviert TLS. Zertifikate gehören in den `ssl`-Block der Datenquelle.' },
+  ssl: { title: 'SSL/TLS verwenden', description: 'Aktiviert TLS. Zertifikate gehören als PEM-Text in den `ssl`-Block der Datenquelle, nicht als Dateipfad.' },
   allowPublicKeyRetrieval: {
     title: 'Abruf des öffentlichen Schlüssels erlauben',
     description:
@@ -756,7 +756,7 @@ const ja: CatalogWords = {
       + '（`warehouse` という名前のデータソースなら `OS_DATASOURCE_WAREHOUSE_PASSWORD`）。'
       + '`os serve` / `os start` は既定でこれに従います（`OS_DATASOURCE_ENV_CREDENTIALS=on`）。',
   },
-  ssl: { title: 'SSL/TLS を使用', description: 'TLS を有効にします。証明書はデータソースレベルの `ssl` ブロックに指定します。' },
+  ssl: { title: 'SSL/TLS を使用', description: 'TLS を有効にします。証明書はデータソースレベルの `ssl` ブロックに、ファイルパスではなく PEM テキストで指定します。' },
   allowPublicKeyRetrieval: {
     title: '公開鍵の取得を許可',
     description:
@@ -822,7 +822,7 @@ const ko: CatalogWords = {
       + '소스는 `OS_DATASOURCE_WAREHOUSE_PASSWORD`), `os serve` / `os start`는 기본적으로 이를 따릅니다'
       + '(`OS_DATASOURCE_ENV_CREDENTIALS=on`).',
   },
-  ssl: { title: 'SSL/TLS 사용', description: 'TLS를 활성화합니다. 인증서는 데이터 소스 수준의 `ssl` 블록에 넣습니다.' },
+  ssl: { title: 'SSL/TLS 사용', description: 'TLS를 활성화합니다. 인증서는 데이터 소스 수준의 `ssl` 블록에 파일 경로가 아닌 PEM 텍스트로 넣습니다.' },
   allowPublicKeyRetrieval: {
     title: '공개 키 가져오기 허용',
     description:
