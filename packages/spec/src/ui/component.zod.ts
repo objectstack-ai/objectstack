@@ -7830,7 +7830,7 @@ export const ObjectMasterDetailFormPropsSchema = lazySchema(() => strictObject({
   showSubmit: z.boolean().optional().describe('Show the submit button'),
   initialValues: z.record(z.string(), z.unknown()).optional().describe('Prefill values for the parent (create mode)'),
   initialData: z.record(z.string(), z.unknown()).optional().describe('Alternate spelling of `initialValues` the renderer also reads'),
-  taxRateField: z.string().optional().describe('Child field holding the per-line tax rate (line-items totals)'),
+  taxRateField: z.string().optional().describe('Field of the PARENT object holding the tax rate, in percent (default `tax_rate`). Where the parent form has it and a detail names an `amountField`, Subtotal, Tax and Total stand under the lines'),
 }));
 /** Author state (ADR-0122: the bare name is the author state). */
 export type ObjectMasterDetailFormProps = z.input<typeof ObjectMasterDetailFormPropsSchema>;

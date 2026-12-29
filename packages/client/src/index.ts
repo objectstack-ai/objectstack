@@ -6611,7 +6611,8 @@ export class ObjectStackClient {
     },
 
     /**
-     * Get the PDF preview of an Office file (docx, xlsx, pptx, doc, xls, ppt).
+     * Get the PDF preview of an Office file (Word, Excel, PowerPoint,
+     * OpenDocument, RTF or WPS Office).
      * Gated exactly as {@link getDownloadUrl}. The server converts the file in
      * the background and never holds the request, so the answer is one of two:
      *

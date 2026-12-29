@@ -1033,7 +1033,18 @@ the ending are always added. A character that a file name cannot hold
 (`\ / : * ? " < > |`, a line break) becomes `_`, and at most 80 characters are
 kept. When nothing usable is left, the label is used. With `template=true` it names
 the import template in the same way. It is the word a list view's and a report's
-`exportOptions` use for the same thing.
+`exportOptions` use for the same thing. Give it once: a request that carries it
+twice is refused with `400 VALIDATION_ERROR`.
+
+The `Content-Disposition` header of the answer carries the name in two forms. `filename*`
+has it in full, and browsers use that one. A client that reads only the plain
+`filename` gets an ASCII name with the same date, time and ending:
+
+- the prefix when it is ASCII, with each character other than a letter, a digit,
+  `_`, `.` and `-` as `_`: `Bills_2026-11-20261127-093017.csv`;
+- the object's API name when there is no prefix, or one with a character that is
+  not ASCII, such as `账单`: `invoice_line-20261127-093017.csv`. A template has
+  `invoice_line-template` in that place.
 
 ### `POST /data/:object/export`
 
