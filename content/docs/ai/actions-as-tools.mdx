@@ -66,7 +66,7 @@ bound to the caller's principal (the API key acts as the user):
 
 | Tool | What it does |
 |:---|:---|
-| `list_actions` | Enumerates the business actions that are **AI-exposed** (`ai.exposed: true`) **and** the caller's permissions allow — name, target object, description, whether it needs a `recordId`, whether it is destructive, its declared params, and `aiExposed: true` (the author's opt-in, attested by the bridge). An action that `run_action` would refuse for this caller whichever record it names is still listed, with `unavailable: { code, reason }`. `code` is the code `run_action` answers with: `UNAUTHENTICATED` for an `api` action whose endpoint does not accept the caller's credential (see the `api` row below); `ACTION_CONFIRMATION_REQUIRED` for an action declaring `ai.requiresConfirmation: true` listed for an AI service account; `PERMISSION_DENIED` for an `api` action whose target is an organization endpoint (inviting or removing a member, editing the organization or its teams) that the caller's membership grade in this organization (owner, admin, delegated admin) does not reach, and for an `operation: 'update'` action on an object the caller has no edit permission on; `RESOURCE_CONFLICT` for an action this deployment withholds from everyone through the feature gate it declares (on a cloud-managed environment, the invitation and membership actions the hosting organisation manages, such as inviting a member, accepting an invitation, removing a member or leaving the organization); `ACTION_DISABLED` for a packaged action an administrator turned off for this deployment. The deployment's `RESOURCE_CONFLICT` mark comes first, then `ACTION_DISABLED`: `run_action` refuses both **409** before any confirmation is asked, so for an AI service account such an action carries that mark, not `ACTION_CONFIRMATION_REQUIRED`. `reason` says why and what would let the action run, or where the change is made instead, so an agent can tell its user why it cannot run it. Nothing is hidden for these reasons, and the mark changes no run: the call is judged again when it is made. A refusal that depends on the record is not marked, because no record is named yet: a caller who may edit the object but not one particular record sees the update unmarked, and `run_action` refuses it for that record. For a person or an agent acting for one, an update that also declares `ai.requiresConfirmation: true` carries the same `PERMISSION_DENIED` mark, although a run may ask for the confirmation first: confirming it would not let it write. For an AI service account that update is marked `ACTION_CONFIRMATION_REQUIRED`, as above. A `flow` action is not marked for what its steps do: it is listed whether or not the caller may make the changes inside the flow, and `run_action` starts it, so declare `requiredPermissions` on the action to keep it from callers who may not finish it. |
+| `list_actions` | Enumerates the business actions that are **AI-exposed** (`ai.exposed: true`) **and** the caller's permissions allow. With no arguments it answers a short row for each; with an `actionName`, an `objectName` or a `namespace`, the full rows of those actions. See [Names first, then the full row](#names-first-then-the-full-row). An action that `run_action` would refuse for this caller whichever record it names is still listed, with `unavailable`: its `code` on the short row, `{ code, reason }` on the full one. `code` is the code `run_action` answers with: `UNAUTHENTICATED` for an `api` action whose endpoint does not accept the caller's credential (see the `api` row below); `ACTION_CONFIRMATION_REQUIRED` for an action declaring `ai.requiresConfirmation: true` listed for an AI service account; `PERMISSION_DENIED` for an `api` action whose target is an organization endpoint (inviting or removing a member, editing the organization or its teams) that the caller's membership grade in this organization (owner, admin, delegated admin) does not reach, and for an `operation: 'update'` action on an object the caller has no edit permission on; `RESOURCE_CONFLICT` for an action this deployment withholds from everyone through the feature gate it declares (on a cloud-managed environment, the invitation and membership actions the hosting organisation manages, such as inviting a member, accepting an invitation, removing a member or leaving the organization); `ACTION_DISABLED` for a packaged action an administrator turned off for this deployment. The deployment's `RESOURCE_CONFLICT` mark comes first, then `ACTION_DISABLED`: `run_action` refuses both **409** before any confirmation is asked, so for an AI service account such an action carries that mark, not `ACTION_CONFIRMATION_REQUIRED`. `reason` says why and what would let the action run, or where the change is made instead, so an agent can tell its user why it cannot run it. Nothing is hidden for these reasons, and the mark changes no run: the call is judged again when it is made. A refusal that depends on the record is not marked, because no record is named yet: a caller who may edit the object but not one particular record sees the update unmarked, and `run_action` refuses it for that record. For a person or an agent acting for one, an update that also declares `ai.requiresConfirmation: true` carries the same `PERMISSION_DENIED` mark, although a run may ask for the confirmation first: confirming it would not let it write. For an AI service account that update is marked `ACTION_CONFIRMATION_REQUIRED`, as above. A `flow` action is not marked for what its steps do: it is listed whether or not the caller may make the changes inside the flow, and `run_action` starts it, so declare `requiredPermissions` on the action to keep it from callers who may not finish it. |
 | `run_action` | Invokes an action by name with `{ recordId, params }`. Invocation is gated (author opt-in + capabilities); the action body then runs the app's registered logic as trusted code. |
 | `resume_run` | Continues a flow run that `run_action` answered with `status: "paused"` and a `screen`, by submitting that screen's field values as `{ runId, screenNodeId, values }`. Only the user who started the run can resume it, behind the same gates as `run_action`; an agent acting for a user through OAuth resumes only a run it started for that user. See [Completing a paused screen flow](#completing-a-paused-screen-flow). |
 
@@ -80,20 +80,73 @@ task", "convert this lead". Note the body itself runs trusted (see the warning
 above); the caller context bounds *whether* the action fires and what record it
 loads, not what the handler does internally.
 
-When an action declares a `visible` or `disabled` condition, its row in
+### Names first, then the full row
+
+A client keeps only so much of one tool answer in the conversation, and cuts the
+rest or moves it to a file. So `list_actions()` answers what an agent needs to
+choose an action, and the agent asks for the rest of the one it chose. No action
+is left out of the short list, and the app's own come before the platform's:
+
+```json
+{
+  "note": "Short rows. … Before run_action, call list_actions with the row's name as actionName …",
+  "actions": [
+    {
+      "name": "create_sales_order",
+      "objectName": "sales_order",
+      "namespace": "crm",
+      "description": "Create a sales order for an account from a list of products and quantities.",
+      "params": ["account", "lines"]
+    }
+  ],
+  "totalCount": 1
+}
+```
+
+| Member of a short row | When it is there |
+|:---|:---|
+| `name`, `objectName`, `description` | Always. `objectName` is `global` for an action on no object. |
+| `namespace` | When a package owns the action. |
+| `face` | When another row has the same `name`: pass it as `actionName` to say which one. |
+| `requiresRecord`, `requiresConfirmation` | Only when true. |
+| `params` | When it takes any: their names. |
+| `unavailable` | When `run_action` would refuse it for this caller: the `code`. |
+
+`list_actions({ actionName: 'create_sales_order' })` answers its full row. It has
+all of the above and `label`, `type`, `face`, `aiExposed: true` (the author's
+opt-in, attested by the server), `displayOnlyConditions`, the `reason` of
+`unavailable`, and for each param its `type`, `required`, `description` and
+`enum`. `actionName` takes a name or a `face`, as on `run_action`. A name bound to
+several objects answers a row for each, and `objectName` or `namespace` narrows
+it; either alone answers all of its actions. An action that is not listed for
+the caller is refused exactly as `run_action` refuses it.
+
+An app action's description is never cut. On the short list, a platform (`sys_*`)
+action's description longer than 200 characters stops after a whole sentence and
+ends in ` …`; the full row has all of it. Put what tells an agent **when** to use
+your action first, and what it takes on each param.
+
+When an action declares a `visible` or `disabled` condition, its full row in
 `list_actions` carries `displayOnlyConditions`, for example
 `displayOnlyConditions: ['visible']`. Such a condition only hides or greys the
 button and `run_action` does not check it, so an agent should read the record,
 or ask its user, before running the action on it.
 
-Each param of a row carries the JSON `type` of the value `run_action` takes:
+Each param of a full row carries the JSON `type` of the value `run_action` takes:
 `string`, `number`, `boolean`, `array` or `object`. A `repeater`, a `vector`, a
 `multiselect` and a `multiple` lookup, user, select or file param are arrays;
 an `address`, a `location` and a `composite` are objects. A `json` param takes a
 list or an object and is listed as `object`. Where the word is not enough, the
 `description` ends with what to send, such as `List of record ids`. Send the
-list or the object itself, never its JSON text: a param that takes one refuses
-the text, and a `json` param hands it to the action as text.
+list or the object itself, never its JSON text: `run_action` refuses the text
+**400** `VALIDATION_ERROR` on every param that takes one, a `json` param
+included, and says to send the value itself. Any other string is a legal value of
+a `json` param. Over REST a `json` param still accepts the text and hands it to
+the action as text.
+
+`ai.paramHints` is what a full row says of a param: its `description` takes the
+place of the param's label and help text, and its `enum` the place of its
+options.
 
 ### Describing an action for the LLM
 
@@ -302,7 +355,7 @@ same result.
 Destructive actions are too risky to let an LLM execute unattended, but locking
 them away entirely defeats agentic UX. On the open MCP path the approval step
 lives at the protocol boundary: `run_action` is annotated `destructiveHint: true`,
-and each action's per-call risk is surfaced through `requiresConfirmation` in
+and an action's per-call risk is surfaced through `requiresConfirmation: true` in
 `list_actions`, so the MCP client (Claude Desktop, Cursor, …) prompts the
 operator to approve the call before it runs. The human stays in the loop at the
 point of invocation — the meaningful control point, since the body then runs

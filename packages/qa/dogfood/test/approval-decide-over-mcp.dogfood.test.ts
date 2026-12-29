@@ -232,9 +232,10 @@ describe('an approver\'s agent decides a pending approval request over MCP (#324
   it('⭐ the approver\'s and the submitter\'s agents list the decisions, recall and resubmit, attested and asking for confirmation, and none of the other levers', async () => {
     await openRequest('listed');
     for (const [who, token] of [['approver', approver], ['submitter', submitter]] as const) {
-      const listed = await tool({ bearer: token }, 'list_actions', {});
+      const listed = await tool({ bearer: token }, 'list_actions', { objectName: REQUEST });
       expect(listed.isError, listed.text).toBe(false);
-      const onRequest = (listed.payload.actions as any[]).filter((a) => a.objectName === REQUEST);
+      const onRequest = listed.payload.actions as any[];
+      expect(onRequest.every((a) => a.objectName === REQUEST)).toBe(true);
       expect(onRequest.map((a) => a.name).sort(), `${who}'s list_actions`).toEqual(EXPOSED);
       for (const row of onRequest) {
         expect(row.aiExposed, `${row.name} is attested as exposed`).toBe(true);

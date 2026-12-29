@@ -168,6 +168,11 @@ describe('app-todo business actions over MCP (CE runtime, no service-ai)', () =>
     expect(actions.find((a) => a.name === 'todo_complete_task')?.requiresRecord).toBe(true);
     // `variant: 'danger'` is reported as requiresConfirmation in the listing.
     expect(actions.find((a) => a.name === 'todo_delete_completed')?.requiresConfirmation).toBe(true);
+    // Asked for one action by name, it answers that action's full row.
+    const full = await callMcp(bridgeFor(user), toolsCall(12, 'list_actions', { actionName: 'todo_complete_task' }));
+    expect(JSON.parse(full.result.content[0].text)).toMatchObject({
+      totalCount: 1, actions: [{ name: 'todo_complete_task', objectName: 'todo_task', type: 'script', aiExposed: true, requiresRecord: true }],
+    });
   });
 
   // ── Step 3 — run_action EXECUTES real business logic ──────────────

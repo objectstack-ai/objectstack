@@ -102,7 +102,8 @@ describe('[#28367] an OAuth-connected agent and api actions: the two flipped cel
   const runAction = (headers: Record<string, string>, actionName: string, args: Record<string, unknown> = {}) =>
     rpc(headers, 'run_action', { actionName, objectName: 'probe_fwd_thing', recordId, ...args });
   const listProbeActions = async (headers: Record<string, string>) => {
-    const r = await rpc(headers, 'list_actions', {});
+    // The full rows, which say why an action is unavailable.
+    const r = await rpc(headers, 'list_actions', { objectName: 'probe_fwd_thing' });
     expect(r.isError, JSON.stringify(r.body)).toBe(false);
     return Object.fromEntries((r.body.actions as any[]).filter((a) => a.objectName === 'probe_fwd_thing').map((a) => [a.name, a]));
   };

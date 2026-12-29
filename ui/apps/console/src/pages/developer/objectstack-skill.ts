@@ -120,8 +120,9 @@ always current even as the app evolves:
 1. \`list_objects\` — see what objects exist.
 2. \`describe_object({ objectName })\` — get an object's fields (name, type,
    required) before querying or writing it.
-3. \`list_actions\` — see what business actions you may run (each entry
-   includes its parameters and whether it needs a \`recordId\`).
+3. \`list_actions()\` — see what business actions you may run, a short row
+   each. Then \`list_actions({ actionName })\` — read one whole before you
+   run it: what each of its parameters takes.
 
 Always discover the relevant object's shape before constructing a filter or a
 create/update payload.
@@ -228,19 +229,24 @@ create/update payload.
   lists each deleted record the recycle bin kept, with its
   \`recycleBinEntryId\`; a deleted record not listed was deleted permanently.
   Over OAuth it needs both \`data:read\` and \`data:write\`.
-- **list_actions()** — list the business actions available to you (only those
-  the app author exposed to AI and your permissions allow), with each
-  action's declared parameters, whether it operates on a record, and whether
-  it is flagged destructive. An action that carries \`unavailable\` is listed
-  but \`run_action\` would refuse it for you (your credential, your role in
-  this organization, this deployment, or an administrator turned it off):
-  \`unavailable.reason\` says why and what would let it run or where to make
-  the change, so tell your human instead of calling it.
+- **list_actions({ actionName?, objectName?, namespace? })** — the business
+  actions available to you (only those the app author exposed to AI and your
+  permissions allow). With no arguments, a short row each: what the action
+  does, the names of its parameters, and \`requiresRecord\` (it operates on a
+  record) and \`requiresConfirmation\` (it is flagged destructive) only when
+  true. Name one, by its \`name\` and \`objectName\` or by its \`face\`, for its
+  full row: the type of each parameter and what to send. An action that
+  carries \`unavailable\` is listed but \`run_action\` would refuse it for you
+  (your credential, your role in this organization, this deployment, or an
+  administrator turned it off): the full row's \`unavailable.reason\` says why
+  and what would let it run or where to make the change, so tell your human
+  instead of calling it.
 - **run_action({ actionName, objectName?, recordId?, params? })** —
   invoke a business action by name. Invocation is permission-gated, but the
   action body executes the app's registered logic as trusted code (it can
   mutate data or trigger flows with the app's own authority). Pass
-  \`recordId\` for record-scoped actions and \`params\` for declared inputs;
+  \`recordId\` for record-scoped actions and \`params\` for declared inputs (a
+  list or an object as it is, never as JSON text);
   \`objectName\` only disambiguates a name shared by multiple objects. An
   action \`list_actions\` reports as \`requiresConfirmation\` may need a
   person's approval, which you cannot give: when its author declared it and

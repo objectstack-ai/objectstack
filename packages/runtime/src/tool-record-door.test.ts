@@ -821,3 +821,33 @@ describe('`expectedBinding`: the door runs only the binding the caller expects',
         expect(sameToolRecordBinding(bare, toolRecordBindingOf({ binding: { type: 'flow', name: 'f' } }) as ToolRecordBinding)).toBe(true);
     });
 });
+
+describe('[#46717] a tool record bound to an action: a `json` param refuses the text of a list, as MCP run_action does', () => {
+    const LOAD = {
+        ...scriptAction('crm_case', 'load_case'), _packageId: PAIR,
+        params: [{ name: 'payload', type: 'json' }],
+    };
+    const LOAD_TOOL: ToolRow = {
+        pkg: PAIR,
+        record: {
+            ...tool('load_it_c', { type: 'action', objectName: 'crm_case', name: 'load_case' }),
+            parameters: { type: 'object', properties: { payload: {} } },
+        },
+    };
+    const load = async (payload: unknown) => {
+        const h = harness({ tools: [LOAD_TOOL], standalone: [LOAD] });
+        return { h, res: await h.call('load_it_c', PAIR, { arguments: { payload } }) };
+    };
+
+    it('refuses the text and runs nothing; the list itself, and any other text, run', async () => {
+        const refused = await load('[{"a":1}]');
+        expect(refused.res.status).toBe(400);
+        expect(refused.res.body.error).toMatchObject({ code: 'VALIDATION_ERROR', message: expect.stringContaining('Send the list itself') });
+        expect(ran(refused.h)).toBe(0);
+        for (const payload of [[{ a: 1 }], 'a note']) {
+            const { h, res } = await load(payload);
+            expect(res.status, JSON.stringify(res.body)).toBe(200);
+            expect(h.executeAction.mock.calls[0][2].params).toMatchObject({ payload });
+        }
+    });
+});

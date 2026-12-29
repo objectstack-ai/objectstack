@@ -158,7 +158,7 @@ apply):
 'delete_records'       // Delete many by filter or id list, ≤200 per call (refused with a preview without confirm: true)
 
 // Business actions — operate the app, not just its rows
-'list_actions'         // Invokable business actions the caller may run
+'list_actions'         // Business actions the caller may run: short rows, and one's full row by name
 'run_action'           // Invoke an action by name or listed face with { recordId, params }
 'resume_run'           // Continue a run paused on a screen with { runId, values, screenNodeId }
 
@@ -207,9 +207,23 @@ in the UI). The served `SKILL.md` names those tools only under the same grant.
 flow), filtered to what the author exposed and the caller may run: only actions
 opted into the AI surface (`ai: { exposed: true }`, ADR-0011 / #2849) are
 listed, declared `requiredPermissions` (ADR-0066 D4) are enforced, and
-`sys_*`-object actions are held back fail-closed. One name bound to several
-objects is listed once per binding, and each row carries its own `face`
-(ADR-0150 D6, e.g. `sys_member-invite_user`). `run_action` resolves the action
+`sys_*`-object actions are held back fail-closed.
+
+Called with no arguments it answers one short row per action, the app's own
+before the platform's, in compact JSON: `name`, `objectName`, `namespace`,
+`description`, the names of the `params`, `requiresRecord` and
+`requiresConfirmation` when they are true, and the `code` of `unavailable`. A
+platform action's description longer than 200 characters stops after a whole
+sentence and ends in ` …`; an app's is never cut. `note` tells the model how to
+get the rest: called with an `actionName`, an `objectName` or a `namespace`, it
+answers the full rows of those actions: `label`, `type`, `face`, `aiExposed`,
+`displayOnlyConditions`, each param's `type`, `required`, `description` and
+`enum`, and `unavailable.reason`. An action it does not list for the caller is
+refused as `run_action` refuses it.
+
+One name bound to several objects is listed once per binding, and each of those
+rows carries its own `face` (ADR-0150 D6, e.g. `sys_member-invite_user`); any
+other action's face is on its full row. `run_action` resolves the action
 by name, or by a listed face as `actionName` (read back against the caller's own
 listing; a face it does not list is not found, and a face sent with an
 `objectName` or `namespace` naming another binding is refused), and dispatches
@@ -373,7 +387,9 @@ await runtime.start();
 `grantedScopes`. `McpDataBridge` is the data seam (`listObjects`,
 `describeObject`, `query`, `get`, `create`, `update`, `remove`, and the optional
 `aggregate` / `listObjectsDiagnosed`); `McpActionBridge` adds `listActions` and
-`runAction` (plus the optional `resumeRun`); `McpSkillBridge` is a single `listSkills`.
+`runAction` (plus the optional `resumeRun`, and `refuseUnlistedAction`, which
+answers a `list_actions` request for an action that is not listed as `runAction`
+would, running nothing); `McpSkillBridge` is a single `listSkills`.
 
 Also exported for hosts that render the skill surface themselves:
 `renderSkillMarkdown`, `listSkillPrompts`, `projectSkillPrompt`,

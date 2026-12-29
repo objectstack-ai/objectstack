@@ -2198,10 +2198,10 @@ resume a parked run.
 
 ### `list_actions` publishes a flow action's inputs
 
-An action's `params` in the MCP action listing come from its declared
-`params[]`. A `type: 'flow'` action rarely declares any — its input contract is
-the **target flow's `isInput` variables**, which is what the caller's `params`
-bag binds into. Those are published instead, in declaration order, carrying the
+The `params` of an action's full row in the MCP action listing (`list_actions`
+asked for it by name) come from its declared `params[]`. A `type: 'flow'` action
+rarely declares any — its input contract is the **target flow's `isInput`
+variables**, which is what the caller's `params` bag binds into. Those are published instead, in declaration order, carrying the
 `label`, `type`, `required` and select `options` of the screen field that
 collects each one. An action that declares its own `params[]` keeps them: the
 flow is read only when the action itself declares nothing.
