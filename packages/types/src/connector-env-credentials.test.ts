@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import {
     connectorEnvCredentialLine,
     connectorEnvCredentialListProblems,
+    isListableConnectorEnvCredential,
     readConnectorEnvCredentialList,
+    unlistableConnectorEnvCredentialReason,
     unlistedConnectorEnvCredentialMessage,
     unlistedConnectorEnvCredentials,
 } from './connector-env-credentials.js';
@@ -42,10 +44,41 @@ describe('OS_CONNECTOR_ENV_CREDENTIALS lists the server variables a connector ma
         const use = (ref: string) => ({ ref, connectors: ['billing'] });
         const unlisted = unlistedConnectorEnvCredentials(['CRM_KEY', 'BILLING_TOKEN', 'billing_token', 'OS_X', 'EMPTY', 'UNSET'].map(use), env);
         expect(unlisted).toEqual([use('BILLING_TOKEN')]);
-        const message = unlistedConnectorEnvCredentialMessage(unlisted[0]!, readConnectorEnvCredentialList(env));
+        const message = unlistedConnectorEnvCredentialMessage(unlisted[0]!, readConnectorEnvCredentialList(env), unlisted);
         expect(message).toContain("connector 'billing' names credential 'BILLING_TOKEN'");
-        expect(message).toMatch(/add it to the list: OS_CONNECTOR_ENV_CREDENTIALS=CRM_KEY,BILLING_TOKEN$/);
+        expect(message).toMatch(/The line with every name reported: OS_CONNECTOR_ENV_CREDENTIALS=CRM_KEY,BILLING_TOKEN$/);
         expect(message).not.toContain('dummy-value');
+    });
+
+    it('with several unlisted names, every message carries the one line that holds them all', () => {
+        const env = { OS_CONNECTOR_ENV_CREDENTIALS: 'CRM_KEY', A_TOKEN: 'v', B_TOKEN: 'v', 'JETON_\u00c9': 'v' };
+        const unlisted = unlistedConnectorEnvCredentials(['A_TOKEN', 'B_TOKEN', 'JETON_\u00c9'].map((ref) => ({ ref, connectors: ['c'] })), env);
+        const said = unlisted.map((use) => unlistedConnectorEnvCredentialMessage(use, readConnectorEnvCredentialList(env), unlisted));
+        const lines = said.map((message) => /OS_CONNECTOR_ENV_CREDENTIALS=.*$/.exec(message)?.[0]?.split('=')[1]?.split(',').sort().join());
+        expect(lines).toEqual(['A_TOKEN,B_TOKEN,CRM_KEY', 'A_TOKEN,B_TOKEN,CRM_KEY', undefined]);
+    });
+
+    it.each(['JETON_\u00c9', '3SCALE_KEY', 'My Token', '*', 'BILLING_TOKEN,OTHER_KEY'])('%j cannot be listed: the reason asks for another name, and no line is written', (ref) => {
+        expect(isListableConnectorEnvCredential(ref)).toBe(false);
+        expect(read(ref).names.has(ref)).toBe(false);
+        expect(unlistableConnectorEnvCredentialReason(ref)).toContain(`'${ref}' is a name that cannot be listed in OS_CONNECTOR_ENV_CREDENTIALS`);
+        const env = { [ref]: 'dummy-value' };
+        const unlisted = unlistedConnectorEnvCredentials([{ ref, connectors: ['billing'] }], env);
+        expect(unlisted).toHaveLength(1);
+        const message = unlistedConnectorEnvCredentialMessage(unlisted[0]!, readConnectorEnvCredentialList(env), unlisted);
+        expect(message).toContain('cannot be listed');
+        expect(message).not.toContain('OS_CONNECTOR_ENV_CREDENTIALS=');
+        expect(message).not.toContain('dummy-value');
+    });
+
+    it('a name that can be listed has no such reason, and a name the platform keeps has its own', () => {
+        expect(['BILLING_TOKEN', 'crm.key-2', '_x'].map(unlistableConnectorEnvCredentialReason)).toEqual([undefined, undefined, undefined]);
+        expect(isListableConnectorEnvCredential('OS_X')).toBe(false);
+        expect(unlistableConnectorEnvCredentialReason('OS_X')).toContain('names a setting of the platform');
+    });
+
+    it('a name every object inherits is not a set variable', () => {
+        expect(unlistedConnectorEnvCredentials([{ ref: 'constructor', connectors: ['c'] }], {})).toEqual([]);
     });
 
     it('the line keeps what is listed and drops what lists nothing', () => {

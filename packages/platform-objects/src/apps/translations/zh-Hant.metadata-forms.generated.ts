@@ -5317,7 +5317,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "auth.credentialRef": {
         label: "金鑰名稱",
-        helpText: "權杖、金鑰或密碼儲存時使用的名稱，不要填寫金鑰本身。它的值在「系統設定」的「連接器憑證」中填寫，也可以用同名的環境變數提供。"
+        helpText: "權杖、金鑰或密碼儲存時使用的名稱，不要填寫金鑰本身。它的值在「系統設定」的「連接器憑證」中填寫，也可以用維運人員列入名單的同名伺服器環境變數提供。"
       },
       "auth.vendorPublicKeyRef": {
         label: "支付寶公鑰名稱",

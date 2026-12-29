@@ -5317,7 +5317,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Nom du secret",
-        helpText: "Le nom sous lequel le jeton, la clé ou le mot de passe est enregistré, jamais le secret lui-même. Définissez sa valeur dans la configuration, sous « Identifiants des connecteurs », ou dans une variable d’environnement du même nom."
+        helpText: "Le nom sous lequel le jeton, la clé ou le mot de passe est enregistré, jamais le secret lui-même. Définissez sa valeur dans la configuration, sous « Identifiants des connecteurs », ou dans une variable d’environnement du serveur du même nom, inscrite sur la liste par l’opérateur."
       },
       "auth.vendorPublicKeyRef": {
         label: "Nom de la clé publique Alipay",

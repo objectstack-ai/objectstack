@@ -5317,7 +5317,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "Nombre del secreto",
-        helpText: "El nombre con el que se guarda el token, la clave o la contraseña, nunca el secreto en sí. Defina su valor en la configuración, en «Credenciales de conectores», o en una variable de entorno con ese nombre."
+        helpText: "El nombre con el que se guarda el token, la clave o la contraseña, nunca el secreto en sí. Defina su valor en la configuración, en «Credenciales de conectores», o en una variable de entorno del servidor con ese nombre que el operador haya incluido en la lista."
       },
       "auth.vendorPublicKeyRef": {
         label: "Nombre de la clave pública de Alipay",

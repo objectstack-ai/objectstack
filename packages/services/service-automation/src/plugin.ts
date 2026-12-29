@@ -30,7 +30,6 @@ import type { FlowParsed } from '@objectstack/spec/automation';
 import { openTransactionKind, resolvePackageScopedName, resolveTenantFieldName } from '@objectstack/objectql';
 import { MemoryLock } from '@objectstack/service-cluster';
 import { describeThrownForLog, thrownMessageText } from './thrown-cause-diagnostics.js';
-import { unreadEnvReferenceReason } from '@objectstack/spec/shared';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 import { flowCredentialClassList, flowCredentialPositions, registerFlowCredentialRedactor } from './flow-credential-projection.js';
 import { resolveFlowPrecedence, renderFlowContender, type FlowPrecedenceWinner } from './flow-precedence.js';
@@ -91,6 +90,7 @@ import {
     connectorEnvCredentialListProblems,
     readConnectorEnvCredentialList,
     rewrittenThrown,
+    unlistableConnectorEnvCredentialReason,
     unlistedConnectorEnvCredentialMessage,
     unlistedConnectorEnvCredentials,
 } from '@objectstack/types';
@@ -4737,10 +4737,11 @@ export class AutomationServicePlugin implements Plugin {
         }
         const list = readConnectorEnvCredentialList();
         const uses = [...users].map(([ref, connectors]) => ({ ref, connectors: [...connectors] }));
-        for (const use of unlistedConnectorEnvCredentials(uses)) {
+        const unlisted = unlistedConnectorEnvCredentials(uses);
+        for (const use of unlisted) {
             if (this.unlistedEnvCredentialsSaid.has(use.ref)) continue;
             this.unlistedEnvCredentialsSaid.add(use.ref);
-            ctx.logger.warn(`[Automation] ${unlistedConnectorEnvCredentialMessage(use, list)}`);
+            ctx.logger.warn(`[Automation] ${unlistedConnectorEnvCredentialMessage(use, list, unlisted)}`);
         }
     }
 
@@ -5602,7 +5603,7 @@ export class AutomationServicePlugin implements Plugin {
 
     /** [#27237] The walled refusal of a credential write to `ref` — S1 on #27230 — naming the posture. */
     private walledCredentialRefusal(posture: TenancyPosture, ref: string): Error {
-        const unread = unreadEnvReferenceReason(ref);
+        const unread = unlistableConnectorEnvCredentialReason(ref);
         return credentialDoorRefusal(
             `Connector credentials are environment-level, and this environment runs the '${posture}' tenancy posture, `
                 + 'where several organizations share it, so none is stored here. '

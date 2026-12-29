@@ -896,7 +896,7 @@ export function connectorCredentialWalledMessage(posture: TenancyPosture): strin
         `Connector credentials are environment-level, and this environment runs the '${posture}' tenancy posture, `
         + 'where several organizations share it, so this door does not store or list them here. A declarative '
         + "connector's credentialRef still resolves from a server environment variable of the same name that the operator lists "
-        + `in ${CONNECTOR_ENV_CREDENTIALS_ENV}, unless that name is a setting of the platform.`
+        + `in ${CONNECTOR_ENV_CREDENTIALS_ENV}, unless that name is a setting of the platform or one that cannot be listed.`
     );
 }
 

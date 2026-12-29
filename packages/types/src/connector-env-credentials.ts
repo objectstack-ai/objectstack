@@ -17,7 +17,7 @@
  * by `os doctor`. ⛔ Never a second parser.
  */
 
-import { isPlatformEnvName } from '@objectstack/spec/shared';
+import { isPlatformEnvName, unreadEnvReferenceReason } from '@objectstack/spec/shared';
 
 /** The server setting that lists them. */
 export const CONNECTOR_ENV_CREDENTIALS_ENV = 'OS_CONNECTOR_ENV_CREDENTIALS';
@@ -86,22 +86,57 @@ export interface ConnectorCredentialUse {
 }
 
 /**
+ * Whether the operator can list `ref`: it has the form of a listed name, and it
+ * is not the platform's own. Everything that tells a person to list a name asks
+ * this first.
+ */
+export function isListableConnectorEnvCredential(ref: string): boolean {
+    return ENV_NAME.test(ref) && !isPlatformEnvName(ref);
+}
+
+/**
+ * Why no server variable can answer `ref`, and what to do; `undefined` when the
+ * operator can list it. Never says whether a variable of that name is set. No
+ * closing full stop, so a caller can end or continue it.
+ */
+export function unlistableConnectorEnvCredentialReason(ref: string): string | undefined {
+    const unread = unreadEnvReferenceReason(ref);
+    if (unread !== undefined) return unread;
+    if (isListableConnectorEnvCredential(ref)) return undefined;
+    return `'${ref}' is a name that cannot be listed in ${CONNECTOR_ENV_CREDENTIALS_ENV}, so no connector reads a server variable of `
+        + "that name. To supply it from one, give the credential a name of letters, digits, '_', '-' and '.' that starts with a letter "
+        + "or '_', such as 'BILLING_API_TOKEN'";
+}
+
+/**
  * The uses whose variable is set on this server and not listed: what the
- * operator is told. ⛔ For the operator only (the server log, `os doctor`): it
- * says that the variable exists.
+ * operator is told. A name that cannot be listed is among them. ⛔ For the
+ * operator only (the server log, `os doctor`): it says that the variable exists.
  */
 export function unlistedConnectorEnvCredentials(
     uses: readonly ConnectorCredentialUse[],
     env: Env = processEnv(),
 ): ConnectorCredentialUse[] {
     const { names } = readConnectorEnvCredentialList(env);
-    return uses.filter(({ ref }) => !names.has(ref) && ENV_NAME.test(ref) && !isPlatformEnvName(ref) && (env[ref] ?? '') !== '');
+    return uses.filter(({ ref }) => !names.has(ref) && unreadEnvReferenceReason(ref) === undefined
+        && Object.prototype.hasOwnProperty.call(env, ref) && (env[ref] ?? '') !== '');
 }
 
-/** One unlisted use in words, with the line that lists it. For the operator. */
-export function unlistedConnectorEnvCredentialMessage(use: ConnectorCredentialUse, list: ConnectorEnvCredentialList): string {
+/**
+ * One unlisted use in words. `unlisted` is every use reported with it: the line
+ * to write lists them all, so pasting it never drops one. A name that cannot be
+ * listed gets no line. For the operator.
+ */
+export function unlistedConnectorEnvCredentialMessage(
+    use: ConnectorCredentialUse,
+    list: ConnectorEnvCredentialList,
+    unlisted: readonly ConnectorCredentialUse[],
+): string {
     const one = use.connectors.length === 1;
-    return `${one ? 'connector' : 'connectors'} ${use.connectors.map((name) => `'${name}'`).join(', ')} ${one ? 'names' : 'name'} credential `
-        + `'${use.ref}'. The environment variable '${use.ref}' is set but not listed, so it is not read. To let connectors read it, add it to the list: `
-        + connectorEnvCredentialLine(list, [use.ref]);
+    const named = `${one ? 'connector' : 'connectors'} ${use.connectors.map((name) => `'${name}'`).join(', ')} ${one ? 'names' : 'name'} credential `
+        + `'${use.ref}'. The environment variable '${use.ref}' is set but not listed, so it is not read. `;
+    const unlistable = unlistableConnectorEnvCredentialReason(use.ref);
+    if (unlistable !== undefined) return `${named}${unlistable}. Rename the variable to match.`;
+    const add = [use, ...unlisted].map(({ ref }) => ref).filter(isListableConnectorEnvCredential);
+    return `${named}To let connectors read it, list it. The line with every name reported: ${connectorEnvCredentialLine(list, add)}`;
 }

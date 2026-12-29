@@ -265,8 +265,8 @@ export type ConnectorInstanceBasicAuth = z.input<typeof ConnectorInstanceBasicAu
  */
 function inlineSecretGuidance(kind: string, secret: string): string {
   return `Not authorable on \`auth: { type: '${kind}' }\`. The ${secret} is a credential, and a connector `
-    + 'definition is stored whole and shipped with the app — put the value in the secrets layer (an '
-    + 'environment variable in the open tier) and name it with `credentialRef`.';
+    + 'definition is stored whole and shipped with the app — put the value in the secrets layer (a '
+    + 'server environment variable the operator lists, or a stored connector credential) and name it with `credentialRef`.';
 }
 
 /**

@@ -2,6 +2,7 @@
 '@objectstack/cli': minor
 '@objectstack/cloud-connection': patch
 '@objectstack/lint': patch
+'@objectstack/platform-objects': patch
 '@objectstack/runtime': patch
 '@objectstack/service-automation': minor
 '@objectstack/spec': minor
@@ -22,6 +23,8 @@ A connector's `auth.credentialRef` or `auth.vendorPublicKeyRef` is answered by t
 
 **What to change:** list the variables your connectors read. FROM `BILLING_API_TOKEN=…` alone TO the same variable and `OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN`. That restores the earlier behaviour for the names listed. Run `os doctor` before the upgrade is served: it names each connector, its variable and the line to write, and so does the server log at startup. Neither prints a value.
 
-Not affected: a value stored under Connector Credentials, a host that injects its own `credentialResolver`, and an `api` flow's `config.secretRef`.
+A name that can be listed has letters, digits, `_`, `-` and `.`, and starts with a letter or `_`. A variable with another name has to be renamed, together with the connector's reference, or its value stored under Connector Credentials.
 
-`@objectstack/types` exports `CONNECTOR_ENV_CREDENTIALS_ENV`, `readConnectorEnvCredentialList`, `connectorEnvCredentialListProblems`, `connectorEnvCredentialLine`, `unlistedConnectorEnvCredentials` and `unlistedConnectorEnvCredentialMessage`, with the types `ConnectorEnvCredentialList` and `ConnectorCredentialUse`.
+A value stored under Connector Credentials is used as before, and a host that injects its own `credentialResolver` keeps its own rule.
+
+`@objectstack/types` exports `CONNECTOR_ENV_CREDENTIALS_ENV`, `readConnectorEnvCredentialList`, `connectorEnvCredentialListProblems`, `connectorEnvCredentialLine`, `isListableConnectorEnvCredential`, `unlistableConnectorEnvCredentialReason`, `unlistedConnectorEnvCredentials` and `unlistedConnectorEnvCredentialMessage`, with the types `ConnectorEnvCredentialList` and `ConnectorCredentialUse`.

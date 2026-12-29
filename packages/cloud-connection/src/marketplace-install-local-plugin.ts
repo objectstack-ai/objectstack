@@ -499,7 +499,7 @@ import {
     type ObjectOwnerDeclaration,
     type RedeclaredOwnerFieldRefusal,
 } from '@objectstack/metadata-protocol';
-import { CONNECTOR_ENV_CREDENTIALS_ENV, resolveThrownHttpError, type ThrownHttpError } from '@objectstack/types';
+import { CONNECTOR_ENV_CREDENTIALS_ENV, resolveThrownHttpError, unlistableConnectorEnvCredentialReason, type ThrownHttpError } from '@objectstack/types';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import {
     describeSeedTally,
@@ -2118,6 +2118,7 @@ export function installedCredentialNote(refs: readonly string[], opts: { door?: 
                 + 'does not store connector credentials through the credential door.'
             : 'PUT /api/v1/automation/connectors/credential-refs/:ref, or a server environment variable of the same name '
                 + `that the operator lists in ${CONNECTOR_ENV_CREDENTIALS_ENV}.`)
+        + refs.map(unlistableConnectorEnvCredentialReason).filter((r) => r !== undefined).map((r) => ` But ${r}.`).join('')
     );
 }
 

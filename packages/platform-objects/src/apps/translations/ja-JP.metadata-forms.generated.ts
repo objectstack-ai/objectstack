@@ -5317,7 +5317,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "シークレット名",
-        helpText: "トークン、キー、パスワードを保存したときの名前。値そのものは入力しないでください。値は「セットアップ」の「コネクタ認証情報」、または同じ名前の環境変数で設定します。"
+        helpText: "トークン、キー、パスワードを保存したときの名前。値そのものは入力しないでください。値は「セットアップ」の「コネクタ認証情報」、または運用担当者がリストに登録した同じ名前のサーバー環境変数で設定します。"
       },
       "auth.vendorPublicKeyRef": {
         label: "Alipay 公開鍵の名前",

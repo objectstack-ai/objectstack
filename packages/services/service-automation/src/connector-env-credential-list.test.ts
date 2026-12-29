@@ -56,7 +56,8 @@ function fakeCrypto(): ICryptoProvider {
 
 const billing = { name: 'billing', label: 'Billing', type: 'api', provider: 'fake', providerConfig: {}, auth: { type: 'bearer', credentialRef: REF } };
 
-async function boot(opts: { credentialResolver?: CredentialResolver; posture?: string } = {}) {
+async function boot(opts: { credentialResolver?: CredentialResolver; posture?: string; refs?: readonly string[] } = {}) {
+    const connectors = opts.refs?.map((credentialRef, i) => ({ ...billing, name: `billing_${i}`, auth: { type: 'bearer', credentialRef } })) ?? [billing];
     const ql = new ObjectQL();
     engines.push(ql);
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
@@ -84,7 +85,7 @@ async function boot(opts: { credentialResolver?: CredentialResolver; posture?: s
         dependencies: ['com.objectstack.service-automation'],
         async init(ctx: any) {
             captured = ctx;
-            ctx.registerService('objectql', { registry: { listItems: (t: string) => (t === 'connector' ? [billing] : []) } });
+            ctx.registerService('objectql', { registry: { listItems: (t: string) => (t === 'connector' ? connectors : []) } });
             ctx.registerService('data', ql);
             if (opts.posture !== undefined) ctx.registerService('tenancy', { posture: opts.posture });
             ctx.getService('automation').registerConnectorProvider('fake', (pctx: ConnectorProviderContext) => {
@@ -145,7 +146,7 @@ describe('a connector reads only the server variables the operator lists', () =>
         expect((await boot()).tokens).toEqual([]);
     });
 
-    it('a host\'s own resolver keeps its own rule, and the exported one is not closed by the list', async () => {
+    it('a host\'s own resolver keeps its own rule', async () => {
         vi.stubEnv(REF, DUMMY);
         expect((await boot({ credentialResolver: defaultEnvCredentialResolver })).tokens).toEqual([DUMMY]);
     });
@@ -156,8 +157,36 @@ describe('a connector reads only the server variables the operator lists', () =>
         const { log, reload } = await boot();
         await reload();
         expect(log().split(`connector 'billing' names credential '${REF}'. The environment variable '${REF}' is set but not listed`)).toHaveLength(2);
-        expect(log()).toContain(`add it to the list: ${LIST}=OTHER_NAME,${REF}`);
+        expect(log()).toContain(`${LIST}=OTHER_NAME,${REF}`);
         expect(log()).not.toContain(DUMMY);
+    });
+
+    it('several unlisted names: the line to write holds them all', async () => {
+        const refs = [REF, 'PIN_SECOND_TOKEN'];
+        for (const ref of refs) vi.stubEnv(ref, DUMMY);
+        const { log } = await boot({ refs });
+        expect(log()).toContain(`${LIST}=${refs.join(',')}`);
+        expect(log()).not.toMatch(new RegExp(`${LIST}=${REF}(?!,)`));
+    });
+
+    it.each([`${REF},PIN_SECOND_TOKEN`, 'PIN_JETON_\u00c9', '*'])('%j cannot be listed: the reason and the log ask for another name, and neither says to list it', async (ref) => {
+        vi.stubEnv(ref, DUMMY);
+        const { engine, log, tokens } = await boot({ refs: [ref] });
+        const reason = engine.getConnectorDegradedReason('billing_0');
+        for (const said of [reason, log()]) {
+            expect(said).toContain(`'${ref}' is a name that cannot be listed in ${LIST}`);
+            expect(said).not.toMatch(new RegExp(`add .* to ${LIST}|${LIST}=`));
+        }
+        expect(log()).toContain('is set but not listed');
+        expect(reason).not.toContain('is set but');
+        expect(log()).not.toContain(DUMMY);
+        expect(tokens).toEqual([]);
+    });
+
+    it('the walled door\'s refusal says it too for a name that cannot be listed', async () => {
+        const { engine } = await boot({ posture: 'isolated', refs: ['3SCALE_KEY'] });
+        await expect(engine.setConnectorCredential({ ref: '3SCALE_KEY', value: STORED, context: ADMIN }))
+            .rejects.toMatchObject({ status: 403, message: expect.stringContaining(`'3SCALE_KEY' is a name that cannot be listed in ${LIST}`) });
     });
 
     it('a malformed entry and a platform name are said in the log, and list nothing', async () => {

@@ -13,7 +13,8 @@ import '@objectstack/spec/migrations';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { connectorEnvCredentialChecks, connectorEnvCredentialListChecks, readDotenvFiles } from './doctor.js';
+import { doctorConfig } from '../utils/__tests__/doctor-config.js';
+import Doctor, { connectorEnvCredentialChecks, connectorEnvCredentialListChecks, readDotenvFiles } from './doctor.js';
 
 const REF = 'PIN_DOCTOR_TOKEN';
 const VALUE = 'dummy-value-0001';
@@ -56,6 +57,47 @@ describe('os doctor names the server variables a connector would read and the op
     expect(connectorEnvCredentialChecks(reading(env), connectors)).toEqual([]);
     expect(connectorEnvCredentialListChecks(reading(env))).toEqual([]);
   });
+
+  it.each([`${REF},PIN_DOCTOR_OTHER`, 'PIN_JETON_\u00c9', '*'])('%j cannot be listed: the row asks for another name and gives no line', (ref) => {
+    vi.stubEnv(ref, VALUE);
+    const rows = connectorEnvCredentialChecks(reading(''), [{ name: 'billing', auth: { type: 'bearer', credentialRef: ref } }]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.message).toContain(`'${ref}' is a name that cannot be listed in OS_CONNECTOR_ENV_CREDENTIALS`);
+    expect(rows[0]!.message).not.toContain('OS_CONNECTOR_ENV_CREDENTIALS=');
+    expect(JSON.stringify(rows)).not.toContain(VALUE);
+  });
+
+  it('the command reports an installed package\'s connector and the project\'s own, with one line that holds both', async () => {
+    fs.mkdirSync(path.join(dir, 'node_modules'));
+    fs.writeFileSync(path.join(dir, '.env'), `${REF}=${VALUE}\nPIN_DOCTOR_PROJECT=${VALUE}\nOS_CONNECTOR_ENV_CREDENTIALS=PIN_*\n`);
+    const ledger = path.join(dir, '.objectstack/installed-packages');
+    fs.mkdirSync(ledger, { recursive: true });
+    fs.writeFileSync(path.join(ledger, 'com.example.pay.json'), JSON.stringify({
+      packageId: 'com.example.pay', versionId: 'v1', manifestId: 'com.example.pay', version: '1.0.0',
+      manifest: { id: 'com.example.pay', connectors: [{ name: 'installed_pay', auth: { type: 'bearer', credentialRef: REF } }] },
+      installedAt: '2026-01-01T00:00:00.000Z', installedBy: 'usr_admin',
+    }));
+    fs.writeFileSync(path.join(dir, 'objectstack.config.ts'), `export default ${JSON.stringify({
+      manifest: { id: 'com.example.app', name: 'App', version: '1.0.0', type: 'app' },
+      connectors: [{ name: 'own_billing', auth: { type: 'bearer', credentialRef: 'PIN_DOCTOR_PROJECT' } }],
+    })};\n`);
+    const said: string[] = [];
+    vi.spyOn(process, 'cwd').mockReturnValue(dir);
+    vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { said.push(a.join(' ')); });
+    vi.spyOn(process, 'exit').mockImplementation(((code?: number) => { throw new Error(`exit ${code}`); }) as never);
+    try {
+      await Doctor.run([], await doctorConfig()).catch((err: Error) => { if (!/^exit /.test(err.message)) throw err; });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    const out = said.join('\n');
+    expect(out).toContain("connector 'installed_pay' names credential");
+    expect(out).toContain("connector 'own_billing' names credential");
+    expect(out).toContain('entry 1 is not the name of an environment variable');
+    const lines = [...out.matchAll(/OS_CONNECTOR_ENV_CREDENTIALS=(\S+)/g)].map((m) => m[1]!.split(',').sort());
+    expect(lines).toEqual([['PIN_DOCTOR_PROJECT', REF], ['PIN_DOCTOR_PROJECT', REF]]);
+    expect(out).not.toContain(VALUE);
+  }, 60_000);
 
   it('a malformed entry and a platform name on the list are a warning each', () => {
     const rows = connectorEnvCredentialListChecks(reading('OS_CONNECTOR_ENV_CREDENTIALS=PIN_*,OS_PIN_SETTING\n'));

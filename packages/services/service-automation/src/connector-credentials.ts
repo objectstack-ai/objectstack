@@ -32,6 +32,7 @@ import {
     CONNECTOR_ENV_CREDENTIALS_ENV,
     readConnectorEnvCredentialList,
     rewrittenThrown,
+    unlistableConnectorEnvCredentialReason,
 } from '@objectstack/types';
 import { unreadEnvReferenceReason } from '@objectstack/spec/shared';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
@@ -531,19 +532,22 @@ export function isSuppliedByEnv(chain: ConnectorCredentialChain, ref: string): b
  * The degraded reason of an instance whose `credentialRef` no arm answers
  * for: the reference, and the places it can be set. Names the reference,
  * never a value — there is none. A name the platform owns, or a reference that is
- * no variable name, is answered with the one thing to do about it, another name: the environment is never read for it,
- * and the reason never says whether the variable is set.
+ * no variable name, is answered with the one thing to do about it, another name: the environment is never read for it.
+ * A name the operator cannot list is never offered to them to list. The reason never says whether a variable is set.
  */
 export function missingCredentialReason(ref: string, vaultWired: boolean): string {
     const unread = unreadEnvReferenceReason(ref);
     if (unread !== undefined) return unread;
-    return `credential '${ref}' is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
-        + `(PUT /api/v1/automation/connectors/credential-refs/${encodeURIComponent(ref)}) or as the environment variable `
-        + `'${ref}'${readConnectorEnvCredentialList().names.has(ref)
-            ? ''
-            : `, which is not listed: a connector reads only the server variables the operator lists, so add ${ref} to ${CONNECTOR_ENV_CREDENTIALS_ENV}`}`
-        + `${vaultWired ? ", or in the host's credential resolver" : ''}; the instance materializes once it is set, `
-        + 'with no restart';
+    const vault = vaultWired ? ", or in the host's credential resolver" : '';
+    const unset = `credential '${ref}' is not set. Set it under Setup → Integrations & Developer → Connector Credentials `
+        + `(PUT /api/v1/automation/connectors/credential-refs/${encodeURIComponent(ref)})`;
+    const unlistable = unlistableConnectorEnvCredentialReason(ref);
+    if (unlistable !== undefined) return `${unset}${vault}. ${unlistable}; the instance materializes once it is set`;
+    const listed = readConnectorEnvCredentialList().names.has(ref);
+    return `${unset} or as the environment variable '${ref}'${listed
+        ? ''
+        : `, which is not listed: a connector reads only the server variables the operator lists, so add ${ref} to ${CONNECTOR_ENV_CREDENTIALS_ENV}`}`
+        + `${vault}; the instance materializes once it is set${listed ? ', with no restart' : ''}`;
 }
 
 /**

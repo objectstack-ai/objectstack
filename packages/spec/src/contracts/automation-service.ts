@@ -1857,8 +1857,8 @@ export interface ConnectorSourcePullDatasourceResult extends ConnectorSourcePull
  * whether it is set — ⛔ never its value, which no read of this door returns.
  *
  * The chain is env → the `sys_connector_credential` row an administrator set →
- * the host's injected resolver. An environment variable of the same name wins,
- * so such a reference reports `source: 'env'` and `writable: false`. Under a
+ * the host's injected resolver. An environment variable of the same name wins when
+ * the operator lists it, so such a reference reports `source: 'env'` and `writable: false`. Under a
  * walled tenancy posture (`group` / `isolated`) the stored arm is not read, and
  * nothing is `writable`.
  */

@@ -77,7 +77,7 @@ export const connectorForm = defineMetadataForm({
               { label: 'The administrator who connects it', value: 'installer' },
             ] },
             { field: 'clientId', label: 'Client ID', type: 'text', visibleWhen: "data.type == 'oauth2' && data.clientSource != 'installer'", helpText: 'ID of the OAuth client registered with the other system.' },
-            { field: 'credentialRef', label: 'Secret name', type: 'text', visibleWhen: "data.type != null && data.type != 'none' && data.clientSource != 'installer'", helpText: 'The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as an environment variable of that name.' },
+            { field: 'credentialRef', label: 'Secret name', type: 'text', visibleWhen: "data.type != null && data.type != 'none' && data.clientSource != 'installer'", helpText: 'The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as a server environment variable of that name that the operator lists.' },
             { field: 'vendorPublicKeyRef', label: 'Alipay public key name', type: 'text', required: true, visibleWhen: "data.type == 'signed' && data.scheme == 'alipay-v3'", helpText: 'The name the Alipay public key is stored under. It is used to check Alipay\'s answers.' },
             { field: 'headerName', label: 'Header', type: 'text', visibleWhen: "data.type == 'api-key'", helpText: 'HTTP header that carries the key. Blank: X-API-Key.' },
             { field: 'paramName', label: 'Address parameter', type: 'text', visibleWhen: "data.type == 'api-key'", helpText: 'Fill this in when the system takes the key as a query parameter instead of a header.' },

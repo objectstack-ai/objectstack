@@ -5317,7 +5317,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "비밀 이름",
-        helpText: "토큰, 키 또는 비밀번호를 저장한 이름입니다. 값 자체를 넣지 마세요. 값은 설정의 “커넥터 자격 증명”에서 지정하거나 같은 이름의 환경 변수로 제공합니다."
+        helpText: "토큰, 키 또는 비밀번호를 저장한 이름입니다. 값 자체를 넣지 마세요. 값은 설정의 “커넥터 자격 증명”에서 지정하거나, 운영자가 목록에 올린 같은 이름의 서버 환경 변수로 제공합니다."
       },
       "auth.vendorPublicKeyRef": {
         label: "Alipay 공개 키 이름",

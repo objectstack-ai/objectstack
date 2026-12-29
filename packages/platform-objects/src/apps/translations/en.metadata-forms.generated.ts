@@ -5317,7 +5317,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Secret name",
-        helpText: "The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as an environment variable of that name."
+        helpText: "The name the token, key or password is stored under, never the secret itself. Set its value in Setup, under Connector Credentials, or as a server environment variable of that name that the operator lists."
       },
       "auth.vendorPublicKeyRef": {
         label: "Alipay public key name",

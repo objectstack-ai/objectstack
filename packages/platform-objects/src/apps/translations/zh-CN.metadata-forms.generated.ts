@@ -5317,7 +5317,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "密钥名称",
-        helpText: "令牌、密钥或密码保存时使用的名称，不要填写密钥本身。它的值在“系统设置”的“连接器凭据”中填写，也可以用同名的环境变量提供。"
+        helpText: "令牌、密钥或密码保存时使用的名称，不要填写密钥本身。它的值在“系统设置”的“连接器凭据”中填写，也可以用运维人员列入名单的同名服务器环境变量提供。"
       },
       "auth.vendorPublicKeyRef": {
         label: "支付宝公钥名称",

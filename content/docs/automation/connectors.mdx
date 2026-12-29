@@ -503,6 +503,12 @@ OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN,CRM_API_KEY
   the connector writes it, on Windows too. There is no wildcard
   and no prefix form: an entry such as `*` lists nothing, and the server says so
   in a line at startup.
+- **A name that can be listed** has letters, digits, `_`, `-` and `.`, and starts
+  with a letter or `_`. A variable with any other name has to be renamed, together
+  with the reference in the connector, or its value stored under Connector
+  Credentials.
+- **A listed name is open to every connector on this server**, whichever app
+  declares it, so list only variables meant for connectors.
 - **A name that is not listed behaves as an unset variable**, so a value stored
   under Connector Credentials is used. With no value at all, the connector is
   degraded with a reason that names the setting.
@@ -512,7 +518,7 @@ OS_CONNECTOR_ENV_CREDENTIALS=BILLING_API_TOKEN,CRM_API_KEY
 
 When a variable is set, a connector names it, and it is not listed, the server
 log and `os doctor` tell the operator which connector, which variable, and the
-line to write. Neither prints a value. `os doctor` sees the connectors of the
+line to write, or that the name cannot be listed. Neither prints a value. `os doctor` sees the connectors of the
 project and of its installed packages; the server log names the ones stored in
 the environment as well. What an app author reads says only that the name is not
 listed.
@@ -605,8 +611,8 @@ so a row stored before the posture changed is not read.
 
 The same resolver serves an `api` flow's start-node `config.secretRef`, the
 name of its inbound hook secret. That one goes through the injected resolver
-alone (environment variables by default, which `OS_CONNECTOR_ENV_CREDENTIALS`
-does not govern) and is read at every post rather than at boot, so a name with no value refuses each post with `503`
+alone (environment variables by default) and is read at every post rather than
+at boot, so a name with no value refuses each post with `503`
 ([Flows](/docs/automation/flows)).
 
 Inlining a secret is rejected when the stack is validated. Writing the runtime

@@ -5317,7 +5317,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Name des Geheimnisses",
-        helpText: "Der Name, unter dem Token, Schlüssel oder Passwort gespeichert ist, nie das Geheimnis selbst. Den Wert legen Sie im Setup unter „Konnektor-Anmeldedaten“ oder als gleichnamige Umgebungsvariable fest."
+        helpText: "Der Name, unter dem Token, Schlüssel oder Passwort gespeichert ist, nie das Geheimnis selbst. Den Wert legen Sie im Setup unter „Konnektor-Anmeldedaten“ oder als gleichnamige Umgebungsvariable des Servers fest, die der Betreiber freigegeben hat."
       },
       "auth.vendorPublicKeyRef": {
         label: "Name des öffentlichen Alipay-Schlüssels",

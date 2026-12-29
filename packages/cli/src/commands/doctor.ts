@@ -439,10 +439,11 @@ function connectorCredentialUses(connectors: readonly unknown[]): ConnectorCrede
 export function connectorEnvCredentialChecks(reading: DotenvReading, connectors: readonly unknown[]): HealthCheckResult[] {
   return withDotenvOverlay(reading, () => {
     const list = readConnectorEnvCredentialList();
-    return unlistedConnectorEnvCredentials(connectorCredentialUses(connectors)).map((use) => ({
+    const unlisted = unlistedConnectorEnvCredentials(connectorCredentialUses(connectors));
+    return unlisted.map((use) => ({
       name: 'Connector credentials',
       status: 'warning' as const,
-      message: unlistedConnectorEnvCredentialMessage(use, list),
+      message: unlistedConnectorEnvCredentialMessage(use, list, unlisted),
     }));
   });
 }
@@ -2534,14 +2535,12 @@ export default class Doctor extends Command {
     results.push(...installedPackageLedgerChecks(ledgerReading));
     results.push(...installedPackageReservedMarkerChecks(ledgerReading.entries));
 
-    // The server variables a connector would read and the operator has not
-    // listed: the installed packages' here, the project's own below, once its
-    // config is loaded.
     results.push(...connectorEnvCredentialListChecks(dotenvReading));
-    results.push(...connectorEnvCredentialChecks(
-      dotenvReading,
-      ledgerReading.entries.flatMap((entry: any) => (Array.isArray(entry?.manifest?.connectors) ? entry.manifest.connectors : [])),
-    ));
+    // The connectors whose server variables are judged below, in one report so
+    // its line to write is whole: the installed packages' here, the project's own
+    // added once its config is loaded.
+    const namedConnectors: unknown[] = ledgerReading.entries
+      .flatMap((entry: any) => (Array.isArray(entry?.manifest?.connectors) ? entry.manifest.connectors : []));
 
     // Display environment results
     let hasErrors = false;
@@ -2646,11 +2645,7 @@ export default class Doctor extends Command {
         // untouched, and a stack with no `packages[]` has nothing to fold.
         const config: any = authoringRuleUnionStack(normalizeStackInput(rawConfig as Record<string, unknown>));
 
-        // The server variables the project's own connectors would read and the operator has not listed.
-        for (const row of connectorEnvCredentialChecks(dotenvReading, Array.isArray(config.connectors) ? config.connectors : [])) {
-          hasWarnings = true;
-          renderHealthCheckResult(row, flags.verbose);
-        }
+        if (Array.isArray(config.connectors)) namedConnectors.push(...config.connectors);
 
         // Protocol drift: installed platform outside the range the app declares.
         printStep('Checking platform protocol version...');
@@ -2852,7 +2847,13 @@ export default class Doctor extends Command {
         printSuccess('Deprecation scan      No deprecated patterns found');
       }
     }
-    
+
+    // The server variables a connector would read and the operator has not listed.
+    for (const row of connectorEnvCredentialChecks(dotenvReading, namedConnectors)) {
+      hasWarnings = true;
+      renderHealthCheckResult(row, flags.verbose);
+    }
+
     console.log('');
     
     // Summary

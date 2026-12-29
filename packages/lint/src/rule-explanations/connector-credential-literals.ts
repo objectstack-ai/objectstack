@@ -17,8 +17,8 @@ export const CONNECTOR_CREDENTIAL_LITERAL_EXPLANATION: RuleExplanation = {
       'credential in one of them is still stored in metadata, carried by every build artifact and ' +
       'source checkout of the stack, and rotated only by editing metadata.',
     'The supported home for an outbound credential is the connector\'s own `auth`, whose ' +
-      '`credentialRef` names a secrets-layer reference resolved when the instance materializes (an ' +
-      'environment variable in the open tier) and never stored in metadata (ADR-0097 §3). The `rest` ' +
+      '`credentialRef` names a secrets-layer reference resolved when the instance materializes (a ' +
+      'server environment variable the operator lists, or a stored connector credential) and never stored in metadata (ADR-0097 §3). The `rest` ' +
       'provider and an `mcp` http transport send the resolved credential themselves, so a header ' +
       'literal moves by shape: an `Authorization` bearer value to `auth: { type: \'bearer\', credentialRef }`, ' +
       'a key header to `{ type: \'api-key\', headerName, credentialRef }`, a Basic pair to ' +
