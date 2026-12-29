@@ -69,6 +69,7 @@ import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits, touches
 import { withRowRuns } from './unit-row-runs.js';
 import { openTransactionKind } from './open-transaction.js';
 import { homeAmountsTouched, projectHomeAmounts, settleBulkHomeAmounts, type HomeAmountServing } from './home-amount-projection.js';
+import { currencyDigitsOver } from './stored-currency-rounding.js';
 import { projectBaseQuantitiesOntoPatch } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
 import { assertFollowedCurrencyCodesUnchanged, parentCurrencyLockReads, touchesFollowedCurrencyCode } from './record-currency-parent-lock.js';
@@ -726,6 +727,8 @@ export class UpdateFacet {
          },
          optionLabelsFor: (plan) => declaredOptionLabels(updateSchema, plan),
          workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
+         // [#46822] Before the hooks. The passes after them read through the write's one serving (`storedServing`).
+         currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, this.homeAmountServing(opCtx.context), (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
          // [#46052] Every row this write computes over is the driver's own read, by id or by predicate.
          blanks: storedExpressionPlan.length === 0 ? undefined : storedRowBlanks(updateSchema),
        };
@@ -1921,6 +1924,10 @@ export class UpdateFacet {
                // throw of the computation is (`computed-write-steps.ts`).
                const converted: Record<string, unknown> = {};
                let homeServing: HomeAmountServing | undefined;
+               const storedServing: StoredExpressionServing = {
+                 ...storedExpressionServing,
+                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= this.homeAmountServing(opCtx.context), (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+               };
                const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
                    if (homeAmounts.length > 0) {
                        homeServing ??= this.homeAmountServing(opCtx.context);
@@ -1941,7 +1948,7 @@ export class UpdateFacet {
                const compute = async (plan: FormulaPlanEntry[]): Promise<void> => {
                    if (plan.length === 0) return;
                    const patch = hookContext.input.data as Record<string, unknown>;
-                   const [computed] = await computeStoredExpressions(plan, [{ ...priorRecord, ...patch }], opCtx.context, storedExpressionServing);
+                   const [computed] = await computeStoredExpressions(plan, [{ ...priorRecord, ...patch }], opCtx.context, storedServing);
                    replaced.push(...replacedStoredExpressionFields(plan, suppliedValues, patch, [computed!]));
                    applyStoredExpressionsToPatch(patch, computed!, priorRecord);
                };
@@ -2472,6 +2479,10 @@ export class UpdateFacet {
                // the matched rows would come out different.
                const matchedRows = async () => ((await readPriorRows()) ?? []).filter((row) => row != null && typeof row === 'object');
                let homeServing: HomeAmountServing | undefined;
+               const storedServing: StoredExpressionServing = {
+                 ...storedExpressionServing,
+                 currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing ??= this.homeAmountServing(opCtx.context), (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
+               };
                const convert = async ({ homeAmounts, baseQuantities }: Conversions): Promise<void> => {
                    const homePatch = hookContext.input.data as Record<string, unknown>;
                    const touched = homeAmountsTouched(homeAmounts, homePatch);
@@ -2506,8 +2517,8 @@ export class UpdateFacet {
                    if (plan.length === 0) return;
                    const matched = await matchedRows();
                    const patch = hookContext.input.data as Record<string, unknown>;
-                   const before = await computeStoredExpressions(plan, matched, opCtx.context, storedExpressionServing);
-                   const after = await computeStoredExpressions(plan, matched.map((row) => ({ ...row, ...patch })), opCtx.context, storedExpressionServing);
+                   const before = await computeStoredExpressions(plan, matched, opCtx.context, storedServing);
+                   const after = await computeStoredExpressions(plan, matched.map((row) => ({ ...row, ...patch })), opCtx.context, storedServing);
                    const settled = settleBulkStoredExpressions(plan, patch, before, after, object);
                    replaced.push(...replacedStoredExpressionFields(plan, suppliedValues, patch, matched.map((row) => ({ ...row, ...settled }))));
                    hookContext.input.data = settled as any;

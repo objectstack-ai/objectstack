@@ -40,6 +40,7 @@ import { SEARCHABLE_ENUM_TYPES, SEARCHABLE_TEXTUAL_TYPES } from './search-filter
 import { ExpressionEngine, analyzeRelationshipTraversals, formulaReadOrder, isUnparseableDate } from '@objectstack/formula';
 import type { EvalError, EvalOptionLabels, EvalPermissions } from '@objectstack/formula';
 import { declaredOptionLabels, planCallsOptionLabel } from './formula-option-labels.js';
+import { roundToCurrency, storedCurrencyInputOf, storedCurrencySourceOf, type CurrencyDigits, type StoredCurrencySource } from './stored-currency-rounding.js';
 import { planWorkCalendarNeeds, type FormulaWorkCalendars } from './formula-work-calendars.js';
 import { ASSEMBLED_VIEW_ITEMS_KEY, AssembledViewArtifactSchema, isAggregatedViewContainer, isViewContainerShaped } from '@objectstack/spec';
 import type { Expression } from '@objectstack/spec';
@@ -1478,6 +1479,8 @@ export interface FormulaPlanEntry {
    * 2026-12-27). A `formula` entry never carries it: its hop is the reader's.
    */
   stored?: true;
+  /** [#46822] Set on a stored entry that is a `currency` field: the currency its value is rounded to. */
+  currency?: StoredCurrencySource;
 }
 
 /**
@@ -3149,6 +3152,8 @@ function applyFormulaPlan(
    * evaluation), where such a formula then reads `null` and says why.
    */
   workCalendars?: FormulaWorkCalendars,
+  /** [#46822] The decimal places a stored amount is rounded to; absent on a read, which rounds no amount. */
+  currencyDigits?: CurrencyDigits,
 ): void {
   if (!plan.length) return;
   const now = new Date();
@@ -3194,7 +3199,7 @@ function applyFormulaPlan(
         ? { ok: false as const, error: { kind: 'runtime' as const, message: UNPARSEABLE_DATE_FAULT } }
         : evaluated;
       if (r.ok) {
-        rec[fp.name] = roundFormulaValue(r.value, fp.scale);
+        rec[fp.name] = roundToCurrency(roundFormulaValue(r.value, fp.scale), currencyDigits?.(fp, rec));
         continue;
       }
       // [#22019] The answer stays `null` — a formula that cannot be computed
@@ -3420,7 +3425,7 @@ function planStoredExpressions(schema: any): FormulaPlanEntry[] {
   const plan: FormulaPlanEntry[] = [];
   for (const [name, def] of Object.entries(fields as Record<string, any>)) {
     if (def && typeof def === 'object' && def.type !== 'formula' && def.expression) {
-      plan.push({ ...formulaPlanEntry(name, def, fields), stored: true });
+      plan.push({ ...formulaPlanEntry(name, def, fields), stored: true, currency: storedCurrencySourceOf(def, fields) });
     }
   }
   return inReadOrder(plan);
@@ -3470,8 +3475,19 @@ function inReadOrder(plan: FormulaPlanEntry[]): FormulaPlanEntry[] {
 const storedExpressionReadsCache = new Map<string, ReadonlySet<string> | null>();
 const STORED_EXPRESSION_READS_CACHE_CAP = 512;
 
-/** The `record.<field>` names one plan entry reads, or `null` when the platform's member reader cannot say. */
+/**
+ * The names of the record's fields one plan entry's value depends on, or `null`
+ * when the platform's member reader cannot say: the ones its expression reads
+ * and [#46822] the one that says which currency an amount is rounded to.
+ */
 function storedExpressionReads(entry: FormulaPlanEntry): ReadonlySet<string> | null {
+  const reads = expressionReads(entry);
+  const code = storedCurrencyInputOf(entry.currency);
+  return reads === null || code === undefined ? reads : new Set([...reads, code]);
+}
+
+/** The `record.<field>` names an entry's expression reads, or `null` when the platform's member reader cannot say. */
+function expressionReads(entry: FormulaPlanEntry): ReadonlySet<string> | null {
   const expr = entry.expression as { dialect?: string; source?: unknown } | undefined;
   if (!expr || (expr.dialect !== undefined && expr.dialect !== 'cel') || typeof expr.source !== 'string') return null;
   const hit = storedExpressionReadsCache.get(expr.source);
@@ -3555,6 +3571,8 @@ interface StoredExpressionServing {
    * (`storedRowBlanks`) or one that came through a read (`readRowBlanks`).
    */
   blanks: Record<string, true> | undefined;
+  /** [#46822] The decimal places each amount of `plan` is rounded to on each of `records` (`currencyDigitsOver`). */
+  currencyDigitsFor: (plan: FormulaPlanEntry[], records: ReadonlyArray<Record<string, unknown>>) => Promise<CurrencyDigits | undefined>;
 }
 
 /**
@@ -3584,6 +3602,7 @@ async function computeStoredExpressions(
   applyFormulaPlan(
     plan, scratch, execCtx, await serving.permissionsFor(plan, scratch), serving.onFault,
     await serving.relatedFor?.(plan, scratch, images), serving.optionLabelsFor?.(plan), await serving.workCalendarsFor?.(plan, scratch),
+    await serving.currencyDigitsFor(plan, scratch),
   );
   return scratch.map((row) => {
     const values: Record<string, unknown> = {};

@@ -2,6 +2,8 @@
 // to `./grid-field/GridFieldWidget.tsx`, and every import of `./GridField.js`
 // still lands here (objectstack#36102).
 import React from 'react';
+import { divideToPlaces, formatScaledDecimal, toScaledDecimal } from '@objectstack/formula';
+import { CURRENCY_FRACTION_DIGITS } from '@objectstack/spec/browser-safe';
 import type { InlineGridColumn } from '@objectstack/spec/data';
 import { evalFieldPredicate, evaluateExpressionDefault, readsOnlyOwnFields, recordFieldsRead, type FieldRulePredicate } from '@object-ui/core';
 import { resolveFieldCurrency, currencyFractionDigits } from '../currency.js';
@@ -520,8 +522,9 @@ function columnCurrency(tenantCurrency: string | undefined): string | undefined 
 }
 
 /**
- * The fraction width of a `currency` column (objectui#10355) — the ONE
- * decision behind both its stored computed value and its display.
+ * The fraction width a `currency` column is shown at (objectui#10355). The
+ * value a computed one stores is {@link storedValue}'s: the same digits, except
+ * for a code CLDR does not list, which is shown at two decimals and stored whole.
  *
  * 1. The resolved currency's CLDR fraction digits (0 for JPY, 2 for USD, 3 for
  *    KWD), from `currencyFractionDigits`, the helper every currency face
@@ -545,24 +548,34 @@ export function currencyWidth(currency: string | undefined): number | undefined 
 }
 
 /**
- * The fraction width a computed cell's STORED value is rounded to.
+ * A computed cell's value as the save stores it.
  *
- * - `currency` — {@link currencyWidth}; with no resolved currency the value is
- *   stored as computed. The column's `scale` is not read (objectui#10783).
- * - every other type — the column's declared `scale`, unrounded when absent
- *   (unchanged).
+ * - `currency` — rounded once, half away from zero, to its currency's decimal
+ *   places: the server's rule for a stored computed amount
+ *   (`stored-currency-rounding.ts` in `@objectstack/objectql`,
+ *   objectstack#46822), with the same arithmetic and the same table, so the
+ *   value sent is the value stored. With no currency, or a code the table does
+ *   not list (a `fixed` business code), it stays as computed; what the cell
+ *   shows is {@link currencyWidth}'s. The column's `scale` is not read
+ *   (objectui#10783).
+ * - every other type — rounded to the column's declared `scale`, as computed
+ *   when absent.
  *
  * No clamp to the engine's `toFixed` ceiling: the objectui#10071 one retired at
  * the objectui#9808 SUNSET (objectui#11073), since `@objectstack/spec` 17.5.0
  * refuses a `scale` above 100 at the declaration.
  */
-function storedFractionScale(
+function storedValue(
+  value: number,
   c: GridColumn,
   tenantCurrency: string | undefined,
   columnCurrencies?: ColumnCurrencies,
-): number | undefined {
-  if (c.type !== 'currency') return c.scale;
-  return currencyWidth(currencyOfColumn(c, tenantCurrency, columnCurrencies));
+): number {
+  if (c.type !== 'currency') return c.scale == null ? value : Number(value.toFixed(c.scale));
+  const code = currencyOfColumn(c, tenantCurrency, columnCurrencies) ?? '';
+  const exact = toScaledDecimal(value);
+  if (!exact || !Object.prototype.hasOwnProperty.call(CURRENCY_FRACTION_DIGITS, code)) return value;
+  return Number(formatScaledDecimal(divideToPlaces(exact, { digits: 1n, scale: 0 }, CURRENCY_FRACTION_DIGITS[code]!)));
 }
 
 /**
@@ -697,7 +710,7 @@ function workedOutCell(c: GridColumn, row: Row, columns: readonly GridColumn[]):
  *
  * @param tenantCurrency the tenant's default currency (`useLocalization()`),
  *   the resolver's last step for a `currency` column — see
- *   {@link storedFractionScale}.
+ *   {@link storedValue}.
  */
 export function computeRow(
   columns: GridColumn[],
@@ -718,8 +731,7 @@ export function computeRow(
     if (v === undefined && before && reads.every((name) => sameValue(before[name] ?? null, next[name] ?? null))) continue;
     if (v === undefined || (v === null && reads.some((name) => awaits.has(name)))) awaits.add(c.name);
     else awaits.delete(c.name);
-    const scale = storedFractionScale(c, tenantCurrency, columnCurrencies);
-    next[c.name] = typeof v === 'number' && scale != null ? Number(v.toFixed(scale)) : v ?? null;
+    next[c.name] = typeof v === 'number' ? storedValue(v, c, tenantCurrency, columnCurrencies) : v ?? null;
   }
   if (awaits.size > 0 || awaitsSave(row).length > 0) Object.assign(next, { [AWAITS_SAVE]: [...awaits] });
   return next;

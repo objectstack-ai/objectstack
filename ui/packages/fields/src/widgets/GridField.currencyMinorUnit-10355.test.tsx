@@ -74,6 +74,17 @@ describe('computeRow stores a computed currency cell at its currency minor unit 
     expect(next.amount).toBe(3 * 1.2345);
   });
 
+  // objectstack#46822: the server's rule, so that the value sent is the one stored.
+  // `(1.005).toFixed(2)` is '1.00'.
+  it('halves go away from zero, on the decimal the number spells', () => {
+    const at = (unit_price: number, currency: string) => computeRow([amountColumn()], { quantity: 1, unit_price }, currency).amount;
+    expect([at(1.005, 'USD'), at(-1.005, 'USD'), at(2.5, 'JPY'), at(-2.5, 'JPY')]).toEqual([1.01, -1.01, 3, -3]);
+  });
+
+  it('a code with no known decimal places (BTC): stored as computed, as the server stores it', () => {
+    expect(computeRow([amountColumn()], { quantity: 1, unit_price: 0.00012345 }, 'BTC').amount).toBe(0.00012345);
+  });
+
   it('number control: a computed number column with no `scale` stays unrounded', () => {
     const next = computeRow([amountColumn({ type: 'number' })], { quantity: 3, unit_price: 1.2345 }, 'JPY');
     expect(next.amount).toBe(3 * 1.2345);

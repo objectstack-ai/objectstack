@@ -49,6 +49,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { EvalOptionLabels } from '@objectstack/formula';
 import { declaredOptionLabels, readerOptionLabels } from './formula-option-labels.js';
 import { readRowBlanks } from './declared-fields.js';
+import { currencyDigitsOver } from './stored-currency-rounding.js';
 import { SECURITY_SERVICE_SOURCE_SLOT, applyFormulaPlan, computeStoredExpressions, planFormulaProjection, planStoredExpressions, undeclaredRelatedFields } from './engine-top-level.js';
 import type {
   FieldOwnedFileReadAuthorizer, FormulaFaultSink, FormulaPlanEntry, FormulaRelated, HeldFileResolver,
@@ -458,6 +459,7 @@ export class SecurityResolversFacet {
   static async computeStoredExpressionsOver(this: Pick<SecurityResolversHost, '_registry' | 'formulaFaultSink' | 'permissionResolution' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'facade'>, object: string, rows: ReadonlyArray<Record<string, unknown>>, context?: ExecutionContext, onFault?: (field: string, message: string) => void): Promise<Array<Record<string, unknown>>> {
     const schema = this._registry.getObject(object);
     const resolution = this.permissionResolution(context);
+    const home = this.facade.homeAmountReadsFor(context);
     return computeStoredExpressions(planStoredExpressions(schema), rows, context, {
       permissionsFor: (plan, records) => this.resolveFormulaPermissions(object, plan, records, context, resolution),
       onFault: onFault ? (field, error) => onFault(field, error.message) : this.formulaFaultSink(object),
@@ -465,6 +467,7 @@ export class SecurityResolversFacet {
       optionLabelsFor: (plan) => declaredOptionLabels(schema, plan),
       workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, context),
       blanks: readRowBlanks(schema),
+      currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, home.serving, home.organizationOf),
     });
   }
 

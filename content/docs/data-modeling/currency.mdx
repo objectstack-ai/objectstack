@@ -45,6 +45,25 @@ Nothing turns multi-currency on for an organization or a deployment: declaring
 `currencyMode: 'record'` on a field is the switch, and the field is the only place it
 applies.
 
+## Computed amounts
+
+A `currency` field that declares an
+[`expression`](/docs/data-modeling/field-types#expression-on-a-stored-field) is computed and
+stored on every write. The value is rounded once, half away from zero, to its currency's
+decimal places as CLDR gives them, the same rule as [the home amount](#what-a-write-stores),
+and then stored: a line of 1.05 × 1.05 in USD stores `1.1`, not `1.1025`. What is stored,
+shown, summed by a roll-up and exported is one amount, so a total is the sum of the printed
+lines.
+
+- The currency is the field's own: its `fixed` code, the code on the record (or on the parent
+  it follows), or the organization's currency for `dynamic`.
+- With no currency known, nothing is rounded. A `fixed` code outside the CLDR list, such as
+  `BTC`, has no known decimal places, so its amounts are stored as computed too.
+- An amount a person or a client sends is not rounded. Only a computed one is.
+- A record stored before this rule keeps its longer value until it is saved again.
+  [`os migrate stored-expressions`](/docs/deployment/cli) with
+  `--changed` counts such records, and with `--changed --apply` it rewrites them.
+
 ## The record mode
 
 ### The code field

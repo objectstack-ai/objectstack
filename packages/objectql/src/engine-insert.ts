@@ -63,6 +63,7 @@ import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from '
 import { withRowRuns } from './unit-row-runs.js';
 import { openTransactionKind } from './open-transaction.js';
 import { homeAmountOutputs, planHomeAmounts, projectHomeAmounts, readRateSources } from './home-amount-projection.js';
+import { currencyDigitsOver } from './stored-currency-rounding.js';
 import { baseQuantityOutputs, planBaseQuantities, projectBaseQuantitiesOntoRows } from './base-quantity-projection.js';
 import { planComputedSteps, type Conversions } from './computed-write-steps.js';
 import { stripSearchCompanion } from './search-companion.js';
@@ -632,6 +633,8 @@ export class InsertFacet {
         }), opCtx.context),
         optionLabelsFor: (plan) => declaredOptionLabels(this._registry.getObject(object), plan),
         workCalendarsFor: (plan, records) => formulaWorkCalendarsFor(this.facade, plan, records, opCtx.context),
+        // [#46822] Before the hooks. The pass after them reads through the write's one serving, below.
+        currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, this.homeAmountServing(opCtx.context), (row) => ObjectQL.homeAmountOrganizationOf(row, opCtx.context)),
         // [#46052] A field this create leaves out is stored empty, so the expression reads it as `null`.
         blanks: storedExpressionPlan.length === 0 ? undefined : insertRowBlanks(keySchema, [
           ...homeAmountOutputs(planHomeAmounts(keySchema)), ...baseQuantityOutputs(planBaseQuantities(keySchema)),
@@ -1362,7 +1365,7 @@ export class InsertFacet {
             .map((row, i) => (rowErrors[i] === undefined && row != null && typeof row === 'object' ? i : -1))
             .filter((i) => i >= 0);
           const computed = await computeStoredExpressions(
-            plan, liveIndexes.map((i) => rows[i] as Record<string, unknown>), opCtx.context, storedExpressionServing,
+            plan, liveIndexes.map((i) => rows[i] as Record<string, unknown>), opCtx.context, storedServing,
           );
           liveIndexes.forEach((i, k) => {
             const row = rows[i] as Record<string, unknown>;
@@ -1389,6 +1392,9 @@ export class InsertFacet {
         const homeServing = this.homeAmountServing(opCtx.context);
         const unitOrganizationOf = (row: Record<string, unknown>) =>
           ObjectQL.homeAmountOrganizationOf(row, opCtx.context, derivedOrganizationId);
+        const storedServing: StoredExpressionServing = {
+          ...storedExpressionServing, currencyDigitsFor: (plan, records) => currencyDigitsOver(plan, records, homeServing, unitOrganizationOf),
+        };
         const readUnitRows = organizationUnitRowsOf({ _registry: this._registry, find: (o, q) => this.facade.find(o, q as never) }, opCtx.context as Record<string, unknown> | undefined);
         // [ADR-0144 D2, amended] A child amount that follows its parent's code
         // reads it from the parent: ONE read per master_detail for the whole
@@ -1660,7 +1666,7 @@ export class InsertFacet {
             // [#45535] One row is computed again after each collision; a batch is judged below, row by row.
             if (!isBatch) awaitedRequirements?.judge(row);
           };
-          return { plan, execCtx: opCtx.context, serving: storedExpressionServing, recomputed };
+          return { plan, execCtx: opCtx.context, serving: storedServing, recomputed };
         })();
         const issueThroughDriver = driverOwnsAutonumber && autonumberReaders !== undefined
           && typeof (driver as any)?.issueAutonumbers === 'function';
