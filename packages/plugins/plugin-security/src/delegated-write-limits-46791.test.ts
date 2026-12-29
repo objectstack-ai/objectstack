@@ -16,8 +16,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { MOVE_OWNING_COMPANY } from '@objectstack/core';
 import {
-  boot, CUSTOMER, DEAL, ELSEWHERE, FAR, KINDS, LOOSE_PART, NEARBY, NOTICE, ORDER, ORG, OWNED_PART, PART, QUOTE, RULED_NOTICE, VAULT, WIDE,
-  type Kind, type Rig, type Row,
+  boot, CUSTOMER, DEAL, ELSEWHERE, FAR, KINDS, kindsOf, LOOSE_PART, MEMO, NEARBY, NOTICE, ORDER, ORG, OWNED_PART, PART, QUOTE, RULED,
+  RULED_NOTICE, SETTING, VAULT, VERBS, WIDE, type Kind, type Rig, type Row,
 } from './__tests__/delegated-write-follows-person.testkit.js';
 
 describe('one assistant, one record at a time', () => {
@@ -166,6 +166,33 @@ describe('one assistant, one record at a time', () => {
       expect(await ask(WIDE, 'portal', 'update', kinds['another company\'s']!, { assistant }), 'an external member').not.toBe('yes');
     }
   });
+
+  it.each([WIDE, SETTING, MEMO, RULED, RULED_NOTICE])('what an external member does not see of %s stays as it is, by their own hand or their assistant\'s', async (object) => {
+    const member = await rig.contextOf('portal', false);
+    const writers = {
+      'the member': member,
+      'the assistant': await rig.contextOf('portal', true),
+      'an assistant whose own sets reach every record': await rig.contextOf('portal', true, ['data:write'], ['dwp_org', 'dwp_modify_all']),
+    };
+    for (const [who, context] of Object.entries(writers)) {
+      const batch = rig.nextBatch();
+      const ids: string[] = [];
+      for (const kind of Object.values(kindsOf(object))) ids.push(await rig.seed(object, 'portal', kind, batch));
+      const seen = new Set((await rig.ql.find(object, { where: { batch }, context: { ...member } } as never) as Row[]).map((row) => row.id));
+      const hidden = ids.filter((id) => !seen.has(id));
+      expect(hidden.length, 'records the member does not see').toBeGreaterThan(0);
+      const stored = async () => (await rig.driver.find(object, { where: { batch } } as never) as Row[]).filter((row) => hidden.includes(row.id));
+      const before = await stored();
+      expect(before).toHaveLength(hidden.length);
+      for (const verb of VERBS) {
+        // By id each hidden record; by condition all of them, where the ones the member sees are written.
+        const many = verb.startsWith('bulk');
+        const answers = await rig.write(object, verb, many ? ids : hidden, batch, { ...context });
+        expect(await stored(), `${verb}, ${who}: ${answers}`).toEqual(before);
+        expect(answers.includes('yes'), `${verb}, ${who}: ${answers}`).toBe(many && seen.size > 0);
+      }
+    }
+  }, 30_000);
 
   it('a person who is gone, or has no part in the organization, writes nothing', async () => {
     const context = await rig.contextOf('org', true);
