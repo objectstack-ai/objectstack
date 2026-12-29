@@ -470,18 +470,24 @@ the same change as this addendum; the 2026-11-07 amendment below brought in a th
 > [Confirmation](#confirmation-hitl-approval-queue) record. Over the MCP `run_action` tool the caller's own
 > `confirm` does not count, and a call that carries it is refused, on these six as on every action
 > (`packages/mcp/src/mcp-http-tools.ts#RETIRED_CONFIRMATION_MEMBER`). Where the client and the door allow
-> it, the person the call runs as is asked in their client: the action runs on their accept, and any other
+> it, the person the call runs as is asked in their client: on their accept the call goes on to its
+> dispatch, where the checks after confirmation still answer
+> (`packages/runtime/src/action-dispatch.ts#runResolvedAction`,
+> `packages/runtime/src/action-execution.ts#apiForwardCredentialRefusal`), and any other
 > answer is refused `428`. Where they do not, the call is handed to that person and answered
-> `status: 'pending_confirmation'`, with nothing run until they approve it in the app
+> `status: 'pending_confirmation'`
 > (`packages/runtime/src/action-execution.ts#handOffActionConfirmation`); on a host that registers no
-> pending-confirmation service it is refused `428 ACTION_CONFIRMATION_REQUIRED` with
+> pending-confirmation service it is refused `428` with
 > `details.reason: 'no_confirmation_service'` instead. An AI service account acting for itself is refused
 > `428` whatever it sends. The addendum's paragraph "How the declarations reach an agent" and its last
 > paragraph name only "a C action" at this gate, and have it refused `428` until the call carries
 > `confirm: true`, or "is confirmed". The Note of 2026-12-17 marks both superseded on what the two MCP
 > tools run, and they stay so. This note adds one thing to them: the gate they name stands before these six
-> declarations as it stands before a C action. Every other E declaration is exposed by plain declaration,
-> as before.
+> declarations as it stands before a C action. Where that last paragraph, "Declared is not yet runnable
+> for an OAuth-connected agent", speaks of the forward, the `401` and #28178, it is out of step since
+> [ADR-0090](./0090-permission-model-v2-concept-convergence.md#amendment-2026-10-31-28367--the-agent-forward-credential-rule-5-ruled)
+> D10 rule 5 (2026-10-31), where the forward's credential rule stands. Every other E declaration is
+> exposed by plain declaration, as before.
 
 **H — human-only (24):** `sys_user.impersonate_user` · `sys_user.set_user_password` ·
 `sys_user.create_user` · `sys_user.delete_my_account` · `sys_user.change_my_password` ·

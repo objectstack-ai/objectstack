@@ -247,11 +247,14 @@ A passage, in this record, is the time from a step's decision until the next req
   > - **Who still passes.** The approval's own runs, as the next bullet says; the write of the outcome itself, with
   >   what that write starts; and the platform's own services, the status mirror and the engine's recompute of a
   >   roll-up among them.
-  > - **Where else this record gives the same pass.** Three places outside this section, each left as written. The
+  > - **Where else this record gives the same pass.** Four places outside this section, each left as written. The
   >   TL;DR bullet "▲ A system context is not bound" counts the app's own elevated automation, as the second bullet
   >   of "▲ Not bound" does. The part "The hold" of [Execution](#execution-after-acceptance) item 8 lists "a system
-  >   context" and "a write that carries only the mirror field" among the passes of a passage. And under
-  >   [Consequences](#consequences), the bullet "That does not include the nodes that run straight after an approval
+  >   context" and "a write that carries only the mirror field" among the passes of a passage. Under
+  >   [Consequences](#consequences), the bullet "On an object that closes on its approval's outcome" has the hold
+  >   let go "for a write that carries the mirror field alone": that stands for a caller's edit, of which the
+  >   bullet speaks, and not, in this stretch, for app automation that writes as the system. And
+  >   the bullet "That does not include the nodes that run straight after an approval
   >   decision" says of an indirect write between two steps that carries no run of the approval: "Its author makes
   >   that write as system." In this stretch `main` refuses that write where app automation makes it, so the
   >   sentence is no remedy there. A Note of this date under that bullet says what an author does instead.

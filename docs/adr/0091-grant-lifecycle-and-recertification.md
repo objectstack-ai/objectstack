@@ -100,10 +100,11 @@ do). Existing rows carry nulls — zero migration.
 >   `400 VALIDATION_FAILED` (`required`). So is an update that points a stored grant at another user or
 >   another permission set without them, and an update that clears an end date or a reason the row has.
 >   A new row, or a row so re-pointed, whose `valid_until` has already passed is refused too
->   (`invalid_value`), and the account-creation mark of the next bullet does not excuse that. This refusal
->   landed first, as part 1 of the same card, with PR
->   [#42661](https://github.com/objectstack-ai/objectstack/pull/42661) (merge `88c82ede3d`). An update that
->   only sets an end date to now or earlier still lands: it is how Setup ends a grant.
+>   (`invalid_value`), and the account-creation mark of the next bullet does not excuse that. PR
+>   [#42661](https://github.com/objectstack-ai/objectstack/pull/42661) (merge `88c82ede3d`), part 1 of
+>   #42648, brought this refusal for a new row; since PR #42880 a re-pointed row is judged as a new grant
+>   and meets it too. An update that only sets an end date to now or earlier still lands: it is how Setup
+>   ends a grant.
 >   These refusals hold at every door that reaches the engine as a non-system writer: the data door,
 >   `POST /batch`, an MCP tool, and a flow that runs as its user
 >   (`packages/plugins/plugin-security/src/grant-exception-terms.ts#registerGrantExceptionTermsHook`).
