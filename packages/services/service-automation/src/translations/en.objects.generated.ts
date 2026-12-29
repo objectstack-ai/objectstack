@@ -526,6 +526,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Holds Read Position",
         help: "True on the one run per mapping (its package and name) and organization whose committed position the next pull starts from. Retention never removes that row."
       },
+      degraded_reason: {
+        label: "Degraded Reason",
+        help: "Why the pull ended 'degraded': how many rows it refused, how many refused rows are still not written, or the `paging.nextPath` the source's answer held nothing at. Empty for every other status, and on a run recorded before this column existed."
+      },
       failure_reason: {
         label: "Failure Reason",
         help: "Why a failed run ended: the code of the refusal if the sync was refused, `interrupted` if the server stopped while it was running, otherwise `failed`."
