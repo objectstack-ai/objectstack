@@ -288,10 +288,11 @@ function whyRefused(text: unknown, column: KeyColumn, use: KeyUse): string | und
 }
 
 /** The reason the first of `texts` that `column` must not be given is refused for. */
-function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined, use: KeyUse): string | undefined {
+function firstRefusal(texts: readonly unknown[], column: KeyColumn | undefined, use: KeyUse, dialect: string): string | undefined {
   if (column === undefined) return undefined;
   for (const text of texts) {
-    const why = whyRefused(text, column, use);
+    // The types may have been read for another value, and SQL Server judges its whole numbers itself.
+    const why = isSuspect(text, dialect) ? whyRefused(text, column, use) : undefined;
     if (why !== undefined) return why;
   }
   return undefined;
@@ -689,7 +690,7 @@ export function assertExactKeyText(
   if (host.managedObjectFields.has(object)) return;
   if (field !== 'id' && !REFERENCE_VALUE_TYPES.has(String(host.valueShapeFields[object]?.[field]?.type ?? ''))) return;
   const kind = kindOf(columns, column) ?? kindOf(columns, unqualified(column));
-  const why = firstRefusal(members, kind, 'compared');
+  const why = firstRefusal(members, kind, 'compared', dialect);
   if (why === undefined) return;
   throw withheldFilterError(
     `This filter compares a record's key with a value that ${why} ${REMEDY} The filter was NOT applied. ` +
@@ -758,7 +759,7 @@ async function assertExactValues(
       if (values.some(isNoGuid)) findings.push({ field, code: 'invalid_format', message: `${field} ${NOT_A_GUID}` });
       continue;
     }
-    const why = firstRefusal(values, kindOf(columns, column), use);
+    const why = firstRefusal(values, kindOf(columns, column), use, dialect);
     if (why !== undefined) findings.push({ field, code: 'invalid_number', message: `${field} ${why} ${field === 'id' ? REMEDY : RELATED_REMEDY}` });
   }
   if (findings.length > 0) throw keyRefusal(object, findings);

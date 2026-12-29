@@ -331,6 +331,7 @@ describe('SQLite stores what it stored (#42834)', () => {
 
 describe('an error that traces to no written value is not a refusal (#42834)', () => {
   const host: ValueRefusalHost = {
+    getBuilder: undefined as never,
     remoteColumn: ((_o: string, field: string, local: string) => (field === 'day' ? 'remote_day' : local)) as never,
     valueShapeFields: { visit: { day: { type: 'date' } } } as never,
   };

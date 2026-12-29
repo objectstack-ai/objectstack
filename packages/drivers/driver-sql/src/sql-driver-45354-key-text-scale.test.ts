@@ -232,10 +232,11 @@ if (!MSSQL_FEDERATION_CELL.available) {
             ['updateMany', () => driver.updateMany(NUMBERS, { where } as never, { title: 'x' }, BYPASS)],
             ['update', () => driver.update(NUMBERS, id, { title: 'x' }, BYPASS)],
             ['delete', () => driver.delete(NUMBERS, id, BYPASS)],
-            ['create', () => driver.create(NUMBERS, { id, title: 'x' }, BYPASS)],
           ] as const) {
             await expect(call(), `${door} ${id}`).rejects.toMatchObject({ code: 'EREQUEST', number: type === 'money' ? 235 : 8114 });
           }
+          // [#46598] A value that is stored is one the caller sent.
+          await expect(driver.create(NUMBERS, { id, title: 'x' }, BYPASS), `create ${id}`).rejects.toMatchObject(refusedWrite);
         }
         expect(await stored()).toEqual(['1', '2']);
       });
@@ -297,10 +298,12 @@ if (!MSSQL_FEDERATION_CELL.available) {
       }
     });
 
-    it('a whole id sends its statement alone, and a fraction adds one catalog read per table', async () => {
+    it('a whole id sends its statement alone once its table was read, and the types are read once per table', async () => {
       await createTables('decimal(20,0)', ['1', '2']);
       // The first list of an object also reads which column orders its pages.
       for (const object of [NUMBERS, TEXTS]) await driver.find(object, {} as never, BYPASS);
+      // [#46598] A whole id asks whether the key is a uuid, once per table.
+      for (const object of [NUMBERS, TEXTS, CHILDREN]) await driver.find(object, { where: { id: '1' } } as never, BYPASS);
       statements = [];
       for (const id of ['1', '-1', '99999999999999999999']) {
         await driver.delete(CHILDREN, id.slice(0, 2), BYPASS);
@@ -391,17 +394,16 @@ describe('the SQL Server rule for a fraction, with no server', () => {
     }
   });
 
-  it('reads no catalog for digits outside ASCII, which SQL Server reads as no number', async () => {
-    const { raw, keys, filter } = column('decimal', 0);
+  it('leaves digits outside ASCII to the server, which reads them as no number', async () => {
+    const { keys, filter } = column('decimal', 0);
     for (const id of OTHER_DIGITS) {
       await expect(keys(id), id).resolves.toBeUndefined();
       await expect(filter(id), id).resolves.toBeUndefined();
     }
-    expect(raw).not.toHaveBeenCalled();
   });
 
   it('takes such a text over a key that is no number', async () => {
-    for (const type of ['nvarchar', 'uniqueidentifier']) {
+    for (const type of ['nvarchar', 'varchar']) {
       const { keys, filter } = column(type, 0);
       for (const id of ['1.4', '1e0', ...LOOSE]) {
         await expect(keys(id), `${type} ${id}`).resolves.toBeUndefined();

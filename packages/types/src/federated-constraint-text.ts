@@ -19,11 +19,13 @@
  *
  * A refusal raised inside a trigger or a procedure is about a row the caller did
  * not send, so its column is not one of the caller's: SQL Server names the
- * procedure on `procName`, and Oracle adds an `ORA-06512` line.
+ * procedure on `procName`, and Oracle adds an `ORA-06512: at "OWNER.NAME"` line.
+ * An `ORA-06512: at line 1` names no program: knex sends an Oracle insert of
+ * several rows as an anonymous block, and that is the caller's own statement.
  */
 
-/** Oracle's line for each PL/SQL frame an error passed through. */
-const ORACLE_PLSQL_FRAME = /\bORA-06512\b/;
+/** Oracle's line for a stored program an error passed through. */
+const ORACLE_PLSQL_FRAME = /\bORA-06512: at "/;
 
 /** The columns Oracle 23ai names in a unique violation, as it lists them. */
 const ORACLE_UNIQUE_TARGETS = /\bORA-00001: unique constraint \([^)]*\) violated on table [^\n]*? columns \(([^)\n]+)\)/;

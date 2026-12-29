@@ -19,7 +19,9 @@
  * An error that no written value explains is not claimed and stays the fault it
  * was: a cast inside a view, a comparison in the statement's own WHERE, a table
  * whose types could not be read. So is one raised inside a trigger or a
- * procedure: SQL Server names it on `procName`, Oracle in an `ORA-06512` line.
+ * procedure: SQL Server names it on `procName`, Oracle in an `ORA-06512` line
+ * with its name. The same line with no name is knex's own block around an insert
+ * of several rows.
  *
  * ⛔ Nothing here reads the value out of the error, though both dialects quote
  * it there, and no quoted text leaves this module.
@@ -61,7 +63,7 @@ export function federatedMisfits(error: unknown, write: FederatedWrite): Readonl
     if (e.number === 2628) named = MSSQL_TOO_LONG.exec(e.message)?.[1];
     else if (!MSSQL_VALUE.has(e.number)) return undefined;
   } else if (typeof e.errorNum === 'number') {
-    if (/\bORA-06512\b/.test(e.message)) return undefined;
+    if (/\bORA-06512: at "/.test(e.message)) return undefined;
     if (e.errorNum === 12899) named = ORACLE_TOO_LONG.exec(e.message)?.[1];
     else if (!ORACLE_VALUE.has(e.errorNum)) return undefined;
   } else {
@@ -123,7 +125,7 @@ function mssqlMisfit(value: unknown, { name, digits, precision, bytes }: Federat
     return pastPrecision(value, precision, digits) ? 'range' : undefined;
   }
   // `money` reads a currency sign and thousands separators.
-  if (name === 'money' || name === 'smallmoney') return typeof value === 'string' && /\p{L}/u.test(value) ? 'number' : undefined;
+  if (name === 'money' || name === 'smallmoney') return typeof value === 'string' && /[^\d\s.,+\-\p{Sc}]/u.test(value) ? 'number' : undefined;
   if (name === 'float' || name === 'real') return typeof value === 'string' && !BLANK.test(value) && !NUMBER.test(value) ? 'number' : undefined;
   if (name === 'uniqueidentifier') {
     return typeof value === 'string' && !/^\{?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i.test(value) ? 'type' : undefined;
