@@ -12,7 +12,7 @@ Metadata-protocol: semantic
 - **Before:** `layout.h` was a minimum. A table of 200 rows made its tile, and the page, more than 5,000 px tall, and everything below it was out of reach.
 - **Now:** `layout.h` is the tile's real height. The rows scroll inside, by mouse, touch or keyboard, and the header row and the total row stay in view. A tile with no `layout` takes the height it is placed with, four rows. On a dashboard drawn without a fixed column grid, a tile with no `layout` still grows with its rows.
 - **On a phone** `layout.h` is the most the tile takes, up to 70% of the screen. A short table stays short.
-- **The table runs to the edges of its card.** The body padding around it is gone, so a half-width tile has room for one more column.
+- **The table runs to the edges of its card.** The body padding around it is gone, so a half-width tile at 1440 px gives the table about 50 px more, and a last column that was cut off by less than that now fits.
 - **On paper** every row prints. The last rows of a long table used to print underneath the next card; they no longer do.
 
 Charts, numbers and tables that are not bound to a dataset are unchanged: for them `layout.h` is still a minimum. No key is added, removed or refused.
