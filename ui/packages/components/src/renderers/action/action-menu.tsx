@@ -17,7 +17,7 @@ import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction, useRecordActionHold } from '@object-ui/react';
+import { useAction, useRecordActionHold, useRecordActionWithheld } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { I18nLabel } from '@objectstack/spec/ui';
@@ -450,14 +450,16 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     // while every item below was written against the modern one. The local
     // restates the declared type; both `.map()` callbacks still infer from it.
     // Memoized: the localizer copies a member, and the leaves key effects on it.
+    // Without the ones on a record its reader may only read (objectstack#46763).
+    const actionWithheld = useRecordActionWithheld();
     const actions: UIActionSchema[] = useMemo(
-      () => (schema.actions || []).map((action, index) =>
+      () => (schema.actions || []).filter((action) => !actionWithheld(action)).map((action, index) =>
         withRenderableLabel(
           membersLocalized ? action : localizeMember(action),
           action.name ?? `${menuKey}#${index}`,
           'action:menu',
         )),
-      [schema.actions, membersLocalized, localizeMember, menuKey],
+      [schema.actions, membersLocalized, localizeMember, menuKey, actionWithheld],
     );
 
     if (schema.visible && !isVisible) return null;

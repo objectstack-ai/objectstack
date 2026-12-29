@@ -41,7 +41,7 @@ import { useRepeatableSave } from './useRepeatableSave';
 import { fieldWriteGate, lineFieldAccess } from './fieldWriteGate';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
-import { sameRelatedRows, useListedObject, useRelatedReader } from '@object-ui/react';
+import { sameRelatedRows, useListedObject, useRecordWritesWithheld, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { totalsToCorrect } from './storedTotals';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns, parentHandLockHolds } from './deriveMasterDetail';
@@ -274,7 +274,11 @@ function describeRefusedRowLimit(authored: unknown, childObject: unknown): strin
   );
 }
 
-export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ schema }) => {
+export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ schema: declared }) => {
+  // objectstack#46763 — under a record its reader may only read, the lines are
+  // read too: the panel saves them as that record's.
+  const writesWithheld = useRecordWritesWithheld();
+  const schema = useMemo(() => (writesWithheld ? { ...declared, readonly: true } : declared), [declared, writesWithheld]);
   // The line grid's body loads on first use (objectstack#36102). Start it now,
   // while the child schema is fetched, so the grid is there before its columns.
   preloadGridField();

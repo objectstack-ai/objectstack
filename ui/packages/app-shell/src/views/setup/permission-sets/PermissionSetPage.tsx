@@ -38,7 +38,7 @@
  */
 
 import * as React from 'react';
-import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, Navigate, Route, Routes, useHref, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Badge,
   Button,
@@ -236,6 +236,8 @@ export function PermissionSetPage(): React.ReactElement {
   const { name = '', '*': rest = '' } = useParams();
   const { pathname } = useLocation();
   const paths = setPaths(pathname, rest);
+  // The set's address as a link carries it: `paths` leaves out the prefix the Console is served under.
+  const setHref = useHref(paths.set);
   const { data, canWrite } = usePermissionSetsContext();
   const { c, locale } = usePermissionSetsCopy();
   const navigate = useNavigate();
@@ -301,9 +303,9 @@ export function PermissionSetPage(): React.ReactElement {
   React.useEffect(() => {
     if (!dirty) return undefined;
     return registerUnsavedEdits(c('save.leave'), {
-      keeps: (url) => url.pathname === paths.set || url.pathname.startsWith(`${paths.set}/`),
+      keeps: (url) => url.pathname === setHref || url.pathname.startsWith(`${setHref}/`),
     });
-  }, [dirty, c, paths.set]);
+  }, [dirty, c, setHref]);
 
   if (data.loading) {
     return (

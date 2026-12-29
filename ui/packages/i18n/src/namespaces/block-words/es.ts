@@ -97,6 +97,9 @@ const es = {
     sameName_many: "{{count}} de archivos tienen el mismo nombre que un adjunto",
     sameName_other: "{{count}} archivos tienen el mismo nombre que un adjunto",
   },
+  recordReadBasis: {
+    approvalStep: "Este registro está abierto para usted solo mientras su aprobación está pendiente. Puede leerlo y decidir.",
+  },
 };
 
 export default es;

@@ -70,6 +70,7 @@ import { resolveFieldLabel, type ValidationMessageContext } from './validation/r
  *    already exists" over HTTP, through `fieldLabel` below. ⛔ The autonumber
  *    retry does not read this `field`: it asks `uniqueViolationColumn` of the
  *    driver error on `cause`, whose composite answer stays `undefined`.
+ *    On an external object it is the FIELD the store's column is mapped to.
  *  - **`developerMessage`** — the remedy half, split off exactly as the
  *    engine's `DELETE_RESTRICTED` refusal splits it: `message` is the sentence
  *    a user-facing surface renders, `developerMessage` is the one addressed to
@@ -306,13 +307,26 @@ export function envelopeUniqueViolation(
 ): unknown {
   if (error instanceof DuplicateRecordError) return error;
   if (!isUniqueViolationError(error)) return error;
-  const field = uniqueViolationField(error);
-  const uniqueFields = field ? undefined : declaredCompositeIndex(schema, uniqueViolationColumns(error));
+  const column = uniqueViolationField(error);
+  const field = column === undefined ? undefined : fieldOfColumn(schema, column);
+  const uniqueFields = field ? undefined : declaredCompositeIndex(schema, uniqueViolationColumns(error)?.map((c) => fieldOfColumn(schema, c)));
   return new DuplicateRecordError(object, error, field, {
     ...displayLabels(schema, object, field, messages),
     ...(uniqueFields ? { uniqueFields: uniqueFields.map((name) => ({ name, label: fieldDisplayLabel(schema, object, name, messages) })) } : {}),
     ...(messages ? { messages: { locale: messages.locale, translate: messages.translate } } : {}),
   });
+}
+
+/**
+ * [#46593] The field a store's column is saved as here. A table that is not
+ * ours can name it otherwise (`external.columnMap`, remote column to field): a
+ * key `order_no` is the field `id`, and a form can put the refusal only beside
+ * a field it has. Every other column is its field already.
+ */
+function fieldOfColumn(schema: unknown, column: string): string {
+  const columnMap = (schema as { external?: { columnMap?: Record<string, unknown> } } | undefined)?.external?.columnMap;
+  const field = columnMap && Object.prototype.hasOwnProperty.call(columnMap, column) ? columnMap[column] : undefined;
+  return typeof field === 'string' ? field : column;
 }
 
 /**

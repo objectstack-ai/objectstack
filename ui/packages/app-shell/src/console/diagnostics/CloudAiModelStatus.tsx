@@ -21,6 +21,8 @@ import { Badge, Skeleton } from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { ComponentRegistry } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 
 type TFn = (key: string, vars?: Record<string, unknown>) => string;
 
@@ -134,7 +136,20 @@ function ModelRow({ label, model, source, t }: { label: string; model?: string; 
   );
 }
 
-export function CloudAiModelStatus({ properties }: CloudAiModelStatusProps) {
+/**
+ * Its strings are the lazy `settings-pages` i18n namespace's, so the panel
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
+export function CloudAiModelStatus(props: CloudAiModelStatusProps) {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace}>
+      <CloudAiModelStatusBody {...props} />
+    </I18nNamespaceGate>
+  );
+}
+
+function CloudAiModelStatusBody({ properties }: CloudAiModelStatusProps) {
   const { t } = useObjectTranslation();
   const url = properties?.effectiveModelUrl || DEFAULT_URL;
   const state = useEffectiveModel(url);

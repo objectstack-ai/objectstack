@@ -76,7 +76,7 @@ export const READ_ONLY_BELONGS_ON_DATASOURCE =
  * value the gate then rejects — a form that cannot produce a saveable record.
  */
 export const DriverSslToggleSchema = z.boolean()
-  .describe('Enable TLS. Certificates go in the datasource-level `ssl` block.');
+  .describe('Enable TLS. Certificates go in the datasource-level `ssl` block, as PEM text, not a file path.');
 export type DriverSslToggle = z.input<typeof DriverSslToggleSchema>;
 
 /** Where the certificate-bearing form of TLS lives. */

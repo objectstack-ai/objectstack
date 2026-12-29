@@ -921,6 +921,8 @@
     "RecordPagePartErrorSchema": "api/RecordPagePartError",
     "RecordPagePartRefusal": "api/RecordPagePartRefusal",
     "RecordPagePartRefusalSchema": "api/RecordPagePartRefusal",
+    "RecordPageReadBasis": "api/RecordPageReadBasis",
+    "RecordPageReadBasisSchema": "api/RecordPageReadBasis",
     "RecordPageRelatedAnswer": "api/RecordPageRelatedAnswer",
     "RecordPageRelatedAnswerSchema": "api/RecordPageRelatedAnswer",
     "RecordPageRelatedRefusal": "api/RecordPageRelatedRefusal",

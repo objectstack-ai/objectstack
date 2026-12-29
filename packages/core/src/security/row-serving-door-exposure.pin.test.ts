@@ -135,6 +135,12 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-door',
     reason: 'the provider\'s service registration: it binds the admission into the `security` service the plugin registers; it serves no rows',
   },
+  'packages/plugins/plugin-security/src/security-plugin-every-record.ts': {
+    kind: 'not-a-door',
+    reason:
+      '`canReadEveryRecord`: it asks the admission as the first part of one yes or no about an object, whether the caller reads '
+      + 'every record of it in their organization; it reads no row of the object and serves none, and a refused admission answers no',
+  },
   // [#25522 cut 15] The ReadableIds composition's admission ask, moved out of engine.ts.
   'packages/objectql/src/engine-readable-ids-permission-formula.ts': {
     kind: 'not-a-door',

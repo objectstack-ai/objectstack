@@ -18,7 +18,8 @@
  *   also asks for every proper prefix of `rows` (`[[a], []]` for `[a, b]`)
  *   and draws each outer group as a header row, its inner rows (the outer
  *   value not repeated) and a SERVER-computed subtotal row
- *   (objectstack-ai/objectstack#27975).
+ *   (objectstack-ai/objectstack#27975). `hideSubtotals` asks for the grand
+ *   total alone and draws the flat table above it (objectstack#46774).
  * - `matrix` → a true cross-tab (ADR-0021 D2): `rows` down × `columns`
  *   across, measures in the cells. One dataset query over all dimensions,
  *   pivoted client-side. Totals (per-row subtotals, per-column subtotals,
@@ -98,6 +99,7 @@
  */
 
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 import { Loader2, AlertTriangle, Table2, ShieldAlert, ChevronDown, ChevronRight } from 'lucide-react';
 import {
   ComponentRegistry,
@@ -109,6 +111,7 @@ import {
   buildDatasetDrillFilter,
   datasetDrillHasRelationshipPath,
   resolveDatasetDrillFilter,
+  measuredFieldsOf,
   sharedBalanceRanges,
   totalNotAdded,
   nestWidgetFilterPaths,
@@ -302,6 +305,12 @@ interface DatasetReportLike {
    * container.
    */
   order?: Array<{ by?: unknown; direction?: unknown }>;
+  /**
+   * A `summary` draws no heading and no subtotal for its outer levels
+   * (`ReportSchema.hideSubtotals`), and asks the server for none. Per block on a
+   * `joined` report.
+   */
+  hideSubtotals?: boolean;
   /**
    * Leave out the rows whose every number is 0 (`ReportSchema.hideZeroRows`).
    * Per block on a `joined` report. Judged by the server, which leaves the rows
@@ -1151,17 +1160,6 @@ function emitBucketDrill({
   onDrill({ dataset, groupKey, runtimeFilter, object: state.object, objectFilter, ...(fields.length ? { fields } : {}) });
 }
 
-/**
- * The fields a measure scope says hold a value (`{ field: { $null: false } }`,
- * which `drillScopes` writes for a measure over a field): the fields the
- * clicked number aggregates.
- */
-function measuredFieldsOf(scope: MeasureDrillScope): string[] {
-  return Object.entries(scope ?? {})
-    .filter(([field, c]) => !field.startsWith('$') && !!c && typeof c === 'object' && (c as { $null?: unknown }).$null === false)
-    .map(([field]) => field);
-}
-
 function EmptyMeasures() {
   const tt = useSafeTranslate();
   return (
@@ -1268,6 +1266,46 @@ function NoRows() {
 
 const DRILL_CLASS = 'cursor-pointer hover:bg-accent/40';
 
+/** The lines a long table draws first: more than a tall screen shows of it. */
+const FIRST_LINES = 100;
+
+/**
+ * Whether every line of an answer is to be drawn (objectstack#46776). A table
+ * of 10,000 lines takes the browser more than a second to lay out, and until
+ * then the page shows none of them. So a long answer is first drawn up to
+ * {@link FIRST_LINES}, and the other lines follow once those are on the screen.
+ * All of them end up in the page: scrolling, the browser's own search and the
+ * printed page need nothing of their own. A print asked for in between draws
+ * the rest first. A table once drawn whole stays so, also when its rows are
+ * read again in place after a record changed: whoever stands at line 5,000
+ * keeps the place. Another selection has no rows while it loads, and starts
+ * with its first lines again.
+ */
+function useFirstLinesThenRest(answer: readonly Row[]): boolean {
+  const long = answer.length > FIRST_LINES;
+  const [whole, setWhole] = React.useState(false);
+  React.useEffect(() => {
+    if (!long) {
+      setWhole(false);
+      return undefined;
+    }
+    if (whole) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The frame that shows the first lines, then a turn of its own.
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => React.startTransition(() => setWhole(true)));
+    });
+    const print = () => flushSync(() => setWhole(true));
+    window.addEventListener('beforeprint', print);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      window.removeEventListener('beforeprint', print);
+    };
+  }, [long, whole]);
+  return !long || whole;
+}
+
 /**
  * One dataset-bound table: fetch via `queryDataset`, render `rows` + `values`.
  *
@@ -1280,7 +1318,7 @@ const DRILL_CLASS = 'cursor-pointer hover:bg-accent/40';
  * older server that returns no `totals` renders the plain table, exactly like
  * the matrix path.
  *
- * `withSubtotals` (a `summary`, never a `tabular` or a `matrix` degraded to
+ * `withSubtotals` (a `summary` without `hideSubtotals`, never a `tabular` or a `matrix` degraded to
  * this table) also asks for every prefix grouping of a two-or-more-level
  * `rows` ({@link summarySubtotalPrefixes}) and draws the grouped face
  * ({@link nestSummaryLines}) — the subtotals server-aggregated by the same
@@ -1352,6 +1390,8 @@ function DatasetReportTable({
   const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...values], React.useContext(ReportPackageContext));
   // objectstack#44687 — on a phone the same rows are drawn as lines.
   const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
+  // objectstack#46776 — a long table draws its first lines, then the others.
+  const complete = useFirstLinesThenRest(state.rows);
 
   if (values.length === 0) return <EmptyMeasures />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
@@ -1448,7 +1488,8 @@ function DatasetReportTable({
       (i, dim) => buckets.rows[i][dim],
     ) ?? displayRows.map((_, i) => i);
   // Server-supplied grand total (`dimensions: []`); absent → no totals row.
-  const grandTotal = withTotals
+  // It comes with the last lines, so it never stands under some of them.
+  const grandTotal = withTotals && complete
     ? state.totals?.find((t) => Array.isArray(t.dimensions) && t.dimensions.length === 0)?.rows?.[0]
     : undefined;
   const totalText = tt('report.total', 'Total');
@@ -1465,9 +1506,10 @@ function DatasetReportTable({
   // The grouped face only when EVERY prefix grouping was answered; otherwise
   // (an older server) the plain table, the matrix's degrade rule.
   const grouped = subtotalPrefixes.length > 0 && subtotalMaps.every((m) => m !== null);
-  const lines: SummaryLine[] = grouped
+  const allLines: SummaryLine[] = grouped
     ? nestSummaryLines(layout, buckets.rows, rows)
     : layout.map((index) => ({ kind: 'detail' as const, index }));
+  const lines = complete ? allLines : allLines.slice(0, FIRST_LINES);
   const subtotalOf = (level: number, index: number): Row | undefined =>
     subtotalMaps[level]?.get(bucketId(subtotalPrefixes[level], buckets.rows[index]));
   const subtotalText = tt('report.subtotal', 'Subtotal');
@@ -1509,8 +1551,8 @@ function DatasetReportTable({
   };
   const table = (
     <div className="overflow-auto max-h-[70vh] rounded-md border">
-      <PublishReportTableSnapshot snapshot={snapshot} />
-      <table className="w-full text-xs">
+      {complete && <PublishReportTableSnapshot snapshot={snapshot} />}
+      <table className="w-full text-xs" aria-busy={!complete || undefined}>
         <thead className="bg-muted/40">
           <tr>
             {columns.map((c) => (
@@ -1622,7 +1664,7 @@ function DatasetReportTable({
     return () => drill(state.rows[line.index], line.index, dims, members, measure === undefined ? values : [measure]);
   };
   return (
-    <ReportPhoneFrame table={table}>
+    <ReportPhoneFrame table={complete ? table : null}>
       <ReportPhoneLines snapshot={snapshot} dimensions={rows.length} lines={lines} drillOf={phoneDrill} />
     </ReportPhoneFrame>
   );
@@ -3153,7 +3195,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
               onDrill={drillSink}
               order={blockOrder}
               withTotals={blockPresentation === 'summary' || blockPresentation === 'matrix'}
-              withSubtotals={blockPresentation === 'summary'}
+              withSubtotals={blockPresentation === 'summary' && block.hideSubtotals !== true}
               hideZeroRows={block.hideZeroRows === true}
             />
           );
@@ -3248,7 +3290,7 @@ const DatasetReportRendererBody: React.FC<DatasetReportRendererProps> = ({
       onDrill={drillSink}
       order={reportOrder}
       withTotals={presentation === 'summary' || presentation === 'matrix'}
-      withSubtotals={presentation === 'summary'}
+      withSubtotals={presentation === 'summary' && report.hideSubtotals !== true}
       timeWindow={timeWindow}
       hideZeroRows={hideZeroRows}
     />

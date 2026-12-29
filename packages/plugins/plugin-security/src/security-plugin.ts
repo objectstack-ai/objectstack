@@ -28,9 +28,11 @@ import {
   controlledByParentReadFilter,
   pendingApproverReadAdmission,
   pendingApproverUngrantedRead,
+  recordReadBasis,
   type ControlledByParentReadHost,
   type PendingApproverReadAdmission,
   type PendingApproverUngrantedReadHost,
+  type RecordReadBasisHost,
 } from './pending-approver-read-admission.js';
 import {
   INVITATION_PLACEMENT_SERVICE,
@@ -219,6 +221,7 @@ import {
   objectReadAdmission,
   type ObjectAdmissionHost,
 } from './security-plugin-object-admission.js';
+import { canReadEveryRecord, type EveryRecordHost } from './security-plugin-every-record.js';
 // The ADR-0090 D10 delegator resolution the two object-schema read sites ask
 // through {@link SecurityPlugin.resolveDelegatorForContext}.
 import { resolveDelegatorContext, type DelegatorResolution } from './explain-engine.js';
@@ -2466,12 +2469,13 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadEveryRecord' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getRecordReadBasis' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         companyDepth: this.companyDepth,
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
         canExport: (...a) => this.canExport(...a),
+        canReadEveryRecord: (...a) => this.canReadEveryRecord(...a),
         canReadObject: (...a) => this.canReadObject(...a),
         canWriteObject: (...a) => this.canWriteObject(...a),
         checkAuthoredRowWrite: (...a) => this.checkAuthoredRowWrite(...a),
@@ -2497,6 +2501,7 @@ export class SecurityPlugin implements Plugin {
         getReadFilter: (...a) => this.getReadFilter(...a),
         getReadableFields: (...a) => this.getReadableFields(...a),
         getRecordFieldAccess: (...a) => this.getRecordFieldAccess(...a),
+        getRecordReadBasis: (...a) => this.getRecordReadBasis(...a),
         getWritableFields: (...a) => this.getWritableFields(...a),
         get logger() { return readLogger(); },
         ownershipFloorAlternates: this.ownershipFloorAlternates,
@@ -3909,6 +3914,37 @@ export class SecurityPlugin implements Plugin {
   }
 
   /**
+   * `ISecurityService.canReadEveryRecord`: the caller reads every record of
+   * `object` the organization wall leaves them. Answered from the layers
+   * {@link getReadFilter} composes, one by one (`security-plugin-every-record.ts`).
+   * Fails CLOSED: every unknown is `false`, and nothing is thrown.
+   */
+  canReadEveryRecord(object: string, context?: any): Promise<boolean> {
+    const readLogger = () => this.logger;
+    const readPermissionEvaluator = () => this.permissionEvaluator;
+    const readQl = () => this.ql;
+    const readTenancyPosture = () => this.tenancyPosture;
+    const host: EveryRecordHost = {
+      companyDepth: this.companyDepth,
+      get logger() { return readLogger(); },
+      get permissionEvaluator() { return readPermissionEvaluator(); },
+      get ql() { return readQl(); },
+      canReadEveryRecord: (...a) => this.canReadEveryRecord(...a),
+      canReadObject: (...a) => this.canReadObject(...a),
+      computeLayeredRlsFilter: (...a) => this.computeLayeredRlsFilter(...a),
+      controlledByParentChainRefusal: (...a) => this.controlledByParentChainRefusal(...a),
+      declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+      resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
+      resolveDelegatorForContext: (...a) => this.resolveDelegatorForContext(...a),
+      resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
+      resolveSharingReadFilter: (...a) => this.resolveSharingReadFilter(...a),
+      get tenancyPosture() { return readTenancyPosture(); },
+    };
+    return canReadEveryRecord.call(host, object, context);
+  }
+
+  /**
    * Arms 3–6 of {@link canReadObject} — the OBJECT-level read admission over
    * permission sets the caller has ALREADY resolved: the posture arm, the
    * ADR-0066 D3/⑤ capability AND-gate, the `allowRead` CRUD grant, and the
@@ -3981,6 +4017,21 @@ export class SecurityPlugin implements Plugin {
       resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
     };
     return pendingApproverUngrantedRead.call(host, object, operation, context, delegatorSets);
+  }
+
+  /**
+   * [#46763] What lets the caller read a record they read: a right of their own,
+   * or only the pending approval step that waits on them. The rule, its cost and
+   * its bounds are in `pending-approver-read-admission.ts` ({@link recordReadBasis}).
+   */
+  async getRecordReadBasis(object: string, recordId: string, context?: any): Promise<'own' | 'approval_step'> {
+    const host: RecordReadBasisHost = {
+      declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
+      pendingApproverReadAdmission: (...a) => this.pendingApproverReadAdmission(...a),
+      readRowById: (...a) => this.readRowById(...a),
+      resolveCbpRelation: (...a) => this.resolveCbpRelation(...a),
+    };
+    return recordReadBasis.call(host, String(object ?? ''), String(recordId ?? ''), context);
   }
 
   /**
@@ -5099,6 +5150,8 @@ export class SecurityPlugin implements Plugin {
      * `none` — the wall stands for every other caller on this object.
      */
     crossedByPlatformAdmin: boolean;
+    /** The caller half of the wall's exemption: the caller is a true `PLATFORM_ADMIN`, whether or not this object lets one cross. */
+    callerIsPlatformAdmin: boolean;
   }> {
     // [#25223 cut 7] The body moved to `security-plugin-rls-filter.ts` (see `RlsFilterHost`).
     const readLogger = () => this.logger;

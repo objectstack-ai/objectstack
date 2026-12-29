@@ -16,7 +16,7 @@
  */
 
 import React from 'react';
-import { useRecordContext, useActionEngine, useMetadataItem, useCondition, toPredicateInput, useActionTextLocalizer, useRecordActionHold, usePreviewMode } from '@object-ui/react';
+import { useRecordContext, useActionEngine, useMetadataItem, useCondition, toPredicateInput, useActionTextLocalizer, useRecordActionHold, useRecordActionWithheld, usePreviewMode } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import {
   Button,
@@ -186,6 +186,9 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
    * (objectui#12995).
    */
   const authoring = usePreviewMode();
+  // The bar leaves out what a reader who may only read the record is refused
+  // (objectstack#46763).
+  const actionWithheld = useRecordActionWithheld();
   // The ONE resolver for a declared action's authored strings (objectui#4265).
   // This bar used to localize the button `label` only, while `executeAction`
   // ran the RAW def looked up out of the object's metadata — so its confirm
@@ -339,7 +342,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
   // it left out a `record_more`-only action before.
   const visibleActions = actions.length > 0 && !noRecord
     ? getActionsForLocation(location).filter(
-        (a) => !(location === 'record_page' && actionFoldedIntoMenu(a)),
+        (a) => !(location === 'record_page' && actionFoldedIntoMenu(a)) && !actionWithheld(a),
       )
     : [];
 
