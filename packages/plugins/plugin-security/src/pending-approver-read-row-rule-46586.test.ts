@@ -87,6 +87,24 @@ const boot = async (over: Partial<ApprovalsFixture> = {}): Promise<Harness> => {
   return h;
 };
 
+/** The approver as a stored person holding `sets`, so that a question about them resolves what they hold. */
+const approverOnFile = (sets: Array<{ name: string }>): Partial<ApprovalsFixture> => ({
+  objects: [
+    SysRecordShare, SysPosition, SysPermissionSet, SysPositionPermissionSet, SysUserPosition, SysUserPermissionSet,
+    SysOrganization, SysUser, SysMember, ...BUSINESS,
+  ],
+  seed: async (engine) => {
+    const put = (object: string, row: Record<string, unknown>) => engine.insert(object, row, { context: SYS });
+    await put('sys_user', { id: 'u_approver', name: 'Approver', email: 'approver@example.test' });
+    await put('sys_member', { id: 'm_approver', user_id: 'u_approver', organization_id: DEFAULT_ORGANIZATION_ID, role: 'member' });
+    for (const { name } of sets) {
+      await put('sys_permission_set', { id: `ps_${name}`, name, label: name, active: true, organization_id: DEFAULT_ORGANIZATION_ID });
+      await put('sys_user_permission_set', { id: `ups_${name}`, user_id: 'u_approver', permission_set: name, organization_id: DEFAULT_ORGANIZATION_ID });
+    }
+    await seedRows(engine);
+  },
+});
+
 /** What each read door answers `context` on `object`. */
 async function doors(h: Harness, object: string, context: any) {
   const ids = (rows: any) => (Array.isArray(rows) ? rows : []).map((r: any) => String(r.id)).sort();
@@ -173,22 +191,7 @@ describe('[#46586] a row rule of another set does not take the record under revi
   });
 
   it('a person someone else acts for: the same rows before and after', async () => {
-    const h = await boot({
-      objects: [
-        SysRecordShare, SysPosition, SysPermissionSet, SysPositionPermissionSet, SysUserPosition, SysUserPermissionSet,
-        SysOrganization, SysUser, SysMember, ...BUSINESS,
-      ],
-      seed: async (engine) => {
-        const put = (object: string, row: Record<string, unknown>) => engine.insert(object, row, { context: SYS });
-        await put('sys_user', { id: 'u_approver', name: 'Approver', email: 'approver@example.test' });
-        await put('sys_member', { id: 'm_approver', user_id: 'u_approver', organization_id: DEFAULT_ORGANIZATION_ID, role: 'member' });
-        for (const { name } of [HOLDER, EAST]) {
-          await put('sys_permission_set', { id: `ps_${name}`, name, label: name, active: true, organization_id: DEFAULT_ORGANIZATION_ID });
-          await put('sys_user_permission_set', { id: `ups_${name}`, user_id: 'u_approver', permission_set: name, organization_id: DEFAULT_ORGANIZATION_ID });
-        }
-        await seedRows(engine);
-      },
-    });
+    const h = await boot(approverOnFile([HOLDER, EAST]));
     // Their own row shows that they resolve.
     const acting = holding([HOLDER.name], 'u_agent', { onBehalfOf: { userId: 'u_approver' } });
     for (const object of OBJECTS) expect(await doors(h, object, acting), object).toEqual(reads('mine'));
@@ -219,6 +222,54 @@ describe('[#46586] a row rule of another set does not take the record under revi
     // A platform administrator, on an object that lets nobody cross the wall. Their override crosses it to decide, never to read.
     const operator = holding(['admin_full_access', EAST.name], 'u_approver', { posture: 'PLATFORM_ADMIN' });
     expect((await doors(h, objectOf('public_read'), operator)).list).toEqual({ status: 200, value: ['review'] });
+  });
+
+  describe('the record opens inside the reader\'s own organization, on every object', () => {
+    /** Two objects whose records carry no organization of the platform's: one is bound to the reader's own by a rule, one by the object's default scope. */
+    const bare = (name: string, over: Record<string, unknown> = {}) => ({
+      name, label: name, sharingModel: 'public_read', systemFields: { tenant: false }, ...over, fields: { name: textField('name'), company: textField('company') },
+    });
+    const RULED = 'qa_rr_bare_ruled';
+    const DEFAULTED = 'qa_rr_bare_defaulted';
+    const OWN_COMPANY = 'company == current_user.organization_id';
+    const BARE = [bare(RULED), bare(DEFAULTED, { defaultRowScope: { name: 'own_company', operation: 'select', using: OWN_COMPANY } })];
+    const READER = { name: 'qa_rr_bare_reader', label: 'Reader', objects: { [RULED]: { allowRead: true }, [DEFAULTED]: { allowRead: true } } };
+    const OWN = { name: 'qa_rr_bare_own', label: 'Own', objects: {}, rowLevelSecurity: [{ name: 'own', object: RULED, operation: 'select', using: OWN_COMPANY }] };
+    const PEOPLE = ['sys_user', 'sys_session'];
+    const setup = (posture: 'single' | 'isolated') => boot({
+      posture,
+      permissions: [...PERMISSIONS, READER, OWN],
+      objects: [SysRecordShare, SysUser, SysSession, ...BARE, ...BUSINESS],
+      seed: async (engine) => {
+        const put = (object: string, row: Record<string, unknown>) => engine.getDriverForObject(object)!.create(object, row);
+        for (const object of [RULED, DEFAULTED]) {
+          await put(object, { id: 'here', name: 'here', company: DEFAULT_ORGANIZATION_ID });
+          await put(object, { id: 'review', name: 'review', company: OTHER_ORG });
+        }
+        await put('sys_user', { id: 'review', name: 'Somebody', email: 'somebody@example.test' });
+        await put('sys_session', { id: 'review', user_id: 'review', token: 'secret', expires_at: '2099-01-01T00:00:00.000Z' });
+      },
+    });
+    const reader = holding(['member_default', READER.name, OWN.name]);
+
+    it('where organizations are kept apart, a step adds no record of another one', async () => {
+      const h = await setup('isolated');
+      for (const object of [RULED, DEFAULTED, ...PEOPLE]) {
+        const before = await doors(h, object, reader);
+        expect(before.byId.value, `${object}: the control`).toBeNull();
+        expect(before.list.value, `${object}: the control`).toEqual(PEOPLE.includes(object) ? [] : ['here']);
+        h.vouched[object] = grantsOf([['review', ['req_1']]]);
+        expect(await doors(h, object, reader), object).toEqual(before);
+      }
+    });
+
+    it('in a deployment of one organization the record opens there as on any object', async () => {
+      const h = await setup('single');
+      for (const object of [DEFAULTED, ...PEOPLE]) {
+        h.vouched[object] = grantsOf([['review', ['req_1']]]);
+        expect((await doors(h, object, reader)).byId, object).toEqual({ status: 200, value: 'review' });
+      }
+    });
   });
 
   it('reads only: no write lands, and one by id says "refused" where it said "not found"', async () => {
@@ -308,7 +359,34 @@ describe('[#46586] explain says which of the two opened the record', () => {
       const said = await rls(h, object, 'review', [HOLDER, EMPTY_LIST]);
       expect([said.visible, effects(said)], object).toEqual([true, [['rls_policy', 'excludes'], ['record_share', 'admits']]]);
       expect(said.readFilter, 'the vouched record alone').toEqual({ id: { $in: ['review'] } });
+      expect(said.detail).toContain('DENY ALL');
+      expect(said.detail).toContain('approval request req_1');
     }
+  });
+
+  it('an administrator who asks about the approver is told what the rules answer, for a record the step opens and for one it does not', async () => {
+    const h = await boot(approverOnFile([HOLDER, NO_FIELD]));
+    const about = async (object: string, recordId: string) => {
+      const said: any = await h.plugin.explainAccessForCaller(
+        { object, operation: 'read', recordId, userId: 'u_approver' }, holding(['admin_full_access'], 'u_admin', { posture: 'PLATFORM_ADMIN' }),
+      );
+      return said.layers.find((l: any) => l.layer === 'rls').record;
+    };
+    for (const object of OBJECTS) {
+      const other = await about(object, 'other');
+      expect([other.outcome, effects(other)], object).toEqual(['excluded', [['rls_policy', 'excludes']]]);
+      expect(other.detail).toContain('DENY ALL');
+      expect(JSON.stringify(other.rules), "the rule's own predicate").not.toContain('review');
+      expect((await about(object, 'review')).outcome, object).toBe('admitted');
+    }
+  });
+
+  it('a request that cannot be named is still told as a step', async () => {
+    const h = await boot();
+    vi.spyOn(h.sharing!, 'listApprovalReadGrants').mockResolvedValue([]);
+    const said = await rls(h, objectOf('public_read'), 'review', [HOLDER, EAST]);
+    expect([said.visible, effects(said)]).toEqual([true, [['rls_policy', 'excludes']]]);
+    expect(said.detail).toContain('Read is granted via a pending approval step');
   });
 
   it('a row the rule admits is told as before, and another row is still not theirs to see', async () => {

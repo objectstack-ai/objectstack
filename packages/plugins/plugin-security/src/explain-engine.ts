@@ -2923,8 +2923,9 @@ async function applyRecordAttribution(
       // [#46586] A record the row rules leave out and a pending step opens: the
       // rule is reported as it answers, and the request as what admits.
       const besideStep = layered?.rowRulesBesidePendingStep;
-      const onlyTheStep = !excluded && besideStep !== undefined && matches(besideStep) === false;
-      const rulePredicate = onlyTheStep ? besideStep : recordLayer1;
+      const rulePredicate = besideStep ?? recordLayer1;
+      const rulesDenyAll = isDenyAll(rulePredicate);
+      const onlyTheStep = !excluded && besideStep !== undefined && (rulesDenyAll || matches(besideStep) === false);
       const ruleEffect = excluded || onlyTheStep ? 'excludes' as const : 'admits' as const;
       rlsLayer.record = {
         outcome: excluded ? 'excluded' : 'admitted',
@@ -2952,13 +2953,15 @@ async function applyRecordAttribution(
               }))
             : []),
         ],
-        detail: (deny
+        detail: (rulesDenyAll
           ? 'Business RLS composes to DENY ALL for this principal.'
-          : excluded
+          : excluded || onlyTheStep
             ? 'The record does not satisfy the business row-level predicate.'
-            : onlyTheStep
-              ? `The record does not satisfy the business row-level predicate. Read is granted via approval request ${approvalRequests.join(', ')}, whatever row rules the principal holds, until the step resolves.`
             : 'The record satisfies the business row-level predicate.') +
+          (onlyTheStep
+            ? ` Read is granted via ${approvalRequests.length > 0 ? `approval request ${approvalRequests.join(', ')}` : 'a pending approval step'}, ` +
+              'whatever row rules the principal holds, until the step resolves.'
+            : '') +
           (delegatorWriteFilter
             ? ` On this on-behalf-of ${engineOp}, the predicate is the principal's business RLS AND the delegator's ` +
               'own write filter, as the by-id write composes them (ADR-0090 D10).'

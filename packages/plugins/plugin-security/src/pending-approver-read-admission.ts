@@ -72,7 +72,8 @@ import { RLS_DENY_FILTER } from './rls-compiler.js';
  * that could not be judged for this person answers the deny sentinel, and is no
  * exception: this record's answer does not depend on it. The tenant wall
  * (Layer 0) stays ANDed, every other row stays under the rules, and so do the
- * fields.
+ * fields. The record opens inside the reader's own organization, on every
+ * object: under a posture with a wall the ids join only where Layer 0 holds.
  *
  * ⛔ READ only. A write asks the read door too, and each of these questions is
  * asked under `askedByAWrite` (`@objectstack/core`), where every read of this
