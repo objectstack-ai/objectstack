@@ -72,8 +72,8 @@ edits its own.
   company in it. A record marked with no company is reached by nobody this way,
   and a person in no business unit gets nothing by it.
 - **With fewer than two companies it reads as "everyone".** An app may declare
-  it before the second company exists. An agent acting for a person is the
-  exception: it updates then only what it updates on a `private` object.
+  it before the second company exists. An assistant acting for a person updates
+  what that person updates.
 - **Editing means updating.** Deleting, giving the record to another owner and
   managing its shares stay with the owner and with those a permission set gives
   that right. `allowTransfer` alone gives a colleague no change of owner: the
@@ -150,8 +150,10 @@ Two things the bits do **not** override, regardless of the OWD:
   a `beforeUpdate` lifecycle hook sees that prior row as `ctx.previous`, and
   a limit on deleting goes in a `beforeDelete` hook. For a master's details
   the limit goes in a hook on the detail object.
-  A write made on
-  another user's behalf keeps the floor. Under a declared
+  A write an assistant makes for a person is judged as that person's own write
+  is, and only takes away from it
+  ([what an assistant may write](/docs/ai/agents#what-an-assistant-may-write)).
+  Under a declared
   `public_read_write` OWD a delete follows the record's owner: the sharing
   service answers it as it does under `public_read` (ownership at the caller's
   write depth, or `modifyAllRecords`), so a row's creator who does not own it

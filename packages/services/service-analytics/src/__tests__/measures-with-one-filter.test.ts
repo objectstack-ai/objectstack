@@ -79,6 +79,22 @@ const datasetOf = (on: keyof typeof FILTERS) => {
   });
 };
 
+/** Two balances alike but for the date they go by. Every purchase is paid on its day, the first one in March. */
+const TWO_DATES = DatasetSchema.parse({
+  name: 'stock_two_dates',
+  label: 'Stock',
+  object: ENTRY,
+  dimensions: [
+    { name: 'item', field: 'item', type: 'string' },
+    { name: 'posted', field: 'day', type: 'date' },
+    { name: 'paid', field: 'paid_on', type: 'date' },
+  ],
+  measures: [
+    { name: 'by_posted', aggregate: 'sum', field: 'qty', filter: FILTERS.own('buy'), balance: { at: 'end', dimension: 'posted' } },
+    { name: 'by_paid', aggregate: 'sum', field: 'qty', filter: FILTERS.own('buy'), balance: { at: 'end', dimension: 'paid' } },
+  ],
+});
+
 const FOUR = ['quantity_in', 'quantity_out', 'value_in', 'value_out'];
 const march = { timeDimensions: [{ dimension: 'posted', dateRange: ['2026-03-01', '2026-03-31'] }] };
 
@@ -121,14 +137,14 @@ for (const { label, config } of CELLS) {
         name: ENTRY,
         label: 'Entry',
         fields: {
-          ...field('item', 'text'), ...field('day', 'date'), ...field('qty', 'number'), ...field('amount', 'number'),
+          ...field('item', 'text'), ...field('day', 'date'), ...field('paid_on', 'date'), ...field('qty', 'number'), ...field('amount', 'number'),
           ...field('kind', 'text'), ...field('doc', 'lookup', { reference: DOC }),
         },
       } as never);
       await engine.syncSchemas();
       await installDefaultOrganization(engine);
       for (const kind of ['buy', 'use', 'count']) await engine.insert(DOC, { id: kind, kind });
-      await engine.insert(ENTRY, ENTRIES.map(([item, day, kind, qty, amount], i) => ({ id: `e${i}`, item, day, qty, amount, kind, doc: kind })));
+      await engine.insert(ENTRY, ENTRIES.map(([item, day, kind, qty, amount], i) => ({ id: `e${i}`, item, day, paid_on: i === 0 ? '2026-03-20' : day, qty, amount, kind, doc: kind })));
       services.native = await service({});
       services.engine = await service({ queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }) });
     });
@@ -137,6 +153,17 @@ for (const { label, config } of CELLS) {
       if (!driver) return;
       await dropTables();
       await engine.destroy();
+    });
+
+    it.each(['native', 'engine'])('%s path: balances by two dates are not one read', async (path) => {
+      const dateRange = ['2026-03-01', '2026-03-31'];
+      const { rows } = await services[path].queryDataset(TWO_DATES as any, {
+        dimensions: ['item'], measures: ['by_posted', 'by_paid'],
+        timeDimensions: [{ dimension: 'posted', dateRange }, { dimension: 'paid', dateRange }],
+      } as any);
+      const bolt = rows.find((r) => r.item === 'bolt')!;
+      // Each goes up to the end of March by its own date, and within March by the other.
+      expect([Number(bolt.by_posted), Number(bolt.by_paid)]).toEqual([60, 10]);
     });
 
     describe.each([
@@ -165,8 +192,10 @@ for (const { label, config } of CELLS) {
 
       it('totals and a comparison take two for each of their reads', async () => {
         const compareTo = { kind: 'previousPeriod', dimension: 'posted' };
-        expect(await statementsOf({ measures: FOUR, totals: { groupings: [[]] } })).toBe(4);
-        expect(await statementsOf({ measures: FOUR, totals: { groupings: [[]] }, compareTo })).toBe(8);
+        // [#47027] On PostgreSQL the native path adds the totals up from the lines.
+        const reads = path === 'native' && label === 'live postgres' ? 1 : 2;
+        expect(await statementsOf({ measures: FOUR, totals: { groupings: [[]] } })).toBe(2 * reads);
+        expect(await statementsOf({ measures: FOUR, totals: { groupings: [[]] }, compareTo })).toBe(4 * reads);
       });
 
       it('balances share a statement where both the end and the filter are the same', async () => {

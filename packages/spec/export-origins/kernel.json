@@ -550,6 +550,7 @@
     "resolveInstallModes": "src/kernel/manifest.zod.ts#resolveInstallModes (function)",
     "resolveLockState": "src/kernel/metadata-protection.zod.ts#resolveLockState (function)",
     "restoreWithheldPackageValues": "src/kernel/metadata-type-redaction.ts#restoreWithheldPackageValues (function)",
+    "strayOrganizationTranslationKeys": "src/kernel/organization-customization-package.ts#strayOrganizationTranslationKeys (function)",
     "stripReadDecorations": "src/kernel/metadata-read-decorations.ts#stripReadDecorations (function)",
     "unmanagedInstallValueCarries": "src/kernel/unmanaged-install.ts#unmanagedInstallValueCarries (function)",
     "validateNamespaceNotAddressLiteral": "src/kernel/address-grammar.ts#validateNamespaceNotAddressLiteral (function)",

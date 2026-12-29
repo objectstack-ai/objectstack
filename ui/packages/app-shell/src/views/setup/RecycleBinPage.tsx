@@ -43,9 +43,11 @@ import {
 } from '@object-ui/components';
 import { formatDate, formatDateTime, getRecordDisplayName, recordDelete, recycleBinRestoreRefusalText, refusalToast } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import { usePermissions } from '@object-ui/permissions';
 import { useAdapter, useMetadata } from '@object-ui/react';
 import { useSearchParams } from 'react-router-dom';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { recycleBinRefusalLabelsOf, recycleBinRestoreOf } from '../../utils/recycleBinRestore.js';
 import { CatalogAssignmentPage } from './CatalogAssignmentPage.js';
 import type { CatalogEntry } from './peopleAssignments.js';
@@ -63,7 +65,20 @@ import {
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
+/**
+ * Its strings (`recycleBin.page.*`) are the lazy `settings-pages` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on `useSettingsPagesNamespace()`.
+ */
 export function RecycleBinPage() {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace}>
+      <RecycleBinPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function RecycleBinPageBody() {
   const { t } = useObjectTranslation();
   const { isLoaded, effectiveObjects } = usePermissions();
   const adapter = useAdapter();

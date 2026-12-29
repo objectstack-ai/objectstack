@@ -286,7 +286,7 @@ describe('storage success envelope (#3689)', () => {
         const fake = await startFakeConverter();
         try {
           const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
-          await adapter.upload('user/pv0.docx', Buffer.from('PK office'));
+          await adapter.upload('user/pv0.docx', Buffer.from('PK\u0003\u0004 office'));
           await store.createFile({
             id: 'pv0', key: 'user/pv0.docx', name: 'a.docx', size: 9, status: 'committed',
             mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -310,7 +310,7 @@ describe('storage success envelope (#3689)', () => {
         const fake = await startFakeConverter();
         try {
           const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
-          await adapter.upload('user/pv1.docx', Buffer.from('PK office'));
+          await adapter.upload('user/pv1.docx', Buffer.from('PK\u0003\u0004 office'));
           await store.createFile({
             id: 'pv1', key: 'user/pv1.docx', name: 'a.docx', size: 9, status: 'committed',
             mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

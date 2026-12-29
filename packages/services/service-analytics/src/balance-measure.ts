@@ -34,8 +34,9 @@
  *
  * ## Refused, `DATASET_INVALID` / 400
  *
- * - The balance's date among the grid's columns: a balance per bucket is a
- *   running total, which this does not compute.
+ * - The balance's date among the grid's columns with no bucket size, or twice
+ *   (a month beside a year). In one column of buckets it is answered for each of
+ *   them: `balance-buckets.ts`.
  * - A condition on that date which is not a bound of a period (`$or`, `$not`,
  *   `$ne`, a single value), or a bound by another field of the record
  *   (`{ $field }`): no one start and end can be read from it.
@@ -50,10 +51,12 @@
  * no request body can carry one.
  */
 
+import type { BucketGranularity } from '@objectstack/core';
 import type { AnalyticsQuery, DatasetSelection } from '@objectstack/spec/contracts';
 import type { Cube, FilterCondition } from '@objectstack/spec/data';
 import type { Dataset } from '@objectstack/spec/ui';
 import { datasetInvalidError, invalidMemberError } from './dataset-refusal.js';
+import type { BalanceAxis } from './balance-buckets.js';
 import { cubeMemberColumn } from './filter-axis-bounds.js';
 import { scopedMeasureKey } from './scoped-measure-key.js';
 import { lowerAnalyticsWhere } from './strategies/filter-normalizer.js';
@@ -73,9 +76,20 @@ export interface BalanceRead extends BalanceMeasureSpec {
   upper: BalanceBound[];
 }
 
+/** What one balance column read, with the bucket of each line when it is a balance per bucket. */
+export interface BalanceColumnRead extends BalanceRead {
+  buckets?: {
+    granularity: BucketGranularity;
+    /** The key of the bucket this line's balance was taken in; `undefined` when it was taken in none. */
+    keyOf: (row: Record<string, unknown>) => unknown;
+  };
+}
+
 /** Filled by the executor: each balance column of the answer to what it read. */
 export interface BalanceReadRequest {
-  reads?: Record<string, BalanceRead>;
+  reads?: Record<string, BalanceColumnRead>;
+  /** The same for each requested totals grouping, in their order. */
+  totals?: BalanceReadRequest[];
 }
 
 /**
@@ -117,6 +131,45 @@ function comparesColumn(cube: Cube, node: unknown, column: string, prefix = ''):
   });
 }
 
+/** `Balance measures "a", "b" of dataset "x"`: the subject of a refusal. */
+const balancesNamed = (cube: Cube, measures: readonly string[]) =>
+  `Balance measure${measures.length > 1 ? 's' : ''} ${measures.map((m) => `"${m}"`).join(', ')} of dataset "${cube.name}"`;
+
+/**
+ * [#46472] The grid column that holds the buckets of these balances' date, if the
+ * grid is split by it; `undefined` when it is not. Refused: a split by the bare
+ * date, one line per day that has a record, which says nothing of the days
+ * between; and two columns of that date.
+ *
+ * @param columns - Every column the grid is grouped by.
+ */
+export function balanceAxisOf(
+  cube: Cube,
+  balance: BalanceMeasureSpec,
+  measures: readonly string[],
+  columns: readonly string[],
+  granularityOf: (dimension: string) => BucketGranularity | undefined,
+): BalanceAxis | undefined {
+  const column = cubeMemberColumn(cube, balance.dimension);
+  const own = columns.filter((d) => cubeMemberColumn(cube, d) === column);
+  if (own.length === 0) return undefined;
+  if (own.length > 1) {
+    throw datasetInvalidError(
+      `[dataset-executor] ${balancesNamed(cube, measures)} cannot be split by ${own.map((d) => `"${d}"`).join(' and ')} at once: they `
+      + 'are one date, the one the balance is taken on. Keep one of them.',
+    );
+  }
+  const granularity = granularityOf(own[0]);
+  if (granularity === undefined) {
+    throw datasetInvalidError(
+      `[dataset-executor] ${balancesNamed(cube, measures)} cannot be split by "${own[0]}" with no bucket size: that is the date the `
+      + 'balance is taken on. Set `dateGranularity` (day, week, month, quarter or year) for a balance in each bucket, or take '
+      + 'that date out of the dimensions for one balance.',
+    );
+  }
+  return { dimension: own[0], granularity };
+}
+
 /**
  * The query one balance is read by: `selection` without the window on its date,
  * the `where` that replaces it, and the bounds it was built from.
@@ -124,6 +177,9 @@ function comparesColumn(cube: Cube, node: unknown, column: string, prefix = ''):
  * @param datasetFilter - The dataset's own `filter`, tokens resolved.
  * @param dayWindow - A `dateRange` as its two inclusive bounds, resolved as
  *   `compareTo` resolves the window it shifts.
+ *
+ * The date itself is not among the columns of this query: {@link balanceAxisOf}
+ * says when it is one of the grid's, and the caller has taken it out.
  */
 export function balanceQueryOf(
   cube: Cube,
@@ -135,18 +191,8 @@ export function balanceQueryOf(
 ): { selection: DatasetSelection; where: FilterCondition | undefined; read: BalanceRead } {
   const { at, dimension } = balance;
   const column = cubeMemberColumn(cube, dimension);
-  const named = `Balance measure${measures.length > 1 ? 's' : ''} ${measures.map((m) => `"${m}"`).join(', ')} of dataset "${cube.name}"`;
+  const named = balancesNamed(cube, measures);
   const entries = selection.timeDimensions ?? [];
-
-  const grouped = (selection.dimensions ?? []).find((d) => cubeMemberColumn(cube, d) === column)
-    ?? entries.find((t) => t.granularity && cubeMemberColumn(cube, t.dimension) === column)?.dimension;
-  if (grouped !== undefined) {
-    throw datasetInvalidError(
-      `[dataset-executor] ${named} cannot be split by "${grouped}": that is the date the balance is taken on, and a `
-      + 'balance for each day, month or other bucket of it is not supported. Take that date out of the dimensions and '
-      + 'choose one period, or use the measure without `balance`.',
-    );
-  }
 
   const read: BalanceRead = { at, dimension, lower: [], upper: [] };
 

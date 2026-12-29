@@ -127,6 +127,7 @@ import {
   waitFor,
   type StartingAnswer,
 } from './startingEnvironment';
+import { ServerProbe } from './serverProbe';
 import { authoredBuffer } from './authored-layers';
 import { WriteGuards, type PendingWrite, type WriteGuard } from './writeGuard';
 import {
@@ -3782,6 +3783,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   private token?: string;
   /** One "analytics capability is missing" console line per adapter, not per widget. */
   private analyticsCapabilityWarned = false;
+  /** Asks a server that stopped answering whether it is back (`./serverProbe.ts`). */
+  private readonly serverProbe: ServerProbe;
   private fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   /**
    * The host's injected fetch as given, outside the connection-state observer:
@@ -3938,6 +3941,12 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     const transport = config.fetch || globalThis.fetch.bind(globalThis);
     this.uploadTransport = transport;
     this.fetchImpl = (input, init) => this.sendRequest(transport, input, init);
+    // Past `sendRequest`: a question is asked once, and the next one follows on
+    // the probe's own clock. `/health` is answered without the database.
+    this.serverProbe = new ServerProbe((signal) => {
+      const init: RequestInit = { method: 'GET', cache: 'no-store', signal };
+      return this.observeServerAnswer(() => transport(`${this.baseUrl}/api/v1/health`, init), init);
+    });
     // objectstack-ai/objectstack#27774 — one origin for the client and for every
     // raw read below; the client joins `/api/v1/...` onto its base as given.
     const baseUrl = serverOriginOf(config.baseUrl);
@@ -4152,6 +4161,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    */
   private setConnectionState(state: ConnectionState, error?: Error): void {
     this.connectionState = state;
+    if (state === 'connected' || state === 'waking') this.serverProbe.stop();
     
     const event: ConnectionStateEvent = {
       state,
@@ -4317,14 +4327,18 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   /**
    * An unanswered request after the first connect. It spends the adapter's own
    * retry window — the `autoReconnect` / `maxReconnectAttempts` budget that
-   * {@link connect} grants a failed discovery — counted in the requests the
-   * host already makes rather than in timed probes: while the budget lasts the
+   * {@link connect} grants a failed discovery — counted in unanswered requests,
+   * the host's and the adapter's own question alike: while the budget lasts the
    * state is `reconnecting`, and the first unanswered request past it moves the
-   * state to `error`. No timer and no request of the adapter's own is involved;
-   * the next answered request, whenever it comes, restores `connected`.
+   * state to `error`. The next answered request, whoever makes it, restores
+   * `connected`. From the first unanswered one until then the adapter also asks
+   * by itself, with `autoReconnect` (`./serverProbe.ts`, objectstack#46632): a
+   * page that makes no request would not learn that the server is back.
    */
   private noteServerUnanswered(error: unknown): void {
-    if (!this.connected || this.connectionState === 'error') return;
+    if (!this.connected) return;
+    if (this.autoReconnect) this.serverProbe.start();
+    if (this.connectionState === 'error') return;
     if (this.autoReconnect && this.reconnectAttempts < this.maxReconnectAttempts) {
       this.reconnectAttempts++;
       if (this.connectionState !== 'reconnecting') this.setConnectionState('reconnecting');
@@ -8701,6 +8715,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
      * bound. A drill on one lists by these in place of the period.
      */
     balanceDrillRanges?: AnalyticsResult['balanceDrillRanges'];
+    /** The same for `totals`, entry `[i][j]` to `totals[i].rows[j]` (objectstack#46472). */
+    balanceDrillTotals?: AnalyticsResult['balanceDrillTotals'];
     /**
      * The per-MEASURE drill scope (objectstack-ai/objectstack#30526): measure
      * NAME → the list filter that selects the records that measure aggregates
@@ -8779,6 +8795,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     const compareDrillRanges = Array.isArray((data as any)?.compareDrillRanges) ? (data as any).compareDrillRanges : undefined;
     // objectstack#46444 — the ranges behind a balance measure's numbers.
     const balanceDrillRanges = Array.isArray((data as any)?.balanceDrillRanges) ? (data as any).balanceDrillRanges : undefined;
+    // objectstack#46472 — and behind its totals.
+    const balanceDrillTotals = Array.isArray((data as any)?.balanceDrillTotals) ? (data as any).balanceDrillTotals : undefined;
     // objectstack-ai/objectstack#30526 — the measure drill scope. Hand-picked
     // like every key above, so it is named here or it never reaches a drill:
     // the fourth key of this family, after objectui#3613, #3752 and #3813.
@@ -8787,7 +8805,7 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       ? (rawScopes as NonNullable<AnalyticsResult['drillScopes']>)
       : undefined;
     const totals = Array.isArray((data as any)?.totals) ? (data as any).totals : undefined;
-    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, balanceDrillRanges, drillScopes, totals };
+    return { rows, fields, object, dimensionFields, drillRawRows, drillRawTotals, drillRanges, compareDrillRanges, balanceDrillRanges, balanceDrillTotals, drillScopes, totals };
   }
 
   /**

@@ -132,12 +132,14 @@ import {
   CASCADE_OPTION_WIDGET_TYPES,
   EXPANDABLE_FIELD_TYPES,
   evalFieldPredicate,
+  getRecordDisplayName,
   isMissingForRequired,
   isRuntimeDefault,
   isServerOwnedValue,
   planObjectFormulas,
   resolveAffordance,
   resolveFieldRuleState,
+  servedFieldTest,
   servedObjectLabel,
   type FieldRuleFaults,
   type ObjectFormulaPlan,
@@ -686,6 +688,12 @@ interface RenderableSection {
    */
   visibleWhenFault?: ObjectFormSection['visibleWhenFault'];
   fields: RenderableField[];
+  /**
+   * Every field the section names was left out by {@link withoutUnservedFields}.
+   * A stacked page then draws no card for it. A section its author wrote with
+   * no fields does not carry this, and draws as it always did.
+   */
+  emptied?: boolean;
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────
@@ -2526,6 +2534,30 @@ function findSubmitRefusals(
   return { faultedVisibleWhen, missing };
 }
 
+/**
+ * `sections` without the fields the object definition given to this page does
+ * not have (objectstack#46942). {@link buildSections} has nothing to draw such
+ * a name from and falls back to a text input under the raw name.
+ *
+ * `isServed` is the verdict of `servedFieldTest`, the rule page blocks ask, and
+ * what that rule keeps is drawn as before: every field when no definition was
+ * loaded, on the public route, and for an author, so a mistyped name still
+ * shows itself. An entry's own `label` or `type` does not make a field exist.
+ * An entry that names no field is not judged.
+ *
+ * Sections keep their place, an emptied one included: a tab and a wizard step
+ * are drawn per section.
+ */
+function withoutUnservedFields(
+  sections: RenderableSection[],
+  isServed: (name: string) => boolean,
+): RenderableSection[] {
+  return sections.map((sec) => {
+    const fields = sec.fields.filter((f) => typeof f.name !== 'string' || isServed(f.name));
+    return fields.length === sec.fields.length ? sec : { ...sec, fields, emptied: fields.length === 0 };
+  });
+}
+
 const warnedUnservableRules = new Set<string>();
 
 /**
@@ -2798,8 +2830,13 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   const [loaded, setLoaded] = useState<LoadedForm | null>(null);
   /** What the address opens now. A save that outlives it must not touch the form that replaced its own. */
   const opened = `${identifier}?${asked}`;
-  const openedRef = useRef(opened);
-  useEffect(() => { openedRef.current = opened; }, [opened]);
+  /**
+   * How often this page has left what it had open, for another form or for
+   * good. A count, not the address: a record left and opened again has the same
+   * address, but its form was loaded anew and is not the one that began a save.
+   */
+  const movesRef = useRef(0);
+  useEffect(() => () => { movesRef.current += 1; }, [opened]);
   /** The guarded save of an edit and its "Save conflict" dialog (objectstack#46618). */
   const { saveWithOcc, conflictDialog } = useOccSave(opened);
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -2939,12 +2976,18 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     () => (formulaPlan ? formulaPlan.compute(values) : values),
     [formulaPlan, values],
   );
-  const sections = useMemo<RenderableSection[]>(
+  /** Every section as the form declares it: what the values are seeded from. */
+  const declaredSections = useMemo<RenderableSection[]>(
     () =>
       loaded
         ? withoutUnservableRuleVisibleWhen(buildSections(loaded.form, loaded.objectSchema, language), formulaPlan)
         : [],
     [loaded, language, formulaPlan],
+  );
+  /** The sections this page draws, checks and submits: see {@link withoutUnservedFields}. */
+  const sections = useMemo<RenderableSection[]>(
+    () => withoutUnservedFields(declaredSections, servedFieldTest(loaded?.objectSchema, perms)),
+    [declaredSections, loaded, perms],
   );
 
   /**
@@ -3206,15 +3249,25 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     if (reportRefusals(loaded.object, refusals)) return;
     setSubmitting(true);
     setError(null);
+    const begunAt = movesRef.current;
+    /** The reader has left this form since the submit: its answer may only be said. */
+    const left = () => movesRef.current !== begunAt;
     try {
       // A server-owned field the user touched and cleared must not travel as a
       // blank — that stores `''` and defeats the declaration the empty control
       // was honouring (objectui#5883). Both routes, because `/f/:slug` is a
       // create by construction and its payload reaches the same insert path.
       const allFields = sections.flatMap((s) => s.fields);
+      // A field left out of the page may hold a value nobody saw: a default the
+      // form declares, or one the link staged. It stays readable to the rules
+      // of the other fields and does not travel.
+      const drawnNames = new Set(allFields.map((f) => f.name));
+      const drawnValues = Object.fromEntries(
+        Object.entries(values).filter(([name]) => drawnNames.has(name)),
+      );
       const payload = editingId && loaded.record
-        ? changedEditValues(values, allFields, loaded.record)
-        : omitServerOwnedBlanks(values, allFields, isCreateForm);
+        ? changedEditValues(drawnValues, allFields, loaded.record)
+        : omitServerOwnedBlanks(drawnValues, allFields, isCreateForm);
       let result: unknown;
       let wrote = true;
       if (mode === 'public') {
@@ -3246,7 +3299,16 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         // "Keep editing": nothing was written, and the form keeps every value.
         if (outcome.status === 'cancelled') {
           // The form that would show it is gone, so say that the save did not happen.
-          if (openedRef.current !== opened) toast.error(t('form.conflictTitle'), { id: outcomeToastId });
+          // It names the record: "this record" alone would read as the one now
+          // on screen. Without its id a record with no name gives '' here.
+          if (left()) {
+            const said = t('detail.concurrentUpdateTitle');
+            const title = getRecordDisplayName(loaded.objectSchema, { ...loaded.record, id: undefined, _id: undefined }, { fallback: '' });
+            toast.error(t('form.submitFailed'), {
+              id: outcomeToastId,
+              description: title ? `${title} · ${said}` : said,
+            });
+          }
           return;
         }
         result = { record: outcome.result };
@@ -3273,8 +3335,9 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               mode: editingId ? 'edit' : 'create',
             });
       if (wrote) toast.success(confirmation, { id: outcomeToastId });
-      // The address opened another record while this one was being saved.
-      if (editingId && openedRef.current !== opened) return;
+      // The reader has left this form while it was being saved: the answer
+      // neither changes the form they are on now nor takes them anywhere.
+      if (left()) return;
       // The record as this submit left it. A form that stays open compares its
       // next save with this, not with the first read, or a value put back to
       // what it was at first would read as unchanged and never be sent. It
@@ -3361,6 +3424,8 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
             ...(written && typeof written === 'object' ? (written as Record<string, unknown>) : {}),
             ...(writtenId ? { id: writtenId } : {}),
           });
+          // The reader may have left while the target was being checked.
+          if (left()) return;
           if (!verdict.ok) {
             // The write SUCCEEDED and only the destination is out of contract.
             // So: confirm the submit, and put the refusal on screen — dropping
@@ -3383,7 +3448,10 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           // Reset values so the user can submit again. An edit form already
           // draws the record as this submit left it; the link's `prefill_`
           // values were staged once and are not staged again.
-          if (!editingId) setValues(readPrefill(allFields, search, null, loaded.form?.defaults));
+          if (!editingId) {
+            const declared = declaredSections.flatMap((s) => s.fields);
+            setValues(readPrefill(declared, search, null, loaded.form?.defaults));
+          }
           // A wizard starts over from its first step, as the app's wizard does.
           setWizardStep(0);
           setCompletedSteps(new Set());
@@ -3396,12 +3464,13 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
             // The record is saved whatever happens here: a schema that fails
             // to load fills the panel's tokens as empty, as an answer with no
             // `fields` does, and says so — it never reads as a refused submit.
-            setThankYouFields(
-              await readThankYouAnswerFields(result).catch((err: unknown) => {
-                console.warn('[FormPage] the thank-you panel cannot read the submit answer:', err);
-                return undefined;
-              }),
-            );
+            const fields = await readThankYouAnswerFields(result).catch((err: unknown) => {
+              console.warn('[FormPage] the thank-you panel cannot read the submit answer:', err);
+              return undefined;
+            });
+            // The visitor may have left while the answer was being read.
+            if (left()) return;
+            setThankYouFields(fields);
           }
           confirmHere();
           break;
@@ -3411,9 +3480,9 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           break;
       }
     } catch (err: any) {
-      // The address opened another record meanwhile: its form carries no mark
-      // and no banner of this refusal.
-      if (editingId && openedRef.current !== opened) {
+      // The reader has left this form meanwhile: the one they are on now carries
+      // no mark and no banner of this refusal.
+      if (left()) {
         const said = err instanceof WriteRefusal ? refusalText(err, null, t) : err?.message ?? String(err);
         toast.error(refusalContent(said), { id: outcomeToastId });
         return;
@@ -3942,7 +4011,7 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           // would renumber every later section the moment one hid, remounting
           // their inputs and taking the caret with them. `null` keeps each
           // surviving section on the key it already had.
-          if (!isSectionVisible(sec, ruleValues, loaded.record, predicateScope)) return null;
+          if (sec.emptied || !isSectionVisible(sec, ruleValues, loaded.record, predicateScope)) return null;
           return (
           <section key={i} className="rounded-md border bg-card p-4 sm:p-5">
             {sec.label && (

@@ -107,6 +107,7 @@
     "VALUE_DOMAIN_FIELD_NAMES (const)",
     "ValueDomain (type)",
     "ValueDomainSchema (const)",
+    "WindowDays (interface)",
     "applyProtection (function)",
     "canonicalMetaUrlType (function)",
     "cel (function)",
@@ -142,6 +143,8 @@
     "suggestFieldType (function)",
     "tmpl (function)",
     "unreadEnvReferenceReason (function)",
-    "unrecognisedMetaTypeRefusal (function)"
+    "unrecognisedMetaTypeRefusal (function)",
+    "windowBoundMs (function)",
+    "windowDays (function)"
   ]
 }

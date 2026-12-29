@@ -254,8 +254,9 @@ themselves, with two exceptions the install performs once, at the install:
   [CLI reference](/docs/deployment/cli)).
 - **A stored computed field is filled.** When the version you install adds a
   stored computed field (a non-`formula` field declaring `expression`), changes
-  one's expression, stored type or scale, or turns a `formula` field into one,
-  the install writes every existing row of that object with the value its
+  one's expression, stored type or scale, changes the currency a `currency` one
+  is in (its `currencyMode`, the `defaultCurrency` of a `fixed` one, or its
+  `currencyField`), or turns a `formula` field into one, the install writes every existing row of that object with the value its
   expression computes — every organization's rows, keeping each row's
   `updated_at`. The answer's `advisories` reports each field:
   `stored-expression-filled` with the rows written, or

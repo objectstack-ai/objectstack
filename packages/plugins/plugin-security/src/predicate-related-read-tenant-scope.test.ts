@@ -325,7 +325,7 @@ describe('#18682 — under `isolated`, an org-less writer of an unwalled object 
  */
 describe('#18682, #29029 — a user the caller cannot read cannot be named', () => {
   const PEERS = { ...CALLER, org_user_ids: ['u_x', 'u_x2'] };
-  const NOT_READABLE = 'reviewer: no sys_user record has id "u_y"';
+  const NOT_READABLE = 'reviewer: no sys_user record that you have permission to read has id "u_y"';
 
   it('CONTROL: the caller’s own read of sys_user returns org X’s users, never org Y’s', async () => {
     const h = await boot('secret', 'isolated');
@@ -401,7 +401,7 @@ describe('#18682 — a caller with no userId that is not system is bound like a 
     const clear = await observe('public', 'u_y', PUBLIC_FORM('qa_review'), 'single', 'qa_review');
 
     expect(clear.seen).toEqual(banned.seen);
-    expect(banned.seen.refusal).toMatchObject({ code: 'VALIDATION_FAILED', message: expect.stringContaining('reviewer: no sys_user record has id "u_y"') });
+    expect(banned.seen.refusal).toMatchObject({ code: 'VALIDATION_FAILED', message: expect.stringContaining('reviewer: no sys_user record that you have permission to read has id "u_y"') });
     expect(banned.seen.committed).toBe(0);
     // [#21079] The preview asks the engine's write gate before it reads anything
     // related. This grant context names a set the deployment does not register,

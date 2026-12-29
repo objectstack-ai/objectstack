@@ -79,8 +79,11 @@ export interface AppNoAccessEmptyStateProps {
    * and has no page of its own (`'menu-only'`,
    * objectstack-ai/objectstack#29771). `setupPath` is not read for
    * `'menu-only'`: the caller has access, so there is nothing to grant.
+   * `'menu-after-docs'` is the same screen for somebody who came back from
+   * the documentation of an app that opens on it (objectstack#46632): the
+   * title alone, for its menu has pages to open.
    */
-  reason?: 'no-navigation' | 'no-readable-object' | 'menu-only';
+  reason?: 'no-navigation' | 'no-readable-object' | 'menu-only' | 'menu-after-docs';
 }
 
 /** Whether a `/layers` read of an app holds no menu entry, in `navigation` or in any area. */
@@ -176,7 +179,7 @@ export function AppNoAccessEmptyState({ app, setupPath, reason = 'no-navigation'
     );
   }
 
-  if (reason === 'menu-only') {
+  if (reason === 'menu-only' || reason === 'menu-after-docs') {
     return (
       <div className="flex h-full w-full items-center justify-center p-8" data-testid="app-no-access-empty-state">
         <DataEmptyState
@@ -186,9 +189,13 @@ export function AppNoAccessEmptyState({ app, setupPath, reason = 'no-navigation'
             app: label,
             defaultValue: '{{app}} opens from its menu',
           })}
-          description={t('empty.appOpensFromMenuDescription', {
-            defaultValue: 'This app has no page of its own. Choose an entry in its menu to open a link or run an action.',
-          })}
+          description={
+            reason === 'menu-only'
+              ? t('empty.appOpensFromMenuDescription', {
+                  defaultValue: 'This app has no page of its own. Choose an entry in its menu to open a link or run an action.',
+                })
+              : undefined
+          }
         />
       </div>
     );

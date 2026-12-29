@@ -30,6 +30,13 @@
  * Turso REMOTE face, #23816) gets a warning naming that reason, and the gate
  * applies and refuses nothing — as when the report cannot be read at all.
  *
+ * Another, just as loud (#46946): on PostgreSQL an index that has to wait for an
+ * older database transaction is put off, as the schema sync of the same start
+ * puts it off. One the sync has just put off is not tried a second time, any
+ * other waits a boot's 30 seconds and not an operator's 120. The gate names
+ * each and what builds it, and never refuses the boot over one: the sync
+ * serves without it, and an open backup is not a schema that disagrees.
+ *
  * `needs_confirm` drift is applied along with `safe`: `os migrate apply`'s own
  * split is `category !== 'destructive' || allowDestructive`, so "the
  * `--allow-destructive` class" the acceptance names is exactly
@@ -83,7 +90,7 @@ export interface ArtifactBootMigrationVerdict {
     ok: boolean;
     /** Safe/needs-confirm entries this gate actually applied. */
     applied: ManagedDriftEntry[];
-    /** Entries the gate wanted to apply but the driver skipped. */
+    /** Entries the gate wanted to apply but the driver skipped, and indexes put off to the next start. */
     skipped: ManagedDriftEntry[];
     /** Destructive entries — non-empty implies `ok === false`. */
     destructive: ManagedDriftEntry[];
@@ -183,6 +190,42 @@ async function readDrift(driver: SqlDriverLike | null, warn: Say): Promise<Manag
     }
 }
 
+/**
+ * What this gate reads and sets of the SQL driver's own state, by name: an
+ * internal arrangement (`ConcurrentIndexDeferral`, `pg-concurrent-index.ts` in
+ * `@objectstack/driver-sql`), not an API. A driver without it puts nothing off.
+ */
+interface IndexBuildState {
+    deferredBy: string | null;
+    deferredUntil: number;
+    bootRun?: boolean;
+}
+
+const indexBuildsOf = (driver: SqlDriverLike): IndexBuildState | undefined =>
+    (driver as { concurrentIndexState?: IndexBuildState }).concurrentIndexState;
+
+/** The index whose build waited in vain for an older transaction, while this start puts further builds off; else `null`. */
+const putOffBy = (state: IndexBuildState | undefined): string | null =>
+    (state !== undefined && Date.now() < state.deferredUntil ? state.deferredBy : null);
+
+const buildsIndex = (d: ManagedDriftEntry): boolean =>
+    d.op.type === 'create_index' || d.op.type === 'recreate_index' || d.op.type === 'replace_unique_index';
+
+const putOffLine = (index: string): string =>
+    `  ⚠ index put off, because an older database transaction is still open: ${index} `
+    + `Boot continues. The next start builds it, or 'os migrate apply' does.`;
+
+/**
+ * Name the index the schema sync of this start waited for. Its build left an
+ * INVALID index behind, which the drift report takes for a present one, so no
+ * entry speaks of it.
+ */
+function reportIndexTheSyncPutOff(driver: SqlDriverLike, drift: ManagedDriftEntry[], warn: Say): void {
+    const index = putOffBy(indexBuildsOf(driver));
+    if (index === null || drift.some((d) => d.op.type === 'create_index' && index.includes(`'${d.op.indexName}'`))) return;
+    warn(putOffLine(`${index}.`));
+}
+
 /** Apply what is not destructive, refuse over what is. */
 async function decide(
     driver: SqlDriverLike,
@@ -194,19 +237,28 @@ async function decide(
 
     let applied: ManagedDriftEntry[] = [];
     let skipped: ManagedDriftEntry[] = [];
-    if (safe.length > 0) {
-        const result = await driver.applyMigrationEntries(safe, { allowDestructive: false });
-        applied = result.applied;
-        skipped = result.skipped;
+    const builds = indexBuildsOf(driver);
+    const putOff = putOffBy(builds) === null ? [] : safe.filter(buildsIndex);
+    const toApply = safe.filter((d) => !putOff.includes(d));
+    if (toApply.length > 0) {
+        if (builds) builds.bootRun = true;
+        try {
+            ({ applied, skipped } = await driver.applyMigrationEntries(toApply, { allowDestructive: false }));
+        } finally {
+            if (builds) builds.bootRun = false;
+        }
         for (const d of applied) {
             opts.info(`  ↪ migrated ${d.op.type} on ${d.column ? `${d.table}.${d.column}` : d.table}`);
         }
         // A skip here is the driver declining (unsupported on this dialect), not
         // this gate's policy — say so rather than let it pass as applied.
         for (const d of skipped) {
-            opts.warn(`  ⚠ schema change not applied by the driver: ${describeEntry(d).trim()}`);
+            if (putOffBy(builds) !== null && buildsIndex(d)) putOff.push(d);
+            else opts.warn(`  ⚠ schema change not applied by the driver: ${describeEntry(d).trim()}`);
         }
     }
+    for (const d of putOff) opts.warn(putOffLine(describeEntry(d).trim()));
+    skipped = [...new Set([...skipped, ...putOff])];
 
     if (destructive.length === 0) return { ok: true, applied, skipped, destructive };
 
@@ -234,6 +286,7 @@ export async function runArtifactBootMigrationGate(opts: {
     const { driver, artifactDisplay, info = () => {}, warn = () => {} } = opts;
     const drift = await readDrift(driver, warn);
     if (!drift) return { ok: true, applied: [], skipped: [], destructive: [] };
+    reportIndexTheSyncPutOff(driver!, drift, warn);
     return decide(driver!, drift, { artifactDisplay, info, warn });
 }
 
@@ -282,6 +335,7 @@ export function createArtifactBootMigrationGatePlugin(opts: {
                 const driver = await opts.driver();
                 const drift = await readDrift(driver, warn);
                 if (!drift) return;
+                reportIndexTheSyncPutOff(driver!, drift, warn);
                 const installed = drift.length > 0 ? await columnsOfInstalledApps(ctx, installDoor) : null;
                 if (installed === null) return settle(driver!, drift);
                 const artifacts = drift.filter((d) => !d.column || !installed.get(d.table)?.has(d.column));

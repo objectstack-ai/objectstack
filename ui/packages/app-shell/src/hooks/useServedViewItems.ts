@@ -59,6 +59,7 @@
  * bundle composition it had before.
  */
 
+import { usePermissions } from '@object-ui/permissions';
 import { useMetadata } from '@object-ui/react';
 import { useExpressionContext } from '../providers/ExpressionProvider.js';
 import { navigationNames, servedRequiredObjectNames } from '../console/appObjectScope.js';
@@ -143,7 +144,12 @@ export function useServedViewItems(read = true): ServedViewReads {
   // the views it composes are the bundle's, which hold the route object's.
   // An app that names none reads nothing, as `readPageObjectScope` reads
   // nothing for a page that binds no object.
+  //
+  // objectstack#46632 — an object this person may not read is not asked: the
+  // server leaves it out of the bundle, so its name went out on its own on
+  // every opened list and came back 404.
   const { app } = useExpressionContext();
+  const permissions = usePermissions();
   if (!read) return NOTHING_READ;
   const scoped = !!metadata.readObjectScope && metadata.getTypeStatus?.('object') === 'idle';
   //
@@ -153,7 +159,8 @@ export function useServedViewItems(read = true): ServedViewReads {
   let objects: unknown;
   let views: unknown;
   if (scoped && isNamedApp(app)) {
-    const names = appObjectNames(app, metadata.readObjectScope!);
+    const names = appObjectNames(app, metadata.readObjectScope!)
+      .filter((name) => !permissions.isLoaded || permissions.can(name, 'read'));
     if (names.length > 0) {
       const scope = metadata.readObjectScope!({ names }) as { served: unknown; views?: unknown };
       objects = scope.served;

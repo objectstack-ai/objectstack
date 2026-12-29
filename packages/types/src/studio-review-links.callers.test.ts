@@ -37,7 +37,7 @@
  * records) plus the one eval file, declared beside it.
  */
 
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
@@ -80,6 +80,19 @@ const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'coverage', '.turbo'
 const SOURCE_FILE = (name: string): boolean =>
   name.endsWith('.ts') && !name.endsWith('.d.ts') && !/\.(?:test|spec)\.ts$/.test(name);
 
+/**
+ * The budget of the one tree scan, which `beforeAll` runs (see `scanTree`).
+ * The scan's cost is reading every source one after another: under a second
+ * from a warm page cache, 6.7 s measured on a cold disk, and past vitest's 5 s
+ * default on a busy runner. 60 s is headroom over the cold reading, and what
+ * the repo's other tree scans allow themselves (`platform-env-names.pin.test.ts`
+ * beside this file).
+ *
+ * ⛔ Not a dial. When a scan comes near this figure, cut what it costs;
+ * raising the figure only lets a slower scan hide for longer.
+ */
+const SCAN_TIMEOUT_MS = 60_000;
+
 const STUDIO_LITERAL = /^\/studio(?:$|[/?#])/;
 
 function sourceFilesUnder(root: string): string[] {
@@ -118,6 +131,26 @@ function handBuiltStudioAddresses(fileName: string, text: string): string[] {
   return hits;
 }
 
+/** The repo-relative path, `/`-separated on every platform. */
+const rel = (file: string): string => relative(REPO_ROOT, file).split(sep).join('/');
+
+interface TreeScan {
+  /** Every source the walk reached. */
+  readonly names: ReadonlySet<string>;
+  /** `<line>: <literal>` for each hand-built address, by file, the allowed module's included. */
+  readonly hits: ReadonlyMap<string, readonly string[]>;
+}
+
+function scanTree(): TreeScan {
+  const files = sourceFilesUnder(SCANNED_TREE);
+  const hits = new Map<string, readonly string[]>();
+  for (const file of files) {
+    const found = handBuiltStudioAddresses(file, readFileSync(file, 'utf8'));
+    if (found.length > 0) hits.set(rel(file), found);
+  }
+  return { names: new Set(files.map(rel)), hits };
+}
+
 /** Every Studio address quoted in a text, up to the first quote, space, backtick or paren. */
 function quotedStudioAddresses(text: string): string[] {
   return [...text.matchAll(/\/studio\/[^\s"'`)]+/g)].map((m) => m[0]);
@@ -135,6 +168,11 @@ function rebuilt(address: string): string | null {
 }
 
 describe('no server package builds a Studio address by hand (objectstack#36895)', () => {
+  let treeScan: TreeScan;
+  beforeAll(() => {
+    treeScan = scanTree();
+  }, SCAN_TIMEOUT_MS);
+
   it('the matcher sees each spelling and spares prose and look-alikes', () => {
     const scan = (text: string) => handBuiltStudioAddresses('x.ts', text);
     expect(scan("const a = '/studio';")).toHaveLength(1);
@@ -146,18 +184,15 @@ describe('no server package builds a Studio address by hand (objectstack#36895)'
   });
 
   it('only the shared module spells one', () => {
-    const files = sourceFilesUnder(SCANNED_TREE);
-    const rel = (file: string) => relative(REPO_ROOT, file).split(sep).join('/');
-    const names = new Set(files.map(rel));
     // Controls: the walk reaches both server producers, and the matcher fires
     // on the allowed module.
-    expect(names.has('packages/runtime/src/domains/mcp-authoring.ts')).toBe(true);
-    expect(names.has('packages/cli/src/commands/meta/register.ts')).toBe(true);
-    expect(handBuiltStudioAddresses(ALLOWED, readFileSync(join(REPO_ROOT, ALLOWED), 'utf8')).length).toBe(2);
+    expect(treeScan.names.has('packages/runtime/src/domains/mcp-authoring.ts')).toBe(true);
+    expect(treeScan.names.has('packages/cli/src/commands/meta/register.ts')).toBe(true);
+    expect(treeScan.hits.get(ALLOWED)).toHaveLength(2);
 
-    const offenders = files
-      .filter((file) => rel(file) !== ALLOWED)
-      .flatMap((file) => handBuiltStudioAddresses(file, readFileSync(file, 'utf8')).map((hit) => `${rel(file)}:${hit}`));
+    const offenders = [...treeScan.hits]
+      .filter(([name]) => name !== ALLOWED)
+      .flatMap(([name, found]) => found.map((hit) => `${name}:${hit}`));
     expect(offenders).toEqual([]);
   });
 
