@@ -151,7 +151,7 @@ function install({ loads, manifest = instManifest }: { loads: boolean; manifest?
 const inOwnDatasource = (binding: 'object' | 'default', connects: boolean) => ({
   ...instManifest,
   datasources: [{ name: 'own_ds', autoConnect: true,
-    ...(connects ? { driver: 'sqlite', config: { filename: join(dir, `own-${cases}.db`) } } : { driver: 'postgres', config: { url: 'postgres://x@127.0.0.1:1/none' } }) }],
+    ...(connects ? { driver: 'sqlite', config: { filename: join('.objectstack', 'data', `own-${cases}.db`) } } : { driver: 'postgres', config: { url: 'postgres://x@127.0.0.1:1/none' } }) }],
   ...(binding === 'default' ? { defaultDatasource: 'own_ds' } : {}),
   objects: instManifest.objects.map((object) => (binding === 'object' ? { ...object, datasource: 'own_ds' } : object)),
 });
