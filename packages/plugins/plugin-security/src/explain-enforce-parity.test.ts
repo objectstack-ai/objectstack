@@ -819,8 +819,7 @@ const D_BOUNDED = 'u_d_bounded';
  * same rig explains the delegators themselves as the controls.
  *
  * A `private`-OWD `PARENT` with an owner and a creator column (`created_by` is
- * what the platform's ownership floor reads, and the delegated path keeps that
- * floor on both legs), a `private` `MASTER` and a `controlled_by_parent`
+ * what the platform's ownership floor reads), a `private` `MASTER` and a `controlled_by_parent`
  * `DETAIL`. The rows separate owner from creator, so the delegated write's two
  * legs — plugin-sharing's gate as the delegator at its write depth, and the
  * delegator's own write filter beside the agent's — each decide a row:
@@ -831,7 +830,7 @@ const D_BOUNDED = 'u_d_bounded';
  * - `p_beta`: another organization's row, which only the wall-less posture lets through;
  * - `p_del_*`: the same two shapes again, for the delete rows (a delete that lands removes its row);
  * - `p_bounded_*`, `p_del_bounded_*`, `m_bounded_*`: rows `D_BOUNDED`'s own authored
- *   policies refuse (`held`, created by someone else) or admit (`free`), and a detail
+ *   update policies refuse (`held`, owned by nobody, created by someone else) or admit (`free`), and a detail
  *   under each master (#24746); `p_bounded_held_created`, a `held` row the writer
  *   created, which the ownership floor admits beside the authored policy (#35917).
  *
@@ -1284,22 +1283,22 @@ function delegatedRows(posture: TenancyPosture, label: string, walled: boolean):
   const cells: Cell[] = [
     // The delegated path's two legs, each deciding a row.
     [D_ORG, true, 'update', 'PARENT', 'p_theirs_created_by_org', 'a row owned by someone else that it created', 'admitted'],
-    [D_ORG, true, 'update', 'PARENT', 'p_org_mine_created_by_other', 'its own row someone else created', REFUSED_DENIED],
+    [D_ORG, true, 'update', 'PARENT', 'p_org_mine_created_by_other', 'its own row someone else created', 'admitted', '#46791'],
     [D_ORG, true, 'delete', 'PARENT', 'p_del_theirs_created_by_org', 'a row owned by someone else that it created', 'admitted'],
-    [D_ORG, true, 'delete', 'PARENT', 'p_del_org_mine_created_by_other', 'its own row someone else created', REFUSED_DENIED],
-    [D_ORG, true, 'update', 'PARENT', 'p_theirs', 'a row owned and created by someone else', REFUSED_DENIED],
+    [D_ORG, true, 'delete', 'PARENT', 'p_del_org_mine_created_by_other', 'its own row someone else created', 'admitted', '#46791'],
+    [D_ORG, true, 'update', 'PARENT', 'p_theirs', 'a row owned and created by someone else', 'admitted', '#46791'],
     [D_ORG, true, 'update', 'PARENT', 'p_org_mine', 'its own row', 'admitted'],
     [D_ORG, true, 'update', 'PARENT', 'p_beta', "its own row in another organization", walled ? REFUSED_NOT_FOUND : 'admitted'],
     [D_ORG, true, 'update', 'DETAIL', 'd_under_org', 'a detail under its own master', 'admitted'],
     // [ADR-0139 D6] The detail follows its master's DELEGATED read: `m_theirs`
     // is readable to the agent acting for the `org` writer (as `p_theirs` is,
-    // one row below the parent cells: refused at the write gate, not absent),
-    // so its detail is read and the update is refused by the master-edit
-    // gate, 403. Before the switch the id-list derivation scoped the agent's
+    // the parent cell above), so its detail is read. [#46791] The master-edit
+    // gate asks the writer's half as the writer's own write is asked, so the
+    // update is admitted as the writer's own is. Before the switch the id-list derivation scoped the agent's
     // half of the master set at the ceiling's EFFECTIVE depth ('own'), so the
     // detail was absent to a caller who could read its master — the drift
     // ADR-0055 §2's equality forbids — and the update answered 404.
-    [D_ORG, true, 'update', 'DETAIL', 'd_under_theirs', "a detail under someone else's master", REFUSED_DENIED],
+    [D_ORG, true, 'update', 'DETAIL', 'd_under_theirs', "a detail under someone else's master", 'admitted', '#46791'],
     [D_OWN, true, 'update', 'PARENT', 'p_own_mine', 'its own row', 'admitted'],
     [D_OWN, true, 'update', 'PARENT', 'p_theirs', 'a row it cannot read', REFUSED_NOT_FOUND],
     // The delegators themselves.
@@ -1314,7 +1313,7 @@ function delegatedRows(posture: TenancyPosture, label: string, walled: boolean):
     // [#35917, ruled A] The floor stays an OR term beside the authored policy: a held row the writer created is admitted.
     [D_BOUNDED, true, 'update', 'PARENT', 'p_bounded_held_created', 'a held row it created, which the ownership floor admits beside its authored update policy', 'admitted', '#35917'],
     [D_BOUNDED, false, 'update', 'PARENT', 'p_bounded_held_created', 'a held row it created, which the ownership floor admits beside its authored update policy', 'admitted', '#35917'],
-    [D_BOUNDED, true, 'delete', 'PARENT', 'p_del_bounded_held', 'a row its own authored delete policy refuses', REFUSED_DENIED, '#24746'],
+    [D_BOUNDED, true, 'delete', 'PARENT', 'p_del_bounded_held', 'a held row it owns, which ownership admits beside its authored delete policy', 'admitted', '#46791'],
     [D_BOUNDED, true, 'update', 'DETAIL', 'd_under_bounded_held', 'a detail under a master its own authored update policy refuses', REFUSED_DENIED, '#24746'],
     [D_BOUNDED, false, 'update', 'DETAIL', 'd_under_bounded_held', 'a detail under a master its own authored update policy refuses', REFUSED_DENIED, '#24746'],
     [D_BOUNDED, true, 'update', 'DETAIL', 'd_under_bounded_free', 'a detail under a master its own authored update policy admits', 'admitted', '#24746'],
@@ -1582,7 +1581,8 @@ describe('an app-authored row-level write policy the by-id write gate defers to 
  * by-id update of that parent is, under a walled and a wall-less posture —
  * for the `org` writer ruling B admits, for a `controlled_by_parent` parent
  * judged through its master, and for an on-behalf-of caller, whose by-id write
- * the gate now judges by explain's delegated verdict (#24646 item 3). A
+ * the gate now judges by explain's delegated verdict (#24646 item 3), the one
+ * its write is answered by (#46791). A
  * refusal names the parent (`RECORD_NOT_ACCESSIBLE`) to a caller who reads it
  * and answers the not-visible refusal (`PERMISSION_DENIED`) to one who does not.
  */
@@ -1599,7 +1599,9 @@ describe('the real comment moderation gate admits exactly what the parent by-id 
     [D_ORG, false, 'DETAIL', 'd_under_theirs', "the `org` writer, a detail under someone else's master", { kind: 'admitted' }],
     [D_OWN, false, 'DETAIL', 'd_under_org', "the `own` writer, a detail it reads under someone else's master", NAMED],
     [D_ORG, true, 'PARENT', 'p_theirs_created_by_org', 'an agent on behalf of the `org` writer, a row owned by someone else that it created', { kind: 'admitted' }],
-    [D_ORG, true, 'PARENT', 'p_org_mine_created_by_other', 'an agent on behalf of the `org` writer, its own row someone else created', NAMED],
+    [D_ORG, true, 'PARENT', 'p_org_mine_created_by_other', 'an agent on behalf of the `org` writer, its own row someone else created', { kind: 'admitted' }],
+    [D_BOUNDED, true, 'PARENT', 'p_bounded_held', 'an agent on behalf of the `bounded` writer, a row its own authored update policy refuses', NAMED],
+    [D_OWN, true, 'PARENT', 'p_theirs', 'an agent on behalf of the `own` writer, a row it cannot read', NOT_VISIBLE],
   ];
   for (const posture of ['isolated', 'single'] as const) {
     for (const [who, onBehalf, object, id, shape, gate] of CELLS) {
