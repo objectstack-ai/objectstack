@@ -196,6 +196,21 @@ describe('buildRecordDuplicate', () => {
     expect(build({ ...rule, object: { name: 'repair_order', fields } }).values).not.toHaveProperty('within_record_company');
   });
 
+  it('carries how far a sharing rule reaches into the business unit a record names', () => {
+    const fields = {
+      label: { type: 'text' },
+      recipient_type: { type: 'select', options: [{ value: 'field' }] },
+      recipient_id: { type: 'text' },
+      recipient_expand_as: { type: 'text', hidden: true },
+    };
+    const source = { id: 's1', label: 'Deals', recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: 'business_unit' };
+    const object = { name: 'sys_sharing_rule', fields };
+    expect(build({ object, source }).values).toEqual({
+      label: 'Deals', recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: 'business_unit',
+    });
+    expect(build({ object, source: { ...source, recipient_expand_as: null } }).values).not.toHaveProperty('recipient_expand_as');
+  });
+
   // The same loss on a webhook: a copy without its company sends the changes of every record.
   it('carries the company a webhook is limited to, whether or not the form lists it', () => {
     // `packages/plugins/plugin-webhooks/src/sys-webhook.object.ts` serves it hidden; the Console shows it from the second company on.

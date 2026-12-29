@@ -32,8 +32,8 @@ import type { ObjectPermissionConfig } from '@object-ui/types';
 import { getCellRenderer, resolveCellRendererType, type CellRendererProps } from '@object-ui/fields';
 // The faces are what the registration loads lazily; imported at module scope
 // so the lazy factory below resolves at once (AGENTS.md, flaky-test rule).
-import { JobRefCellFace, ObjectRefCellFace, QueueRefCellFace, RecipientCellFace, SettingRefCellFace } from '../WidgetRefCellFaces';
-import { JobRefCell, ObjectRefCell, QueueRefCell, RecipientCell, SettingRefCell } from '../widget-ref-cell-renderers';
+import { JobRefCellFace, ObjectRefCellFace, QueueRefCellFace, RecipientCellFace, RecipientKindCellFace, SettingRefCellFace } from '../WidgetRefCellFaces';
+import { JobRefCell, ObjectRefCell, QueueRefCell, RecipientCell, RecipientKindCell, SettingRefCell } from '../widget-ref-cell-renderers';
 import { RecordPointerCell } from '@object-ui/plugin-grid';
 import { RelatedRecordActionsProvider } from '@object-ui/react';
 import { createI18n, I18nProvider, transformSpecTranslations } from '@object-ui/i18n';
@@ -692,5 +692,62 @@ describe('objectstack#46018 — the `job-ref` face names a flow\'s job by the fl
       expect(cell(i).textContent).toBe(name);
       expect(unresolvedMark(i)).toBeNull();
     });
+  });
+});
+
+describe('a sharing rule that takes the business unit from the record', () => {
+  const kind = (width: unknown, withWidth = true): CellCase => ({
+    value: 'field',
+    dependentValues: { recipient_type: 'field', object_name: 'crm_contract', ...(withWidth ? { recipient_expand_as: width } : {}) },
+  });
+  const OPTIONS = [{ value: 'field', label: 'User on the record' }, { value: 'queue', label: 'Queue' }];
+  const KindFace: React.FC<CellRendererProps> = (props) => (
+    <RecipientKindCellFace {...props} field={{ name: 'recipient_type', type: 'select', options: OPTIONS } as any} />
+  );
+
+  it('registers the kind face under its widget key, over the select it is declared on', () => {
+    expect(getCellRenderer(resolveCellRendererType({ type: 'select', widget: 'recipient-kind' }))).toBe(RecipientKindCell);
+  });
+
+  it('names the kind by the width beside it, and never calls a unit a user where the width is not known', async () => {
+    renderFaces(KindFace, [
+      kind('business_unit'), kind('unit_and_subordinates'), kind(null), kind(undefined, false), kind('a_later_width'),
+      { value: 'queue', dependentValues: { recipient_type: 'queue' } },
+    ]);
+    await waitFor(() => expect(cell(0)).toHaveTextContent(/^Business unit on the record$/));
+    expect(cell(1)).toHaveTextContent(/^Business unit on the record and subordinates$/);
+    expect(cell(2)).toHaveTextContent(/^User on the record$/);
+    expect(cell(3)).toHaveTextContent(/^User or business unit on the record$/);
+    expect(cell(4)).toHaveTextContent(/^User or business unit on the record$/);
+    expect(cell(5)).toHaveTextContent(/^Queue$/);
+  });
+
+  it('names the field by its label, beside a rule whose field holds a user', async () => {
+    const dataSource = {
+      find: vi.fn(),
+      getObjectSchema: vi.fn(async () => ({
+        fields: { owning_unit: { type: 'lookup', reference: 'sys_business_unit', label: 'Owning unit' }, signer: { type: 'user', label: 'Signer' } },
+      })),
+    };
+    const siblings = { recipient_type: 'field', object_name: 'crm_contract' };
+    renderFaces(RecipientCellFace, [
+      { value: 'owning_unit', dependentValues: { ...siblings, recipient_expand_as: 'business_unit' } },
+      { value: 'signer', dependentValues: { ...siblings, recipient_expand_as: null } },
+      { value: 'owning_unit', dependentValues: { ...siblings, recipient_expand_as: null } },
+    ], { dataSource });
+    await waitFor(() => expect(cell(0)).toHaveTextContent('Owning unit'));
+    expect(cell(1)).toHaveTextContent('Signer');
+    // A unit's field is no user's: without the width it is not named as one.
+    await waitFor(() => expect(unresolvedMark(2)).not.toBeNull());
+  });
+
+  it('a unit that stands for those below it says so, and one that does not is named alone', async () => {
+    const dataSource = { find: vi.fn(async () => ({ data: [{ id: 'bu_east', name: 'East' }] })) };
+    renderFaces(RecipientCellFace, [
+      { value: 'bu_east', dependentValues: { recipient_type: 'unit_and_subordinates' } },
+      { value: 'bu_east', dependentValues: { recipient_type: 'business_unit' } },
+    ], { dataSource });
+    await waitFor(() => expect(cell(0)).toHaveTextContent(/^East and the units below it$/));
+    expect(cell(1)).toHaveTextContent(/^East$/);
   });
 });

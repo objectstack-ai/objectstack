@@ -150,10 +150,18 @@ const MULTI_FILE_FIELD_TYPES = new Set(['file', 'image', 'field:file', 'field:im
 const WIDE_DECLARED_FIELD_TYPES = new Set(['repeater']);
 
 /**
+ * The widgets that take the whole row wherever an object field names one: a sharing
+ * rule's access level, which says in sentences under its list what the rule will do.
+ * Read off the object field, whose type (`select`) is one cell wide.
+ */
+const WIDE_FIELD_WIDGETS = new Set(['sharing-access-level']);
+
+/**
  * Does this form field take the whole row by default (the `span: 'auto'` rule)?
  *
  * A wide type (see {@link isWideFieldType}), a `repeater` (see
- * {@link WIDE_DECLARED_FIELD_TYPES}), or a `file` / `image` field whose OBJECT
+ * {@link WIDE_DECLARED_FIELD_TYPES}), a field whose widget does
+ * ({@link WIDE_FIELD_WIDGETS}), or a `file` / `image` field whose OBJECT
  * field declares `multiple: true`. The first and the last are the rule
  * plugin-detail's `isWideDetailField` applies to the detail view, so a
  * multi-file field reads wide on both surfaces; the repeater rule is the
@@ -174,6 +182,7 @@ function isWideFormField(field: FormField): boolean {
   if (isWideFieldType(field.type)) return true;
   if (WIDE_DECLARED_FIELD_TYPES.has(field.type)) return true;
   if (WIDE_DECLARED_FIELD_TYPES.has(field.field?.type)) return true;
+  if (WIDE_FIELD_WIDGETS.has(field.field?.widget)) return true;
   return MULTI_FILE_FIELD_TYPES.has(field.type) && field.field?.multiple === true;
 }
 

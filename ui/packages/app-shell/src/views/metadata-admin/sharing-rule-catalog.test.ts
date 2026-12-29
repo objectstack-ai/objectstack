@@ -113,6 +113,28 @@ describe('cloneRecordOf keeps the option that shares a record only within its co
   });
 });
 
+describe('cloneRecordOf keeps a rule on the business unit its records name', () => {
+  const target = { name: 'share_x_copy', label: 'Copy' };
+  const declared = (expandAs?: string) => ({
+    name: 'share_x', object: 'deal', sharedWith: { type: 'field', value: 'owning_unit', ...(expandAs ? { expandAs } : {}) },
+  });
+
+  it("with the width the server serves, and the declaration's when none is served", () => {
+    const served = { name: 'share_x', recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: 'unit_and_subordinates' };
+    for (const projection of [served, null]) {
+      expect(cloneRecordOf(declared('unit_and_subordinates'), projection, target)).toMatchObject({
+        recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: 'unit_and_subordinates',
+      });
+    }
+  });
+
+  it('and writes no width for a rule that shares with a user', () => {
+    const served = { name: 'share_x', recipient_type: 'field', recipient_id: 'signer', recipient_expand_as: null };
+    expect(cloneRecordOf(declared(), served, target)).not.toHaveProperty('recipient_expand_as');
+    expect(cloneRecordOf(declared(), null, target)).not.toHaveProperty('recipient_expand_as');
+  });
+});
+
 describe('readSharingRuleProjection', () => {
   const answer = (status: number, body: unknown) =>
     vi.stubGlobal(

@@ -548,6 +548,14 @@ file, for an object on the default datasource: the databases that store
 is refused when it is saved, and one that an app declares shares nothing and is
 named in the log at the start. It is never served by a row for each person.
 
+**In Setup.** Under **Recipient Type**, pick **Business unit on the record**, or
+**Business unit on the record and subordinates** for `unit_and_subordinates`.
+**Which field on the record** then lists the fields of the object that such a rule
+may name, and nothing else. An object without one gets a sentence that says so, and
+the rule cannot be saved. Once a field is picked, the form says what the rule will
+do. Where the database cannot serve such a rule, the two choices are absent and the
+form says why. A field that names users is under **User on the record**.
+
 **Through the API.** `POST {basePath}/sharing/rules` takes the key beside the
 recipient:
 

@@ -10,6 +10,8 @@ import { render, screen, fireEvent, within, cleanup } from '@testing-library/rea
 import React from 'react';
 import { t } from '../metadata-admin/i18n';
 import { ObjectSettingsPanel } from './ObjectSettingsPanel';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
+import { MemoryRouter } from 'react-router-dom';
 
 const baseDraft = {
   fields: {
@@ -35,6 +37,20 @@ async function openDial(testId: string) {
 }
 
 describe('ObjectSettingsPanel — record sharing (OWD)', () => {
+  it('sends whoever may open Setup to its sharing rules, and writes none itself', () => {
+    const panel = (held: string[]) => (
+      <MemoryRouter>
+        <StudioEntryPermissionsProvider value={held}>
+          <ObjectSettingsPanel name="leave_request" draft={baseDraft} onPatch={vi.fn()} locale="en-US" />
+        </StudioEntryPermissionsProvider>
+      </MemoryRouter>
+    );
+    const { rerender } = render(panel(['studio.access']));
+    expect(screen.queryByTestId('object-sharing-rules-link')).toBeNull();
+    rerender(panel(['studio.access', 'setup.access']));
+    expect(screen.getByRole('link', { name: 'Open sharing rules in Setup' })).toHaveAttribute('href', '/apps/setup/sys_sharing_rule');
+  });
+
   it('asks who can see its records, owner first and everyone last, and "own company" only where records name one', async () => {
     renderPanel(baseDraft);
     expect(screen.getByText('Who can see its records')).toBeTruthy();

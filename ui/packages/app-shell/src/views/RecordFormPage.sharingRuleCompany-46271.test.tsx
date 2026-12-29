@@ -43,6 +43,7 @@ const RULE = {
     label: { type: 'text', label: 'Display Label' },
     recipient_type: { type: 'text', label: 'Recipient Type' },
     recipient_id: { type: 'text', label: 'Recipient' },
+    recipient_expand_as: { type: 'text', label: 'Business unit reach', hidden: true },
     within_record_company: { type: 'boolean', label: "Only within the record's company", hidden: true, defaultValue: false },
   },
 };
@@ -138,6 +139,16 @@ describe('a copied sharing rule keeps the option its create form does not draw (
   it('in the New dialog, from the values handed over', async () => {
     openDialog({ ...VALUES, within_record_company: true });
     expect(await save()).toMatchObject({ ...VALUES, within_record_company: true });
+  });
+
+  it('and how far a rule reaches into the business unit its records name, both ways', async () => {
+    const values = { ...VALUES, recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: 'unit_and_subordinates' };
+    openPage(values);
+    expect(await save()).toMatchObject(values);
+    cleanup();
+    create.mockClear();
+    openDialog(values);
+    expect(await save()).toMatchObject(values);
   });
 
   it('and the company of a copied webhook, in the New dialog', async () => {

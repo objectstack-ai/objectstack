@@ -36,7 +36,10 @@ export function SharingAccessLevelField(
   const object = dependentValues?.object_name;
   return (
     <>
-      <SelectField {...select} />
+      {/* The field takes the whole row for the panel's sake; the list keeps a cell's width. */}
+      <div className="sm:max-w-sm">
+        <SelectField {...select} />
+      </div>
       {!props.readonly && isRecordUnitChoice(choice) && typeof field === 'string' && field !== '' && typeof object === 'string' && (
         <SetupAccessInlineFrame fallback={null}>
           <Effect choice={choice} access={props.value === 'edit' ? 'edit' : 'read'} objectName={object} field={field} dataSource={props.dataSource} />
