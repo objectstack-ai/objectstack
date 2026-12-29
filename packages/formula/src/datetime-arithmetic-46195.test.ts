@@ -111,13 +111,14 @@ describe('#46195 the operand types named', () => {
     ['record.start_at + record.end_at < now()', 'string < google.protobuf.Timestamp', '<', 'record.start_at'],
     ["record.end_at > duration('1h')", 'string > google.protobuf.Duration', '>', 'record.end_at'],
     ["record['due'] + record['closed'] > 5", 'string > int', '>', 'record.due'],
-    ['previous.start_at + record.end_at > 5', 'string > int', '>', 'record.start_at'],
+    ['now() - previous.start_at < now()', 'google.protobuf.Duration < google.protobuf.Timestamp', '<', 'previous.start_at'],
+    ['previous.start_at + record.end_at > 5', 'string > int', '>', 'previous.start_at'],
     ['[record.start_at].exists(d, now() - d < now())', 'google.protobuf.Duration < google.protobuf.Timestamp', '<', 'record.start_at'],
   ])('%s', (source, operands, operator, reference) => {
     const { errors } = validateExpression('predicate', source, RECORD);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatchObject({ code: 'date-operand-mismatch', params: { operands, operator } });
-    if (!source.startsWith('previous')) expect(errors[0].params).toMatchObject({ reference });
+    expect(errors[0].params).toMatchObject({ reference });
     expect(errors[0].message).toContain(`\`${operands}\``);
     for (const row of ROWS) expect(evaluate(source, row).ok, source).toBe(false);
   });
@@ -183,6 +184,29 @@ describe('#46195 what stays accepted', () => {
     }
   });
 
+  it('hours computed with `timestamp()` are two numbers, not a date operand', () => {
+    for (const [source, value] of [
+      ['(timestamp(record.end_at) - timestamp(record.start_at)).getMinutes() / 60.0', 24],
+      ['timestamp(record.start_at).getHours() * 1.5', 13.5],
+    ] as const) {
+      expect(evaluate(source, TEXT_ROW), source).toEqual({ ok: true, value });
+      expect(codes(source, RECORD, 'value'), source).toEqual([]);
+    }
+  });
+
+  it('a field or a flow variable named like a scope root is not taken for a map', () => {
+    const event = { ...FLOW, fields: [...FLOW.fields!, 'event'], fieldTypes: { ...FIELD_TYPES, event: 'datetime' } };
+    const row = { ...TEXT_ROW, event: TEXT_ROW.start_at };
+    for (const hint of [event, { ...event, bareNamesUnproven: true }]) {
+      expect(inFlow("now() - event > duration('24h')", row)).toEqual({ ok: true, value: true });
+      expect(codes("now() - event > duration('24h')", hint)).toEqual([]);
+    }
+    expect(inFlow('record.start_at < result', { ...TEXT_ROW, result: now } as Record<string, unknown>)).toEqual({ ok: true, value: true });
+    for (const name of ['result', 'data', 'item', 'step', 'trigger', 'input']) {
+      expect(codes(`record.start_at < ${name}`, { ...FLOW, flowVariables: [name] }), name).toEqual([]);
+    }
+  });
+
   it('an object with no date field is not judged', () => {
     expect(codes('now() - record.owner < now()', { ...RECORD, fieldTypes: { owner: 'lookup' } })).toEqual([]);
   });
@@ -208,6 +232,8 @@ describe('#46195 beside other parts of the condition', () => {
   });
 
   it('every verdict the other date checks give keeps its code', () => {
+    expect(codes('record.due + 1 > 0 && now() - record.start_at < now()')).toEqual(['date-arithmetic']);
+    expect(codes("now() - record.start_at < now() && isoDate(record.due) == '2026-12-01'")).toEqual(['date-text-call']);
     expect(codes('record.due > 5')).toEqual(['date-number-ordering']);
     expect(codes('now() - record.start_at > 5')).toEqual(['date-number-ordering']);
     expect(codes('record.due + 1 > 0')).toEqual(['date-arithmetic']);
@@ -261,6 +287,27 @@ describe('#46195 every spelling the message names works, taken word for word', (
         expect(typeof (inFlow(spelling, row) as { value: unknown }).value, spelling).toBe('boolean');
       }
     }
+  });
+
+  it('a label joined to a number is told to write the number as text', () => {
+    for (const [source, joins] of [
+      ["'Due ' + record.due + ' ' + record.amount", 'record.amount'], ["record.amount + (' until ' + record.due)", 'record.amount'],
+      ["'Due ' + record.due + ' in ' + record.amount * 2.0", 'record.amount * 2.0'],
+    ]) {
+      const { errors } = validateExpression('value', source, RECORD);
+      expect(errors.map((e) => e.code), source).toEqual(['date-operand-mismatch']);
+      expect(errors[0].message, source).toContain(`Write the number as text: \`string(${joins})\`.`);
+      expect(errors[0].message, source).not.toContain('two dates');
+      expect(evaluate(source, TEXT_ROW).ok, source).toBe(false);
+      const at = source.lastIndexOf(joins);
+      const written = `${source.slice(0, at)}string(${joins})${source.slice(at + joins.length)}`;
+      expect(codes(written, RECORD, 'value'), written).toEqual([]);
+      expect(evaluate(written, TEXT_ROW), written).toMatchObject({ ok: true });
+    }
+    // `string()` takes no length of time, so that label is not sent there.
+    expect(validateExpression('value', "'Due ' + record.due + (now() - record.start_at)", RECORD).errors[0].message).not.toContain('string(');
+    // A sum of dates beside a number is no label: it keeps the advice on dates.
+    expect(validateExpression('value', 'record.due + record.closed + 5', RECORD).errors[0].message).toContain('daysBetween(record.due, today())');
   });
 
   it('says what each spelling answers', () => {

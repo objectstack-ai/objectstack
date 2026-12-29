@@ -108,6 +108,15 @@ describe('a date operand CEL has no operation for (#46195)', () => {
     });
   }
 
+  it('hours computed with `timestamp()`, and a flow name that is also a scope root, are accepted at both', () => {
+    const hours = withField('extra', { type: 'formula', label: 'Hours', returnType: 'number', expression: '(timestamp(record.end_at) - timestamp(record.start_at)).getMinutes() / 60.0' });
+    expect(atDoor('object', hours)).toEqual([]);
+    expect(atBuild({ objects: [hours] })).toEqual([]);
+    const flow = { ...flowAt('start', 'record.start_at < result'), variables: [{ name: 'result', type: 'date', isInput: true }] };
+    expect(atDoor('flow', flow)).toEqual([]);
+    expect(atBuild({ objects: [job], flows: [flow] })).toEqual([]);
+  });
+
   it('a bare name in a flow condition is refused as the `record.` read is', () => {
     for (const slot of ['start', 'edge'] as const) {
       for (const source of ['now() - start_at < now()', 'due + closed > 5']) {

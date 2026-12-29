@@ -1241,7 +1241,7 @@ function temporalOperandIssue(
   const arm = dateArm(scope, faultOutcome, byRoots ? false : bareNamesUnproven);
   const fault = arm ? dateArmFault(arm, reference !== undefined ? `\`${reference}\`` : null, 'date')
     : filterCompiled ? FILTER_UNLOWERABLE_FAULT : RECORD_NO_OUTCOME_FAULT;
-  const use = !arm && filterCompiled ? FILTER_DATE_USE : temporalOperandUse(reference ?? 'd');
+  const use = !arm && filterCompiled ? FILTER_DATE_USE : temporalOperandUse(reference ?? 'd', found.joins);
   return {
     severity: 'error',
     issue: refusal(

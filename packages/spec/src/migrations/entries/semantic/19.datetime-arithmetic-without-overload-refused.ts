@@ -20,14 +20,15 @@ export const entry: SemanticMigration = {
     + 'record.start_at < now()), a sum of two date fields ordered against a number, a moment or a length of time '
     + '(record.start_at + record.end_at > 5), a date field ordered against a length of time (record.start_at > '
     + 'duration(\'1h\')). It is the shape behind a guard or in a branch too (record.done && now() - record.start_at < '
-    + 'now()): no row that reaches the operator gets an answer, and a condition whose guard was false on every row '
-    + 'passed until now. Not the shape: a length of time against a length of time (now() - record.start_at > '
+    + 'now()): no row that reaches the operator gets an answer, but a condition where &&, || or ? : decided '
+    + 'without that operator answered on those rows until now. So is a label joined to a number (\'Due \' + record.due '
+    + '+ \' \' + record.amount). Not the shape: a length of time against a length of time (now() - record.start_at > '
     + 'duration(\'24h\')), a date against a date, equality and in, or an operand whose type is not known (dyn(...), '
     + 'a flow variable, a lookup)',
   replacement:
     'Compare a length of time with a length of time: now() - record.start_at > duration(\'24h\'); count whole days: '
     + 'daysBetween(record.start_at, record.end_at) > 5; or compare a date with a date: record.start_at < '
-    + 'addDays(now(), -1). At a sharing rule, which lowers no function call, compare the field itself with a date '
+    + 'addDays(now(), -1). In a label, write the number as text: string(record.amount). At a sharing rule, which lowers no function call, compare the field itself with a date '
     + 'written as text (record.start_at > \'2026-01-01T00:00:00Z\')',
   reason:
     'CEL has no operation for the pairing, so the expression faults on every row that reaches it (no such overload), '

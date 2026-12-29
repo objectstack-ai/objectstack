@@ -15,8 +15,8 @@
  * an ordering, or reads the sum as text, and answers for arithmetic only. This
  * one is asked after both, and only about a source they pass.
  *
- * It refuses what NO row evaluates, and nothing else. A date field reaches the
- * evaluator as its text from every SQL driver, and as a JS `Date` from a
+ * It aims to refuse only an operator that no row evaluates. A date field
+ * reaches the evaluator as its text from every SQL driver, and as a JS `Date` from a
  * server-side writer or a MongoDB read, so the operator must fault with the
  * field typed as each:
  *  - as text (the `text` typing, where a call resolves on the text as it does
@@ -24,7 +24,12 @@
  *  - as a Timestamp: the same operator, on a moment or a length of time.
  * An operand the check cannot type (`dyn`: a lookup, a select, a text or a
  * formula field, a flow variable, `cond ? now() : null`) faults neither, so it
- * is accepted. Equality is never judged: the checks of `cel-engine.ts` leave
+ * is accepted, and so is one it types a map or a list: a flow's `event` or
+ * `result` is typed a map whatever the run binds there. Two numbers are not
+ * judged either: this typing lacks the runtime's `int` beside `double`. One
+ * shape goes further than "no row": two branches that are both dates are read
+ * as text together, `(c ? record.a + record.b : record.a) + duration('1h')`,
+ * which a row holding a `Date` answers in its second branch. Equality is never judged: the checks of `cel-engine.ts` leave
  * it alone too, and a row that holds a `Date` answers it.
  */
 
@@ -48,8 +53,10 @@ export interface TemporalOperandMismatch {
   readonly operands: string;
   /** The date field read at the operator, else the first one in the source. */
   readonly field: string | null;
-  /** Set where `field` is a flow condition's `record.<field>` / `previous.<field>` read. */
+  /** Set where `field` is read as `record.<field>` / `previous.<field>`. */
   readonly root?: 'record' | 'previous';
+  /** Set where the operator joins a label to a number: the number, as written. */
+  readonly joins?: string;
 }
 
 /** What each field of the object holds, as far as this check tells them apart. */
@@ -65,6 +72,31 @@ interface CheckResult {
 
 /** The operators whose text overloads against a Timestamp exist only for a date field's text ({@link joinedTextAgainstMoment}). */
 const TEXT_AGAINST_MOMENT_OPS: ReadonlySet<string> = new Set(['<', '<=', '>', '>=', '-']);
+
+/** The operand types this check judges; two numbers it does not ({@link judged}). */
+const NUMBERS: ReadonlySet<string> = new Set(['int', 'uint', 'double']);
+const JUDGED_TYPES: ReadonlySet<string> = new Set([...NUMBERS, ...DATE_CEL_TYPES, 'string', 'bool', 'null']);
+
+const judged = (left: string, right: string): boolean =>
+  JUDGED_TYPES.has(left) && JUDGED_TYPES.has(right) && !(NUMBERS.has(left) && NUMBERS.has(right));
+
+/** Whether a `+` operand is a text the author composes (`'Due ' + record.due`), not a sum of dates. */
+function isLabel(node: unknown): boolean {
+  const { op, args } = node as CelAstNode;
+  if (op === '+' && Array.isArray(args)) return args.some(isLabel);
+  return op === 'value' && typeof args === 'string';
+}
+
+/** The number `+` cannot join to a label, as written, or `undefined` where this is no such pair. */
+function joinedToLabel(node: CelAstNode, operands: string, parsed: string): string | undefined {
+  const args = node.args;
+  if (node.op !== '+' || !Array.isArray(args) || args.length !== 2) return undefined;
+  const [left, , right] = operands.split(' ');
+  const text = left === 'string' && NUMBERS.has(right) ? 0 : right === 'string' && NUMBERS.has(left) ? 1 : -1;
+  if (text < 0 || !isLabel(args[text])) return undefined;
+  const { start, end } = args[1 - text] as { start?: unknown; end?: unknown };
+  return typeof start === 'number' && typeof end === 'number' ? parsed.slice(start, end) : undefined;
+}
 
 /** The operators that take two operands. */
 const BINARY_OPS: ReadonlySet<string> = new Set(['+', '-', '*', '/', '%', '<', '<=', '>', '>=', '==', '!=', 'in', '&&', '||']);
@@ -149,13 +181,12 @@ function faultsOnMoments(timestampEnv: ReturnType<typeof buildTypedEnv>, node: u
  * record.end_at < now()`. The `text` typing declares text against a Timestamp,
  * since the evaluator reads a date field's text as its instant there. It does
  * so for a field read, never for a text it computed, so a `+` faults on every
- * row and the check passes it. Returns the operator's node.
+ * row and the check passes it. With the fields typed as Timestamps it faults
+ * too: two moments never add, and a text is no moment. Returns the operator's node.
  */
 function joinedTextAgainstMoment(
   ast: unknown,
   textEnv: ReturnType<typeof buildTypedEnv>,
-  timestampEnv: ReturnType<typeof buildTypedEnv>,
-  parsed: string,
 ): { node: CelAstNode; operands: string } | null {
   const isSum = (node: unknown): boolean => (node as CelAstNode | null)?.op === '+';
   const typeOf = (node: unknown): unknown => {
@@ -173,7 +204,7 @@ function joinedTextAgainstMoment(
       const moment = 'google.protobuf.Timestamp';
       if (
         ((isSum(args[0]) && left === 'string' && right === moment) || (isSum(args[1]) && right === 'string' && left === moment))
-        && !operandTypeGuessed(node, ast) && faultsOnMoments(timestampEnv, node, parsed)
+        && !operandTypeGuessed(node, ast)
       ) {
         found = { node, operands: `${String(left)} ${node.op} ${String(right)}` };
         return;
@@ -216,10 +247,13 @@ export function firstTemporalOperandMismatch(
         ? { start: node.start, end: node.end }
         : undefined;
       const operator = operands.split(' ')[1];
-      const root = roots ? offendingRecordRead(source, roots, 'timestamp', true, span) : null;
+      const joins = joinedToLabel(node as CelAstNode, operands, parsed);
+      const what = { operator, operands, ...(joins !== undefined ? { joins } : {}) };
+      const rootTypes = scope === 'record' ? types : roots;
+      const root = rootTypes ? offendingRecordRead(source, rootTypes, 'timestamp', true, span) : null;
       return root
-        ? { operator, operands, field: root.field, root: root.root }
-        : { operator, operands, field: offendingField(source, types, 'timestamp', scope, span) };
+        ? { ...what, field: root.field, root: root.root }
+        : { ...what, field: offendingField(source, types, 'timestamp', scope, span) };
     };
     for (const number of reads('number') ? (['dyn', 'double', 'int'] as const) : (['dyn'] as const)) {
       const types = typed(fields, number);
@@ -229,11 +263,11 @@ export function firstTemporalOperandMismatch(
       const result = program.check?.() as CheckResult | undefined;
       const m = result?.valid === false ? UNSOUND_OVERLOAD_RE.exec(result.error?.message ?? '') : null;
       const node = result?.error?.node;
-      if (m && node) {
+      if (m && node && judged(m[1], m[3])) {
         if (!operandTypeGuessed(node as CelAstNode, program.ast) && faultsOnMoments(env('timestamp'), node, parsed)) return found(types, roots, `${m[1]} ${m[2]} ${m[3]}`, node);
       }
       if (number === 'dyn' && source.includes('+')) {
-        const joined = joinedTextAgainstMoment(program.ast, env('text'), env('timestamp'), parsed);
+        const joined = joinedTextAgainstMoment(program.ast, env('text'));
         if (joined) return found(types, roots, joined.operands, joined.node as { start?: unknown; end?: unknown });
       }
     }
@@ -263,7 +297,7 @@ const OPERAND_WORDS: Readonly<Record<string, string>> = {
 export function temporalOperandHead(found: TemporalOperandMismatch): string {
   const [left, right] = found.operands.split(` ${found.operator} `);
   const words = (type: string): string => OPERAND_WORDS[type] ?? `\`${type}\``;
-  const text = left === 'string' || right === 'string'
+  const text = found.joins !== undefined ? ' `+` joins a text to a text only.' : left === 'string' || right === 'string'
     ? ' The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as its ISO-8601 instant), and `+` over ' +
       'such text joins it, so two dates are never added.'
     : '';
@@ -272,10 +306,11 @@ export function temporalOperandHead(found: TemporalOperandMismatch): string {
 }
 
 /**
- * The spellings that work, over the author's own field. Each checks clean and
+ * The spellings that work, over the author's own field (or, in a label, the author's own number). Each checks clean and
  * evaluates as written, over a `date` and a `datetime` field alike.
  */
-export function temporalOperandUse(reference: string): string {
+export function temporalOperandUse(reference: string, joins?: string): string {
+  if (joins !== undefined) return `Write the number as text: \`string(${joins})\`.`;
   return `Compare a length of time with a length of time (\`now() - ${reference} > duration('24h')\`: more than 24 ` +
     `hours after \`${reference}\`), count whole days (\`daysBetween(${reference}, today()) > 1\`), or compare a date ` +
     `with a date (\`${reference} < addDays(now(), -1)\`: earlier than one day ago).`;

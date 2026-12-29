@@ -18,11 +18,12 @@ These validated clean at every site and then faulted on every row that reached t
 - a length of time ordered against a moment: `now() - record.start_at < now()`
 - a sum of two date fields ordered against a number, a moment or a length of time: `record.start_at + record.end_at > 5`. The evaluator holds a date field as its text, so `+` joins the two texts
 - a date field ordered against a length of time: `record.start_at > duration('1h')`
+- a label joined to a number: `'Due ' + record.due + ' ' + record.amount`
 - arithmetic over any of these (`(record.start_at + record.end_at) - now()`)
 
 They are now an error at every site the type check reads: a formula field, a validation rule, a field's or option's condition, an action's `visible` / `disabled` / `pressed`, a hook condition, a sharing rule condition and a flow condition. The refusal's message names the operand types (`google.protobuf.Duration < google.protobuf.Timestamp`), and its code says what the fault does at that site: `date-operand-mismatch`, `-fail-closed`, `-fail-open`, `-run-fails` or `-run-may-fail`. These five codes join `EXPRESSION_REFUSAL_CODES`.
 
-The shape is refused behind a guard and in a branch too (`record.done && now() - record.start_at < now()`): no row that reaches the operator gets an answer. A condition whose guard was false on every row evaluated until now, and is refused.
+The shape is refused behind a guard and in a branch too (`record.done && now() - record.start_at < now()`): no row that reaches the operator gets an answer. A condition where `&&`, `||` or `? :` decided without that operator answered on those rows until now, and is refused.
 
 **Unchanged:** a length of time against a length of time, a date against a date, equality and `in` between any two types, and an operand whose type is not known (`dyn(...)`, a lookup, a flow variable). A shape another date check already refused keeps its code and message. A flow already stored still registers at boot, with the finding logged.
 
@@ -32,3 +33,4 @@ Fix: compare a length of time with a length of time, count whole days, or compar
 |:---|:---|
 | `now() - record.start_at < now()` | `now() - record.start_at > duration('24h')`, or `record.start_at < addDays(now(), -1)` |
 | `record.start_at + record.end_at > 5` | `daysBetween(record.start_at, record.end_at) > 5` |
+| `'Due ' + record.due + ' ' + record.amount` | `'Due ' + record.due + ' ' + string(record.amount)` |
