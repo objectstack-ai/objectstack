@@ -581,7 +581,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'jobs[]',
     stack: { jobs: [{ name: 'j' }] },
-    entries: ['system-work-names-the-organization-day', 'body-memory-limit-covers-what-it-keeps', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
+    entries: ['system-work-names-the-organization-day', 'body-memory-limit-covers-what-it-keeps', 'body-regexp-pattern-refused', 'body-update-each-write-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'job-system-identity-assignment-and-ledger-write-refused', 'package-scheduled-work-runs-by-default', 'pull-job-organization-required-under-walled-posture', 'stack-residual-extension-registered-and-jobs-judged'],
   },
   {
     site: 'flows[]',
@@ -603,6 +603,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'flow-variable-name-unreadable-refused',
       'connector-credential-platform-name-refused',
       'injected-column-field-type-judged',
+      'package-scheduled-work-runs-by-default',
       'publish-refuses-flows-that-save-and-do-not-run',
       'revise-window-way-back-label-refused',
       'screen-field-type-closed',

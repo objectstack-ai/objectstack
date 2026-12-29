@@ -555,7 +555,7 @@ export function scheduledWorkUnrecognizedReason(value: string): string {
     + `(true, 1, on, yes) nor an off value (false, 0, off, no) — so package-authored scheduled work stays `
     + `off: no time trigger arms and no packaged \`defineJob\` is scheduled. This is not a binding failure `
     + `and nothing about the flow needs fixing. Correct the value: true runs scheduled work, false keeps it `
-    + `off on purpose, and removing the variable is the same as true.`
+    + `off on purpose, and removing the variable also runs it, as the default.`
   );
 }
 

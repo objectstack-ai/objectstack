@@ -12,7 +12,9 @@ export const entry: SemanticMigration = {
     + 'OS_AUTOMATION_SCHEDULED_WORK_ENABLED',
   replacement:
     'Decide before the upgrade. To keep scheduled work off, set OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false (also 0, '
-    + 'off, no), or hand the kernel a scheduledWorkPolicy that is off. To run it, leave the variable unset or set it '
+    + 'off, no). A host that composes its own kernel may hand it a scheduledWorkPolicy that is off instead, the same one '
+    + 'to AppPlugin, StoredPullJobsPlugin, AutomationServicePlugin, ScheduleTriggerPlugin, '
+    + 'TimeRelativeTriggerPlugin and MarketplaceInstallLocalPlugin: one left out follows the variable. To run it, leave the variable unset or set it '
     + 'to true. A deployment of several servers also needs a cluster driver that they share, or the variable set to '
     + 'false on all but one. A hosted fleet sets one of the two for every environment before it takes this release.',
   reason:
@@ -26,7 +28,8 @@ export const entry: SemanticMigration = {
     + 'finished loading. There is no mechanical rewrite: whether a deployment can afford work on a clock is its '
     + 'operator\'s decision.',
   acceptanceCriteria:
-    'os doctor prints the state that was decided for Package-authored scheduled work, with no warning. Where it is '
+    'os doctor prints the state that was decided for Package-authored scheduled work, with no warning; it reads the variable '
+    + 'alone, so where a host policy decided, read the startup summary instead. Where it is '
     + 'on, the startup summary counts the scheduled flows among the bound ones and sys_job lists the packaged jobs as '
     + 'active; where it is off, the startup summary lists the scheduled flows as disabled by deployment policy.',
   relevantWhen: { kind: 'stack-declares', keys: ['jobs', 'flows'] },

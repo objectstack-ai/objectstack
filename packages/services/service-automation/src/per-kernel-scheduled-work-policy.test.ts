@@ -111,7 +111,8 @@ describe('AutomationEngine — a per-kernel scheduled-work policy (#19834)', () 
     });
 
     for (const [label, deployment] of [
-        ['deployment OFF (unset)', undefined],
+        ['deployment OFF', 'false'],
+        ['deployment unset (on by default)', undefined],
         ['deployment ON', 'true'],
     ] as const) {
         it(`${label}: two engines in one process — OFF arms nothing, its ON sibling arms`, () => {
@@ -328,7 +329,8 @@ describe("AutomationEngine — a host-injected OFF reports the host's reason (#2
 
     for (const [label, deployment] of [
         ['deployment ON (the measured case: the variable IS set)', 'true'],
-        ['deployment OFF (unset)', undefined],
+        ['deployment OFF', 'false'],
+        ['deployment unset (on by default)', undefined],
     ] as const) {
         it(`${label}: the bind log, the audit and the /_status row all carry the host's reason`, () => {
             withDeployment(deployment);
@@ -357,7 +359,7 @@ describe("AutomationEngine — a host-injected OFF reports the host's reason (#2
         expect(bindLog[0]).toContain(SCHEDULED_WORK_DISABLED_REASON);
     });
 
-    it('CONTROL: an unset variable with no host policy keeps the deployment sentence on every surface', () => {
+    it('CONTROL: a variable set to off with no host policy keeps the deployment sentence on every surface', () => {
         withDeployment('false');
         const { audit, row, bindLog } = reasonsOf(bindOneLogged());
         expect(audit.map((a) => a.reason)).toEqual([SCHEDULED_WORK_DISABLED_REASON]);

@@ -40,7 +40,7 @@ import {
     SCHEDULED_WORK_ENV,
     type ScheduledWorkPolicy,
 } from '@objectstack/types';
-import type { JobSchedule, JobHandler } from '@objectstack/spec/contracts';
+import { SEED_SETTLEMENT_SERVICE, type JobSchedule, type JobHandler } from '@objectstack/spec/contracts';
 import { ScheduleTriggerPlugin } from './plugin.js';
 import { TimeRelativeTriggerPlugin } from './time-relative-plugin.js';
 import { ScheduleTrigger, type TriggerLogger } from './schedule-trigger.js';
@@ -130,10 +130,24 @@ interface AutomationSurface {
     getFlowRuntimeStates(): Array<{ name: string; bound: boolean; reason?: string }>;
 }
 
-async function bootKernel(scheduledWorkPolicy: ScheduledWorkPolicy | undefined) {
+let fireSeeded: () => Promise<void> = async () => { throw new Error('no seed'); };
+
+async function bootKernel(scheduledWorkPolicy: ScheduledWorkPolicy | undefined, seed?: { inFlight: number }) {
     const scheduled: string[] = [];
     const kernel = new LiteKernel();
     kernel.use(recordingJobPlugin(scheduled));
+    if (seed) {
+        kernel.use({
+            name: 'test.seed',
+            version: '1.0.0',
+            init: async (ctx: PluginContext) => {
+                ctx.registerService(SEED_SETTLEMENT_SERVICE, {
+                    snapshot: () => ({ pending: seed.inFlight, inFlight: seed.inFlight, suppressed: [] }),
+                });
+                fireSeeded = () => ctx.trigger('app:seeded');
+            },
+        });
+    }
     kernel.use(fakeObjectqlPlugin([scheduleFlow, sweepFlow]));
     kernel.use(new AutomationServicePlugin({ suspendedRunStore: 'memory', scheduledWorkPolicy }));
     kernel.use(new ScheduleTriggerPlugin({ scheduledWorkPolicy }));
@@ -215,6 +229,25 @@ describe('#19834 ACCEPTANCE — two kernels in one process, deployment switch ON
             expect(plain.automation.getTriggerBindingAudit()).toEqual([]);
         } finally {
             await plain.kernel.shutdown();
+        }
+    });
+});
+
+describe('the boot seed is still loading when the triggers are installed', () => {
+    withScheduledWorkOn('single');
+
+    it('both plugins hand the wait to their trigger: bound at once, on the clock once the seed has settled', async () => {
+        const seed = { inFlight: 1 };
+        const { kernel, scheduled, automation } = await bootKernel(undefined, seed);
+        try {
+            expect(automation.getTriggerBindingAudit()).toEqual([]);
+            expect(scheduled).toEqual([]);
+            seed.inFlight = 0;
+            await fireSeeded();
+            await flush();
+            expect([...scheduled].sort()).toEqual([SCHEDULE_JOB, SWEEP_JOB].sort());
+        } finally {
+            await kernel.shutdown();
         }
     });
 });

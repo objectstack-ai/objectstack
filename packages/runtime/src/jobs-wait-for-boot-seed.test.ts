@@ -26,6 +26,7 @@ beforeEach(() => {
     process.env.OS_INLINE_SEED_BUDGET_MS = '10';
 });
 afterEach(() => {
+    vi.restoreAllMocks();
     for (const key of ENV) {
         if (prior[key] === undefined) delete process.env[key];
         else process.env[key] = prior[key];
@@ -42,7 +43,7 @@ function bundle(jobs: unknown[], seeded: boolean) {
 }
 
 /** Boot one app whose seed writes only once `release` is called; `fail` makes every write fail. */
-async function boot(jobs: unknown[], opts: { seeded?: boolean; fail?: boolean } = {}) {
+async function boot(jobs: unknown[], opts: { seeded?: boolean; fail?: boolean; hook?: [string, () => Promise<void>]; bootFails?: boolean; seedDies?: boolean } = {}) {
     const armed: string[] = [];
     const rowsWhenArmed: number[] = [];
     const rows: unknown[] = [];
@@ -63,6 +64,7 @@ async function boot(jobs: unknown[], opts: { seeded?: boolean; fail?: boolean } 
         version: '1.0.0',
         init: async (c) => {
             ctx = c;
+            if (opts.hook) c.hook(...opts.hook);
             c.registerService('manifest', { register: vi.fn() });
             c.registerService('objectql', ql);
             c.registerService('protocol', { registerUninstallCleanup: (_: string, cleanup: (typeof cleanups)[number]) => cleanups.push(cleanup) });
@@ -74,10 +76,22 @@ async function boot(jobs: unknown[], opts: { seeded?: boolean; fail?: boolean } 
             });
         },
     };
-    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false, skipSystemValidation: true } as never);
+    const kernel = new ObjectKernel({
+        logger: { level: 'silent' }, gracefulShutdown: false, skipSystemValidation: true, rollbackOnFailure: !opts.seedDies,
+    } as never);
     await kernel.use(services);
     await kernel.use(new AppPlugin(bundle(jobs, opts.seeded ?? true)));
-    await kernel.bootstrap();
+    if (opts.seedDies) {
+        release();
+        // The last line of either load path: nothing after it catches.
+        const { logger } = (kernel as unknown as { context: PluginContext }).context;
+        vi.spyOn(logger, 'info').mockImplementation((line: string) => {
+            if (line.includes('Data seeding complete')) throw new Error('the seed died');
+        });
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    }
+    if (opts.bootFails) await expect(kernel.bootstrap()).rejects.toThrow();
+    else await kernel.bootstrap();
     return {
         kernel, armed, rows, rowsWhenArmed, release, ql, ctx,
         uninstall: () => Promise.all(cleanups.map((cleanup) => cleanup({ packageId: APP_ID }))),
@@ -128,6 +142,39 @@ describe('a boot seed that outlasts its budget', () => {
         app.release();
         await vi.waitFor(() => expect(app.armed).toEqual(['reorder_check']));
         expect(app.rows).toEqual([]);
+        await app.kernel.shutdown();
+    });
+
+    it.each([
+        ['throws', async () => { throw new Error('another plugin'); }],
+        ['never returns', () => new Promise<void>(() => {})],
+    ])('schedules them although another `app:seeded` handler %s', async (_how, handler) => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        try {
+            const app = await boot([JOB], { hook: ['app:seeded', handler] });
+            app.release();
+            await app.settle();
+            expect(app.rows, 'control: the seed did settle').toHaveLength(2);
+            vi.advanceTimersByTime(11_000);
+            await vi.waitFor(() => expect(app.armed).toEqual(['reorder_check']));
+            await app.kernel.shutdown();
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('arms nothing on a kernel whose boot failed while the jobs waited', async () => {
+        const app = await boot([JOB], { bootFails: true, hook: ['kernel:bootstrapped', async () => { throw new Error('no port'); }] });
+        app.release();
+        await app.settle();
+        expect(app.rows, 'control: the seed did settle').toHaveLength(2);
+        expect(app.armed).toEqual([]);
+    });
+
+    it('a seed that dies inside its budget settles too, on a kernel that keeps going', async () => {
+        process.env.OS_INLINE_SEED_BUDGET_MS = '5000';
+        const app = await boot([JOB], { seedDies: true });
+        expect(app.armed).toEqual(['reorder_check']);
         await app.kernel.shutdown();
     });
 

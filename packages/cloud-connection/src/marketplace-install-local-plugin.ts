@@ -298,6 +298,7 @@ import {
     type GlobalUniqueFinding,
     // [#22258] The in-process session-read rule — both session reads below.
     inProcessSessionReadInput,
+    type ScheduledWorkPolicySource,
 } from '@objectstack/types';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import {
@@ -2251,6 +2252,11 @@ export interface MarketplaceInstallLocalPluginConfig {
      *  `<cwd>/.objectstack/installed-packages` (`resolveInstalledPackagesDir`).
      *  An explicit directory adopts nothing from the working directory. */
     storageDir?: string;
+    /** THIS kernel's scheduled-work policy (a value or a resolver), for the
+     *  jobs of the packages installed here: hand it the one the kernel's
+     *  `AppPlugin` and triggers get. When unset, the deployment's
+     *  `OS_AUTOMATION_SCHEDULED_WORK_ENABLED` decides, and unset runs them. */
+    scheduledWorkPolicy?: ScheduledWorkPolicySource;
 }
 
 // Desired-state entry shape — owned by the LocalManifestSource ledger
@@ -2296,6 +2302,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     private readonly ledger: LocalManifestSource;
     private readonly storageDir: string;
     private readonly credentials: ConnectionCredentialStore;
+    private readonly scheduledWorkPolicy: ScheduledWorkPolicySource | undefined;
     /**
      * Manifest ids already present in the engine registry at `kernel:ready`,
      * BEFORE this plugin rehydrates its own ledger. These are genuine
@@ -2363,6 +2370,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             (message) => this.copyRecordLogger?.warn?.(`[MarketplaceInstallLocal] ${message}`),
         );
         this.credentials = new ConnectionCredentialStore();
+        this.scheduledWorkPolicy = config.scheduledWorkPolicy;
     }
 
     init = async (ctx: PluginContext): Promise<void> => {
@@ -9103,7 +9111,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             );
             return;
         }
-        await schedule(ctx, manifest, { appId: manifestId, ql, source: 'MarketplaceInstallLocal' });
+        await schedule(ctx, manifest, {
+            appId: manifestId,
+            ql,
+            source: 'MarketplaceInstallLocal',
+            ...(this.scheduledWorkPolicy ? { scheduledWorkPolicy: this.scheduledWorkPolicy } : {}),
+        });
     };
 
     /**

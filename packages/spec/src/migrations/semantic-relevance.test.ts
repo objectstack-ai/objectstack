@@ -169,6 +169,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-grid-single-click-edit-retired': ['pages'],
   '19:package-run-resolves-the-whole-artifact':
     ['apps', 'actions', 'objects', 'data', 'knowledgeSources', 'agents', 'mappings'],
+  '19:package-scheduled-work-runs-by-default': ['jobs', 'flows'],
   '19:package-skill-tool-wildcard-refused': ['skills'],
   '19:page-block-object-unresolved-refused': ['pages'],
   '19:page-component-events-retired': ['pages'],

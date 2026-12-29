@@ -58,7 +58,7 @@ import { appAuthoredSystemContext, shippedByPackage } from '@objectstack/core';
 import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { composeStacks, defineStack } from '@objectstack/spec';
-import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
+import { MarketplaceInstallLocalPlugin, type MarketplaceInstallLocalPluginConfig } from './marketplace-install-local-plugin.js';
 import { declareInstallerPlatformOwner, installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { LocalManifestSource } from './local-manifest-source.js';
 
@@ -205,7 +205,7 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-async function bootPlugin() {
+async function bootPlugin(config: Pick<MarketplaceInstallLocalPluginConfig, 'scheduledWorkPolicy'> = {}) {
     const rec = recordingEngine();
     const jobs = recordingJobService();
     const register = vi.fn();
@@ -237,7 +237,7 @@ async function bootPlugin() {
         },
         logger,
     };
-    const plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: dir });
+    const plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: dir, ...config });
     await plugin.start(ctx as any);
     await hooks.get('kernel:ready')?.();
     const install = async (bundle: unknown) =>
@@ -246,6 +246,31 @@ async function bootPlugin() {
         rawApp.routes.get('DELETE /api/v1/marketplace/install-local/:manifestId')!(makeDeleteC(manifestId));
     return { install, uninstall, rec, jobs, register, logger, automation };
 }
+
+describe('a host that hands this kernel a scheduled-work policy decides for installed packages too', () => {
+    const OFF = () => ({ enabled: false, posture: 'single', requiresActingOrganization: false, runOwnership: 'unscoped', hostDisabledReason: 'not in this plan' }) as const;
+
+    it('off, the variable unset: neither an install nor the next boot schedules a job, and the log gives the host reason', async () => {
+        delete process.env[SCHEDULED_WORK_ENV];
+        const first = await bootPlugin({ scheduledWorkPolicy: OFF });
+        expect((await first.install(artifact([BODY_JOB]))).status).toBe(200);
+        expect(first.jobs.svc.schedule).not.toHaveBeenCalled();
+        expect(first.logger.info.mock.calls.map(([line]) => String(line)).join('\n')).toContain('not in this plan');
+
+        const next = await bootPlugin({ scheduledWorkPolicy: OFF });
+        expect(next.jobs.svc.schedule).not.toHaveBeenCalled();
+
+        const noPolicy = await bootPlugin();
+        expect([...noPolicy.jobs.scheduled.keys()], 'control: the same install, no policy, unset variable').toEqual([BODY_JOB.name]);
+    });
+
+    it('on, the variable off: the host still decides', async () => {
+        process.env[SCHEDULED_WORK_ENV] = 'false';
+        const { install, jobs } = await bootPlugin({ scheduledWorkPolicy: { ...OFF(), enabled: true } });
+        await install(artifact([BODY_JOB]));
+        expect([...jobs.scheduled.keys()]).toEqual([BODY_JOB.name]);
+    });
+});
 
 describe('#21489: install-local schedules an installed package’s job bodies', () => {
     it('install — the body job is scheduled, and a run executes the body (its write lands, as system)', async () => {

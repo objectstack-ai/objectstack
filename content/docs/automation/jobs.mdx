@@ -110,7 +110,8 @@ While it is off, the boot says so once per app, at `info`, with the count of
 jobs it did not schedule; `os doctor` prints the effective value. A value that is
 neither an on value (`true`, `1`, `on`, `yes`) nor an off value (`false`, `0`,
 `off`, `no`) also keeps the jobs off, and the boot says that at `warn`, with the
-value.
+value. The startup summary repeats the reason for each time-triggered flow, so an app
+that ships only jobs reads it in that log line and in `os doctor`.
 
 Jobs are scheduled once the seed data of that start has finished loading, whether
 it succeeded or failed, so no job runs on half-loaded data.
@@ -129,7 +130,8 @@ For each run of a cron, interval or once job, the servers of one deployment elec
 one of them through the cluster lock. That needs a cluster driver they share. With
 the default in-memory driver each server only sees itself, so **every server runs
 every job**. Give the servers a shared driver
-([Clustering](/docs/kernel/cluster)), or set
+([Clustering](/docs/kernel/cluster)): then every server can take a run, and a
+stopped one is not missed. Only where that is not possible, set
 `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=false` on all but one.
 
 ## Schedule forms

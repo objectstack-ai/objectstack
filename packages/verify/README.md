@@ -419,8 +419,8 @@ await stack.stop();
   than list them as disabled by deployment policy), set
   `OS_AUTOMATION_SCHEDULED_WORK_ENABLED=true` in its environment:
   a deployment runs package-authored scheduled work by default, but this
-  harness switches it off when the variable is unset, so no job runs beside a
-  check (see Deployment › Environment variables in the docs).
+  harness sets it to `false` when it is unset, for the rest of the process, so no
+  job runs beside a check (see Deployment › Environment variables in the docs).
 - A refusal from `flows.*` / `actions.run` is the route's ADR-0112 envelope
   (`VerifyRefusal`: `code`, `status`, `details`; `isVerifyRefusal(e)`); a
   refusal from `hooks.run` / `hooks.updateWhere` / `validate` / `rows` /

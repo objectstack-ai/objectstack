@@ -382,7 +382,7 @@ export function scheduledWorkCheck(reading: DotenvReading): HealthCheckResult {
       status: 'warning',
       message: `OFF, because ${SCHEDULED_WORK_ENV} is ${JSON.stringify(unrecognizedValue)}, which is neither an on nor an off value`,
       fix: `Set ${SCHEDULED_WORK_ENV} to true (also 1, on, yes) to run packaged scheduled work here, or\n`
-        + '      to false (also 0, off, no) to keep it off on purpose. Removing it is the same as true.\n'
+        + '      to false (also 0, off, no) to keep it off on purpose. Removing it also runs it, as the default.\n'
         + `      ${source}`,
     };
   }
