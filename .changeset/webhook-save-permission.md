@@ -16,8 +16,8 @@ Skills-docs: updated here
 - **Switching a webhook off and deleting it** are not asked.
 - **An active webhook of before** can no longer be changed by a person who does not read all of its object, its secret included. They can still switch it off.
 - **A webhook declared in code** is not asked, because nobody saves it. Declaring one through the metadata doors, and the switch of a declared webhook, ask for the right on metadata instead.
-- **A webhook on one of the platform's own feeds** that narrow what each person reads, such as comments, activity, approvals or attachments, is saved by a platform administrator or declared by an app.
-- **Two saves that overlap** do not get around the question: it is asked of the row that is stored, in the update's own transaction.
+- **A webhook on a platform object that has a read or write rule of its own** is saved by a platform administrator or declared by an app. Those are the feeds (comments, activity, approvals, attachments, the audit log) and others such as settings, metadata, automation runs, position assignments and business unit members.
+- **The row judged is the row stored**, for an update by id and by a condition, in the update's own transaction. On a database without row locks (the in-memory driver, MongoDB, a remote Turso database), code that runs as a person changes webhooks by id; an update by a condition (`multi: true`) can only switch them off there.
 - In a deployment with a single organization, the organization administrator set does not read all records of an object whose records are private, so a platform administrator saves a webhook on such an object.
 
 Upgrade `@objectstack/plugin-security` and `@objectstack/plugin-webhooks` together. On a host whose security service does not serve `canReadEveryRecord`, a webhook can only be saved switched off.

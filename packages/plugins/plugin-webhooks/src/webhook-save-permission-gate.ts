@@ -17,8 +17,7 @@
  *
  * Asked on every insert and update that leaves the row active, of the row as it
  * will be stored, once per matched row. An update is asked again after the write
- * where the row stored is not the row judged, because another save landed in
- * between ({@link bindWebhookStoredRowCheck}). Not asked:
+ * where the row stored is not the row judged ({@link bindWebhookStoredRowCheck}). Not asked:
  *  - a save that leaves the webhook switched off, and a delete;
  *  - a system write (a seed, the boot sweep, a migration) and an in-process
  *    write that names no caller: nobody is saving it;
@@ -74,6 +73,8 @@ function undecided(): WebhookSavePermissionError {
 
 interface GateEngine {
   canRequireTransaction?(objectName: string): boolean;
+  getDriverForObject?(objectName: string): { supports?: { lockRows?: boolean } } | undefined;
+  registerMiddleware?(fn: (op: any, next: () => Promise<void>) => Promise<void>): void;
   findOne?(objectName: string, query: Record<string, unknown>): Promise<any>;
   update?(objectName: string, data: Record<string, unknown>, options: Record<string, unknown>): Promise<unknown>;
   getSchema?(objectName: string): unknown;
@@ -244,20 +245,26 @@ export function bindWebhookSavePermissionGate(
 
 const SYSTEM = { isSystem: true } as const;
 
+/** The engines the stored-row check is bound on: a middleware cannot be taken off an engine. */
+const checkedEngines = new WeakSet<object>();
+
 /**
- * Judge the row an update STORED, inside the update's own transaction.
+ * Judge the row an update STORED, inside the update's own transaction: the row
+ * judged is the row stored.
  *
  * The gate above judges the row read before the write together with the change.
- * Another save can land between that read and the write, and then the row stored
- * is one nobody was asked about. After the write no other save can change the
- * row until this one commits, so it is read again here, and the same question is
- * asked wherever it is on and is not the row judged above. A refusal takes the
- * update back.
+ * After the write no other save can change the row until this one commits, so it
+ * is read again here, and the same question is asked wherever it is on and is
+ * not the row judged above. A refusal takes the update back.
  *
- * Bound once the datasources are connected, because the engine has to say
- * whether it can give the transaction (`canRequireTransaction`). Where it
- * cannot, or the caller of an open transaction keeps it after the refusal, the
- * row is switched off before the refusal is thrown, so that it sends nothing.
+ * How is asked of the store, once the datasources are connected:
+ *  - One that locks rows gives the update a unit of its own, a savepoint inside
+ *    an open transaction (`requireTransaction: 'savepoint'`), and an update by a
+ *    condition then writes only rows this hook follows.
+ *  - On any other, an update by a condition cannot be followed row by row, so a
+ *    person changes webhooks there by id. By a condition they can still switch
+ *    them off. A refused row is switched off as well, for a store that cannot
+ *    take the update back, or a caller that keeps its transaction.
  */
 export function bindWebhookStoredRowCheck(
   engine: GateEngine,
@@ -265,6 +272,9 @@ export function bindWebhookStoredRowCheck(
   logger?: GateLogger,
 ): void {
   if (typeof engine?.registerHook !== 'function' || typeof engine.findOne !== 'function') return;
+
+  const transactional = engine.canRequireTransaction?.(WEBHOOK_OBJECT) === true;
+  const ownUnit = transactional && engine.getDriverForObject?.(WEBHOOK_OBJECT)?.supports?.lockRows === true;
 
   engine.registerHook('afterUpdate', async (ctx: any): Promise<void> => {
     if (!ctx?.session || ctx.session.isSystem) return;
@@ -282,6 +292,7 @@ export function bindWebhookStoredRowCheck(
       if (isOn(willHold(ctx, 'active')) && targetOf(willHold(ctx, WEBHOOK_TARGET_FIELD)) === target) return;
       await judge(engine, getSecurity, logger, ctx, target);
     } catch (refusal) {
+      if (ownUnit) throw refusal;
       try {
         await engine.update?.(WEBHOOK_OBJECT, { id, active: false }, { context: SYSTEM });
       } catch (err) {
@@ -296,12 +307,25 @@ export function bindWebhookStoredRowCheck(
     packageId: WEBHOOK_SAVE_PERMISSION_GATE_PACKAGE,
     // Before the handlers that act on the stored row.
     priority: 0,
-    ...(engine.canRequireTransaction?.(WEBHOOK_OBJECT) === true ? { requireTransaction: true } : {}),
+    ...(transactional ? { requireTransaction: ownUnit ? 'savepoint' : true } : {}),
+  });
+
+  if (ownUnit) return;
+  checkedEngines.add(engine);
+  // Registered for no object by name: such a registration says that the object's reads are narrowed.
+  engine.registerMiddleware?.(async (op: any, next: () => Promise<void>): Promise<void> => {
+    if (op?.object === WEBHOOK_OBJECT && op.operation === 'update' && op.options?.multi === true
+      && op.context?.userId && !op.context.isSystem && isOn(op.data?.active) && checkedEngines.has(engine)) {
+      throw new WebhookSavePermissionError(403, 'PERMISSION_DENIED',
+        'On this database webhooks are changed one at a time, each by its id. By a condition you can only switch them off.');
+    }
+    await next();
   });
 }
 
 /** Remove both, for the plugin's `destroy()`. */
 export function unbindWebhookSavePermissionGate(engine: Pick<GateEngine, 'unregisterHooksByPackage'>): void {
+  if (engine) checkedEngines.delete(engine);
   if (typeof engine?.unregisterHooksByPackage === 'function') {
     engine.unregisterHooksByPackage(WEBHOOK_SAVE_PERMISSION_GATE_PACKAGE);
   }

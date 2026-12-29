@@ -1780,7 +1780,10 @@ export interface ISecurityService {
    *     reads by a rule of its own, which this member cannot know, so it answers
    *     `false`, also where the engine cannot say. The one exception is a
    *     platform administrator, by the test that lets one cross the
-   *     organization wall;
+   *     organization wall. A `beforeFind` / `afterFind` hook that names the
+   *     object is not counted: the engine has no answer about hooks to give, so
+   *     an object whose records only such a hook keeps back is answered as if
+   *     nothing did;
    *   - for a `controlled_by_parent` object, the same answer for its master, up
    *     the chain. A chain that turns in a circle answers `false`.
    *
