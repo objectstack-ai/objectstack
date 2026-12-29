@@ -164,6 +164,7 @@ All routes are mounted at `/api/v1/storage` (configurable via `basePath`).
 | GET | `/files/:fileId` | 302 to the same download URL (a browser link) |
 | GET | `/files/:fileId/preview/url` | Get the URL of the PDF preview of an Office file, or that it is being generated (`client.storage.getPreviewUrl`) |
 | GET | `/files/:fileId/preview` | 302 to the same PDF preview (a browser link); `409 PREVIEW_GENERATING` while it is being generated |
+| GET | `/files/:fileId/watermarked` | The file's bytes, marked with the signed-in caller's name. `404 WATERMARKED_COPY_NOT_OFFERED` unless the host registers a provider (`watermarkedCopy` on the `file-download-control` service) and the organization turned it on |
 | PUT | `/_local/raw/:token` | Local raw upload (presigned) |
 | GET | `/_local/raw/:token` | Local raw download (presigned) |
 

@@ -677,6 +677,11 @@ export interface RecordDiscussionInput {
   mentionRosterFor: (text: string) => Promise<MentionSuggestion[]>;
   /** Whether a surface showing the comments is open: the record verdicts are asked only then. */
   verdictsWanted: boolean;
+  /**
+   * The viewer may only read the record (objectstack#46763): the thread is
+   * read, and no write of it is handed out.
+   */
+  readOnly?: boolean;
 }
 
 export function useRecordDiscussion({
@@ -693,11 +698,13 @@ export function useRecordDiscussion({
   authFetch,
   mentionRosterFor,
   verdictsWanted,
+  readOnly = false,
 }: RecordDiscussionInput) {
   const perms = usePermissions();
   // Nor in the app's Design mode, where nothing on the page is saved (objectstack#46438).
   const inDesignMode = useDesignModeActive();
   const previewing = usePreviewMode() || inDesignMode;
+  const writesWithheld = previewing || readOnly;
   // The discussion rows, stored PER RECORD (objectui#3268): every write,
   // fetched or optimistic, goes into the slice of the record it belongs to,
   // and a mount reads only its current record's slice.
@@ -1688,8 +1695,9 @@ export function useRecordDiscussion({
   // reactions in a column. objectstack#27055: `enable.feeds: false` withholds
   // the comment writes (the server refuses them, 403 FEEDS_DISABLED). Studio's
   // page editor withholds every one: some go through `authFetch`, which its
-  // read-only data source does not reach.
-  const commentsOffered = !previewing && feedsEnabled && feedGates.comment;
+  // read-only data source does not reach. So does a reader the record is open to
+  // for reading alone (`readOnly`, objectstack#46763).
+  const commentsOffered = !writesWithheld && feedsEnabled && feedGates.comment;
   return {
     /** This mount's record key (`object:recordId`), or `null` with no record. */
     key: feedRecordKey,
@@ -1709,12 +1717,12 @@ export function useRecordDiscussion({
     onAddReply: commentsOffered ? handleAddReply : undefined,
     // objectui#12268: the author's Edit and Delete, each under its own grant;
     // the panel offers them only on the rows the read marked `authoredByViewer`.
-    onEditComment: !previewing && feedGates.commentEdit ? handleEditComment : undefined,
+    onEditComment: !writesWithheld && feedGates.commentEdit ? handleEditComment : undefined,
     // objectstack#36191: under the delete grant, the data door's delete;
     // without it, the own-comment delete door, which removes the viewer's own
     // comment alone and keeps one others replied under.
     onDeleteComment:
-      !previewing && (feedGates.commentDelete || feedGates.commentDeleteOwn) ? handleDeleteComment : undefined,
+      !writesWithheld && (feedGates.commentDelete || feedGates.commentDeleteOwn) ? handleDeleteComment : undefined,
     ownCommentDeletesOnly: !feedGates.commentDelete,
     // objectstack#36071 / #36075 / #36186 — resolve and reopen go through the
     // resolution door, which admits whoever can read the thread and may post a
@@ -1723,7 +1731,7 @@ export function useRecordDiscussion({
     // say the deployment stores resolution.
     onResolveComment: commentsOffered ? handleResolveComment : undefined,
     onToggleReaction:
-      !previewing &&
+      !writesWithheld &&
       (reactionStore === 'records'
         ? feedGates.reactionAdd
         : reactionStore === 'column' && feedGates.reactionColumn)

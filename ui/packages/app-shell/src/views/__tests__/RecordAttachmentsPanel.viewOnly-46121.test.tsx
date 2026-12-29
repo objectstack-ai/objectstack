@@ -13,7 +13,9 @@ import '@testing-library/jest-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { MetadataCtx } from '@object-ui/react';
 
-const { state } = vi.hoisted(() => ({ state: { restricted: undefined as boolean | undefined } }));
+const { state } = vi.hoisted(() => ({
+  state: { restricted: undefined as boolean | undefined, offered: undefined as boolean | undefined },
+}));
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
   return {
@@ -23,6 +25,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
       can: (object: string, action: string) => object === 'sys_attachment' && action === 'read',
       isLoaded: true,
       fileDownloadsRestricted: state.restricted,
+      watermarkedCopiesOffered: state.offered,
     }),
   };
 });
@@ -73,6 +76,7 @@ const serve = () => new Response(JSON.stringify({ success: true, data: { url: 'h
 
 beforeEach(() => {
   state.restricted = true;
+  state.offered = undefined;
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -108,5 +112,55 @@ describe('RecordAttachmentsPanel — view only (objectstack#46121)', () => {
     await mount(refuse);
     expect(await menuOf(user, 'contract.pdf')).toContain('Download');
     expect(asked()).toEqual([]);
+  });
+});
+
+describe('RecordAttachmentsPanel — the watermarked copy (objectstack#46319)', () => {
+  const COPY = 'Download watermarked copy';
+  /** The server refuses the original, and answers the watermarked door with `copy`. */
+  const answering = (copy: () => Response) => {
+    door.mockImplementation(async (url: string) => (String(url).endsWith('/watermarked') ? copy() : refuse()));
+  };
+  const take = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(screen.getByRole('button', { name: `More for ${name}` }));
+    await user.click(await screen.findByRole('menuitem', { name: COPY }));
+  };
+  let saved: string[];
+  beforeEach(() => {
+    state.offered = true;
+    saved = [];
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:copy', revokeObjectURL: () => {} }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is offered on every file, beside the original only where that is offered', async () => {
+    const user = userEvent.setup();
+    await mount(refuse);
+    await waitFor(() => expect(asked()).toHaveLength(1));
+    expect(await menuOf(user, 'contract.pdf')).toEqual([COPY, 'Version history']);
+    expect(await menuOf(user, 'mine.pdf')).toEqual(expect.arrayContaining(['Download original', COPY]));
+  });
+
+  it('saves the marked bytes and says what they leave out', async () => {
+    const user = userEvent.setup();
+    await mount(refuse);
+    answering(() => new Response('marked', {
+      headers: { 'Content-Disposition': 'attachment; filename="contract (watermarked).pdf"', 'x-objectstack-incomplete-copy': 'pages=50' },
+    }));
+    await take(user, 'contract.pdf');
+    await waitFor(() => expect(saved).toEqual(['contract (watermarked).pdf']));
+    expect(asked().at(-1)).toContain('/storage/files/f1/watermarked');
+  });
+
+  it('says a refusal in the server\'s words, and saves nothing', async () => {
+    const user = userEvent.setup();
+    await mount(refuse);
+    answering(() => new Response(JSON.stringify({ error: { userMessage: 'Used up for this month.' } }), { status: 403 }));
+    await take(user, 'contract.pdf');
+    expect(await screen.findByText('Used up for this month.')).toBeInTheDocument();
+    expect(saved).toEqual([]);
   });
 });

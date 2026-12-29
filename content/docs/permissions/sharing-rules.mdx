@@ -301,6 +301,7 @@ export const PortalCatalogue = definePermissionSet({
   or a flow run on it, a row, a task or a note that names it, a copy of it and a
   copy of its files are each answered as if no step waited on them. What they
   have to say goes into the approval: every verb of the request takes a comment.
+  The record page offers such a reader the approval and none of the others.
   To let an approver do more while they review, share the record with them.
 - The server names, in one warning at start, each object without an owner that
   an external member holds read on with no row rule.
@@ -547,6 +548,14 @@ file, for an object on the default datasource: the databases that store
 [one grant for a unit](#a-business-unit-gets-one-grant). On any other the rule
 is refused when it is saved, and one that an app declares shares nothing and is
 named in the log at the start. It is never served by a row for each person.
+
+**In Setup.** Under **Recipient Type**, pick **Business unit on the record**, or
+**Business unit on the record and subordinates** for `unit_and_subordinates`.
+**Which field on the record** then lists the fields of the object that such a rule
+may name, and nothing else. An object without one gets a sentence that says so, and
+the rule cannot be saved. Once a field is picked, the form says what the rule will
+do. Where the database cannot serve such a rule, the two choices are absent and the
+form says why. A field that names users is under **User on the record**.
 
 **Through the API.** `POST {basePath}/sharing/rules` takes the key beside the
 recipient:

@@ -103,6 +103,9 @@ const ar = {
     sameName_many: "{{count}} ملفًا يحمل اسم مرفق موجود",
     sameName_other: "{{count}} ملف يحمل اسم مرفق موجود",
   },
+  recordReadBasis: {
+    approvalStep: "هذا السجل مفتوح لك فقط أثناء انتظار موافقتك. يمكنك قراءته واتخاذ القرار.",
+  },
 };
 
 export default ar;

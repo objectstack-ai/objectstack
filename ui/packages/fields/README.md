@@ -60,7 +60,9 @@ const MyGridCell = ({ field, value, row }: CellRendererProps & { row: Record<str
 ```
 
 This package registers the `object-ref` and `recipient-picker` keys with the stored
-text as their default face. A host that can read the referenced lists registers faces
+text as their default face, and `recipient-kind`, a sharing rule's recipient type, with
+the option's badge. The console draws that type under the name its form gives it, which
+also depends on the row's `recipient_expand_as` (`readsUnitFromRecord`). A host that can read the referenced lists registers faces
 that name the value under the same keys (`registerFieldRenderer`); the console's live in
 `@object-ui/app-shell`. They name a value as the edit widgets do, through the kind table
 and the spellings this package publishes for it: `RECIPIENT_RECORD_KINDS`,
