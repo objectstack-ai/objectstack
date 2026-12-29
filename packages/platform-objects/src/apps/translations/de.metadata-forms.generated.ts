@@ -572,7 +572,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Organisationsweite Standardsichtbarkeit von Datensätzen für interne Benutzer. Ein benutzerdefiniertes Objekt, das es weglässt, gilt zur Laufzeit als private (ADR-0090 D1).",
         options: {
           private: "Privat — nur Besitzer",
+          company_read: "Eigenes Unternehmen liest — das eigene Unternehmen liest, der Besitzer schreibt",
+          company_read_write: "Eigenes Unternehmen liest und schreibt — das eigene Unternehmen liest und schreibt",
           public_read: "Öffentlich lesbar — alle lesen, der Besitzer schreibt",
+          public_read_company_write: "Öffentlich lesbar, eigenes Unternehmen schreibt — alle lesen, das eigene Unternehmen schreibt",
           public_read_write: "Öffentlich lesen/schreiben — alle lesen und schreiben",
           controlled_by_parent: "Vom übergeordneten Datensatz gesteuert — vom Master-Datensatz abgeleitet"
         }

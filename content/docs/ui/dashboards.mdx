@@ -345,12 +345,9 @@ has no key for it.
 
 A number without one list of records behind it is not clickable. That is a
 derived measure, such as a ratio, and a measure where its own filter or the
-dataset's names a field of a related record (`account.region`) in one of these
-places:
+dataset's names a field of a related record (`account.region`) in this place:
 
 - Under `$not`. Write the condition with `$ne` or `$nin` instead.
-- Under `$or`, beside a condition that does not need the same related record.
-- Through a lookup that holds several records (`multiple: true`).
 
 A number of a [balance measure](/docs/data-modeling/analytics#balance-measures) opens
 the records it read: everything before the period, or through its last day.
@@ -636,7 +633,7 @@ evaluates it on one of two paths, and the path decides how deep it may reach:
 
 | Path | When it serves the query | Depth |
 | :--- | :--- | :--- |
-| Native SQL | A SQL datasource (SQLite, PostgreSQL, MySQL, SQL Server, Turso), unless the query buckets a date by granularity, reads a federated object, or reads an object with an engine-enforced read gate (an engine middleware, or a `controlled_by_parent` read scope) | Every hop, as a `LEFT JOIN` per relationship |
+| Native SQL | A SQL datasource (SQLite, PostgreSQL, MySQL, SQL Server, Turso), unless the query buckets a date by granularity, goes through a relationship that holds several records (`multiple: true`), reads a federated object, or reads an object with an engine-enforced read gate (an engine middleware, or a `controlled_by_parent` read scope) | Every hop, as a `LEFT JOIN` per relationship |
 | Engine aggregate | Every query the native SQL path does not serve | Up to three relationships, each read as the caller |
 
 On the engine-aggregate path the filter reads the related object **as the
@@ -674,12 +671,12 @@ the base rows whose relationship points at a record it returned:
 
 On the native SQL path, too, a related-field condition that is not under
 `$not` never selects a row with no related record (an empty relationship, or
-one naming a record that no longer exists), whether it sits in the query's
+one naming a record that no longer exists or that the caller cannot read), whether it sits in the query's
 filter, a measure's own `filter` or the dataset's own `filter`: `$ne`, `$nin`,
 `$notContains`, `$null: true`, `$eq: null`, `$exists: false` and `$empty: true`
 included, so the two paths agree on such rows. The same `$or` brings back the
 rows with an empty relationship on both paths; a row naming a record that no
-longer exists is not brought back by it. A related record that exists with no
+longer exists, or that the caller cannot read, is not brought back by it. A related record that exists with no
 value in the field still satisfies `$ne` and `$nin`, and `$nin: []` (an empty
 list, which excludes no value) selects every row whose related record exists.
 One native-path exception remains, under `$not`, which the engine path refuses:
@@ -703,6 +700,21 @@ measures: [
   { name: 'used', derived: { op: 'difference', of: ['taken', 'returned'] } },
 ],
 ```
+
+A row whose related record the caller cannot read is still counted by a measure
+that does not ask for that record, whichever measures stand beside it. For a
+caller whom a read rule on the related object restricts, grouping by a field of
+that record puts such rows together under `(restricted)`, with the rows that have
+no related record.
+
+A lookup that holds several records (`multiple: true`) can be filtered through: a
+row counts when one of its related records matches. Grouping by a field behind it,
+or a measure over one, is refused with `400 INVALID_FIELD`, because a row has no
+single value for it. So is a filter through it in a query that also has a measure
+over a related field, a group two relationships away, a date range on a related
+record's date, or a related field under `$not`.
+Through such a lookup `$ne` and `$nin` keep a row when one of its related records
+differs, not when none matches.
 
 A direct call to `/analytics/query` is narrower. There, a dotted related field
 in a measure's own `filter` is evaluated only on the native SQL path, and the

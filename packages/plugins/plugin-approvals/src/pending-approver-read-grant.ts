@@ -58,9 +58,9 @@ import { actingAddresses } from './approver-address.js';
  * stops there, for every object of the request. A caller on a slate pays one
  * `sys_approval_request` read per object. The override holder pays one
  * `sys_approval_request` read per object. Never a read per row, and never one
- * per row WRITTEN, within the bound below. Inside a transaction the first of
- * these reads asks for every object at once, where they fit
- * {@link PENDING_APPROVER_READ_TOGETHER} (#46215).
+ * per row WRITTEN, within the bound below. Inside a transaction (#46215) or an
+ * inbound request (#46524) the first of these reads asks for every object at
+ * once, where they fit {@link PENDING_APPROVER_READ_TOGETHER}.
  *
  * ## When a held answer is served: only while a fresh read would agree
  *
@@ -276,7 +276,10 @@ export class PendingApproverReadGrantSource {
     }
     // [#46215] Inside a transaction each read is one more round trip while the
     // save holds its locks, so the first object asked about asks for all.
-    if (own && live.every((entry) => entry.together === undefined) && openTransactionOf(this.deps.engine) !== undefined) {
+    // [#46524] Inside an inbound request as well: one call reads several
+    // objects, and each of them was one more round trip.
+    const asksForAll = openTransactionOf(this.deps.engine) !== undefined || currentInboundRequest() !== undefined;
+    if (own && asksForAll && live.every((entry) => entry.together === undefined)) {
       const all = await this.computeTogether(org, slate);
       own.together = all !== undefined;
       if (all) {
