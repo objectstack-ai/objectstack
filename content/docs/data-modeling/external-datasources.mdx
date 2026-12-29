@@ -182,11 +182,21 @@ mapped with `columnMap: { order_no: 'id' }` and keeps the label "Order No". The 
 A `rename` of your own wins. An OData datasource needs no such mapping, because
 [its driver answers the entity key as `id`](/docs/data-modeling/odata-datasources).
 
-When you create a record in such a table, send its key as `id`. Without one, a text key such as
-`order_no` is stored with a value the platform makes, which is no order number of yours. A number key
-that the database does not generate has to be sent too: on PostgreSQL and MySQL the create does not
-succeed without it. SQLite takes text in any key column but an `INTEGER PRIMARY KEY`, so there a
-`bigint`, `numeric` or `date` key is stored with the platform's text as well.
+**A key that nobody makes is required.** An import looks at who makes the key of a new row. Where the
+database does (an identity, `AUTO_INCREMENT`, a default or a trigger that may set it), or where the key
+is a uuid, a create needs no `id`. Any other key is one only you know, such as an order number, so the
+import marks the field with `required: true`. A create that sends no `id`, `null` or an empty text is
+then refused with `400 VALIDATION_FAILED` and `required` on the field `id`, before anything reaches the
+remote table. The New form in the Console asks for the key by its label, and every row of a file import
+that makes a record has to bring it. An update is not asked for it. A text key that the table itself
+calls `id` is left as it is: without one, it gets the platform's id.
+
+The mark counts wherever you declare it on an external object, also in code. An object imported before
+this rule has none, and importing its table again does not add it: without a key, a text key such as
+`order_no` is stored with a value the platform makes. To ask for the key there, set `required: true` on
+its field `id`. Saved over the metadata API, this is first refused with `DESTRUCTIVE_CHANGE`, because the
+platform cannot tell whether every row has a value; a key always has one, so send it again with
+`?force=true`. To stop asking for a key, remove `required`.
 
 Nothing is mapped by guess. In these cases the `review` names the table, the reason and what to do:
 
@@ -661,7 +671,8 @@ A write sends only columns the remote has. The platform's own `created_at`, `upd
 `fields` declares them or an `external.columnMap` entry names them. A row created without
 an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier`, `RAW(16)` or
 MySQL `BINARY(16)` key, the database's own number for a key it generates (an identity, `serial`,
-`AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
+`AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key. Where the
+object declares `id` required, nothing is made up and the create is refused.
 An `id` sent as `null` or as an empty text counts as none.
 
 <Callout type="warn">
