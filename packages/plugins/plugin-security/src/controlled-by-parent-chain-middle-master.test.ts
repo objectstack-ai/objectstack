@@ -42,7 +42,8 @@
 //   3. middle not editable → REFUSED — by its object grant, and by an
 //      APP-AUTHORED update policy on the middle master (only the PLATFORM floor
 //      yields; the app's own policy still decides, at the hop as on the door);
-//   4. a DELEGATED write keeps both floors — the agent's and the delegator's.
+//   4. on a DELEGATED write the agent's own floor stays, and the delegator is
+//      asked as for a write of its own.
 //
 // Every refusal pin was ablated against the implementation (the PR body and the
 // card's dev report carry the red runs); no ablation scaffolding lives here.

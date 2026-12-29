@@ -1429,7 +1429,7 @@ describe('[#35802] a predicate write of a controlled_by_parent detail writes the
         await expectLinesMatchById(LINE_OPTIONAL, verb, memberOf(MANAGER, MANAGER_SET.name), ALL, { noOrder: ALL });
       });
 
-      it("a write on another user's behalf keeps both floors (ADR-0090 D10): ALICE for ERIN writes only the rows ALICE created", async () => {
+      it("a write on another user's behalf keeps the floor the caller's own sets carry (ADR-0090 D10): ALICE for ERIN writes only the rows ALICE created", async () => {
         await expectLinesMatchById(LINE, verb, onBehalfOf(memberOf(ALICE, REP_SET.name), ERIN), ['r1', 'r3']);
       });
     });

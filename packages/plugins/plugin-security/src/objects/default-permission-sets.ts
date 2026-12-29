@@ -1857,6 +1857,10 @@ const baseDefaultPermissionSets: PermissionSet[] = [
   //       to the person, outside their scope and shares
   //       (`probeAuthoredRowWrite`); and one without an owner that only
   //       `modifyAllRecords` opens to them.
+  //     · A `controlled_by_parent` detail under no parent (an optional one left
+  //       empty) that is not the person's own: `modifyAllRecords` on the detail
+  //       opens it to them, and the parent gate asks each half's own sets for
+  //       that bit (`nullMasterRowWritable`), which a ceiling does not carry.
   //     · `ownerMayEdit` on a `controlled_by_parent` detail: the owner of a line
   //       who may only read its master edits it themselves, not through an
   //       assistant (ADR-0055, the 2026-10-26 amendment, keeps that for a ruling

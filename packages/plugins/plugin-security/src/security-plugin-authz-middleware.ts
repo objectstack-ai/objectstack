@@ -1204,11 +1204,10 @@ export function registerAuthzMiddleware(
     // must refuse and resolve a context exactly as this path does — see
     // {@link SecurityPlugin.resolveOperationPrincipals}, which carries each
     // step's reasoning.
-    const { permissionSets, delegatorSets, delegatorContext } = await this.resolveOperationPrincipals(
-      opCtx.operation,
-      opCtx.object,
-      opCtx.context,
-    );
+    const principals = await this.resolveOperationPrincipals(opCtx.operation, opCtx.object, opCtx.context);
+    const { permissionSets, delegatorSets } = principals;
+    // Replaced where the caller's own is: step 2.7b marks both.
+    let { delegatorContext } = principals;
     // [ADR-0058 D4] What the by-id pre-image gate (step 2.7) decided about the
     // platform ownership floor for THIS write. The post-image check (step
     // 3.6) reads it so that a USING-only policy set is held, on the new row,
@@ -1268,11 +1267,6 @@ export function registerAuthzMiddleware(
     // judged, where it asked one (the floor in play, not delegated). Step 3.5's
     // claim admission reads it rather than asking a second time.
     let preImageSharingVerdict: { id: string; verdict: SharingWriteVerdict } | null = null;
-    // Whose platform ownership floor a predicate write's rows are decided on:
-    // the caller's, and on an on-behalf-of write the delegator's.
-    const floorHolder: FloorHolder = delegatorSets
-      ? { permissionSets: delegatorSets, context: delegatorContext }
-      : { permissionSets, context: opCtx.context };
 
     // [ADR-0066 D2/D3] Resolve the object's security posture (private flag,
     // platform-global flag, capability contract) once for the checks below.
@@ -1826,8 +1820,19 @@ export function registerAuthzMiddleware(
             addressedId != null && this.ql ? await this.getCallerPreImage(opCtx, addressedId) : null,
             (column) => fieldPerms[column]?.readable !== false,
           );
-      if (transferRefusal) opCtx.context = withOwnCompanyDefaultWithheldFromTransfer(opCtx.context);
+      if (transferRefusal) {
+        opCtx.context = withOwnCompanyDefaultWithheldFromTransfer(opCtx.context);
+        // [ADR-0090 D10] The person's half is asked as their own write is.
+        if (delegatorSets) delegatorContext = withOwnCompanyDefaultWithheldFromTransfer(delegatorContext);
+      }
     }
+
+    // Whose platform ownership floor a predicate write's rows are decided on:
+    // the caller's, and on an on-behalf-of write the delegator's. Taken here,
+    // below the last step that replaces either context (2.7b).
+    const floorHolder: FloorHolder = delegatorSets
+      ? { permissionSets: delegatorSets, context: delegatorContext }
+      : { permissionSets, context: opCtx.context };
 
     // 2.7. Row-level WRITE authorization (pre-image check).
     //
