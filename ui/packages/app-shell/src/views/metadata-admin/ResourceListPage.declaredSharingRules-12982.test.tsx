@@ -369,6 +369,32 @@ describe('Clone: a new-named organization rule pre-filled from the declaration',
     ]);
   });
 
+  // objectstack#46271: a copy without the option shares with more people than its original.
+  it("keeps the option that shares a record only within its company, on both ways to the copy", async () => {
+    projections = { [KEY]: { ...KEY_ACCOUNT_PROJECTION, within_record_company: true } };
+    const dialog = await openClone(KEY);
+    await waitFor(() => expect(within(dialog).getByTestId('sharing-rule-clone-criteria')).toHaveTextContent('Northwind'));
+    fireEvent.click(within(dialog).getByRole('button', { name: t('engine.sharingRule.clone.confirm', ADMIN_LOCALE) }));
+    await screen.findByTestId('sharing-rule-clone-created');
+    expect(created[0]?.record).toMatchObject({ recipient_type: 'position', within_record_company: true });
+    cleanup();
+
+    // Switched off, no projection is served: the declaration has the option, the New form's address carries it.
+    projections = {};
+    const declared = DECLARED[1];
+    const { sharedWith } = declared;
+    declared.sharedWith = { ...(sharedWith as object), withinRecordCompany: true };
+    try {
+      const second = await openClone(KEY);
+      await within(second).findByTestId('sharing-rule-clone-no-criteria');
+      fireEvent.click(within(second).getByRole('button', { name: t('engine.sharingRule.clone.continueInForm', ADMIN_LOCALE) }));
+      const where = await screen.findByTestId('where');
+      expect(new URL(`http://x${where.textContent}`).searchParams.get('within_record_company')).toBe('true');
+    } finally {
+      declared.sharedWith = sharedWith;
+    }
+  });
+
   it("shows the server's 409 RESOURCE_CONFLICT for a declared name, as sent", async () => {
     createAnswer = () => {
       throw Object.assign(new Error(DECLARED_NAME_REFUSAL), { error: DECLARED_NAME_REFUSAL, code: 'RESOURCE_CONFLICT' });

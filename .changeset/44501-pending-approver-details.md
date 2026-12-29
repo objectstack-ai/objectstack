@@ -14,7 +14,7 @@ Metadata-protocol: none
 
 While an approval step waits on a person, they may read the one record the request is about. The record's `controlled_by_parent` details, such as the lines of an invoice request, answered 403 to an approver whose permission sets grant no read on the detail object. They now read those details by id, in lists and in counts, and `explain` names the approval request.
 
-- Read only. The step lets nobody create, edit, delete, transfer or lock a detail, and it grants no export. Whoever holds the right to comment may add a comment of their own to a detail they read this way, as on any record they read.
+- Read only. The step lets nobody create, edit, delete, transfer or lock a detail, and it grants no export. They read the comments on a detail and add none of their own; whoever reads the detail by another right comments on it as before.
 - The details directly under that record alone. The details of any other record, and the records under a detail, are answered as if no step waited.
 - For the life of the step. The read ends when the step is decided, recalled or handed to someone else.
 - It holds whatever the record's own sharing model is. A detail object with a sharing model of its own still needs its own grant.

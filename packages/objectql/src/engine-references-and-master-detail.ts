@@ -57,6 +57,9 @@ import { collectCascadeDeleteObjects } from './engine-delete-cascade.js';
 import { auditDanglingReferences } from './integrity/dangling-reference-audit.js';
 import type { AuditableObject, DanglingReferenceAuditOptions, DanglingReferenceReport } from './integrity/dangling-reference-audit.js';
 import { masterIdOf } from './engine-top-level.js';
+import { masterDetailHeadersCallerReads } from './engine-referential-integrity.js';
+import { isFederatedObject } from './federated-object.js';
+import { resolveTenantFieldName } from './tenancy/system-write-organization.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 
@@ -344,8 +347,14 @@ export class ReferencesAndMasterDetailFacet {
    * a write that write sets off (#28881): its read door returns every row
    * ({@link masterDetailHeadersCallerReads}), so the row's existence in the
    * caller's tenant is what is asked.
+   *
+   * [#46524] The second read is left out where the first one has already
+   * answered it: the row the caller's door returned SHOWS the caller's own
+   * organization ({@link organizationTheDoorMustShow}). A row in any other
+   * organization, or one whose organization the door does not show, is probed
+   * as before.
    */
-  static async callerReadableReferenceExists(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'masterDetailHeadersCallerReads' | 'referenceExists' | 'resolveObjectName'>, target: string, id: unknown, context: ExecutionContext | undefined): Promise<boolean | null> {
+  static async callerReadableReferenceExists(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'find' | 'logger' | 'masterDetailHeadersCallerReads' | 'referenceExists' | 'resolveEnginePosture' | 'resolveObjectName'>, target: string, id: unknown, context: ExecutionContext | undefined): Promise<boolean | null> {
     // [#29029] An unresolvable target fails open here exactly as it does in
     // {@link referenceExists}: an integrity check that cannot run invents no
     // rejection.
@@ -355,9 +364,18 @@ export class ReferencesAndMasterDetailFacet {
     } catch {
       return null;
     }
-    if (!this._registry.getObject(master)) return null;
-    const readable = await askedByAWrite(() => this.masterDetailHeadersCallerReads(master, [id], context, 'throw'));
-    if (!readable.has(String(id))) return false;
+    const schema = this._registry.getObject(master);
+    if (!schema) return null;
+    const own = organizationTheDoorMustShow(master, schema, context, () => this.resolveEnginePosture());
+    if (own) {
+      const shown = { field: own.field, values: new Map<string, unknown>() };
+      const readable = await askedByAWrite(() => masterDetailHeadersCallerReads.call(this, master, [id], context, 'throw', shown));
+      if (!readable.has(String(id))) return false;
+      if (shown.values.get(String(id)) === own.organization) return true;
+    } else {
+      const readable = await askedByAWrite(() => this.masterDetailHeadersCallerReads(master, [id], context, 'throw'));
+      if (!readable.has(String(id))) return false;
+    }
     return this.referenceExists(target, id, context);
   }
 
@@ -735,6 +753,38 @@ const cascadeDeleteObjectsMemo = new WeakMap<object, {
   revision: number;
   answers: Map<string, readonly string[]>;
 }>();
+
+/**
+ * [#46524] Which column of a referenced row, holding which organization, makes
+ * the elevated probe of {@link ReferencesAndMasterDetailFacet.callerReadableReferenceExists}
+ * a question already answered. That probe asks two things of a row the caller's
+ * read door returned: does it exist, which the row in hand says, and is it
+ * inside the caller's tenant scope, which its tenant column says.
+ *
+ * `undefined` wherever the column cannot say it, and the probe is asked:
+ *
+ *  - the write names no active organization. (A system write has no read door,
+ *    so it is shown nothing and probed.)
+ *  - the posture reaches over several organizations (`group`): the scope is the
+ *    membership set, not the active organization;
+ *  - the target is outside tenancy, has no tenant column, or is federated (its
+ *    column may be the registry's own, not the remote's);
+ *  - the target stores metadata bodies: a reference check asks those tables for
+ *    `id` and nothing else (#29029).
+ */
+function organizationTheDoorMustShow(
+  target: string,
+  schema: unknown,
+  context: ExecutionContext | undefined,
+  posture: () => ReturnType<ReferencesAndMasterDetailHost['resolveEnginePosture']>,
+): { field: string; organization: string } | undefined {
+  const organization = context?.tenantId;
+  if (typeof organization !== 'string' || organization === '') return undefined;
+  if (isStoredMetadataBodyObject(target) || isFederatedObject(schema)) return undefined;
+  const field = resolveTenantFieldName(schema);
+  if (field === null || postureUsesUnionScope(posture())) return undefined;
+  return { field, organization };
+}
 
 /** The uncached closure: the body {@link ReferencesAndMasterDetailFacet.getCascadeDeleteObjects} memoizes. */
 function computeCascadeDeleteObjects(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'cascadeRelationBehavior' | 'resolveObjectName'>, object: string): string[] | undefined {

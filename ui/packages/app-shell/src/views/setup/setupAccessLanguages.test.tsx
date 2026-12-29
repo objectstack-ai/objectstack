@@ -394,7 +394,7 @@ describe('the access overview in a language that is neither Chinese nor English'
 
     await user.click(screen.getByTestId('access-overview-owd-edit'));
     const owd = await screen.findByTestId('owd-dialog');
-    await user.click(screen.getAllByTestId('owd-choice')[0]!);
+    await user.click(screen.getAllByTestId('owd-see-choice')[0]!);
     const panel = await screen.findByTestId('access-impact-people');
     expect(panel).toHaveTextContent('N1');
     if (language === 'ar') expect(panel).toHaveTextContent('\u2067«\u2068c1\u2069»، «\u2068c2\u2069»\u2069');

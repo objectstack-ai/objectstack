@@ -35,22 +35,38 @@ async function openDial(testId: string) {
 }
 
 describe('ObjectSettingsPanel — record sharing (OWD)', () => {
-  it('exposes the sharing model control with the four canonical OWD options', async () => {
+  it('asks who can see its records, owner first and everyone last, and "own company" only where records name one', async () => {
     renderPanel(baseDraft);
-    // The section header is present.
-    expect(screen.getByText('Who can see which records')).toBeTruthy();
-    // Canonical OWD options are all offered.
-    const internal = await openDial('owd-internal-select');
-    expect(internal.getByRole('option', { name: 'Only the owner can see' })).toBeTruthy();
-    expect(
-      internal.getByRole('option', { name: 'Everyone can see' }),
-    ).toBeTruthy();
-    expect(
-      internal.getByRole('option', { name: 'Everyone can see and edit' }),
-    ).toBeTruthy();
-    expect(
-      internal.getByRole('option', { name: 'Follows its parent record' }),
-    ).toBeTruthy();
+    expect(screen.getByText('Who can see its records')).toBeTruthy();
+    const see = (await openDial('owd-internal-select')).getAllByRole('option').map((o) => o.textContent);
+    expect(see).toEqual([t('engine.studio.settings.sharingUnset', 'en-US'), 'Only the owner', 'Own company', 'Everyone', 'Follows its parent record']);
+    // Not set answers neither question, so who can edit is not asked.
+    expect(screen.queryByTestId('owd-edit-select')).toBeNull();
+    expect(screen.queryByTestId('owd-company-note')).toBeNull();
+    cleanup();
+
+    renderPanel({ ...baseDraft, ownership: 'org', sharingModel: 'public_read' });
+    expect((await openDial('owd-internal-select')).queryByRole('option', { name: 'Own company' })).toBeNull();
+    expect(screen.queryByTestId('owd-company-note')).toBeNull();
+  });
+
+  it('who can edit offers nothing wider than who can see, and comes down with it', async () => {
+    const onPatch = renderPanel({ ...baseDraft, sharingModel: 'company_read' });
+    expect(screen.getByTestId('owd-internal-desc')).toHaveTextContent('Every user of the record’s company can see it; only the owner can edit.');
+    expect(screen.getByTestId('owd-company-note')).toHaveTextContent('Only one company? You can ignore “Own company”');
+    const edit = await openDial('owd-edit-select');
+    expect(edit.getAllByRole('option').map((o) => o.textContent)).toEqual(['Only the owner', 'Own company']);
+    fireEvent.click(edit.getByRole('option', { name: 'Own company' }));
+    expect(onPatch).toHaveBeenLastCalledWith({ sharingModel: 'company_read_write' });
+    cleanup();
+
+    const wide = renderPanel({ ...baseDraft, sharingModel: 'public_read_write' });
+    fireEvent.click((await openDial('owd-internal-select')).getByRole('option', { name: 'Own company' }));
+    expect(wide).toHaveBeenLastCalledWith({ sharingModel: 'company_read_write' });
+    cleanup();
+
+    renderPanel({ ...baseDraft, sharingModel: 'private' });
+    expect(screen.getByTestId('owd-edit-select')).toBeDisabled();
   });
 
   /**
@@ -71,7 +87,7 @@ describe('ObjectSettingsPanel — record sharing (OWD)', () => {
     expect(desc.textContent).not.toMatch(/security-owd-unset|ADR-/);
     // The runtime fallback is still stated — it is what makes `private` the
     // safe pick — but as context, not as an all-clear.
-    expect(desc.textContent).toMatch(/Only the owner can see/);
+    expect(desc.textContent).toMatch(/“Only the owner”/);
     // Styled as a problem.
     expect(desc.className).toMatch(/amber/);
   });
@@ -85,13 +101,13 @@ describe('ObjectSettingsPanel — record sharing (OWD)', () => {
 
   it('patches sharingModel when a model is picked', async () => {
     const onPatch = renderPanel(baseDraft);
-    fireEvent.click((await openDial('owd-internal-select')).getByRole('option', { name: 'Only the owner can see' }));
+    fireEvent.click((await openDial('owd-internal-select')).getByRole('option', { name: 'Only the owner' }));
     expect(onPatch).toHaveBeenCalledWith({ sharingModel: 'private' });
   });
 
   it('clears sharingModel back to unset', async () => {
     const onPatch = renderPanel({ ...baseDraft, sharingModel: 'private' });
-    expect(screen.getByTestId('owd-internal-select').textContent).toBe('Only the owner can see');
+    expect(screen.getByTestId('owd-internal-select').textContent).toBe('Only the owner');
     fireEvent.click(
       (await openDial('owd-internal-select')).getByRole('option', { name: t('engine.studio.settings.sharingUnset', 'en-US') }),
     );
@@ -116,7 +132,7 @@ describe('ObjectSettingsPanel — no external OWD dial (objectui#12353)', () => 
     expect(screen.queryByTestId('owd-external-select')).toBeNull();
     expect(screen.queryByTestId('owd-external-desc')).toBeNull();
     expect(document.body.textContent).not.toMatch(/externalSharingModel/);
-    fireEvent.click((await openDial('owd-internal-select')).getByRole('option', { name: 'Only the owner can see' }));
+    fireEvent.click((await openDial('owd-internal-select')).getByRole('option', { name: 'Only the owner' }));
     expect(onPatch.mock.calls).toEqual([[{ sharingModel: 'private' }]]);
   });
 });

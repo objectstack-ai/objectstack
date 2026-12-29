@@ -47,7 +47,15 @@ import {
   type LegacySetRow,
   type UnnamedReason,
 } from './organization-ownership-grants.js';
-import { cloneNameOf, unsettledClones, type UnsettledClone } from './organization-ownership-unsettled-clones.js';
+import {
+  activationDoor,
+  cloneNameOf,
+  declarationsOf,
+  findSettledClones,
+  notCheckedLine,
+  type SettledClones,
+  type SettledKind,
+} from './organization-ownership-settled-clones.js';
 import { describeSecurityPluginComposition, type SchemaMigrationComposition } from './schema-migration-plugins.js';
 import type { DeclaredSharingRuleSkip } from '@objectstack/plugin-sharing';
 
@@ -190,7 +198,9 @@ import type { DeclaredSharingRuleSkip } from '@objectstack/plugin-sharing';
  * for; and `not-null` whenever the run has a schema door, so a table it left
  * nullable (not declared by that run's composition, or held by a NULL row
  * since resolved) receives NOT NULL, while a column already NOT NULL is never
- * rebuilt. A step that stops on a
+ * rebuilt; and the settlements of the declared webhooks' and sharing rules'
+ * stored copies, for a clone whose declaration has no switch row
+ * (`organization-ownership-settled-clones.ts`). A step that stops on a
  * blocker stops the ceremony there — fate order is the contract — and the
  * report names the blocker and its remedy.
  *
@@ -375,7 +385,9 @@ export interface MetadataLockPort {
  */
 export interface DeclaredSharingRulesPort {
   /** `packageId`: the declaring package, for the switch row a settled copy writes (`declared-rule-copies`). */
-  rules(): Promise<ReadonlyArray<{ name: string; refused: string | null; packageId?: string | null }>>;
+  rules(): Promise<ReadonlyArray<{ name: string; refused: string | null; packageId?: string | null; /** The object it shares. */ object?: string | null; /** `false`: declared inactive. */ active?: boolean }>>;
+  /** The declared rules of a disabled package, which {@link rules} leaves out. */
+  disabled?(): Promise<ReadonlyArray<{ name: string; packageId: string | null }>>;
 }
 
 /**
@@ -386,15 +398,21 @@ export interface DeclaredSharingRulesPort {
  */
 export async function judgeDeclaredSharingRules(
   items: readonly unknown[],
-): Promise<Array<{ name: string; refused: string | null; packageId: string | null }>> {
+): Promise<Array<{ name: string; refused: string | null; packageId: string | null; object: string | null; active: boolean }>> {
   const { translateDeclaredSharingRule } = await import('@objectstack/plugin-sharing');
-  const out: Array<{ name: string; refused: string | null; packageId: string | null }> = [];
+  const out: Awaited<ReturnType<typeof judgeDeclaredSharingRules>> = [];
   for (const item of items) {
     const name = (item as { name?: unknown } | null)?.name;
     if (typeof name !== 'string' || name === '') continue;
     const { skip } = translateDeclaredSharingRule(item);
     const packageId = (item as { _packageId?: unknown })._packageId;
-    out.push({ name, refused: skip ? describeDeclaredRuleSkip(skip) : null, packageId: typeof packageId === 'string' && packageId ? packageId : null });
+    out.push({
+      name,
+      refused: skip ? describeDeclaredRuleSkip(skip) : null,
+      packageId: typeof packageId === 'string' && packageId ? packageId : null,
+      object: text((item as { object?: unknown }).object),
+      active: (item as { active?: unknown }).active !== false,
+    });
   }
   return out;
 }
@@ -463,19 +481,30 @@ export interface CeremonyCheckpoint {
    * ceremony wrote carries none and reads as generation 0.
    */
   shapeGeneration?: number;
-  completed: Partial<Record<CeremonyStep, { at: string; summary: Record<string, number> }>>;
+  /** `finished`: what later runs wrote for a settlement that was already complete, beside its own summary. */
+  completed: Partial<Record<CeremonyStep, { at: string; summary: Record<string, number>; finished?: { at: string; summary: Record<string, number> } }>>;
+  /**
+   * The settlements a run completed without reading everything the deployment
+   * declares: the next run settles them again.
+   */
+  notLookedAt?: CeremonyStep[];
+  /**
+   * The steps an earlier run stopped at and none has finished since, kept
+   * across a new digest, which starts `completed` over
+   * ({@link stepsAnEarlierRunStoppedAt}). Only runs of a release before
+   * {@link renamesLast}: a later one's stop leaves no clone behind.
+   */
+  stoppedAt?: CeremonyStep[];
+  /** Written by a release whose settlements rename a copy last, after its switch. */
+  renamesLast?: true;
+  /** The run that wrote this ended on a blocker, which writes nothing in its step; read from the ledger row, never stored. */
+  blocked?: true;
   /**
    * The `--metadata-choice` rows whose conflict this ceremony resolved, recorded
    * before the conflict's organization rows are deleted: a rerun after a crash
    * between the two accepts the same choice and finishes.
    */
   metadataChoicesApplied?: string[];
-  /**
-   * The steps an earlier run stopped at and none has finished since, kept
-   * across a new digest, which starts `completed` over
-   * ({@link stepsAnEarlierRunStoppedAt}).
-   */
-  stoppedAt?: CeremonyStep[];
 }
 
 /**
@@ -725,6 +754,8 @@ export interface ApplyOptions {
    * seeded `sys_webhook` row blocks instead of settling it.
    */
   declaredWebhooks?: DeclaredWebhooksPort;
+  /** Why the two ports above hold fewer declarations than the deployment, or `null`: the run says so and settles again next time. */
+  declarationsIncomplete?: string | null;
   /** [18.x step 5d] The schema door the NOT NULL step applies through. Absent, it applies nothing and says so. */
   notNull?: NotNullPort;
   /**
@@ -837,10 +868,10 @@ interface Run {
    * promotion pass mirror deletion re-runs, so a resumed run verifies afresh.
    */
   verifiedTemplateIds: Set<string>;
+  /** {@link stepsAnEarlierRunStoppedAt} the ledger as this run found it. */
+  stoppedAt: ReadonlySet<CeremonyStep>;
   /** The checkpoint this run writes into (set once the ledger is read). */
   checkpoint?: CeremonyCheckpoint;
-  /** The steps an earlier run stopped at ({@link stepsAnEarlierRunStoppedAt}); a step none reached is not one. */
-  stoppedAt?: ReadonlySet<CeremonyStep>;
   /** This apply's `history-renumber` verified `event_seq` and version uniqueness environment-wide. */
   historyVerified?: boolean;
 }
@@ -2851,6 +2882,8 @@ interface DeclaredRuleMirror {
   id: string;
   name: string;
   table: string;
+  /** The row's switch, or `null` when it holds none. */
+  active: boolean | null;
 }
 
 /**
@@ -2870,8 +2903,9 @@ async function readDeclaredRuleMirrors(run: Run): Promise<DeclaredRuleMirror[]> 
     const cols = await columnsOf(run, physical);
     if (!cols?.has('name')) continue;
     const selector = predicateSql(databaseFor(run, physical).sql, physical, cols, where);
-    for (const row of await readAll(run, physical, ['name'], selector)) {
-      out.push({ id: String(row.id), name: typeof row.name === 'string' ? row.name : '', table: physical });
+    for (const row of await readAll(run, physical, cols.has('active') ? ['name', 'active'] : ['name'], selector)) {
+      const active = row.active === null || row.active === undefined ? null : truthy(row.active);
+      out.push({ id: String(row.id), name: typeof row.name === 'string' ? row.name : '', table: physical, active });
     }
   }
   return out;
@@ -2895,6 +2929,15 @@ async function countRuleGrants(run: Run, tables: readonly string[], sourceId: st
     );
   }
   return n;
+}
+
+/** The names among `names` whose declared sharing rule has a switch row that says off. */
+async function switchedOffRules(run: Run, names: readonly string[]): Promise<string[]> {
+  const [table] = presentTables(run, ACTIVATIONS);
+  if (!table) return [];
+  const { sql } = databaseFor(run, table);
+  const rows = await readAll(run, table, ['name', 'active'], { text: `${sql.q('metadata_type', table)} = ?`, params: ['sharing_rule'] });
+  return names.filter((name) => rows.some((r) => String(r.name) === name && !truthy(r.active)));
 }
 
 /**
@@ -2982,6 +3025,25 @@ async function runDeclaredRuleMirrorDeletion(run: Run): Promise<StepReport> {
     return blocked(blockers);
   }
 
+  // A rule switched off through its stored row left `customized` unset: that switch is the declaration's now.
+  // Only off is carried: a copy that is on may be the state of an older version of the package.
+  const notes: string[] = [];
+  for (const name of [...new Set(mirrors.map((m) => m.name))].sort()) {
+    const rule = declaredRules.find((r) => r.name === name && r.refused === null);
+    const states = new Set(mirrors.filter((m) => m.name === name && m.active !== null).map((m) => m.active!));
+    if (states.size === 1 && states.has(false) && rule && rule.active !== false) {
+      if (await setActivation(run, 'sharing_rule', name, rule.packageId ?? null, false, { onlyNew: true })) {
+        notes.push(`${SHARING_RULES}: the stored copy of the declared ${name} was off, so the declared one is switched off now.`);
+      }
+    } else if (states.size > 1 || (rule?.active === false && states.has(true)) || (!rule && run.opts.declarationsIncomplete && states.has(false))) {
+      const was = states.size > 1 ? 'on in one organization and off in another' : states.has(true) ? 'on' : 'off';
+      notes.push(
+        `${SHARING_RULES}: the stored copy of ${name} was ${was}, and the declared one ${rule ? `is declared ${rule.active === false ? 'inactive' : 'active'}` : 'could not be read'}. ` +
+          `No switch was written: set it at ${activationDoor('sharing_rule', name, null)} with { "enabled": true } or { "enabled": false }.`,
+      );
+    }
+  }
+
   // (c) — the grants first.
   let renamed = 0;
   for (const mirror of mirrors) {
@@ -3010,14 +3072,18 @@ async function runDeclaredRuleMirrorDeletion(run: Run): Promise<StepReport> {
   }
   if (renamed > 0) run.opts.onProgress?.(`declared-rule mirrors: ${renamed} grant(s) now name their rule`);
 
-  // The mirrors, by id, the selector re-asserted.
+  // A mirror's grants took its rule's name above: none stays under a rule that is switched off. Before
+  // the mirrors go, since a re-run finds this work by them.
+  for (const name of await switchedOffRules(run, [...new Set(mirrors.map((m) => m.name))])) await removeDeclaredRuleGrants(run, name);
+
+  // The mirrors, by id, the selector re-asserted. On every table the ones that are off first: a re-run never finds them alone.
   const where = mirrorEntry(run, SHARING_RULES)!.departures!.find((d) => d.id === DECLARED_RULE_MIRRORS)!.where;
   let deleted = 0;
-  for (const physical of [...new Set(mirrors.map((m) => m.table))]) {
+  for (const [off, physical] of [true, false].flatMap((o) => [...new Set(mirrors.map((m) => m.table))].map((t) => [o, t] as const))) {
     const { sql } = databaseFor(run, physical);
     const cols = (await columnsOf(run, physical))!;
     const selector = predicateSql(sql, physical, cols, where);
-    const ids = mirrors.filter((m) => m.table === physical).map((m) => m.id);
+    const ids = mirrors.filter((m) => m.table === physical && (m.active === false) === off).map((m) => m.id);
     for (let i = 0; i < ids.length; i += IN_CHUNK) {
       const chunk = ids.slice(i, i + IN_CHUNK);
       const byId = `${sql.q('id', physical)} IN (${chunk.map(() => '?').join(', ')})`;
@@ -3034,7 +3100,7 @@ async function runDeclaredRuleMirrorDeletion(run: Run): Promise<StepReport> {
     status: 'done',
     summary: { deleted, grantsRenamed: renamed },
     blockers: [],
-    notes: [`${SHARING_RULES}: ${deleted} declared-rule mirror(s) deleted; the registry serves those rules (ADR-0131 D2).`],
+    notes: [`${SHARING_RULES}: ${deleted} declared-rule mirror(s) deleted; the registry serves those rules (ADR-0131 D2).`, ...notes],
   };
 }
 
@@ -3200,7 +3266,7 @@ const blockedStep = (step: CeremonyStep, summary: Record<string, number>, blocke
  * row (ADR-0131 D14) keyed `(metadata_type, name)` — to `active`, read back.
  * `false` when the row already said so (nothing written).
  */
-async function setActivation(run: Run, type: string, name: string, packageId: string | null, active: boolean): Promise<boolean> {
+async function setActivation(run: Run, type: string, name: string, packageId: string | null, active: boolean, { onlyNew = false, ownOnly = false } = {}): Promise<boolean> {
   const [table] = presentTables(run, ACTIVATIONS);
   if (!table) {
     throw new Error(
@@ -3211,14 +3277,20 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
   const cols = (await columnsOf(run, table))!;
   const { sql } = databaseFor(run, table);
   const q = (c: string): string => sql.q(c, table);
-  const read = (): Promise<Record<string, unknown>[]> =>
-    sql.read(
+  // [ADR-0150 D4, D8] A webhook's switch is its package's own, else the row that names no package; `ownOnly`: its own alone.
+  const keyed = type === 'webhook' && cols.has('package_id');
+  const read = async (): Promise<Record<string, unknown>[]> => {
+    const rows = await sql.read(
       table,
-      `SELECT ${q('id')} AS ${q('id')}, ${q('active')} AS ${q('active')} FROM ${q(table)} WHERE ${q('metadata_type')} = ? AND ${q('name')} = ?`,
+      `SELECT ${q('id')} AS ${q('id')}, ${q('active')} AS ${q('active')}${keyed ? `, ${q('package_id')} AS ${q('package_id')}` : ''} FROM ${q(table)} WHERE ${q('metadata_type')} = ? AND ${q('name')} = ?`,
       [type, name],
     );
+    if (!keyed) return rows;
+    const of = (holder: string | null) => rows.filter((r) => text(r.package_id) === holder);
+    return [...of(packageId), ...(packageId === null || ownOnly ? [] : of(null))];
+  };
   const [row] = await read();
-  if (row && truthy(row.active) === active) return false;
+  if (row && (onlyNew || truthy(row.active) === active)) return false;
   const now = (run.opts.now ?? (() => new Date()))().toISOString();
   const { executor } = databaseFor(run, table);
   const at = (column: string): unknown => (executor.instant ? executor.instant(table, column, now) : now);
@@ -3256,8 +3328,7 @@ async function setActivation(run: Run, type: string, name: string, packageId: st
 
 /**
  * A name for a clone: `<name>_custom`, then `_custom_2`, … — one no row of
- * `table` holds and no package declares (`taken`), within the column's length
- * ({@link cloneNameOf}).
+ * `table` holds and no package declares (`taken`; {@link cloneNameOf}).
  */
 async function freeName(run: Run, table: string, base: string, taken: Set<string>): Promise<string> {
   const { sql } = databaseFor(run, table);
@@ -3272,38 +3343,6 @@ async function freeName(run: Run, table: string, base: string, taken: Set<string
   }
 }
 
-/**
- * The clones of `names` a stopped run left in `table` with their declaration
- * still on ({@link unsettledClones}). Only when an earlier run stopped AT
- * `step`: one that stopped before it renamed nothing here, so a clone's name is
- * the administrator's own choice. And only under `single`, the one posture a
- * clone is made under.
- */
-async function clonesOfStoppedRun(
-  run: Run,
-  step: CeremonyStep,
-  type: string,
-  table: string,
-  names: readonly string[],
-  declared: readonly string[],
-  isClone: (row: Record<string, unknown>) => boolean = () => true,
-  columns: readonly string[] = [],
-): Promise<UnsettledClone[]> {
-  if (!run.stoppedAt?.has(step) || run.opts.posture !== 'single' || names.length === 0) return [];
-  const cols = await columnsOf(run, table);
-  if (!cols?.has('managed_by') || !cols.has('name')) return [];
-  const { sql } = databaseFor(run, table);
-  const owned = await readAll(run, table, ['name', ...columns], predicateSql(sql, table, cols, [{ column: 'managed_by', equals: 'admin' }]));
-  const switched = new Set<string>();
-  const [activations] = presentTables(run, ACTIVATIONS);
-  if (activations) {
-    const { sql: asql } = databaseFor(run, activations);
-    const rows = await readAll(run, activations, ['name'], { text: `${asql.q('metadata_type', activations)} = ?`, params: [type] });
-    for (const row of rows) switched.add(String(row.name));
-  }
-  return unsettledClones(owned.filter(isClone).map((r) => ({ id: String(r.id), name: String(r.name) })), names, switched, declared);
-}
-
 // ── Step 2e: declared webhooks (18.x step 5a; ADR-0131 D2, D10 fate 2) ──────
 
 /**
@@ -3313,7 +3352,9 @@ async function clonesOfStoppedRun(
  * service).
  */
 export interface DeclaredWebhooksPort {
-  list(): Promise<ReadonlyArray<{ name: string; packageId: string | null }>>;
+  list(): Promise<ReadonlyArray<{ name: string; packageId: string | null; /** `false`: declared inactive. */ active?: boolean; object?: string | null; /** The declaration as it is served, parsed: what an edited copy is compared with. */ definition?: Readonly<Record<string, unknown>> }>>;
+  /** The declared webhooks of a disabled package, which {@link list} leaves out. */
+  disabled?(): Promise<ReadonlyArray<{ name: string; packageId: string | null }>>;
 }
 
 /** The package a `sys_webhook` row's own definition names (`_packageId`), or `null`. */
@@ -3347,27 +3388,44 @@ const triggerList = (value: unknown): string => {
 };
 
 /**
- * Whether a customized seeded webhook differs from the copy the 18.0 seeder
- * last wrote ONLY in its switch. `definition_json` is that copy: the seeder
- * rewrote it on every boot while the row was pristine, and the first edit
- * stopped it. Every column the seeder mapped from the envelope must still
- * read as the envelope says. A row holding a credential is never read as
+ * Whether a customized seeded webhook differs from the declaration that is
+ * served (`def`) ONLY in its switch: every column the seeder mapped from it and
+ * the row's own definition (`stored`, parsed) read as it says. The definition
+ * alone proves nothing, since an administrator can edit it with the columns. In
+ * doubt the row is a clone, which loses nothing. A row holding a credential is never read as
  * switch-only: a stored secret cannot be compared without decrypting it, so it
  * is settled as a clone, which keeps it — the conservative reading.
  */
-function isSwitchOnlyEdit(row: Record<string, unknown>): boolean {
-  const def = webhookDefinition(row);
-  if (!def) return false;
+function isSwitchOnlyEdit(row: Record<string, unknown>, stored: Record<string, unknown> | null, def: Readonly<Record<string, unknown>> | undefined): boolean {
+  if (!def || !stored || text(row.record_company_id) !== null) return false;
+  // A declared credential: whether the copy's was cleared or never stored, its columns do not say.
+  if (text(def.secret) !== null || Object.keys((def.headers as object | undefined) ?? {}).length > 0) return false;
+  if (comparable(stored) !== comparable(def)) return false;
   if (text(row.headers_secret) !== null || text(row.signing_secret) !== null) return false;
   const same = (a: unknown, b: unknown): boolean => text(a) === text(b);
   return (
-    same(row.label, def.label ?? def.name) &&
+    // Display text: against the row's own definition, since the package may have reworded it since.
+    same(row.label, stored.label ?? stored.name) &&
+    same(row.description, stored.description ?? null) &&
     same(row.object_name, def.object ?? null) &&
     triggerList(row.triggers) === triggerList(def.triggers) &&
     same(row.url, def.url) &&
-    same(String(row.method ?? 'post').toLowerCase(), String(def.method ?? 'POST').toLowerCase()) &&
-    same(row.description, def.description ?? null)
+    same(String(row.method ?? 'post').toLowerCase(), String(def.method ?? 'POST').toLowerCase())
   );
+}
+
+/** A webhook definition without the platform's own keys. */
+const authored = (def: Readonly<Record<string, unknown>>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(def).filter(([key]) => !key.startsWith('_')));
+
+/** What two parsed definitions are compared by: every authored key but the switch and the two display texts, which a package may reword from one version to the next. */
+function comparable(def: Readonly<Record<string, unknown>>): string {
+  const { isActive: _switch, label: _label, description: _description, triggers, ...rest } = authored(def);
+  const sorted = (value: unknown): unknown =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)]))
+      : value;
+  return JSON.stringify([sorted(rest), triggerList(triggers)]);
 }
 
 const secretIdsOf = (row: Record<string, unknown>): string[] =>
@@ -3394,8 +3452,11 @@ const secretIdsOf = (row: Record<string, unknown>): string[] =>
  *    every delivery naming it stay its own (the deliveries' tail already names
  *    the clone's row id) — and the declaration is switched off.
  *
+ * Each copy leaves its declared name LAST, after every other write it owes: a
+ * run stopped at any write finds it again under that name and finishes it.
+ *
  * The `sys_secret` rows a deleted copy's credential columns referenced are
- * deleted with it, once no other webhook row references them. A seeded row
+ * deleted just before it, once no other webhook row references them. A seeded row
  * whose name no package declares any more is an ordinary webhook — it
  * dispatches as itself, as it did in 18.0 — and stays, reported.
  *
@@ -3414,10 +3475,9 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
   const { sql } = databaseFor(run, table);
   const q = (c: string): string => sql.q(c, table);
   const seeded = predicateSql(sql, table, cols, [{ column: 'managed_by', in: SEEDED_PROVENANCE }]);
-  const select = ['name', 'managed_by', 'customized', 'active', 'label', 'object_name', 'triggers', 'url', 'method', 'description', 'definition_json', 'headers_secret', 'signing_secret'];
+  const select = ['name', 'managed_by', 'customized', 'active', 'label', 'object_name', 'triggers', 'url', 'method', 'description', 'definition_json', 'headers_secret', 'signing_secret', 'record_company_id'];
   const rows = await readAll(run, table, select.filter((c) => cols.has(c)), seeded);
-  const resumed = run.stoppedAt?.has(step) === true && run.opts.declaredWebhooks !== undefined;
-  if (rows.length === 0 && !resumed) return { step, status: 'done', summary, blockers: [], notes };
+  if (rows.length === 0) return { step, status: 'done', summary, blockers: [], notes };
 
   if (!run.opts.declaredWebhooks) {
     return blockedStep(step, summary, [
@@ -3428,18 +3488,27 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
   }
   // [ADR-0150 D4/D8] Every holder of each declared name, never the one listed last.
   const declared = new Map<string, Array<string | null>>();
-  for (const d of await run.opts.declaredWebhooks.list()) {
+  const { WebhookSchema } = await import('@objectstack/spec/automation');
+  const served = await run.opts.declaredWebhooks.list();
+  for (const d of served) {
     const holders = declared.get(d.name) ?? [];
     if (!holders.includes(d.packageId)) holders.push(d.packageId);
     declared.set(d.name, holders);
+  }
+  // A disabled package holds its name too: switched on, it stands beside the others.
+  for (const d of (await run.opts.declaredWebhooks.disabled?.()) ?? []) {
+    const holders = declared.get(d.name);
+    if (holders && !holders.includes(d.packageId)) holders.push(d.packageId);
   }
   const held = rows.filter((r) => declared.has(String(r.name)));
   summary.undeclaredKept = rows.length - held.length;
   if (summary.undeclaredKept > 0) {
     notes.push(
-      `${table}: ${summary.undeclaredKept} seeded row(s) name a webhook no installed package declares any more ` +
-        `(${rows.filter((r) => !declared.has(String(r.name))).map((r) => String(r.id)).sort().join(', ')}). Each is an ` +
-        'ordinary webhook — it dispatches as itself, as it did in 18.0 — and stays.',
+      `${table}: ${summary.undeclaredKept} seeded row(s) name a webhook ${run.opts.declarationsIncomplete ? 'nothing this run could read declares' : 'no installed package declares any more'} ` +
+        `(${rows.filter((r) => !declared.has(String(r.name))).map((r) => String(r.id)).sort().join(', ')}). ` +
+        (run.opts.declarationsIncomplete
+          ? 'Each stays until a run that can read every declaration decides on it.'
+          : 'Each is an ordinary webhook — it dispatches as itself, as it did in 18.0 — and stays.'),
     );
   }
   const customized = held.filter((r) => truthy(r.customized));
@@ -3452,30 +3521,6 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
         'Rename each copy to a name no package declares (it becomes that organization\'s own webhook), or delete it; ' +
         'switch the declared webhook on or off through the activation door as the deployment wants; then re-run.',
     ], notes);
-  }
-
-  // What a run that stopped between a clone and its switch still owes. The
-  // clone's own definition names it, which a webhook written by hand does not.
-  const left = await clonesOfStoppedRun(
-    run, step, 'webhook', table, [...declared.keys()], [...declared.keys()],
-    (row) => webhookDefinition(row)?.name === row.name, cols.has('definition_json') ? ['definition_json'] : [],
-  );
-  for (const { id, clone, declared: name } of left) {
-    const holders = declared.get(name) ?? [];
-    if (holders.length > 1 && holders.includes(null)) {
-      notes.push(
-        `${table} ${id}: ${clone} is a clone an earlier run made of the declared webhook ${name}, whose switch it did not ` +
-          'write. The environment and a package both declare that name, so which one to switch is not decided here. Switch ' +
-          `it at its own address (POST /api/v1/security/_activation/webhook/${name}?package=PACKAGE, no package for the environment).`,
-      );
-      continue;
-    }
-    if (!(await setActivation(run, 'webhook', name, holders.length === 1 ? holders[0]! : null, false))) continue;
-    summary.activationRows++;
-    notes.push(
-      `${table} ${id}: ${clone} is the clone an earlier run made of the declared webhook ${name} before it stopped. The ` +
-        `declared ${name} is switched off now, as that run would have done.`,
-    );
   }
 
   const deliveryTables: string[] = [];
@@ -3498,24 +3543,47 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     }
     return n;
   };
+  // The ciphers a leaving copy references go before it, once no OTHER row
+  // references them: the row is what a re-run finds them by.
+  const [secrets] = presentTables(run, SECRETS);
+  const credentialCols = ['headers_secret', 'signing_secret'].filter((c) => cols.has(c));
+  const deleteSecretsOf = async (row: Record<string, unknown>): Promise<void> => {
+    if (!secrets || credentialCols.length === 0) return;
+    const { sql: ssql } = databaseFor(run, secrets);
+    for (const secretId of [...new Set(secretIdsOf(row))].sort()) {
+      const ref = `${SECRET_REF_PREFIX}${secretId}`;
+      const still = await sql.count(
+        table,
+        `SELECT COUNT(*) AS n FROM ${q(table)} WHERE ${q('id')} <> ? AND (${credentialCols.map((c) => `${q(c)} = ?`).join(' OR ')})`,
+        [row.id, ...credentialCols.map(() => ref)],
+      );
+      if (still > 0) continue;
+      const where = `${ssql.q('id', secrets)} = ?`;
+      const before = await ssql.count(secrets, `SELECT COUNT(*) AS n FROM ${ssql.q(secrets, secrets)} WHERE ${where}`, [secretId]);
+      if (before === 0) continue;
+      await execute(run, secrets, `DELETE FROM ${ssql.q(secrets, secrets)} WHERE ${where}`, [secretId]);
+      summary.secretsDeleted += before;
+    }
+  };
   const deleteCopy = async (row: Record<string, unknown>): Promise<void> => {
-    const where = `${q('id')} = ? AND (${seeded.text})`;
-    await execute(run, table, `DELETE FROM ${q(table)} WHERE ${where}`, [row.id, ...seeded.params]);
+    // A row read as unedited goes only while it still is.
+    const unedited = !truthy(row.customized) && cols.has('customized') ? ` AND (${q('customized')} IS NULL OR ${q('customized')} <> ?)` : '';
+    const where = `${q('id')} = ? AND (${seeded.text})${unedited}`;
+    await execute(run, table, `DELETE FROM ${q(table)} WHERE ${where}`, [row.id, ...seeded.params, ...(unedited ? [sql.bind(true)] : [])]);
     if ((await sql.count(table, `SELECT COUNT(*) AS n FROM ${q(table)} WHERE ${q('id')} = ?`, [row.id])) !== 0) {
-      throw new Error(`The declared-webhook copy ${String(row.id)} on ${table} was not deleted; nothing past it was.`);
+      throw new Error(`The declared-webhook copy ${String(row.id)} on ${table} was not deleted (it may have been edited since it was read); nothing past it was. Run --apply again.`);
     }
   };
 
-  const orphaned: string[] = [];
   const taken = new Set(declared.keys());
   for (const row of held) {
     const name = String(row.name);
     const id = String(row.id);
     const def = webhookDefinition(row);
     // [ADR-0150 D8] The activation row a customized copy writes names the
-    // copy's own package, else the name's one holder. Of a name two or more
-    // package holders declare, a copy that names no package names none of
-    // them: its row names no package, as the name-keyed switch it was — off,
+    // name's one holder. Of a name two or more package holders declare, a copy
+    // whose definition names one of them picks none: an off it owes is written
+    // for each holder with no row of its own, an on is reported. One that names none of them stays a name's: its row names no package, as the name-keyed switch it was — off,
     // it keeps every holder with no row of its own off; on, it turns none on —
     // and the run says so, naming each holder. When the environment is one of
     // those holders, a row naming no package IS the environment slot's own
@@ -3523,16 +3591,32 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     // the run reports the copy's switch, naming each holder. Never the first or
     // last one listed.
     const holders = declared.get(name) ?? [];
-    const ownPackage = ownPackageOf(row);
-    const packageId = ownPackage ?? (holders.length === 1 ? holders[0] : null);
-    const unnamed = truthy(row.customized) && ownPackage === null && holders.length > 1;
-    const ambiguous = unnamed && holders.includes(null);
+    // The package a definition names is an administrator's to write: of two holders it picks none.
+    const named = ownPackageOf(row);
+    const packageId = holders.length === 1 ? holders[0]! : null;
+    const unnamed = truthy(row.customized) && holders.length > 1;
+    const namesHolder = named !== null && holders.includes(named);
+    const ambiguous = unnamed && (namesHolder || holders.includes(null));
+    const candidates = served.filter((d) => d.name === name && (packageId === null || d.packageId === packageId));
+    const stored = def === null ? null : WebhookSchema.safeParse(authored(def));
+    const switchOnly = candidates.every((d) => isSwitchOnlyEdit(row, stored?.success ? stored.data : null, d.definition));
+    const offForEach = unnamed && namesHolder && (!switchOnly || !truthy(row.active));
     const holderList = holders.map((p) => (p === null ? 'the environment' : `'${p}'`)).join(', ');
-    if (ambiguous) {
+    if (offForEach) {
+      for (const holder of holders) {
+        if (await setActivation(run, 'webhook', name, holder, false, { onlyNew: true, ownOnly: true })) summary.activationRows++;
+      }
       notes.push(
         `${table} ${id}: a customized copy of the declared webhook ${name}, which ${holders.length} holders declare ` +
-          `(${holderList}), and its definition names no package. A switch row naming no package would be the ` +
-          `environment's own, so which holder the copy's switch (${truthy(row.active) ? 'on' : 'off'}) belonged to is ` +
+          `(${holderList}). Its definition names '${named}', which does not decide between them, so each holder with no switch row of ` +
+          'its own is switched off. Switch one on with { "enabled": true } at its address: ' +
+          `${holders.map((h) => activationDoor('webhook', name, h)).join(', ')}.`,
+      );
+    } else if (ambiguous) {
+      notes.push(
+        `${table} ${id}: a customized copy of the declared webhook ${name}, which ${holders.length} holders declare ` +
+          `(${holderList}), and its definition names ${namesHolder ? `'${named}', which does not decide between them` : "no package. A switch row naming no package would be the environment's own"}, ` +
+          `so which holder the copy's switch (${truthy(row.active) ? 'on' : 'off'}) belonged to is ` +
           'not decided here and no switch row was written. Switch each holder at its own address ' +
           `(POST /api/v1/security/_activation/webhook/${name}?package=PACKAGE, no package for the environment).`,
       );
@@ -3545,16 +3629,16 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
           `(POST /api/v1/security/_activation/webhook/${name}?package=PACKAGE).`,
       );
     }
-    if (!truthy(row.customized) || isSwitchOnlyEdit(row)) {
+    if (!truthy(row.customized) || switchOnly) {
       if (truthy(row.customized) && !ambiguous && (await setActivation(run, 'webhook', name, packageId, truthy(row.active)))) summary.activationRows++;
       summary.deliveriesResourced += await resource(id, `${DECLARED_WEBHOOK_REF_PREFIX}${name}`);
+      await deleteSecretsOf(row);
       await deleteCopy(row);
-      orphaned.push(...secretIdsOf(row));
       summary.mirrorsDeleted++;
       continue;
     }
-    // The declaration is switched off BEFORE the copy leaves its name: a run
-    // stopped between the two finds the copy again, and finishes it.
+    // The switch first, the rename last: the row under the declared name is
+    // what a re-run finds this copy by, so it leaves only once nothing is owed.
     if (!ambiguous && (await setActivation(run, 'webhook', name, packageId, false))) summary.activationRows++;
     const clone = await freeName(run, table, name, taken);
     const { _provenance: _p, _packageId: _k, _packageVersion: _v, ...own } = def ?? {};
@@ -3576,27 +3660,8 @@ async function runDeclaredWebhooks(run: Run): Promise<StepReport> {
     notes.push(
       `${table} ${id}: customized beyond its switch, so it is now the administrator's own webhook ${clone} (its ` +
         `credentials and deliveries with it), and the declared ${name} is ` +
-        `${ambiguous ? 'not switched (see the note naming its holders)' : 'switched off'}.`,
+        `${ambiguous && !offForEach ? 'not switched (see the note naming its holders)' : unnamed ? 'switched off for each holder with no switch row of its own' : 'switched off'}.`,
     );
-  }
-
-  // The ciphers the deleted copies referenced, once nothing else does.
-  const [secrets] = presentTables(run, SECRETS);
-  if (secrets && orphaned.length > 0) {
-    const { sql: ssql } = databaseFor(run, secrets);
-    for (const secretId of [...new Set(orphaned)].sort()) {
-      const ref = `${SECRET_REF_PREFIX}${secretId}`;
-      const credentialCols = ['headers_secret', 'signing_secret'].filter((c) => cols.has(c));
-      const still = credentialCols.length === 0
-        ? 0
-        : await sql.count(table, `SELECT COUNT(*) AS n FROM ${q(table)} WHERE ${credentialCols.map((c) => `${q(c)} = ?`).join(' OR ')}`, credentialCols.map(() => ref));
-      if (still > 0) continue;
-      const where = `${ssql.q('id', secrets)} = ?`;
-      const before = await ssql.count(secrets, `SELECT COUNT(*) AS n FROM ${ssql.q(secrets, secrets)} WHERE ${where}`, [secretId]);
-      if (before === 0) continue;
-      await execute(run, secrets, `DELETE FROM ${ssql.q(secrets, secrets)} WHERE ${where}`, [secretId]);
-      summary.secretsDeleted += before;
-    }
   }
 
   // Verified: no seeded row holds a declared name any more.
@@ -3836,6 +3901,22 @@ async function repointActivity(run: Run, from: string, to: string, ids: readonly
 
 // ── Step 2f: the declared sharing rules' stored copies (18.x step 5c, 9c) ───
 
+/** Remove every grant that names the declared rule `name` itself (`source_id` = NAME); how many went. */
+async function removeDeclaredRuleGrants(run: Run, name: string): Promise<number> {
+  let removed = 0;
+  for (const physical of presentTables(run, RECORD_SHARES)) {
+    const cols = await columnsOf(run, physical);
+    if (!cols?.has('source') || !cols.has('source_id')) continue;
+    const before = await countRuleGrants(run, [physical], name);
+    if (before === 0) continue;
+    const { sql } = databaseFor(run, physical);
+    await execute(run, physical, `DELETE FROM ${sql.q(physical, physical)} WHERE ${sql.q('source', physical)} = ? AND ${sql.q('source_id', physical)} = ?`, ['rule', name]);
+    if ((await countRuleGrants(run, [physical], name)) !== 0) throw new Error(`Grants of the switched-off declared rule ${name} were left on ${physical}.`);
+    removed += before;
+  }
+  return removed;
+}
+
 /**
  * [ADR-0131 C3 stage 9c; ruling A on the sharing-rule regime card, item 3]
  * Every `sys_sharing_rule` row that holds the name of a rule a package
@@ -3860,7 +3941,8 @@ async function repointActivity(run: Run, from: string, to: string, ids: readonly
  * switch is deployment-wide (ruling A item 1: no per-organization switch-off),
  * so the copies block, named, instead of switching a rule off for every
  * organization on the operator's behalf. Idempotent: a second run finds no
- * row under a declared name.
+ * row under a declared name. The renames come last, so a run stopped at any
+ * write finds the copies again under their declared names and finishes them.
  */
 async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
   const step: CeremonyStep = 'declared-rule-copies';
@@ -3915,15 +3997,7 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
       for (const row of rows) copies.push({ physical, cols, id: String(row.id), name: String(row.name) });
     }
   }
-  // A clone took its declared name with it, so a name a row still holds has none.
-  const standing = new Set<string>();
-  if (run.stoppedAt?.has(step)) {
-    for (const { physical } of tables) for (const row of await readAll(run, physical, ['name'])) standing.add(String(row.name));
-  }
-  const vacated = names.filter((name) => !standing.has(name));
-  const left: UnsettledClone[] = [];
-  for (const { physical } of tables) left.push(...(await clonesOfStoppedRun(run, step, 'sharing_rule', physical, vacated, names)));
-  if (copies.length === 0 && left.length === 0) return { step, status: 'done', summary, blockers: [], notes };
+  if (copies.length === 0) return { step, status: 'done', summary, blockers: [], notes };
   if (run.opts.posture !== 'single') {
     return blockedStep(step, summary, [
       `${SHARING_RULES} holds ${copies.length} stored rule(s) under the name of a rule a package declares ` +
@@ -3935,24 +4009,14 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
     ]);
   }
 
-  const shares: string[] = [];
-  for (const physical of presentTables(run, RECORD_SHARES)) {
-    const cols = await columnsOf(run, physical);
-    if (cols?.has('source') && cols.has('source_id')) shares.push(physical);
-  }
-  // The declarations are switched off BEFORE a copy leaves its name: a run
-  // stopped between the two finds the copy again, and finishes it.
-  const settled = [...new Set([...copies.map((c) => c.name), ...left.map((c) => c.declared)])].sort();
-  for (const name of settled) {
-    if (await setActivation(run, 'sharing_rule', name, packageOf.get(name) ?? null, false)) summary.activationRows++;
-  }
-  for (const { id, clone, declared: name } of left) {
-    notes.push(
-      `${SHARING_RULES} ${id}: ${clone} is the clone an earlier run made of the declared sharing rule ${name} before it ` +
-        `stopped. The declared ${name} is switched off now, as that run would have done.`,
-    );
-  }
   const taken = new Set(names);
+  // Every declaration's switch and grants first, the renames last: a row under
+  // a declared name is what a re-run finds this work by, so it leaves only once
+  // nothing else is owed.
+  for (const name of [...new Set(copies.map((c) => c.name))].sort()) {
+    if (await setActivation(run, 'sharing_rule', name, packageOf.get(name) ?? null, false)) summary.activationRows++;
+    summary.grantsRemoved += await removeDeclaredRuleGrants(run, name);
+  }
   for (const copy of copies) {
     const { sql } = databaseFor(run, copy.physical);
     const q = (c: string): string => sql.q(c, copy.physical);
@@ -3972,18 +4036,6 @@ async function runDeclaredRuleCopies(run: Run): Promise<StepReport> {
     if (text(landed?.name) !== clone) throw new Error(`The clone of the declared sharing rule ${copy.name} (${copy.id}) did not read back as ${clone}.`);
     summary.clones++;
     notes.push(`${SHARING_RULES} ${copy.id}: now the rule ${clone}, its grants with it; the declared ${copy.name} is switched off.`);
-  }
-  for (const name of settled) {
-    for (const physical of shares) {
-      const { sql } = databaseFor(run, physical);
-      const where = `${sql.q('source', physical)} = ? AND ${sql.q('source_id', physical)} = ?`;
-      const count = (): Promise<number> => sql.count(physical, `SELECT COUNT(*) AS n FROM ${sql.q(physical, physical)} WHERE ${where}`, ['rule', name]);
-      const before = await count();
-      if (before === 0) continue;
-      await execute(run, physical, `DELETE FROM ${sql.q(physical, physical)} WHERE ${where}`, ['rule', name]);
-      if ((await count()) !== 0) throw new Error(`Grants of the switched-off declared rule ${name} were left on ${physical}.`);
-      summary.grantsRemoved += before;
-    }
   }
   run.opts.onProgress?.(`declared sharing rules: ${summary.clones} stored copy(ies) now clones, their declarations switched off`);
   return { step, status: 'done', summary, blockers: [], notes };
@@ -4076,6 +4128,97 @@ async function runNotNull(run: Run): Promise<StepReport> {
   return { step, status: blockers.length ? 'blocked' : 'done', summary, blockers, notes };
 }
 
+// ── Steps 2e and 2f, continued: a settled clone whose declaration has no switch row ─
+
+/** The settlements that leave a clone beside a declaration, and what each settles. */
+const SETTLEMENTS: Partial<Record<CeremonyStep, SettledKind>> = { 'declared-webhooks': 'webhook', 'declared-rule-copies': 'sharing_rule' };
+
+/** What `organization-ownership-settled-clones.ts` reads of this run. */
+const settledClonesOf = (run: Run, kind: SettledKind): Promise<SettledClones> =>
+  findSettledClones(kind, {
+    plan: run.plan,
+    sqlOf: (database) => run.databases.get(database)!.sql,
+    declared: () => declarationsOf(kind, run.opts),
+    stoppedAt: run.stoppedAt,
+  });
+
+/** Finish the clones `kind`'s settlement left unfinished: the two writes a clone's declaration owes, and what is only reported. */
+async function finishSettledClones(run: Run, step: CeremonyStep, kind: SettledKind): Promise<StepReport & Pick<SettledClones, 'notChecked'>> {
+  const { due, undecided, notChecked } = await settledClonesOf(run, kind);
+  const summary: Record<string, number> = {};
+  const notes: string[] = [];
+  for (const { table, id, clone, declared, packageId, concluded } of due) {
+    // The grants first, the switch last: a clone is found by the missing switch row.
+    // Then the grants once more: a server beside this run may have made some before it saw the switch.
+    let grants = kind === 'sharing_rule' ? await removeDeclaredRuleGrants(run, declared) : 0;
+    const written = await setActivation(run, kind, declared, packageId, false, { onlyNew: true });
+    if (written && kind === 'sharing_rule') grants += await removeDeclaredRuleGrants(run, declared);
+    if (grants > 0) summary.grantsRemoved = (summary.grantsRemoved ?? 0) + grants;
+    if (!written) {
+      notes.push(`${table} ${id}: the switch of the declared ${declared} was set while this run was at work, and stays as it was set.`);
+      continue;
+    }
+    summary.activationRows = (summary.activationRows ?? 0) + 1;
+    summary.clonesFinished = (summary.clonesFinished ?? 0) + 1;
+    notes.push(
+      `${table} ${id}: ${clone} was made of the stored copy of the declared ${declared}, which is now switched off` +
+        `${concluded ? `, as concluded from an earlier run having stopped at ${step}` : ''}. To run both, switch it on (${activationDoor(kind, declared, packageId)} with { "enabled": true }).`,
+    );
+  }
+  if (notChecked !== null) notes.push(notCheckedLine(notChecked));
+  return { step, status: 'done', summary, blockers: [], notes: [...notes, ...undecided], notChecked };
+}
+
+/**
+ * Whether a package's own row still stands under a name `kind` declares: a
+ * settlement that saw the declaration leaves none, whatever the checkpoint
+ * records. Where the posture would refuse an edited one, a finished step is
+ * not taken back over it.
+ */
+async function seededRowsOwed(run: Run, kind: SettledKind): Promise<boolean> {
+  const { items } = await declarationsOf(kind, run.opts);
+  const names = [...new Set(items.map((d) => d.name))];
+  let owed = false;
+  for (const table of presentTables(run, kind === 'webhook' ? WEBHOOKS : SHARING_RULES)) {
+    const cols = await columnsOf(run, table);
+    if (!cols?.has('managed_by') || !cols.has('name') || !cols.has('customized')) continue;
+    const { sql } = databaseFor(run, table);
+    const seeded = predicateSql(sql, table, cols, [{ column: 'managed_by', in: SEEDED_PROVENANCE }]);
+    for (let i = 0; i < names.length; i += IN_CHUNK) {
+      const chunk = names.slice(i, i + IN_CHUNK);
+      const rows = await readAll(run, table, ['customized'], {
+        text: `(${seeded.text}) AND ${sql.q('name', table)} IN (${chunk.map(() => '?').join(', ')})`,
+        params: [...seeded.params, ...chunk],
+      });
+      const edited = rows.some((r) => truthy(r.customized));
+      if (edited && run.opts.posture !== 'single') return false;
+      // An unedited rule is the mirror deletion's.
+      owed ||= edited || (kind === 'webhook' && rows.length > 0);
+    }
+  }
+  return owed;
+}
+
+/** `a` with the counts of `b` added. */
+const added = (a: Record<string, number>, b: Record<string, number>): Record<string, number> => {
+  const sum = { ...a };
+  for (const [key, n] of Object.entries(b)) sum[key] = (sum[key] ?? 0) + n;
+  return sum;
+};
+
+/** A settlement, after what an earlier one left unfinished: before it, so a clone it makes now is not read as one. */
+const afterUnfinished = (step: CeremonyStep, kind: SettledKind, settle: (run: Run) => Promise<StepReport>) => async (run: Run): Promise<StepReport> => {
+  const finished = await finishSettledClones(run, step, kind);
+  const report = await settle(run);
+  // Kept with the checkpoint, so the step is settled again by a run that can read what this one could not.
+  const checkpoint = run.checkpoint!;
+  const unread = (checkpoint.notLookedAt ?? []).filter((s) => s !== step);
+  if (finished.notChecked !== null) unread.push(step);
+  if (unread.length > 0) checkpoint.notLookedAt = unread;
+  else delete checkpoint.notLookedAt;
+  return { ...report, summary: added(report.summary, finished.summary), notes: [...finished.notes, ...report.notes] };
+};
+
 // ── The run ──────────────────────────────────────────────────────────────────
 
 const RUNNERS: Record<CeremonyStep, (run: Run) => Promise<StepReport>> = {
@@ -4085,8 +4228,8 @@ const RUNNERS: Record<CeremonyStep, (run: Run) => Promise<StepReport>> = {
   'template-promotion': runTemplatePromotion,
   'settings-move': runSettingsMove,
   'sibling-moves': runSiblingMoves,
-  'declared-webhooks': runDeclaredWebhooks,
-  'declared-rule-copies': runDeclaredRuleCopies,
+  'declared-webhooks': afterUnfinished('declared-webhooks', 'webhook', runDeclaredWebhooks),
+  'declared-rule-copies': afterUnfinished('declared-rule-copies', 'sharing_rule', runDeclaredRuleCopies),
   rewrite: runRewrite,
   'mirror-deletion': runMirrorDeletion,
   'history-renumber': runHistoryRenumber,
@@ -4260,6 +4403,7 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
     movedIn: new Map(),
     saved: new Map(),
     verifiedTemplateIds: new Set(),
+    stoppedAt: new Set(),
   };
   // Refuses (driver, catalog, an uninventoried table) before anything is written.
   run.plan = await planFor(run);
@@ -4272,16 +4416,34 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
   const stoppedAt = stepsAnEarlierRunStoppedAt(stored);
   run.stoppedAt = new Set(stoppedAt);
   // The applied choices outlive a new digest: their rows are already resolved.
-  const applied = stored?.metadataChoicesApplied?.length ? { metadataChoicesApplied: [...stored.metadataChoicesApplied] } : {};
-  const carried = { ...applied, ...(stoppedAt.length ? { stoppedAt } : {}) };
+  // So do what an earlier run could not look at, and where it stopped.
+  const applied = {
+    ...(stored?.metadataChoicesApplied?.length ? { metadataChoicesApplied: [...stored.metadataChoicesApplied] } : {}),
+    ...(stored?.notLookedAt ? { notLookedAt: [...stored.notLookedAt] } : {}),
+    ...(stoppedAt.length ? { stoppedAt } : {}),
+    renamesLast: true as const,
+  };
   const checkpoint: CeremonyCheckpoint =
     stored && stored.ceremony === 'ADR-0131 D10' && stored.inventoryDigest === before.inventoryDigest
-      ? { ceremony: 'ADR-0131 D10', inventoryDigest: before.inventoryDigest, shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION, completed: { ...stored.completed }, ...carried }
-      : { ceremony: 'ADR-0131 D10', inventoryDigest: before.inventoryDigest, shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION, completed: {}, ...carried };
+      ? { ceremony: 'ADR-0131 D10', inventoryDigest: before.inventoryDigest, shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION, completed: { ...stored.completed }, ...applied }
+      : { ceremony: 'ADR-0131 D10', inventoryDigest: before.inventoryDigest, shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION, completed: {}, ...applied };
   await validateMetadataChoices(run, new Set(checkpoint.metadataChoicesApplied ?? []));
   refuseUnreviewedChoices(run.plan, opts);
   run.checkpoint = checkpoint;
-  const resumedFrom = CEREMONY_STEPS.filter((s) => checkpoint.completed[s]);
+  for (const kind of Object.values(SETTLEMENTS)) {
+    for (const warning of (await settledClonesOf(run, kind)).warnings) {
+      if (before.warnings.includes(warning)) continue;
+      before.warnings.push(warning);
+      opts.onWarning?.(warning);
+    }
+  }
+  const owed = new Set<CeremonyStep>();
+  for (const [step, kind] of Object.entries(SETTLEMENTS) as Array<[CeremonyStep, SettledKind]>) {
+    if (checkpoint.completed[step] && (await seededRowsOwed(run, kind))) owed.add(step);
+  }
+  /** A step an earlier run finished, having read what it needed. */
+  const doneOf = (s: CeremonyStep) => (checkpoint.notLookedAt?.includes(s) || owed.has(s) ? undefined : checkpoint.completed[s]);
+  const resumedFrom = CEREMONY_STEPS.filter((s) => doneOf(s));
   const steps: StepReport[] = [];
   const superseded = stored && stored.inventoryDigest !== before.inventoryDigest
     ? CEREMONY_STEPS.filter((s) => stored.completed?.[s])
@@ -4299,7 +4461,7 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
       steps.push({ step, status: 'not-reached', summary: {}, blockers: [], notes: [] });
       continue;
     }
-    const done = checkpoint.completed[step];
+    const done = doneOf(step);
     // `attribution` runs again even when checkpointed, when the plan derives
     // an owner for rows still NULL: it writes only where `organization_id IS
     // NULL`, so it never re-derives an owner already written (D10 item 3), and
@@ -4380,6 +4542,22 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
       steps.push({ step, status: 'checkpointed', summary: done.summary, blockers: [], notes: again.notes });
       continue;
     }
+    // The two settlements look again even when checkpointed, for a clone whose
+    // declaration has no switch row: a run that finished none writes nothing
+    // and stays `checkpointed`.
+    const settled = SETTLEMENTS[step];
+    if (done && settled) {
+      const again = await finishSettledClones(run, step, settled);
+      if (Object.keys(again.summary).length === 0) {
+        steps.push({ step, status: 'checkpointed', summary: done.summary, blockers: [], notes: again.notes });
+        continue;
+      }
+      steps.push({ step, status: again.status, summary: again.summary, blockers: [], notes: again.notes });
+      checkpoint.completed[step] = { ...done, finished: { at: now().toISOString(), summary: added(done.finished?.summary ?? {}, again.summary) } };
+      await opts.ledger.write(checkpoint, { complete: false, blocking: 0, advisory: 0 });
+      run.columns.clear();
+      continue;
+    }
     if (done) {
       // `history-renumber` runs again even when checkpointed: it is
       // idempotent, and an environment write made since the earlier run must
@@ -4409,7 +4587,8 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
       stopped = true;
       continue;
     }
-    checkpoint.completed[step] = { at: now().toISOString(), summary: report.summary };
+    // What a run that could not read every declaration settled stays in the summary of the one that could.
+    checkpoint.completed[step] = { at: now().toISOString(), summary: { ...added(checkpoint.completed[step]?.summary ?? {}, report.summary), ...(report.summary.undeclaredKept === undefined ? {} : { undeclaredKept: report.summary.undeclaredKept }) } };
     await opts.ledger.write(checkpoint, { complete: false, blocking: 0, advisory: 0 });
     // Later steps read the tables as this one left them.
     run.columns.clear();
@@ -4494,18 +4673,18 @@ export async function applyOrganizationOwnership(opts: ApplyOptions): Promise<Or
 }
 
 /**
- * The steps an earlier run stopped at and none has finished: the first one the
- * stored checkpoint does not record, since the steps run in order, and those it
- * carried from a checkpoint a new digest superseded.
+ * The steps a run of an earlier release stopped at and none has finished: the
+ * first one its checkpoint does not record, since the steps run in order, and
+ * those carried since.
  */
-function stepsAnEarlierRunStoppedAt(stored: CeremonyCheckpoint | null): CeremonyStep[] {
+export function stepsAnEarlierRunStoppedAt(stored: CeremonyCheckpoint | null): CeremonyStep[] {
   if (!stored) return [];
-  const first = CEREMONY_STEPS.find((s) => !stored.completed[s]);
+  const first = stored.renamesLast || stored.blocked ? undefined : CEREMONY_STEPS.find((s) => !stored.completed[s]);
   return CEREMONY_STEPS.filter((s) => !stored.completed[s] && (s === first || stored.stoppedAt?.includes(s)));
 }
 
 /** Parse a checkpoint from the ledger row's `details`, or `null` when it holds none. */
-export function checkpointFromDetails(details: unknown): CeremonyCheckpoint | null {
+export function checkpointFromDetails(details: unknown, blocked = false): CeremonyCheckpoint | null {
   let parsed: unknown = details;
   if (typeof details === 'string') {
     try {
@@ -4517,13 +4696,18 @@ export function checkpointFromDetails(details: unknown): CeremonyCheckpoint | nu
   const cp = (parsed as { checkpoint?: unknown } | null)?.checkpoint as CeremonyCheckpoint | undefined;
   if (!cp || cp.ceremony !== 'ADR-0131 D10' || typeof cp.inventoryDigest !== 'string' || typeof cp.completed !== 'object') return null;
   const applied = Array.isArray(cp.metadataChoicesApplied) ? cp.metadataChoicesApplied.filter((x): x is string => typeof x === 'string') : [];
-  const stoppedAt = Array.isArray(cp.stoppedAt) ? CEREMONY_STEPS.filter((s) => cp.stoppedAt!.includes(s)) : [];
+  const stepsOf = (listed: unknown): CeremonyStep[] => (Array.isArray(listed) ? CEREMONY_STEPS.filter((s) => listed.includes(s)) : []);
+  const notLookedAt = stepsOf(cp.notLookedAt);
+  const stoppedAt = stepsOf(cp.stoppedAt);
   return {
     ceremony: cp.ceremony,
     inventoryDigest: cp.inventoryDigest,
     ...(typeof cp.shapeGeneration === 'number' ? { shapeGeneration: cp.shapeGeneration } : {}),
     completed: { ...cp.completed },
     ...(applied.length ? { metadataChoicesApplied: applied } : {}),
+    ...(notLookedAt.length ? { notLookedAt } : {}),
     ...(stoppedAt.length ? { stoppedAt } : {}),
+    ...(cp.renamesLast === true ? { renamesLast: true as const } : {}),
+    ...(blocked ? { blocked: true as const } : {}),
   };
 }
