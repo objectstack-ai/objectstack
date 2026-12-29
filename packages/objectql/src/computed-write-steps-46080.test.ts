@@ -289,6 +289,75 @@ describe.each(LIMITED)('an edit by id judges the own limits of a computed field:
   });
 });
 
+describe.each(LIMITED)('an update by condition judges the own limits of a computed field (#46345): $name', ({ name }) => {
+  const hold = (id: string, n: number, more: Row = {}) => t.storeFor(name).set(id, {
+    id, code: 'USD', unit: 'GRM', day: '2026-03-01', n, n_home: n * 2, n_rate: 0.5, n_kg: n / 1000, n_factor: 0.001, fee: n * 4, ...more,
+  });
+  const answer = (refusal: any) => refusal && [refusal.code, ...refusal.fields.map((f: any) => (typeof f === 'string' ? f : `${f.field} ${f.code}`))];
+  /** What the update of `a` and `b` answers, and the `n` and `fee` each holds after it. */
+  const edit = async (patch: Row, options?: Row) => {
+    const refusal = await refusalOf(t.update(name, patch, { where: { id: { $in: ['a', 'b'] } }, multi: true, ...options }));
+    return [answer(refusal), ...['a', 'b'].map((id) => [t.row(name, id).n, t.row(name, id).fee])];
+  };
+  const OVER = ['VALIDATION_FAILED', 'fee max_value'];
+
+  it('refuses the value it would store on every record, and writes none', async () => {
+    hold('a', 100);
+    hold('b', 100);
+    const kept = [[100, 400], [100, 400]];
+    expect(await edit({ n: 200 })).toEqual([OVER, ...kept]);
+    expect(await edit({ n: 200, fee: 9 })).toEqual([OVER, ...kept]);
+    expect(await edit({ n: null })).toEqual([['VALIDATION_FAILED', 'fee required'], ...kept]);
+    expect(await edit({ n: 125 })).toEqual([null, [125, 500], [125, 500]]);
+  });
+
+  it('answers as the same edit by id does, whichever record it moves', async () => {
+    const start = () => { hold('a', 200); hold('b', 100); };
+    for (const patch of [{ n: 200 }, { n: 300 }, { n: 50 }, { n: 50, fee: 800 }, { title: 'x' }]) {
+      const byId = [];
+      for (const id of ['a', 'b']) {
+        start();
+        byId.push(answer(await refusalOf(t.update(name, { id, ...patch }))));
+      }
+      start();
+      expect((await edit(patch))[0], JSON.stringify(patch)).toEqual(byId.find((refusal) => refusal !== null) ?? null);
+    }
+  });
+
+  it('leaves records that are over the limit already open to an update that does not move the field', async () => {
+    hold('a', 200);
+    hold('b', 200);
+    const kept = [[200, 800], [200, 800]];
+    expect(await edit({ title: 'x' })).toEqual([null, ...kept]);
+    // By id the sent key keeps the field on the patch, so that edit is judged; here the column is left alone.
+    expect(await edit({ title: 'x', fee: 9 })).toEqual([null, ...kept]);
+    expect(await edit({ n: 200 })).toEqual([null, ...kept]);
+    expect(await edit({ n: 300 })).toEqual([OVER, ...kept]);
+    expect(await edit({ n: 50, fee: 800 })).toEqual([null, [50, 200], [50, 200]]);
+  });
+
+  it('judges the value of the record as it is, not the stale one it holds', async () => {
+    hold('a', 200, { fee: 4 });
+    hold('b', 200, { fee: 4 });
+    expect(await edit({ title: 'x' })).toEqual([null, [200, 4], [200, 4]]);
+    expect(await edit({ n: 201 })).toEqual([OVER, [200, 4], [200, 4]]);
+  });
+
+  it('answers after another wrong value and before `strictReadonlyWrites`', async () => {
+    hold('a', 100);
+    hold('b', 100);
+    expect((await edit({ n: 200, note: 'long' }))[0]).toEqual(['VALIDATION_FAILED', 'note max_length']);
+    for (const own of [{ locked: 9 }, { fee: 9 }]) {
+      expect((await edit({ n: 200, ...own }, { strictReadonlyWrites: true }))[0]).toEqual(OVER);
+      expect((await edit({ n: 125, ...own }, { strictReadonlyWrites: true }))[0]).toEqual(['ERR_READONLY_FIELD_REJECTED', Object.keys(own)[0]]);
+    }
+  });
+
+  it('an update that matches no record is not refused', async () => {
+    expect(await refusalOf(t.update(name, { n: 200 }, { where: { id: { $in: ['none'] } }, multi: true }))).toBeNull();
+  });
+});
+
 describe('what the write says and reads', () => {
   it('a rule and `required` judge the value stored', async () => {
     expect(await refusalOf(t.insert('ci_ruled', usd('a', 200)))).toMatchObject({ code: 'VALIDATION_FAILED' });

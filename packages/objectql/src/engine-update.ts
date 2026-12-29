@@ -2421,8 +2421,10 @@ export class UpdateFacet {
                // [#34746] The by-id branch's question, at the same point.
                noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>);
                // Both strips are done: wrap and judge what is left, as on the
-               // by-id branch.
-               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>);
+               // by-id branch. [#46345] Not a stored computed field: a value sent
+               // for one never stands, so the one stored is judged (below).
+               const computedNames = new Set(storedExpressionPlan.map((entry) => entry.name));
+               judgeStrippedPayload(hookContext.input.data as Record<string, unknown>, computedNames.size > 0 ? (name) => !computedNames.has(name) : undefined);
                // [#44793] From here to the statement, one step over the matched
                // rows and the options the statement rides, as on the by-id
                // branch: a payload that stores a computed value runs it on the
@@ -2519,6 +2521,12 @@ export class UpdateFacet {
                    assertNoStrictDrops();
                    throw err;
                }
+               // [#46345] The judgement put off above, at the by-id branch's point. A
+               // computed field is on the payload only when this update moves it on a
+               // matched row (`settleBulkStoredExpressions`), so a row that already
+               // breaks a limit stays open to an update that leaves the field alone.
+               // On a copy in the stored list form: by id the wrap runs on it too.
+               if (computedNames.size > 0) judgeValues(inStoredMultiValueShape(hookContext.input.data as Record<string, unknown>), (name) => computedNames.has(name));
                emitDrop(replaced, 'stored_expression');
                assertNoStrictDrops();
                await convert(steps.finish);
