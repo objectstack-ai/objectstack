@@ -248,7 +248,10 @@ died, and the next request starts again.
 
 A failure that is the document's own is recorded in the same column and
 answered from it: a password (`PREVIEW_PASSWORD_PROTECTED`), the converter's 400
-or 500 or an answer that is not a PDF (`PREVIEW_CONVERSION_FAILED`). A busy or
+or 500 or an answer that is not a PDF (`PREVIEW_CONVERSION_FAILED`). The same
+code answers a file whose first bytes are not those of an Office document (a
+damaged or renamed file); it is never sent to the converter. A `.doc` or `.xls`
+may also be a web page, XML or plain text, as many programs export. A busy or
 unreachable converter is never recorded, and neither is one that answers `402`,
 which says this deployment has used up its conversions for the month
 (`403 PREVIEW_LIMIT_REACHED`; a Gotenberg never answers it, a host that counts

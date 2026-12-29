@@ -34,6 +34,7 @@ import {
   previewableTypeOf,
   previewRecipe,
   resolvePreviewConverter,
+  looksLikeOfficeFile,
   type ResolvedPreviewConverter,
   type PreviewFetch,
 } from './preview-converter.js';
@@ -1109,6 +1110,78 @@ describe('the preview converter configuration', () => {
   it('a .pps recorded as PowerPoint is previewable, and a Works type without a .wps name is not', () => {
     expect(previewableTypeOf({ mime_type: `${MS}powerpoint`, name: 'show.pps' })?.sendAs).toBe('ppt');
     expect(previewableTypeOf({ mime_type: `${MS}works`, name: 'old.wks' })).toBeNull();
+  });
+});
+
+describe('bytes that are not an Office document are not converted (objectstack#46959)', () => {
+  /** Every byte value, so NUL and the control characters with it: what random damage looks like. */
+  const DAMAGED = Buffer.from(Array.from({ length: 19_500 }, (_, i) => (i * 167 + 13) % 256));
+  const TEXT = Buffer.from('just some plain text\n');
+  const OLE = Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), Buffer.alloc(512)]);
+  const ZIP = workbook([sheetXml(3)]);
+  const RTF = Buffer.from('{\\rtf1\\ansi Hello\\par}');
+  const named = (ext: string) => previewableTypeOf({ mime_type: '', name: `a.${ext}` })!;
+
+  let fake: FakeConverter;
+  beforeEach(async () => { fake = await startFakeConverter(); });
+  afterEach(async () => { await fake.close(); });
+
+  async function open(bytes: Buffer, over: Partial<FileRecord>) {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store, over);
+    await adapter.upload(file.key, bytes);
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const ask = () => settle(routes, URL_ROUTE, { params: { fileId: file.id }, headers: { 'accept-language': 'zh-CN' } });
+    return { ask, state: async () => readPreviewState((await store.getFile(file.id))?.preview_state) };
+  }
+
+  it.each([
+    ['random bytes named .docx', DAMAGED, DOCX],
+    ['plain text renamed .docx', TEXT, DOCX],
+    ['random bytes named .xlsx', DAMAGED, XLSX],
+    ['random bytes named .doc', DAMAGED, 'application/msword'],
+    ['an empty .docx', Buffer.alloc(0), DOCX],
+  ])('%s answers 422 PREVIEW_CONVERSION_FAILED, is recorded, and is never sent', async (_name, bytes, mime_type) => {
+    const { ask, state } = await open(bytes, { mime_type });
+    const answer = await ask();
+    expect([answer.status, answer.body.error.code]).toEqual([422, 'PREVIEW_CONVERSION_FAILED']);
+    expect(answer.body.error.userMessage).toBe('此文件无法转换为预览，请下载后查看。');
+    expect(await state()).toMatchObject({ status: 'failed', reason: 'PREVIEW_CONVERSION_FAILED' });
+    pastTheRememberedWindow();
+    expect((await ask()).status).toBe(422);
+    expect(fake.conversions()).toEqual([]);
+  });
+
+  it('a password-protected .docx, an OLE container, still reaches the converter and answers its own code', async () => {
+    fake.answer = RECORDED_FAILURES[0].answer;
+    const answer = await (await open(OLE, { mime_type: DOCX })).ask();
+    expect(answer.body.error.code).toBe('PREVIEW_PASSWORD_PROTECTED');
+    expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it('every type takes any of the three containers, and none takes damaged bytes', () => {
+    for (const ext of PREVIEWABLE_EXTENSIONS) {
+      for (const bytes of [ZIP, OLE, RTF]) expect(looksLikeOfficeFile(bytes, named(ext)), ext).toBe(true);
+      expect(looksLikeOfficeFile(DAMAGED, named(ext)), ext).toBe(false);
+      expect(looksLikeOfficeFile(TEXT, named(ext)), ext).toBe(ext === 'doc' || ext === 'xls');
+    }
+  });
+
+  it('what programs export as .xls and .doc still reaches the converter', () => {
+    const html = Buffer.from('\ufeff<html><table><tr><td>张三</td><td>42</td></tr></table></html>');
+    const xml = Buffer.from('<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook/>');
+    const tabs = Buffer.from('Name\tAmount\r\nZhang\t42\r\n');
+    const utf16 = Buffer.from('\ufeffName\tAmount\r\n', 'utf16le');
+    for (const bytes of [html, xml, tabs, utf16]) {
+      expect(looksLikeOfficeFile(bytes, named('xls'))).toBe(true);
+      expect(looksLikeOfficeFile(bytes, named('doc'))).toBe(true);
+      expect(looksLikeOfficeFile(bytes, named('xlsx'))).toBe(false);
+    }
+    // A bare BIFF 5 stream, as small report exporters write it.
+    const biff = Buffer.from([0x09, 0x08, 0x08, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    expect(looksLikeOfficeFile(biff, named('xls'))).toBe(true);
+    expect(looksLikeOfficeFile(biff, named('doc'))).toBe(false);
   });
 });
 
