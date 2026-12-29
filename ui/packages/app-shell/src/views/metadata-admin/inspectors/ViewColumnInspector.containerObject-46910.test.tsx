@@ -11,6 +11,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The column inspector's SchemaForm reaches these dynamic imports; their first
+// load is paid at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 
