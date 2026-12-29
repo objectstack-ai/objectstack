@@ -43,6 +43,7 @@ import { referenceTargetOf } from '@objectstack/spec/data';
 import type { EngineQueryOptions, QueryAST } from '@objectstack/spec/data';
 import { collectComposableReadableIds, describeReadableIdsLeaf, readableIdsRefusalError } from './filter-comparand-shape.js';
 import { passFixedReadLeaves } from './fixed-read-leaf-seam.js';
+import { foldRepeatedScopeConditions } from './repeated-scope-conditions.js';
 import type { ComposableReadableIdsSite } from './filter-comparand-shape.js';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -256,8 +257,10 @@ export class SecurityResolversFacet {
     // check on the final where, the composed scopes included (below).
     if (sites.length === 0) {
       passFixedReadLeaves(this, object, operation, ast.where, context);
-      await batch?.beforeDriverRead({ object, operation, ast });
-      return ast;
+      const folded = foldRepeatedScopeConditions(ast.where);
+      const read = folded === ast.where ? ast : { ...ast, where: folded };
+      await batch?.beforeDriverRead({ object, operation, ast: read });
+      return read;
     }
 
     const security = this.resolveReadableIdsSecurity();
