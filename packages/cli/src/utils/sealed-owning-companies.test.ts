@@ -46,9 +46,16 @@ vi.mock('./sealed-row-rewrite.js', async (original) => ({
 
 function deployment() {
   const middlewares: Array<(context: any, next: () => Promise<void>) => Promise<void>> = [];
+  const find = async (_object: string, query: { where?: Row; limit?: number } = {}): Promise<Row[]> => {
+    const rows = stored.filter((row) => Object.entries(query.where ?? {}).every(([name, value]) => {
+      if (name.startsWith('$')) throw new Error(`engine double: ${name} is not implemented`);
+      return row[name] === value;
+    }));
+    return (typeof query.limit === 'number' ? rows.slice(0, query.limit) : rows).map((row) => ({ ...row }));
+  };
   const engine = {
     getObject: () => ({ fields: {}, lifecycle: { seal: {} } }),
-    getDriverForObject: () => ({ find: async (_object: string, { where }: { where: Row }) => stored.filter(({ id }) => id === where.id).map((row) => ({ ...row })) }),
+    getDriverForObject: () => ({ find }),
     registerMiddleware: (fn: (typeof middlewares)[number]) => { middlewares.push(fn); },
     async update(object: string, data: Row, options?: Row) {
       assertEngineUpdateDispatch(data, options);
