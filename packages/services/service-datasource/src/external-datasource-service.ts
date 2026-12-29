@@ -816,7 +816,8 @@ function chooseRecordKey(args: {
   const idColumn = columns.find((c) => fieldOf(c.name) === RECORD_KEY_FIELD)?.name;
   const key = keys.length === 1 ? keys[0]! : undefined;
   // The key an earlier import saved as `id`: said and labelled as it was then.
-  const again = key !== undefined && storedNames.get(key.name) === RECORD_KEY_FIELD && toFieldName(key.name) !== RECORD_KEY_FIELD;
+  // Not where this import names it: then its own `rename` is all there is to say.
+  const again = key !== undefined && rename?.[key.name] === undefined && storedNames.get(key.name) === RECORD_KEY_FIELD && toFieldName(key.name) !== RECORD_KEY_FIELD;
   if (idColumn !== undefined && !again && (idColumn === key?.name || rename?.[idColumn] !== undefined)) return {};
 
   const ofTable = (note: string): RecordKeyChoice => ({ review: { column: tableName, remoteType: 'table', note } });

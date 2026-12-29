@@ -150,4 +150,22 @@ describe('an object imported earlier is not rewritten', () => {
     const first = await run();
     expect(await run()).toEqual(first);
   });
+
+  it.each<[string, IntrospectedColumn[], Record<string, string>]>([
+    ['the key', [key('order_no'), col('title')], { order_no: 'id' }],
+    ['the key, and the column that was `id`', [key('order_no'), col('id', 'integer')], { id: 'line_id', order_no: 'id' }],
+  ])('a repeated import whose `rename` gives `id` to %s has nothing to say', async (_, columns, rename) => {
+    const { import: run } = over(columns);
+    const first = await run({ rename });
+    expect(first.review).toEqual([]);
+    expect(await run({ rename })).toEqual(first);
+  });
+
+  it('and one that took the key by itself says no wrong thing when it is then named', async () => {
+    const { import: run } = over([key('order_no'), col('title')]);
+    await run();
+    const named = await run({ rename: { order_no: 'id' } });
+    expect(named.names).toEqual(['id', 'title']);
+    expect(named.review).toEqual([]);
+  });
 });
