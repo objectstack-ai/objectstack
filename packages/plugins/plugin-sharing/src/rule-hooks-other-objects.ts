@@ -15,10 +15,13 @@
  *    before the commit would not count: a rule stored between the two is seen by neither
  *    side, because its own first pass does not see the uncommitted record.
  *  - In a transaction whose commit nobody tells the engine of (a handle opened on the driver,
- *    or passed on from another async context): where the write is, before that commit. What
- *    stays open there: a rule stored between the question and that commit, and a record the
- *    rule pass cannot see yet. The next write of the record or the next start settles it, as
- *    on an object bound by name.
+ *    or passed on from another async context): where the write is, before that commit. An
+ *    update with a savepoint of its own there is settled in it. Any other write is reported
+ *    and settled without being waited for, because the passes read on a connection of their
+ *    own and that transaction may hold the only one: at once, which on SQLite is after its
+ *    commit, and again when it has most likely ended. What stays open: a rule stored between
+ *    the question and that commit, and a process that stops in that time. The next write of
+ *    the record or the next start settles it.
  *
  * "No rule" is kept for as long as that, one write or one transaction, and never longer. A
  * question that fails is no answer: it is reported, and the next write asks again.
@@ -38,13 +41,14 @@
  */
 
 import { storedHookRow } from '@objectstack/core';
-import { openCommitGroup, openTransactionKind } from '@objectstack/objectql';
+import { inSeparateTransaction, openCommitGroup, openTransactionKind } from '@objectstack/objectql';
 import { isPlatformObjectSchema } from '@objectstack/spec/data';
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import {
   readAffectedRows, RULE_RECOMPUTE_ROW_CAP, stashAffectedRows, type RecomputeEngine, type UnboundedReason,
 } from './bulk-recompute.js';
 import type { OptionalSharingLogger } from './logger-shapes.js';
+import { ruleWriteWaitMs } from './record-unit-lock.js';
 import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingService } from './sharing-service.js';
@@ -118,6 +122,8 @@ export class RuleHooksOnOtherObjects {
   /** By transaction, as what is left for its commit is kept by. */
   private readonly gathered = new WeakMap<object, Map<string, Gathered>>();
   private rebinding = false;
+  /** What is asked again once a transaction the engine did not open has most likely ended. */
+  private readonly later = new Set<ReturnType<typeof setTimeout>>();
 
   constructor(private readonly deps: OtherObjectsDeps) {}
 
@@ -169,14 +175,16 @@ export class RuleHooksOnOtherObjects {
     if (written.length === 0 || !this.mayHaveRule(object)) return;
     const { engine } = this.deps;
     const kind = openTransactionKind(engine, write?.transaction);
-    const together = kind === 'joined' ? openCommitGroup(engine) : undefined;
+    // The savepoint of an update in a transaction of the driver's is the engine's own, but
+    // its end is not that commit: the question goes on it, as on the handle itself.
+    const together = kind === 'joined' && !inSeparateTransaction(engine) ? openCommitGroup(engine) : undefined;
     if (!together) {
       const scope = write?.dispatch?.scope;
       const none = scope !== null && typeof scope === 'object' ? valueOf(this.ruleless, scope, () => new Set<string>()) : undefined;
       // One statement stored every record of the write before its first hook ran.
       if (none?.has(object)) return;
-      const answer = await this.settle(object, written, write, kind === 'separate' ? write?.transaction : undefined);
-      if (answer === 'no rule') none?.add(object);
+      if (kind === 'separate') await this.settleBeside(object, written, write?.transaction, none);
+      else if (await this.settle(object, written, write) === 'no rule') none?.add(object);
       return;
     }
     const objects: Map<string, Gathered> = valueOf(this.gathered, together, () => new Map());
@@ -194,21 +202,47 @@ export class RuleHooksOnOtherObjects {
     });
   }
 
-  /**
-   * Ask for the object's rules, and settle `written` where there is one. `beside`: the open
-   * transaction of the write where it is not the engine's own. The question goes to its
-   * connection, which on SQLite is the only one there is.
-   */
-  private async settle(
-    object: string, written: Written, write: WriteContext | undefined, beside?: unknown,
-  ): Promise<'no rule' | 'settled' | 'unknown'> {
-    const { rules, withdraw } = this.deps;
+  /** Has `object` a stored rule? Asked on `transaction`, where there is one. `undefined`: it could not be asked, which is reported. */
+  private async asked(object: string, transaction?: unknown): Promise<boolean | undefined> {
     try {
-      if (!await rules.hasStoredRuleOn(object, beside)) return 'no rule';
+      return await this.deps.rules.hasStoredRuleOn(object, transaction);
     } catch (error) {
       this.report(object, 'the question whether the object has a sharing rule', error);
-      return 'unknown';
+      return undefined;
     }
+  }
+
+  /**
+   * The write is in `transaction`, which the engine did not open. The question goes to its
+   * connection, which on SQLite is the only one there is. ⛔ Nothing else is waited for.
+   */
+  private async settleBeside(object: string, written: Written, transaction: unknown, none: Set<string> | undefined): Promise<void> {
+    const answer = await this.asked(object, transaction);
+    if (answer === false) none?.add(object);
+    if (!answer) return;
+    this.report(object, 'settling the rule grants on its records in the write', new Error('the write ran in a transaction this engine did not open'));
+    this.outside(() => {
+      void this.settle(object, written, undefined);
+      const timer = setTimeout(() => {
+        this.later.delete(timer);
+        void this.settle(object, written, undefined);
+      }, ruleWriteWaitMs());
+      timer.unref?.();
+      this.later.add(timer);
+    });
+  }
+
+  /** The server stops: what was left for later is left to the next start. */
+  stop(): void {
+    for (const timer of this.later) clearTimeout(timer);
+    this.later.clear();
+  }
+
+  /** Ask for the object's rules, and settle `written` where there is one. */
+  private async settle(object: string, written: Written, write: WriteContext | undefined): Promise<'no rule' | 'settled' | 'unknown'> {
+    const { rules, withdraw } = this.deps;
+    const answer = await this.asked(object);
+    if (!answer) return answer === false ? 'no rule' : 'unknown';
     let failed: { readonly error: unknown } | undefined;
     if (typeof written === 'string') {
       await withdraw(object, write, written).catch((error: unknown) => { failed = { error }; });
@@ -227,9 +261,13 @@ export class RuleHooksOnOtherObjects {
   private bindByName(): void {
     if (this.rebinding) return;
     this.rebinding = true;
-    const { engine, rebind } = this.deps;
-    const run = (): Promise<void> => rebind().finally(() => { this.rebinding = false; });
-    void (typeof engine.runOutsideOpenUnits === 'function' ? engine.runOutsideOpenUnits(run) : run());
+    void this.outside(() => this.deps.rebind().finally(() => { this.rebinding = false; }));
+  }
+
+  /** Run `body` in none of the units of work open now. */
+  private outside<T>(body: () => T): T {
+    const { engine } = this.deps;
+    return typeof engine.runOutsideOpenUnits === 'function' ? engine.runOutsideOpenUnits(body) : body();
   }
 
   private report(object: string, what: string, error: unknown): void {

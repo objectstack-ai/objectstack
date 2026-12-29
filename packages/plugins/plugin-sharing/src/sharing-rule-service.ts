@@ -1808,10 +1808,14 @@ export class SharingRuleService implements ISharingRuleService {
     for (const rule of await this.listEveryRule({ activeOnly: true }, SYSTEM_CTX)) {
       if (rule.object_name) objects.add(rule.object_name);
     }
-    for (const rule of this.declaredSource ? await this.declaredSource.list() : []) {
-      if (rule.active && rule.object) objects.add(rule.object);
-    }
+    for (const object of await this.listDeclaredRuleObjects()) objects.add(object);
     return [...objects].sort();
+  }
+
+  /** The objects an active declared rule names, as the registry has them now. */
+  async listDeclaredRuleObjects(): Promise<string[]> {
+    const rules = this.declaredSource ? await this.declaredSource.list() : [];
+    return [...new Set(rules.filter((rule) => rule.active && rule.object).map((rule) => rule.object))];
   }
 
   /**

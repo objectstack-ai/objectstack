@@ -11,7 +11,9 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { inSeparateTransaction } from '@objectstack/objectql';
 import { RULE_RECOMPUTE_ROW_CAP } from './bulk-recompute.js';
+import * as recordUnitLock from './record-unit-lock.js';
 import { ruleRegrantQueue, SHARING_RULE_HOOK_PACKAGE } from './rule-hooks.js';
 import { OTHER_OBJECTS_RULE_HOOK_PACKAGE } from './rule-hooks-other-objects.js';
 import { startPlugin, type StartedPlugin } from './__tests__/plugin-start.testkit.js';
@@ -69,6 +71,14 @@ for (const database of DATABASES) {
     const storedElsewhere = async (extra: Record<string, unknown>) => {
       const other = await t.boot();
       await t.rule(extra);
+      await t.evaluate(other);
+    };
+    /** The same for {@link TASK}, with `there` records in it. */
+    const storedForTasks = async (extra: Record<string, unknown>, there: readonly [id: string, stage: string][]) => {
+      for (const [id, stage] of there) await t.create(TASK, deal(id, stage));
+      const other = await t.boot();
+      other.ql.registerObject(plain(TASK) as never);
+      await t.rule({ ...extra, object_name: TASK });
       await t.evaluate(other);
     };
     const deal = (id: string, stage = 'open') => ({ id, stage, owner_id: 'u_owner', organization_id: ORG });
@@ -329,6 +339,98 @@ for (const database of DATABASES) {
       await driver.commit(transaction);
       expect((await t.read(TASK)).map((row) => row.stage)).toEqual(['closed']);
       expect(started[0]!.said('error')).toEqual([]);
+    }, 60_000);
+
+    it.each(['no rule', ...Object.keys(KINDS)])('an update with a savepoint of its own, in a transaction this engine did not open, is settled there · %s', async (kind) => {
+      await found([['d1', 'closed'], ['d2', 'open']]);
+      const rule = KINDS[kind as keyof typeof KINDS]?.rule;
+      if (rule) await storedElsewhere(rule);
+      const { driver, ql } = t.one;
+      const savepoints: boolean[] = [];
+      ql.registerHook('afterUpdate', () => { savepoints.push(inSeparateTransaction(ql)); }, { object: DEAL, packageId: 'app', requireTransaction: 'savepoint' } as never);
+      const transaction = await driver.beginTransaction({ isolationLevel: 'read_committed' });
+      const asOne = { context: { ...(SYSTEM as object), transaction } } as never;
+      await ql.update(DEAL, { id: 'd2', stage: 'closed' }, asOne);
+      await ql.update(DEAL, { id: 'd1', stage: 'open' }, asOne);
+      await driver.commit(transaction);
+      expect(savepoints).toEqual([true, true]);
+      expect(await recordsOf()).toEqual(rule ? ['d1'] : []);
+      expect(started[0]!.said('error')).toEqual([]);
+    }, 25_000);
+
+    const BESIDE: ReadonlyArray<[string, (as: never) => Promise<unknown>, string[]]> = [
+      ['a new record', (as) => t.one.ql.insert(TASK, deal('d3') as never, as), ['d2', 'd3']],
+      ['a record that comes to match', (as) => t.one.ql.update(TASK, { id: 'd1', stage: 'open' }, as), ['d1', 'd2']],
+      ['a record that stops matching', (as) => t.one.ql.update(TASK, { id: 'd2', stage: 'closed' }, as), []],
+    ];
+    it.each(Object.entries(KINDS).flatMap(([kind, { rule }]) => BESIDE.map((one) => [kind, ...one, rule] as const)))('a write in a transaction this engine did not open does not wait for the passes, which come after it · a rule %s · %s', async (_, __, write, shared, rule) => {
+      vi.spyOn(recordUnitLock, 'ruleWriteWaitMs').mockReturnValue(2_000);
+      await found();
+      await storedForTasks(rule, [['d1', 'closed'], ['d2', 'open']]);
+      expect(await recordsOf()).toEqual(['d2']);
+      const transaction = await t.one.driver.beginTransaction();
+      await write({ context: { ...(IN_ORG as object), transaction } } as never);
+      expect(started[0]!.said('error')).toHaveLength(1);
+      // Longer than what is asked at once takes, where it has a connection to be asked on.
+      await new Promise((resolve) => { setTimeout(resolve, 1_000); });
+      await t.one.driver.commit(transaction);
+      await vi.waitFor(async () => { expect(await recordsOf()).toEqual(shared); }, 15_000);
+    }, 25_000);
+
+    const ONCE: ReadonlyArray<[string, string, () => Promise<unknown>, number, string[]]> = [
+      ['a new record', 'afterInsert', () => insert(deal('d3')), 1, ['d3']],
+      ['a list of new records', 'afterInsert', () => insert([deal('d3'), deal('d4')]), 2, ['d3', 'd4']],
+      ['one record', 'afterUpdate', () => save('d1', 'open'), 1, ['d1']],
+      ['records by one condition', 'afterUpdate', () => saveWhere('closed', 'open'), 2, ['d1', 'd2']],
+    ];
+    it.each(ONCE.flatMap((one) => [['alone', false, ...one] as const, ['in a transaction', true, ...one] as const]))('a hook of an app that waits runs once for each record · %s, %s: %s', async (_, open, __, event, write, records, shared) => {
+      await found([['d1', 'closed'], ['d2', 'closed']]);
+      await storedElsewhere(KINDS['for people'].rule);
+      const ran: string[] = [];
+      for (const name of ['first', 'second']) {
+        t.one.ql.registerHook(event, async () => {
+          ran.push(`${event} ${name}`);
+          await new Promise((resolve) => { setTimeout(resolve, 200); });
+        }, { object: DEAL, packageId: 'app', priority: 1000 } as never);
+      }
+      if (open) await inTransaction(write);
+      else await write();
+      await boundByName();
+      expect(ran).toEqual(Array(records).fill([`${event} first`, `${event} second`]).flat());
+      expect(await recordsOf()).toEqual(shared);
+    }, 60_000);
+
+    it.each(Object.entries(KINDS))('an update by condition takes nothing from the other records, not for a moment · a rule %s', async (_, { rule }) => {
+      await found();
+      await storedForTasks({ ...rule, criteria_json: '{"stage":{"$in":["open","kept"]}}' }, [['d1', 'open'], ['d2', 'draft'], ['d3', 'kept']]);
+      const kept = (await t.rowsOf()).find((row) => row.record_id === 'd3');
+      expect(kept).toBeDefined();
+      const service = (started[0]!.plugin as any).ruleService;
+      const withdrawn = vi.spyOn(service, 'revokeRuleGrantsForObject');
+      const change = (from: string, stage: string) => t.one.ql.update(TASK, { stage }, { where: { stage: from }, multi: true, context: SYSTEM } as never);
+      await Promise.all([change('open', 'closed'), change('draft', 'open')]);
+      expect(withdrawn).not.toHaveBeenCalled();
+      expect(await recordsOf()).toEqual(['d2', 'd3']);
+      expect((await t.rowsOf()).find((row) => row.record_id === 'd3')).toEqual(kept);
+    }, 60_000);
+
+    it('a declared rule of a package installed while the server runs is followed', async () => {
+      t = await bootUnitDatabase(database, { recordHooks: true });
+      await t.unit(1);
+      await t.create(DEAL, deal('d1'));
+      const { trigger } = await start(t.one);
+      expect(hooksOf(SHARING_RULE_HOOK_PACKAGE, DEAL)).toBe(0);
+      const rebound = vi.spyOn((started[0]!.plugin as any), 'rebindRuleHooksInTurn');
+      await trigger('metadata:reloaded');
+      expect(rebound).not.toHaveBeenCalled();
+      t.one.ql.registry.registerItem('sharing_rule', {
+        name: 'shipped', label: 'Shipped', object: DEAL, type: 'criteria', condition: "record.stage == 'open'",
+        sharedWith: { type: 'business_unit', value: UNIT }, accessLevel: 'read', active: true,
+      } as never, 'name', 'com.example.app');
+      await trigger('metadata:reloaded');
+      await boundByName();
+      await trigger('metadata:reloaded');
+      expect(rebound).toHaveBeenCalledTimes(1);
     }, 60_000);
   });
 }

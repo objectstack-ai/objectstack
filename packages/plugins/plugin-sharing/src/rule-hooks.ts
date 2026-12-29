@@ -145,6 +145,11 @@ export const ruleRegrantQueue = new RuleRegrantQueue();
  */
 const boundRuleObjects = new WeakMap<object, ReadonlySet<string>>();
 
+/** Are the rule hooks bound by name on `object`? */
+export function hasRuleHooksByName(engine: object, object: string): boolean {
+  return boundRuleObjects.get(engine)?.has(object) === true;
+}
+
 /** The engines {@link bindRuleRestoreRecompute} has registered its middleware on. */
 const restoreWatchedEngines = new WeakSet<object>();
 

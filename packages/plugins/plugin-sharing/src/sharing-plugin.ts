@@ -104,6 +104,7 @@ import { registerShareLinkRoutes } from './share-link-routes.js';
 import { SHAREABLE_OBJECTS_ROUTE, registerShareableObjectsRoutes } from './shareable-objects-routes.js';
 import { SharingRulesNotRunningError } from './shareable-objects.js';
 import {
+  hasRuleHooksByName,
   rebindRuleHooks,
   ruleHooksForOtherObjects,
   bindRuleRestoreRecompute,
@@ -570,6 +571,7 @@ export class SharingServicePlugin implements Plugin {
   /** The rule hooks on the objects not bound by name. */
   private otherObjectsRuleHooks?: RuleHooksOnOtherObjects;
   private mutationsUnheard?: () => void;
+  private followDeclaredRules?: () => Promise<void>;
   /** The declared-rule backfill has ended, or this start had none to run. */
   private declaredRuleBackfillDone = false;
   /** Where each rule's whole-rule recompute stands, across restarts. */
@@ -626,6 +628,7 @@ export class SharingServicePlugin implements Plugin {
   private async followRegistry(): Promise<void> {
     this.otherObjectsRuleHooks?.bind();
     await this.recordUnits?.refresh();
+    await this.followDeclaredRules?.();
   }
 
   /** The rule hooks on the objects not bound by name ({@link RuleHooksOnOtherObjects}), kept in step with the registry. */
@@ -635,6 +638,11 @@ export class SharingServicePlugin implements Plugin {
     );
     hooks.bind();
     this.otherObjectsRuleHooks = hooks;
+    // A declared rule that came with a package. ⛔ The rebind is not waited for: a pass of a rule may be in turn before it.
+    this.followDeclaredRules = async () => {
+      const declared = await this.ruleService?.listDeclaredRuleObjects() ?? [];
+      if (declared.some((object) => !hasRuleHooksByName(engine, object))) void this.rebindRuleHooksInTurn(engine, ctx);
+    };
     let protocol: unknown;
     try { protocol = ctx.getService('protocol'); } catch { /* a kernel with no door that saves metadata */ }
     this.mutationsUnheard = followMutations(protocol, () => {
@@ -1083,6 +1091,7 @@ export class SharingServicePlugin implements Plugin {
     // The pass after a time zone change likewise.
     await this.zoneChanges?.stop();
     this.mutationsUnheard?.();
+    this.otherObjectsRuleHooks?.stop();
     // The pass over passed dates likewise: it ends before its next person, and
     // leaves its watermark where the next boot's run starts.
     try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
