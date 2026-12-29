@@ -881,6 +881,10 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 > `packages/plugins/plugin-security/src/record-access-beside-authored-update.ts#writeAllowAdmitsRow`.
 > Unchanged: insert, a `public_read_write` object, and a delegated write made for a holder, which gains
 > nothing from the share or the queue.
+> ⚠️ **Amended by the Note (2026-12-29) below
+> ([#46791](https://github.com/objectstack-ai/objectstack/issues/46791)).**
+> The last of the three, a delegated write made for a holder, now gains from the share and the queue
+> what the holder's own write gains.
 >
 > **Note (2026-12-23, [#40217](https://github.com/objectstack-ai/objectstack/issues/40217); built by
 > [#42719](https://github.com/objectstack-ai/objectstack/pull/42719)) — a row a `modifyAllRecords` holder
@@ -912,12 +916,38 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 > and insert are as they were. On an object whose declaration does not prove its owner column
 > (`packages/spec/src/data/injected-system-column-provenance.ts#isOwnerAnchorUnprovable`), no row counts
 > as owned here, and the holder keeps the stand-in.
+> ⚠️ **Amended by the Note (2026-12-29) below
+> ([#46791](https://github.com/objectstack-ai/objectstack/issues/46791)).**
+> "A delegated write keeps the stand-in, whichever side the holder is on" still holds of a holder who acts for someone else, and no longer of a holder
+> someone acts for.
 >
 > By id and by filter alike. Code:
 > `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#resolveModifyAllRecordAccessBasis`
 > (by id), `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#modifyAllRecordAccessIds`
 > (by filter), `packages/plugins/plugin-security/src/security-plugin-rls-filter.ts#computeWriteCheckFilter`,
 > `packages/plugins/plugin-security/src/modify-all-owner-delete-term.ts#modifyAllOwnerWriteTerm`.
+>
+> **Note (2026-12-29, [#46791](https://github.com/objectstack-ai/objectstack/issues/46791); built by
+> [#46892](https://github.com/objectstack-ai/objectstack/pull/46892)) — an update made for a `modifyAllRecords`
+> holder is checked as the holder's own update is.** D4 is left as written, and so are the notes above. Two of
+> their sentences are amended here by addition, and each carries a pointer to this note: the 2026-12-08
+> note's "a delegated write made for a holder, which gains nothing from the share or the queue", and the
+> 2026-12-23 note's "A delegated write keeps the stand-in, whichever side the holder is on". The ruling is
+> record [`5578140650`](https://github.com/objectstack-ai/objectstack/issues/16549#issuecomment-5578140650)
+> on #16549 (option 1, maintainer 「其他同意」, 2026-09-08): an OAuth agent runs with the person's own
+> permissions, and its ceiling only subtracts.
+>
+> - **The holder is the person acted for.** Their half of the write is composed as their own write is. A
+>   row an `edit` share or the record's queue gives them, and a row they own, get no stand-in. Any other
+>   row keeps the stand-in that carries the owner term, as the notes above say.
+> - **The holder is the one who acts for someone else.** Unchanged: their own half keeps the stand-in.
+> - **The hand-over stays the person's own act.** The OAuth ceilings carry no `allowTransfer`, so an
+>   assistant updates such a row and may not give it to another owner, queue or company.
+>
+> By id and by filter alike. Code:
+> `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#delegatorOwnWriteFloorOptions`,
+> `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#resolveModifyAllRecordAccessBasis`.
+> Unchanged: a declared `check`, the holder's and the acting principal's, still bounds every row written.
 
 ### D5 — One fail-policy matrix for the whole expression surface
 
