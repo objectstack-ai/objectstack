@@ -6,8 +6,10 @@
  * Without strict mode it reports success and stores another value: `3000000000`
  * in an `int` is 2147483647, `-3` in an `int unsigned` is 0, `123456` in a
  * `decimal(5,0)` is 99999. A `null` in a NOT NULL column is 0, or an empty text,
- * by an INSERT of several rows and by every UPDATE; an INSERT of one row refuses
- * it. A NOT NULL column with no default that an INSERT does not name is 0 too.
+ * by an INSERT of several rows and by every UPDATE. An INSERT of one row refuses
+ * it in every mode, an upsert included, after a BEFORE trigger had its turn, so
+ * that one is left to the server. A NOT NULL column with no default that an
+ * INSERT does not name is 0 too, in one row as well.
  * The record is then linked to a record that nobody chose. In strict mode
  * the server refuses each of them itself. Measured on MySQL 8.0.
  *
@@ -65,14 +67,29 @@ export function outsideRange(value: unknown, range: StoredRange): 'max_value' | 
   return signed < range.least || signed > range.most ? past : undefined;
 }
 
+/** How a door stores its rows: a statement for each, or one for several. */
+export type RowWrite = 'insertOne' | 'insertSeveral' | 'updateOne' | 'updateSeveral';
+
+/** Which statements take a missing value as 0: every one, or only one that writes several rows. */
+export type NullAsZero = 'each' | 'several';
+
 /**
- * Whether a NOT NULL column takes a `null` as 0 under `mode`, the session's
- * `sql_mode`. `STRICT_TRANS_TABLES` alone refuses it only on an engine that has
- * transactions: on another the second row of an INSERT is still changed. A view
- * names no engine, so its `null` is refused here, as the server mostly does.
+ * Where a NOT NULL column takes a missing value as 0 under `mode`, the session's
+ * `sql_mode`; `undefined` where the server always refuses it.
+ * `STRICT_TRANS_TABLES` alone refuses it on an engine that has transactions; on
+ * another it refuses the first row of a statement and changes the ones after it.
+ * A view names no engine, and may be of either kind.
  */
-export function storesNullAsZero(mode: unknown, engine: unknown): boolean {
-  if (typeof mode !== 'string') return false;
+export function storesNullAsZero(mode: unknown, engine: unknown): NullAsZero | undefined {
+  if (typeof mode !== 'string') return undefined;
   const modes = mode.toUpperCase().split(',');
-  return !modes.includes('STRICT_ALL_TABLES') && !(modes.includes('STRICT_TRANS_TABLES') && /^(?:innodb|ndb\w*)$/i.test(String(engine)));
+  if (modes.includes('STRICT_ALL_TABLES')) return undefined;
+  if (!modes.includes('STRICT_TRANS_TABLES')) return 'each';
+  return /^(?:innodb|ndb\w*)$/i.test(String(engine)) ? undefined : 'several';
+}
+
+/** Whether a door that writes by `write` stores 0 for a `null` (`sent`), or for a column its new row does not name. */
+export function changesMissing(stores: NullAsZero | undefined, write: RowWrite, sent: boolean): boolean {
+  if (stores === undefined || (stores === 'several' && !write.endsWith('Several'))) return false;
+  return sent ? write !== 'insertOne' : write.startsWith('insert');
 }

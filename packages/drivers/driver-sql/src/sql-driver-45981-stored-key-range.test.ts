@@ -14,7 +14,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { notNullViolationSite } from '@objectstack/types';
 import { SqlDriver } from './sql-driver.js';
-import { mysqlStoredRange, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
+import { changesMissing, mysqlStoredRange, outsideRange, storesNullAsZero } from './sql-driver-mysql-stored-key.js';
 import { LIVE_CELL_TIMEOUT_MS, MYSQL_CELL, declareDialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os45981_orders';
@@ -23,6 +23,8 @@ const KEYED = 'os45981_keyed';
 const BARE = 'os45981_bare';
 const LOGGED = 'os45981_logged';
 const LOG = 'os45981_log';
+const MYISAM = 'os45981_myisam';
+const VIEW = 'os45981_view';
 const NULLED = 'os45981_nulled';
 const NULL_LOG = 'os45981_null_log';
 const BYPASS = { bypassTenantAudit: true } as never;
@@ -47,7 +49,7 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
       let driver: SqlDriver;
       const strict = mode !== '';
       const run = (sql: string) => driver.getKnex().raw(sql);
-      const drop = async () => { for (const table of [T, FILLED, KEYED, BARE, LOGGED, LOG, NULLED, NULL_LOG]) await run(`drop table if exists ${table}`); };
+      const drop = async () => { await run(`drop view if exists ${VIEW}`); for (const table of [T, FILLED, KEYED, BARE, LOGGED, LOG, NULLED, NULL_LOG, MYISAM]) await run(`drop table if exists ${table}`); };
       const reset = async () => {
         await run(`delete from ${T}`);
         await run(`insert into ${T} (id, title) values ('seed', 'seed')`);
@@ -85,6 +87,8 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         await run(`create table ${LOG} (id int primary key auto_increment, note varchar(20), parent int not null)`);
         await run(`create table ${LOGGED} (id varchar(20) primary key, parent int not null)`);
         await run(`create trigger os45981_log_it before insert on ${LOGGED} for each row insert into ${LOG} (note) values (new.id)`);
+        await run(`create table ${MYISAM} (id varchar(20) primary key, parent int not null) engine=myisam`);
+        await run(`create view ${VIEW} as select * from ${MYISAM}`);
         await run(`create table ${NULL_LOG} (remote_parent int not null)`);
         await run(`create table ${NULLED} (id varchar(20) primary key, remote_parent int not null)`);
         await run(`create trigger os45981_null_it before insert on ${NULLED} for each row insert into ${NULL_LOG} values (null)`);
@@ -99,6 +103,9 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
           name: BARE, external: { remoteName: BARE, columnMap: { remote_parent: 'parent' } },
           fields: { id: { type: 'text' }, title: { type: 'text' }, organization_id: lookup, parent: lookup, preset: lookup },
         } as never);
+        for (const name of [MYISAM, VIEW]) {
+          driver.registerExternalObject({ name, external: { remoteName: name }, fields: { id: { type: 'text' }, parent: lookup } } as never);
+        }
         driver.registerExternalObject({ name: LOGGED, external: { remoteName: LOGGED }, fields: { id: { type: 'text' }, parent: lookup } } as never);
         driver.registerExternalObject({
           name: NULLED, external: { remoteName: NULLED, columnMap: { remote_parent: 'parent' } }, fields: { id: { type: 'text' }, parent: lookup },
@@ -142,9 +149,10 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         for (const field of ['owner', 'must_text', 'must_uuid']) {
           for (const [door, call] of doors({ [field]: null })) {
             const error = await call().then(() => undefined, (err: unknown) => err);
-            // In strict mode the server refuses it and names the column, which the engine reads as the
-            // field. `owner` has a remote name of its own, so the driver names that one.
-            if (!strict || field === 'owner') expect(error, `${door} ${field}`).toMatchObject(refusing(field, 'required'));
+            // The server refuses it itself in strict mode, and an INSERT of one row in any, and names the
+            // column, which the engine reads as the field. `owner` has a remote name of its own, so the
+            // driver names that one.
+            if ((!strict && !['create', 'upsert'].includes(door)) || field === 'owner') expect(error, `${door} ${field}`).toMatchObject(refusing(field, 'required'));
             else expect(notNullViolationSite(error), `${door} ${field}`).toEqual({ column: field });
           }
         }
@@ -169,12 +177,19 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         expect(await rows(KEYED)).toEqual([{ id, title: 'made' }]);
       });
 
-      it('a trigger that fills the column still does in strict mode', async () => {
-        for (const row of [{ id: 'a', parent: null }, { id: 'b' }]) {
-          const write = driver.create(FILLED, row, BYPASS);
-          if (strict) expect(await write).toMatchObject({ parent: 77 });
-          else await expect(write).rejects.toMatchObject(refusing('parent', 'required'));
+      it('a trigger that fills the column still does, but where MySQL would store 0 without it', async () => {
+        const filled = { parent: 77 };
+        expect(await driver.create(FILLED, { id: 'a', parent: null }, BYPASS)).toMatchObject(filled);
+        expect(await driver.bulkCreate(FILLED, [{ id: 'b', parent: null }], BYPASS)).toMatchObject([filled]);
+        expect(await driver.upsert(FILLED, { id: 'c', parent: null }, ['id'], BYPASS)).toMatchObject(filled);
+        for (const write of [
+          () => driver.create(FILLED, { id: 'd' }, BYPASS),
+          () => driver.bulkCreate(FILLED, [{ id: 'e', parent: 1 }, { id: 'f', parent: null }], BYPASS),
+        ]) {
+          if (strict) await expect(write()).resolves.toBeTruthy();
+          else await expect(write()).rejects.toMatchObject(refusing('parent', 'required'));
         }
+        expect((await rows(FILLED)).map((row) => row.parent)).toEqual(strict ? [77, 77, 77, 77, 1, 77] : [77, 77, 77]);
       });
 
       it('a new row that leaves out a NOT NULL lookup with no default is a 400 that names the field', async () => {
@@ -231,6 +246,29 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         await expect(driver.create(NULLED, { id: 'a', parent: 5 }, BYPASS)).rejects.toMatchObject({ code: 'ER_BAD_NULL_ERROR' });
       });
 
+      it('a view and a table without transactions', async () => {
+        const none = mode === '';
+        const loose = mode !== 'STRICT_ALL_TABLES';
+        for (const table of [MYISAM, VIEW]) {
+          await run(`delete from ${table}`);
+          const pair = (second: Record<string, unknown>) => driver.bulkCreate(table, [{ id: 'a', parent: 1 }, { id: 'b', ...second }], BYPASS);
+          // A later row of one statement is stored as 0 there under STRICT_TRANS_TABLES too.
+          for (const second of [{ parent: null }, {}]) {
+            if (loose) await expect(pair(second), table).rejects.toMatchObject(refusing('parent', 'required'));
+            else await expect(pair(second), table).rejects.toThrow();
+          }
+          await driver.create(table, { id: 'c', parent: 1 }, BYPASS);
+          const many = driver.updateMany(table, { where: {} } as never, { parent: null }, BYPASS);
+          if (loose) await expect(many, table).rejects.toMatchObject(refusing('parent', 'required'));
+          else await expect(many, table).rejects.toThrow();
+          // One row is refused by the server, which runs a trigger first.
+          const one = driver.update(table, 'c', { parent: null }, BYPASS);
+          if (none) await expect(one, table).rejects.toMatchObject(refusing('parent', 'required'));
+          else await expect(one, table).rejects.toMatchObject({ code: 'ER_BAD_NULL_ERROR' });
+          await expect(driver.create(table, { id: 'd', parent: null }, BYPASS), table).rejects.toMatchObject({ code: 'ER_BAD_NULL_ERROR' });
+        }
+      });
+
       it("a column a trigger's own insert leaves out is no mistake of the caller", async () => {
         const write = driver.create(LOGGED, { id: 'a', parent: 2 }, BYPASS);
         if (strict) await expect(write).rejects.toMatchObject({ code: 'ER_NO_DEFAULT_FOR_FIELD' });
@@ -275,13 +313,23 @@ describe('the rule, with no server', () => {
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 
-  it('knows the modes that refuse a null themselves', () => {
-    for (const [mode, engine, zero] of [
-      ['', 'InnoDB', true], ['ONLY_FULL_GROUP_BY', 'InnoDB', true], ['STRICT_ALL_TABLES', 'MyISAM', false],
-      ['ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES', 'InnoDB', false], ['STRICT_TRANS_TABLES', 'ndbcluster', false],
-      ['STRICT_TRANS_TABLES', 'MyISAM', true], ['STRICT_TRANS_TABLES', null, true], [undefined, 'InnoDB', false],
+  it('knows the modes that refuse a missing value themselves', () => {
+    for (const [mode, engine, stores] of [
+      ['', 'InnoDB', 'each'], ['ONLY_FULL_GROUP_BY', 'InnoDB', 'each'], ['STRICT_ALL_TABLES', 'MyISAM', undefined],
+      ['ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES', 'InnoDB', undefined], ['STRICT_TRANS_TABLES', 'ndbcluster', undefined],
+      ['STRICT_TRANS_TABLES', 'MyISAM', 'several'], ['STRICT_TRANS_TABLES', null, 'several'], [undefined, 'InnoDB', undefined],
     ] as const) {
-      expect(storesNullAsZero(mode, engine), `${mode} ${engine}`).toBe(zero);
+      expect(storesNullAsZero(mode, engine), `${mode} ${engine}`).toBe(stores);
     }
+  });
+
+  it('leaves to the server what the server refuses', () => {
+    const doors = ['insertOne', 'insertSeveral', 'updateOne', 'updateSeveral'] as const;
+    const changed = (stores: 'each' | 'several' | undefined, sent: boolean) => doors.filter((door) => changesMissing(stores, door, sent));
+    expect(changed('each', true)).toEqual(['insertSeveral', 'updateOne', 'updateSeveral']);
+    expect(changed('each', false)).toEqual(['insertOne', 'insertSeveral']);
+    expect(changed('several', true)).toEqual(['insertSeveral', 'updateSeveral']);
+    expect(changed('several', false)).toEqual(['insertSeveral']);
+    expect(changed(undefined, true)).toEqual([]);
   });
 });

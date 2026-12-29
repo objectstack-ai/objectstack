@@ -187,7 +187,7 @@ export class BulkOperationsFacet {
       if (row && typeof row === 'object') this.injectTenantOnInsert(object, row, options);
     }
     // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
-    await assertExactRowKeys(this, object, rows, options, true);
+    await assertExactRowKeys(this, object, rows, options, rows.length === 1 || insertsRowByRow(this.knex, rows) ? 'insertOne' : 'insertSeveral');
 
     // #6943. A stale counter costs this path more than it costs `create()`.
     // Each row reserves its own number in its own committed transaction, and
@@ -451,7 +451,7 @@ export class BulkOperationsFacet {
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
     // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
-    await assertExactRowKeys(this, object, [data], options);
+    await assertExactRowKeys(this, object, [data], options, 'updateSeveral');
     this.auditMissingTenant(object, 'updateMany', options);
 
     // `data ?? {}` keeps the nullish tolerance this door already had on the

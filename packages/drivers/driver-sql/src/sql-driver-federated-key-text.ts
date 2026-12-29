@@ -167,7 +167,7 @@ import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { NOT_A_BINARY_UUID, binaryUuidBytes } from './mysql-binary-uuid.js';
 import { federatedColumnTypes, type FederatedColumnType } from './sql-driver-instant-order-federated.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
-import { mysqlStoredRange, outsideRange, storesNullAsZero, type StoredRange } from './sql-driver-mysql-stored-key.js';
+import { changesMissing, mysqlStoredRange, outsideRange, storesNullAsZero, type NullAsZero, type RowWrite, type StoredRange } from './sql-driver-mysql-stored-key.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /** How a number column compares a text: see the table in the module docblock. */
@@ -341,8 +341,8 @@ interface KeyColumns {
   readonly guids: ReadonlySet<string>;
   /** [#45794] PostgreSQL's `bit` columns of more than one bit, and its `bit varying` ones. */
   readonly bits: ReadonlySet<string>;
-  /** [#45981] The columns of MySQL that would take a `null` as 0. */
-  readonly nullAsZero: ReadonlySet<string>;
+  /** [#45981] The columns of MySQL that would take a missing value as 0, and by which statements. */
+  readonly nullAsZero: ReadonlyMap<string, NullAsZero>;
   /** [#45981] The columns of MySQL that an INSERT must name: NOT NULL, and with no value of their own. */
   readonly noDefault: ReadonlySet<string>;
   /** When the catalog answered. */
@@ -384,7 +384,7 @@ type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schem
 /** `again` says that a reading is held and a value is about to be refused by it. SQL Server's reader holds one of its own, and asks its age; for MySQL {@link tableColumns} does. */
 type ColumnReader = (
   runner: Pick<Knex, 'raw'>, path: string[], table: Knex.QueryBuilder, options?: DriverOptions, again?: boolean,
-) => Promise<Array<[name: string, kind: ColumnKind, nullAsZero?: boolean, noDefault?: boolean]>>;
+) => Promise<Array<[name: string, kind: ColumnKind, nullAsZero?: NullAsZero, noDefault?: boolean]>>;
 
 /** By the dialect knex compiles for; one that is not listed is not read. */
 const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
@@ -438,7 +438,7 @@ function postgresKind(type: string, modifier: number): ColumnKind {
  * compares as doubles, plain digits too (#43363). It rounds a text it stores in
  * a column that declares a scale, a `double(20,0)` included.
  */
-async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind, boolean, boolean]>> {
+async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, ColumnKind, NullAsZero | undefined, boolean]>> {
   const [rows] = (await runner.raw(
     'SELECT c.COLUMN_NAME AS name, c.DATA_TYPE AS type, c.CHARACTER_MAXIMUM_LENGTH AS length, c.NUMERIC_SCALE AS scale, ' +
       'c.COLUMN_TYPE AS declared, c.IS_NULLABLE AS nullable, c.COLUMN_DEFAULT AS preset, c.EXTRA AS extra, ' +
@@ -451,7 +451,7 @@ async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<
     declared: string; nullable: string; preset: string | null; extra: string; engine: string | null; mode: string;
   }>];
   return rows.map(({ name, type, length, scale, declared, nullable, preset, extra, engine, mode }) => [
-    name, withRange(mysqlKind(type, Number(length), scale), mysqlStoredRange(declared)), nullable === 'NO' && storesNullAsZero(mode, engine),
+    name, withRange(mysqlKind(type, Number(length), scale), mysqlStoredRange(declared)), nullable === 'NO' ? storesNullAsZero(mode, engine) : undefined,
     nullable === 'NO' && preset === null && !/auto_increment|generated/i.test(extra),
   ]);
 }
@@ -554,11 +554,11 @@ async function tableColumns(
     const uuids = new Set<string>();
     const guids = new Set<string>();
     const bits = new Set<string>();
-    const nullAsZero = new Set<string>();
+    const nullAsZero = new Map<string, NullAsZero>();
     const noDefault = new Set<string>();
     for (const [spelled, kind, takesNull, needsValue] of rows) {
       const name = ANY_CASE.has(dialect) ? spelled.toLowerCase() : spelled;
-      if (takesNull) nullAsZero.add(name);
+      if (takesNull) nullAsZero.set(name, takesNull);
       if (needsValue) noDefault.add(name);
       if (kind === 'uuid') uuids.add(name);
       else if (kind === 'guid') guids.add(spelled);
@@ -814,8 +814,9 @@ export async function assertExactKeys(host: KeyDoorHost, object: string, ids: re
  * `id`, and every field that holds a related record's id, judged as its own
  * column stores it. One refused row refuses the batch. `null` is no key, and
  * passes, but where MySQL would store 0 for it ([#45981]). A field a row does
- * not name passes too, but where the row is inserted (`inserts`) and MySQL would
- * store 0 for that as well. A row's own `id` is left to the database there.
+ * not name passes too, but where the row is inserted and MySQL would store 0 for
+ * that as well. A row's own `id` is left to the database there. `write` says which
+ * statement the door sends, since MySQL refuses some of them itself.
  * An insert is judged once its organization is stamped (`injectTenantOnInsert`).
  */
 export async function assertExactRowKeys(
@@ -823,12 +824,12 @@ export async function assertExactRowKeys(
   object: string,
   rows: readonly unknown[],
   options?: DriverOptions,
-  inserts = false,
+  write: RowWrite = 'updateOne',
 ): Promise<void> {
   const shapes = host.valueShapeFields[object] ?? {};
   const related = Object.keys(shapes).filter((field) => field !== 'id' && REFERENCE_VALUE_TYPES.has(String(shapes[field]?.type)));
   const sent = ['id', ...related].map((field): [string, unknown[]] => [field, rows.map((row) => (row as Record<string, unknown> | null | undefined)?.[field])]);
-  await assertExactValues(host, object, sent, 'stored', options, inserts);
+  await assertExactValues(host, object, sent, 'stored', options, write);
 }
 
 /** Judge the values `sent` for each field against that field's column, and refuse every field that has one it must not be given. */
@@ -838,7 +839,7 @@ async function assertExactValues(
   sent: ReadonlyArray<readonly [field: string, values: readonly unknown[]]>,
   use: KeyUse,
   options?: DriverOptions,
-  inserts = false,
+  write: RowWrite = 'updateOne',
 ): Promise<void> {
   // Filled by `registerExternalObject` alone, so a name in it is an external object,
   // but for a host that registers its own tables there too.
@@ -848,7 +849,7 @@ async function assertExactValues(
   if (dialect === 'oracle' && use === 'stored') await federatedColumnTypes(host.getBuilder(object) as Knex.QueryBuilder, dialect, options);
   const reads = dialect === 'mysql' || (dialect === 'mssql' && use === 'stored');
   if (!reads && !sent.some(([, values]) => values.some((value) => asksForTypes(value, dialect)))) return;
-  const judged = (columns: KeyColumns | undefined): KeyFinding[] => findingsOf(host, object, sent, use, dialect, columns, inserts);
+  const judged = (columns: KeyColumns | undefined): KeyFinding[] => findingsOf(host, object, sent, use, dialect, columns, write);
   // [#45981] A refusal of a row on MySQL says to change the column, so it ends once that is done.
   const columns = await keyColumnsOf(host, object, options, (held) => dialect === 'mysql'
     ? use === 'stored' && judged(held).length > 0
@@ -865,15 +866,15 @@ function findingsOf(
   use: KeyUse,
   dialect: string,
   columns: KeyColumns | undefined,
-  inserts: boolean,
+  write: RowWrite,
 ): KeyFinding[] {
   const findings: KeyFinding[] = [];
   for (const [field, values] of sent) {
     const column = host.remoteColumn(object, field, field);
     // [#45981] Whatever the column holds: a uuid would be sixteen zero bytes, and a text empty.
-    const asZero = use === 'stored' && columns?.nullAsZero.has(column.toLowerCase()) === true;
-    const omitted = asZero && inserts && field !== 'id' && columns.noDefault.has(column.toLowerCase());
-    if (asZero && values.some((value) => value === null || (omitted && value === undefined))) {
+    const stores = use === 'stored' ? columns?.nullAsZero.get(column.toLowerCase()) : undefined;
+    const omits = field !== 'id' && columns?.noDefault.has(column.toLowerCase()) === true;
+    if (values.some((value) => value === null ? changesMissing(stores, write, true) : value === undefined && omits && changesMissing(stores, write, false))) {
       findings.push({ field, code: 'required', message: `${field} ${CANNOT_BE_NULL}` });
       continue;
     }

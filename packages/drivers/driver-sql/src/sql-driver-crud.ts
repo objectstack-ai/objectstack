@@ -252,7 +252,7 @@ export class CrudFacet {
     this.auditMissingTenant(object, 'create', options, [toInsert]);
     this.injectTenantOnInsert(object, toInsert, options);
     // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
-    await assertExactRowKeys(this, object, [toInsert], options, true);
+    await assertExactRowKeys(this, object, [toInsert], options, 'insertOne');
 
     // #5495. The autonumber counter is bootstrapped from the data table exactly
     // once, so any row that lands by a path bypassing `fillAutoNumberFields`

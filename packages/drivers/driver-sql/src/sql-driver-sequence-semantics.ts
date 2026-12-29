@@ -599,7 +599,7 @@ export class SequenceSemanticsFacet {
     this.injectTenantOnInsert(object, toUpsert, options);
     // [#43013, #44967] A key text of an external table, its own or a related one, that the database would store as another.
     // [#46598] Not the key made just above for SQL Server, which is never sent.
-    await assertExactRowKeys(this, object, [keyed || !this.isMssql ? toUpsert : { ...toUpsert, id: undefined }], options, true);
+    await assertExactRowKeys(this, object, [keyed || !this.isMssql ? toUpsert : { ...toUpsert, id: undefined }], options, 'insertOne');
 
     // The conflict target as the statement names it: each key's
     // `external.columnMap` remote column on a federated object, the field
