@@ -3,7 +3,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Readable } from 'node:stream';
@@ -44,7 +44,10 @@ import {
  *   2. [#46604] a `default: true` rule yields to the URL the operator named: the
  *      URL store holds all of it, and `primary` is never opened. This file
  *      pinned the opposite until then, as its way to reach the boot order in 1;
- *   3. CONTROL: the same config with no mapping keeps all of it in the URL
+ *   3. [#46604] the same rule yields to nothing when no database is named, or
+ *      when the URL names the declared datasource's own database: `primary`
+ *      holds all of it, no second store is made, and the boot says nothing;
+ *   4. CONTROL: the same config with no mapping keeps all of it in the URL
  *      store, and the managed, unrouted `primary` is never opened.
  *
  * ## Why `bin/run.js` with `NODE_ENV` unset, and why `.integration`
@@ -69,6 +72,10 @@ const NOT_REGISTERED = 'is not registered';
 const AUTH_SECRET = 'os-23649-auth-secret-not-a-real-credential';
 const URL_STORE = 'ctl.db';
 const PRIMARY_STORE = 'ds-primary.db';
+/** The database the operator names in most cases here. */
+const NAMED_URL = `file:./${URL_STORE}`;
+/** What the boot says when the named database takes a declared default's place. */
+const REPLACED = /in place of the project's declared default datasource 'primary'/g;
 
 const OBJECT = `{ name: 'fx_task', label: 'Task', pluralLabel: 'Tasks', fields: { title: { type: 'text', label: 'Title' } } }`;
 const MANIFEST = `{ id: 'com.example.fx23649', namespace: 'fx', version: '1.0.0', type: 'app', name: 'Fx' }`;
@@ -83,6 +90,8 @@ const children: BootChild[] = [];
 let root: string;
 let mappedDir: string;
 let defaultRuleDir: string;
+let noUrlDir: string;
+let ownUrlDir: string;
 let controlDir: string;
 
 function writeFixture(dir: string, mapping: string): void {
@@ -102,10 +111,10 @@ interface Boot {
 
 /**
  * Spawn `os serve` in production posture with `OS_DATABASE_URL` naming the URL
- * store. Resolves once the child has EXITED — after the complete banner (the
+ * store, or what `databaseUrl` says (`undefined` = not set). Resolves once the child has EXITED — after the complete banner (the
  * child is then stopped) or on its own — so the stores are closed when read.
  */
-async function boot(cwd: string): Promise<Boot> {
+async function boot(cwd: string, databaseUrl: string | undefined): Promise<Boot> {
   // A kernel-assigned port (#24295): production posture refuses to auto-shift,
   // so a port drawn and released beforehand is a red whenever another process
   // takes it in the gap. Nothing here talks to the port.
@@ -121,8 +130,9 @@ async function boot(cwd: string): Promise<Boot> {
       OS_HOME: join(cwd, '.os-home'),
       OS_SECRET_KEY: E2E_SECRET_KEY,
       OS_AUTH_SECRET: AUTH_SECRET,
-      OS_DATABASE_URL: `file:./${URL_STORE}`,
+      OS_DATABASE_URL: databaseUrl,
       DATABASE_URL: undefined,
+      TURSO_DATABASE_URL: undefined,
       OS_DATABASE_DRIVER: undefined,
       OS_TENANCY_POSTURE: undefined,
       OS_MULTI_ORG_ENABLED: undefined,
@@ -177,6 +187,10 @@ beforeAll(() => {
   writeFixture(mappedDir, ` datasourceMapping: [{ objectPattern: 'sys_*', datasource: 'primary' }],`);
   defaultRuleDir = join(root, 'default-rule');
   writeFixture(defaultRuleDir, ` datasourceMapping: [{ default: true, datasource: 'primary' }],`);
+  noUrlDir = join(root, 'no-url');
+  writeFixture(noUrlDir, ` datasourceMapping: [{ default: true, datasource: 'primary' }],`);
+  ownUrlDir = join(root, 'own-url');
+  writeFixture(ownUrlDir, ` datasourceMapping: [{ default: true, datasource: 'primary' }],`);
   controlDir = join(root, 'control');
   writeFixture(controlDir, '');
 });
@@ -192,7 +206,7 @@ describe('os serve — a host config whose datasourceMapping routes platform obj
   it(
     'boots over ONE store: the mapped datasource holds the platform tables and the Default Organization',
     async () => {
-      const { output, ready } = await boot(mappedDir);
+      const { output, ready } = await boot(mappedDir, NAMED_URL);
       const seen = `\n--- output ---\n${output}`;
       expect(ready, `the mapped boot did not reach its banner${seen}`).toBe(true);
       expect(output, `a platform read hit an unsynced datasource${seen}`).not.toContain(NO_SUCH_TABLE);
@@ -218,7 +232,7 @@ describe('os serve — a host config whose datasourceMapping routes platform obj
   it(
     '[#46604] a `default: true` rule yields to OS_DATABASE_URL: the URL store holds everything, and the boot says so once',
     async () => {
-      const { output, ready } = await boot(defaultRuleDir);
+      const { output, ready } = await boot(defaultRuleDir, NAMED_URL);
       const seen = `\n--- output ---\n${output}`;
       expect(ready, `the boot did not reach its banner${seen}`).toBe(true);
       expect(output, `a platform read hit an unsynced datasource${seen}`).not.toContain(NO_SUCH_TABLE);
@@ -229,7 +243,30 @@ describe('os serve — a host config whose datasourceMapping routes platform obj
       }
       expect(url.organizations).toBe(1);
       expect(existsSync(join(defaultRuleDir, PRIMARY_STORE)), 'the replaced default was opened').toBe(false);
-      expect(output.match(/in place of the project's declared default datasource 'primary'/g), seen).toHaveLength(1);
+      expect(output.match(REPLACED), seen).toHaveLength(1);
+    },
+    240_000,
+  );
+
+  it.each([
+    ['no database is named', () => noUrlDir, undefined],
+    ["the URL names the declared datasource's own database", () => ownUrlDir, `file:./${PRIMARY_STORE}`],
+  ])(
+    '[#46604] a `default: true` rule holds when %s: the declared datasource holds everything, and the boot says nothing of it',
+    async (_when, dir, databaseUrl) => {
+      const { output, ready } = await boot(dir(), databaseUrl);
+      const seen = `\n--- output ---\n${output}`;
+      expect(ready, `the boot did not reach its banner${seen}`).toBe(true);
+      expect(output, `a platform read hit an unsynced datasource${seen}`).not.toContain(NO_SUCH_TABLE);
+      expect(output, `a routed read hit a never-connected datasource${seen}`).not.toContain(NOT_REGISTERED);
+
+      const primary = readStore(join(dir(), PRIMARY_STORE));
+      for (const table of ['sys_organization', 'sys_metadata', 'sys_user', 'fx_task']) {
+        expect(primary.tables, `${table} is not on the declared datasource${seen}`).toContain(table);
+      }
+      expect(primary.organizations).toBe(1);
+      expect(readdirSync(dir()).filter((name) => name.endsWith('.db')), 'a second store was made').toEqual([PRIMARY_STORE]);
+      expect(output.match(REPLACED), seen).toBeNull();
     },
     240_000,
   );
@@ -237,7 +274,7 @@ describe('os serve — a host config whose datasourceMapping routes platform obj
   it(
     'control: with no mapping the URL store holds everything, and the unrouted datasource is never opened',
     async () => {
-      const { output, ready } = await boot(controlDir);
+      const { output, ready } = await boot(controlDir, NAMED_URL);
       const seen = `\n--- output ---\n${output}`;
       expect(ready, `the control boot did not reach its banner${seen}`).toBe(true);
       expect(output, `the control boot hit a missing table${seen}`).not.toContain(NO_SUCH_TABLE);

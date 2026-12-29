@@ -49,6 +49,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import type { IDataDriver } from '@objectstack/spec/contracts';
 import { ObjectQLPlugin } from './plugin.js';
 import { ObjectQL } from './engine.js';
@@ -278,5 +279,26 @@ describe('ObjectQLPlugin — stored rows that name a field the platform no longe
     const lines = await boot({ ...restored, retiredFieldNotice: () => { throw new Error('unreadable'); } });
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('were not checked');
+  });
+
+  it('says it from the boot itself: the plugin asks in its own `kernel:bootstrapped` hook', async () => {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    const warn = vi.spyOn((kernel as unknown as { logger: { warn: (...a: unknown[]) => void } }).logger, 'warn');
+    const notice = vi.fn(() => 'two places');
+    const protocol: Plugin = {
+      name: 'fx-protocol-plugin', version: '1.0.0',
+      init: async (ctx: PluginContext) => {
+        ctx.registerService('protocol', protocolReturning({ ...restored, retiredFieldNotice: notice }));
+      },
+    };
+    await kernel.use(protocol);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.bootstrap();
+    try {
+      expect(notice).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls.filter(([line]) => line === 'two places')).toHaveLength(1);
+    } finally {
+      await kernel.shutdown();
+    }
   });
 });

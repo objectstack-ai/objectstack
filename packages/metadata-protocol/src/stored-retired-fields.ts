@@ -41,7 +41,8 @@ export interface RetiredFieldPlace {
   path: string;
   /**
    * The object the place reads, `'*'` for a row rule over every object, `null`
-   * when the document does not say (a flow no record trigger starts, say).
+   * when it could not be worked out (a flow no record trigger starts, or a
+   * chain of references that cannot be followed).
    */
   object: string | null;
   /**
@@ -69,9 +70,10 @@ export interface StoredRetiredFieldReference extends RetiredFieldPlace {
 const READ_TYPES: ReadonlySet<string> = new Set(['permission', 'view', 'flow', 'object']);
 
 /**
- * Must a person act on this place? Everything but a flow expression whose
- * record the flow does not name: it may read a payload that carries the name,
- * so it may be right as it stands, and only a rename could take it off the list.
+ * Must a person act on this place? Everything but one whose object could
+ * not be worked out: a flow expression there may read a payload that carries
+ * the name, so it may be right as it stands, and only a rename could take it
+ * off the list.
  */
 export function retiredFieldReferenceIsOpen(place: Pick<RetiredFieldPlace, 'object'>): boolean {
   return place.object !== null;
@@ -153,7 +155,7 @@ export function formatRetiredFieldReferences(
     for (const r of unread) {
       lines.push(
         `${at(r)}: \`${r.field}\` on ${
-          r.object === null ? 'a record whose object the flow does not name' : `\`${r.object}\`, which this deployment does not serve`
+          r.object === null ? 'a record whose object could not be worked out' : `\`${r.object}\`, which this deployment does not serve`
         }`,
       );
     }
