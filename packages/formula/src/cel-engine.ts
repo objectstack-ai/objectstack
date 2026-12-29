@@ -23,6 +23,9 @@ import type { PermissionBinding, StdLibBinding } from './stdlib';
 import type { DialectEngine, EvalContext, EvalResult } from './types';
 import type { CelRootsRefusalCode, ExpressionRefusal } from './expression-refusal';
 
+// A host global wherever this ships; the package compiles without DOM or node types (see `field-predicate.ts`).
+declare const console: { warn(message?: unknown, ...optionalParams: unknown[]): void };
+
 /**
  * Default execution bounds. Picked conservatively — every metadata-authored
  * expression we've seen is well under these. If you hit them, the expression
