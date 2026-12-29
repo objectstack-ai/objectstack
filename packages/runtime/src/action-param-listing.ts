@@ -28,9 +28,9 @@ import type { FlowInputParamSummary } from './action-execution.js';
  * The word for a type whose value contract is open: `valueSchemaFor` takes
  * anything there, so it names no kind to list. `json` takes any JSON value,
  * usually a list or an object, and no one word says both, so
- * {@link listedValueNote} says it beside the word. An `autonumber` keeps the word it always had. Any other open
- * type (a `formula`, a word that is no field type, no type at all) is
- * `'string'`.
+ * {@link listedValueNote} says it beside the word. An `autonumber` keeps the
+ * word it always had. Any other open type (a `formula`, a word that is no field
+ * type, no type at all) is `'string'`.
  */
 const OPEN_VALUE_WORDS: ReadonlyMap<string, FlowInputParamSummary['type']> = new Map([
     ['json', 'object'],
