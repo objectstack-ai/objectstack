@@ -169,6 +169,7 @@ describe('dogfood: the whole-deployment export round-trips onto a fresh runtime,
   beforeAll(async () => {
     previousRef = process.env[CREDENTIAL_REF];
     process.env[CREDENTIAL_REF] = SECRET;
+    process.env.OS_CONNECTOR_ENV_CREDENTIALS = CREDENTIAL_REF;
 
     const sourceDir = mkdtempSync(join(tmpdir(), 'dogfood-export-bundle-source-'));
     dirs.push(sourceDir);
@@ -209,6 +210,7 @@ describe('dogfood: the whole-deployment export round-trips onto a fresh runtime,
   }, 900_000);
 
   afterAll(() => {
+    delete process.env.OS_CONNECTOR_ENV_CREDENTIALS;
     if (previousRef === undefined) delete process.env[CREDENTIAL_REF];
     else process.env[CREDENTIAL_REF] = previousRef;
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true });

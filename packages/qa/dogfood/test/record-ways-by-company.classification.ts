@@ -82,6 +82,7 @@ export const ROUTES: readonly Family[] = [
       POST /comments/threads/query  PUT /comments/:id/resolution
       GET /attachments/:id/versions  POST /attachments/:id/versions/:number/restore
       GET /storage/files/:fileId  GET /storage/files/:fileId/url  GET /storage/files/:fileId/preview  GET /storage/files/:fileId/preview/url
+      GET /storage/files/:fileId/watermarked
       POST /storage/upload/complete  PUT /storage/upload-links/:token`,
   },
   {

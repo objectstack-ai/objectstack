@@ -15,7 +15,9 @@
 //     step waiting on them;
 //   - the approval's own verbs take a comment and a file as before, a row that
 //     already names the record is edited as before, and what runs because of an
-//     allowed write reads as before.
+//     allowed write reads as before;
+//   - the record page's `readBasis` says for each reader which of the two they
+//     are (#46763), so a page can leave out what these doors refuse.
 //
 // Edits of the record, of its details and of its shares, and share links, are
 // `approval-pending-approver-writes`'s and plugin-security's.
@@ -219,7 +221,7 @@ describe('a step waiting on a person opens the read of the record and the decisi
       ],
     });
     ql = await stack.kernel.getServiceAsync('objectql');
-    for (const who of ['submitter', 'approver']) {
+    for (const who of ['submitter', 'approver', 'delegate']) {
       const token = await stack.signUp(mail(who));
       const id = String((await ql.findOne('sys_user', { where: { email: mail(who) }, ...SYS })).id);
       await ql.insert('sys_user_permission_set', { user_id: id, permission_set: member.name }, SYS);
@@ -403,5 +405,33 @@ describe('a step waiting on a person opens the read of the record and the decisi
     };
     expect(await saw(scenes.review)).toBe('review');
     expect(await saw(scenes.plain)).toBe('nothing');
+  });
+
+  it('[#46763] the page says for each reader what these doors do: only the step, or a right of their own', async () => {
+    people.admin = { token: await stack.signIn(), id: '' };
+    const s = await open('review', 'submitter');
+    const declared = await approver('POST', '/data/sys_approval_delegation', { delegate_id: people.delegate!.id, reason: 'away' });
+    expect(declared.status, declared.raw).toBeLessThan(300);
+    const handedOn = idOf(await call('submitter', 'POST', `/data/${CASE}`, { name: 'away', kind: 'review' }));
+    const reads = async (who: string, object: string, id: string) => {
+      const page = await call(who, 'POST', `/data/${object}/${id}/page`, { readBasis: true });
+      const copy = await call(who, 'POST', `/data/${object}/${id}/clone`, { name: 'copy' });
+      return [page.status, page.json.data?.readBasis, copy.status < 300];
+    };
+    for (const [reader, who, object, id, basis] of [
+      ['the approver', 'approver', CASE, s.rec, 'approval_step'],
+      ['the approver, a line of the record', 'approver', LINE, s.line, 'approval_step'],
+      ['a person the approver handed their steps to', 'delegate', CASE, handedOn, 'approval_step'],
+      ['an approver it is shared with', 'approver', CASE, scenes.shared.rec, 'own'],
+      ['an approver who owns it', 'approver', CASE, scenes.own.rec, 'own'],
+      ['its owner, no step on them', 'submitter', CASE, s.rec, 'own'],
+      ['an administrator', 'admin', CASE, s.rec, 'own'],
+    ] as const) {
+      expect(await reads(who, object, id), reader).toEqual([200, basis, basis === 'own']);
+    }
+    expect((await approver('POST', `/data/${CASE}/${s.rec}/page`, {})).json.data, 'a page that does not ask is told nothing').not.toHaveProperty('readBasis');
+    const decided = await approver('POST', `/approvals/requests/${await requestOn(s.rec)}/approve`, { comment: 'ok' });
+    expect(decided.status, decided.raw).toBe(200);
+    expect(await reads('approver', CASE, s.rec), 'the approver, once they decided').toEqual([404, undefined, false]);
   });
 });

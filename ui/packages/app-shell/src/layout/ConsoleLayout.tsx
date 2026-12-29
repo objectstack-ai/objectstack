@@ -434,11 +434,13 @@ export function ConsoleLayout({
       )}
       rightRail={chatDock.rail}
       branding={
-        activeApp?.branding
+        // The tab title is the app's whether or not it declares a brand; an app
+        // that declares none keeps the theme's own colours.
+        activeApp
           ? {
-              primaryColor: activeApp.branding.primaryColor,
-              accentColor: activeApp.branding.accentColor,
-              favicon: activeApp.branding.favicon,
+              primaryColor: activeApp.branding?.primaryColor,
+              accentColor: activeApp.branding?.accentColor,
+              favicon: activeApp.branding?.favicon,
               title: activeApp.label
                 ? `${resolveKeyedI18nLabel(activeApp.label)} — ${getProductName()}`
                 : undefined,

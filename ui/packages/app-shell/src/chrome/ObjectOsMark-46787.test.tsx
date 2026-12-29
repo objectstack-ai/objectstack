@@ -58,6 +58,14 @@ describe('the product mark (objectstack#46787)', () => {
       'currentColor',
     ]);
   });
+
+  it.each(['full', 'small'] as const)('in one tone the %s mark takes the text color around it and no other', (variant) => {
+    const { container } = render(<ObjectOsMark variant={variant} tone="mono" />);
+    const svg = container.querySelector('svg')!;
+    expect(svg.outerHTML).not.toMatch(/#[0-9a-f]{6}|dark:/i);
+    const ink = [...svg.querySelectorAll('path, ellipse')].map((shape) => shape.getAttribute('fill') ?? shape.getAttribute('stroke'));
+    expect(new Set(ink)).toEqual(new Set(['currentColor']));
+  });
 });
 
 describe('the head of the home’s menu', () => {

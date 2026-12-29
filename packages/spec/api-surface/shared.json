@@ -136,6 +136,7 @@
     "renderDiffMessage (function)",
     "resilientFetch (function)",
     "safeParsePretty (function)",
+    "shownCredentialReference (function)",
     "singularToPlural (function)",
     "strictUnknownKeyError (function)",
     "suggestFieldType (function)",

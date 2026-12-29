@@ -688,6 +688,7 @@ export type {
 
 export {
   validateObjectReferences,
+  FIELD_TARGET_OUTSIDE_CLOSURE,
   OBJECT_REFERENCE_UNKNOWN,
   OBJECT_REFERENCE_UNREGISTERED_PLATFORM,
 } from './validate-object-references.js';
@@ -1703,7 +1704,7 @@ export type { UserTextEntry, UserTextParams } from './finding-user-text.js';
 // `runtime.ts`'s header carries the measurement and what the narrowing buys.
 export {
   buildRuntimeWriteSnapshots,
-  EXTENSION_FIELD_TARGET_CLOSURE_JUDGED,
+  fieldTargetsOutsideClosure,
   narrowObjectsToPackageClosure,
   resolvePackageClosure,
   runRuntimeAuthoringRules,
