@@ -329,7 +329,8 @@ measure stays as it is. The widget or the query sets `dateGranularity`:
   refused with `400 DATASET_INVALID`: choose a larger bucket size, a shorter
   period or fewer groups.
 - The date without a bucket size, or in two columns at once, is refused with
-  `400 DATASET_INVALID`.
+  `400 DATASET_INVALID`. So is a `compareTo` that names a second dimension on the
+  same date: compare on the one the balance is grouped by.
 
 ### A sum with the opposite sign
 

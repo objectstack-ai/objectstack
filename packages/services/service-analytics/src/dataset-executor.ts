@@ -2208,6 +2208,16 @@ export class DatasetExecutor {
     // the buckets of both.
     const shiftsBalances = buckets.of !== undefined
       && cubeMemberColumn(compiled.cube, buckets.of.axis.dimension) === cubeMemberColumn(compiled.cube, dimension);
+    // Under another name for that date the buckets are not aligned to the shifted
+    // window: a movement reads 0 there, a balance would read a wrong figure.
+    if (buckets.of && shiftsBalances && buckets.of.axis.dimension !== dimension) {
+      const { axis, columns } = buckets.of;
+      throw datasetInvalidError(
+        `[dataset-executor] Balance measure${columns.length > 1 ? 's' : ''} ${columns.map((c) => `"${c.measure}"`).join(', ')} of dataset `
+        + `"${compiled.cube.name}" cannot be compared over "${dimension}" while the selection is split by "${axis.dimension}": the two are `
+        + `one date. Split by "${dimension}", or name "${axis.dimension}" in \`compareTo\` and in the period.`,
+      );
+    }
     if (buckets.of && shiftsBalances) {
       const columns = buckets.of.columns.map((c) => ({ ...c, name: c.measure }));
       fillBalances(sub.rows, { ...buckets.of, columns }, keys, BUCKET_CALENDAR, compiled.cube.name);

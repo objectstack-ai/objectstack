@@ -176,6 +176,15 @@ function sameNumbersEverywhere(ask: Ask) {
     expect(months.rows.map((r: any) => Number(r.closing__compare))).toEqual([150, 165]);
   });
 
+  it('compared under the name it is grouped by, a second name of the date answers', async () => {
+    const { rows } = await ask({
+      measures: ['closing'], dimensions: ['posted_again'], dateGranularity: 'month',
+      timeDimensions: [{ dimension: 'posted_again', dateRange: ['2026-04-01', '2026-04-30'] }],
+      compareTo: { kind: 'previousPeriod', dimension: 'posted_again' },
+    });
+    expect(cells(rows, ['posted_again', 'closing', 'closing__compare'])).toEqual([['2026-04', 168, 165]]);
+  });
+
   it('compared on another date, both columns are filled over the same buckets', async () => {
     const { rows } = await ask({
       measures: ['closing'], ...monthly,
@@ -196,6 +205,9 @@ function sameNumbersEverywhere(ask: Ask) {
     ['the date in two columns', { dimensions: ['posted', 'posted_again'], dateGranularity: 'month', ...spring }, /"posted" and "posted_again"/],
     ['balances on two grouped dates', { measures: ['closing', 'closing_other'], dimensions: ['posted', 'other'], dateGranularity: 'month' }, /two dates/],
     ['a period that is not one', { ...monthly, runtimeFilter: { posted: { $ne: '2026-03-01' } } }, /closing/],
+    ['a comparison over another name of the grouped date', {
+      dimensions: ['posted_again'], dateGranularity: 'month', ...between('2026-04-01', '2026-04-30'), compareTo: { kind: 'previousPeriod', dimension: 'posted' },
+    }, /cannot be compared over "posted" while the selection is split by "posted_again"/],
     ['a grid too large', { ...monthlyByItem, dateGranularity: 'day', ...between('1500-01-01', '2026-12-31') }, /larger bucket size/],
   ])('refuses %s', async (_name, selection, message) => {
     await expect(ask({ measures: ['closing'], ...selection })).rejects.toMatchObject({
