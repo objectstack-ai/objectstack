@@ -833,10 +833,15 @@ afterAll(async () => {
   for (const [name, value] of Object.entries(envBefore)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
 });
 
-const VERBS: ReadonlyArray<[string, Ways, Verb]> = [
-  ['read', READS, 'read'], ['change', CHANGES, 'change'], ['remove', REMOVES, 'remove'], ['give away', GIVES, 'give'], ['make', MAKES, 'make'], ['move', MOVES, 'move'],
+/** One case for each kind of question, in parts of at most 24 ways, so that a slow machine still ends each within its limit. */
+const verbs = (reads: Ways) => ([
+  ['read', reads, 'read'], ['change', CHANGES, 'change'], ['remove', REMOVES, 'remove'], ['give away', GIVES, 'give'], ['make', MAKES, 'make'], ['move', MOVES, 'move'],
   ['read, by an agent', AGENT_READS, 'read'], ['change, by an agent', AGENT_CHANGES, 'agent change'], ['remove, by an agent', AGENT_REMOVES, 'agent change'],
-];
+] as Array<[string, Ways, Verb]>).flatMap(([name, ways, verb]) => {
+  const all = Object.entries(ways);
+  const parts = Array.from({ length: Math.ceil(all.length / 24) }, (_, i) => Object.fromEntries(all.slice(i * 24, (i + 1) * 24)));
+  return parts.map((part, i): [string, Ways, Verb] => [parts.length > 1 ? `${name}, part ${i + 1}` : name, part, verb]);
+});
 
 describe('the list is closed', () => {
   const twice = (names: string[]) => names.filter((name, i) => names.indexOf(name) !== i);
@@ -878,7 +883,7 @@ describe('the list is closed', () => {
 });
 
 describe('two companies: every way gives what the rule gives', () => {
-  it.each(VERBS)('%s', (_name, ways, verb) => agree(ways, verb), LIMIT);
+  it.each(verbs(READS))('%s', (_name, ways, verb) => agree(ways, verb), LIMIT);
 });
 
 describe('one company: every way answers as in an organization without companies', () => {
@@ -892,7 +897,7 @@ describe('one company: every way answers as in an organization without companies
   });
   // A unit that stops being the only company is told of none, so there is nothing to count.
   const { 'a unit that is no company any more': _, ...reads } = READS;
-  it.each(VERBS)('%s', (_name, ways, verb) => agree(ways === READS ? reads : ways, verb), LIMIT);
+  it.each(verbs(reads))('%s', (_name, ways, verb) => agree(ways, verb), LIMIT);
 });
 
 describe('no door is on the list as asked and was not gone through', () => {
