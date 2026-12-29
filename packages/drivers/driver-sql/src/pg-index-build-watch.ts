@@ -107,6 +107,8 @@ export class IndexBuildClock {
 
 type Run = (sql: string, bindings?: readonly unknown[]) => Promise<unknown>;
 
+// `pg_blocking_pids` stops the server's lock manager for a moment. Inside `array(select …)` it is an InitPlan,
+// asked once a reading and only for a build that waits; written plainly it is asked once per session.
 const SAMPLE_SQL = `
   select a.wait_event_type, a.wait_event, p.phase, p.blocks_done, p.tuples_done, p.lockers_done,
          (select count(*) from pg_stat_activity w
@@ -116,7 +118,7 @@ const SAMPLE_SQL = `
     left join pg_stat_progress_create_index p on p.pid = a.pid
     left join lateral (
       select s.pid, s.application_name, s.xact_start from pg_stat_activity s
-       where a.wait_event_type = 'Lock' and s.pid = any (pg_blocking_pids(a.pid))
+       where a.wait_event_type = 'Lock' and s.pid = any (array(select unnest(pg_blocking_pids(a.pid))))
        order by s.xact_start nulls last limit 1) b on true
    where a.pid = ? and a.state = 'active'`;
 

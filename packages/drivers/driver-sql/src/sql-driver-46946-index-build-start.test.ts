@@ -234,6 +234,33 @@ function declareStarts(cell: DialectCell): void {
       expect(await Promise.all(names.map(validity))).toEqual([true, true, true]);
     }, 60_000);
 
+    it('a boot that applies drift entries (`bootRun`) keeps the window, and waits as a boot', async () => {
+      const driver = new SqlDriver(cell.config() as any);
+      drivers.push(driver);
+      (driver as any).logger = { info() {}, warn() {}, error() {}, debug() {} };
+      const state = (driver as any).concurrentIndexState;
+      const armed: unknown[] = [];
+      (driver as any).knex.on('query', (q: any) => {
+        if (/set_config\('lock_timeout'/.test(q.sql) && q.bindings[0] !== '0') armed.push(q.bindings[0]);
+      });
+      const entriesFor = (key: string) =>
+        (driver as any).detectTableDrift(JOB, objectOf(JOB).fields, objectOf(JOB, [key]).indexes);
+
+      state.bootRun = true;
+      state.deferredBy = 'an index of this start';
+      state.deferredUntil = Date.now() + 60_000;
+      expect(await driver.applyMigrationEntries(await entriesFor('stage'))).toMatchObject({ applied: [], skipped: [{}] });
+      expect(state.deferredBy).toBe('an index of this start');
+      expect(armed).toEqual([]);
+
+      state.deferredBy = null;
+      expect((await driver.applyMigrationEntries(await entriesFor('stage'))).applied).toHaveLength(1);
+      state.bootRun = false;
+      expect((await driver.applyMigrationEntries(await entriesFor('code'))).applied).toHaveLength(1);
+      expect(armed).toEqual([`${BOOT_LOCK_WAIT_MS}ms`, `${state.lockWaitMs}ms`]);
+      expect(state.lockWaitMs).toBeGreaterThan(BOOT_LOCK_WAIT_MS);
+    }, 60_000);
+
     it('a build whose answer never comes still ends the start', async () => {
       await makeSlow(1);
       // A network that keeps the connection open and drops what comes back on

@@ -1941,10 +1941,12 @@ export async function relaxDeclaredNotNull(this: Pick<SchemaSyncHost, 'applyMigr
  * #31901: an operator's run waits for itself. It closes the concurrent index
  * builds' deferral window an earlier sync opened (`ConcurrentIndexDeferral`)
  * at entry, unconditionally, then applies the entries. Its own builds wait an
- * operator's bound, not a boot's (`lockWaitBoundMs`).
+ * operator's bound, not a boot's (`lockWaitBoundMs`). A boot that calls this
+ * door says so (`bootRun`, #46946) and is treated as the boot's own reconcile.
  */
 export async function applyMigrationEntries(this: Pick<SchemaSyncHost, 'applyDriftOpInPlace' | 'applyIndexDriftOp' | 'assertSchemaMutable' | 'concurrentIndexState' | 'dialectName' | 'isSqlite' | 'logger' | 'rebuildSqliteTablePatched'>, entries: ManagedDriftEntry[], opts: { allowDestructive?: boolean } = {}): Promise<{ applied: ManagedDriftEntry[]; skipped: ManagedDriftEntry[] }> {
   const state = this.concurrentIndexState;
+  if (state.bootRun) return applyMigrationEntriesKeepingDeferral.call(this, entries, opts);
   clearConcurrentIndexDeferral(state);
   state.operatorRun = true;
   try {

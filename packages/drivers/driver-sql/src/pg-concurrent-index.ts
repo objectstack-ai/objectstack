@@ -151,6 +151,7 @@ export async function invalidIndexNames(
  *   - An operator's explicit run (`flushDeferredSchemaDdl`, the public
  *     `applyMigrationEntries`) closes it at entry ({@link clearConcurrentIndexDeferral}),
  *     so the run waits for itself instead of inheriting an earlier deferral.
+ *     With `bootRun` set, `applyMigrationEntries` is a boot's and leaves it open.
  */
 export interface ConcurrentIndexDeferral {
   /** The index whose timed-out build opened the window, or `null` when it is closed. */
@@ -161,6 +162,13 @@ export interface ConcurrentIndexDeferral {
   lockWaitMs: number;
   /** An operator's `applyMigrationEntries` is running. */
   operatorRun?: boolean;
+  /**
+   * `applyMigrationEntries` is called by a boot, with nobody at a terminal: it
+   * keeps the window and waits a boot's bound. ⚠️ The CLI's artifact boot gate
+   * sets it by this name, and reads `deferredBy` and `deferredUntil`
+   * (`packages/cli/src/utils/artifact-boot-migration.ts`).
+   */
+  bootRun?: boolean;
   /** The time this driver's builds were under way; absent until the first one. */
   clock?: IndexBuildClock;
   /**
