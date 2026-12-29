@@ -15,6 +15,8 @@
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { SysBusinessUnit, SysBusinessUnitMember } from '@objectstack/platform-objects/identity';
+import { askedByAWrite } from '@objectstack/core';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { ShareLinkService, SysRecordShare, SysShareLink } from '@objectstack/plugin-sharing';
 import { defaultPermissionSets } from './objects/index.js';
 import { DEFAULT_ORGANIZATION_ID } from './default-organization.testkit.js';
@@ -272,5 +274,69 @@ describe('a step on a record opens its read, and no change of its shares and lin
         expect(await stored(waiting, CASE), `${right}: ${what}: stored`).toEqual(await stored(none, CASE));
       }
     }
+  });
+});
+
+describe('[#46763] what lets the caller read a record: the answer the write doors give, in one word', () => {
+  /** Every read that reaches the database while `run` runs. */
+  const reads = async <T,>(run: () => Promise<T>) => {
+    const spies = (['find', 'findOne', 'count', 'aggregate', 'execute'] as const)
+      .filter((verb) => typeof (SqlDriver.prototype as any)[verb] === 'function')
+      .map((verb) => vi.spyOn(SqlDriver.prototype as any, verb));
+    const value = await run();
+    const asked = spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+    spies.forEach((spy) => spy.mockRestore());
+    return { value, asked };
+  };
+
+  for (const [scene, record, ctx] of SCENES) {
+    it(`${scene}: only the step, for the record and for its line`, async () => {
+      const h = await boot(['d_review']);
+      expect(await h.security.getRecordReadBasis(record, 'd_review', ctx)).toBe('approval_step');
+      expect(await h.security.getRecordReadBasis(lineOf(record), 'l_review_1', ctx)).toBe('approval_step');
+      expect(await h.security.getRecordReadBasis(record, 'd_own', ctx), 'another record, which is theirs').toBe('own');
+    });
+  }
+
+  it('an approver whose sets grant neither the object nor its line: only the step, for both', async () => {
+    const h = await boot(['d_review']);
+    expect(await h.security.getRecordReadBasis(CASE, 'd_review', context(NOTHING))).toBe('approval_step');
+    expect(await h.security.getRecordReadBasis(lineOf(CASE), 'l_review_1', context(NOTHING))).toBe('approval_step');
+  });
+
+  for (const [right, key, ctx] of [
+    ['they own it', 'own', context(EVERY_ROW)],
+    ['it is shared with them', 'shared', context(EVERY_ROW)],
+    ['they hold View All', 'review', context(VIEW_ALL)],
+    ['it is a record of the company their post is in', 'review', atPostIn(EAST)],
+  ] as const) {
+    it(`a step waits on them and ${right}: a right of their own`, async () => {
+      const h = await boot([`d_${key}`]);
+      expect(await h.security.getRecordReadBasis(CASE, `d_${key}`, ctx)).toBe('own');
+      expect(await h.security.getRecordReadBasis(lineOf(CASE), `l_${key}_1`, ctx)).toBe('own');
+    });
+  }
+
+  it('reads nothing for a caller no step waits on, or for a record none waits on, and one row where one does', async () => {
+    const [waiting, none] = [await boot(['d_review']), await boot([])];
+    const ctx = context(EVERY_ROW);
+    await none.security.getRecordReadBasis(CASE, 'd_own', ctx); // what a first call of the plugin itself loads
+    await waiting.security.getRecordReadBasis(CASE, 'd_own', ctx);
+    for (const [what, h, object, id] of [
+      ['no step waits on them', none, CASE, 'd_own'],
+      ['no step waits on them, a line', none, lineOf(CASE), 'l_own_1'],
+      ['a step waits on another record', waiting, CASE, 'd_own'],
+    ] as const) {
+      expect(await reads(() => h.security.getRecordReadBasis(object, id, ctx)), what).toEqual({ value: 'own', asked: 0 });
+    }
+    const alone = await reads(() => askedByAWrite(() => waiting.engine.findOne(CASE, { where: { id: 'd_review' }, context: ctx })));
+    expect(alone.asked, 'the scene: a read by id reaches the database').toBeGreaterThan(0);
+    expect(await reads(() => waiting.security.getRecordReadBasis(CASE, 'd_review', ctx))).toEqual({ value: 'approval_step', asked: alone.asked });
+  });
+
+  it('a failing database is no answer: it rejects, and is never read as "only the step"', async () => {
+    const h = await boot(['d_review']);
+    vi.spyOn(h.plugin as any, 'readRowById').mockRejectedValue(new Error('the database is away'));
+    await expect(h.security.getRecordReadBasis(CASE, 'd_review', context(EVERY_ROW))).rejects.toThrow('the database is away');
   });
 });

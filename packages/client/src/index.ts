@@ -6611,7 +6611,8 @@ export class ObjectStackClient {
     },
 
     /**
-     * Get the PDF preview of an Office file (docx, xlsx, pptx, doc, xls, ppt).
+     * Get the PDF preview of an Office file (Word, Excel, PowerPoint,
+     * OpenDocument, RTF or WPS Office).
      * Gated exactly as {@link getDownloadUrl}. The server converts the file in
      * the background and never holds the request, so the answer is one of two:
      *
@@ -9455,6 +9456,8 @@ export class ObjectStackClient {
      * state and its data lock (`request.dataLock`, the answer of
      * `data.getRecordLock`, #38995), in one round trip. Each part is the answer of the read it replaces
      * for the same caller; a part whose read refused carries `error` instead.
+     * `request.readBasis` asks what lets the caller read the record at all: a
+     * right of their own, or only a pending approval step that waits on them.
      * A record that is absent or that the caller cannot read rejects with the
      * record read's 404.
      */

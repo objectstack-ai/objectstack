@@ -290,11 +290,23 @@ the container layer ([When the three are not set](#when-the-three-are-not-set)).
 ## File preview (Word, Excel, PowerPoint)
 
 Images, PDF, text and CSV attachments preview in the page with nothing to set up.
-Office files (docx, xlsx, pptx, doc, xls, ppt) preview only when you run a
-converter next to the app: the server sends the file to
+Office files preview only when you run a converter next to the app: the server sends the file to
 [Gotenberg](https://gotenberg.dev) (LibreOffice inside), keeps the PDF it gets
 back, and the console shows that PDF. The PDF is made on the first preview and
 reused after that.
+
+| Files | Extensions |
+|:---|:---|
+| Word | `docx`, `doc`, `docm`, `dotx` |
+| Excel | `xlsx`, `xls`, `xlsm`, `xltx` |
+| PowerPoint | `pptx`, `ppt`, `pptm`, `potx`, `ppsx`, `pps` |
+| OpenDocument | `odt`, `ods`, `odp` |
+| Rich text | `rtf` |
+| WPS Office | `wps`, `et`, `dps` |
+
+A macro-enabled file is shown as pages only. WPS files get LibreOffice's own
+reading of the format, so the layout can differ from what WPS Office shows; the
+download is always the original file.
 
 **Without a converter the app works exactly as before: an Office file is
 download only.** Nothing ships the converter for you, and the scaffold's
@@ -309,9 +321,9 @@ download only.** Nothing ships the converter for you, and the scaffold's
 | `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD` | — | Basic Auth password the converter expects. |
 | `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | `30` | Largest file sent for conversion, in MiB. A larger file stays download only. |
 | `OS_STORAGE_PREVIEW_MAX_PAGES` | `50` | Pages converted per file. Conversion time follows the page count, not the file size. |
-| `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS` | `1000` | Rows of each sheet an `.xlsx` preview converts. A longer sheet is converted from a copy cut to these rows, and the preview says so. |
-| `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | `10000` | Rows of a whole `.xlsx` workbook a preview converts, across its sheets in the order of their part numbers (`sheet1.xml`, `sheet2.xml`, …), not tab order. |
-| `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | `25` | How long the app waits for one conversion. Keep it **below** the converter's `--api-timeout`: the converter answers its own timeout and a full queue with the same `503`, so the app's deadline must fire first for a slow file to be recorded as too slow rather than retried as busy. This is the real backstop: even with the page cap, LibreOffice may lay out the whole document before it exports the first pages, so a very long document ends here and stays download only. An `.xlsx` is cut to its first rows first (the two row settings), so a long sheet previews. |
+| `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS` | `1000` | Rows of each sheet an `.xlsx`, `.xlsm` or `.xltx` preview converts. A longer sheet is converted from a copy cut to these rows, and the preview says so. |
+| `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | `10000` | Rows of a whole `.xlsx`, `.xlsm` or `.xltx` workbook a preview converts, across its sheets in the order of their part numbers (`sheet1.xml`, `sheet2.xml`, …), not tab order. |
+| `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | `25` | How long the app waits for one conversion. Keep it **below** the converter's `--api-timeout`: the converter answers its own timeout and a full queue with the same `503`, so the app's deadline must fire first for a slow file to be recorded as too slow rather than retried as busy. This is the real backstop: even with the page cap, LibreOffice may lay out the whole document before it exports the first pages, so a very long document ends here and stays download only. An `.xlsx`, `.xlsm` or `.xltx` is cut to its first rows first (the two row settings), so a long sheet previews. |
 
 Set all three of URL, username and password, or none. A URL with credentials in
 it (`http://user:pass@…`), a URL that is not `http(s)`, or only one of username

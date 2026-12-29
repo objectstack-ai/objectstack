@@ -23,11 +23,8 @@ export const entry: SemanticMigration = {
     + 'the console stopped reading the authored override, and the line grid stamps the field it '
     + 'derives from the child object whatever the entry says. What the conversion cannot decide is '
     + 'where the line order lives. An entry whose key named a field the derivation does not pick — '
-    + 'a name outside that list, or a second sort-named field after the first — saves its line '
-    + 'order into the derived field instead, or nowhere when the child object has none. An entry '
-    + 'that names `relationshipField` and at least one column and gives every column a `type` is '
-    + 'kept exactly as authored: no child schema is loaded for it, so no line position is stamped '
-    + 'and a drag-reorder is not saved, before and after the upgrade alike.',
+    + 'a name outside that list, a field of another type than number, or a second one after the first — saves its line '
+    + 'order into the derived field instead, or nowhere when the child object has none.',
   acceptanceCriteria: 'No `object-master-detail-form` detail entry carries `sortField`; the props '
     + 'lint reports one with the prescription. For each entry that had set it, the child object '
     + 'declares the field the line order is kept in under one of the derived names, and after a '

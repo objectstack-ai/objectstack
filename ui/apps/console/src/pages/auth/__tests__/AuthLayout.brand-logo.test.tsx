@@ -3,10 +3,10 @@
 /**
  * The sign-in page's brand mark with an uploaded logo.
  *
- * An uploaded logo is drawn at the glyph tile's 36 px height with its width
+ * An uploaded logo is drawn at the product mark's 36 px height with its width
  * following its own aspect ratio, capped at 160 px, so a 4:1 wordmark comes out
  * 144 × 36 instead of a thin strip squeezed into the 36 px square, and a square
- * logo stays a 36 px square. With no logo, the default glyph tile is unchanged.
+ * logo stays a 36 px square. With no logo, the product's own mark is drawn.
  *
  * jsdom lays nothing out and loads no image, so these pins hold the sizing
  * classes and the structure; the rendered result at 4:1 and 1:1 is shown in the
@@ -69,22 +69,22 @@ describe('AuthLayout — an uploaded logo keeps the target height at any aspect 
     const tile = screen.getByTestId('auth-brand-tile');
     expect(tile.contains(logo)).toBe(true);
     const tileClasses = classesOf(tile);
-    // The fixed square and the coloured chip are the glyph tile's, not the logo's.
-    expect(tileClasses).not.toContain('w-9');
+    // The fixed square is the product mark's, not the logo's.
+    expect(tileClasses).not.toContain('size-9');
+    expect(tile.querySelector('[data-objectos-mark]')).toBeNull();
     expect(tileClasses).not.toContain('bg-primary');
     expect(tileClasses).not.toContain('overflow-hidden');
   });
 });
 
-describe('AuthLayout — no logo keeps the default glyph tile', () => {
-  it('draws the 36 px --primary square with the stack glyph', () => {
+describe('AuthLayout — no logo draws the product’s own mark', () => {
+  it('draws it bare at 36 px, in full', () => {
     renderLayout();
 
     const tile = screen.getByTestId('auth-brand-tile');
-    expect(classesOf(tile)).toEqual(
-      expect.arrayContaining(['h-9', 'w-9', 'rounded-xl', 'bg-primary', 'text-primary-foreground']),
-    );
-    expect(tile.querySelector('svg')).not.toBeNull();
+    expect(classesOf(tile)).toContain('size-9');
+    expect(classesOf(tile)).not.toContain('bg-primary');
+    expect(tile.querySelector('[data-objectos-mark="full"]')).not.toBeNull();
     expect(screen.queryByTestId('auth-brand-logo')).toBeNull();
   });
 });

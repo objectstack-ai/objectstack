@@ -266,6 +266,25 @@ export interface EngineFilterJudgementOptions {
      * placeholder to `null`.
      */
     context?: BaseEngineOptions['context'];
+    /**
+     * Object definitions to judge with in place of the registry's of the same
+     * name: what those objects will be once a write that has not landed yet
+     * lands. The metadata publish gate states the objects a write creates or
+     * changes, so a row rule is judged against the field map it will run on,
+     * not the one being replaced (or against none, for a new object).
+     *
+     * Each is taken as the caller states it; the engine adds only the system
+     * columns a registration injects and a `tree` field's reference to its own
+     * object. A published extension of the object is NOT laid over it here: the
+     * caller states the fields the object will be served with. The judged object
+     * and every object a relation condition reaches are looked up here first and
+     * in the registry after, so an object not stated is judged exactly as
+     * without this option. Nothing is registered. An entry that carries no name
+     * is ignored. The driver verdict is not judged for a stated object the
+     * registry does not know or holds on another datasource: where it will be
+     * routed is not known yet.
+     */
+    objects?: readonly ServiceObject[];
 }
 
 /**
@@ -384,8 +403,9 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * - **What it judges is the engine's own admission.** Refusals that sit
      *   below it are not judged: a driver's own refusals, hooks, and the predicates
      *   middleware composes after admission (RLS, sharing, tenant scope).
-     *   The judge sees the object's declared field map from the registry. For
-     *   an object the registry does not know, the field-map doors answer
+     *   The judge sees the object's declared field map: the one the caller
+     *   states in {@link EngineFilterJudgementOptions.objects}, else the
+     *   registry's. For an object neither knows, the field-map doors answer
      *   nothing and the schema-free doors still judge. Execution refuses such
      *   an object before admission (`OBJECT_NOT_FOUND`, 404): that answer is
      *   about the object, not the filter, and is not this member's verdict.

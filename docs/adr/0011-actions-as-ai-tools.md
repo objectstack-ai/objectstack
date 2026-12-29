@@ -453,6 +453,42 @@ the same change as this addendum; the 2026-11-07 amendment below brought in a th
 > write of `active: true` is the mint), so provisioning resumes only by minting a new one. The lists
 > below are the amended record.
 
+> Amended (2026-12-29, card [#45768](https://github.com/objectstack-ai/objectstack/issues/45768) — PR
+> [#46548](https://github.com/objectstack-ai/objectstack/pull/46548), merge `37370d5b28`; the maintainer's
+> ruling of 2026-12-28, as that PR's `Ruling-ref:` line records it, verbatim:
+> 「助手邀请成员、改组织信息前，要不要先请人确认？ 同意。」): bucket E's cell says "confirmation is the
+> author's choice (none is declared today)". Six of the nineteen E actions now declare it: `invite_user` on
+> each of `sys_user`, `sys_invitation`, `sys_organization` and `sys_member` (one name, which the E list
+> counts once for each object), `sys_organization.update_organization` and
+> `sys_organization.rename_organization`. Each declares
+> `ai: { exposed: true, description, requiresConfirmation: true }`. The bucket leaves that choice to the
+> author, and for these six the ruling quoted above made it: taking the flag off one of them would reverse
+> that ruling. The six stay in E, no action moves, and the bucket's test and the counts
+> (H 24 / C 18 / E 19) are unchanged. A call of one of the six meets the gate a C action meets: the gate
+> reads the declared flag and no bucket (`packages/runtime/src/action-execution.ts#aiDoorConfirmation`),
+> and it answers as the Notes of 2026-11-15 and 2026-12-17 under
+> [Confirmation](#confirmation-hitl-approval-queue) record. Over the MCP `run_action` tool the caller's own
+> `confirm` does not count, and a call that carries it is refused, on these six as on every action
+> (`packages/mcp/src/mcp-http-tools.ts#RETIRED_CONFIRMATION_MEMBER`). Where the client and the door allow
+> it, the person the call runs as is asked in their client: on their accept the call goes on to its
+> dispatch, where the checks after confirmation still answer
+> (`packages/runtime/src/action-dispatch.ts#runResolvedAction`,
+> `packages/runtime/src/action-execution.ts#apiForwardCredentialRefusal`), and any other
+> answer is refused `428`. Where they do not, the call is handed to that person and answered
+> `status: 'pending_confirmation'`
+> (`packages/runtime/src/action-execution.ts#handOffActionConfirmation`); on a host that registers no
+> pending-confirmation service it is refused `428` with
+> `details.reason: 'no_confirmation_service'` instead. An AI service account acting for itself is refused
+> `428` whatever it sends. The addendum's paragraph "How the declarations reach an agent" and its last
+> paragraph name only "a C action" at this gate, and have it refused `428` until the call carries
+> `confirm: true`, or "is confirmed". The Note of 2026-12-17 marks both superseded on what the two MCP
+> tools run, and they stay so. This note adds one thing to them: the gate they name stands before these six
+> declarations as it stands before a C action. Where that last paragraph, "Declared is not yet runnable
+> for an OAuth-connected agent", speaks of the forward, the `401` and #28178, it is out of step since
+> [ADR-0090](./0090-permission-model-v2-concept-convergence.md#amendment-2026-10-31-28367--the-agent-forward-credential-rule-5-ruled)
+> D10 rule 5 (2026-10-31), where the forward's credential rule stands. Every other E declaration is
+> exposed by plain declaration, as before.
+
 **H — human-only (24):** `sys_user.impersonate_user` · `sys_user.set_user_password` ·
 `sys_user.create_user` · `sys_user.delete_my_account` · `sys_user.change_my_password` ·
 `sys_user.change_my_email` · `sys_user.disable_two_factor` · `sys_user.generate_backup_codes` ·

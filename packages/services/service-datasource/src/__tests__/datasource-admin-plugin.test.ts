@@ -11,6 +11,7 @@ vi.mock('@objectstack/driver-memory', () => ({}));
 import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import type { IDatasourceAdminService, IDatasourceDriverFactory } from '../contracts/index.js';
 import type { DatasourceAdminService } from '../datasource-admin-service.js';
+import type { DatasourceConnectionService } from '../datasource-connection-service.js';
 import {
   DatasourceAdminServicePlugin,
   type DatasourceAdminServicePluginOptions,
@@ -67,6 +68,7 @@ async function boot(opts: DatasourceAdminServicePluginOptions & {
     ...(opts.services ?? {}),
   };
   let registered: IDatasourceAdminService | undefined;
+  let connection: DatasourceConnectionService | undefined;
   const ctx: any = {
     getService: (name: string) => {
       if (name in services) return services[name];
@@ -74,6 +76,7 @@ async function boot(opts: DatasourceAdminServicePluginOptions & {
     },
     registerService: (name: string, svc: unknown) => {
       if (name === 'datasource-admin') registered = svc as IDatasourceAdminService;
+      if (name === 'datasource-connection') connection = svc as DatasourceConnectionService;
     },
     trigger: async () => {},
     logger: { warn() {}, info() {} },
@@ -82,7 +85,7 @@ async function boot(opts: DatasourceAdminServicePluginOptions & {
   const { services: _omit, ...pluginOpts } = opts;
   const plugin = new DatasourceAdminServicePlugin(pluginOpts);
   await plugin.init(ctx);
-  return { service: registered!, registry, metadata, plugin, ctx };
+  return { service: registered!, connection: connection!, registry, metadata, plugin, ctx };
 }
 
 /** A driver factory whose handle records connect/ping/disconnect calls. */
@@ -719,6 +722,18 @@ describe('DatasourceAdminServicePlugin: runtime datasource durability', () => {
       expect(b.builtFor('meta_none').map((s) => s.config)).toEqual([{ host: 'h1', database: 'db' }]);
       expect(b.builtFor('meta_code').map((s) => s.config)).toEqual([{ host: 'h2', database: 'db' }]);
       await expect(b.service.updateDatasource('meta_code', { label: 'Edited here' })).resolves.toMatchObject({ origin: 'runtime' });
+    });
+
+    it('[#46597] the admin list reports a failed Test, and a passed one takes it back', async () => {
+      const b = await host();
+      b.data.rows.push(metaRow('wh', { label: 'Warehouse', ...pg('h1') }));
+      await b.metaDoorWrote('wh', 'active');
+      expect((await b.listed('wh'))?.status).toBe('ok');
+
+      b.connection.recordTest('wh', 'server closed the connection');
+      expect(await b.listed('wh')).toMatchObject({ status: 'error', statusReason: 'server closed the connection' });
+      b.connection.recordTest('wh');
+      expect((await b.listed('wh'))?.status).toBe('ok');
     });
 
     it('a /meta edit rebuilds the pool from the new row; a /meta delete leaves this door and evicts the pool', async () => {

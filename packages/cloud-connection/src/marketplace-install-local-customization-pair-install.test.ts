@@ -95,6 +95,10 @@ function exportedPair(extra: Record<string, unknown> = {}): Record<string, unkno
 }
 
 interface MountOptions {
+    /** [#46731] The undo of what was written fails with this. */
+    undoFails?: Error;
+    /** [#46731] The protocol can edit a package's manifest. */
+    editsManifests?: boolean;
     /** `ensureCustomizationPackage`'s answer, or a throw. */
     ensure?: (request: any) => Promise<any>;
     /** `saveMetaItem`, per call. */
@@ -140,7 +144,10 @@ async function mount(dir: string, opts: MountOptions = {}) {
         const refused = opts.judge?.(request, earlier);
         return refused ? { accepted: false, missingGrantObjects: [], missingGrantObjectsAlone: false, ...refused } : { accepted: true };
     });
-    const undo = vi.fn(async (_trail: { actor?: string; message: string }) => ({ restored: [], removed: [], notUndone: [], leftBehind: [], ...opts.undo }));
+    const undo = vi.fn(async (_trail: { actor?: string; message: string }) => {
+        if (opts.undoFails) throw opts.undoFails;
+        return { restored: [], removed: [], notUndone: [], leftBehind: [], ...opts.undo };
+    });
     standInSaves({
         undo, keptItems: opts.keptItems ?? (async () => []), addedByOthers: opts.addedByOthers ?? (async () => []),
         afterPackageDeleted: async () => opts.afterPackageDeleted ?? [],
@@ -191,7 +198,14 @@ async function mount(dir: string, opts: MountOptions = {}) {
                     (type === 'permission' ? platformSets.find((set) => set.name === name) : undefined),
             },
         }, INSTALLER),
-        protocol: opts.noDoors ? {} : { ensureCustomizationPackage, ensureOrganizationCustomizationPackage, saveMetaItem, deletePackage },
+        protocol: opts.noDoors ? {} : {
+            ensureCustomizationPackage, ensureOrganizationCustomizationPackage, saveMetaItem, deletePackage,
+            ...(opts.editsManifests ? {
+                updatePackage: async ({ packageId, patch }: { packageId: string; patch: Record<string, unknown> }) => {
+                    packages[packageId] = { manifest: { ...packages[packageId].manifest, ...patch } };
+                },
+            } : {}),
+        },
     };
     if (opts.platformSets) {
         // Beside the installer's own set, which the fixture's reader resolves.
@@ -229,6 +243,7 @@ async function mount(dir: string, opts: MountOptions = {}) {
         deletePackage,
         undo,
         logger,
+        packages,
         ledgerHas: (id: string) => new LocalManifestSource(dir).read(id).entry !== null,
     };
 }
@@ -766,6 +781,30 @@ describe('install-local — a pair item whose write fails after a clean check an
         expect(message).toContain('was removed again');
         expect(message).toContain('the database table of object \'showcase_task\' stays there');
         expect(details.undone).toEqual({ restored: [], removed: [], notUndone: [], leftBehind: [expect.objectContaining({ name: 'showcase_task', what: 'columns' })] });
+    });
+
+    it('[#46731] the dependencies a refused file declared are taken back, and nobody else\'s, also when the undo itself fails', async () => {
+        const OTHER = 'com.example.depots', THEIRS = 'com.example.yards';
+        const manifestOf = (id: string, more = {}) => ({ manifest: { id, version: '1.0.0', ...more } });
+        for (const failing of [{}, { undoFails: new Error('disk full') }]) {
+            const packages: Record<string, { manifest: Record<string, unknown> }> = {
+                [PAIR]: manifestOf(PAIR, { dependencies: { [BASE]: '^0' } }), [OTHER]: manifestOf(OTHER), [THEIRS]: manifestOf(THEIRS),
+            };
+            const seen: unknown[] = [];
+            const h: Awaited<ReturnType<typeof mount>> = await mount(dir, {
+                ensure: existingPair, editsManifests: true, packages, ...failing,
+                save: async (request: any) => {
+                    seen.push(h.packages[PAIR].manifest.dependencies);
+                    // Somebody declares a package of their own while the file is written.
+                    h.packages[PAIR].manifest.dependencies = { [BASE]: '^0', [OTHER]: '^1', [THEIRS]: '^1' };
+                    return failAtDashboard(request);
+                },
+            });
+            const answer = await h.install({ ...exportedPair(), dependencies: { [BASE]: '^0', [OTHER]: '^1' } }).catch((error: unknown) => error);
+            expect(seen[0]).toEqual({ [BASE]: '^0', [OTHER]: '^1' });
+            expect(h.packages[PAIR].manifest.dependencies).toEqual({ [BASE]: '^0', [THEIRS]: '^1' });
+            expect(answer instanceof Error).toBe('undoFails' in failing);
+        }
     });
 
     describe('[#44074] an item somebody else added to the package this install created', () => {

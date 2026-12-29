@@ -19,6 +19,7 @@
 import type { FormField } from '@object-ui/types';
 import { fieldStaticallyReadOnlyByHand, isExpressionComputedField } from '@object-ui/core';
 import { SERVER_OWNED_FIELD_NAMES } from './sanitize';
+import { createAsksForId } from './requiredRecordId';
 
 /** FormField types that are computed/aggregate and must be excluded from modal edit/create forms */
 const AUTO_GENERATED_FORM_TYPES = new Set([
@@ -150,10 +151,18 @@ const MULTI_FILE_FIELD_TYPES = new Set(['file', 'image', 'field:file', 'field:im
 const WIDE_DECLARED_FIELD_TYPES = new Set(['repeater']);
 
 /**
+ * The widgets that take the whole row wherever an object field names one: a sharing
+ * rule's access level, which says in sentences under its list what the rule will do.
+ * Read off the object field, whose type (`select`) is one cell wide.
+ */
+const WIDE_FIELD_WIDGETS = new Set(['sharing-access-level']);
+
+/**
  * Does this form field take the whole row by default (the `span: 'auto'` rule)?
  *
  * A wide type (see {@link isWideFieldType}), a `repeater` (see
- * {@link WIDE_DECLARED_FIELD_TYPES}), or a `file` / `image` field whose OBJECT
+ * {@link WIDE_DECLARED_FIELD_TYPES}), a field whose widget does
+ * ({@link WIDE_FIELD_WIDGETS}), or a `file` / `image` field whose OBJECT
  * field declares `multiple: true`. The first and the last are the rule
  * plugin-detail's `isWideDetailField` applies to the detail view, so a
  * multi-file field reads wide on both surfaces; the repeater rule is the
@@ -174,6 +183,7 @@ function isWideFormField(field: FormField): boolean {
   if (isWideFieldType(field.type)) return true;
   if (WIDE_DECLARED_FIELD_TYPES.has(field.type)) return true;
   if (WIDE_DECLARED_FIELD_TYPES.has(field.field?.type)) return true;
+  if (WIDE_FIELD_WIDGETS.has(field.field?.widget)) return true;
   return MULTI_FILE_FIELD_TYPES.has(field.type) && field.field?.multiple === true;
 }
 
@@ -313,13 +323,18 @@ const SYSTEM_FIELD_NAMES = SERVER_OWNED_FIELD_NAMES;
  * server-populated and rendering them as inputs (even when disabled) just
  * clutters the form. The detail page surfaces the audit metadata via
  * `RecordMetaFooter`.
+ *
+ * One exception, for `mode` `'create'` alone: the `id` of an external object
+ * that needs it from the person ({@link createAsksForId}, objectstack#46593).
  */
 export function filterSystemFields(
   fields: FormField[],
   objectSchema?: any,
+  mode?: string,
 ): FormField[] {
+  const asksForId = mode === 'create' && createAsksForId(objectSchema);
   return fields.filter((field) => {
-    if (SYSTEM_FIELD_NAMES.has(field.name)) return false;
+    if (SYSTEM_FIELD_NAMES.has(field.name) && !(asksForId && field.name === 'id')) return false;
     const objField = objectSchema?.fields?.[field.name];
     // Honor `hidden: true` — internal/system fields (e.g. database_url,
     // metadata JSON blobs) must never surface as editable inputs in an
@@ -747,7 +762,7 @@ export function applyAutoLayout(
   // tenant ids, etc.) from create AND edit forms. They're populated by the
   // driver/security plugin, and the detail page surfaces audit metadata via
   // RecordMetaFooter — so showing them as (disabled) inputs is pure clutter.
-  fields = filterSystemFields(fields, objectSchema);
+  fields = filterSystemFields(fields, objectSchema, mode);
 
   // Step 1b: In create mode, additionally drop formula/summary/auto-number
   // fields and any field carrying an `expression` (server-computed). In edit mode keep them so users can see their
