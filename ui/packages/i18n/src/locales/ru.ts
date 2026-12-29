@@ -292,6 +292,8 @@ const ru = {
       loadFailed: "Не удалось загрузить позиции",
       saveFailed: "Не удалось сохранить позиции",
       totalNotSaved: "Позиции сохранены, но итог обновить не удалось",
+      noTotalSeveralCurrencies: "Итог не сохраняется: позиции в разных валютах",
+      noTotalOtherCurrency: "Итог не сохраняется: позиции в {{lines}}, а итог в {{total}}",
       untouchedNotSaved: "{{count}} пустая строка не сохранена",
       untouchedNotSaved_one: "{{count}} пустая строка не сохранена",
       untouchedNotSaved_few: "{{count}} пустые строки не сохранены",

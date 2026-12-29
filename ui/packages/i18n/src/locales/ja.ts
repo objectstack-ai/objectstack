@@ -285,6 +285,8 @@ const ja = {
       loadFailed: "明細行の読み込みに失敗しました",
       saveFailed: "明細行の保存に失敗しました",
       totalNotSaved: "明細行は保存されましたが、合計を更新できませんでした",
+      noTotalSeveralCurrencies: "合計は保存されません。明細行に複数の通貨があります",
+      noTotalOtherCurrency: "合計は保存されません。明細行は {{lines}}、合計は {{total}} です",
       untouchedNotSaved: "空白の明細行 {{count}} 行は保存されませんでした",
       untouchedNotSaved_one: "空白の明細行 {{count}} 行は保存されませんでした",
       untouchedNotSaved_other: "空白の明細行 {{count}} 行は保存されませんでした",
