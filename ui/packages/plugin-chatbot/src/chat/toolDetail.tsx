@@ -346,7 +346,8 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                     : 'X'}
               </span>
             )}
-            <span>
+            {/* The action's own sentence may be long, or one long word. */}
+            <span className="min-w-0 [overflow-wrap:anywhere]">
               {decision.state === 'held'
                 ? heldForApprovalLabel
                 : decision.state === 'expired'
