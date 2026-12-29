@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useRef } from 'react';
-import { useHref, useLocation, useNavigate } from 'react-router-dom';
+import { useHref, useLocation, useNavigate, useNavigationType, type Location, type NavigationType } from 'react-router-dom';
 import { useAuth } from '@object-ui/auth';
 import { useAdapter } from '@object-ui/react';
 import { useOrganizationScope } from '../context/UserStateAdapters.js';
@@ -47,19 +47,39 @@ function refusesRecord(error: unknown): boolean {
   return code === 403 || code === 404;
 }
 
+/** The page of an address inside its app, whichever of the app's addresses it is written with; empty at the app's root. */
+const pageInApp = (pathname: string) => pathname.replace(/^\/apps\/[^/]+/, '').replace(/\/+$/, '');
+
+/**
+ * Whether the app moved the address itself (objectstack#46890): the redirect
+ * of its root to its landing page, or the page open now writing its own
+ * address again (its search, the app's other address). Both replace the
+ * history entry. A link, Back and Forward do not; a link to the very address
+ * that is open does, and is the person's.
+ */
+function movedByApp(from: Location, to: Location, type: NavigationType): boolean {
+  if (type !== 'REPLACE') return false;
+  if (from.pathname === to.pathname && from.search === to.search && from.hash === to.hash) return false;
+  const page = pageInApp(from.pathname);
+  return page === '' || page === pageInApp(to.pathname);
+}
+
 export function useAreaNavigation(): AreaNavigation {
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const rootHref = useHref('/');
   const adapter = useAdapter();
   const { userId, orgId } = useAreaPageScope();
   // The location when an answer arrives, not when it was asked for.
   const locationRef = useRef(location);
-  useEffect(() => {
-    locationRef.current = location;
-  }, [location]);
-  // The newest press wins: an answer for an earlier one opens nothing.
+  // The newest press wins: an answer for an earlier one opens nothing. Going to a page is a press too.
   const press = useRef(0);
+  useEffect(() => {
+    const from = locationRef.current;
+    locationRef.current = location;
+    if (from.key !== location.key && !movedByApp(from, location, navigationType)) press.current += 1;
+  }, [location, navigationType]);
   // Unmounted, this hears of no other page any more, so a late answer must not open one.
   useEffect(
     () => () => {
@@ -114,13 +134,12 @@ export function useAreaNavigation(): AreaNavigation {
           return undefined;
         }
         // A record can be gone, or closed to this person, while its list is not.
-        const from = locationRef.current.key;
         let answered = false;
         const openIfStillHere = (path: string) => {
           if (answered) return;
           answered = true;
           clearTimeout(limit);
-          if (press.current === mine && locationRef.current.key === from) go(path);
+          if (press.current === mine) go(path);
         };
         const limit = setTimeout(() => openIfStillHere(target), RECORD_CHECK_LIMIT_MS);
         return adapter.findOne(record.object, record.id).then(
