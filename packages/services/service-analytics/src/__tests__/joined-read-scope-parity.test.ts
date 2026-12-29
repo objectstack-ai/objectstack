@@ -19,7 +19,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { SharedRecordIds, type FilterCondition } from '@objectstack/spec/data';
+import { ReadableIds, SharedRecordIds, type FilterCondition } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { DatasetSchema } from '@objectstack/spec/ui';
 import { AnalyticsService } from '../analytics-service.js';
@@ -460,6 +460,40 @@ for (const { label, config, live } of CELLS) {
         } finally {
           await engine.execute('set session optimizer_switch=default');
         }
+      });
+    });
+
+    describe('[#46830] records read through the one they belong to, whose scope the service and the engine both write', () => {
+      const own = SCOPES[INVOICE];
+      /** Every statement the driver ran, without its identifier quotes. */
+      const driven: string[] = [];
+      beforeAll(() => {
+        // What `ObjectQLPlugin` does on a kernel: the scope of the record they belong to is the security service's.
+        (engine as any)[Symbol.for('objectstack.objectql.securityServiceSource')] = () => ({
+          canReadObject: async () => true,
+          getReadFilter: async (object: string) => SCOPES[object],
+        });
+        (engine.getDriverForObject(INVOICE) as any).knex.on('query', ({ sql }: { sql: string }) => driven.push(sql.replace(/[`"]/g, '')));
+      });
+      afterAll(() => { SCOPES[INVOICE] = own; });
+
+      it.each<[string, () => Record<string, unknown>, Row[]]>([
+        // i1, i4, i5 and i7 have an account the reader may read, i3 has none.
+        ['the account', () => ({ account: { $in: ReadableIds.of(ACCOUNT) } }), [{ region: 'apac', invoices: 2, total: 80 }, { region: 'emea', invoices: 2, total: 9 }]],
+        ['the account, or none', () => ({ $or: [{ account: { $in: ReadableIds.of(ACCOUNT) } }, { account: null }] }),
+          [{ region: 'apac', invoices: 2, total: 80 }, { region: 'emea', invoices: 3, total: 13 }]],
+      ])('%s: the same sums, with the scope once in the statement', async (_name, scope, expected) => {
+        SCOPES[INVOICE] = scope();
+        const copies = async (selection: Record<string, unknown>) => {
+          driven.length = 0;
+          const { rows } = await answer('engine', { measures: ['invoices', 'total'], ...selection });
+          const counted = driven.filter((sql) => sql.includes(` from ${INVOICE} `)).join();
+          return { rows: sorted(rows), scopes: counted.split(`select id from ${ACCOUNT} `).length - 1 };
+        };
+        expect(await copies({ dimensions: ['region'] })).toEqual({ rows: expected, scopes: 1 });
+        // Another condition over the same record is not the scope, and stays beside it.
+        const vip = await copies({ dimensions: ['region'], runtimeFilter: { 'account.note': 'vip' } });
+        expect(vip).toEqual({ rows: [{ region: 'emea', invoices: 1, total: 8 }], scopes: 2 });
       });
     });
 
