@@ -6,14 +6,16 @@
 // and where it is proven. This file reads the table, and holds what no other
 // file proves: one story of a group (STORY), the single scenarios that need a
 // scene of their own, and the same story in an organization with one company.
+// The single scenarios stand in what the story leaves: without it most fail.
 //
 // The group: East with Suzhou below it, South, a head office and a shared
 // centre. Units, people and posts are set by an administrator over HTTP, and
 // every answer is asked for over HTTP by the person it is about. What is
 // expected is worked out from the rules (the notes of 2026-12-27 in ADR-0117
 // D6 to D8 and ADR-0168 D3.1), for the refused person as for the allowed one.
+// Nothing is written below the API but by the run that fills old records.
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -74,6 +76,7 @@ const setsOf = (settings: Settings) => {
   const platform = { sys_user: { allowRead: true }, sys_business_unit: { allowRead: true }, sys_business_unit_member: { allowRead: true } };
   const sales = OBJECTS.filter((object) => object !== 'grp_invoice');
   const look = { allowRead: true };
+  const correcting = set('correcting', ['grp_customer'], { ...look, allowEdit: true, modifyAllRecords: true });
   return [
     set('selling', sales, own, ['grp_invoice'], look),
     set('managing', OBJECTS, { ...full, readScope: company, writeScope: company }),
@@ -83,6 +86,7 @@ const setsOf = (settings: Settings) => {
     set('auditing', OBJECTS, { ...look, allowExport: true, readScope: 'org' }),
     set('heading', sales, { ...own, readScope: 'unit_and_below', writeScope: 'unit_and_below' }),
     set('leading', sales, { ...own, readScope: 'own_and_reports', writeScope: 'own_and_reports' }),
+    { ...correcting, rowLevelSecurity: [{ name: 'grp_open_ones', object: 'grp_customer', operation: 'update' as const, using: "record.stage == 'open'" }] },
     set('visiting', ['grp_customer', 'grp_quote', 'grp_invoice', 'grp_product'], own),
     PermissionSetSchema.parse({
       name: 'grp_staffing', label: 'staffing', systemPermissions: ['setup.access'],
@@ -94,7 +98,7 @@ const setsOf = (settings: Settings) => {
 /** Post to permission set. */
 const POSTS = {
   rep: 'selling', manager: 'managing', keeper: 'keeping', assistant: 'assisting', accountant: 'invoicing', auditor: 'auditing',
-  department_head: 'heading', team_lead: 'leading', staffing_officer: 'staffing', visitor: 'visiting',
+  department_head: 'heading', team_lead: 'leading', staffing_officer: 'staffing', visitor: 'visiting', corrector: 'correcting',
 } as const;
 type Post = keyof typeof POSTS;
 
@@ -155,6 +159,8 @@ const CAST = {
   pan: { units: ['Suzhou', 'SouthSales'], posts: [['manager', 'Suzhou'], ['assistant', 'SouthSales']] },
   mei: { units: ['South'], posts: [['keeper', 'South']] },
   officer: { units: ['South'], posts: [['staffing_officer', 'South']] },
+  nowhere: { posts: [['manager', null]] },
+  qin: { units: ['East'], posts: [['corrector', 'East']] },
 } as const satisfies Record<string, Cast>;
 type Person = keyof typeof CAST;
 const PEOPLE = Object.keys(CAST) as Person[];
@@ -195,12 +201,18 @@ class World {
     const mark = (await this.stored(object, id))[COLUMN] ?? null;
     return mark === null ? null : (Object.entries(this.unit).find(([, unit]) => unit === mark)?.[0] ?? String(mark));
   }
+  /** Whether the person is let through. A refusal is a 403 or a 404: any other failure is no answer. */
+  async let(who: Person, method: string, path: string, body?: unknown) {
+    const answer = await this.call(who, method, path, body);
+    expect([200, 403, 404], `${who} ${method} ${path}: ${answer.text.slice(0, 500)}`).toContain(answer.status);
+    return { through: answer.status === 200, json: answer.json };
+  }
   /** Who reads the record, by its id and in the list, which have to agree. */
   async readers(object: Obj, id: string, people: readonly Person[] = VIEWERS): Promise<string> {
     const who = await Promise.all(people.map(async (person) => {
-      const byId = (await this.call(person, 'GET', `/data/${object}/${id}`)).status === 200;
-      const list = await this.call(person, 'POST', `/data/${object}/query`, { where: { id }, fields: ['id'] });
-      const listed = list.status === 200 && (list.json.records as Row[]).length === 1;
+      const { through: byId } = await this.let(person, 'GET', `/data/${object}/${id}`);
+      const list = await this.let(person, 'POST', `/data/${object}/query`, { where: { id }, fields: ['id'] });
+      const listed = list.through && (list.json.records as Row[]).length === 1;
       expect(listed, `${person} reads ${object}: by id ${byId}, in the list ${listed}`).toBe(byId);
       return byId ? person : null;
     }));
@@ -211,8 +223,10 @@ class World {
     const who: string[] = [];
     for (const person of people) {
       const note = `by ${person}, ${++this.notes}`;
-      await this.call(person, 'PATCH', `/data/${object}/${id}`, { note });
-      if ((await this.stored(object, id)).note === note) who.push(person);
+      const { through } = await this.let(person, 'PATCH', `/data/${object}/${id}`, { note });
+      const changed = (await this.stored(object, id)).note === note;
+      expect(changed, `${person} changes ${object}: answered ${through}, stored ${changed}`).toBe(through);
+      if (changed) who.push(person);
     }
     return who.join(' ');
   }
@@ -241,9 +255,8 @@ class World {
       for (const [i, unit] of units.entries()) await this.join(person, unit, { is_primary: i === 0 });
       for (const [post, unit] of posts) await this.post(person, post, unit);
       if (role) {
-        // The role of an outsider is written by an accepted invitation, which has no short way here.
-        const member = await this.ql.findOne('sys_member', { where: { user_id: this.id[person] }, ...SYS });
-        await this.ql.update('sys_member', { id: member.id, role }, SYS);
+        const { id: memberId, organization_id: organizationId } = await this.ql.findOne('sys_member', { where: { user_id: this.id[person] }, ...SYS });
+        await this.ok('admin', 'POST', '/auth/organization/update-member-role', { memberId, role, organizationId });
       }
     }
   }
@@ -257,9 +270,15 @@ class World {
 
 
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
-interface Step { title: string; proves?: string; run(w: World): Promise<unknown>; expected: unknown }
+interface Step { title: string; proves?: string; run(w: World): Promise<unknown>; expected: unknown; alone: unknown }
 const INSIDE = 'zhang li luo su chen he clerk finance gao both free';
-/** The story, step by step: what is done, and what everybody then finds. `expected` is the group of three companies. */
+/** With one company "own company" is everybody inside: these read the quotes and their lines, and the managers change them. */
+const QUOTED = 'zhang li luo su chen he finance gao both free';
+/**
+ * The story, step by step: what is done, and what everybody then finds. `expected` is the group of three companies,
+ * `alone` the organization whose one company is East: South and Suzhou are divisions there, so what their people
+ * make has no company, `company` in a permission set reads as the whole organization and "own company" as everyone.
+ */
 const STORY: Step[] = [
   {
     title: 'Zhang of East enters a customer and its contact: the whole group reads them, East changes them',
@@ -271,6 +290,11 @@ const STORY: Step[] = [
     expected: {
       customer: { company: 'East', reads: INSIDE, changes: 'zhang li luo gao both' },
       contact: { company: 'East', reads: INSIDE, changes: 'zhang li luo gao both' },
+    },
+    alone: {
+      // Everyone changes a customer whose permission sets let them change any: not the accountant and not the auditor.
+      customer: { company: 'East', reads: INSIDE, changes: 'zhang li luo su chen he gao both free' },
+      contact: { company: 'East', reads: INSIDE, changes: 'zhang li luo su chen he gao both free' },
     },
   },
   {
@@ -289,6 +313,11 @@ const STORY: Step[] = [
       line: { company: 'South', reads: 'chen he finance gao both', changes: 'chen he gao both' },
       east: { company: 'East', reads: 'zhang li luo finance gao both', changes: 'zhang luo gao both' },
     },
+    alone: {
+      south: { company: null, reads: QUOTED, changes: 'luo su chen he gao both' },
+      line: { company: null, reads: QUOTED, changes: 'luo su chen he gao both' },
+      east: { company: 'East', reads: QUOTED, changes: 'zhang luo su he gao both' },
+    },
   },
   {
     title: 'Chen submits the quote: South\'s manager is asked, East\'s can neither open the request nor decide it',
@@ -296,12 +325,15 @@ const STORY: Step[] = [
       await w.ok('chen', 'PATCH', `/data/grp_quote/${w.made.south}`, { stage: 'submitted' });
       const { id } = await w.ql.findOne('sys_approval_request', { where: { record_id: w.made.south }, ...SYS });
       const opens: string[] = [];
-      for (const person of VIEWERS) if ((await w.call(person, 'GET', `/approvals/requests/${id}`)).status === 200) opens.push(person);
+      for (const person of VIEWERS) if ((await w.let(person, 'GET', `/approvals/requests/${id}`)).through) opens.push(person);
       const decided = [];
       for (const person of ['luo', 'he'] as const) decided.push((await w.call(person, 'POST', `/approvals/requests/${id}/approve`, {})).status);
       return { opens: opens.join(' '), decided, stage: (await w.stored('grp_quote', w.made.south!)).stage };
     },
     expected: { opens: 'chen he', decided: [404, 200], stage: 'approved' },
+    // Every manager is asked and the first answer decides. A request is open to who sent it, who is asked and who
+    // answered it: He is none of these any more.
+    alone: { opens: 'luo su chen he gao both', decided: [200, 404], stage: 'approved' },
   },
   {
     title: 'the order out of the quote, and the invoice the shared centre makes out of the order, stay with South',
@@ -313,6 +345,10 @@ const STORY: Step[] = [
     expected: {
       order: { company: 'South', reads: 'chen he clerk finance gao both', changes: 'chen he gao both' },
       invoice: { company: 'South', reads: 'chen he clerk finance gao both', changes: 'he clerk gao both' },
+    },
+    alone: {
+      order: { company: null, reads: 'luo su chen he clerk finance gao both', changes: 'luo su chen he gao both' },
+      invoice: { company: null, reads: INSIDE, changes: 'luo su he clerk gao both' },
     },
   },
   {
@@ -335,6 +371,13 @@ const STORY: Step[] = [
       contact: { company: 'East', reads: INSIDE, changes: 'zhang chen he gao both' },
       quoteOfEast: 'East',
     },
+    // South is no company here: nobody moves anything to it, and all stays as it was.
+    alone: {
+      moved: { zhang: 400, luo: 400, he: 400, gao: 400 },
+      customer: { company: 'East', reads: INSIDE, changes: 'zhang li luo su chen he gao both free' },
+      contact: { company: 'East', reads: INSIDE, changes: 'zhang li luo su chen he gao both free' },
+      quoteOfEast: 'East',
+    },
   },
   {
     proves: '16',
@@ -354,6 +397,7 @@ const STORY: Step[] = [
       return { before, during, made, switchedOff, switchedOn, ended: await quote() };
     },
     expected: { before: 'chen', during: 'li chen', made: 'East', switchedOff: 'chen', switchedOn: 'li chen', ended: 'chen' },
+    alone: { before: 'li chen', during: 'li chen', made: 'East', switchedOff: 'li chen', switchedOn: 'li chen', ended: 'li chen' },
   },
   {
     proves: '17',
@@ -375,6 +419,11 @@ const STORY: Step[] = [
       old: { company: 'East', reads: 'zhang li luo finance gao both', changes: 'zhang luo gao both' },
       fresh: { company: 'South', reads: 'zhang chen he finance gao both', changes: 'zhang he gao both' },
       handedOver: { company: 'East', reads: 'li luo finance gao both', changes: 'li luo gao both' },
+    },
+    alone: {
+      old: { company: 'East', reads: QUOTED, changes: 'zhang luo su he gao both' },
+      fresh: { company: null, reads: QUOTED, changes: 'zhang luo su he gao both' },
+      handedOver: { company: 'East', reads: QUOTED, changes: 'li luo su he gao both' },
     },
   },
 ];
@@ -486,6 +535,14 @@ describe('three companies: one customer, from the first quote to a colleague who
     expect(await w.readers('grp_order', another, ['tang'])).toBe('');
   });
 
+  proves('18', async () => {
+    // A manager like He, but neither the person nor the post has a unit: what everyone reads is read, and "own company" gives nothing.
+    const people = ['nowhere', 'he'] as const;
+    expect(await asked('grp_customer', w.made.customer!, people)).toEqual(['nowhere he', 'he']);
+    expect(await asked('grp_quote', w.made.south!, people)).toEqual(['he', 'he']);
+    expect(await asked('grp_order', w.made.order!, people)).toEqual(['he', 'he']);
+  });
+
   proves('19', async () => {
     const names = async (object: Obj) => ((await w.ok('portal', 'GET', `/data/${object}`)).records as Row[]).map(({ name }) => name).join(' ');
     const all = async () => [await names('grp_customer'), await names('grp_quote'), await names('grp_invoice'), await names('grp_product')];
@@ -564,9 +621,18 @@ describe('three companies: one customer, from the first quote to a colleague who
     expect(await w.companyOf('grp_order', await order('both', { [COLUMN]: w.unit.South }))).toBe('South');
   });
 
+  proves('modify all', async () => {
+    // Qin of East holds Modify All on customers and a policy for the open ones. East's are the own company's, open or
+    // not. Beside a policy Modify All brings no record of its own, so of South's Qin changes what the policy names.
+    const customer = (who: Person, stage: string) => w.create(who, 'grp_customer', { name: `Customer of ${who}`, stage });
+    expect(await asked('grp_customer', await customer('li', 'closed'), ['qin'])).toEqual(['qin', 'qin']);
+    expect(await asked('grp_customer', await customer('chen', 'open'), ['qin'])).toEqual(['qin', 'qin']);
+    expect(await asked('grp_customer', await customer('chen', 'closed'), ['qin'])).toEqual(['qin', '']);
+  });
+
   /** Who opens the task by its address. */
   const taskReaders = async (id: string) => {
-    const who = await Promise.all(VIEWERS.map(async (person) => (await w.call(person, 'GET', `/data/sys_task/${id}`)).status === 200 && person));
+    const who = await Promise.all(VIEWERS.map(async (person) => (await w.let(person, 'GET', `/data/sys_task/${id}`)).through && person));
     return who.filter(Boolean).join(' ');
   };
   proves('tasks', async () => {
@@ -594,7 +660,7 @@ describe('three companies: one customer, from the first quote to a colleague who
   });
 });
 
-describe('one company: the group\'s settings answer what the plain ones answered', () => {
+describe('one company: the group\'s settings answer as the plain ones, and both as the rules say', () => {
   // Both start as an organization that never heard of companies.
   const group = new World('group', [], VIEWERS);
   const plain = new World('plain', [], VIEWERS);
@@ -621,19 +687,17 @@ describe('one company: the group\'s settings answer what the plain ones answered
       south: { company: null, reads: 'luo su chen he clerk finance gao both', changes: 'luo su chen he gao both' },
     });
     expect(before.group).toEqual(before.plain);
-    const after = await both(async (w) => { await becomes(w, 'East'); return { filled: await fill(w, true), old: await old(w) }; });
+    const after = await both(async (w) => { await becomes(w, 'East'); return { tried: await fill(w, false), filled: await fill(w, true), old: await old(w) }; });
     expect(after.group).toEqual(after.plain);
+    // Of the three records Li's order alone has an owner in a company.
+    expect(after.group.tried).toEqual({ decided: 1, undecided: 2, written: 0, failures: [] });
+    expect(after.group.filled).toEqual({ ...after.group.tried, written: 1 });
     expect(after.group.old).toEqual({ ...before.plain, east: { ...before.plain.east, company: 'East' } });
   }, LIMIT);
 
   PROVEN.push('33');
-  for (const { title, run, expected } of STORY) {
-    it(`33: ${title}`, async () => {
-      const answers = await both(run);
-      expect(answers.group).toEqual(answers.plain);
-      // The story does tell a group from one company.
-      expect(answers.group).not.toEqual(expected);
-    }, LIMIT);
+  for (const { title, run, alone } of STORY) {
+    it(`33: ${title}`, async () => { expect(await both(run)).toEqual({ group: alone, plain: alone }); }, LIMIT);
   }
 
   proves('34', async () => {
@@ -661,8 +725,13 @@ describe('the table', () => {
     expect(SCENARIOS.map(({ key }) => key)).toEqual(Array.from({ length: 35 }, (_, i) => String(i + 1)));
     expect([...PROVEN].sort()).toEqual(rows.filter(({ proof }) => 'here' in proof).map(({ key }) => key).sort());
   });
+  const here = fileURLToPath(import.meta.url);
+  const sourceOf = (file: string) => readFileSync(join(dirname(here), file), 'utf8');
+  it.each([basename(here), ...new Set(rows.flatMap(({ proof }) => ('there' in proof ? proof.there.map(({ file }) => file) : [])))])('no case of %s is switched off, by itself or by what it stands in', (file) => {
+    expect(sourceOf(file)).not.toMatch(/^(?!\s*\/\/).*\b(?:it|test|describe)(?:\.\w+)*\.(?:skip|todo|fails|runIf|skipIf)\b/m);
+  });
   it.each(rows.flatMap(({ key, proof }) => ('there' in proof ? proof.there.map((at) => ({ key, ...at })) : [])))('$key is proven in $file: $title', ({ file, title }) => {
-    const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), file), 'utf8');
+    const source = sourceOf(file);
     const plainly = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const written = ['\'', '"', '`'].map((quote) => plainly(quote + title.replaceAll(quote, `\\${quote}`) + quote)).join('|');
     // A line that opens a case, plain or by a table: `it('…'`, `])('…'`. A line that is commented out does not.
