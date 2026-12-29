@@ -314,8 +314,8 @@ the same as one without the limit.
   audit log are such objects, and so are settings, metadata, automation runs,
   position assignments and business unit members. A webhook on one of them is
   saved by a platform administrator, or declared by an app.
-- **Code that updates webhooks by a condition** (`multi: true`) as a person is
-  asked for every row it writes. On a database without row locks (the in-memory
+- **Code or a flow that updates webhooks by a condition** (`multi: true`) as a
+  person is asked for every row it writes. On a database without row locks (the in-memory
   driver, MongoDB, a remote Turso database) it can only switch them off that way;
   anything else is changed by id.
 
