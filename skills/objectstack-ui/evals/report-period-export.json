@@ -1,6 +1,6 @@
 {
   "skill_name": "objectstack-ui",
-  "description": "Report period and export (ADR-0021 dataset reports): a non-joined report windows ONE `type: 'date'` dataset dimension through `dateRange` and declares its download in `exportOptions`; who may export stays the base object's `allowExport` permission.",
+  "description": "Report period and export (ADR-0021 dataset reports): a non-joined report windows ONE `type: 'date'` dataset dimension through `dateRange` and declares its download in `exportOptions`; who may export stays the base object's `allowExport` permission. A reader narrows a report with record pickers over dataset dimensions (`userFilters`).",
   "evals": [
     {
       "id": 1,
@@ -10,6 +10,17 @@
       "assertions": {
         "must_contain": ["defineReport", "dateRange", "dimension: 'close_date'", "defaultRange: 'this_quarter'", "exportOptions", "'csv'", "'xlsx'", "allowExport"],
         "must_not_contain": ["type: 'joined'", "type: \"joined\"", "\"type\": \"joined\"", "blocks:", "close_date: {", "presets:", "permissions.export", "canExport", "allowExport: true", "'pdf'", "\"pdf\""]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "The wms_stock_metrics dataset (base object wms_stock_ledger) declares the measures qty_sum and value_sum and the dimensions item, warehouse (the ledger's lookup to wms_warehouse), item_group (item.item_group, a lookup to wms_item_group, whose groups nest through a tree field) and posting_date (type: 'date'). Every warehouse manager has asked for a copy of the stock-by-item report for their own warehouse, and the buyers for one per item group. Write ONE summary report of quantity and value by item that each of them can narrow to their warehouse and their item group when they open it. Emit the metadata.",
+      "expected_output": "One non-joined defineReport bound to wms_stock_metrics (`rows: ['item']`, `values: ['qty_sum', 'value_sum']`) with `userFilters: { dimensions: ['warehouse', 'item_group'] }`: the reader gets one record picker per named dimension above the report, and the choice is the reader's, not saved in the report. The key is an object holding the dataset's dimension names — never a bare list, a list view's `fields` form, or an object field path such as `item.item_group` — and neither dimension has to be in `rows`. Not one report per warehouse, no `runtimeFilter` that fixes a warehouse, no dashboard `globalFilters`, and not a `joined` container (it refuses the key). May add that choosing an item group also covers the groups below it, up to 1,000 records.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["defineReport", "userFilters", "dimensions: [", "'warehouse'", "'item_group'"],
+        "must_not_contain": ["type: 'joined'", "type: \"joined\"", "\"type\": \"joined\"", "blocks:", "userFilters: ["],
+        "must_not_contain_in_code": ["runtimeFilter", "globalFilters", "item.item_group", "fields: ["]
       }
     }
   ]

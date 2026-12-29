@@ -408,29 +408,36 @@ export const PipelineCoverageReport = defineReport({
 });
 ```
 
-> **`rows`** are the report's grouping dimensions (selected from the dataset by
-> name). A `summary` groups *down* by `rows`. A `matrix` pivots `rows` (down) ×
-> **`columns`** (across) with `values` in the cells — do **not**
-> put both axes in `rows`. Multi-level grouping on either axis = multiple
-> dimension names in that array.
+> **`rows`** are the report's grouping dimensions, dataset names. A `summary`
+> groups *down* by `rows`. A `matrix` pivots `rows` (down) × **`columns`**
+> (across) with `values` in the cells — do **not** put both axes in `rows`.
+> Multi-level grouping on an axis = several names in its array.
 > **`order`** sorts the result server-side — a list of `{ by, direction }`, most
 > significant key first. `by` must be a `rows`/`columns` dimension or a `values`
-> measure the report actually selects (anything else is an authoring error). A
-> selected date dimension already defaults to ASCENDING, so a month-bucketed
-> matrix reads left-to-right in time with no `order` at all; list the `columns`
-> key first when the across-axis header sequence is what matters. A `joined`
-> report orders per block (`blocks[].order`), never on the container.
+> measure the report selects (anything else is an authoring error). A selected
+> date dimension already sorts ASCENDING, so a month-bucketed matrix reads
+> left-to-right with no `order`; list the `columns` key first when the
+> across-axis sequence matters. A `joined` report orders per block
+> (`blocks[].order`), never on the container.
 > **`hideZeroRows: true`** leaves out the rows whose every number is 0, on the page and
 > in the export, never by a filter of your own; totals and subtotals do not change. A
 > `joined` report sets it per block, and it is refused beside `chart.showEmptyGroups`.
 > **`exportOptions`** declares the download, never who may download — that is the
-> base object's permission-set `allowExport`; a `joined` report takes neither
-> `dateRange` nor `exportOptions`.
+> base object's permission-set `allowExport`.
+> **`userFilters: { dimensions: ['warehouse', 'item_group'] }`** gives the reader a record
+> picker per dimension above the report, so one report serves every warehouse.
+> Each is a dimension of the report's dataset that points to records (`lookup`,
+> `master_detail`, `tree`, `user`), in `rows` / `columns` or not; an object field
+> or a list view's `fields` form is refused, and a period is `dateRange`. Where
+> the object pointed to has a `tree` field, a choice covers everything below it,
+> up to 1,000 records; above that the report shows a message, not numbers.
+> A `joined` report and its blocks refuse `dateRange`, `exportOptions` and
+> `userFilters`.
 > **`seriesBy`** splits the one `yAxis` measure into a series per value of a second
 > dataset dimension: the chart's own split, where a second `columns` dimension
-> only pivots the table. It must name a declared dimension (publish refuses an
-> unknown name) other than `xAxis`, and is refused on the
-> single-series types `pie` / `donut` / `funnel` / `treemap` / `sankey`; with it,
+> only pivots the table. It names a declared dimension (publish refuses an unknown
+> name) other than `xAxis`, and is refused on the single-series types
+> `pie` / `donut` / `funnel` / `treemap` / `sankey`; with it,
 > `series[].name` names one of its values.
 
 ---

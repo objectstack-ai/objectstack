@@ -10,10 +10,9 @@
 ## Two spellings: `Field.*` factory or object literal
 
 The tables give the **object-literal** spelling. Real apps mostly
-use the **`Field.*` factory**: same schema, plus
-per-helper JSDoc and inference (`Field.lookup`'s const generic lets
-`defineSeed()` type its reference values). Every type below has a helper
-except a few authored as literals (`tags`, `progress`, `repeater`, `vector`).
+use the **`Field.*` factory**: same schema, plus inference (`Field.lookup`'s
+const generic lets `defineSeed()` type its reference values). Every type has a
+helper except `tags`, `progress`, `repeater` and `vector`, authored as literals.
 
 <!-- os:check -->
 ```ts
@@ -34,13 +33,13 @@ const fields = {
 
 | Type | When to Use | Config |
 |:-|:-|:-|
-| `text` | Single-line strings (names, codes, titles) | `maxLength`, `minLength`, `defaultValue`, `suggestFrom`, `unitConfig` (→ Unit of measure) |
-| `textarea` | Multi-line plain text (notes, descriptions) | `maxLength`, `minLength` |
-| `email` | Email addresses, format validated | `required`, `unique` |
-| `url` | Web URLs, format validated | `required` |
+| `text` | Single-line strings | `maxLength`, `minLength`, `defaultValue`, `suggestFrom`, `unitConfig` (→ Unit of measure) |
+| `textarea` | Multi-line plain text | `maxLength`, `minLength` |
+| `email` | Format validated | `required`, `unique` |
+| `url` | Format validated | `required` |
 | `phone` | Phone numbers | `format` |
 | `password` | ⚠️ Masked-on-read input. On a generic object the value is stored **PLAINTEXT at rest**: it warns at build | `minLength`, `maxLength` |
-| `secret` | Reversible credential (DB password, API key, token): **encrypted at rest** via `ICryptoProvider`, masked on read, fail-closed (ADR-0100) | — |
+| `secret` | Reversible credential (DB password, API key, token): **encrypted at rest** via `ICryptoProvider`, masked on read, fail-closed | — |
 | `markdown` / `html` / `richtext` | Markdown / raw HTML / WYSIWYG editor | `maxLength` |
 
 **`suggestFrom: { field: 'label', transform: 'slugify' }`** on a machine-name
@@ -60,9 +59,17 @@ target, a `field` that is not another declared field of the object.
 | `currency` | Monetary amounts | `currencyConfig` (→ Currency) |
 | `percent` | Percentage; stored as a fraction (0-1) unless the field declares `max` above 1 (`max: 100`), then whole points; seeds, defaults, API values use that scale | `min`, `max`, `precision`, `scale`, `percentDisplay`, the read-only face: unset or `'bar'` draws a progress bar, `'plain'` the number alone, for a rate or a probability |
 
+**`nullLabel: 'Unlimited'`** (a credit limit): the word drawn for a null value
+in place of a dash, on `number`, `currency`, `percent`, `formula` and `summary`
+only (refused elsewhere). Display only: the API, filters, sorting, reports and
+exports keep null, and an edit input stays empty (its hint is `placeholder`). A
+formula that cannot be computed (a fault, or a related record the reader may
+not read) is null too and shows the word: on a `formula`, only where null means
+nothing else. Translated under the same key of the field's translation entry.
+
 ## Date & Time
 
-`date`, `datetime` (date + time) and `time` (also `format`) take
+`date`, `datetime` and `time` (also `format`) take
 `defaultValue`.
 
 ## Logic
@@ -75,16 +82,6 @@ target, a `field` that is not another declared field of the object.
 `multiselect` (tag-style multi-choice): `options`, `max`. `radio` (fewer
 choices, always visible) and `checkboxes` (a group): `options`.
 
-<!-- os:check -->
-```ts
-import { Field } from '@objectstack/spec/data';
-
-Field.select({ options: [
-  { label: 'In Progress', value: 'in_progress', color: '#3498db' },
-  { label: 'Done', value: 'done', default: true },
-] });
-```
-
 ## Relational
 
 | Type | When to Use | Config |
@@ -92,7 +89,7 @@ Field.select({ options: [
 | `lookup` | Reference another object (independent) | `reference`, `lookupFilters`, `multiple`, `deleteBehavior`, `transferBehavior`, `lookupAutofill` |
 | `master_detail` | Parent–child with lifecycle control | `reference`, `deleteBehavior` (`cascade`/`restrict`), `transferBehavior`, `lookupAutofill` |
 | `tree` | Hierarchical self-reference | `reference`, optional: this object's own name |
-| `user` | Person picker: a lookup to `sys_user` (reviewer, watchers), stored as `lookup` is | `multiple` (collaborators), `defaultValue: 'current_user'`, `deleteBehavior` (no default: relationships.md → Delete Behaviors) |
+| `user` | Person picker: a lookup to `sys_user`, stored as `lookup` is | `multiple`, `defaultValue: 'current_user'`, `deleteBehavior` (no default: relationships.md → Delete Behaviors) |
 
 Only these four read `reference`; on any other type but `summary`, publish
 refuses it (`field/reference-on-non-reference-type`).
@@ -111,8 +108,8 @@ is converted.
 
 ## Media
 
-`image` (PNG, JPG, GIF, WebP) and `file` (attachments) take `multiple`;
-`avatar` (profile picture), `video` and `audio` take no config.
+`image` (PNG, JPG, GIF, WebP) and `file` take `multiple`;
+`avatar`, `video` and `audio` take no config.
 
 ## Embedded (JSON sub-objects)
 
@@ -122,7 +119,7 @@ JSON on the parent row, no separate table/FK:
 |:-|:-|
 | `composite` | Single JSON object, **untyped**: a field declares no sub-fields (`fields`/`subFields` are refused) |
 | `repeater` | JSON **array**, **untyped**: no sub-fields or `columns`; a typed list is a `master_detail` child a parent `fieldGroups[].relatedList` names |
-| `record` | Name-keyed **map** of embedded sub-objects (insertion order = display order; ADR-0007) |
+| `record` | Name-keyed **map** of embedded sub-objects (insertion order = display order) |
 
 ## Calculated
 
@@ -134,8 +131,8 @@ JSON on the parent row, no separate table/FK:
 
 ## Enhanced Types
 
-No config: `location` (lat/lng coordinates), `color` (picker), `signature`
-(pad), `qrcode` (QR code / barcode), `tags` (free-form) and `json` (untyped
+No config: `location` (lat/lng coordinates), `color`, `signature`,
+`qrcode` (QR code / barcode), `tags` (free-form) and `json` (untyped
 escape hatch; validate with a `json_schema` validation rule on the object).
 `address` (structured): `requiredParts`, any of `street`, `city`, `state`,
 `postalCode`, `country`. A write that sends the address must fill each listed
@@ -318,8 +315,6 @@ Beyond `SKILL.md` § Field Type Selection:
   condition: { dialect: 'cel', source: 'record.accepted != true' }, message: 'Accept the terms.' }`.
   The `false` default also lands seeded or imported rows that omit the column on
   `false`, not a null that only looks unchecked.
-- A person stays optional: the platform already
-  stamps the owner and `created_by`.
 - A dynamic default may also be `'NOW()'` or a CEL envelope. The console's
   create form shows, as it opens, the ones it can work out: `'current_user'` on
   a `user` field, and a CEL default such as `today()` or a date counted from
@@ -352,6 +347,6 @@ destructive migration, and is refused beside `requiredWhen`.
 
 Tell-tale: `/meta` reports a field optional (no `required`, no `storage.notNull`)
 but a write that omits it fails with a **raw driver error**, not a clean
-validation 400: a stale `NOT NULL` column, not a validator bug. Preview with
+validation 400: a stale `NOT NULL` column. Preview with
 `os migrate plan`, reconcile with `os migrate apply`, or ratify the column
 with `storage: { notNull: true }`. CLI: **objectstack-platform**.

@@ -54,9 +54,9 @@ name draws nothing.
 - `notices` — conditional warnings the confirm or param dialog draws above its `description`: `{ mail_off: { severity: 'warning', body: 'No email will be sent.', visible: P`features.emailDelivery != true` } }`. The snake_case name is the notice's translation key. `severity`: `info` (default), `warning`, `error`, `success`; `title` / `body`: I18nLabels, at least one, plain text (no hole, markup or link); `visible`: the action's own `visible` shape and scope, never the dialog's values. Display only, never a gate; refused with neither `confirmText` nor a non-empty `params`.
 - `preflight` — `{ read: { url }, path?, fields?, seed? }`: one `GET` (no body or credentials), shown above `params`, to a same-origin API path (one leading `/`), holes only `${param.NAME}`, `${ctx.recordId}` and `${ctx.record.FIELD}`. `path` selects its sub-tree (`data`); `fields` rows are `resultDialog.fields`' (else JSON). Each `seed: [{ param, path }]` fills a param, read-only: seeded once, no `defaultValue` / `defaultFromRow` / `carryOver`, in no hole; `required` holds Confirm, optional and empty is not drawn. A param in no hole may read `preflight` in `visible` (null until the answer arrives and if the read fails): `has(preflight.x) && size(preflight.x) > 0`; keep it optional: the server checks `required`, never `visible`. Refused without `params` and beside `execution: 'aggregate'`. The endpoint still checks seeds.
 - `${ctx.browserTimeZone}` in a `target`: the viewer's IANA zone, sent by the console; a call without the body's `browserTimeZone` (an agent, REST) is refused 400. `${ctx.timezone}` there fails `os validate`, page blocks too; an action `body` reads the organization's zone as `ctx.timezone`.
-- `resultDialog` — a one-shot dialog showing the server answer in place of the success toast (so no `successMessage`): `{ title?, description?, acknowledge?, format?, fields? }`. `fields: [{ path, label?, format? }]`, `path` a dot path into `result.data` (omitted: the whole answer as JSON); `format` is one of `qrcode`, `code-list`, `secret`, `text`, `json`, `datetime` (an ISO 8601 instant with `Z` or an offset, drawn in the workspace time zone and display language; any other value draws as `json`), or `table` with `columns: [{ path, label?, format? }]` (a row per element of the array at `path`, a cell per column; required with `table`, refused beside any other format). The dialog-level `format` (default `json`) and a cell's (default `text`) take all but `table`. A `text`, `code-list` or `datetime` cell has no copy control; `secret` and `qrcode` keep theirs.
+- `resultDialog` — a one-shot dialog of the server answer in place of the success toast (no `successMessage`): `{ title?, description?, acknowledge?, format?, fields? }`. `fields: [{ path, label?, format?, recordLink? }]`, `path` a dot path into `result.data` (omitted: the whole answer as JSON); `format` is one of `qrcode`, `code-list`, `secret`, `text`, `json`, `datetime` (an ISO 8601 instant with `Z` or an offset, drawn in the workspace time zone and display language; any other value draws as `json`), or `table` with `columns: [{ path, label?, format?, recordLink? }]` (a row per element of the array at `path`, a cell per column; required with `table`, refused beside any other format). The dialog-level `format` (default `json`) and a cell's (default `text`) take all but `table`. `recordLink: { object, recordId }` (both required; `recordId` a dot path to the id, read where `path` is, in the row for a column, never a template) makes a value drawn as `text` or `datetime` open that record: on a `table` it goes on the column, and a field outside one needs `format: 'text'` under the dialog's default. The result then stays in a small panel; beside a `secret`, `qrcode` or `code-list` the record opens in a new tab. A `text`, `code-list` or `datetime` cell has no copy control; `secret` and `qrcode` keep theirs.
 - `successMessage` / `errorMessage` — toast copy; without `successMessage` the UI shows "Action completed".
-- `outcomeMessages` / `outcomeSeverity` — on a registered `api` or `script` action (not a page button's inline `action`) whose handler answers a top-level `outcome`, the toast's sentence and tone per snake_case outcome: `outcomeMessages: { delivered: 'Test delivered.', not_delivered: 'Not delivered: {{ result.error }}', sending: 'No answer yet.' }`, `outcomeSeverity: { not_delivered: 'error', sending: 'info' }`. A tone is `info`, `success`, `warning` or `error`; an outcome with none shows as `success`. Any other, or an entry naming no `outcomeMessages` entry, is refused at validate and publish; so are both keys beside `resultDialog`. Style only: the action still succeeded (`refreshAfter`, `onSuccess` and Undo run); when the work was not done the handler refuses (`errorMessage`).
+- `outcomeMessages` / `outcomeSeverity` — on a registered `api` or `script` action (not a page button's inline `action`) whose handler answers a top-level `outcome`, the toast's sentence and tone per snake_case outcome: `outcomeMessages: { delivered: 'Test delivered.', not_delivered: 'Not delivered: {{ result.error }}' }`, `outcomeSeverity: { not_delivered: 'error' }`. A tone is `info`, `success`, `warning` or `error`; an outcome with none shows as `success`. Any other, or an entry naming no `outcomeMessages` entry, is refused at validate and publish; so are both keys beside `resultDialog`. Style only: the action still succeeded (`refreshAfter`, `onSuccess` and Undo run); when the work was not done the handler refuses (`errorMessage`).
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
 - A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
 - `undoable: true` — an Undo in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
@@ -80,7 +80,7 @@ export const ReassignLeadAction = defineAction({
 
 ## Examples
 
-`onSuccess.navigate` reads the result as `${result.*}`: an `api` call's response (`${result.id}` after a `POST /api/v1/data/task` create), a `script`'s return, a flow's `isOutput` variable. It hops once a flow run completes, not when it pauses at a screen:
+`onSuccess.navigate` reads the result as `${result.*}`: an `api` call's response (`${result.id}` after a `POST /api/v1/data/task` create), a `script`'s return, a flow's `isOutput` variable. It hops once a flow run completes, not when it pauses at a screen, nor once a result `recordLink` has opened a record in this window:
 
 <!-- os:check -->
 ```typescript
@@ -106,9 +106,7 @@ export const AddToCampaignAction = defineAction({
     source: `
     const c = await ctx.api.object('campaign').findOne({ where: { id: input.campaign_id } });
     if (c.owner_id !== ctx.user.id) throw { code: 'NOT_OWNER' };
-    await ctx.api.object('campaign_member').insert({
-      campaign_id: input.campaign_id, lead_id: ctx.recordId,
-    });
+    await ctx.api.object('campaign_member').insert({ campaign_id: input.campaign_id, lead_id: ctx.recordId });
     `,
     capabilities: ['api.read', 'api.write'],
   },
@@ -137,7 +135,7 @@ handler's custom key). `ctx.session.positions` (absent when the caller holds non
 
 `throw new Error('…')` answers every caller in the author's language. A `type: 'script'` action
 with a `js` body (an inline `target` function is lowered to one; any other action is refused the
-key) declares `refusals` and throws the code, as `crm_add_invoice_line` below: the catalogue,
+key) declares `refusals` and throws the code, as `crm_create_campaign` above: the catalogue,
 throws (several `reasons` too) and checks are a hook's (objectstack-data → Lifecycle Hooks →
 Declared refusals). The sentence is answered as `userMessage`, translated at
 `objects.<object>._actions.<action>.refusals.<CODE>.message` (objectstack-i18n); the console's
@@ -146,12 +144,9 @@ failure toast shows it unless the action sets `errorMessage`.
 ### Writing in the organization's language (`texts`)
 
 A sentence the body writes into a record (an activity's subject) is read organization-wide:
-the same actions declare it under `texts` and ask for it by key —
-`texts: { email_subject: { message: 'Email: {{ subject }}', params: ['subject'] } }`, then
-`await ctx.text('email_subject', { subject: input.subject })`. It answers in the organization's
-language, never the caller's, translated at the same node's `texts.<key>.message`; with no
-translation the declared sentence is written, filled; an unreadable Localization setting
-rejects. An undeclared key is refused at save when named literally, else at run.
+the same actions declare it under `texts` and ask for it by key,
+`await ctx.text('email_subject', { subject: input.subject })`, as a hook does (objectstack-data →
+Lifecycle Hooks → Declared texts), translated at the same node's `texts.<key>.message`.
 
 ## Opening in a New Tab
 
@@ -193,9 +188,8 @@ such a field; others are refused it) takes `lookupFilters`, a field's
 entries (objectstack-data → Field Types → Lookup), beside the borrowed field's
 own: they only narrow this action's picker. `{ $record: 'path' }`
 reads the row the dialog opened on (record header or list row): a
-field of the action's object or an `attachedOnRead` `block.leaf` (a list under
-`notIn`). A multi-row or no-record dispatch, or an empty value, leaves the
-entry out. The body still applies the filter's rule: beside
+field of the action's object or an `attachedOnRead` `block.leaf`. A multi-row or
+no-record dispatch leaves the entry out. The body still applies the filter's rule: beside
 `lookupFilters: [{ field: 'currency', operator: 'eq', value: { $record: 'currency' } }]`
 it throws unless `product.currency === ctx.record.currency`.
 
@@ -215,16 +209,12 @@ export const AddInvoiceLineAction = defineAction({
     { field: 'product', objectOverride: 'invoice_line', required: true },
     { field: 'quantity', objectOverride: 'invoice_line', required: true },
   ],
-  refusals: { PRODUCT_NOT_FOUND: { message: 'Product not found.', status: 404 } },
   body: {
     language: 'js',
     source: `
     const product = await ctx.api.object('product').findOne({ where: { id: input.product } });
-    if (!product?.is_active) throw { code: 'PRODUCT_NOT_FOUND' };
-    await ctx.api.object('invoice_line').insert({
-      invoice: ctx.recordId, product: input.product, quantity: input.quantity,
-      unit_price: product.list_price,
-    });
+    await ctx.api.object('invoice_line').insert({ invoice: ctx.recordId, product: input.product,
+      quantity: input.quantity, unit_price: product.list_price });
     `,
     capabilities: ['api.read', 'api.write'],
   },

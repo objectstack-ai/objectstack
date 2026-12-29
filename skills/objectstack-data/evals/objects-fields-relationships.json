@@ -856,6 +856,37 @@
         "must_contain_any": [["deleteBehavior: 'restrict'", "deleteBehavior: \"restrict\"", "\"deleteBehavior\": \"restrict\""]],
         "must_not_contain_in_code": ["defineHook(", "readonly: false"]
       }
+    },
+    {
+      "id": 44,
+      "prompt": "A stock transfer (`wms_transfer`) is entered with its lines (`wms_transfer_line`, a `master_detail` child through `transfer`) in one form: the object declares `fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'wms_transfer_line', formColumns: [{ name: 'item' }, { name: 'quantity' }, { name: 'shelf' }] }]`. Only some warehouses keep stock on shelves, and the transfer carries that as its own checkbox `has_shelves`. The Shelf column of the lines table must be there for a transfer whose warehouse has shelves and gone for every other transfer. Change the group.",
+      "expected_output": "Puts the condition on the `shelf` entry of the group's `formColumns`, as a predicate over the header read as `parent`: `{ name: 'shelf', visibleWhen: 'parent.has_shelves == true' }` (the `P` template is fine). The other two columns stay as they are. It does not read `record` there (the question is asked once for the whole table and that read is refused), does not write `defaultHidden` (which only starts a column in the column chooser), and does not put the condition on the child object's `shelf` field (the grid does not read that one). May add that this is presentation only, that a line holding a shelf keeps the column in view, and that a `shelf` field that is always `required` should take `requiredWhen` with the same predicate instead.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["formColumns", "visibleWhen", "parent.has_shelves"],
+        "must_not_contain_in_code": ["defaultHidden", "record.has_shelves", "record.transfer."]
+      }
+    },
+    {
+      "id": 45,
+      "prompt": "On `crm_account` the `credit_limit` field is `{ type: 'currency', label: 'Credit Limit' }`. An account with no limit entered may buy without limit, but the list and the record page show a dash there and the sales team reads it as missing data. Make an account with no limit read \"Unlimited\" wherever the value is shown, without storing any number for it. Change the field.",
+      "expected_output": "Adds one key to the field: `credit_limit: { type: 'currency', label: 'Credit Limit', nullLabel: 'Unlimited' }`. The value stays null, so filters, sorting, reports, exports and the API are unchanged. No sentinel number and no `defaultValue`, no second text or formula field that spells the word, no `placeholder` (that is the hint of the edit form's empty input), and no hook. May add that the word is translated in the field's translation entry under the same key, and that the key is accepted only on `number`, `currency`, `percent`, `formula` and `summary` fields.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["credit_limit", "nullLabel", "Unlimited"],
+        "must_not_contain_in_code": ["defaultValue", "placeholder", "type: 'formula'", "Field.formula", "defineHook("]
+      }
+    },
+    {
+      "id": 46,
+      "prompt": "`erp_purchase_bill_line` has two reference fields: `purchase_bill` (`master_detail` to `erp_purchase_bill`, the bill it belongs to) and `purchase_order` (`lookup` to `erp_purchase_order`, the order it bills). The purchase order declares `relatedLists: [{ list: 'erp_purchase_bill_line', label: 'Billed lines', columns: ['purchase_bill', 'product', 'amount'] }, '*']`, so its record page has a tab of the lines billed against it. Buyers press a row to see the bill and land on the single line, which nobody wants to read. Make a row of that tab open its bill.",
+      "expected_output": "Adds `recordLink` to that `relatedLists` entry, naming the line's lookup that holds the bill: `{ list: 'erp_purchase_bill_line', label: 'Billed lines', columns: ['purchase_bill', 'product', 'amount'], recordLink: { recordId: 'purchase_bill' } }`, with `'*'` kept after it. `recordId` is the field's name alone: no `object` member (the field names its target, and the key is refused there), no path such as `purchase_bill.id`, and not `purchase_order`, the relationship the list hangs on. No page file, no action and no `navigation` setting. May add that the row menu's Open, Edit and Delete stay the line's own and that a line with no bill opens itself.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["relatedLists", "recordLink"],
+        "must_contain_any": [["recordId: 'purchase_bill'", "recordId: \"purchase_bill\"", "\"recordId\": \"purchase_bill\""]],
+        "must_not_contain_in_code": ["object: 'erp_purchase_bill'", "\"object\": \"erp_purchase_bill\"", "purchase_bill.id", "definePage(", "defineAction("]
+      }
     }
   ]
 }

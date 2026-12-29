@@ -13,7 +13,10 @@ tokens in it), `must_not_contain` (no token is anywhere in it) and
   record owner (负责人 is `owner_id`), an
   object extension placing what it brings (`place`), the `.custom` pair's
   whole arrangement (`relatedLists`, `{ list, hidden: true }`), a placed
-  grid's declared total (the placing group's `amountField`) and starting lines (`initialRows`).
+  grid's declared total (the placing group's `amountField`) and starting lines (`initialRows`),
+  a grid column the header shows or hides (a `formColumns` entry's `visibleWhen` over `parent`),
+  a word for an empty number (`nullLabel`), and a related list whose rows open another
+  record (`recordLink`).
 - `hooks-security-seeds-datasources.json` — search mirrors via hooks,
   permission-set scopes, an installed app's access adjusted in Setup (a
   position's sets, an object's default visibility), external datasources,

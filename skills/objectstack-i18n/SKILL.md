@@ -74,7 +74,7 @@ included; `fields.{path}` and `{column_path}` hold plain strings.
 
 ```text
 objects.{object}: label, pluralLabel, description
-  fields.{field}: label, help, placeholder, options.{value}
+  fields.{field}: label, help, placeholder, nullLabel, options.{value}
   _views.{view}: label, description, emptyState.{title,message},
     bulkActions.{bulkActionDefs_name}
   _actions.{action}: label, description, confirmText, submitText, cancelText,
@@ -114,7 +114,7 @@ messages: flat dotted ids; dashboards, metadataForms, settingsCommon
   served app.
 - A child table's titles are keys of the PARENT object: the field group placing it
   (`relatedList`) heads its grid, at `_sections.{group}.label`. The child's
-  `fields.{field}.inlineTitle` / `.relatedListTitle` are retired (in 19.1):
+  `fields.{field}.inlineTitle` / `.relatedListTitle` are retired:
   `os migrate meta --from 19.0` moves each string to the parent's key.
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's

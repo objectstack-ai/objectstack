@@ -9,11 +9,11 @@
 
 ## Relationship Types
 
-| Type | Lifecycle | Required | Sharing | Roll-ups | Use Case |
-|:-|:-|:-|:-|:-|:-|
-| `lookup` | Independent | Optional by default | Independent | Via `summary` | "Related to" |
-| `master_detail` | Coupled | Forced only under `controlled_by_parent`, unless the optional master (below); else lint-warned | Inherits parent; read-on-master opt-ins (below) | Via `summary` | "Owned by" |
-| `tree` | Self-reference | Optional — and so is `reference`, which when written must name this object itself; any other object is refused at parse, not lint-warned | N/A | Not available | Hierarchical |
+| Type | Lifecycle | Required | Sharing | Roll-ups |
+|:-|:-|:-|:-|:-|
+| `lookup` | Independent | Optional by default | Independent | Via `summary` |
+| `master_detail` | Coupled | Forced only under `controlled_by_parent`, unless the optional master (below); else lint-warned | Inherits parent; read-on-master opt-ins (below) | Via `summary` |
+| `tree` | Self-reference | Optional — and so is `reference`, which when written must name this object itself; any other object is refused at parse, not lint-warned | N/A | Not available |
 
 ## Patterns
 
@@ -24,8 +24,7 @@
 import { ObjectSchema } from '@objectstack/spec/data';
 
 export const InvoiceLineItem = ObjectSchema.create({
-  name: 'invoice_line_item',
-  sharingModel: 'controlled_by_parent',
+  name: 'invoice_line_item', sharingModel: 'controlled_by_parent',
   fields: {
     invoice_id: { type: 'master_detail', reference: 'invoice', deleteBehavior: 'cascade', required: true },
   }
@@ -84,17 +83,13 @@ No `many_to_many` field type exists.
 import { ObjectSchema } from '@objectstack/spec/data';
 
 export const ProjectAssignment = ObjectSchema.create({
-  name: 'project_assignment',
-  sharingModel: 'public_read_write',
+  name: 'project_assignment', sharingModel: 'public_read_write',
   fields: {
     project_id: { type: 'lookup', reference: 'project', required: true },
     employee_id: { type: 'lookup', reference: 'employee', required: true },
-    assigned_by: { type: 'user' },
-    capacity: { type: 'number' },
+    assigned_by: { type: 'user' }, capacity: { type: 'number' },
   },
-  indexes: [
-    { fields: ['project_id', 'employee_id'], unique: 'organization' },
-  ],
+  indexes: [{ fields: ['project_id', 'employee_id'], unique: 'organization' }],
 });
 ```
 
@@ -105,11 +100,8 @@ export const ProjectAssignment = ObjectSchema.create({
 import { ObjectSchema } from '@objectstack/spec/data';
 
 export const Category = ObjectSchema.create({
-  name: 'category',
-  sharingModel: 'public_read',
-  fields: {
-    parent_category: { type: 'tree', reference: 'category' },
-  }
+  name: 'category', sharingModel: 'public_read',
+  fields: { parent_category: { type: 'tree', reference: 'category' } },
 });
 ```
 
@@ -234,7 +226,7 @@ fieldTabs: [{ key: 'lines', groups: ['lines'] }],  // when asked
 - `initialRows` (a whole number, when asked; grid only): the New form alone opens
   with that many blank lines on child defaults; untouched ones are not saved.
 - The table keeps its tab unless `relatedLists` omits it or a field tab names
-  the group and draws it there, so the record page keeps details | tabs.
+  the group and draws it there.
 
 Name only true line items (invoice lines, order items), and only when asked;
 leave associations (comments, attachments) as tabs.
@@ -246,10 +238,22 @@ The rendering side: objectstack-ui → Master-Detail Forms, Record Page.
 ```ts
 // on the `lines` group; each optional
 inlineEdit: 'form',  // rows open the child's FULL form; omitted: 'grid'
-formColumns: [{ name: 'product' }, { name: 'quantity' }],  // entry columns
+formColumns: [{ name: 'product' }, { name: 'quantity' },  // entry columns
+  { name: 'shelf', visibleWhen: 'parent.has_shelves == true' }],
 tableColumns: ['product', 'amount'],  // read columns, by name
 amountField: 'amount',  // the column the form totals, never derived
 ```
+
+A `formColumns` entry's `visibleWhen` is asked once for the table and reads only
+the header, as `parent`: `record` is refused (one line's rule is the column's
+`readonlyWhen` / `requiredWhen`), as is `parent.<lookup>.<field>`, the header holding only the id
+(read a header field the lookup's `lookupAutofill` fills with `overwrite: true`).
+A line holding a value keeps the column in view. Presentation only: the API
+still serves the field and the server still applies its rules, so an
+always-`required` child field refuses a new line without a value while the
+column is away: on a `master_detail` child give that field `requiredWhen` with
+the same predicate instead. `defaultHidden` only starts a column in the column
+chooser; the grid ignores the child field's own `visibleWhen`.
 
 The child field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
 `inlineTitle`, `relatedListTitle` and `relatedListColumns` (now the parent's
@@ -311,14 +315,12 @@ audit_ref: { type: 'master_detail', reference: 'project', relatedList: false },
 ```
 
 - A tab's **Add** (pick existing records, where offered) and bulk delete are
-  `/api/v1/batch` writes, as the inline save above: a child declaring
-  `enable.apiMethods` without `'bulk'` gets neither on the tab (row delete
-  stays).
+  `/api/v1/batch` writes too: a child declaring `enable.apiMethods` without
+  `'bulk'` gets neither (row delete stays).
 - The parent's `relatedLists` is the tab list (objectstack-ui Record Page): declared,
-  only the named lists show, in order, built-ins by name
-  (`sys_attachment`, `sys_approval_request`, `sys_activity`); a bare `'*'`, once,
+  only the named lists show, in order, built-ins by name; a bare `'*'`, once,
   is every list no entry names, as if undeclared. An entry is the child,
-  `object.field` or `{ list, label, columns }`; its `label` (none: the child's plural
+  `object.field` or `{ list, label, columns, recordLink }`; its `label` (none: the child's plural
   label, and no key) translates at `objects.{parent}._relatedLists.{list}.label`. A `.custom`
   arrangement re-stating the entry with no `label`, or hiding it, leaves none (a
   bare child's name, labelled or not, covers each of its `child.field` lists too) and
@@ -333,11 +335,16 @@ audit_ref: { type: 'master_detail', reference: 'project', relatedList: false },
   `relatedLists` names the child (`'sys_task'`) or its `child.field`, never by default: its
   rows pointing at this record, in its own columns and default sort; New prefills the
   pointer. A child with an FK to the parent too: the bare name is its FK lists, the
-  pointer `child.field`. No field group places one (never a body table;
-  `related-list-group-not-body`): remove the group's `relatedList`, name it in `relatedLists`.
+  pointer `child.field`. No field group places one
+  (`related-list-group-not-body`): remove the group's `relatedList`, name it in `relatedLists`.
 
 An entry's `columns` (child field names) replace the derived ones (the
-child's `highlightFields`; none: a field walk). Audit FKs
+child's `highlightFields`; none: a field walk). Its
+`recordLink: { recordId: 'purchase_bill' }` makes a row open the record that
+field of the child holds, not the line: a reference holding one record (`lookup`,
+`master_detail`, `user`, `tree`), never a path or the relationship the list hangs
+on; `object` is refused (the field names it). The row menu's Open, Edit and
+Delete stay the row's own; a row whose lookup is empty opens itself. Audit FKs
 (`created_by`/`updated_by`/`owner_id`) are never related lists. A child
 referencing the parent via several FKs yields **one related list per FK**; a self-referential FK
 surfaces a "children" list.
