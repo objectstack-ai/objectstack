@@ -53,6 +53,15 @@ import {
   datasourceEnvCredentialVar,
   type DatasourceEnvCredentialSource,
 } from './datasource-env-credential.js';
+import { urlCredentialKeys } from './datasource-credential-migration.js';
+import { resolveDriverId } from '@objectstack/spec/data';
+
+/** Does this connection take a credential that its config does not bring itself? */
+function lacksCredential({ driver, config }: ConnectableDatasource): boolean {
+  const id = resolveDriverId(driver);
+  if (id === 'sqlite' || id === 'sqlite-wasm' || id === 'memory') return false;
+  return !config?.password && !config?.authToken && urlCredentialKeys(config).length === 0;
+}
 
 /** A datasource definition this service can connect (code- or runtime-origin). */
 export interface ConnectableDatasource {
@@ -557,6 +566,16 @@ export class DatasourceConnectionService {
        * credentials. Ignored without `asDefault`.
        */
       credentialDatasource?: string;
+      /**
+       * `record` is the server's own database address, not an authored
+       * datasource: see {@link DatasourceConnectionSpec.serverAddress}.
+       */
+      serverAddress?: boolean;
+      /**
+       * With {@link asDefault}: the declared datasource this `default` was
+       * resolved from. A failed connect that had no credential names it.
+       */
+      declared?: string;
     } = {},
   ): Promise<ConnectResult> {
     try {
@@ -640,7 +659,7 @@ export class DatasourceConnectionService {
 
   private async attemptConnect(
     record: ConnectableDatasource,
-    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string } = {},
+    opts: { objects?: readonly string[]; mappedObjects?: readonly string[]; context?: DatasourceConnectContext; asDefault?: boolean; credentialDatasource?: string; serverAddress?: boolean; declared?: string } = {},
   ): Promise<ConnectResult> {
     const name = record.name;
     const engine = this.cfg.engine();
@@ -868,6 +887,7 @@ export class DatasourceConnectionService {
     try {
       const handle = await factory.create({
         ...toSpec(record),
+        ...(opts.serverAddress === true ? { serverAddress: true } : {}),
         ...(secret ? { secret } : {}),
         ...(credential ? { credential } : {}),
       });
@@ -997,6 +1017,14 @@ export class DatasourceConnectionService {
         reason += ` (note: datasource '${slotName}' is defined in code and reads its credential from `
           + `${datasourceEnvCredentialVar(slotName)} at connect only while ${DATASOURCE_ENV_CREDENTIALS_SWITCH} `
           + "is 'on', which it is not on this host)";
+      } else if (opts.asDefault && opts.declared && slotName === undefined && lacksCredential(record)) {
+        // The secret store lives in the database this connect opens, so what
+        // the declaration refers to can never be read for it. A declaration
+        // that brings its own, or a driver that takes none, needs none of this.
+        reason += ` (note: this database is the datasource '${opts.declared}' the project declares, and it was `
+          + 'opened without a credential. An `external.credentialsRef` or `external.connector` is not read for the '
+          + `database a server starts on: leave it out and set ${datasourceEnvCredentialVar(opts.declared)} with `
+          + `${DATASOURCE_ENV_CREDENTIALS_SWITCH}=on, or name the database in OS_DATABASE_URL)`;
       }
       return this.handleFailure(record, 'failed-degraded', reason, opts.context, opts.objects, opts.mappedObjects, err);
     }
