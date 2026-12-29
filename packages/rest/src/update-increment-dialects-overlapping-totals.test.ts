@@ -23,6 +23,12 @@
  * changed by the other. Neither sees the other's line, and the right total is
  * known only to whoever comes second.
  *
+ * [#46464] Two saves move the same line to different parents. The second runs
+ * whole inside a hook of the first, after the first has read the line: it has
+ * committed, or its recompute is held before the parent in between is written,
+ * or its transaction is still open. The totals of all three parents are right
+ * once both are done.
+ *
  * ## The dialect axis of THIS file
  *
  * The SQLite cell always runs, with one engine: its database is in memory. The
@@ -147,6 +153,61 @@ for (const cell of CELLS) for (const where of ['default', 'second'] as const) {
             const region = await engine.findOne(REGION, { where: { id: `r${r}` } } as never) as Record<string, any>;
             expect(Number(region.grand), `round ${i}, the total over both`).toBe(sum(lines));
           }
+        });
+      }
+
+      const MOVES: ReadonlyArray<[string, (engine: ObjectQL, id: string, shelf: string, context?: unknown) => Promise<unknown>]> = [
+        ['by id', (engine, id, shelf, context) => engine.update(LINE, { id, shelf }, { context } as never)],
+        ['by a condition', (engine, id, shelf, context) => engine.update(LINE, { shelf } as never, { where: { id: { $in: [id] } }, multi: true, context } as never)],
+      ];
+      type Standing = 'has committed' | 'has committed and its recompute still runs' | 'is in a transaction still open';
+      const STANDINGS: readonly Standing[] = cell.id === 'sqlite' ? ['has committed'] : ['has committed', 'has committed and its recompute still runs', 'is in a transaction still open'];
+      // One engine holds the one connection of SQLite, so nothing can overlap a transaction there.
+      for (const [how, move] of MOVES) for (const standing of STANDINGS) for (const own of where === 'default' && cell.id !== 'sqlite' ? ['on its own', 'in a transaction'] as const : ['on its own'] as const) {
+        // `engine.transaction()` opens one on the default datasource alone.
+        if (where !== 'default' && standing === 'is in a transaction still open') continue;
+        it(`[#46464] a line moved ${how}, ${own}, while another save that moved it ${standing}: three right totals`, async () => {
+          const r = ++round;
+          const one = engines[0]!;
+          const two = engines[1] ?? one;
+          const [x, y, z, line] = [`m${r}x`, `m${r}y`, `m${r}z`, `m${r}l`] as const;
+          await one.insert(REGION, { id: `r${r}` } as never);
+          for (const id of [x, y, z]) await one.insert(SHELF, { id, region: `r${r}` } as never);
+          await one.insert(LINE, [{ id: line, shelf: x, qty: 9 }, ...[x, y, z].map((shelf) => ({ id: `${shelf}k`, shelf, qty: 1 }))] as never);
+
+          let release: () => void = () => {};
+          const released = new Promise<void>((resolve) => { release = resolve; });
+          let other: Promise<unknown> = Promise.resolve();
+          let ran = false;
+          const beside = async (): Promise<void> => {
+            if (standing === 'has committed') return void await move(two, line, y);
+            await new Promise<void>((arrived) => {
+              if (standing === 'is in a transaction still open') {
+                other = two.transaction(async (context: any) => { await move(two, line, y, context); arrived(); await released; });
+                // The first save waits for this one, or goes on without it. Both are given the time.
+                setTimeout(() => release(), 300);
+                return;
+              }
+              let held = false;
+              two.registerHook('beforeUpdate', async (ctx: any) => { if (String(ctx.input.id) !== y || held) return; held = true; arrived(); await released; }, { object: SHELF });
+              other = move(two, line, y);
+            });
+          };
+          one.registerHook('beforeUpdate', async (ctx: any) => {
+            if (ran || ctx.input.data?.shelf !== z) return;
+            ran = true;
+            await beside();
+          }, { object: LINE });
+
+          await (own === 'on its own' ? move(one, line, z) : one.transaction((context: any) => move(one, line, z, context)));
+          release();
+          await other;
+
+          expect(ran).toBe(true);
+          expect(await one.findOne(LINE, { where: { id: line } } as never)).toMatchObject({ shelf: z });
+          const stored = await one.find(SHELF, { where: { id: { $in: [x, y, z] } }, orderBy: [{ field: 'id', order: 'asc' }] } as never) as Array<Record<string, any>>;
+          expect(stored.map((shelf) => [shelf.id, Number(shelf.total), Number(shelf.lines)])).toEqual([[x, 1, 1], [y, 1, 1], [z, 10, 2]]);
+          expect(Number((await one.findOne(REGION, { where: { id: `r${r}` } } as never) as any).grand)).toBe(12);
         });
       }
 
