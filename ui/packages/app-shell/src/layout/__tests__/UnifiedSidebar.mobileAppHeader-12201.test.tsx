@@ -98,6 +98,9 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
 }));
 
+// The sidebar's reach loads these on first use; pay that at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/spec/kernel';
 import { SidebarProvider, useSidebar } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 
