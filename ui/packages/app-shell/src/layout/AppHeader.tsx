@@ -48,7 +48,6 @@ import {
 } from '@object-ui/components';
 import {
   Search,
-  Layers,
   Pencil,
   Eye,
   MoreHorizontal,
@@ -69,7 +68,9 @@ import { CurrentOrganizationIndicator } from './CurrentOrganizationIndicator.js'
 import { ConnectionStatus } from './ConnectionStatus.js';
 import type { ActivityItem } from './ActivityFeed.js';
 import { InboxBell } from './InboxBell.js';
+import { HomeKeyDot, InboxArrivals, useHomeKey, useHomeKeyNotice } from './HomeKey.js';
 import { AccountMenu } from './AccountMenu.js';
+import { ObjectOsMark } from '../chrome/ObjectOsMark.js';
 import { AppSwitcher } from './AppSwitcher.js';
 import type { ConnectionState } from '@object-ui/data-objectstack';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
@@ -299,8 +300,8 @@ export function AppBarCrumbTrail({
  * The product mark — the way home (objectui#12605). One element for every
  * surface that draws it: the home page, the organizations and Studio front
  * doors, and inside every app after the sidebar trigger. A 32 px target
- * (44 px below `md`, a phone's touch target) holding a 24 px tile on
- * `--primary` with the stack glyph, or the deployment's logo. Inside an app
+ * (44 px below `md`, a phone's touch target) holding the product's own mark at
+ * 24 px, or the deployment's logo. Inside an app
  * the bar below `sm` has no room for it beside 44 px controls, so it is not
  * drawn there: the phone's app-list sheet behind the app pill and the drawer's
  * 「All apps」 go home (objectstack#29075). Named 「PRODUCT home」 on a phone and
@@ -311,7 +312,20 @@ export function AppBarCrumbTrail({
  * DECLARES a landing this is the declared one, so the mark and the post-login
  * landing name the same screen.
  */
-function ProductHomeMark({ homePath, label, className }: { homePath: string; label: string; className?: string }) {
+function ProductHomeMark({
+  homePath,
+  label,
+  title,
+  waiting = false,
+  className,
+}: {
+  homePath: string;
+  label: string;
+  title: string;
+  /** A notification or an approval waits at the home it leads to. */
+  waiting?: boolean;
+  className?: string;
+}) {
   const productName = getProductName();
   const logoUrl = getLogoUrl();
   return (
@@ -319,15 +333,18 @@ function ProductHomeMark({ homePath, label, className }: { homePath: string; lab
       to={homePath}
       data-testid="app-bar-product-home"
       aria-label={label}
-      title={productName}
-      className={cn('flex size-8 max-md:size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+      title={title}
+      className={cn('relative flex size-8 max-md:size-11 shrink-0 items-center justify-center rounded-md hover:bg-accent transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
     >
       <ProductGlyph logoUrl={logoUrl} className="size-6" />
+      {waiting && <HomeKeyDot />}
     </Link>
   );
 }
 
+/** The deployment's logo, or the product's own mark where it set none. */
 function ProductGlyph({ logoUrl, className }: { logoUrl: string | null | undefined; className: string }) {
+  if (!logoUrl) return <ObjectOsMark variant="small" className={className} />;
   return (
     <span
       className={cn(
@@ -335,11 +352,7 @@ function ProductGlyph({ logoUrl, className }: { logoUrl: string | null | undefin
         className,
       )}
     >
-      {logoUrl ? (
-        <img src={logoUrl} alt="" className="h-full w-full object-contain" />
-      ) : (
-        <Layers className="size-3.5" aria-hidden />
-      )}
+      <img src={logoUrl} alt="" className="h-full w-full object-contain" />
     </span>
   );
 }
@@ -397,6 +410,10 @@ export function AppHeader({
   // objectui#7256 — the brand logo's target follows the product's DECLARED
   // landing, so the chrome cannot offer a second, contradicting "home".
   const homePath = useHomePath();
+  // objectstack#46560 — on a desktop the product mark is this bar's home key:
+  // it opens the home page and carries the dot that stands in for the bell.
+  const homeKey = useHomeKey();
+  const homeNotice = useHomeKeyNotice(homeKey !== null);
   // On a phone Home is the platform home, never the landing, which may be the app in view.
   const platformHomePath = usePlatformHomePath();
   // objectstack#35881 — on a phone inside an app the menu is a page of the
@@ -775,11 +792,14 @@ export function AppHeader({
             whose Home is its app list; from 768 px up, where the home page is
             retired (objectstack#36732), 「Back to app start page」, the app
             pill's words for the same place (objectstack#37163). The product's
-            name stays its tooltip. */}
+            name stays its tooltip, except where the mark is the home key: there
+            the tooltip says what waits, as the accessible name does. */}
         <ProductHomeMark
-          homePath={(phone && platformHomePath) || homePath}
+          homePath={homeKey ?? ((phone && platformHomePath) || homePath)}
+          waiting={homeNotice.waiting}
+          title={homeKey !== null ? homeNotice.label : getProductName()}
           label={
-            phone
+            homeKey !== null ? homeNotice.label : phone
               ? t('layout.appSwitcher.productHome', {
                   defaultValue: '{{product}} home',
                   product: getProductName(),
@@ -1034,7 +1054,7 @@ export function AppHeader({
            * separate top-bar buttons (ActivityFeed, Approvals, Notifications).
            * Reduces visual noise and removes the duplicated "9+" badges.
            */}
-          {!phoneTab && <InboxBell activities={activities} />}
+          {homeKey !== null ? <InboxArrivals /> : !phoneTab && <InboxBell activities={activities} />}
 
           {/* Help & Documentation — the shared 「?」 menu (objectstack#36111:
               the page's button group draws the same component). The

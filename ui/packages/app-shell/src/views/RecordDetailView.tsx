@@ -3431,7 +3431,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
 
     dataSource
       .find('sys_audit_log', {
-        $filter: { record_id: pureRecordId, object_name: objectDef.name },
+        // A download changes nothing on the record: who took its files is read in the
+        // audit log's Downloads list, not in this history.
+        $filter: { record_id: pureRecordId, object_name: objectDef.name, action: { $ne: 'download' } },
         $orderby: { created_at: 'desc' },
         $top: 50,
         $select: ['id', 'created_at', 'action', 'user_id', ...(hasActorColumn ? ['actor'] : []), 'old_value', 'new_value', 'metadata'],
@@ -4159,7 +4161,8 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
     // objectstack#27069): body tables (lists a field group places) first, then the rest,
     // each group in `deriveRelatedLists`' order — the object's declared
     // `relatedLists` first, in that order (`resolveRelatedListOrder`), then
-    // the derived order (owned before lookup, then declaration). It is the
+    // discovery order (the child objects as they are served, then each one's
+    // fields as declared; the relationship's type orders nothing). It is the
     // order the related column's cards, the 关联 tab and the body tables
     // show to a reader who never arranged them.
     const orderedRelations = [

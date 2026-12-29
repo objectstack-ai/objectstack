@@ -446,6 +446,25 @@ describe('[#44074] a refused install of an app\'s customization package changes 
       expect(await stored()).toEqual(before);
     }, CASE);
 
+    it('[#46730] two objects of the file that point at each other install, and one that points at no object is refused by name', async () => {
+      const object = (name: string, label: string, reference: string) => ({
+        name, label, sharingModel: 'public_read_write',
+        fields: { name: { type: 'text', label: 'Name' }, ref: { type: 'lookup', label: 'Ref', reference } },
+      });
+      const ringA = object('showcase_custom_ring_a', 'Ring A', 'showcase_custom_ring_b');
+      const before = await stored();
+      const refused = await install({ objects: [ringA, object('showcase_custom_ring_b', 'Ring B', 'no_such_object')] });
+      expect(refused.status).toBe(422);
+      expect(problems(refused)).toEqual(['object/showcase_custom_ring_b']);
+      expect(refused.body.error.details.refused[0].issues[0]).toMatchObject({ rule: 'object-reference-unknown' });
+      expect(await stored()).toEqual(before);
+
+      const res = await install({ objects: [ringA, object('showcase_custom_ring_b', 'Ring B', 'showcase_custom_ring_a')] });
+      expect(res.status, JSON.stringify(res.body?.error)).toBe(200);
+      expect((await served('object', 'showcase_custom_ring_a')).item?.fields?.ref?.reference).toBe('showcase_custom_ring_b');
+      expect((await served('object', 'showcase_custom_ring_b')).item?.fields?.ref?.reference).toBe('showcase_custom_ring_a');
+    }, CASE);
+
     it('two default record pages for one object fail at the write, and everything reads as it did', async () => {
       const task = async () => Object.keys((await served('object', 'showcase_task')).item.fields);
       const before = { stored: await stored(), view: await served('view', VIEW), position: await served('position', POSITION), task: await task() };

@@ -157,7 +157,7 @@ describe('ledgerRowAboutNoRecordWhere', () => {
       $and: [
         { $or: [{ record_id: null }, { record_id: '' }] },
         { action: { $ne: null } },
-        { action: { $nin: ['', 'create', 'update', 'delete', 'read', 'restore'] } },
+        { action: { $nin: ['', 'create', 'update', 'delete', 'read', 'restore', 'download'] } },
       ],
     });
     expect(ledgerRowAboutNoRecordWhere()).not.toBe(ledgerRowAboutNoRecordWhere());

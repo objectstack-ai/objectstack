@@ -380,6 +380,14 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
     tombstone(SharingConfigSchema, 'form.sharing', 'password'),
     tombstone(SharingConfigSchema, 'form.sharing', 'allowedDomains'),
   ],
+  // ADR-0117 D1: an object's `ownership: 'business_unit'`, refused by value.
+  'object-ownership-business-unit-to-org': [
+    refusal(
+      "object.ownership 'business_unit'",
+      () => ObjectSchema.safeParse({ name: 'stock', ownership: 'business_unit', sharingModel: 'public_read', fields: { sku: { type: 'text' } } }),
+      'ownership',
+    ),
+  ],
   // ADR-0049: a page component's `events` map, tombstoned on the component node.
   'page-component-events-removed': [tombstone(PageComponentSchema, 'page.components[]', 'events')],
   // objectstack#36495: a retired page-part location word is an enum VALUE, so

@@ -20,6 +20,7 @@ import type { DriverQuery, DriverRowHold } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { MSSQL_NEUTRAL_ORDER_SQL, mssqlWindow } from '@objectstack/core';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { forRecords } from './fixed-read-leaf-compile.js';
 import { hintFixedReadLeafPlan } from './fixed-read-leaf-mysql-plan.js';
 import { primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 import type { SqlDriver } from './sql-driver.js';
@@ -170,7 +171,7 @@ export async function readStatement(this: ReadStatementHost, object: string, que
 
     // WHERE
     if (query.where) {
-      this.applyFilters(b, query.where, options);
+      this.applyFilters(b, query.where, forRecords(options));
       // [ADR-0170 D3] MySQL: the plan of a fixed-read leaf, stated on the top SELECT.
       hintFixedReadLeafPlan(b, query.where);
     }

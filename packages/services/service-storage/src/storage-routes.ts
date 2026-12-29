@@ -14,7 +14,7 @@ import { InitiateChunkedUploadRequestSchema, UploadScopeSchema } from '@objectst
 import { sendOk, sendError, sendServerFault } from '@objectstack/types';
 // The commit door's attach arm relays the attach verb's declared refusals as
 // the print door relays its service's: the producer's code and status.
-import { declaredRefusalMessage, demotedDeclaredCode, resolveThrownHttpError } from '@objectstack/types';
+import { declaredRefusalMessage, demotedDeclaredCode, noActiveOrganizationRefusal, resolveThrownHttpError } from '@objectstack/types';
 // [#32712] The upload-link `PUT` relays a refusal for a person: the producer's
 // own code prefix off its text, the `/api/v1/data` door's rule, and a text the
 // producer marked for the user kept verbatim.
@@ -85,6 +85,8 @@ import { uploadLinkCopy, uploadLinkRefusalText, type UploadLinkCopy } from './up
 import { describeConverterUrl, resolvePreviewConverter, type StoragePreviewOptions } from './preview-converter.js';
 import { createPreviewDoor, previewRefusal, type PreviewGenerating, type PreviewRefusal, type PreviewTruncation } from './preview-door.js';
 import { previewRefusalText } from './preview-copy.js';
+// Which served link is a download, and the ledger row it leaves.
+import { declaredPurpose, DOWNLOAD_PURPOSES, type DownloadPurpose, type ServedFileRecorder } from './file-download-record.js';
 
 /** Who the preview caller gate admitted: a signed-in session (or open mode), or a request carrying only an API key. */
 type PreviewCaller = 'session' | 'key';
@@ -778,6 +780,7 @@ export function registerStorageFamily(
   attachUpload: StorageUploadAttacher | undefined = undefined,
   getUploadLinkDoor?: () => UploadLinkDoor | undefined,
   uploadLinkWorkspaceLocale?: UploadLinkWorkspaceLocale,
+  recordServedFile?: ServedFileRecorder,
 ): void {
   const basePath = opts.basePath ?? '/api/v1/storage';
   const downloadTtl = opts.downloadTtl ?? DEFAULT_DOWNLOAD_TTL;
@@ -1234,6 +1237,19 @@ export function registerStorageFamily(
     return true;
   };
 
+  // ── No active organization (#46591) ──────────────────────────────────
+  // The two init doors store the file row under the session's organization.
+  // When the session has none, a walled posture refuses the insert, and the
+  // caller gets what the record door answers. Read from the error the engine
+  // threw, so any other failure stays the door's 500. `true` ⇒ answered.
+  const refuseNoActiveOrganization = (err: unknown, door: string, res: IHttpResponse): boolean => {
+    const refusal = noActiveOrganizationRefusal(err);
+    if (!refusal) return false;
+    opts.logger?.warn(`[storage] ${door}: refused with ${refusal.status} ${refusal.code}. ${refusal.message}`);
+    sendError(res, refusal.status, refusal.code, refusal.message);
+    return true;
+  };
+
   // ── Terminal upload-session statuses (#7667) ─────────────────────────────
   // `sys_upload_session.status` declares `failed` and `expired`, the retention
   // backstop reaps on them (`onlyWhen: { status: { $in: ['completed',
@@ -1346,8 +1362,9 @@ export function registerStorageFamily(
   // POST /storage/upload/presigned
   // ---------------------------------------------------------------------------
   mountFamilyRoute('post', `${basePath}/upload/presigned`, async (req: IHttpRequest, res: IHttpResponse) => {
+    let session: StorageUploadSession | null | false = false;
     try {
-      const session = await requireUploadSession(req, res);
+      session = await requireUploadSession(req, res);
       if (session === false) return;
       const { filename, mimeType, size, scope, bucket } = req.body ?? {};
       if (!filename || !mimeType || size == null) {
@@ -1430,6 +1447,7 @@ export function registerStorageFamily(
         downloadUrl: `${basePath}/files/${fileId}/url`,
       });
     } catch (err: any) {
+      if (session && refuseNoActiveOrganization(err, 'presigned upload', res)) return;
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }
   });
@@ -1556,8 +1574,9 @@ export function registerStorageFamily(
   // POST /storage/upload/chunked
   // ---------------------------------------------------------------------------
   mountFamilyRoute('post', `${basePath}/upload/chunked`, async (req: IHttpRequest, res: IHttpResponse) => {
+    let session: StorageUploadSession | null | false = false;
     try {
-      const session = await requireUploadSession(req, res);
+      session = await requireUploadSession(req, res);
       if (session === false) return;
       const body = req.body ?? {};
       // [#27801] The presence check refuses nothing the schema parse below
@@ -1657,6 +1676,7 @@ export function registerStorageFamily(
         expiresAt,
       });
     } catch (err: any) {
+      if (session && refuseNoActiveOrganization(err, 'chunked upload', res)) return;
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }
   });
@@ -2026,11 +2046,25 @@ export function registerStorageFamily(
     }
   });
 
+  // The download doors' `purpose`: is this link taken away, or only shown
+  // (`file-download-record.ts`)? `false`: the 400 was already sent.
+  const purposeOf = (req: IHttpRequest, res: IHttpResponse): DownloadPurpose | undefined | false => {
+    const purpose = declaredPurpose(req.query);
+    if (purpose !== null) return purpose;
+    sendError(res, 400, 'VALIDATION_ERROR', `purpose is one of ${DOWNLOAD_PURPOSES.map((p) => `'${p}'`).join(', ')}.`);
+    return false;
+  };
+
   // ---------------------------------------------------------------------------
   // GET /storage/files/:fileId/url
+  //
+  // The link is the same whatever `purpose` says; a download also leaves a
+  // `download` row in the audit log, written after the answer.
   // ---------------------------------------------------------------------------
   mountFamilyRoute('get', `${basePath}/files/:fileId/url`, async (req: IHttpRequest, res: IHttpResponse) => {
     try {
+      const purpose = purposeOf(req, res);
+      if (purpose === false) return;
       const { fileId } = req.params;
       const file = await store.getFile(fileId);
       if (!file || !(await isServableForDownload(file))) {
@@ -2058,6 +2092,7 @@ export function registerStorageFamily(
       // answer a bare `{ url }`, the one success body on the surface that
       // carried no envelope at all.
       sendOk(res, { url });
+      await recordServedFile?.(req, file, { door: 'json', purpose });
     } catch (err: any) {
       sendFileReadFailure(res, err);
     }
@@ -2079,6 +2114,8 @@ export function registerStorageFamily(
   // ---------------------------------------------------------------------------
   mountFamilyRoute('get', `${basePath}/files/:fileId`, async (req: IHttpRequest, res: IHttpResponse) => {
     try {
+      const purpose = purposeOf(req, res);
+      if (purpose === false) return;
       const { fileId } = req.params;
       const file = await store.getFile(fileId);
       if (!file || !(await isServableForDownload(file))) {
@@ -2108,6 +2145,7 @@ export function registerStorageFamily(
       }
 
       res.status(302).header('Location', url).send('');
+      await recordServedFile?.(req, file, { door: 'redirect', purpose });
     } catch (err: any) {
       sendFileReadFailure(res, err);
     }
@@ -2216,6 +2254,8 @@ export function registerStorageFamily(
       sendError(res, 501, 'NOT_IMPLEMENTED', 'This storage adapter cannot issue download URLs');
       return null;
     }
+    // An API key has no screen, so the PDF copy it is handed is a copy taken.
+    if (caller === 'key') await recordServedFile?.(req, file, { door: 'preview', rendition: 'pdf' });
     return { status: 'ready', url, ...(answer.truncation ? { truncation: answer.truncation } : {}) };
   };
 

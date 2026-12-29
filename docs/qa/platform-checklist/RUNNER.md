@@ -255,9 +255,13 @@ contradicts it, and correct it here when it does.
 
 - **The console from 768 px up draws no top bar inside an app** (#36112), except while the
   design mode is on: its own bar then takes the top slot, on every route of the app (#36362,
-  `ui/packages/app-shell/src/layout/DesignModeBar.tsx`). Search, the bell
-  and the account menu are in the sidebar, a collapsed sidebar is hidden rather than an icon
-  rail, and header crumbs exist only from 640 to 767 px. The bell opens the inbox as a page;
+  `ui/packages/app-shell/src/layout/DesignModeBar.tsx`). Search and the account menu are in
+  the sidebar, whose top left is the home key (`data-testid="home-key"`) from 1024 px up and the
+  bell from 768 to 1023 px or where the workbench is not served (#46560), a collapsed sidebar is
+  hidden rather than an icon rail, and header crumbs exist only from 640 to 767 px. From 1024 px
+  up no bell is drawn: the key's red dot says that something waits, its tooltip how many, and
+  the inbox is the home's Notifications entry. The narrower window's bell opens the inbox as a
+  page;
   the inbox panel is the narrow screen's (#36741). A list row's actions are its right-click
   menu (`data-testid="row-context-menu"`, #35554), with no `⋯` button at rest.
 

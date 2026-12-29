@@ -254,7 +254,6 @@ export default {
   "packages/app-shell/src/views/studio-design/StudioBundleItemEditor.customize-28569.test.tsx": ["428ac0aed7","428ac0aed7","f603d5dea2"],
   "packages/app-shell/src/views/studio-design/StudioDesignSurface.automationsReadOnly-11124.test.tsx": ["6a70c69e59","b28ec1a281"],
   "packages/app-shell/src/views/studio-design/StudioDesignSurface.backToApp-36501.test.tsx": ["0f91e8a11f","1d0528c514","1d0528c514","2f2eae9678","6616d07c54","6616d07c54"],
-  "packages/app-shell/src/views/studio-design/StudioDesignSurface.draftUnreadable-29148.test.tsx": ["72ea7d643d"],
   "packages/app-shell/src/views/studio-design/StudioDesignSurface.flowAutosave-34818.test.tsx": ["5bc213b114","71642a07a6"],
   "packages/app-shell/src/views/studio-design/StudioDesignSurface.heldDataCreate-26845.test.tsx": ["503d684522","91acdd6c79"],
   "packages/app-shell/src/views/studio-design/StudioDesignSurface.itemTools-28239.test.tsx": ["64697ddbe4","d77c057c56"],
