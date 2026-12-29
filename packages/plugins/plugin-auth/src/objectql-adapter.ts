@@ -35,7 +35,7 @@ import {
 import { decodeOrganizationMetadataOnRead } from './organization-metadata-decode.js';
 import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credential-change-ends-reset-tokens.js';
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
-import { insertUnlessRecorded, type PendingInvitationReader } from './create-recorded-first.js';
+import { insertUnlessRecorded, teamWriteUnlessNameTaken, type RecordedFirstReader } from './create-recorded-first.js';
 import { createSessionUserPrefetch } from './session-user-prefetch.js';
 import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
 import { inCacheableSessionRead, type SessionReadCache } from './session-read-cache.js';
@@ -1131,9 +1131,10 @@ export function createObjectQLAdapterFactory(
         // A reset link's row refused as a duplicate is a veto, not a 500
         // (`reset-request-duplicate-refusal.ts`).
         // An organization or invitation recorded since the vendor looked for one
-        // is the vendor's own refusal (`create-recorded-first.ts`).
+        // is the vendor's own refusal, and so is a team whose name is taken
+        // (`create-recorded-first.ts`).
         const result = adopted ?? (await insertOrVetoResetLink(objectName, row, () =>
-          insertUnlessRecorded(dataEngine as unknown as PendingInvitationReader, objectName, row, () => dataEngine.insert(objectName, row))));
+          insertUnlessRecorded(dataEngine as unknown as RecordedFirstReader, objectName, row, () => dataEngine.insert(objectName, row))));
         if (result === null) return null as unknown as T;
         if (factoryOptions.onRecordCreated && result && typeof result === 'object') {
           try {
@@ -1278,10 +1279,17 @@ export function createObjectQLAdapterFactory(
         await endResetTokens(objectName, patch, [record]);
         // [#42235] A cause never outlives the ban it was written with: a
         // write of the ban state that names no cause clears it (`user-ban-write.ts`).
-        const result = await dataEngine.update(objectName, {
-          ...withBanCauseCleared(objectName, patch, record),
-          id: record.id,
-        });
+        // A team renamed to a name its organization already uses is refused
+        // as on a create (`create-recorded-first.ts`).
+        const result = await teamWriteUnlessNameTaken(
+          dataEngine as unknown as RecordedFirstReader,
+          objectName,
+          { ...record, ...patch, id: record.id },
+          () => dataEngine.update(objectName, {
+            ...withBanCauseCleared(objectName, patch, record),
+            id: record.id,
+          }),
+        );
         // [#16231] The payload carries the resolved `id` and no `where`, so
         // the engine dispatches `by-id` and answers the record or `null`. The
         // `number` limb of the declared union is the predicate path's affected

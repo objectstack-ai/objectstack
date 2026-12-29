@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { waitOutside } from '@objectstack/core';
 import type { PluginContext } from '@objectstack/core';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import type { AutomationEngine, ConnectorActionContext } from '../engine.js';
@@ -178,7 +179,8 @@ export function registerConnectorNodes(engine: AutomationEngine, ctx: PluginCont
             }
 
             try {
-                const output = await handler(input, handlerCtx);
+                // A run of a bulk write lets the next one go on while this one waits.
+                const output = await waitOutside(async () => handler(input, handlerCtx));
                 return {
                     success: true,
                     output,

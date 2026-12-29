@@ -687,7 +687,10 @@ export const objectForm = defineMetadataForm({
         },
         { field: 'sharingModel', type: 'select', helpText: 'Org-Wide Default record visibility for internal users. A custom object that omits it resolves to private at runtime (ADR-0090 D1).', options: [
           { label: 'Private — owner only', value: 'private' },
+          { label: 'Own company read — own company reads, owner writes', value: 'company_read' },
+          { label: 'Own company read/write — own company reads and writes', value: 'company_read_write' },
           { label: 'Public read — everyone reads, owner writes', value: 'public_read' },
+          { label: 'Public read, own company write — everyone reads, own company writes', value: 'public_read_company_write' },
           { label: 'Public read/write — everyone reads and writes', value: 'public_read_write' },
           { label: 'Controlled by parent — derived from the master record', value: 'controlled_by_parent' },
         ] },

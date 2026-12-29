@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import {
+  askedByAWrite,
   ownRowDeleteCallerResolver,
   recordNotFoundError,
   registerOwnRowDeleteRoute,
@@ -190,8 +191,8 @@ export async function renameAttachment(
   const callerId = context.userId;
   if (!callerId) throw new Error('renameAttachment: the caller context names no user');
 
-  // The row, read as the caller, so every read gate decides.
-  const row = (await engine.findOne(RENAMED_OBJECT, { where: { id }, context })) as
+  // The row, read as the caller, so every read gate decides, on behalf of the write below.
+  const row = (await askedByAWrite(() => engine.findOne(RENAMED_OBJECT, { where: { id }, context }))) as
     | Record<string, unknown>
     | null
     | undefined;

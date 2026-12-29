@@ -56,6 +56,7 @@ import { announceSummaryHoles } from './summary-hole-announce.js';
 import { LifecycleService } from './lifecycle/lifecycle-service.js';
 import { WORK_CALENDAR_OBJECT, WorkCalendarService, installWorkCalendarHooks } from './work-calendar-service.js';
 import { installExchangeRateHooks } from './exchange-rate-hooks.js';
+import type { HomeCurrencyUnsetWording } from './home-amount-projection.js';
 import { readRecycleBinRetentionEnv, type RecycleBinRetentionSettings } from './recycle-bin/retention.js';
 import { lifecycleSettingsManifest } from './lifecycle/lifecycle-settings.js';
 import {
@@ -1852,7 +1853,15 @@ export class ObjectQLPlugin implements Plugin {
             };
             return { currency: await one('currency'), timezone: await one('timezone') };
         };
-        this.ql.setHomeLocalizationResolver(readLocalization);
+        // [#46460] The settings service owns the currency's page and its
+        // translations, so it words the refusal of an amount while no currency
+        // is chosen. Asked at a refusal only; a host without it, or a failure
+        // here, leaves the engine's English sentence.
+        const unsetCurrencyWording: HomeCurrencyUnsetWording = async (input) => {
+            const settings = ctx.getService('settings') as { homeCurrencyUnsetWording?: HomeCurrencyUnsetWording } | undefined;
+            return settings?.homeCurrencyUnsetWording?.(input);
+        };
+        this.ql.setHomeLocalizationResolver(Object.assign(readLocalization, { unsetCurrencyWording }));
         // [#44741] The same reading refuses an exchange rate for the home currency.
         installExchangeRateHooks(this.ql as never, async (organizationId) => (await readLocalization(organizationId))?.currency);
         // [ADR-0157 D7, D10] The calendar objects' write door, and the drop of

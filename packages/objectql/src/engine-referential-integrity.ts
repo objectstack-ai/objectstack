@@ -50,7 +50,7 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import { controlledByParentMasterOf, referenceTargetOf, resolveInjectedColumnProvenance, type EngineQueryOptions } from '@objectstack/spec/data';
+import { referenceTargetOf, resolveInjectedColumnProvenance, type EngineQueryOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { SystemFieldName } from '@objectstack/spec/system';
 import { askedByAWrite, isUserBanInForce, isVouchedReference, keepsFlowWriteReferenceCheck, USER_BAN_FIELDS } from '@objectstack/core';
@@ -173,8 +173,6 @@ interface NamedReference {
   value: unknown;
   /** Whether the caller's own read door is asked for it. */
   callerReads: boolean;
-  /** Whether it names the master that governs a `controlled_by_parent` row. */
-  governing: boolean;
 }
 
 /**
@@ -195,12 +193,6 @@ function* referencesTheCallerNames(
   const fields = schema?.fields;
   if (!fields) return;
   const systemWrite = Boolean(context?.isSystem);
-  // [ruling 6429330267] The master a `controlled_by_parent` row stands under
-  // decides who may write the row, so whether the caller reads it is asked on
-  // the write's behalf: a right to read alone puts no row under a record.
-  const governing = (schema.sharingModel ?? schema.security?.sharingModel) === 'controlled_by_parent'
-    ? controlledByParentMasterOf(fields)?.field
-    : undefined;
 
   for (const name of Object.keys(fields)) {
     // [#4441, narrowing kept by #4743] A `readonly` field is never the
@@ -277,7 +269,7 @@ function* referencesTheCallerNames(
       // still probed; nothing else on the write is admitted by it.
       const callerReads = CALLER_READ_REFERENCE_TYPES.has(def?.type)
         && !isVouchedReference(context, schema?.name, name, v);
-      yield { name, def, target, value: v, callerReads, governing: name === governing };
+      yield { name, def, target, value: v, callerReads };
     }
   }
 }
@@ -475,7 +467,7 @@ export async function assertReferencesResolve(
   if (!fields || !data) return;
 
   const refused: Array<{ name: string; def: any; value: unknown; target: string; code?: 'reference_user_banned'; fault?: unknown }> = [];
-  for (const { name, def, target, value: v, callerReads, governing } of referencesTheCallerNames(schema, data, supplied, context, storedRows !== undefined, wallJudgesOrganization === true)) {
+  for (const { name, def, target, value: v, callerReads } of referencesTheCallerNames(schema, data, supplied, context, storedRows !== undefined, wallJudgesOrganization === true)) {
     if (def?.type !== 'master_detail' && target === BAN_CHECKED_USER_OBJECT) {
       // [#30205] One probe answers both: the row's existence and its ban.
       // [#29029] The caller's read door comes first: a user it does not
@@ -503,10 +495,9 @@ export async function assertReferencesResolve(
     }
     let resolved: boolean | null;
     try {
-      const callerDoor = () => this.callerReadableReferenceExists(target, v, context);
-      resolved = !callerReads
-        ? await this.referenceExists(target, v, context)
-        : await (governing ? askedByAWrite(callerDoor) : callerDoor());
+      resolved = callerReads
+        ? await this.callerReadableReferenceExists(target, v, context)
+        : await this.referenceExists(target, v, context);
     } catch (err) {
       if (!(err instanceof ReferenceReadFault)) throw err;
       refused.push({ name, def, value: v, target, fault: err.fault });
@@ -789,6 +780,10 @@ export function referencesBesideStoredMembers(
  *
  * A SYSTEM caller (seed replay, boot) has no read door to ask: every id goes
  * straight to read 2, and its write resolves exactly as before.
+ *
+ * [#46524] `shown` asks the same read for one more column and is filled, by id,
+ * with what the door served in it. A column the door withholds is not refused
+ * and has no entry, and neither has any id of a system caller.
  */
 export async function masterDetailHeadersCallerReads(
   this: Pick<ReferentialIntegrityHost, 'find' | 'logger'>,
@@ -796,6 +791,7 @@ export async function masterDetailHeadersCallerReads(
   ids: ReadonlyArray<unknown>,
   context: ExecutionContext | undefined,
   faults: 'as-missing' | 'throw' = 'as-missing',
+  shown?: { readonly field: string; readonly values: Map<string, unknown> },
 ): Promise<ReadonlySet<string>> {
   const asked = new Map<string, unknown>();
   for (const id of ids) if (id != null) asked.set(String(id), id);
@@ -806,12 +802,14 @@ export async function masterDetailHeadersCallerReads(
   try {
     const rows = await this.find(master, {
       where: { id: values.length === 1 ? values[0] : { $in: values } },
-      fields: ['id'],
+      fields: shown ? ['id', shown.field] : ['id'],
       context,
     } as EngineQueryOptions) as Array<Record<string, unknown>>;
     const served = new Set<string>();
     for (const row of Array.isArray(rows) ? rows : []) {
-      if (row?.id != null && asked.has(String(row.id))) served.add(String(row.id));
+      if (row?.id == null || !asked.has(String(row.id))) continue;
+      served.add(String(row.id));
+      if (shown && row[shown.field] !== undefined) shown.values.set(String(row.id), row[shown.field]);
     }
     return served;
   } catch (err) {
@@ -952,28 +950,26 @@ export class NamedReferenceReads {
 
   /** Ask the writer's own read about the records not asked yet: one read per target object. */
   private async ask(names: ReadonlyArray<NamedReference>): Promise<void> {
-    const asked = new Map<string, { target: string; governing: boolean; ids: Map<string, unknown> }>();
+    const asked = new Map<string, Map<string, unknown>>();
     for (const one of names) {
       if (this.returned.has(keyOf(one))) continue;
-      const door = `${one.governing}\u0000${one.target}`;
-      if (!asked.has(door)) asked.set(door, { target: one.target, governing: one.governing, ids: new Map() });
-      asked.get(door)!.ids.set(String(one.value), one.value);
+      if (!asked.has(one.target)) asked.set(one.target, new Map());
+      asked.get(one.target)!.set(String(one.value), one.value);
     }
-    for (const { target, governing, ids } of asked.values()) {
-      const read = () => masterDetailHeadersCallerReads.call(this.host, target, [...ids.values()], this.context, 'throw');
+    for (const [target, ids] of asked) {
       let served: ReadonlySet<string>;
       try {
-        // The master that governs the row is asked on the write's behalf, as the check asks it.
-        served = await (governing ? askedByAWrite(read) : read());
+        // Asked on the write's behalf, as the check asks it.
+        served = await askedByAWrite(() => masterDetailHeadersCallerReads.call(this.host, target, [...ids.values()], this.context, 'throw'));
       } catch (err) {
         // [#42785] A declared server fault is the write's answer, as it is the check's.
         throw err instanceof ReferenceReadFault ? err.fault : err;
       }
-      for (const id of ids.keys()) this.returned.set(`${governing}\u0000${target}\u0000${id}`, served.has(id));
+      for (const id of ids.keys()) this.returned.set(keyOf({ target, value: id }), served.has(id));
     }
   }
 }
 
-function keyOf(one: { governing: boolean; target: string; value: unknown }): string {
-  return `${one.governing}\u0000${one.target}\u0000${String(one.value)}`;
+function keyOf(one: { target: string; value: unknown }): string {
+  return `${one.target}\u0000${String(one.value)}`;
 }

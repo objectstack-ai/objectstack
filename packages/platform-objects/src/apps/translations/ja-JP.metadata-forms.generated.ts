@@ -571,7 +571,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "社内ユーザー向けの組織既定のレコード可視性（OWD）。カスタムオブジェクトで省略した場合、実行時は private として解決されます（ADR-0090 D1）。",
         options: {
           private: "非公開 — 所有者のみ",
+          company_read: "自社読み取り — 自社が読み取り、所有者が書き込み",
+          company_read_write: "自社読み書き — 自社が読み取りと書き込み",
           public_read: "公開読み取り — 全員が読み取り、所有者が書き込み",
+          public_read_company_write: "公開読み取り、自社書き込み — 全員が読み取り、自社が書き込み",
           public_read_write: "公開読み書き — 全員が読み取り・書き込み",
           controlled_by_parent: "親による制御 — マスターレコードから派生"
         }

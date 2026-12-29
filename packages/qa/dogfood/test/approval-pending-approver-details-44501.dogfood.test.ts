@@ -22,8 +22,8 @@
 //     nothing lands;
 //   - a line's attachments and comments follow the read of the line, as those
 //     of any record do, and stay as they are: the approver downloads and reads
-//     them, may add a comment of their own as any reader may, and adds or
-//     removes no attachment and touches no other person's comment;
+//     them, and adds no comment of their own, adds or removes no attachment and
+//     touches no other person's comment;
 //   - a colleague on no slate, with the same sets, is refused;
 //   - the read ends with the step: decided, recalled, or handed to someone else.
 //
@@ -302,9 +302,9 @@ describe('[#44501] the pending approver reads the lines of the record under revi
           expect(await statusOf(approver, 'PATCH', `/data/sys_comment/${files[review.line]!.comment}`, { body: 'x' }), "edit another person's comment").toBe(403);
           expect(await statusOf(approver, 'DELETE', `/data/sys_comment/${files[review.line]!.comment}`), "remove another person's comment").toBe(403);
           expect(await comments(submitter, review.line), 'nothing landed').toEqual([`about ${review.line}`]);
-          // Whoever reads a record may comment on it, holding the right to comment: so on this line, and on no other.
+          // [ruling 6429330267] A waiting step opens the read and the decision alone: with every right on comments, still none on a line.
           const remark = (line: string) => statusOf(approver, 'POST', '/data/sys_comment', { thread_id: `${f.line}:${line}`, body: 'a question' });
-          expect(await remark(review.line), `${f.line}: a comment of their own`).toBe(201);
+          expect(await remark(review.line), `${f.line}: a comment of their own`).toBe(403);
           expect(await remark(sibling.line), `${f.line}: on another record's line`).toBeGreaterThanOrEqual(400);
           // Read only.
           expect(await statusOf(approver, 'PATCH', `/data/${f.line}/${review.line}`, { name: 'edited' }), `${f.line}: edit`).toBe(403);

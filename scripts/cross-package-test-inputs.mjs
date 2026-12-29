@@ -430,7 +430,14 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
     // that quotes the server's draft review links, to hold each quoted link
     // equal to what this package builds. That file sits under the published
     // skills root, which ci.yml's `crosspkg:` filter already covers whole.
-    globs: ['packages/**/*.ts', 'skills/objectstack-mcp-build/evals/draft-door-procedure.json'],
+    //
+    // src/platform-env-names.pin.test.ts reads the environment names of the same
+    // `.ts` population, with comments blanked by the one separator it imports.
+    globs: [
+      'packages/**/*.ts',
+      'skills/objectstack-mcp-build/evals/draft-door-procedure.json',
+      'scripts/js-comment-mask.mjs',
+    ],
   },
   '@objectstack/organizations': {
     // src/no-framework-dependents.pin.test.ts is ADR-0132 D3's mechanical half.

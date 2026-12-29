@@ -571,7 +571,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Visibilidade padrão dos registros em toda a organização para usuários internos. Um objeto personalizado que o omite equivale a private em tempo de execução (ADR-0090 D1).",
         options: {
           private: "Privado — somente o proprietário",
+          company_read: "Leitura da própria empresa — a própria empresa lê, o proprietário grava",
+          company_read_write: "Leitura/gravação da própria empresa — a própria empresa lê e grava",
           public_read: "Leitura pública — todos leem, o proprietário grava",
+          public_read_company_write: "Leitura pública, gravação da própria empresa — todos leem, a própria empresa grava",
           public_read_write: "Leitura/gravação pública — todos leem e gravam",
           controlled_by_parent: "Controlado pelo pai — derivado do registro mestre"
         }

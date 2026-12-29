@@ -1115,7 +1115,7 @@ const DEBT = {
 //   - `ui/` is the Shadcn no-touch zone (AGENTS.md #7): upstream 3rd-party files
 //     overwritten by sync scripts, so a collision there is not ours to fix.
 //   - `plugin-chatbot/src/elements/` is the same class one package over: Vercel
-//     AI Elements (https://elements.ai-sdk.dev, MIT) plus two Shadcn primitives
+//     AI Elements (https://elements.ai-sdk.dev, Apache-2.0) plus two Shadcn primitives
 //     `@object-ui/components` does not ship yet, vendored by the identical
 //     copy-into-source model and re-synced from upstream. Every file there
 //     carries the banner saying so. Two of its exports collide —
