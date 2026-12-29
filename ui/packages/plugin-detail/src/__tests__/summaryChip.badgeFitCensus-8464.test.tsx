@@ -194,6 +194,8 @@ const CENSUS: ReadonlyArray<readonly [type: string, text: string, verdict: Verdi
   ['radio', 'Acme Corp', 'pill-in-pill'],
   ['checkboxes', 'Acme Corp', 'pill-in-pill'],
   ['tags', 'Acme Corp', 'pill-in-pill'],
+  // A sharing rule's recipient type: the select cell's face, so its pill too.
+  ['recipient-kind', 'Acme Corp', 'pill-in-pill'],
   // ── refused: an avatar composite ───────────────────────────────────────
   ['user', 'ACAcme Corp', 'avatar'],
   // ── refused: an image and no text ──────────────────────────────────────
@@ -306,9 +308,9 @@ describe('objectui#8464 — the Badge-fit census: A is not free, and here is whi
     const refused = CENSUS.filter(([, , v]) => v !== 'fit');
     expect(
       refused.length,
-      'eighteen types are refused: 6 pill-in-pill, 1 avatar, 3 image-no-text, ' +
+      'nineteen types are refused: 7 pill-in-pill, 1 avatar, 3 image-no-text, ' +
         '5 no-value-face, 3 interactive-control',
-    ).toBe(18);
+    ).toBe(19);
 
     for (const [type, , verdict] of refused) {
       const { container } = renderChip(type);

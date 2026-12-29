@@ -15,12 +15,12 @@
  * colours, and two example rows that are one document with two lines.
  */
 
-import { importMappingEntrySources, refuseUnknownMappingTargets, type MappingArtifactLike } from '@objectstack/core';
+import { applyMappingToRows, importMappingEntrySources, missingRequiredParts, refuseUnknownMappingTargets, type MappingArtifactLike } from '@objectstack/core';
 import { IMPORT_REQUIRED_HEADER_MARK, documentMappingObjectRefusals, importMappingEntryTargets } from '@objectstack/spec/data';
 import { documentImportRefusal } from './import-documents.js';
 import { resolveNamedMapping } from './import-mapping.js';
 import {
-  TEMPLATE_READER_CLAIMS, templateFieldDefs, templateText, type BuildTemplateOptions, type TemplateColumn, type TemplateProjectionSource,
+  TEMPLATE_READER_CLAIMS, isTemplateRequired, templateFieldDefs, templateText, type BuildTemplateOptions, type TemplateColumn, type TemplateProjectionSource,
 } from './import-template.js';
 
 type MappingEntry = MappingArtifactLike['fieldMapping'][number];
@@ -35,11 +35,61 @@ export function mappedFields(fieldMapping: readonly MappingEntry[], has: (field:
 }
 
 export interface MappingColumnsOptions {
+  /** The object the columns are for, as the import reads it. */
+  schema: unknown;
   locale?: string;
   /** Prefixed to the field name on the instructions sheet, where a template covers two objects. */
   objectName?: string;
   /** Fields without which the import cannot place the row: the key of a document. */
   keyFields?: readonly string[];
+}
+
+/**
+ * The `source` columns that fill a part of an address (`ship_to.city`) and whose
+ * blank cell the import refuses, whatever the other columns of the row hold.
+ *
+ * Answered by the import's own steps, on two rows that leave the column blank:
+ * one that fills every other column, and one that fills none. The mapping
+ * assembles each address as it does for an import, and the insert's rule judges
+ * it: an address with nothing in it by its field ({@link isTemplateRequired}),
+ * any other by the parts it leaves out ({@link missingRequiredParts}). A row
+ * that fills only some of the others leaves out no fewer parts than the first of
+ * the two. So a part of an address that may stay empty is not marked, though it
+ * is in `requiredParts`: the row that leaves the whole address blank is stored.
+ */
+function requiredPartSources(fieldMapping: readonly MappingEntry[], schema: unknown): Set<string> {
+  const defs = templateFieldDefs(schema);
+  const has = (field: string): boolean => defs.has(field);
+  const addressOf = (target: string): string | undefined => {
+    const field = fieldOf(target, has);
+    const def = defs.get(field);
+    return field !== target && def?.type === 'address' && def.system !== true && def.readonly !== true ? field : undefined;
+  };
+  const filled: Record<string, string> = {};
+  const addresses = new Map<string, Set<string>>();
+  for (const entry of fieldMapping) {
+    const targets = importMappingEntryTargets(entry).map(({ target }) => target);
+    for (const source of importMappingEntrySources(entry)) {
+      // A split column holds a word for each target; any other is filled by one.
+      if (entry.transform === 'split') filled[source] = targets.map(() => 'x').join(entry.params?.separator ?? ' ');
+      else filled[source] ??= 'x';
+      for (const target of targets) {
+        const field = addressOf(target);
+        if (field !== undefined) addresses.set(source, (addresses.get(source) ?? new Set()).add(field));
+      }
+    }
+  }
+  const nothing = Object.fromEntries(Object.keys(filled).map((source) => [source, '']));
+  const refused = (row: Record<string, unknown>, field: string): boolean => {
+    const applied = applyMappingToRows([row], { name: '', targetObject: '', fieldMapping: [...fieldMapping] }, { objectSchema: schema });
+    if (!applied.ok) return false;
+    const def = defs.get(field)!;
+    const address = applied.rows[0]![field];
+    if (address === undefined) return isTemplateRequired(def);
+    return missingRequiredParts({ type: 'address', requiredParts: Array.isArray(def.requiredParts) ? def.requiredParts : [] }, address).length > 0;
+  };
+  return new Set([...addresses].filter(([source, fields]) =>
+    [...fields].some((field) => refused({ ...filled, [source]: '' }, field) && refused(nothing, field))).map(([source]) => source));
 }
 
 /**
@@ -51,13 +101,14 @@ export interface MappingColumnsOptions {
 export function mappingTemplateColumns(
   fieldMapping: readonly MappingEntry[],
   described: readonly TemplateColumn[],
-  opts: MappingColumnsOptions = {},
+  opts: MappingColumnsOptions,
 ): TemplateColumn[] {
   const { mapping: text } = templateText(opts.locale);
   const byField = new Map(described.map((c) => [c.field, c]));
   const named = (field: string): string => (opts.objectName ? `${opts.objectName}.${field}` : field);
   const out = new Map<string, TemplateColumn>();
   const sources = new Set(fieldMapping.flatMap((entry) => (entry.transform === 'constant' ? [] : importMappingEntrySources(entry))));
+  const requiredParts = requiredPartSources(fieldMapping, opts.schema);
   /** The header with its mark, but for a mapping that also reads a column spelled so. */
   const marked = (source: string): string =>
     (sources.has(`${source}${IMPORT_REQUIRED_HEADER_MARK}`) ? source : `${source}${IMPORT_REQUIRED_HEADER_MARK}`);
@@ -89,9 +140,10 @@ export function mappingTemplateColumns(
     else if (transform === 'lowercase' && typeof base.example === 'string') own = { example: base.example.toLowerCase() };
 
     // One column of several that are joined may be blank, so none of them is required alone.
-    const required = transform !== 'join' && targets.some((target, i) =>
+    const wholeRequired = transform !== 'join' && targets.some((target, i) =>
       (fields[i]!.required && target === fields[i]!.field) || opts.keyFields?.includes(target));
     for (const source of importMappingEntrySources(entry)) {
+      const required = wholeRequired || requiredParts.has(source);
       const earlier = out.get(source);
       if (earlier) { // one column read by two entries
         if (required && !earlier.required) out.set(source, { ...earlier, required, header: marked(source) });
@@ -143,18 +195,18 @@ export async function describeMappingTemplate(
   const unknown = refuseUnknownMappingTargets(mapping, mapping.targetObject, head.schema);
   if (unknown) return unknown;
   const child = mapping.children?.[0];
-  if (!child) return { ok: true, columns: mappingTemplateColumns(mapping.fieldMapping, head.columns, { locale }), options: { projection: head.projection } };
+  if (!child) return { ok: true, columns: mappingTemplateColumns(mapping.fieldMapping, head.columns, { locale, schema: head.schema }), options: { projection: head.projection } };
 
   const line = await describeFields(child.targetObject, child.fieldMapping);
   const [wrong] = documentMappingObjectRefusals(mapping as unknown as Record<string, unknown>, () => line.schema);
   if (wrong) return { ok: false, status: 400, code: 'INVALID_REQUEST', error: `Mapping "${mapping.name}": ${wrong.message}` };
   const blankable = mapping.blankKeyFields ?? [];
   const headColumns = mappingTemplateColumns(mapping.fieldMapping, head.columns, {
-    locale, objectName: mapping.targetObject, keyFields: (mapping.upsertKey ?? []).filter((field) => !blankable.includes(field)),
+    locale, schema: head.schema, objectName: mapping.targetObject, keyFields: (mapping.upsertKey ?? []).filter((field) => !blankable.includes(field)),
   });
   return {
     ok: true,
-    columns: [...headColumns, ...mappingTemplateColumns(child.fieldMapping, line.columns, { locale, objectName: child.targetObject })],
+    columns: [...headColumns, ...mappingTemplateColumns(child.fieldMapping, line.columns, { locale, schema: line.schema, objectName: child.targetObject })],
     options: {
       document: { label: head.label, lineLabel: line.label, firstLineColumn: headColumns.length },
       projection: line.projection === 'readable' ? 'readable' : head.projection,

@@ -27,7 +27,7 @@ import {
   type SealedColumnSet,
   type SealedFieldTypes,
 } from './canonical.js';
-import { merkleRoot } from './merkle.js';
+import { pacedMerkleRoot } from './merkle.js';
 import { auditExpiryCutoff, ObjectExpiry, type AuditExpiryRequest, type AuditExpiryRun } from './expiry.js';
 import {
   AUDIT_AMENDMENT_OBJECT,
@@ -57,6 +57,7 @@ import {
   trySealPassLocks,
   type AuditSealPassLocks,
 } from './seal-lock.js';
+import { SealPace, type PacedLoop } from './seal-pace.js';
 import { anchoredPublicKeyOf, SigningKeyTrust } from './verifier.js';
 import { isOrderedElsewhere, rowsStillToSeal, takesSpellingsForOne } from './window-walk.js';
 
@@ -116,6 +117,11 @@ import { isOrderedElsewhere, rowsStillToSeal, takesSpellingsForOne } from './win
  * no session lock adds none: there the migrations refuse to run on a sealed
  * object without the operator's `--sealer-stopped` (B).
  *
+ * A pass runs in the process that answers people, so it stops for them between
+ * its steps (`seal-pace.ts`): after each read, within the hashing of a part and
+ * of its tree, and between checkpoints. ⛔ Never between the look at the locks
+ * and the write of the checkpoint they guard.
+ *
  * Nothing here writes the sealed object, and every secret row is written
  * below the hooks, so the sealer never seals its own writes.
  */
@@ -140,6 +146,8 @@ const LOCK_TTL_MS = 60_000;
 /** A fault that keeps a sealed object unsealed is reported again after this long (S4). */
 const REPORT_REPEAT_MS = 60 * 60 * 1000;
 const PAGE_SIZE = 500;
+/** Whole rows one read by id takes: their columns hold documents, and a read is answered in one step of the process. */
+const WHOLE_ROWS_PAGE_SIZE = 200;
 /** Windows sealed per object per pass; a backlog continues on the next pass, which follows at once. */
 const MAX_WINDOWS_PER_PASS = 24;
 /**
@@ -224,6 +232,8 @@ export interface AuditSealerOptions {
    * passes it, and nothing an operator or a tenant sets reaches it.
    */
   maxLeaves?: number;
+  /** Test seam: the event loop each pass is paced on (`seal-pace.ts`). `AuditPlugin` never passes it. */
+  pacedLoop?: PacedLoop;
 }
 
 /** A sealed object, as a pass reads it. */
@@ -387,6 +397,10 @@ export class AuditSealer {
   /** The windows each chain of a sealed object had sealed late, until {@link reportCaughtUp} says so. */
   private readonly behind = new Map<string, Map<string, LateSpan>>();
   private readonly now: () => number;
+  /** The pace of the pass in flight, if one is. */
+  private pace: SealPace | undefined;
+  /** {@link stop} waits for a pass: one in flight, or that begins now, rests no more. */
+  private stopping = false;
 
   constructor(private readonly options: AuditSealerOptions) {
     this.now = options.now ?? Date.now;
@@ -410,7 +424,13 @@ export class AuditSealer {
   async stop(): Promise<void> {
     const loop = this.loop;
     this.loop = undefined;
-    await loop?.stop();
+    this.stopping = true;
+    this.pace?.hurry();
+    try {
+      await loop?.stop();
+    } finally {
+      this.stopping = false;
+    }
   }
 
   /**
@@ -611,13 +631,16 @@ export class AuditSealer {
     }
     this.reported.delete('seal-lock-held');
     const passLock = passLockOf(lock, session.locks);
+    const pace = new SealPace(() => passLock.renew(LOCK_TTL_MS), this.options.pacedLoop);
+    if (this.stopping) pace.hurry();
+    this.pace = pace;
     try {
       let written = 0;
       for (const plan of plans) {
         // One object's fault never stops another's sealing; it is reported while it lasts.
         let pass: ObjectPass | undefined;
         try {
-          pass = new ObjectPass(this.options, plan, passLock, signer, seams.sink, this.now());
+          pass = new ObjectPass(this.options, plan, passLock, pace, signer, seams.sink, this.now());
           await pass.run();
           for (const cause of this.reported.keys()) if (cause.startsWith(`object:${plan.name}:`)) this.reported.delete(cause);
         } catch (err) {
@@ -636,6 +659,7 @@ export class AuditSealer {
       }
       return written;
     } finally {
+      this.pace = undefined;
       for (const held of session.locks) await held.lock.release();
       await lock.release();
     }
@@ -779,6 +803,7 @@ class ObjectPass {
     private readonly options: AuditSealerOptions,
     private readonly plan: SealPlan,
     private readonly lock: PassLock,
+    private readonly pace: SealPace,
     private readonly signer: SealSigner,
     private readonly sink: IAuditCheckpointSink | undefined,
     private readonly now: number,
@@ -960,6 +985,7 @@ class ObjectPass {
           if (!isChainLocal(err)) throw err;
           this.skip(String(holder.chain_key), err, start); // S4: a malformed checkpoint of its chain
         }
+        if (this.pace.due()) await this.pace.pause();
       }
       const chains = await this.readWindow(start, (row) =>
         !ids.has(rowIdOf(row)) && start < this.cursorOf(chainKeyOf(chainValueOf(row, this.plan.chainField))));
@@ -1071,6 +1097,8 @@ class ObjectPass {
             { $and: [{ created_at: after.created_at }, { id: { $gt: after.id } }] },
           ] }] },
           orderBy: [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }],
+          // What places a row, and no more: its values are read with its part ({@link leavesOf}).
+          fields: ['id', 'created_at', this.plan.chainField],
           limit: PAGE_SIZE,
         });
         for (const row of rows) {
@@ -1096,6 +1124,7 @@ class ObjectPass {
             chains.delete(key);
           }
         }
+        if (this.pace.due()) await this.pace.pause();
         if (rows.length < PAGE_SIZE) break;
         after = rows[rows.length - 1];
       }
@@ -1216,7 +1245,7 @@ class ObjectPass {
    * nothing an operator or a tenant sets. Rows gone by the second read only
    * make a part smaller.
    */
-  private partsOf<R extends { readonly id: string }>(rows: readonly R[]): R[][] {
+  private async partsOf<R extends { readonly id: string }>(rows: readonly R[]): Promise<R[][]> {
     const maxLeaves = Math.max(1, Math.floor(this.options.maxLeaves ?? AUDIT_SEAL_MAX_LEAVES));
     const maxBytes = textColumnBytes(this.checkpoints) ?? Number.POSITIVE_INFINITY;
     const parts: R[][] = [];
@@ -1235,6 +1264,7 @@ class ObjectPass {
         ids = 1 + id;
         hashes = 1 + LEAF_HASH_BYTES;
       }
+      if (this.pace.due()) await this.pace.pause();
     }
     return parts;
   }
@@ -1257,7 +1287,7 @@ class ObjectPass {
       const listed = await this.listedIn(start, key);
       rows = rows.filter((r) => !listed.has(r.id));
     }
-    const parts = this.partsOf([...rows].sort(leafOrder));
+    const parts = await this.partsOf([...rows].sort(leafOrder));
     const first = resumed?.window === start ? resumed.next : 0;
     for (const [at, part] of parts.entries()) {
       const seed = generateCheckpointSeed();
@@ -1282,14 +1312,15 @@ class ObjectPass {
     const ids = part.map((r) => r.id);
     const byId = new Map<string, Row>();
     for (const store of this.stores()) {
-      for (let i = 0; i < ids.length; i += PAGE_SIZE) {
-        const batch = ids.slice(i, i + PAGE_SIZE).filter((id) => !byId.has(id));
+      for (let i = 0; i < ids.length; i += WHOLE_ROWS_PAGE_SIZE) {
+        const batch = ids.slice(i, i + WHOLE_ROWS_PAGE_SIZE).filter((id) => !byId.has(id));
         if (batch.length === 0) continue;
         await this.lock.renew(LOCK_TTL_MS);
         for (const row of await this.find(store, { where: { id: { $in: batch } } })) {
           const id = rowIdOf(row);
           if (!byId.has(id)) byId.set(id, row);
         }
+        if (this.pace.due()) await this.pace.pause();
       }
     }
     const saltOf = columnSaltsOf(seed, this.plan.name);
@@ -1300,6 +1331,7 @@ class ObjectPass {
       const at = canonicalDatetime(row.created_at, `${id}.created_at`);
       if (windowOf(Date.parse(at)) !== start || chainKeyOf(chainValueOf(row, this.plan.chainField)) !== key) continue;
       leaves.push({ id, at, hash: leafHash(leafInput(row, this.plan.columns, this.plan.fields, saltOf)) });
+      if (this.pace.due()) await this.pace.pause();
     }
     return leaves.sort(leafOrder);
   }
@@ -1335,6 +1367,7 @@ class ObjectPass {
     part: { readonly part_index: number; readonly final_part: boolean },
   ): Promise<void> {
     const { engine, crypto } = this.options;
+    const root = await pacedMerkleRoot(ordered.map((l) => l.hash), this.pace);
     const head = await this.headOf(chainKey);
     const sequence = head ? head.sequence + 1 : 0;
     // Q6: an over-long coordinate is refused here, before anything is encrypted or written.
@@ -1357,7 +1390,7 @@ class ObjectPass {
         sealed_through: iso(watermark),
         leaf_count: ordered.length,
         row_ids: ordered.map((l) => l.id),
-        root: merkleRoot(ordered.map((l) => l.hash)),
+        root,
         previous_digest: head?.digest ?? null,
         columns: this.plan.columns,
         canon_version: AUDIT_SEAL_CANON_VERSION,
@@ -1366,6 +1399,8 @@ class ObjectPass {
         sealed_at: sealedAt,
         signing_key_id: signingKeyId,
       }));
+      if (this.pace.due()) await this.pace.pause();
+      // From here to the insert the pass stops for nobody: the locks are looked at right before the write they guard.
       const lapsed = await this.lock.lapsed(this.plan.name);
       if (lapsed) throw new Error(`${lapsed} lapsed before the checkpoint was written`);
       // S1: the chain's window head, re-read under the lease: a window another sealer sealed (or passed)
@@ -1423,6 +1458,7 @@ class ObjectPass {
     this.written += 1;
     this.refusedInARow = 0;
     await this.deliver(body, keyId, signature);
+    if (this.pace.due()) await this.pace.pause();
   }
 
   /**

@@ -43,6 +43,7 @@ import { resolveAllowDriverConnectFailure } from '@objectstack/types';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { objectNotFoundError } from '@objectstack/core';
 import { judgeWhereAdmission } from './engine-top-level.js';
+import { statedDefinitionLookup } from './stated-object-definitions.js';
 import { ObjectQL } from './engine.js';
 
 /**
@@ -143,18 +144,30 @@ export class SecretsAndRoutingFacet {
   /** The body of `ObjectQL#judgeFilter`; the method's docblock there is its contract. */
   static judgeFilter(this: Pick<SecretsAndRoutingHost, '_registry' | 'relatedSchemaOf' | 'resolveObjectName' | 'getDriver'>, objectName: string, where: EngineQueryOptions['where'], options?: EngineFilterJudgementOptions): EngineFilterJudgement {
     const object = this._registry.getObject(objectName) ? this.resolveObjectName(objectName) : objectName;
+    // [#46713] The definitions the caller states stand in front of the
+    // registry's, for the judged object and for every object a relation
+    // condition reaches. None stated ⇒ the registry alone, as before.
+    const stated = statedDefinitionLookup(options?.objects, this._registry);
     return judgeWhereAdmission(
       object,
       options?.operation ?? 'find',
       where,
-      this._registry.getObject(object),
+      stated?.(objectName) ?? this._registry.getObject(object),
       options?.context,
-      this.relatedSchemaOf,
+      stated === undefined ? this.relatedSchemaOf : (name) => stated(name) ?? this.relatedSchemaOf(name),
       // [#33876] The object's driver, for its DECLARED capabilities only
       // (`judgeWhereAdmission`). A name this engine routes to no driver
       // answers `null`: that verdict is not judged here, and execution
       // raises its own routing error.
+      // [#46713] Nor is it for a stated object whose route the registry cannot
+      // tell yet: one it does not know, or one stated on another datasource.
       (name) => {
+        const definition = stated?.(name);
+        if (definition !== undefined) {
+          const registered = this._registry.getObject(name);
+          if (registered === undefined) return null;
+          if ((registered.datasource ?? 'default') !== (definition.datasource ?? 'default')) return null;
+        }
         try {
           return this.getDriver(name);
         } catch {

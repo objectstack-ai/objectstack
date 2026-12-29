@@ -45,9 +45,10 @@ export const WORKBENCH_APP: App = {
   isDefault: false,
   // No ADR-0010 `protection` block: an administrator may customize this app
   // through its `.custom` pair (see the module note).
-  branding: {
-    primaryColor: '#6366f1', // indigo-500 — distinct from Setup and Account
-  },
+  // No `branding.primaryColor`: the home is the product's own first screen, so
+  // it draws the theme's primary, the same blue as the sign-in page. A colour
+  // declared here would be lifted for the dark theme by the shell's rule for
+  // app colours and come out as a different blue there (objectstack#46788).
   navigation: [
     // 首页 — the workbench home, a console component registered under the
     // `workbench:home` registry key. The ref is the component-registry KEY,

@@ -59,13 +59,12 @@ const SEAL_LOCK_SCOPE = { perDatabase: true } as const;
 
 /**
  * How long an `--apply` run waits for a sealer pass (or another run) to let
- * go before it refuses: ten minutes, the schema-migration lock's own wait. It
- * outlasts a normal sealer pass by orders of magnitude (seat ruling item 6): a
- * pass in step with the clock seals the one window newly due and re-counts the
- * late horizon, a few hundred reads; a backlog pass is cut at
- * `MAX_WINDOWS_PER_PASS` windows of at most `AUDIT_SEAL_MAX_LEAVES` leaves per
- * checkpoint, and the passes after it follow at once — between two of them the
- * lock is free, and the waiting run takes it. No environment override.
+ * go before it refuses: ten minutes, the schema-migration lock's own wait
+ * (seat ruling item 6). A pass over a busy hour takes minutes while others use
+ * the server: it rests for them, about half of this wait in all at most
+ * (`seal-pace.ts`), and its own work comes on top. A pass over a long backlog,
+ * up to `MAX_WINDOWS_PER_PASS` windows, can outlast the wait; the run then
+ * refuses with nothing changed. No environment override.
  */
 export const AUDIT_SEAL_LOCK_WAIT_MS = 10 * 60_000;
 

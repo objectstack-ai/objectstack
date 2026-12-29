@@ -161,7 +161,8 @@
  * right for lint.yml's two and WRONG for the four jobs the 2026-08-09 ruling
  * approved (approved — how much of that batch reached the settings is #9533's
  * finding below): `build-core`, `build-docs`, `console-pin` and
- * `temporal-conformance` each carry `if: ${{ !cancelled() && needs.filter…}}`
+ * `temporal-conformance` (since #46814 its two legs, under an aggregate that
+ * carries `always()`) each carry `if: ${{ !cancelled() && needs.filter…}}`
  * BY DESIGN — THE FILTER CONTRACT (#4928). A job-level `if:` that skips still
  * publishes a check run (conclusion `skipped`, which branch protection counts
  * as passing); it is the workflow-level `paths:` filter that publishes nothing,
@@ -514,8 +515,9 @@ export const REQUIRED_CONTEXTS = [
       '(38 runs over 23 entries, zero flakes) met the step-3 condition of ruling 7135915693 (#36614); this row is the ' +
       'repo half and merges first, the ruleset entry is the maintainer\'s, the same day (#9325)',
     carries:
-      'the driver-sql suite against live PostgreSQL and MySQL servers plus the non-SQL temporal backends; its `if:` ' +
-      'skips it on pull_request and runs it on a merge_group entry only when the diff hits the `temporal_live` paths',
+      'two legs, read through the aggregate: `… (drivers)`, the driver-sql suite against live PostgreSQL and MySQL ' +
+      'servers plus the non-SQL temporal backends, and `… (packages)`, the live cells of the packages; the legs\' `if:` ' +
+      'skips them on pull_request and runs them on a merge_group entry only when the diff hits the `temporal_live` paths',
   },
 ];
 

@@ -2,7 +2,8 @@
 
 /**
  * #46121 — `/auth/me/permissions` carries `fileDownloadsRestricted` only when
- * the caller's organization restricts downloads.
+ * the caller's organization restricts downloads, and [#46319]
+ * `watermarkedCopiesOffered` only when it offers watermarked copies.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,10 @@ import { MePermissionsResponseSchema } from '@objectstack/spec/api';
 import { FILE_DOWNLOAD_CONTROL_SERVICE } from '@objectstack/spec/contracts';
 import { registerCurrentUserEndpoints } from './current-user-endpoints.js';
 
-async function bodyWith(control?: { isRestricted(query: { organizationId?: string }): Promise<boolean> }) {
+async function bodyWith(control?: {
+    isRestricted(query: { organizationId?: string }): Promise<boolean>;
+    watermarkedCopy?: { isOffered(query: { organizationId?: string }): Promise<boolean> };
+}) {
     const services: Record<string, unknown> = {
         auth: { api: { getSession: async () => ({ user: { id: 'u1', email: 'member@example.com' }, session: {} }) } },
         objectql: {
@@ -61,5 +65,28 @@ describe('[#46121] /auth/me/permissions carries fileDownloadsRestricted', () => 
         const { body, warn } = await bodyWith({ isRestricted: async () => { throw new Error('down'); } });
         expect(body.fileDownloadsRestricted).toBe(true);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining('fileDownloadsRestricted could not be resolved'), { err: 'down' });
+    });
+});
+
+describe('[#46319] /auth/me/permissions carries watermarkedCopiesOffered', () => {
+    const isRestricted = async () => false;
+
+    it('has no such key where nobody offers a copy, it is not turned on, or the switch cannot be read', async () => {
+        for (const control of [
+            undefined,
+            { isRestricted },
+            { isRestricted, watermarkedCopy: { isOffered: async () => false } },
+            { isRestricted, watermarkedCopy: { isOffered: async () => { throw new Error('down'); } } },
+        ]) {
+            expect(Object.keys((await bodyWith(control)).body)).not.toContain('watermarkedCopiesOffered');
+        }
+    });
+
+    it('is true when it is turned on, whether downloads are restricted or not', async () => {
+        const isOffered = vi.fn(async () => true);
+        const { body } = await bodyWith({ isRestricted, watermarkedCopy: { isOffered } });
+        expect(body.watermarkedCopiesOffered).toBe(true);
+        expect(body).not.toHaveProperty('fileDownloadsRestricted');
+        expect(isOffered).toHaveBeenCalledWith(body.tenantId ? { organizationId: body.tenantId } : {});
     });
 });

@@ -67,14 +67,18 @@ export interface FileDownloadAuditSurface {
     record?: { object: string; id: string; field?: string };
     recordCount?: number;
     via: DownloadVia;
-    rendition?: 'pdf';
+    rendition?: 'pdf' | 'watermarked';
   }): Promise<void>;
 }
 
-/** Which link a door handed out. The preview doors tell only of the PDF copy they gave an API key. */
+/**
+ * What a door handed out. The preview doors tell only of the PDF copy they gave
+ * an API key; a watermarked copy is always a download, and always a session's.
+ */
 export type ServedLink =
   | { door: 'json' | 'redirect'; purpose: DownloadPurpose | undefined }
-  | { door: 'preview'; rendition: 'pdf' };
+  | { door: 'preview'; rendition: 'pdf' }
+  | { door: 'watermarked'; rendition: 'watermarked' };
 
 /**
  * A storage door handed `file` out: record it when that was a download. Bound

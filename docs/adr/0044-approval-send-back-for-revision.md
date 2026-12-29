@@ -135,6 +135,19 @@ the `sys_approval_action` select enum (dual-source, missed sync = insert
 >    read and may take effect too. The escalation's marker row is still written first.
 >    [ADR-0042](./0042-approval-sla-escalation.md)'s Note of this date under its §1 has the detail.
 
+> **Note (2026-12-29, card [#45768](https://github.com/objectstack-ai/objectstack/issues/45768); built by
+> PR [#42978](https://github.com/objectstack-ai/objectstack/pull/42978), merge `1a183806b`) — two
+> resubmits of one returned request.** Point 2 of the Note of 2026-12-25 above says that of two calls
+> that meet on one request "the one that ends it or returns it takes effect". A resubmit does
+> neither: it leaves the round's request `returned`, as D3 says of the two rows. So the first of two
+> resubmits takes the request by moving its stamp alone, `updated_at`, and its `resubmit` row follows
+> (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#claimTransition`).
+> The second, which read the same row, is answered `409 INVALID_STATE` and leaves nothing behind.
+> It is not tried again, since a `returned` status does not say whether the other call was a
+> resubmit
+> (`packages/plugins/plugin-approvals/src/approval-service/request-transition.ts#untilClaimed`).
+> No decision changes, and point 2 is left as written.
+
 ### D4 — round numbering rides the config snapshot (`__round`), no migration
 
 `openNodeRequest` counts existing requests for (`flow_run_id`,

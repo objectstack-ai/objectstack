@@ -16,7 +16,8 @@ const OBJECT_REFERENCE_SITES =
   '`resultDialog` or `preflight` value opens a record of (`recordLink.object`, on a field or a table ' +
   'column), where an object the stack extends (`objectExtensions`) also resolves. At the publish door only, ' +
   'a `lookup`, `master_detail` or `summary` field of the `object` written, or one an `object_extension` adds, whose ' +
-  'target must exist in the deployment: a build does not carry every package a field reaches. Interpolated names (`${…}`) resolve at render ' +
+  'target must exist in the deployment (`field-target-outside-closure` says which packages it may come from): a build ' +
+  'does not carry every package a field reaches. Interpolated names (`${…}`) resolve at render ' +
   'time and are skipped.';
 
 /** The resolution ladder — both object-reference ids. Held to `PLATFORM_OBJECT_PREFIXES` by the rule's test. */
@@ -86,6 +87,30 @@ export const OBJECT_REFERENCE_UNKNOWN_EXPLANATION: RuleExplanation = {
       '`dependencies` of the written package\'s manifest, or point the dataset at an object inside the ' +
       'closure. A write that names no package, and `os validate`, `os build` and `os lint`, state no ' +
       'closure and print the fix above.',
+  ],
+};
+
+export const FIELD_TARGET_OUTSIDE_CLOSURE_EXPLANATION: RuleExplanation = {
+  rule: 'field-target-outside-closure',
+  covers: 'which objects a lookup or a roll-up may point at',
+  paragraphs: [
+    'Judged when an `object` or an `object_extension` goes live in a package: a live save, the publish of one item or ' +
+      'of a package, a restore, and an install that writes through the save door. The `reference` of a `lookup` or ' +
+      '`master_detail` field, and the `summaryOperations.object` of a `summary` field, must name one of the package\'s ' +
+      'own objects, an object of a package its manifest declares in `dependencies` (transitively), a platform object, or ' +
+      'an object saved at run time that carries no package. An object of any other installed package is refused ' +
+      '(`422`), because the package could then be installed where that object does not exist. It is the verdict a list ' +
+      'view, a page, a flow trigger and a dataset get for the same reference. A customization package ' +
+      '(`<base>.custom`) reaches what its app reaches.',
+    'Not judged: a field that is already live with the same target, so its object can still be changed; a draft save; ' +
+      'a copy of a package and a move into one, which carry each field as it is; an object the same install writes; a ' +
+      'write that names no package; and the organization customization package, whose manifest the platform keeps ' +
+      'fixed, so it can declare no dependency. A target that exists nowhere is `object-reference-unknown`.',
+    '`os validate`, `os build` and `os lint` never report it: a build does not carry the objects of a dependency, so ' +
+      'they judge an object\'s own `lookup` and `master_detail` by `object-reference-unknown`.',
+    'To fix it, add the package the message names to the `dependencies` of the written package\'s manifest, or point ' +
+      'the field at an object inside the closure. Where that package already depends on this one, the field belongs in ' +
+      'that package instead.',
   ],
 };
 

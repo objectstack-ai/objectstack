@@ -3499,6 +3499,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "내림차순"
         }
       },
+      hideSubtotals: {
+        label: "소계 숨기기",
+        helpText: "그룹이 두 개 이상인 요약 보고서에서 그룹마다 한 행과 합계만 표시하고, 바깥쪽 그룹의 제목과 소계는 표시하지 않습니다. 뒤의 그룹이 첫 번째 그룹을 설명하기만 할 때 유용합니다."
+      },
       hideZeroRows: {
         label: "모두 0인 행 숨기기",
         helpText: "모든 숫자가 0인 행을 표시하지 않습니다. 합계는 그대로입니다."
@@ -3549,6 +3553,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "순서"
+      },
+      "blocks.hideSubtotals": {
+        label: "소계 숨기기",
+        helpText: "그룹이 두 개 이상인 요약 블록에서 그룹마다 한 행과 합계만 표시하고, 바깥쪽 그룹의 제목과 소계는 표시하지 않습니다."
       },
       "blocks.hideZeroRows": {
         label: "모두 0인 행 숨기기",
@@ -5319,7 +5327,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "비밀 이름",
-        helpText: "토큰, 키 또는 비밀번호를 저장한 이름입니다. 값 자체를 넣지 마세요. 값은 설정의 “커넥터 자격 증명”에서 지정하거나 같은 이름의 환경 변수로 제공합니다."
+        helpText: "토큰, 키 또는 비밀번호를 저장한 이름입니다. 값 자체를 넣지 마세요. 값은 설정의 “커넥터 자격 증명”에서 지정하거나, 운영자가 목록에 올린 같은 이름의 서버 환경 변수로 제공합니다."
       },
       "auth.vendorPublicKeyRef": {
         label: "Alipay 공개 키 이름",

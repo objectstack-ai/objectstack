@@ -1471,11 +1471,12 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // `list.newField.*`: the entry and form render once this namespace answered ready; the design-mode
   // save passes an English default at each call.
   'packages/i18n/src/namespaces/list-fields/': Object.freeze(['packages/app-shell/src/']),
-  // objectstack#43743, #46041: groups each read by one settings page, which
+  // objectstack#43743, #46041, #46319: groups each read by one settings page, which
   // renders under app-shell's `I18nNamespaceGate`. In `views/setup/` those are
   // `ConnectorConnectionsPage.tsx`, `PublicFormsSetupPage.tsx` and
   // `SlackSetupPage.tsx`; the other pages there are not framed.
   'packages/i18n/src/namespaces/settings-pages/': Object.freeze([
+    'packages/app-shell/src/console/diagnostics/',
     'packages/app-shell/src/console/linked-accounts/',
     'packages/app-shell/src/console/mobile-app/',
     'packages/app-shell/src/console/notification-settings/',
@@ -1487,9 +1488,10 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#44828: `chartNotes.*`, what a chart says when it cannot draw
   // all it was given, read under `ChartNote` (`chartNotes.tsx`).
   'packages/i18n/src/namespaces/chart-notes/': Object.freeze(['packages/plugin-charts/src/']),
-  // objectstack#44828, #46526: `chatWords.*`, `appPages.*`, `embeddableForm.*` and
-  // `attachmentVersions.*`, each read by one package behind its own frame (`chatWords.tsx`,
-  // `appPageWords.tsx`, `embeddableFormWords.ts`, `AttachmentVersionDialogs.tsx`).
+  // objectstack#44828, #46526, #46763: `chatWords.*`, `appPages.*`, `embeddableForm.*`,
+  // `attachmentVersions.*` and `recordReadBasis.*`, each read by one package behind its own
+  // frame (`chatWords.tsx`, `appPageWords.tsx`, `embeddableFormWords.ts`,
+  // `AttachmentVersionDialogs.tsx`, `RecordReadBasisNote.tsx`).
   'packages/i18n/src/namespaces/block-words/': Object.freeze([
     'packages/plugin-chatbot/src/',
     'packages/plugin-designer/src/',

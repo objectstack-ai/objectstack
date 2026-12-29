@@ -1272,8 +1272,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.publishUnlocated': 'Not published: the server refused this draft. Details say why.',
   'engine.studio.refusal.publishPlain': 'Not published: {reason}',
   // objectstack#44714 — an item that shows another package's object, and the way out.
-  'engine.studio.refusal.outsidePackage': 'it shows an object that is not available here.',
-  'engine.studio.refusal.outsidePackageUse': 'This shows {objects} from the package {owner}. To use objects of another package, {package} must name that package under its dependencies.',
+  'engine.studio.refusal.outsidePackage': 'it uses an object that is not available here.',
+  'engine.studio.refusal.outsidePackageUse': 'This uses {objects} from the package {owner}. To use objects of another package, {package} must name that package under its dependencies.',
   'engine.studio.refusal.outsidePackageDeclared': '{package} now names {owner} under its dependencies. Save or publish again.',
   'engine.studio.refusal.outsidePackageUnpublished': 'Not published yet: {objects}. Publish that first, then publish this again.',
   'engine.studio.refusal.outsidePackageWhoCan': 'Your account cannot edit this package’s information. Someone with the “Manage Metadata” permission can; platform administrators hold it.',
@@ -2863,6 +2863,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.settings.relatedListsColumnCount': '{count} columns',
   'engine.studio.settings.sharing': 'Who can see which records',
   'engine.studio.settings.sharingHint': 'The starting point for who sees records; positions and sharing rules can open access further',
+  'engine.studio.settings.sharingRulesLink': 'Open sharing rules in Setup',
   'engine.studio.settings.sharingModel': 'Who can see its records',
   'engine.studio.settings.sharingEdit': 'Who can edit them',
   'engine.studio.settings.whoOwner': 'Only the owner',
@@ -5078,6 +5079,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.catalog.declaredOnly.authoredLink.sharing_rule': 'Organization rules',
   'engine.catalog.declaredOnly.switchReadOnly':
     'Read-only for your account: switching a declared item on or off requires the “Manage Metadata” permission.',
+  'engine.sharingRule.withinCompany': "only within the record's company",
   'engine.sharingRule.clone.action': 'Clone',
   'engine.sharingRule.clone.title': 'Clone sharing rule',
   'engine.sharingRule.clone.body':
