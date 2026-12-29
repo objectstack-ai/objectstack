@@ -634,14 +634,14 @@ describe('[#26950] a predicate update or delete hands recomputeSummaries its mat
     expect(log.map((e) => `${e.op} ${e.object}`)).toEqual(['updateMany plain', 'deleteMany plain']);
   });
 
-  it('a predicate update reads only the FK columns, once, and recomputes the old and the new parent', async () => {
+  // [#46464] A row that moves is read once more, right before the write: its parent can be another by then.
+  it('a predicate update that moves rows reads only the FK columns, twice, and recomputes the old and the new parent', async () => {
     const { a, b } = await seed();
     expect(await engine.update('inv_line', { inv: b }, { where: { grp: 'x' }, multi: true })).toBe(2);
 
     const reads = readsBeforeWrite('inv_line');
-    expect(reads).toHaveLength(1);
-    expect(reads[0].ast.fields).toEqual(['inv']);
-    expect(reads[0].ast.where).toEqual({ grp: 'x' });
+    expect(reads.map((e) => e.ast.fields)).toEqual([['inv'], ['id', 'inv']]);
+    for (const read of reads) expect(read.ast.where).toEqual({ grp: 'x' });
     expect(parent(a)).toMatchObject({ line_total: 0, line_count: 0 });
     expect(parent(b)).toMatchObject({ line_total: 47, line_count: 3 });
   });
@@ -657,13 +657,18 @@ describe('[#26950] a predicate update or delete hands recomputeSummaries its mat
     expect(parent(b)).toMatchObject({ line_total: 5, line_count: 1 });
   });
 
-  it('reuses the matched-row read the per-row hooks already made: no second read', async () => {
+  it('reuses the matched-row read the per-row hooks already made: no second read, but for rows that move', async () => {
     const { a, b } = await seed();
     engine.registerHook('afterUpdate', () => {}, { object: 'inv_line' } as any);
     engine.registerHook('afterDelete', () => {}, { object: 'inv_line' } as any);
 
-    await engine.update('inv_line', { inv: b }, { where: { grp: 'x' }, multi: true });
+    await engine.update('inv_line', { amount: 7 }, { where: { grp: 'x' }, multi: true });
     expect(readsBeforeWrite('inv_line'), 'update: the hooks\' one read').toHaveLength(1);
+    expect(parent(a)).toMatchObject({ line_total: 14, line_count: 2 });
+
+    log.length = 0;
+    await engine.update('inv_line', { inv: b }, { where: { grp: 'x' }, multi: true });
+    expect(readsBeforeWrite('inv_line'), 'update: the hooks\' read, and the one of a move').toHaveLength(2);
     expect(parent(a)).toMatchObject({ line_count: 0 });
     expect(parent(b)).toMatchObject({ line_count: 3 });
 

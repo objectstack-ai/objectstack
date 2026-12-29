@@ -17,7 +17,7 @@ export const entry: SemanticMigration = {
     + 'wherever a datasource is authored: `os validate`, `os build`, and creating or editing one in Setup or over '
     + 'the API. A connection test answers `ok: false` with the same message. A stored datasource is not rewritten: '
     + 'it is still listed, opened, corrected and deleted. One stored with `port: 0` still opens the '
-    + 'default port on PostgreSQL (`PGPORT` when that is set), MySQL and SQL Server, as before, and like any other is refused at its next save '
+    + 'default port on PostgreSQL, MySQL and SQL Server, as before, and like any other is refused at its next save '
     + 'until the port is corrected or taken out. Also: with a bound secret, an option of the `pg` client itself '
     + '(`keepAlive`, `enableChannelBinding` and the like) is no longer read from a PostgreSQL `config.url`; a host '
     + 'that relies on one sets it in the `connection` object of an `SqlDriver` it builds.',

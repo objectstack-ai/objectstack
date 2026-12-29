@@ -215,8 +215,19 @@ export const StandaloneStackConfigSchema = z.object({
      * datasource the project declares: every object a `{ default: true }`
      * `datasourceMapping` rule covers is kept in the named database. Ignored
      * when this boot resolves the project's database itself.
+     *
+     * It decides who answers for a PostgreSQL connection too: an operator's
+     * URL reads the `PG*` variables of the process, the project's does not.
      */
     databaseUrlFromProject: z.boolean().optional(),
+    /**
+     * The project's declared default datasource that the URL named here was
+     * resolved from, also when the declaration brings its own credential and
+     * `databaseUrlDatasource` is therefore absent. Same hosts, same reason. A
+     * PostgreSQL connection then reads nothing of the process environment.
+     * Ignored when this boot resolves the declaration itself.
+     */
+    databaseUrlDeclared: z.string().optional(),
     /**
      * libSQL/Turso JWT, read ONLY by the `turso` kind — every other kind carries
      * its credentials inside the URL. Falls back to `OS_DATABASE_AUTH_TOKEN`,
@@ -844,6 +855,12 @@ export interface ResolvedStandaloneDatabase {
      */
     credentialDatasource?: string;
     /**
+     * The datasource the project declares that the URL is: this resolution's
+     * own answer, or one a host handed on (`databaseUrlDatasource`,
+     * `databaseUrlDeclared`). Absent for an operator's URL.
+     */
+    declared?: string;
+    /**
      * One loud line about a legacy-file compat-read (#6469) — surfaced by
      * `createStandaloneStack` at boot; a caller resolving without booting
      * (the occupancy probe) deliberately does not print it, so one command
@@ -956,11 +973,15 @@ export function resolveStandaloneDatabase(config?: StandaloneStackConfig): Resol
     assertUrlNamedForRemoteDriver(driver, resolution.source);
     const isSqlite = driver === 'sqlite' || driver === 'sqlite-wasm';
     const filename = isSqlite ? sqliteFilenameFromUrl(url, driver) : null;
-    const handedOn = resolution.source === 'explicit' || resolution.source === 'env'
+    const named = resolution.source === 'explicit' || resolution.source === 'env';
+    const handedOn = named
         ? cfg.databaseUrlDatasource?.trim()
         : undefined;
     const credentialDatasource = resolution.credentialDatasource
         ?? (handedOn && !isSqlite && redactUrlCredentials(url, CREDENTIAL_URL_QUERY_PARAM_NAMES) === url ? handedOn : undefined);
+    const declared = named
+        ? cfg.databaseUrlDeclared?.trim() || handedOn
+        : resolution.datasourceName;
     return {
         url,
         driver,
@@ -968,6 +989,7 @@ export function resolveStandaloneDatabase(config?: StandaloneStackConfig): Resol
         source: resolution.source,
         ...(resolution.datasourceName ? { datasourceName: resolution.datasourceName } : {}),
         ...(credentialDatasource ? { credentialDatasource } : {}),
+        ...(declared ? { declared } : {}),
         ...(resolution.notice ? { notice: resolution.notice } : {}),
     };
 }
@@ -1013,7 +1035,7 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
     // consumed by the `turso` kind below (#5820). They used to be declared here
     // and read by nobody — the same "reads it in, cannot dispatch it out" split
     // `TURSO_DATABASE_URL` had.
-    const { url: dbUrl, driver: dbDriver, notice: dbNotice, source: dbSource, credentialDatasource } = resolveStandaloneDatabase(cfg);
+    const { url: dbUrl, driver: dbDriver, notice: dbNotice, source: dbSource, credentialDatasource, declared } = resolveStandaloneDatabase(cfg);
     // [#46604] An operator's URL wins over the project's declared default.
     const operatorNamed = (dbSource === 'explicit' || dbSource === 'env') && cfg.databaseUrlFromProject !== true;
     if (dbNotice) {
@@ -1145,6 +1167,9 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
             // definition and keeps precedence.
             ...(credentialDatasource && driverConfig.authToken === undefined ? { credentialDatasource } : {}),
             ...(operatorNamed ? { operatorNamedUrl: dbUrl } : {}),
+            // [#46604]'s question answers this one too: whatever no operator named
+            // is the project's, also when its declaration has no usable name.
+            ...(declared || !operatorNamed ? { declared: declared ?? '' } : {}),
         },
     );
 
