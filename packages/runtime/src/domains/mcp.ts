@@ -1823,6 +1823,15 @@ export function buildMcpBridge(
             if (actionExec.actionAiExposureError(deps, found.action)) return undefined;
             return actionExec.actionPermissionRefusal(deps, found.action, ec, objectName) ?? undefined;
         },
+        // [#46717] `run_action`'s own answer for an action this caller is not
+        // listed, asked by `list_actions` of a request that names one. The same
+        // resolution and the same gates; nothing runs.
+        refuseUnlistedAction: async (name: string, input: { objectName?: string; namespace?: string }) => {
+            await actionExec.invokeBusinessAction(deps, context, name, input ?? {}, {
+                driver, envId, ec, getMeta, readObjects: readServedObjects, readActions: readServedActions, callData,
+                refusalOnly: true,
+            });
+        },
         // [#15942] `confirm` rides through UNTOUCHED. The bridge forwards the
         // whole request object, so widening the type here is the whole change:
         // the MCP door grew the member in the same change that enforces it, and

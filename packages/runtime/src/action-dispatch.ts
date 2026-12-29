@@ -20,12 +20,14 @@
  * A door declares one {@link ActionDispatchPosture}:
  *
  *  - `'rest'` — the REST door's rules, exactly.
- *  - `'ai'` — the same rules plus the four that belong to a door an agent
+ *  - `'ai'` — the same rules plus the five that belong to a door an agent
  *    drives, and nothing else: the fail-closed `sys_*` exposure
  *    (`systemObjectActionExposureError`), the author's `ai.exposed` opt-in
  *    (`actionAiExposureError`, ADR-0011), the deployment feature gate the
- *    action declares (`actionDeploymentGateRefusal`, after D4), and the
- *    `ai.requiresConfirmation` gate (`actionConfirmationRefusal`). The `ai` posture also keeps the MCP
+ *    action declares (`actionDeploymentGateRefusal`, after D4), the
+ *    `ai.requiresConfirmation` gate (`actionConfirmationRefusal`), and, inside
+ *    the param contract, the refusal of a list or an object sent as JSON text
+ *    to a `json` param (`refuseJsonText`). The `ai` posture also keeps the MCP
  *    bridge's invokability check (`isHeadlessInvokableAction`): a script action
  *    with no handler binding is not run for an agent.
  *
@@ -95,9 +97,9 @@ import { actionRunFieldVisibilityRefusal, actionRunMasker, projectActionForCalle
 
 /**
  * Which door's rules an action call is admitted under — see the module
- * header. `'rest'` is the REST `/actions` door's; `'ai'` adds the four
+ * header. `'rest'` is the REST `/actions` door's; `'ai'` adds the five
  * AI-door rules (`sys_*` exposure, `ai.exposed`, the deployment feature
- * gate, confirmation). A host's own
+ * gate, confirmation, JSON text on a `json` param). A host's own
  * door picks the posture of the caller it serves: a door an agent drives
  * takes `'ai'`.
  */
@@ -503,11 +505,32 @@ function aiExposureRefusal(message: string): ActionRefusal {
     return { message, status: 403, details: { code: standardErrorCodeForHttpStatus(403) } };
 }
 
-async function admitResolvedAction(
+/** The gates that read the declaration and the caller, and nothing the call carries: {@link admitActionCaller}. */
+type CallerAdmission = Pick<Admission, 'actionDef' | 'actionType' | 'dispatchPackageId'> & {
+    /** Which package's handler the script dispatch runs, and whose it is. */
+    attribution: Exclude<actionExec.ActionHandlerAttribution, { degraded: true }>;
+};
+
+/**
+ * The refusal {@link runResolvedAction} would answer `call` with whatever it
+ * carries, or `undefined` where the answer depends on the call's own body.
+ * Runs nothing. MCP `list_actions` answers a request for an action the caller
+ * is not listed with it, so the two tools give one answer.
+ */
+export async function actionCallerRefusal(
     deps: ActionExecutionDeps,
     requestContext: HttpProtocolContext,
     call: ResolvedActionCall,
-): Promise<Admission | { refused: ActionRefusal }> {
+): Promise<ActionRefusal | undefined> {
+    const admitted = await admitActionCaller(deps, requestContext, call);
+    return 'refused' in admitted ? admitted.refused : undefined;
+}
+
+async function admitActionCaller(
+    deps: ActionExecutionDeps,
+    requestContext: HttpProtocolContext,
+    call: ResolvedActionCall,
+): Promise<CallerAdmission | { refused: ActionRefusal }> {
     const { posture, objectName, actionName, declaration, ql, wiring } = call;
     const refuse = (refusal: ActionRefusal) => ({ refused: refusal });
     const actionSchema = declaration?.obj;
@@ -719,6 +742,22 @@ async function admitResolvedAction(
         return refuse(aiDoorNotInvokableRefusal(actionName, actionDef));
     }
 
+    return { actionDef, actionType, attribution, ...(dispatchPackageId !== undefined ? { dispatchPackageId } : {}) };
+}
+
+async function admitResolvedAction(
+    deps: ActionExecutionDeps,
+    requestContext: HttpProtocolContext,
+    call: ResolvedActionCall,
+): Promise<Admission | { refused: ActionRefusal }> {
+    const caller = await admitActionCaller(deps, requestContext, call);
+    if ('refused' in caller) return caller;
+    const { actionDef, actionType, attribution, dispatchPackageId } = caller;
+    const { posture, objectName, actionName, declaration, ql, wiring } = call;
+    const refuse = (refusal: ActionRefusal) => ({ refused: refusal });
+    const actionSchema = declaration?.obj;
+    const opening = toolRecordOpeningOf(call.toolRecordOpening);
+
     // [#25976] The body, and then its params bag, must be objects before the
     // param contract or any handler reads them; `undefined` / `null` stay the
     // legal bodyless call and an absent `params` key keeps its empty bag.
@@ -776,7 +815,11 @@ async function admitResolvedAction(
     }
 
     // [ADR-0104 D2] The declared param contract, before the handler runs.
-    const paramError = actionExec.enforceActionParams(deps, actionDef, actionSchema, params, { objectName, actionName });
+    // An agent's `json` param takes the list or the object, never its text; a
+    // person's integration over REST that sends text is read as before.
+    const paramError = actionExec.enforceActionParams(
+        deps, actionDef, actionSchema, params, { objectName, actionName, refuseJsonText: posture === 'ai' },
+    );
     if (paramError) return refuse({ message: paramError, status: 400 });
 
     // [#15942 / #16293] CONFIRMATION GATE — the last pre-dispatch check: after

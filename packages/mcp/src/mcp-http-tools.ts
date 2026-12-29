@@ -167,6 +167,7 @@ import {
 } from './mcp-relation-reads.js';
 // The object-name guard's refusals, coded (ADR-0112): shared by both guards.
 import { objectGuardRefusal, type ObjectGuardRefusal } from './mcp-object-guard.js';
+import { appActionsFirst, rowsNamed, shortActionRows, SHORT_LIST_NOTE, type ActionRowRequest } from './action-list-answer.js';
 
 export interface McpObjectSummary {
   name: string;
@@ -706,9 +707,9 @@ export interface RegisterObjectToolsOptions {
 export interface McpActionParamSummary {
   name: string;
   /**
-   * The JSON type of the value to send. `'object'` is only ever a flow input:
-   * a flow action that declares no params lists its flow's inputs. What an
-   * array or an object holds is not described.
+   * The JSON type of the value to send, read off the value contract the run
+   * judges by. A `json` param takes a list as well as an object and is
+   * `'object'`; {@link description} ends with what the word leaves unsaid.
    */
   type?: 'string' | 'number' | 'boolean' | 'array' | 'object';
   required?: boolean;
@@ -718,7 +719,10 @@ export interface McpActionParamSummary {
 }
 
 /**
- * A business action the caller may invoke, as surfaced by `list_actions`.
+ * A business action the caller may invoke: the row {@link McpActionBridge.listActions}
+ * hands over, and the full row `list_actions` answers a call that names it.
+ * Asked for no action, `list_actions` answers a short row of it
+ * (`McpActionShortRow`, `./action-list-answer.ts`).
  * Mirrors {@link McpObjectSummary} for the action surface: enough for an agent
  * to decide whether and how to call `run_action`, nothing engine-internal.
  */
@@ -876,6 +880,16 @@ export interface McpActionBridge {
    */
   capabilityRefusal?(name: string, objectName: string): Promise<ThrownRefusalEnvelope | undefined>;
   /**
+   * [#46717] Throws what {@link runAction} would throw for this address
+   * whatever the call carries, and resolves where that depends on the call.
+   * Runs nothing. `list_actions` asks it about an action it is asked for by
+   * name and does not list for the caller, so the two tools answer alike.
+   *
+   * OPTIONAL: without it such a request is answered `404`, naming only what
+   * the caller sent.
+   */
+  refuseUnlistedAction?(name: string, input: { objectName?: string; namespace?: string }): Promise<void>;
+  /**
    * [#15705] Continue a run that `runAction` answered with `status: 'paused'`
    * and a `screen`, submitting that screen's field values as `values`.
    * `screenNodeId` names the screen they answer (`screen.nodeId`): the host
@@ -1008,6 +1022,11 @@ function isListableAction(action: McpActionSummary): boolean {
   return !action.objectName || !isSystemObject(action.objectName) || action.aiExposed === true;
 }
 
+/** The rows `list_actions` may show and `run_action` may read a face from. */
+function visibleActions(listed: readonly McpActionSummary[], allowSystem: boolean): readonly McpActionSummary[] {
+  return allowSystem ? listed : listed.filter(isListableAction);
+}
+
 /**
  * [ADR-0150 D6, Q3] The face list's duplicate refusal on `list_actions`: a face
  * two listed actions derive is named ONCE, with every action that derives it,
@@ -1069,10 +1088,10 @@ interface ResolvedActionFace {
 }
 
 /**
- * [ADR-0150 D6] `run_action`'s face resolution: a face is read back against the
- * caller's OWN `list_actions` rows, with the listing's visibility filter and
- * its refused-face rule, so `run_action` accepts exactly the faces
- * `list_actions` hands this caller. Two actions bound under one name (the
+ * [ADR-0150 D6] The face resolution of `run_action` and of a `list_actions` call
+ * that names an action: a face is read back against `visible`, the caller's OWN
+ * listed rows after the listing's visibility filter, with its refused-face
+ * rule, so both accept exactly the faces this caller's rows carry. Two actions bound under one name (the
  * platform binds `invite_user` to four objects) list one row each, and each
  * row's face names that one binding, where the bare name is refused as
  * ambiguous.
@@ -1082,16 +1101,15 @@ interface ResolvedActionFace {
  * `objectName` or `namespace` that names another binding is refused, never
  * resolved in favour of either.
  */
-async function resolveActionFace(
-  bridge: McpActionBridge,
-  allowSystem: boolean,
+function resolveActionFace(
+  visible: readonly McpActionSummary[],
   face: string,
   objectName: string | undefined,
   namespace: string | undefined,
-): Promise<{ address: ResolvedActionFace } | { refusal: ReturnType<typeof codedErrorResult> }> {
-  const listed = await bridge.listActions();
-  const faced = faceListOfActions(allowSystem ? listed : listed.filter(isListableAction));
-  const row = faced.actions.find((a) => a.face === face);
+): { address: ResolvedActionFace; index: number } | { refusal: ReturnType<typeof codedErrorResult> } {
+  const faced = faceListOfActions(visible);
+  const index = faced.actions.findIndex((a) => a.face === face);
+  const row = faced.actions[index];
   if (!row) {
     const shared = faced.refusedFaces.find((r) => r.face === face);
     return {
@@ -1122,7 +1140,7 @@ async function resolveActionFace(
       }),
     };
   }
-  return { address: { name: row.name, objectName: row.objectName, namespace: row.namespace } };
+  return { address: { name: row.name, objectName: row.objectName, namespace: row.namespace }, index };
 }
 
 /**
@@ -1140,6 +1158,75 @@ function systemObjectActionRefusal(actionName: string, objectName: string): Obje
       `Action "${actionName}" on system object "${objectName}" is not exposed via MCP: a system object's action is ` +
       'reachable only when its author exposed it to AI (ai.exposed) and list_actions lists it for you',
   };
+}
+
+/**
+ * What a call naming an action of a `sys_*` object that is not listed for the
+ * caller is answered. [#30771] An exposed action the caller's declared gate
+ * refuses is left out of the listing too: it answers that gate's refusal, the
+ * one the by-name call gets, not the system-object sentence.
+ */
+async function unlistedSystemActionRefusal(bridge: McpActionBridge, actionName: string, objectName: string) {
+  const refusal = await bridge.capabilityRefusal?.(actionName, objectName);
+  if (refusal) return errorResultWithCode(Object.assign(new Error(refusal.message), refusal));
+  return codedErrorResult(systemObjectActionRefusal(actionName, objectName));
+}
+
+/**
+ * [#46717] `list_actions` asked for an action, an object's or a namespace's:
+ * the full rows of the visible actions it names. Where none is, an action
+ * asked by name is answered exactly as `run_action` answers it, so asking here
+ * tells a caller nothing running it would not; an object or a namespace alone
+ * gets one `404` whether or not it exists.
+ */
+async function actionDetails(
+  bridge: McpActionBridge,
+  allowSystem: boolean,
+  visible: readonly McpActionSummary[],
+  ask: ActionRowRequest,
+  logger: Logger | undefined,
+) {
+  const { name, objectName, namespace } = ask;
+  let indexes: number[];
+  if (name !== undefined && isActionFace(name)) {
+    const resolved = resolveActionFace(visible, name, objectName, namespace);
+    if ('refusal' in resolved) return resolved.refusal;
+    indexes = [resolved.index];
+  } else {
+    indexes = rowsNamed(visible, ask);
+  }
+  if (indexes.length > 0) {
+    const faced = faceListOfActions(visible);
+    const actions = indexes.map((i) => faced.actions[i]);
+    const refusedFaces = faced.refusedFaces.filter((r) => indexes.some((i) => visible[i].face === r.face));
+    return compactResult({ actions, totalCount: actions.length, ...(refusedFaces.length > 0 ? { refusedFaces } : {}) });
+  }
+  if (name !== undefined) {
+    if (objectName !== undefined && !allowSystem && isSystemObject(objectName)) {
+      return unlistedSystemActionRefusal(bridge, name, objectName);
+    }
+    try {
+      await bridge.refuseUnlistedAction?.(name, {
+        ...(objectName !== undefined ? { objectName } : {}),
+        ...(namespace !== undefined ? { namespace } : {}),
+      });
+    } catch (err) {
+      return errorResultFromThrown(err, `list_actions ${name}`, objectName, logger);
+    }
+  }
+  const where = (objectName !== undefined ? ` on object "${objectName}"` : '')
+    + (namespace !== undefined ? ` in namespace "${namespace}"` : '');
+  return codedErrorResult({
+    code: StandardErrorCode.enum.RESOURCE_NOT_FOUND,
+    status: 404,
+    message: `list_actions lists no action${name !== undefined ? ` named "${name}"` : ''}${where} for you. `
+      + 'Call it with no arguments for every action you may run.',
+  });
+}
+
+/** A tool answer in compact JSON, for an answer whose size is what it is judged by. */
+function compactResult(value: unknown) {
+  return { content: [{ type: 'text' as const, text: JSON.stringify(value) }] };
 }
 
 function textResult(value: unknown) {
@@ -5646,26 +5733,45 @@ export function registerActionTools(
       // An action's `visible` / `disabled` condition is display-only: no door
       // that runs the action reads it, so an agent must not take a hidden
       // button for a refusal (the lint advisory `action-visible-only-guard`
-      // tells the author the same). `displayOnlyConditions` says it on the row
-      // of an action that declares one. The object's validations and hooks, or the
-      // action's own body, are what refuse a call on a record's state.
+      // tells the author the same). `displayOnlyConditions` says it on the full
+      // row of an action that declares one. The object's validations and hooks,
+      // or the action's own body, are what refuse a call on a record's state.
       description:
-        'List the AI-exposed business actions your permissions allow, with what run_action needs. A name on ' +
-        'several objects gets a row each: pass its face as actionName. A row with unavailable is ' +
-        'refused: tell the user unavailable.reason instead of calling it. A visible / disabled condition only ' +
-        'hides or greys its button: run_action does not check it, so if displayOnlyConditions names one, read ' +
-        'the record first. Validations (describe_object), hooks or the action itself refuse a record\'s state.',
-      inputSchema: strictToolInput({ surface: 'this list_actions call' }, {}),
+        'List the business actions you may run, one short row each. Before run_action, name one for its full row ' +
+        '(param types, displayOnlyConditions, unavailable.reason). A name on several objects gets a row each: pass ' +
+        'its face as actionName. A row with unavailable is refused: tell the user its reason instead of calling it. ' +
+        'A visible / disabled condition only hides or greys its button: run_action does not check it, so if ' +
+        'displayOnlyConditions names one, read the record first.',
+      inputSchema: strictToolInput(
+        {
+          surface: 'this list_actions call',
+          aliases: { ...OBJECT_NAME_ALIASES, action: 'actionName', name: 'actionName', action_name: 'actionName' },
+        },
+        {
+          actionName: z.string().optional().describe('A listed name or face'),
+          objectName: z.string().optional(),
+          namespace: z.string().optional(),
+        },
+      ),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async () => {
+    async (args) => {
       try {
-        const actions = await bridge.listActions();
-        const visible = allowSystem ? actions : actions.filter(isListableAction);
+        const visible = appActionsFirst(visibleActions(await bridge.listActions(), allowSystem));
+        // An empty string names nothing, as on `run_action`.
+        const ask: ActionRowRequest = {
+          name: args.actionName || undefined,
+          objectName: args.objectName || undefined,
+          namespace: args.namespace || undefined,
+        };
+        if (ask.name !== undefined || ask.objectName !== undefined || ask.namespace !== undefined) {
+          return await actionDetails(bridge, allowSystem, visible, ask, faultLogger);
+        }
         // [ADR-0150 D6, Q3] A face two listed actions derive is refused once.
         const faced = faceListOfActions(visible);
-        return textResult({
-          actions: faced.actions,
+        return compactResult({
+          ...(faced.actions.length > 0 ? { note: SHORT_LIST_NOTE } : {}),
+          actions: shortActionRows(faced.actions),
           totalCount: faced.actions.length,
           ...(faced.refusedFaces.length > 0 ? { refusedFaces: faced.refusedFaces } : {}),
         });
@@ -5774,7 +5880,7 @@ export function registerActionTools(
         // this caller's listing and run that binding by its address. A name
         // (no `-`) takes the path below exactly as before.
         if (isActionFace(actionName)) {
-          const resolved = await resolveActionFace(bridge, allowSystem, actionName, objectName, namespace);
+          const resolved = resolveActionFace(visibleActions(await bridge.listActions(), allowSystem), actionName, objectName, namespace);
           if ('refusal' in resolved) return resolved.refusal;
           ({ name: actionName, objectName, namespace } = resolved.address);
         }
@@ -5790,13 +5896,7 @@ export function registerActionTools(
               && (namespace === undefined || a.namespace === namespace) && isListableAction(a),
           );
           if (!admitted) {
-            // [#30771] An exposed action the caller's declared gate refuses is
-            // left out of the listing too: answer that gate's refusal, the one
-            // the by-name call gets, not the system-object sentence. Nothing
-            // runs either way.
-            const refusal = await bridge.capabilityRefusal?.(actionName, objectName);
-            if (refusal) return errorResultWithCode(Object.assign(new Error(refusal.message), refusal));
-            return codedErrorResult(systemObjectActionRefusal(actionName, objectName));
+            return await unlistedSystemActionRefusal(bridge, actionName, objectName);
           }
         }
         const request = {

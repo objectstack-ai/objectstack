@@ -214,6 +214,17 @@ function kindToSend(type: string, schema: z.ZodType, issue: z.core.$ZodIssue | u
 }
 
 /**
+ * The detail of the issue for a `json` param whose value is the text of a list
+ * or of an object, under `refuseJsonText`; `undefined` for any other value. The
+ * wording is the list and object params' own ({@link kindToSend}).
+ */
+function jsonTextDetail(value: unknown): string | undefined {
+  if (isJsonTextOf(true, value)) return 'Invalid input: expected array, received string. Send the list itself, not its JSON text';
+  if (isJsonTextOf(false, value)) return 'Invalid input: expected object, received string. Send the object itself, not its JSON text';
+  return undefined;
+}
+
+/**
  * Validate a params bag against an action's resolved param declarations.
  * Returns the list of issues (empty = conformant). Does NOT throw — this is a
  * pure check, and the disposition belongs to the caller: the dispatcher rejects
@@ -232,6 +243,13 @@ function kindToSend(type: string, schema: z.ZodType, issue: z.core.$ZodIssue | u
  * param that takes a list or an object is told which to send, see
  * {@link kindToSend}: message copy too.
  *
+ * A `json` param takes any JSON value, a string included. With `refuseJsonText`
+ * a string that is the JSON text of a list or an object is refused there
+ * (`invalid_shape`), saying to send the value itself; every other string stays
+ * accepted. A door an agent drives sets it: an agent that writes a list as text
+ * is told, instead of the action reading the text. The text is never parsed for
+ * the caller.
+ *
  * ## Several declarations of one name: required only when every one is
  *
  * An action may declare the same request key more than once, each declaration
@@ -247,7 +265,7 @@ function kindToSend(type: string, schema: z.ZodType, issue: z.core.$ZodIssue | u
 export function validateActionParams(
   resolved: ResolvedActionParam[],
   bag: Record<string, unknown>,
-  opts?: { builtinKeys?: readonly string[] },
+  opts?: { builtinKeys?: readonly string[]; refuseJsonText?: boolean },
 ): ActionParamIssue[] {
   const issues: ActionParamIssue[] = [];
   const declared = new Map<string, ResolvedActionParam>();
@@ -270,9 +288,10 @@ export function validateActionParams(
     // (field-backed param whose field is gone, or an inline param with no type).
     const schema = valueSchemaFor({ type: p.type ?? '', multiple: p.multiple, options: p.options }, 'stored');
     const result = schema.safeParse(value);
-    if (!result.success) {
-      const issue = result.error.issues[0];
-      const detail = `${issue?.message ?? 'invalid value'}${kindToSend(p.type ?? '', schema, issue, value)}`;
+    const jsonText = opts?.refuseJsonText === true && p.type === 'json' ? jsonTextDetail(value) : undefined;
+    if (!result.success || jsonText !== undefined) {
+      const issue = result.error?.issues[0];
+      const detail = jsonText ?? `${issue?.message ?? 'invalid value'}${kindToSend(p.type ?? '', schema, issue, value)}`;
       issues.push({
         param: p.name,
         code: 'invalid_shape',

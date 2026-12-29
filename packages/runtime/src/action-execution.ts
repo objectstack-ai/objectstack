@@ -103,7 +103,7 @@ import { actionInvocationBranch, actionInvocationBulkReading, actionInvocationFa
 import type { HttpProtocolContext } from './http-dispatcher.js';
 // The ONE admitted sequence every action door shares; `invokeBusinessAction`
 // below is its MCP door (posture `ai`).
-import { addressedUnknownNameRefusal, refusalOfThrown, refuseDispatchToDisabledObject, runResolvedAction, type ActionRefusal } from './action-dispatch.js';
+import { actionCallerRefusal, addressedUnknownNameRefusal, refusalOfThrown, refuseDispatchToDisabledObject, runResolvedAction, type ActionRefusal, type ResolvedActionCall } from './action-dispatch.js';
 import { listedJsonType, listedValueNote } from './action-param-listing.js';
 import { apiActionAttachmentTooLargeError, isRelayableAttachmentAnswer, readForwardAttachment, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import { admittingCredentialKind, type AdmittingCredentialKind } from './security/admitting-credential.js';
@@ -3842,11 +3842,16 @@ export function summarizeActionParams(
     action: any, obj: any, flow?: any, objectOf?: ActionParamObjectLookup,
 ): any[] {
     const out: any[] = [];
+    const hints = action?.ai?.paramHints;
     for (const p of (Array.isArray(action?.params) ? action.params : [])) {
         const fieldRef: string | undefined = p?.field;
         const field = boundParamField(p, obj, objectOf);
         const name: string | undefined = p?.name ?? fieldRef;
         if (!name) continue;
+        // [ADR-0011] What the author wrote for the model about this param: its
+        // description takes the place of the label and help text a person
+        // reads, and its `enum` of the options.
+        const hint = hints && Object.prototype.hasOwnProperty.call(hints, name) ? hints[name] : undefined;
         // The descriptor the run judges ({@link resolveDeclaredActionParams}).
         const valueType: string | undefined = p?.type ?? field?.type;
         const multiple: boolean | undefined = p?.multiple ?? field?.multiple;
@@ -3856,8 +3861,9 @@ export function summarizeActionParams(
         // schema reads its text, never the object — or an inline locale map
         // (#28266), read in the platform's source language.
         const help = paramHelpText(p?.helpText) ?? field?.description;
-        const description = [label, help, listedValueNote(valueType, multiple)].filter(Boolean).join(' — ') || undefined;
-        const optionSource = p?.options ?? field?.options;
+        const told = typeof hint?.description === 'string' && hint.description ? [hint.description] : [label, help];
+        const description = [...told, listedValueNote(valueType, multiple)].filter(Boolean).join(' — ') || undefined;
+        const optionSource = hint?.enum ?? p?.options ?? field?.options;
         const enumVals = Array.isArray(optionSource)
             ? optionSource
                   .map((o: any) => (typeof o === 'string' ? o : o?.value))
@@ -4124,7 +4130,12 @@ export function enforceActionParams(deps: ActionExecutionDeps,
     action: any,
     obj: any,
     bag: Record<string, unknown>,
-    where: { objectName?: string; actionName?: string },
+    where: {
+        objectName?: string;
+        actionName?: string;
+        /** [#46717] A door an agent drives: the text of a list or an object is refused on a `json` param. */
+        refuseJsonText?: boolean;
+    },
 ): string | null {
     const declaresParams = Array.isArray(action?.params) && action.params.length > 0;
     let issues: ReturnType<typeof validateActionParams>;
@@ -4138,7 +4149,7 @@ export function enforceActionParams(deps: ActionExecutionDeps,
         issues = validateActionParams([], Object.fromEntries(nearMisses.map((key) => [key, bag[key]])));
     } else {
         const resolved = resolveDeclaredActionParams(deps, action, obj);
-        issues = validateActionParams(resolved, paramBagUnderContract(action, resolved, bag));
+        issues = validateActionParams(resolved, paramBagUnderContract(action, resolved, bag), { refuseJsonText: where.refuseJsonText });
     }
     if (issues.length === 0) return null;
     const summary = issues.map((i) => i.message).join('; ');
@@ -5799,6 +5810,13 @@ export async function invokeBusinessAction(deps: ActionExecutionDeps,
          * refusal then names that route.
          */
         elicitsCapableClients?: boolean;
+        /**
+         * [#46717] Resolve and gate only: throw the refusal the call would get
+         * whatever its body, and otherwise answer `undefined`. Nothing runs
+         * ({@link actionCallerRefusal}). MCP `list_actions` asks it about an
+         * action it does not list for the caller.
+         */
+        refusalOnly?: boolean;
     },
 ): Promise<any> {
     const { driver, envId, ec, getMeta, readObjects, readActions, callData, elicitConfirmation, elicitsCapableClients } = wiring;
@@ -5859,10 +5877,11 @@ export async function invokeBusinessAction(deps: ActionExecutionDeps,
     // shares (`action-dispatch.ts`), under the AI posture: the REST door's
     // gates in the REST door's order (an undeclared name `404`, D4 `403`, the
     // ADR-0126 §8 consult, the owner gate, the type and availability checks,
-    // ADR-0104), plus the four AI-door rules — the fail-closed `sys_*`
+    // ADR-0104), plus the five AI-door rules — the fail-closed `sys_*`
     // exposure (#27681), the `ai.exposed` opt-in (#2849 / ADR-0011), the
-    // deployment feature gate (#40235) and the `ai.requiresConfirmation`
-    // gate (#15942 / #16293) — and this door's
+    // deployment feature gate (#40235), the `ai.requiresConfirmation`
+    // gate (#15942 / #16293) and the JSON text of a list or an object on a
+    // `json` param — and this door's
     // invokability check. A refusal is thrown with its `code` + `status`
     // (+ `details`), so the ADR-0112 envelope survives the bridge
     // (`resolveThrownHttpError`), and a refused call runs nothing and writes
@@ -5871,7 +5890,7 @@ export async function invokeBusinessAction(deps: ActionExecutionDeps,
     // SECURITY MODEL (#2849, #3914): a script/body handler runs TRUSTED — its
     // `ctx.engine` / `ctx.api` bypass RLS/FLS — so every gate runs before it.
     const engine: any = await deps.getObjectQL(requestContext, envId).catch(() => undefined);
-    const run = await runResolvedAction(deps, requestContext, {
+    const call: ResolvedActionCall = {
         posture: 'ai',
         door: 'mcp',
         objectName,
@@ -5905,7 +5924,13 @@ export async function invokeBusinessAction(deps: ActionExecutionDeps,
             ec, envId, driver, callData,
             actorEngine: async () => driver ?? await deps.getObjectQL(requestContext, envId),
         },
-    });
+    };
+    if (wiring.refusalOnly === true) {
+        const refused = await actionCallerRefusal(deps, requestContext, call);
+        if (refused) throw refusalThrownByBridge(refused);
+        return undefined;
+    }
+    const run = await runResolvedAction(deps, requestContext, call);
     if ('refused' in run) throw refusalThrownByBridge(run.refused);
     // [#33690] Handed to the person: the successful answer, nothing ran, and
     // no invocation row is written (the call did not run; the host's pending
