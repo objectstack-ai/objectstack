@@ -137,6 +137,8 @@ for (const cell of DIALECT_CELLS) {
           [`{"k${hi}":1}`, { [`k${X}`]: 1 }], [`"${hi}\\u0000"`, X + X], [`"${whole}${hi}"`, whole + X],
           // An escaped backslash before the same letters is plain text; one more makes the escape again.
           [JSON.stringify(SPELLED), SPELLED], [`"\\\\${hi}"`, `\\${X}`], [`"${hi}\\\\ude00"`, `${X}\\ude00`],
+          // Every other escape beside a whole pair, and a half after one.
+          [`"\\"\\n\\\\\\u4e2d${hi}${lo}\\u0000"`, `"\n\\\u4e2d${whole}${X}`], [`["${hi}${lo}","a${hi}"]`, [whole, `a${X}`]],
           // Escapes next to the range of the halves.
           ['"\\ud7ff\\ue000"', '\ud7ff\ue000'], ['"\\\\u0000\\u4e2d"', '\\u0000\u4e2d'],
         ];

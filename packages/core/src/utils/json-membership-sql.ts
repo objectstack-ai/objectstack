@@ -73,11 +73,12 @@ export interface JsonMembershipEmitters {
  * characters) is not the escape: pairs of backslashes are set aside as U+0001
  * first, which JSON text cannot hold raw.
  *
- * The three arms are there for time, cheapest test first: a text with no `\u` is
- * cast as it is, one with no surrogate escape needs no regular expression, and only
- * the rest pays for it. Without the tests the expression runs over every row and
- * makes the filter several times slower. `JSON.stringify` writes a whole emoji raw,
- * so an ordinary row takes the first arm.
+ * The four arms are there for time, cheapest test first: a text with no `\u` is
+ * cast as it is, and one with no surrogate escape needs no regular expression. Where
+ * every surrogate escape stands in a whole pair (how Python's `json.dumps` writes an
+ * emoji), one match says so; only a text that holds a half pays for the replacement,
+ * which costs several times the filter itself. `JSON.stringify` writes a whole emoji
+ * raw, so an ordinary row takes the first arm.
  *
  * `column` stands in the text more than once, because a subquery that names it once
  * stops PostgreSQL 16 from reading the table in parallel. A caller that binds its
@@ -97,8 +98,11 @@ export function postgresStoredJsonbSql(column: string | (() => string)): string 
   const high = `${pair} || 'u[dD][89abAB][0-9a-fA-F]{2}`;
   const low = `${pair} || 'u[dD][c-fC-F][0-9a-fA-F]{2}`;
   const half = `${high}(' || chr(63) || '!' || ${low})|(' || chr(63) || '<!' || ${high})' || ${low}'`;
+  // Every escape read in order; the match looks at nothing before or after, so it stays linear.
+  const whole = `'^([^' || ${pair} || ']|' || ${pair} || '([^u]|u[^dD]|u[dD][0-7]|u[dD][89abAB][0-9a-fA-F]{2}' || ${low}))*$'`;
   return `(CASE WHEN strpos(${text()}, ${escape}) = 0 THEN ${text()} `
     + `WHEN strpos(${text()}, ${escape} || 'd') + strpos(${text()}, ${escape} || 'D') = 0 THEN ${restored(readable())} `
+    + `WHEN ${text()} ~ (${whole}) THEN ${restored(readable())} `
     + `ELSE ${restored(`regexp_replace(${readable()}, ${half}, ${pair} || 'uffff', 'g')`)} END)::jsonb`;
 }
 
