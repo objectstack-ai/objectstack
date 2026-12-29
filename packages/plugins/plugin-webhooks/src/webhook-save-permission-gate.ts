@@ -313,9 +313,10 @@ export function bindWebhookStoredRowCheck(
   if (ownUnit) return;
   checkedEngines.add(engine);
   // Registered for no object by name: such a registration says that the object's reads are narrowed.
+  // `multi` is read as the engine reads it, and every context that is not a system one counts as a person's.
   engine.registerMiddleware?.(async (op: any, next: () => Promise<void>): Promise<void> => {
-    if (op?.object === WEBHOOK_OBJECT && op.operation === 'update' && op.options?.multi === true
-      && op.context?.userId && !op.context.isSystem && isOn(op.data?.active) && checkedEngines.has(engine)) {
+    if (op?.object === WEBHOOK_OBJECT && op.operation === 'update' && op.options?.multi
+      && op.context && !op.context.isSystem && isOn(op.data?.active) && checkedEngines.has(engine)) {
       throw new WebhookSavePermissionError(403, 'PERMISSION_DENIED',
         'On this database webhooks are changed one at a time, each by its id. By a condition you can only switch them off.');
     }

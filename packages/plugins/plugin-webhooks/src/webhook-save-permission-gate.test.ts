@@ -285,6 +285,16 @@ describe('the row judged is the row stored', () => {
         expect((await now()).object_name).toBe('contact');
     });
 
+    it.each<[string, Record<string, unknown>]>([
+        ['any `multi` the engine takes for one', { multi: 1, context: { userId: 'u_all', tenantId: DEFAULT_ORGANIZATION_ID, positions: [], permissions: [] } }],
+        ['a caller without a user id', { multi: true, context: { tenantId: DEFAULT_ORGANIZATION_ID, positions: ['guest'], permissions: [] } }],
+    ])('on a store without row locks, an update by a condition is refused for %s', async (_label, options) => {
+        const { engine, now } = await overlapping({}, { unit: false });
+        await expect(engine.update('sys_webhook', { active: true }, { where: { name: 'matches_nothing' }, ...options } as any))
+            .rejects.toMatchObject({ status: 403, code: 'PERMISSION_DENIED' });
+        expect(await now()).toEqual(OFF_ON_INVOICE);
+    });
+
     it('a caller that keeps its transaction after the refusal keeps the webhook switched off', async () => {
         const { engine, as, id, now } = await overlapping({ object_name: 'contact' });
         await engine.transaction(async (context: any) => {
