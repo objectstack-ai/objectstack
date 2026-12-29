@@ -110,6 +110,16 @@ package cannot extend or change another package's object.
 Both commands read these files without running them. They check them before they
 change anything, and print the file and line of each thing that cannot be synced.
 
+### Everything else goes in another package
+
+An item of any other type, such as a page, a flow or a permission set, is accepted
+by Studio and by the server, and both commands stop while the package holds one.
+Studio says so on the pages of those types. Make the item in a package of its own.
+
+That is also how the app gets its access rights. Create a second package in Studio,
+for example `com.acme.leave-access`, make the permission set there, and give it the
+rights on the objects of `com.acme.leave`. The first package stays synced.
+
 ## Push the files to a server
 
 ```bash
@@ -200,6 +210,11 @@ command writes the folder and marks the package as `syncable: true` on the
 server. Anything else it holds is named, and nothing is written.
 
 ### Whose key
+
+You make a key on the server itself: open the **Account** app, then **Developer**,
+**API Keys** and **Create Key**. Pass it with `--token` or in `OS_RUNTIME_TOKEN`, or
+let [`os environments use-runtime`](/docs/deployment/cli#deploy-to-a-self-hosted-runtime)
+remember it.
 
 Both commands need an API key of a person who may change metadata
 (`manage_metadata`), and who may see everything in the package. With any other key

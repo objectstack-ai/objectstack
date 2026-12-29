@@ -84,6 +84,37 @@ export function declaredOptionRank(
   };
 }
 
+/**
+ * [#46607] What a JSON-stored column is ordered by, by knex's `client.dialect`.
+ * PostgreSQL has no order for `json` (42883), so the column is ordered by the
+ * text it stores, as SQLite orders it, whose JSON column is that text. The same
+ * text groups the rows of a latest-per read, which `json` cannot do either.
+ */
+const JSON_ORDER_OF: Readonly<Record<string, string>> = { postgresql: 'cast(?? as text)' };
+
+/** The expression that orders `column`, one `??` in it. */
+export function orderedColumnSql(dialect: string, storedJson: boolean): string {
+  return (storedJson ? JSON_ORDER_OF[dialect] : undefined) ?? '??';
+}
+
+/** One ORDER BY key, as {@link orderByKey} reads it. */
+export interface OrderByKey {
+  readonly column: string;
+  readonly direction: 'asc' | 'desc';
+  /** The declared codes to order by, in place of the stored value. */
+  readonly codes?: readonly string[];
+  /** Whether the column is JSON-stored (`SqlDriver.isJsonColumn`). */
+  readonly storedJson?: boolean;
+}
+
+/** Order `builder` by one key: its declared options, the text of a JSON-stored column, or the column. */
+export function orderByKey(builder: Knex.QueryBuilder, key: OrderByKey): Knex.QueryBuilder {
+  const { codes, column, direction } = key;
+  if (codes !== undefined) return orderByDeclaredOption(builder, column, codes, direction);
+  const ordered = orderedColumnSql(builder.client.dialect, key.storedJson === true);
+  return ordered === '??' ? builder.orderBy(column, direction) : builder.orderByRaw(`${ordered} ${direction}`, [column]);
+}
+
 /** Order `builder` by `column` in the declared order of `codes`. */
 export function orderByDeclaredOption(
   builder: Knex.QueryBuilder,

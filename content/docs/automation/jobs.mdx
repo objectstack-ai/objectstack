@@ -46,7 +46,7 @@ writes carry*:
 | Changeable after deploy | **Only a `pull` job**, through `PUT /meta/job/<name>` — see [Adding a pull job to a running system](#adding-a-pull-job-to-a-running-system). A job that runs code changes with its package | Yes — a new flow can be authored through Studio / `PUT /meta` (`allowRuntimeCreate: true`) |
 | Identity of its data writes | system, in the job's declared [`organization`](#the-organization-a-job-runs-as), under [the rules of app automation](#what-a-job-may-not-write) | declared by [`runAs`](/docs/automation/flows) — and a `user` run that resolves no trigger user has its data operations **refused**, so a scheduled flow normally declares `runAs: 'system'` |
 | Retry / time limit | `retryPolicy` + `timeoutMs` on the job, honoured by the job adapter | the flow's own error handling |
-| Run history | `sys_job` + `sys_job_run` | `sys_automation_run` |
+| Run history | `sys_job` + `sys_job_run` | `sys_automation_run` for each run of the flow, and `sys_job` + `sys_job_run` for the job that starts it |
 
 **Rule of thumb:** if the work is a function you ship and version with your code,
 declare a job. If the work is a sequence of record operations that an

@@ -687,7 +687,7 @@ export const ERROR_CODE_LEDGER = {
     'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
     'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, or unrecorded, judged before a byte is read; judged again on the bytes read
-    'PREVIEW_TYPE_UNSUPPORTED',      // 415: not docx, xlsx, pptx, doc, xls or ppt; nothing is sent to the converter
+    'PREVIEW_TYPE_UNSUPPORTED',      // 415: not on the door's list of Office, OpenDocument, RTF and WPS types (`preview-converter.ts`); nothing is sent to the converter
     // [#32734] 409 from `create_upload_link` for a file field of a record a
     // pending approval locks (`record-file-access.ts`, asked of
     // `IApprovalService.getRecordLock` before a link is minted), so no link is

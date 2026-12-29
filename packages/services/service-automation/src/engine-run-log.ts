@@ -15,6 +15,7 @@ import type {
     ExecutionLog,
     ExecutionStepMetrics,
     ExecutionStepSkipReason,
+    FlowRefusedWrites,
     FlowRunSummary,
 } from '@objectstack/spec/automation';
 import type { ScheduledWorkPolicy } from '@objectstack/types';
@@ -234,6 +235,12 @@ export interface StepLogEntry {
      * (`dropEventsOf`).
      */
     droppedFields?: DroppedFieldsEvent[];
+    /**
+     * The records this step was given and the platform refused
+     * ({@link NodeExecutionResult.refusedWrites}), on the step for the reason
+     * {@link droppedFields} is.
+     */
+    refusedWrites?: FlowRefusedWrites[];
     /**
      * [ADR-0162 Execution item 8] The child runs this step started
      * ({@link NodeExecutionResult.childRunIds}), as `ExecutionStepLogSchema`
