@@ -7,17 +7,20 @@
  * Three texts of every file meet: the folder at the last sync, that folder
  * with the environment's change written into it, and the folder as it is now.
  * They are merged as git merges, so a place both sides changed is left with
- * git's conflict marks in the file, and everything else is taken.
+ * git's conflict marks in the file, and everything else is taken. The first of
+ * the three is written the way the folder is now, so that a file which only
+ * looks different, after a formatter or with other line ends, differs nowhere.
  */
 
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { documentKeyOfItem, documentsOf, sameDocument, sameValue, type StoredItems } from './documents.js';
+import { differencesOf } from './differences.js';
 import { checkDocuments, describeDocument, documentKey, readPackageSource, type Document, type FolderFiles, type PackageSource } from './package-source.js';
-import type { SourceReader } from './source-file.js';
+import { PACKAGE_INDEX_FILE, type SourceReader } from './source-file.js';
 import { SYNCED_MANIFEST_KEYS, syncedManifest, type SyncState } from './state.js';
-import { rowOf, type SyncedFolder } from './synced-types.js';
+import { SYNCED_TYPES, rowOf, type SyncedFolder } from './synced-types.js';
 import { newPackageFolder, placeDocuments, withBarrelLine, writeTargets } from './write-source.js';
 
 export interface PullInput {
@@ -52,7 +55,22 @@ export interface PullResult {
   /** Things done that a person should look at. */
   notes: string[];
   /** The files with conflict marks. */
-  conflicts: string[];
+  conflicts: Conflict[];
+  /** What the folder says and the environment does not, or the other way round: a push would send it. */
+  unpushed: Unpushed[];
+}
+
+/** A file with conflict marks, and what each side changed in it since the last sync, a line each. */
+export interface Conflict {
+  file: string;
+  here: string[];
+  there: string[];
+}
+
+export interface Unpushed {
+  what: string;
+  /** How the folder differs from the environment, a line each. */
+  differences: string[];
 }
 
 /** Both sides hold the package, no sync is recorded here, and they differ: which side counts is a person's to say. */
@@ -62,6 +80,12 @@ export class NoCommonSync extends Error {
   }
 }
 
+/** A file's text without what a formatter may write another way. Its comments are part of it: somebody wrote them. */
+const bareText = (text: string): string => text.replace(/[\s'"`,;()]/g, '');
+
+/** Stands for the manifest where the others are document keys. */
+const MANIFEST = 'manifest';
+
 /** `object 'ticket'`, or `the list views of 'ticket'`, for a document key. */
 const nameOf = (key: string): string => describeDocument({ type: key.slice(0, key.indexOf('/')) as Document['type'], name: key.slice(key.indexOf('/') + 1) });
 
@@ -70,7 +94,8 @@ export async function computePull(input: PullInput): Promise<PullResult> {
   const folder = input.folder ?? newPackageFolder(served.manifest);
   // With no folder to merge into, or `--replace`, or no recorded sync, the folder itself is what the environment is compared with.
   const state = input.folder && !input.replace ? input.state : null;
-  const base = state?.files ?? folder;
+  const mine = readPackageSource(reader, id, folder);
+  const base = state ? await asWrittenNow(input, state.files, folder, mine) : folder;
   const source = readPackageSource(reader, id, base);
   const now = documentsOf(served.items, source.docs);
   const was = state ? documentsOf(state.items, source.docs).docs : source.docs;
@@ -94,7 +119,7 @@ export async function computePull(input: PullInput): Promise<PullResult> {
   const leave = (key: string, reason: string, at: { file?: string; line?: number } = {}): void => {
     if (left.has(key)) return;
     left.add(key);
-    unpulled.push({ what: key === 'manifest' ? 'the manifest' : nameOf(key), reason, ...at });
+    unpulled.push({ what: key === MANIFEST ? 'the manifest' : nameOf(key), reason, ...at });
   };
 
   for (const [key, reason] of await refusedByTheCheck({ ...source.manifest.value, ...manifestNow }, source, changed, gone)) {
@@ -105,10 +130,9 @@ export async function computePull(input: PullInput): Promise<PullResult> {
 
   // A file whose definition is gone from the environment goes too, unless it was edited since.
   const notes: string[] = [];
-  const mine = readPackageSource(reader, id, folder);
   for (const key of gone) {
     const file = source.docs.get(key)?.file;
-    if (file === undefined || !folder.has(file) || folder.get(file) === base.get(file)) continue;
+    if (file === undefined || !folder.has(file) || !state || bareText(folder.get(file)!) === bareText(state.files.get(file)!)) continue;
     gone.delete(key);
     notes.push(`${nameOf(key)}: deleted on the server and edited here, so \`${file}\` is kept. Delete it by hand if it should go.`);
   }
@@ -116,22 +140,75 @@ export async function computePull(input: PullInput): Promise<PullResult> {
   const theirs = await writeTargets(reader, id, base, { docs: changed, gone, ...(manifestChanged ? { manifest: manifestNow } : {}) }, input.scratch);
   for (const { key, reason, file, line } of theirs.unwritten) leave(key, reason, { file, ...(line === undefined ? {} : { line }) });
 
-  const merged = mergeFolders(input, { folder, base, theirs, source, mine, changed, gone: [...gone], left, notes });
+  const { files, conflicts } = mergeFolders(input, { folder, base, theirs, source, mine, changed, gone: [...gone], left, notes });
   // A part that is not in the files keeps the record of its last sync, so that it is seen as changed again.
   const items: StoredItems = new Map([...(input.state?.items ?? [])].filter(([, item]) => left.has(documentKeyOfItem(item))));
   for (const [key, item] of served.items) if (!left.has(documentKeyOfItem(item))) items.set(key, item);
 
+  /** Whether the folder said already what the environment says now: then the pull brought nothing. */
+  const already = (key: string): boolean => sameDocument(mine.docs.get(key)?.value, now.docs.get(key)?.value);
+  const manifestHere = syncedManifest(mine.manifest.value);
+  const marked = new Map(conflicts.map((file) => [file === PACKAGE_INDEX_FILE ? MANIFEST : [...mine.docs].find(([, doc]) => doc.file === file)?.[0] ?? file, file]));
   return {
-    ...merged,
-    state: { items, manifest: left.has('manifest') ? manifestWas : manifestNow, files: theirs.files },
+    files,
+    conflicts: [...marked].map(([key, file]) => {
+      const [before, here, there] = key === MANIFEST
+        ? [manifestWas, manifestHere, manifestNow]
+        : [source.docs, mine.docs, now.docs].map((docs) => docs.get(key)?.value);
+      return { file, here: differencesOf(before, here), there: differencesOf(before, there) };
+    }),
+    unpushed: unpushedOf(readPackageSource(reader, id, files), served, new Set([...left, ...marked.keys()])),
+    state: { items, manifest: left.has(MANIFEST) ? manifestWas : manifestNow, files: theirs.files },
     changes: [
-      ...[...changed.keys()].filter((key) => !left.has(key)).map((key) => `${was.has(key) ? 'changed' : 'new'}: ${nameOf(key)}`),
-      ...[...gone].filter((key) => !left.has(key)).map((key) => `deleted: ${nameOf(key)}`),
-      ...(manifestChanged && !left.has('manifest') ? [`changed: the manifest (${SYNCED_MANIFEST_KEYS.filter((k) => !sameValue(manifestWas[k], manifestNow[k])).join(', ')})`] : []),
+      ...[...changed.keys()].filter((key) => !left.has(key) && !already(key)).map((key) => `${was.has(key) ? 'changed' : 'new'}: ${nameOf(key)}`),
+      ...[...gone].filter((key) => !left.has(key) && !already(key)).map((key) => `deleted: ${nameOf(key)}`),
+      ...(manifestChanged && !left.has(MANIFEST) && !sameValue(manifestHere, manifestNow) ? [`changed: the manifest (${SYNCED_MANIFEST_KEYS.filter((k) => !sameValue(manifestWas[k], manifestNow[k])).join(', ')})`] : []),
     ],
     unpulled,
     notes,
   };
+}
+
+/**
+ * The folder at the last sync, each file spelled as it is now: the present
+ * text, with what was changed here since taken back. A file that says what it
+ * said then has its present text, whatever a formatter did to it. A file that
+ * cannot be written so keeps the text it had.
+ */
+async function asWrittenNow({ reader, id, scratch }: PullInput, last: FolderFiles, folder: FolderFiles, mine: PackageSource): Promise<FolderFiles> {
+  const was = readPackageSource(reader, id, last);
+  const docs = new Map([...was.docs].filter(([key, doc]) => {
+    const here = mine.docs.get(key);
+    return here?.file === doc.file && here.exportName === doc.exportName && folder.get(doc.file) !== last.get(doc.file);
+  }));
+  const respelled = new Map(last);
+  for (const { file } of docs.values()) respelled.set(file, folder.get(file)!);
+
+  const fixed = ({ manifest }: PackageSource): unknown => Object.entries(manifest.value).filter(([key]) => !(SYNCED_MANIFEST_KEYS as readonly string[]).includes(key)).sort();
+  const foldersOf = (files: FolderFiles): unknown => SYNCED_TYPES.filter((type) => files.has(`${type.folder}/${PACKAGE_INDEX_FILE}`)).map((type) => type.folder);
+  const index = folder.get(PACKAGE_INDEX_FILE) !== last.get(PACKAGE_INDEX_FILE) && sameValue(fixed(was), fixed(mine)) && sameValue(foldersOf(last), foldersOf(folder));
+  if (index) respelled.set(PACKAGE_INDEX_FILE, folder.get(PACKAGE_INDEX_FILE)!);
+  if (docs.size === 0 && !index) return last;
+
+  const { files, unwritten } = await writeTargets(reader, id, respelled, { docs, gone: new Set(), ...(index ? { manifest: syncedManifest(was.manifest.value) } : {}) }, scratch);
+  for (const { file } of unwritten) files.set(file, last.get(file)!);
+  return files;
+}
+
+/** Where a folder and the environment differ, but for the documents in `except`. */
+function unpushedOf(source: PackageSource, served: PullInput['served'], except: ReadonlySet<string>): Unpushed[] {
+  const there = documentsOf(served.items, source.docs, true).docs;
+  const out: Unpushed[] = [];
+  for (const key of new Set([...source.docs.keys(), ...there.keys()])) {
+    const [here, held] = [source.docs.get(key), there.get(key)];
+    if (except.has(key) || sameDocument(held?.value, here?.value)) continue;
+    out.push({ what: `${nameOf(key)}${here ? held ? '' : ': only in the files' : ': only on the server'}`, differences: here && held ? differencesOf(held.value, here.value) : [] });
+  }
+  const [manifestHere, manifestThere] = [syncedManifest(source.manifest.value), syncedManifest(served.manifest)];
+  if (!except.has(MANIFEST) && !sameValue(manifestHere, manifestThere)) {
+    out.push({ what: 'the manifest', differences: differencesOf(manifestThere, manifestHere) });
+  }
+  return out;
 }
 
 /**
@@ -224,7 +301,10 @@ function mergeFolders({ reader, scratch }: PullInput, { folder, base, theirs, so
 }
 
 /** `git merge-file` over three texts. */
-function mergeText(scratch: string, ours: string, base: string, theirs: string): { text: string; conflict: boolean } {
+function mergeText(scratch: string, ours: string, from: string, to: string): { text: string; conflict: boolean } {
+  // A file kept with Windows line ends stays so, and its line ends are no change.
+  const spelled = ours.includes('\r\n') && !/(^|[^\r])\n/.test(ours) ? (text: string) => text.replace(/\r?\n/g, '\r\n') : (text: string) => text;
+  const [base, theirs] = [spelled(from), spelled(to)];
   if (ours === base || ours === theirs) return { text: theirs, conflict: false };
   mkdirSync(scratch, { recursive: true });
   const paths = { ours: join(scratch, 'ours'), base: join(scratch, 'base'), theirs: join(scratch, 'theirs') };
