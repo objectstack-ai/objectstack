@@ -14,8 +14,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * every connector-bearing app installed and could never be credentialed.
  *
  * One row per `credentialRef` the administrator has set. The resolver chain
- * reads it second: an environment variable of the same name wins (a self-hosted
- * operator keeps today's path), then this row, then the host's injected
+ * reads it second: an environment variable of the same name wins when the operator
+ * lists it (a self-hosted operator's path), then this row, then the host's injected
  * resolver (a vault) if it wired one (`connector-credentials.ts`).
  *
  * `value` is `type: 'secret'` — the #7799 seam `sys_flow_credential` uses,
@@ -54,7 +54,7 @@ export const SysConnectorCredential = ObjectSchema.create({
   // plugin under a system context.
   access: { default: 'private' },
   description:
-    "Write-only store of declarative connector credentials, one encrypted row per `credentialRef` an administrator set. Read second in the resolver chain: an environment variable of the same name wins.",
+    "Write-only store of declarative connector credentials, one encrypted row per `credentialRef` an administrator set. Read second in the resolver chain: an environment variable of the same name wins when the operator lists it.",
   displayNameField: 'ref',
   nameField: 'ref', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['ref', 'status', 'connector_name', 'set_at'],
