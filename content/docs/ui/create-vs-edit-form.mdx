@@ -138,7 +138,7 @@ A copy is a new record, so the create form decides what may be carried:
 | `unique`, on the field or as a unique index over it alone | left empty |
 | governed by a `state_machine` validation | back to its default, or to the machine's one `initialStates` value |
 | `readonly`, formula, rollup, autonumber, system-stamped | left to the server |
-| `showOnCreate: false` or `hidden` | not carried: the form does not show it. Two settings are carried all the same, because a copy without them would reach further than its source: the option of a sharing rule that keeps it [within the record's company](/docs/references/security/sharing), and the company a [webhook](/docs/automation/webhooks) is limited to |
+| `showOnCreate: false` or `hidden` | not carried: the form does not show it. Two settings are carried all the same, because a copy without them would reach further than its source: the option of a sharing rule that keeps it [within the record's company](/docs/permissions/sharing-rules#share-each-record-only-within-its-company), and the company a [webhook](/docs/automation/webhooks) is limited to |
 | not readable or not writable on create for this person, password, secret, a masked value | not carried |
 
 Child records and attachments stay with the source record. A `readonlyWhen` lock does not hold a value back, because a create is not judged by it: a closed record copies with its content, in its first state.
