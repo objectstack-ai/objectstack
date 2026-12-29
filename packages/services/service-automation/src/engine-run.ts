@@ -47,13 +47,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ServedOrganizations } from '@objectstack/core';
 import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, IAutomationService, Logger, RunListResult } from '@objectstack/spec/contracts';
-import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import { getRunFlowChecksum, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
 import { readRunOrganization, storedRunOrganization, type RunReadScope } from './run-organization-scope.js';
 import { HeldValueCycleError } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
-import { withWriteReports } from './run-refused-writes.js';
+import { withWriteReports, type WriteReports } from './run-refused-writes.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import {
     runRegion,
@@ -790,7 +789,7 @@ export class RunModule {
                 // (a `subflow` roll-up, a runtime test asserting the sweep wrote
                 // something) never has to re-read the run to learn what it did.
                 summary,
-                // #32861 — the values a write step did not store, so the door
+                // #32861 — the values and the records a write step did not store, so the door
                 // that started the run can tell its caller. Omitted when none.
                 ...withWriteReports(steps),
             };
@@ -1539,20 +1538,20 @@ export class RunModule {
      * `failures` ride this seam under exactly its declared rule: the contained
      * failures of a child that COMPLETED, never a failed child's own `failed`.
      *
-     * #33019 — the same seam carries the child's `droppedFields` (its own
-     * answer's), folded onto that awaiting step through the one fold
-     * (`foldDropEvents`), so the parent's terminal answer — folded from its
-     * steps — reports a paused child's or a `map` item's dropped values
+     * #33019 — the same seam carries the child's `droppedFields` and
+     * `refusedWrites` (its own answer's), folded onto that awaiting step
+     * (`foldWriteReports`), so the parent's terminal answer — folded from its
+     * steps — reports what a paused child or a `map` item did not store
      * wherever this method credits its totals. A failed child answers none.
      */
     creditChildRun(
         steps: StepLogEntry[],
         nodeId: string,
         child: FlowRunSummary | undefined,
-        childDroppedFields?: readonly DroppedFieldsEvent[],
+        childReports?: WriteReports,
     ): void {
         // The body lives in ./run-resume.ts (#25222).
-        creditChildRun(steps, nodeId, child, childDroppedFields);
+        creditChildRun(steps, nodeId, child, childReports);
     }
 
     /** `AutomationEngine#cancelRun`; the method's docblock there is its contract. */
