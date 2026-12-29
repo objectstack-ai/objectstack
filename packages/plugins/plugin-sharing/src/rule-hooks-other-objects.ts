@@ -179,7 +179,7 @@ export class RuleHooksOnOtherObjects {
       if (answer === 'no rule') none?.add(object);
       return;
     }
-    const objects = valueOf(this.gathered, together, () => new Map<string, Gathered>());
+    const objects: Map<string, Gathered> = valueOf(this.gathered, together, () => new Map());
     let all = objects.get(object);
     if (!all) objects.set(object, all = { ids: new Set() });
     if (typeof written === 'string') all.many = written;
