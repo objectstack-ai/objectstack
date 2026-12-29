@@ -221,6 +221,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:sharing-rule-condition-injected-column-type-judged': ['sharingRules'],
   '19:injected-lookup-hop-judged': ['objects', 'objectExtensions'],
   '19:home-amount-extension-result-not-added-refused': ['objectExtensions'],
+  '19:converted-value-follows-source-field-permission': ['objects', 'objectExtensions'],
   '19:object-ownership-business-unit-retired': ['objects'],
   '19:object-extension-field-rules-judged': ['objectExtensions'],
   '19:object-extension-patched-label-clash-judged': ['objectExtensions'],

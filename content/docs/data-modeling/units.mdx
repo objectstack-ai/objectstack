@@ -147,6 +147,24 @@ The base field's own `unitConfig` decides, as for any quantity. A `fixed` base u
 summed, averaged and rolled up. A `record` base unit is totalled only when the query groups
 by its unit field, `base_unit_code` above, and a roll-up of it is refused.
 
+### Who reads the base quantity
+
+The base quantity follows the [field permissions](/docs/permissions/field-level-security)
+of the quantity that declares it, as a
+[computed field follows its inputs](/docs/permissions/field-level-security#server-side-enforcement-of-declared-rules).
+A person who is not served the quantity whole (a permission set marks it `readable: false`,
+they lack a capability its `requiredPermissions` names, it is served to them masked, or it
+is itself computed from a field they may not read) is not served its base quantity: it is
+absent from records and from the answer of a write, refused as a filter, a sort, a group
+and an aggregate, and left out of the object's fields as they are served them. A stored
+computed field that reads the base quantity follows it in turn.
+
+There is no switch for this: to let a set's holders read the base quantity, grant the set
+read on the quantity. The factor used, the app's factor and the unit codes are fields of
+their own and keep their own permissions, and hiding only the base quantity leaves the
+quantity readable. A `summary` roll-up over the base quantity answers to the parent field's
+own permissions. Whoever saves a record still stores the right base quantity.
+
 ### Records stored earlier
 
 Records stored before the key was added keep a blank base quantity until a write touches
