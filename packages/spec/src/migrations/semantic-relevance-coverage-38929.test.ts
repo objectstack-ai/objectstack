@@ -108,6 +108,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     why: 'a static SDUI node of the UI types package and its TypeScript twin, not a stack schema',
   },
   '19:data-table-staged-edit-retired': { class: 'code', why: 'host component props and a renderer schema' },
+  '19:datasource-config-port-range-refused': {
+    class: 'deployment',
+    why: 'its check is run against the datasources a deployment stores, which Setup creates and no stack shows',
+  },
   '19:default-permission-set-second-holder-refused': {
     class: 'deployment',
     why: 'an install or save judged against installed packages and stored grants',
