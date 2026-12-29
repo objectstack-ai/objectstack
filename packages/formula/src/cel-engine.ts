@@ -13,7 +13,7 @@
  *    third-party plugins can't ship runaway predicates.
  */
 
-import { Environment, EvaluationError, ParseError, TypeError as CelTypeError, serialize } from '@marcbachmann/cel-js';
+import { Environment, EvaluationError, ParseError, TypeError as CelTypeError } from '@marcbachmann/cel-js';
 import type { ASTNode } from '@marcbachmann/cel-js';
 import type { Expression } from '@objectstack/spec';
 
@@ -2369,42 +2369,6 @@ function wrapInDate(node: CelNode): CelNode {
 }
 
 /**
- * The text a rewritten tree is evaluated as: {@link printCel}'s, which keeps the
- * author's tree, wherever the engine accepts it.
- *
- * TEMPORARY (#46951): the one place that still reads cel-js's `serialize`. That
- * printer drops brackets, and two kinds of formula are accepted only because it
- * does: one with no answer as written (`c ? -(a > b) : null` runs as `-a > b`),
- * and one nested to the parser's `maxDepth`. Refusing them is a decision of its
- * own; until it is made they keep the text they ran as before, whole, and so the
- * answer too, right or wrong. Once it is made, this function is `printCel`.
- *
- * Accepted means that the text parses, bounds included, and type-checks, which
- * is what `compile` asks at publish. A fault that only a row raises is NOT asked:
- * the author's formula is then accepted, and answering a faulting row with
- * another formula's value is the defect this closes. For the same reason
- * {@link rewriteFaultedOperands}, which runs only after such a fault, prints
- * with `printCel`.
- */
-function printRewrite(ast: unknown): string {
-  const printed = printCel(ast);
-  const unbracketed = serialize(ast as Parameters<typeof serialize>[0]);
-  // The same text needs no verdict, and the date-binding rewrite asks per row.
-  if (printed === unbracketed || isAcceptedCel(printed)) return printed;
-  return isAcceptedCel(unbracketed) ? unbracketed : printed;
-}
-
-/** True when `source` parses and type-checks in the environment `compile` uses. */
-function isAcceptedCel(source: string): boolean {
-  try {
-    const checked = (canonicalParseEnv ??= buildEnv(() => new Date(0))).parse(source).check?.();
-    return checked?.valid !== false;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * #3183 — rewrite each `<field> ==/!= <temporal>()` (either operand order) so the
  * FIELD operand is coerced with `date(...)`. A `Field.date` reads back as a
  * `YYYY-MM-DD` string and cel-js equality never matches a string against the
@@ -2462,7 +2426,7 @@ function rewriteTemporalCallEquality(source: string): string {
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  const out = changed ? printRewrite(ast) : source;
+  const out = changed ? printCel(ast) : source;
   rememberRewrite(source, out);
   return out;
 }
@@ -2604,7 +2568,7 @@ function rewriteDateBindingEquality(source: string, scope: Record<string, unknow
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  return changed ? printRewrite(ast) : null;
+  return changed ? printCel(ast) : null;
 }
 
 /**
@@ -2712,7 +2676,7 @@ export function rewriteNullableTernary(source: string): string {
     if (Array.isArray(node.args)) for (const child of node.args) visit(child);
   };
   visit(ast);
-  const out = changed ? printRewrite(ast) : source;
+  const out = changed ? printCel(ast) : source;
   rememberNullableRewrite(source, out);
   return out;
 }
@@ -2796,7 +2760,7 @@ export function rewriteIndexedHas(source: string): string {
     return { op: 'rcall', args: ['hasValue', { op: '.?', args: selection.args }, []] };
   };
   const lowered = lower(ast);
-  const out = changed ? printRewrite(lowered) : source;
+  const out = changed ? printCel(lowered) : source;
   rememberIndexedHasRewrite(source, out);
   return out;
 }
