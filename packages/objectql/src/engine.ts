@@ -348,6 +348,7 @@ import { DeleteAndAggregateFacet } from './engine-delete-and-aggregate.js';
 import { TransactionsSectionFacet } from './engine-transactions-section.js';
 import { CompatibilitySectionFacet } from './engine-compatibility-section.js';
 import { defaultOwningCompany, nameableOwningCompanies, owningCompanyTargets } from './owning-company-default.js'; // [#44086] What a form asks about the company of a record.
+import { owningCompaniesOfNewRows } from './owning-company-of-new-rows.js';
 // [#29986 codemod] The facets' hosts, one per engine, which the static block at the end of the class builds.
 import {
   actionsHost, cascadePlanningHost, compatibilitySectionHost, defaultsAndAutonumbersHost, deleteAndAggregateHost,
@@ -5278,11 +5279,7 @@ export class ObjectQL implements IObjectQLEngine {
    * refusal leaves out, and neither is `sys_unit`: the engine's cascade removes the organization's units
    * with it [ruling 7035627429, option B]. `synced`: which purges a synced object's rows need (ADR-0153 D4).
    */
-  organizationOwnedRowCounts(
-    organizationId: string,
-    options?: { exclude?: Iterable<string>; context?: ExecutionContext },
-  ): Promise<Array<{ object: string; count: number; synced?: SyncedRowKind[] }>> {
-    // [#29986 codemod] The body moved to `engine-cascade-planning.ts` (see `CascadePlanningHost`).
+  organizationOwnedRowCounts(organizationId: string, options?: { exclude?: Iterable<string>; context?: ExecutionContext }): Promise<Array<{ object: string; count: number; synced?: SyncedRowKind[] }>> {
     return CascadePlanningFacet.organizationOwnedRowCounts.call(cascadePlanningHost.of(this), organizationId, options);
   }
 
@@ -5297,6 +5294,9 @@ export class ObjectQL implements IObjectQLEngine {
   }
   /** [#46272, ADR-0117] Which companies this caller may name for a record of `object`, and take one out of (`owning-company-default.ts`). */
   nameableOwningCompanies(object: string, options: Parameters<typeof nameableOwningCompanies>[2]): ReturnType<typeof nameableOwningCompanies> { return nameableOwningCompanies(this, this.resolveObjectName(object), options); }
+
+  /** [#44091, ADR-0117] The company an insert of each row would be given, `null` for none. ⛔ Never an answer to a caller (`owning-company-of-new-rows.ts`). */
+  owningCompaniesOfNewRows(object: string, records: readonly Record<string, unknown>[], context?: ExecutionContext): Promise<Array<string | null>> { return owningCompaniesOfNewRows(this, this.resolveObjectName(object), records, context); }
 
   delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {
     // [#29986 codemod] The body moved to `engine-delete-and-aggregate.ts` (see `DeleteAndAggregateHost`).

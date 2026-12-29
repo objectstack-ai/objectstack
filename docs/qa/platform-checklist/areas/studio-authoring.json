@@ -4860,7 +4860,7 @@
       ],
       "variants": [
         "object.managedBy 'append-only' → POST to the data API refused 403 (engine-owned), DELETE refused",
-        "object.ownership 'org' / 'business_unit' → created rows carry no owner_id and no owning_business_unit_id",
+        "object.ownership 'org' → created rows carry no owner_id; 'business_unit' (retired, ADR-0117) → refused 422 INVALID_METADATA at the draft save and at the active save",
         "object.systemFields { audit: false } / { tenant: false } → no created_by / updated_by columns / no organization_id",
         "object.datasource showcase_external + object.external { remoteName, writable: false } → reads return the remote rows; a POST is refused 403 EXTERNAL_WRITE_FORBIDDEN; an unknown datasource id is refused 422 INVALID_METADATA at datasource, at the draft save and at the active save (a publish of such a draft cannot be staged, because the draft save already refuses it)",
         "object.attachedOnRead → an action visible predicate reading the attachment publishes; one reading an undeclared attachment key is refused at publish",

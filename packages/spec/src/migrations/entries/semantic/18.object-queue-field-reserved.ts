@@ -20,7 +20,7 @@ export const entry: SemanticMigration = {
     + 'order: its queue is ignored, the platform column stands, and a warning names the extension',
   replacement:
     'a business field under another name (for example `support_queue`), with its data copied across; '
-    + 'or, when the object\'s records have no user owner, `ownership: \'business_unit\'`, `\'org\'` or '
+    + 'or, when the object\'s records have no user owner, `ownership: \'org\'` or '
     + '`\'none\'`, on which the platform injects no `queue` column',
   reason:
     'ADR-0142 adds the ownership queue: a record with no owner sits in the queue its `queue` column '

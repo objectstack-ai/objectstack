@@ -586,6 +586,14 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
   },
+  'owning-company-of-new-rows.ts#owningCompaniesOfNewRows :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the previewed row in hand; asked only where `carriesOwningCompany` answers, so never for a federated object',
+  },
+  'owning-company-of-new-rows.ts#owningCompaniesOfNewRows :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'the company `stampOwningCompanies` put on a preview row in hand; the row is never stored',
+  },
   'owning-company-stamp.ts#<module> :: owning_company_id': {
     disposition: 'writer',
     why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source, a master or the record an automation runs for is read for its mark on the same condition, so a federated one is not',

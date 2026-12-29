@@ -50,7 +50,7 @@ import {
     memberOption,
     seedRequestValidationError,
 } from './protocol.js';
-import { CLOSURE_CONTEXT_KEY_BY_TYPE, type RuntimePendingDeclarations } from './runtime-authoring-gate.js';
+import { CLOSURE_CONTEXT_KEY_BY_TYPE, type RuntimePendingDeclarations, type RuntimePendingDrafts } from './runtime-authoring-gate.js';
 import type { SeedLoadPartialWrites } from './seed-loader.js';
 import type { SeedAppliedLandedParsed } from '@objectstack/spec/api';
 import { seedAppliedLanded } from './seed-applied-landed.js';
@@ -243,7 +243,7 @@ export async function collectBatchPendingDeclarations(
     // which the gate folds onto their targets in `objects` rather than joining
     // a collection: without them a sibling's formula or hop into a field the
     // batch's own extension adds read as unknown and rolled the batch back.
-    const pending: { [K in keyof RuntimePendingDeclarations]-?: unknown[] } = {
+    const pending: { [K in keyof RuntimePendingDrafts]-?: unknown[] } = {
         objects: [], permissions: [], books: [], datasets: [], flows: [], hooks: [], objectExtensions: [], apps: [], actions: [], skills: [], positions: [],
     };
     let any = false;
@@ -279,7 +279,7 @@ export async function collectBatchPendingDeclarations(
         // singular does, or one row's shape would decide whether the
         // package is judged against itself.
         const singular = canonicalMetaType(d.type);
-        const key = (CLOSURE_CONTEXT_KEY_BY_TYPE as Record<string, keyof RuntimePendingDeclarations>)[singular];
+        const key = (CLOSURE_CONTEXT_KEY_BY_TYPE as Record<string, keyof RuntimePendingDrafts>)[singular];
         if (!key) continue;
         if (key === 'flows' && !batchHasObjectDraft && !batchHasToolDraft && !batchHasPermissionDraft) continue;
         // [#41954] A hook draft is read only to subtract it from the live hooks

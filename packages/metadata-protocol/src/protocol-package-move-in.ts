@@ -82,6 +82,7 @@
  * refusal: the door answers a fault naming what it could not restore.
  */
 
+import { carriedFieldTargets } from './carried-field-targets.js';
 import { isPlatformRecordRow } from '@objectstack/metadata';
 import { hashSpec } from '@objectstack/metadata-core';
 import { engineCanRollBack, isPackageScopedType } from '@objectstack/core';
@@ -642,6 +643,8 @@ export class ProtocolPackageMoveInFacet {
                     // The delete above took the item out: this save puts the
                     // same definition back, its holders with it.
                     carriesDefinitionOver: true,
+                    // [#46730] …and a field whose target is gone moves as it stands.
+                    plannedObjectNames: carriedFieldTargets(body),
                     ...(request.actor ? { actor: request.actor } : {}),
                 } as Parameters<MoveHost['saveMetaItem']>[0]);
                 if (state === 'active') wrote.set(commitPlanKey({ type: item.type, name: item.name, ...(item.bundleMember ? { member: item.bundleMember } : {}) }), saved.version);
