@@ -230,7 +230,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       approval_recall: {
         label: "Recolher",
-        description: "Recolher esta solicitação? Os aprovadores não poderão mais agir sobre ela e o registro é desbloqueado.",
+        description: "Recolher esta solicitação? Os aprovadores não poderão mais agir sobre ela e o registro é desbloqueado. O registro pode voltar aos valores que tinha antes da solicitação.",
         successMessage: "\"{{ result.request.record_title }}\" recolhida",
         params: {
           comment: {

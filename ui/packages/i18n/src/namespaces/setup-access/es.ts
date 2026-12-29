@@ -133,6 +133,8 @@ const es = {
           declared: "Declarado en el código del proyecto",
           accepted: "Sugerido por una aplicación para todos, aceptado",
           notInForce: "Sin efecto: los titulares no lo reciben ahora, porque el conjunto o este puesto está desactivado",
+          closed: "Sin efecto: el ajuste que su organización hizo a este conjunto no se puede aplicar, así que el conjunto no concede nada hasta que el ajuste se elimine o se repare.",
+          closedOpen: "Abrir este conjunto de permisos",
           added: "Agregado por su organización",
           supplemental: "Solo lo usa este puesto · agregado por su organización",
         },

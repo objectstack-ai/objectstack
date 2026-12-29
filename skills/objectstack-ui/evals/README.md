@@ -35,7 +35,8 @@ view / page / dashboard / report metadata.
   `columns: 2`, with no page file.
 - `report-period-export.json` — a non-`joined` report's `dateRange` (one
   `type: 'date'` dataset dimension) and `exportOptions` (csv / xlsx under the
-  base object's `allowExport` permission).
+  base object's `allowExport` permission), and the reader's record pickers over
+  dataset dimensions (`userFilters`).
 - `views-apps-actions-pages.json` — `defineView` containers, `App.create`
   navigation, `defineAction` surfaces, record / interface pages, package
   docs, the New and Edit form built from the object (field groups,
@@ -46,8 +47,9 @@ view / page / dashboard / report metadata.
   delete gated by `ai.requiresConfirmation`, not `confirmText`, a conditional
   warning a param dialog draws before submit (`notices`), a gated call given
   the capability token its refusal names, an identity-assignment write
-  kept out of an action body, and a navigation `url` kept to its admitted
-  set (a `tel:` entry not written).
+  kept out of an action body, a navigation `url` kept to its admitted
+  set (a `tel:` entry not written), and a result table whose cell opens the
+  record the action created (`recordLink`).
 - `triggers.json` — trigger cases: requests that should load this skill
   (`should_trigger: true`) and near misses that should not (`false`), graded
   on whether the skill was loaded, never on the answer.
