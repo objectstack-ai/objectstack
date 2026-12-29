@@ -160,6 +160,7 @@ other adapter.
 | GET | `/storage/upload/chunked/:uploadId/progress` | `storage.resumeUpload` | Read session progress (first step of a resume) |
 | GET | `/storage/files/:fileId/url` | `storage.getDownloadUrl` | Resolve a short-lived signed download URL |
 | GET | `/storage/files/:fileId` | — | Stable browser URL; 302s to the same signed URL (what file fields carry) |
+| GET | `/storage/files/:fileId/watermarked` | — | The file's bytes, marked with the signed-in caller's name, where the organization offers it ([details](/docs/permissions/attachments-access#download-a-watermarked-copy)) |
 | GET | `/storage/upload-links/:token` | — | The page a single-use upload link opens (minted by the MCP `create_upload_link` tool) for the signed-in user it was made for: a file picker |
 | PUT | `/storage/upload-links/:token` | — | Spend the link on the request body, as that signed-in user; the file lands on the record and field the link is bound to, or, for a link that names no record, is stored for that field under the file id the link answered, for the user's create or update to name |
 

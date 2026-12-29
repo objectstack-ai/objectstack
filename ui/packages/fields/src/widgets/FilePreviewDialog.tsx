@@ -1037,6 +1037,11 @@ export function FilePreviewDialog({
     state.status === 'blocked' ||
     (state.status === 'door' && state.refusal !== 'converterBusy' && state.refusal !== 'limitReached') ||
     ((kind === 'pdf' || kind === 'office') && state.status === 'ready' && undrawable === state.url);
+  // A file only this page cannot draw may still have a watermarked copy.
+  const copyMayExist =
+    offersWatermarked &&
+    (kind === 'pdf' || kind === 'image' || kind === 'office') &&
+    (tooLargeByDeclaration || state.status === 'blocked' || state.status === 'ready');
   let body: React.ReactNode;
   if (access === 'checking' && state.status === 'error') {
     // Nobody said yes: no state below may offer the file.
@@ -1046,7 +1051,7 @@ export function FilePreviewDialog({
   } else if (access === 'view' && outOfReach) {
     body = notice(
       <Lock className="size-10" aria-hidden="true" />,
-      t(offersWatermarked ? 'fields.filePreview.viewOnlyTryWatermarked' : 'fields.filePreview.viewOnlyCannotShow'),
+      t(copyMayExist ? 'fields.filePreview.viewOnlyTryWatermarked' : 'fields.filePreview.viewOnlyCannotShow'),
       'view-only',
     );
   } else if (kind === 'unsupported' || doorRefusal === 'unsupported') {

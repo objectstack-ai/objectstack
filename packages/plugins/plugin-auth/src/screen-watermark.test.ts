@@ -11,7 +11,7 @@ import { AuthManager } from './auth-manager';
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
 import { inviteForAudienceGate } from './audience-gate-test-support';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit';
-import { maskPhoneNumber, resolveScreenWatermark, screenWatermarkIdentity } from './screen-watermark';
+import { maskPhoneNumber, resolveScreenWatermark, resolveWatermarkPerson, screenWatermarkIdentity } from './screen-watermark';
 // better-auth's first module load is paid at module load, not inside a clocked case.
 import 'better-auth';
 import 'better-auth/api';
@@ -100,6 +100,20 @@ describe('resolveScreenWatermark', () => {
     // Never the impersonated person's name in the administrator's place.
     expect(await resolveScreenWatermark({ source, engine, user, session: { impersonatedBy: 'usr_admin_00000001' } }))
       .toEqual({ account: '00000001' });
+  });
+});
+
+describe('resolveWatermarkPerson (#46319: the person on a downloaded copy)', () => {
+  it('reads the person, and the administrator in an impersonation, with no switch to ask', async () => {
+    const rows: Record<string, unknown> = {
+      [ID]: { id: ID, name: 'Ada', email: 'ada@example.com' },
+      usr_admin_1: { id: 'usr_admin_1', name: '李总', email: 'boss@example.com' },
+    };
+    const engine = { findOne: async (_object: string, query: any) => rows[query.where.id] };
+    // The door knows an id only; the name comes from the row.
+    expect(await resolveWatermarkPerson({ engine, user: { id: ID } })).toEqual({ name: 'Ada', account: 'ada@example.com' });
+    expect(await resolveWatermarkPerson({ engine, user: { id: ID }, impersonatedBy: 'usr_admin_1' }))
+      .toEqual({ name: '李总', account: 'boss@example.com' });
   });
 });
 

@@ -105,6 +105,10 @@ describe('[#46318] the row for one download', () => {
     expect(metadataOf(row)).toMatchObject({ performed_by: 'assistant', on_behalf_of: 'u_reader', impersonated_by: 'u_admin' });
   });
 
+  it('[#46319] says when the copy taken was a watermarked one', () => {
+    expect(metadataOf(buildFileDownloadAuditRow(downloadEvent({ rendition: 'watermarked' })))).toMatchObject({ rendition: 'watermarked' });
+  });
+
   it('bounds the name without splitting a character', () => {
     const name = String(buildFileDownloadAuditRow(downloadEvent({
       file: { id: 'f1', name: `${'a'.repeat(AUDIT_FILE_NAME_MAX - 1)}😀.pdf` },

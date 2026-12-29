@@ -419,7 +419,7 @@ const result = AutomationApiErrorCode.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +425 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
+| **code** | `Enum<'VALIDATION_ERROR' \| 'INVALID_FIELD' \| 'MISSING_REQUIRED_FIELD' \| 'INVALID_FORMAT' \| 'VALUE_TOO_LONG' \| 'VALUE_TOO_SHORT' \| 'VALUE_OUT_OF_RANGE' \| … +432 more>` | ✅ | The inner refusal's code in its WIRE spelling - the ADR-0112 member a record save of the same write answers in `error.code` (e.g. `UNIQUE_VIOLATION`); the closed set `ApiErrorSchema.code` parses against |
 | **message** | `string` | ✅ | The inner refusal's own diagnostic text, verbatim, without the node and operation prefixes the run's failure text adds |
 
 ### Allowed Values: `FlowInnerRefusal.code`
@@ -854,6 +854,13 @@ const result = AutomationApiErrorCode.parse(data);
 * `VERSION_NOT_FOUND`
 * `VERSION_NOT_RESTORABLE`
 * `WALLED_MEMBERSHIP_POLICY_UNDECLARED`
+* `WATERMARKED_COPY_BUSY`
+* `WATERMARKED_COPY_FAILED`
+* `WATERMARKED_COPY_LIMIT_REACHED`
+* `WATERMARKED_COPY_NOT_OFFERED`
+* `WATERMARKED_COPY_PASSWORD_PROTECTED`
+* `WATERMARKED_COPY_TOO_LARGE`
+* `WATERMARKED_COPY_TYPE_UNSUPPORTED`
 * `WRITABLE_PACKAGE_REQUIRED`
 * `WRONG_PASSWORD`
 

@@ -520,6 +520,37 @@ The person's browser still receives what it shows. This keeps copies off the
 usual paths; it does not stop a screenshot, or someone who reads the browser's own
 traffic.
 
+### Download a watermarked copy
+
+A second switch in **Setup → Access policy**, off until an administrator turns
+it on, lets everyone who may read a file download a copy marked with their name,
+their account and the time. It is independent of the switch for originals, so a
+person who may only view a record can still take a copy that says who took it.
+The hosted plans and the Enterprise edition have it; the open edition does not.
+
+`GET /storage/files/:fileId/watermarked` answers the copy itself:
+
+- The stored file is never changed. The copy is made for this request and not
+  kept.
+- A PDF, JPG, PNG or WebP file is marked itself. An Office file is downloaded as
+  the PDF its preview shows, marked, so it needs the preview converter; while
+  that PDF is being made the door answers `202` with
+  `{ status: 'generating', retryAfterSeconds, giveUpAfterSeconds }`. When the PDF
+  leaves out pages or rows, the file's name and the
+  `x-objectstack-incomplete-copy` response header say so.
+- It needs a signed-in session: an API key is refused with `AUTH_REQUIRED` (401),
+  because the copy names a person. While an administrator impersonates someone,
+  it names the administrator.
+- ⛔ It never answers the original. A file that cannot be marked is refused with
+  the reason in `userMessage`: `WATERMARKED_COPY_TYPE_UNSUPPORTED` (415),
+  `WATERMARKED_COPY_TOO_LARGE` (413), `WATERMARKED_COPY_PASSWORD_PROTECTED` or
+  `WATERMARKED_COPY_FAILED` (422), `WATERMARKED_COPY_LIMIT_REACHED` (403),
+  `WATERMARKED_COPY_BUSY` (503), `RATE_LIMIT_EXCEEDED` (429).
+  `WATERMARKED_COPY_NOT_OFFERED` (404) means the switch is off or the server
+  marks no files.
+
+A mark says who took a copy; someone with the right tools can remove it.
+
 ### Who downloaded a file
 
 Where `@objectstack/plugin-audit` is installed, each download leaves one row in
@@ -527,7 +558,8 @@ the audit log: who, when, the file's name, and the record that holds it. An
 administrator reads them in **Setup → Audit Log → Downloads**. Every edition
 records them, and they are kept as long as the rest of the audit log.
 
-- A download is the Console's Download button, a new tab for a type the browser
+- A download is the Console's Download button, a watermarked copy (the row's
+  details say `rendition: watermarked`), a new tab for a type the browser
   saves instead of showing, any link an API key is handed, and the link an AI
   assistant gets with a record's file.
 - Opening a file to view it is not a download, and a refused download leaves no
@@ -637,6 +669,7 @@ without one.
 | Rename (`PATCH /api/v1/attachments/:id`) | the caller reads the attachment, then is its uploader (no edit grant), or holds the edit grant and may edit the parent record | `UNAUTHENTICATED` (401) / `VALIDATION_ERROR` (400) / `RECORD_NOT_FOUND` (404) / `RECORD_NOT_ACCESSIBLE` (403) / `PERMISSION_DENIED` (403) |
 | Download | session + owner-or-parent-read (attachments scope); session only for a file with no parent; none for `acl: 'public_read'` | `AUTH_REQUIRED` (401) / `ATTACHMENT_DOWNLOAD_DENIED` (403) |
 | Download where the organization restricts it ([view on screen only](#view-on-screen-only)) | the same, and edit of the record, being the uploader or the platform administrator; not asked for a file no business record holds | `FILE_DOWNLOAD_NOT_PERMITTED` (403) |
+| Download a [watermarked copy](#download-a-watermarked-copy) | a signed-in session that may read the file, `acl: 'public_read'` included | `AUTH_REQUIRED` (401) / the read codes, then the `WATERMARKED_COPY_*` codes |
 
 ## See also
 
