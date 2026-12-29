@@ -4155,8 +4155,9 @@ cause is fixed, repeat it with [Run Again](/docs/automation/jobs#running-a-faile
 or the job service's `replay('flow-time-relative:<flow name>')`. Either one
 sweeps the window of today, runs the failed records again and leaves out those
 already done. A record with no result on record, because its run is still going
-or the server stopped during it, is only named. `replay(name, undefined,
-{ force: true })` runs that one too, so check first that it was not handled.
+or the server stopped during it, is only named.
+`replay(name, undefined, { force: true })` runs that one too, so check first
+that it was not handled.
 
 Both modes count whole days from today, and **today is the day in the acting
 organization's time zone**: its own **Localization** setting, else the
