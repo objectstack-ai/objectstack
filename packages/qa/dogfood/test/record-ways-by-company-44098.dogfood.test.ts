@@ -691,7 +691,7 @@ async function mint(person: string): Promise<string> {
   return answer.access_token;
 }
 
-type Verb = 'read' | 'change' | 'remove' | 'give' | 'agent change' | 'make' | 'move';
+type Verb = 'read' | 'change' | 'remove' | 'give' | 'make' | 'move';
 /** Nobody here reaches two companies, so with two no record goes from one to the other. */
 const MOVES: Record<string, Way> = {
   'move to a company': async (p, o) => {
@@ -718,10 +718,10 @@ const MOVES: Record<string, Way> = {
  *    the rule for the sellers: read, each their own company's;
  *  - with one company, "own company" is everyone and the scope is `org`.
  *
- * An agent reads what its person reads, and changes what that person owns: today
- * neither a scope nor a share of the person's is handed on to it for a change.
+ * An agent that acts for a person reads, changes and deletes what that person
+ * may (#46791).
  *
- * That line and two more restate what happens today, where the text does not
+ * Two lines restate what happens today, where the text does not
  * decide: a rule for the sellers of the record's own company gives a record of
  * the group to nobody, and with one company the manager manages the shares of
  * every record. And one is not asked: a record of no company, or of the group,
@@ -736,7 +736,6 @@ function rule(person: Person, object: Obj, key: Key, verb: Verb): boolean {
   const byRule = object === RULED && key === 'east' && (person === 'rep' || person === 'manager');
   const byPosition = object === RULED && (!apart || (person === 'colleague' && key === 'east')) && (person === 'colleague' || person === 'rep');
   if (verb === 'make') return key === 'east' ? person === 'colleague' || !apart : key === 'south' && apart && (person === 'rep' || person === 'manager');
-  if (verb === 'agent change') return own;
   if (verb === 'move') return !apart && key !== 'east' && rule(person, object, key, 'give');
   if (verb === 'read') return own || byPosition || byDefault || byScope || byRule || person === 'finance';
   if (verb === 'change') return own || byDefault || byScope || byRule;
@@ -873,7 +872,7 @@ afterAll(async () => {
 /** One case for each kind of question, in parts of at most 12 ways, so that a slow machine still ends each within its limit. */
 const verbs = (reads: Ways) => ([
   ['read', reads, 'read'], ['change', CHANGES, 'change'], ['remove', REMOVES, 'remove'], ['give away', GIVES, 'give'], ['make', MAKES, 'make'], ['move', MOVES, 'move'],
-  ['read, by an agent', AGENT_READS, 'read'], ['change, by an agent', AGENT_CHANGES, 'agent change'], ['remove, by an agent', AGENT_REMOVES, 'agent change'],
+  ['read, by an agent', AGENT_READS, 'read'], ['change, by an agent', AGENT_CHANGES, 'change'], ['remove, by an agent', AGENT_REMOVES, 'remove'],
 ] as Array<[string, Ways, Verb]>).flatMap(([name, ways, verb]) => {
   const all = Object.entries(ways);
   const parts = Array.from({ length: Math.ceil(all.length / 12) }, (_, i) => Object.fromEntries(all.slice(i * 12, (i + 1) * 12)));
