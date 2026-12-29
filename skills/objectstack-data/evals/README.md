@@ -15,7 +15,8 @@ tokens in it), `must_not_contain` (no token is anywhere in it) and
   whole arrangement (`relatedLists`, `{ list, hidden: true }`), a placed
   grid's declared total (the placing group's `amountField`) and starting lines (`initialRows`).
 - `hooks-security-seeds-datasources.json` — search mirrors via hooks,
-  permission-set scopes, an installed app's access adjusted in Setup (a
+  permission-set scopes, sharing with the business unit a record names
+  (`expandAs`), an installed app's access adjusted in Setup (a
   position's sets, an object's default visibility), external datasources,
   seeds (`externalId`, CEL dynamic values).
 - `triggers.json` — trigger cases (`should_trigger` in place of

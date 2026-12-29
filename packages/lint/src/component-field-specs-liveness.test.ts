@@ -238,8 +238,8 @@ describe('PAGE_BLOCK_FIELD_SLOTS against ComponentPropsMap (#44030)', () => {
     'object-grid bulkActionDefs': 'an action\'s parameters',
     'list-view bulkActionDefs': 'an action\'s parameters',
     'action:button recordIdField': 'the record an action runs on',
-    // The schema says a child field and the form reads it from the parent record.
-    'object-master-detail-form taxRateField': 'which object holds it is not settled',
+    // A field of the block's own object, for which it has no slot yet.
+    'object-master-detail-form taxRateField': 'a field of the parent record, not judged yet',
   };
 
   it('every field-named key of every page block is a slot, or is listed with its reason', () => {

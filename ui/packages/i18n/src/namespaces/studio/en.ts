@@ -4280,6 +4280,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.toggleRail': 'Toggle sidebar',
   // objectui#11795 — the one line a phone shows under the Studio header.
   'engine.studio.desktopHint': 'App Studio is built for a desktop screen.',
+  // objectstack#46783 — a syncable package (ADR-0171). The commands are typed, not read: verbatim in every language.
+  'engine.studio.synced.note': 'This package is synced with files in a project: os pull brings what is changed here into packages/{id}, and os push publishes those files here.',
+  'engine.studio.synced.otherType': 'This package is synced with files in a project, and items of the type “{type}” cannot be synced. While the package holds one, os pull and os push stop. Create it in another package.',
   // objectstack#26708 — the builder's not-found states: a package id the
   // package list does not hold, and a pillar segment Studio has no pillar for.
   'engine.studio.notFound.package': 'Package not found. No package with the id "{id}" is installed here, so there is nothing to build in.',
@@ -4910,6 +4913,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packageAsk.loadFailed': 'The package list could not be read: {error}',
   'engine.packageAsk.none': 'No package can hold it yet. Create a new package to continue.',
   'engine.packageAsk.listLabel': 'Your packages',
+  'engine.packageAsk.synced': '“{package}” is synced with files in a project, and items of the type “{type}” cannot be synced. While it holds one, os pull and os push stop. Choose or create another package.',
   'engine.packageAsk.createNew': 'New package…',
   'engine.packageAsk.cancel': 'Cancel',
   'engine.packageAsk.continue': 'Continue',
@@ -5074,6 +5078,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.catalog.declaredOnly.authoredLink.sharing_rule': 'Organization rules',
   'engine.catalog.declaredOnly.switchReadOnly':
     'Read-only for your account: switching a declared item on or off requires the “Manage Metadata” permission.',
+  'engine.sharingRule.withinCompany': "only within the record's company",
   'engine.sharingRule.clone.action': 'Clone',
   'engine.sharingRule.clone.title': 'Clone sharing rule',
   'engine.sharingRule.clone.body':

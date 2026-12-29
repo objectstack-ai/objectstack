@@ -76,6 +76,7 @@ import {
   ASCII_UPPER_LETTERS,
   dialectTextMatchSql,
   jsonMembershipPredicate,
+  postgresStoredJsonbSql,
   mssqlAsciiLowerSql,
   mssqlCaseExactSql,
   mysqlAsciiLowerBinarySql,
@@ -601,7 +602,7 @@ export function emptyJsonListPredicate(
         bindings: [field, field, field],
       };
     case 'postgres':
-      return { sql: "(CAST(?? AS jsonb) = CAST('[]' AS jsonb))", bindings: [field] };
+      return { sql: `(${postgresStoredJsonbSql('??')} = CAST('[]' AS jsonb))`, bindings: [field] };
     case 'mysql':
       return { sql: "(JSON_TYPE(??) = 'ARRAY' AND JSON_LENGTH(??) = 0)", bindings: [field, field] };
     default:

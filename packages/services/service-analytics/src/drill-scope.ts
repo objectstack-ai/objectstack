@@ -10,7 +10,7 @@
  *
  * A dataset number is computed under three filters at once (`DatasetExecutor`):
  * the dataset's own `filter`, the measure's own `filter` (one supplementary
- * query per filtered measure), and the selection's `runtimeFilter`. A host that
+ * query per distinct filter), and the selection's `runtimeFilter`. A host that
  * drills a clicked number holds only the last one: it has no read of the
  * dataset definition, and ADR-0021 D2 keeps it that way (the server answers the
  * drill bounds, the client never restates dataset semantics). So a drill built

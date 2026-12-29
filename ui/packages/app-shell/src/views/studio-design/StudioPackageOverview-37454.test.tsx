@@ -1214,6 +1214,15 @@ describe('a package Studio created says it lives in this database, on a code-pro
     expect(within(overviewHeader()).getByTestId('studio-overview-description')).toHaveTextContent('Pipeline and orders');
   });
 
+  it('a syncable package says that its files are kept in step, and not that only an export takes it out (objectstack#46783)', async () => {
+    codeProjectFixture = true;
+    listed = PACKAGE_LIST.data.map((r) => (r.manifest.id === OWN ? { ...r, syncedTypes: ['object', 'view'] } : r));
+    renderAt(`/studio/${OWN}/overview`);
+    await overviewRead('Sales');
+    expect(note()).toBeNull();
+    expect(screen.getByTestId('studio-overview-synced-note')).toHaveTextContent(tFormat('engine.studio.synced.note', 'en', { id: OWN }));
+  });
+
   it('signal on: a package from the project’s source draws no line; CONTROL: its header is read', async () => {
     codeProjectFixture = true;
     listed = [...PACKAGE_LIST.data, CODE_ROW];
