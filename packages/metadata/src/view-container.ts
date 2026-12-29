@@ -64,7 +64,7 @@ export function packageBodyDeclaresObject(body: unknown, object: string): boolea
   const { objects, plugins } = body as { objects?: unknown; plugins?: unknown };
   const declared = Array.isArray(objects)
     ? objects.some((o) => (o as { name?: unknown } | null | undefined)?.name === object)
-    : !!objects && typeof objects === 'object' && Object.hasOwn(objects, object);
+    : !!objects && typeof objects === 'object' && Object.prototype.hasOwnProperty.call(objects, object);
   return declared || (Array.isArray(plugins) && plugins.some((plugin) => packageBodyDeclaresObject(plugin, object)));
 }
 

@@ -711,7 +711,13 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
     const existingListViews = obj.listViews || obj.list_views || {};
     const merged: any = {
       ...obj,
-      listViews: { ...extra.listViews, ...existingListViews },
+      // The first list is the one that opens when none is the default
+      // (`ObjectView`). With no default among the merged views, that is the
+      // object's own first list, never one another package adds to it
+      // (objectstack#45030); on one name the object's own body wins either way.
+      listViews: extra.primary || obj.list
+        ? { ...extra.listViews, ...existingListViews }
+        : { ...existingListViews, ...extra.listViews, ...existingListViews },
     };
     if (extra.primary && !obj.list) {
       merged.list = extra.primary;

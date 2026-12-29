@@ -17,12 +17,13 @@ const reads = (label: string, object = 'crm_lead') => ({
   type: 'grid', label, columns: [{ field: 'name' }], data: { provider: 'object', object },
 });
 const OWN = { object: 'crm_lead', list: reads('All'), listViews: { mine: reads('Mine, first') } };
+const LEAD = { name: 'crm_lead', label: 'Lead', fields: { name: { type: 'text' } } };
 const BY_LISTS = { listViews: { mine: reads('Mine, second'), extra: reads('Extra') } };
 
-function boot(...packages: Array<{ id: string; views: unknown[] }>) {
+function boot(...packages: Array<{ id: string; views: unknown[]; objects?: unknown[] }>) {
   const ql = new ObjectQL();
   const warn = vi.spyOn((ql as any).logger, 'warn');
-  for (const { id, views } of packages) ql.registerApp({ id, name: id, views: structuredClone(views) } as any);
+  for (const { id, views, objects } of packages) ql.registerApp({ id, name: id, objects, views: structuredClone(views) } as any);
   return {
     views: ql.registry.listItems<{ name: string; isDefault?: boolean; config?: { label: string } }>('view'),
     said: warn.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('view containers')),
@@ -31,13 +32,20 @@ function boot(...packages: Array<{ id: string; views: unknown[] }>) {
 
 describe('two view containers of one object in one package', () => {
   it('names the package, the object, both places, the list replaced and the second default list', () => {
-    const { views, said } = boot({ id: 'com.acme.crm', views: [OWN, BY_LISTS] });
+    const { views, said } = boot({ id: 'com.acme.crm', objects: [LEAD], views: [OWN, BY_LISTS] });
     expect(views.find(({ name }) => name === 'crm_lead.mine')?.config?.label).toBe('Mine, second');
     expect(views.filter(({ isDefault }) => isDefault).map(({ name }) => name).sort()).toEqual(['crm_lead.default', 'crm_lead.mine']);
     expect(said).toHaveLength(1);
     for (const named of ['com.acme.crm', "'crm_lead'", 'views[0]', 'views[1]', "'crm_lead.mine'", '2 default lists', 'build the package again']) {
       expect(said[0]).toContain(named);
     }
+  });
+
+  it('counts no second default list on another package\'s object: a container with only `listViews` names none there', () => {
+    const { views, said } = boot({ id: 'com.acme.crm', objects: [LEAD], views: [] }, { id: 'com.acme.add', views: [OWN, BY_LISTS] });
+    expect(views.filter(({ isDefault }) => isDefault).map(({ name }) => name)).toEqual(['crm_lead.default']);
+    expect(said).toHaveLength(1);
+    expect(said[0]).not.toContain('default lists');
   });
 
   it('says one line per object, and claims no lost list and no second default where there is none', () => {

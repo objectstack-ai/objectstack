@@ -281,3 +281,47 @@ describe('a NON-container `views:` entry is REFUSED by both seams (#5320)', () =
     expect(viewNames(boot({ id: PKG, name: 'sales', plugins: [{ name: 'p' }] }))).toEqual([]);
   });
 });
+
+describe('the default list a package names on an object (#45030)', () => {
+  const OWNER = 'com.acme.platform';
+  const request = { name: 'acme_request', label: 'Request', fields: { name: { type: 'text' } } };
+  const grid = (label: string) => ({ label, type: 'grid', columns: [{ field: 'name' }] });
+  const lists = () => ({ object: 'acme_request', listViews: { closed: grid('Closed'), open: grid('Open') } });
+  const owner = (extra: object = {}) => ({ id: OWNER, name: 'platform', objects: [structuredClone(request)], ...extra });
+  const app = (container: object, extra: object = {}) => ({ id: PKG, name: 'sales', views: [container], ...extra });
+
+  /** The names flagged default, after the packages register in this order. */
+  function defaults(...manifests: object[]): string[] {
+    const engine = new ObjectQL();
+    for (const manifest of manifests) engine.registerApp(manifest as any);
+    return viewItems(engine).filter((v) => v.isDefault).map((v) => v.name);
+  }
+
+  it('a container with only `listViews` names none on another package\'s object, whichever package loads first', () => {
+    expect(defaults(owner(), app(lists()))).toEqual([]);
+    expect(defaults(app(lists()), owner())).toEqual([]);
+    // The lists themselves are served as before.
+    expect(viewNames(boot(app(lists())))).toEqual(['acme_request', 'acme_request.closed', 'acme_request.open']);
+  });
+
+  it('extending the object does not make it the package\'s own', () => {
+    const extension = { extend: 'acme_request', fields: { note: { type: 'text' } } };
+    expect(defaults(owner(), app(lists(), { objectExtensions: [extension] }))).toEqual([]);
+  });
+
+  it('an explicit `list` names the default there, as before', () => {
+    expect(defaults(owner(), app({ ...lists(), list: grid('All') }))).toEqual(['acme_request.default']);
+  });
+
+  it('on its own object the first named list is the default, as before: `objects` as a list or a map', () => {
+    expect(defaults(owner({ views: [lists()] }))).toEqual(['acme_request.closed']);
+    const { name, ...body } = structuredClone(request);
+    expect(defaults(owner({ objects: { [name]: body }, views: [lists()] }))).toEqual(['acme_request.closed']);
+  });
+
+  it('a nested plugin and its parent are one package, whichever of the two holds the object', () => {
+    expect(defaults(owner({ plugins: [{ name: 'nested', views: [lists()] }] }))).toEqual(['acme_request.closed']);
+    expect(defaults({ id: OWNER, name: 'platform', views: [lists()], plugins: [{ name: 'nested', objects: [structuredClone(request)] }] }))
+      .toEqual(['acme_request.closed']);
+  });
+});

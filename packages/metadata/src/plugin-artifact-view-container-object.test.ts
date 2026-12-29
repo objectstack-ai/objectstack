@@ -239,3 +239,44 @@ describe('#13912 artifact door — a container binds by its own top-level `objec
         expect(await plugin.manager.list('view')).toEqual([]);
     });
 });
+
+describe('#45030 artifact door — the default list a package names on an object', () => {
+    const leadObject = { name: 'crm_lead', label: 'Lead', sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' } } };
+    const grid = (label: string) => ({ label, type: 'grid', columns: [{ field: 'name' }] });
+    const lists = { object: 'crm_lead', listViews: { hot: grid('Hot'), cold: grid('Cold') } };
+    const ADDON = { id: 'com.example.addon', name: 'Addon', version: '1.0.0', type: 'app' };
+
+    /** The names flagged default once the artifact is loaded, and every expanded name. */
+    async function load(definition: unknown): Promise<{ defaults: string[]; served: string[] }> {
+        const plugin = newPlugin();
+        await plugin._parseAndRegisterArtifact(fakeCtx(), JSON.parse(JSON.stringify(definition)), 'fixture-45030');
+        const views = (await plugin.manager.getViewsByObject('crm_lead')) as Array<{ name: string; isDefault?: boolean }>;
+        return { defaults: names(views.filter((v) => v.isDefault)), served: names(views) };
+    }
+
+    it('a container with only `listViews` names none on an object the artifact does not declare', async () => {
+        expect(await load({ manifest: MANIFEST, views: [lists] })).toEqual({ defaults: [], served: ['crm_lead.cold', 'crm_lead.hot'] });
+    });
+
+    it('an explicit `list` names the default there, as before', async () => {
+        expect((await load({ manifest: MANIFEST, views: [{ ...lists, list: grid('All') }] })).defaults).toEqual(['crm_lead.default']);
+    });
+
+    it('on an object of its own package the first named list is the default, as before', async () => {
+        expect((await load({ manifest: MANIFEST, objects: [leadObject], views: [lists] })).defaults).toEqual(['crm_lead.hot']);
+    });
+
+    it('two packages of one stack: the one that adds lists to the other\'s object names no default, in either order', async () => {
+        const owner = { manifest: { ...MANIFEST, objects: [leadObject] } };
+        const addon = { manifest: { ...ADDON, views: [lists] } };
+        for (const packages of [[owner, addon], [addon, owner]]) {
+            expect(await load({ manifest: MANIFEST, packages })).toEqual({ defaults: [], served: ['crm_lead.cold', 'crm_lead.hot'] });
+        }
+    });
+
+    it('a top-level container no package declares counts the objects of the package whose id the stack carries', async () => {
+        const packages = [{ manifest: { ...MANIFEST, objects: [leadObject] } }, { manifest: ADDON }];
+        expect((await load({ manifest: MANIFEST, packages, views: [lists] })).defaults).toEqual(['crm_lead.hot']);
+        expect((await load({ manifest: ADDON, packages, views: [lists] })).defaults).toEqual([]);
+    });
+});
