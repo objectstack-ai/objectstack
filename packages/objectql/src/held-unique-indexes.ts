@@ -29,7 +29,11 @@
  *
  * What is held back is built at `kernel:ready`, which a refused boot never
  * reaches. A host that composes no guard gets there and builds it then, and
- * after the ceremony the column is gone, so nothing is held back.
+ * after the ceremony the column is gone, so nothing is held back. A one-shot
+ * CLI boot (`runPlatformMigrations: false`) composes no guard either, but it
+ * serves nothing and can run before the first served boot, so it builds none:
+ * `os migrate security-catalog-overlays --apply` is the upgrade guide's first
+ * step, ahead of the start that is refused.
  *
  * Columns, tables and plain indexes are never held back: they refuse no row,
  * and the ceremony needs the columns. Nor is a field's own `unique`, which the

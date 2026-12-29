@@ -523,12 +523,14 @@ require, tightens them to `NOT NULL` when you run it.
    `⚠ Confirmation required. Re-run with --yes to apply …`; 18.0.0 still exits
    `0` there, and from 18.1.0 it exits `1`.
 
-**Going back to 17.x after a refused start.** Before 19.1, the refused start in
-step 2 could also add two unique indexes to `sys_metadata_history` that 17.x's
+**Going back to 17.x after a refused start.** Before 19.1, step 1
+run with `--apply`, `os migrate meta --stored --apply` and the refused start in
+step 2 could each add two unique indexes to `sys_metadata_history` that 17.x's
 own numbering breaks. Back on 17.x, saving some customizations then answers
 `409 UNIQUE_VIOLATION`: environment-wide items such as objects, and items of a
-second organization. From 19.1 a refused start does not add them. On a database
-that already has them, take a backup, stop the server and drop the two:
+second organization. From 19.1 none of these adds them. `os migrate apply` run
+before the ceremony still does, because its plan lists them. On a database that
+already has them, take a backup, stop the server and drop the two:
 
 ```sql
 -- PostgreSQL

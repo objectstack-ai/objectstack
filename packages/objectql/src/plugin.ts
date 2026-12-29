@@ -3117,8 +3117,14 @@ export class ObjectQLPlugin implements Plugin {
    * [#46668] The boot was not refused: build the unique indexes its schema sync
    * held back ({@link HeldUniqueIndexes}). A database the ownership ceremony
    * upgraded, or this release created, holds none back.
+   *
+   * Not on a one-shot CLI boot, which declares `runPlatformMigrations: false`:
+   * it composes no ownership guard, so its `kernel:ready` says nothing about
+   * whether a served boot would be refused, and the upgrade guide has an
+   * operator run one before the first start. The next served boot builds them.
    */
   private async buildHeldUniqueIndexes(ctx: PluginContext): Promise<void> {
+    if (this.runPlatformMigrations === false) return;
     for (const objectName of this.heldUniqueIndexes.release()) {
       try {
         await this.ql?.syncObjectSchema(objectName);
