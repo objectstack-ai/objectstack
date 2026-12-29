@@ -9,7 +9,7 @@
  * replaced, under the same pid, by `utils/start-supervisor.ts`. The signals and
  * exit codes of that process are pinned beside the module and by
  * `start-sigterm-process-group.integration.test.ts`; this file pins what only
- * the real command can show, on ONE boot:
+ * the real command can show. On one boot, stopped by a SIGTERM to `start`:
  *
  *   1. the memory of the `start` pid while the server is up. Control: `serve`,
  *      read by the same probe, does hold the CLI;
@@ -17,6 +17,9 @@
  *   3. the output pipe is handed back blocking. The replaced process never
  *      exits, so nothing of Node's restores it, and a shell that writes to the
  *      same pipe afterwards would lose lines.
+ *
+ * On a second boot, `serve` is killed with SIGKILL, as the system does when
+ * memory runs out: `os start` exits 137, not 0 (#47018).
  *
  * The built entry only: the source entry keeps its process, because the emitted
  * file is what it would be replaced with. Linux only: both probes read `/proc`.
@@ -69,60 +72,79 @@ afterEach(() => {
   running = dir = undefined;
 });
 
-it.skipIf(process.platform !== 'linux' || typeof process.execve !== 'function')(
+/** Boot the built `os start` under {@link SHELL}, and find the two processes. */
+async function bootStart() {
+  requireBuiltCli(RUN_JS_RESOLVES_FROM_DIST);
+  dir = mkdtempSync(join(tmpdir(), 'os-start-small-'));
+  const command = [process.execPath, CLI, 'start', '--port', KERNEL_ASSIGNED_PORT, '--no-ui'];
+  const shell = spawn('sh', ['-c', SHELL, 'sh', ...command], {
+    cwd: dir,
+    env: childEnv({
+      NO_COLOR: '1',
+      OS_HOME: join(dir, '.home'),
+      OS_CLOUD_URL: 'off',
+      OS_DATABASE_URL: undefined,
+      OS_ARTIFACT_URL: undefined,
+      OS_ARTIFACT_PATH: undefined,
+      NODE_ENV: undefined,
+      OS_PORT: undefined,
+      PORT: undefined,
+    }),
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  });
+  running = shell;
+
+  let output = '';
+  const until = (pattern: RegExp, ms: number) => new Promise<RegExpExecArray>((settle, fail) => {
+    const timer = setTimeout(() => fail(new Error(`no ${pattern} within ${ms}ms:\n${output.slice(-4000)}`)), ms);
+    const look = () => {
+      const hit = pattern.exec(output);
+      if (!hit) return;
+      clearTimeout(timer);
+      settle(hit);
+    };
+    shell.stdout!.on('data', look);
+    shell.stderr!.on('data', look);
+    shell.once('close', () => { clearTimeout(timer); fail(new Error(`ended before ${pattern}:\n${output.slice(-4000)}`)); });
+  });
+  shell.stdout!.on('data', (d) => { output += String(d); });
+  shell.stderr!.on('data', (d) => { output += String(d); });
+  await until(READY, BOOT_TIMEOUT_MS);
+
+  const [[start, startArgs]] = childrenOf(shell.pid!);
+  const serve = childrenOf(start).filter(([, args]) => args.includes(`${CLI} serve `));
+  expect(serve, `the probe does not see one serve child of:\n${startArgs}`).toHaveLength(1);
+  expect(startArgs, 'the process list no longer shows the command as it was typed').toContain(command.slice(1).join(' '));
+  return { start, startArgs, serve: serve[0][0], output: () => output, until };
+}
+
+const itBuilt = it.skipIf(process.platform !== 'linux' || typeof process.execve !== 'function');
+
+itBuilt(
   '`os start` is small beside `serve`, and loses no output on the way',
   async () => {
-    requireBuiltCli(RUN_JS_RESOLVES_FROM_DIST);
-    dir = mkdtempSync(join(tmpdir(), 'os-start-small-'));
-    const command = [process.execPath, CLI, 'start', '--port', KERNEL_ASSIGNED_PORT, '--no-ui'];
-    const shell = spawn('sh', ['-c', SHELL, 'sh', ...command], {
-      cwd: dir,
-      env: childEnv({
-        NO_COLOR: '1',
-        OS_HOME: join(dir, '.home'),
-        OS_CLOUD_URL: 'off',
-        OS_DATABASE_URL: undefined,
-        OS_ARTIFACT_URL: undefined,
-        OS_ARTIFACT_PATH: undefined,
-        NODE_ENV: undefined,
-        OS_PORT: undefined,
-        PORT: undefined,
-      }),
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
-    });
-    running = shell;
+    const { start, startArgs, serve, output, until } = await bootStart();
 
-    let output = '';
-    const until = (pattern: RegExp, ms: number) => new Promise<RegExpExecArray>((settle, fail) => {
-      const timer = setTimeout(() => fail(new Error(`no ${pattern} within ${ms}ms:\n${output.slice(-4000)}`)), ms);
-      const look = () => {
-        const hit = pattern.exec(output);
-        if (!hit) return;
-        clearTimeout(timer);
-        settle(hit);
-      };
-      shell.stdout!.on('data', look);
-      shell.stderr!.on('data', look);
-      shell.once('close', () => { clearTimeout(timer); fail(new Error(`ended before ${pattern}:\n${output.slice(-4000)}`)); });
-    });
-    shell.stdout!.on('data', (d) => { output += String(d); });
-    shell.stderr!.on('data', (d) => { output += String(d); });
-    await until(READY, BOOT_TIMEOUT_MS);
-
-    const [[start, startArgs]] = childrenOf(shell.pid!);
-    const serve = childrenOf(start).filter(([, args]) => args.includes(`${CLI} serve `));
-    expect(serve, `the probe does not see one serve child of:\n${startArgs}`).toHaveLength(1);
-    expect(startArgs, 'the process list no longer shows the command as it was typed').toContain(command.slice(1).join(' '));
-
-    expect(residentMb(serve[0][0]), 'the control: serve holds the CLI').toBeGreaterThan(SMALL_MB);
+    expect(residentMb(serve), 'the control: serve holds the CLI').toBeGreaterThan(SMALL_MB);
     expect(residentMb(start), `os start is not small beside serve:\n${startArgs}`).toBeLessThan(SMALL_MB);
-    expect(output).toContain('Starting server...');
+    expect(output()).toContain('Starting server...');
 
     process.kill(start, 'SIGTERM');
     const [, code, flags] = await until(/after: (\d+) flags:\s+(\d+)/, EXIT_TIMEOUT_MS);
     expect(Number(code)).toBe(0);
     expect(parseInt(flags, 8) & O_NONBLOCK, `the shared pipe was left non-blocking (flags ${flags})`).toBe(0);
+  },
+  BOOT_TIMEOUT_MS + EXIT_TIMEOUT_MS + 30_000,
+);
+
+itBuilt(
+  '`os start` exits 137 when `serve` is killed with SIGKILL',
+  async () => {
+    const { serve, until } = await bootStart();
+    process.kill(serve, 'SIGKILL');
+    const [, code] = await until(/after: (\d+) /, EXIT_TIMEOUT_MS);
+    expect(Number(code)).toBe(137);
   },
   BOOT_TIMEOUT_MS + EXIT_TIMEOUT_MS + 30_000,
 );
