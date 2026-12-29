@@ -864,6 +864,13 @@ export type MixedNumberReading = 'by-value' | 'by-left-operand';
  * (`7 / 2 == 3`) keeps its semantics — these overloads only fire when the two
  * operands are genuinely a `double` and an `int`.
  *
+ * One pair of the same type is missing too: cel-js ships no `double % double`,
+ * so `record.n % record.a` compiled and faulted on every record (#47008). It is
+ * the JS remainder of the mixed pairs: the sign follows the left operand, and a
+ * remainder by zero is `NaN`. Only `by-value` registers it. The other reading
+ * keeps the types as they were: there `dyn % 5.0` counts as an int, which
+ * `daysFromNow(max(7, 3) % 5.0)` and `[max(7, 3) % 5.0, 2]` need.
+ *
  * `reading` is what the type check says of that result (#46986). `by-value`, the
  * default, declares it `dyn`: the next step looks at the value, a `double`.
  * `by-left-operand` declares nothing, and cel-js then takes the left operand's
@@ -885,6 +892,7 @@ export function registerNumericCoercions(env: Environment, reading: MixedNumberR
     env.registerOperator(`double ${op} int${result}`, impl);
     env.registerOperator(`int ${op} double${result}`, impl);
   }
+  if (reading === 'by-value') env.registerOperator('double % double: double', ops['%']);
   return env;
 }
 
