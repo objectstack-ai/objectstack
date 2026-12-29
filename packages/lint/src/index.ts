@@ -1644,7 +1644,7 @@ export {
   isBadgePaintableOptionColor,
   lintOptionColors,
 } from './data-model-rules.js';
-export { ROLLUP_UNRETURNED_COLUMN } from './validate-summary-readable-columns.js';
+export { ROLLUP_UNRETURNED_COLUMN, validateSummaryReadableColumns } from './validate-summary-readable-columns.js';
 export type { SummaryReadJudge } from './validate-summary-readable-columns.js';
 export type { LintIssue, LocatedLintIssue, OptionColorPicklist, Severity } from './data-model-rules.js';
 

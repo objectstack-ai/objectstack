@@ -61,7 +61,7 @@ export function topLevelObjectsAsServed(stack: unknown): AnyRec[] {
  * the boot does not register it (`registerUnclaimedTopLevelExtensions`,
  * `@objectstack/objectql`), so the object is served without its fields.
  */
-function topLevelExtensionsOf(stack: AnyRec): unknown[] {
+export function topLevelExtensionsOf(stack: AnyRec): unknown[] {
   const entries = packagesOf(stack);
   const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
   const inPackages = (key: string): unknown[] => entries.flatMap(({ manifest }) => (isRec(manifest) ? listOf(manifest[key]) : []));

@@ -75,4 +75,19 @@ describe('validateSummaryReadableColumns', () => {
     expect(paths({ objects: [line, order({})], packages: packages('order', total('code'), total('mark'), 'n') })).toEqual([]);
     expect(paths({ objects: [line, order({ n: total('late') })], packages: packages('line', plain, hidden, 'late') })).toEqual([]);
   });
+
+  it('in a run over one package, folds the top level\'s extension and leaves its finding to the whole run', () => {
+    const run = (extension: unknown, n: unknown) => ({
+      objects: [line, order({ n })],
+      packages: [pkg('a', { objects: [line, order({ n })] }), { manifest: {}, objectExtensions: [extension] }],
+    });
+    expect(paths(run({ extend: 'order', fields: { n: total('code') } }, total('mark')))).toEqual([]);
+    expect(paths(run({ extend: 'order', fields: { n: total('mark') } }, total('code')))).toEqual([]);
+    expect(paths(run({ extend: 'line', fields: { code: hidden } }, total('code')))).toEqual(['objects[1].fields.n.summaryOperations.filter']);
+  });
+
+  it('keeps an owner\'s mark on a column an extension declares again', () => {
+    expect(paths({ objects: [line, order({ n: total('mark') })], objectExtensions: [{ extend: 'line', fields: { mark: plain } }] }))
+      .toEqual(['objects[1].fields.n.summaryOperations.filter']);
+  });
 });

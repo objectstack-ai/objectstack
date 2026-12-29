@@ -500,7 +500,7 @@ export interface AuthoringRuleContext {
    * [#45489] The engine's answer to why it does not compute a roll-up
    * (`ObjectQL#summaryReadRefusal`), BOUND to its engine and supplied by the
    * same doors as `judgeFilter`. Read by `validateSummaryReadableColumns`
-   * (the `lintSummaryRollups` entry) only. Absent, no roll-up is judged on the
+   * only. Absent, no roll-up is judged on the
    * columns it reads, and ⛔ no rule models the engine's answer in its place.
    */
   summaryReadRefusal?: SummaryReadJudge;
@@ -3290,11 +3290,6 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // `object_extension` drafts included (`storedObjectExtensions` is stated
     // on `object_extension` writes only, so it is empty here). The aggregand
     // arms keep reading the declared child field.
-    //
-    // [#45489] The unreturned-column arm (`rollup/unreturned-column`) is the
-    // engine's own verdict, in `validate-summary-readable-columns.ts`: an
-    // error on the CLI, a warning on the runtime gate, where it can only be
-    // the save of a child that hides a column a stored roll-up reads.
     run: (stack, ctx) => {
       const served = new Map<string, { name: string; def: unknown }[]>();
       for (const obj of objectsAsServed(stack, ctx.storedObjectExtensions ?? []).objects) {
@@ -3304,7 +3299,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
           : Object.entries((obj.fields ?? {}) as AnyRec).map(([name, def]) => ({ name, def }));
         served.set(obj.name, fields);
       }
-      const rollups: AuthoringFinding[] = summaryRollupFindings(
+      return summaryRollupFindings(
         Array.isArray(stack.objects) ? (stack.objects as unknown[]) : [],
         (child) => served.get(child),
       ).map((f) => ({
@@ -3315,12 +3310,29 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
         message: f.message,
         hint: f.fix ?? '',
       }));
-      return rollups.concat(validateSummaryReadableColumns(stack, {
-        judge: ctx.summaryReadRefusal,
-        severity: ctx.runtimeWriteType === undefined ? 'error' : 'warning',
-        stored: ctx.storedObjectExtensions,
-      }));
     },
+  },
+  // [#45489] A roll-up that names a column the platform never returns is not
+  // computed (`rollup/unreturned-column`): the engine's own verdict, an error
+  // on the CLI. The save of such a roll-up is refused by the save door, so at
+  // runtime what is left is another object, or an extension, that hides a
+  // column a stored roll-up reads: a legitimate write, told by a warning. An
+  // entry of its own, beside `lintSummaryRollups`, because it is judged
+  // against the written item's LIVE self (`LIVE_SELF_PASS_ENTRIES`), which
+  // would make "Publish all" refuse more under the other roll-up arms.
+  {
+    name: 'validateSummaryReadableColumns',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-summary-readable-columns.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['object', 'object_extension'],
+    run: (stack, ctx) => validateSummaryReadableColumns(stack, {
+      judge: ctx.summaryReadRefusal,
+      severity: ctx.runtimeWriteType === undefined ? 'error' : 'warning',
+      stored: ctx.storedObjectExtensions,
+    }),
   },
   // [#35143] Two field shapes that parse and publish and then do not do what
   // the key or the name says (`lintFieldReferenceShapes`): `reference` on a

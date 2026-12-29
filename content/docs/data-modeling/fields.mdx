@@ -516,9 +516,11 @@ column the platform provisions such as `created_at`. Saving, publishing or resto
 a summary that names any other column is refused with `422 INVALID_METADATA`, naming
 the column; a draft save leaves a field nobody declares yet to the publish.
 `os validate` and `os build` refuse a summary over a column the platform never
-returns the same way (`rollup/unreturned-column`), when the child object is in the
-project. Saving a child object that makes such a column internal succeeds, and the
-answer's `advisories` name each summary it stops. One that
+returns the same way (`rollup/unreturned-column`), when the child object, and each
+object the `filter` reaches, is in the project. Saving or publishing an object, or
+an object extension, that makes such a column internal succeeds, and the answer's
+`advisories` name each summary it stops; a draft save names none until it is
+published. One that
 is stored already, or that a package ships in code, is not computed: the server
 log names it once, a parent record keeps the value it holds, a new one gets
 none, and writes of the child object succeed.

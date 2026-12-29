@@ -10,7 +10,8 @@
  *   (`engineSummaryReadRefusal`).
  * - **Engine**: a real `ObjectQL` holding the same objects. What it computes is
  *   its own index (`getOwnedSummaryDescriptors`), not a verdict asked of it.
- * - **Save**: a child object saved through the real metadata protocol.
+ * - **Save**: an object or an extension that hides a column, saved, and
+ *   published with its whole package, through the real metadata protocol.
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -69,7 +70,7 @@ const order = (fields: Record<string, unknown>) => ({
 function build(objects: unknown[], more: Record<string, unknown> = {}): AuthoringFinding[] {
   const verdict = judgeAuthorTimeRules('build', {
     manifest: { id: PKG, namespace: 'qa', version: '1.0.0', name: 'QA', type: 'app' },
-    objects,
+    ...(objects.length > 0 ? { objects } : {}),
     ...more,
   }, import.meta.dirname);
   if (verdict.refusal?.stage === 'schema') throw new Error(`fixture does not parse: ${verdict.refusal.error.message}`);
@@ -140,7 +141,72 @@ describe('a roll-up over a column the platform never returns: the build answers 
   });
 });
 
-describe('saving a child object that makes a column internal', () => {
+describe('several packages: the build answers what an engine that registers them computes', () => {
+  type Body = { objects?: unknown[]; objectExtensions?: unknown[] };
+  const bad = rollUp({ filter: { mark: 'x' } });
+  const good = rollUp({ filter: { code: 'x' } });
+  const hide = (column: string, internal: boolean) =>
+    ({ extend: 'qa_line', fields: { [column]: { type: 'text', label: 'Column', ...(internal ? { internal } : {}) } } });
+  const on = (n: unknown) => ({ extend: 'qa_order', fields: { n } });
+  const child: Body = { objects: [line(), person] };
+
+  function answers(packages: Body[], topLevel: unknown[] = []) {
+    const entries = packages.map((body, i) => ({
+      manifest: {
+        id: `com.example.p${i}`, name: `p${i}`, version: '1.0.0', type: i === 0 ? 'app' : 'module', namespace: 'qa',
+        // A package that shares the namespace depends on the one that holds it.
+        ...(i === 0 ? {} : { dependencies: { 'com.example.p0': '^1.0.0' } }),
+        ...body,
+      },
+    }));
+    const found = build([], { packages: entries, ...(topLevel.length > 0 ? { objectExtensions: topLevel } : {}) });
+    // The boot registers the packages in order, and the top level's own after them.
+    const engine = engineOf([]);
+    for (const { manifest } of entries) engine.registerApp(structuredClone(manifest) as never);
+    if (topLevel.length > 0) engine.registerApp({ id: 'com.example.top', name: 'top', objectExtensions: structuredClone(topLevel) } as never);
+    return { paths: found.map((f) => f.path), computed: engine.getOwnedSummaryDescriptors('qa_order').map((d) => d.summaryField) };
+  }
+
+  it('the roll-up and the child in two packages, in either order', () => {
+    const [a, b] = [{ objects: [order({ n: bad })] }, child];
+    for (const packages of [[a, b], [b, a]]) {
+      const { paths, computed } = answers(packages);
+      expect(computed).toEqual([]);
+      expect(paths).toEqual([expect.stringMatching(/^objects\[\d\]\.fields\.n\.summaryOperations\.filter$/)]);
+    }
+    expect(answers([{ objects: [order({ n: good })] }, child])).toEqual({ paths: [], computed: ['n'] });
+  });
+
+  it('a roll-up another package\'s extension adds', () => {
+    expect(answers([{ objects: [order({})] }, { ...child, objectExtensions: [on(bad)] }]))
+      .toEqual({ paths: ['packages[1].manifest.objectExtensions[0].fields.n.summaryOperations.filter'], computed: [] });
+  });
+
+  it('an extension the top level declares itself: the roll-up it corrects, and the one it breaks', () => {
+    expect(answers([{ objects: [order({ n: bad })] }, child], [on(good)])).toEqual({ paths: [], computed: ['n'] });
+    expect(answers([{ objects: [order({ n: good })] }, child], [on(bad)]))
+      .toEqual({ paths: ['objectExtensions[0].fields.n.summaryOperations.filter'], computed: [] });
+    expect(answers([{ objects: [order({ n: good })] }, child], [hide('code', true)]))
+      .toEqual({ paths: [expect.stringMatching(/^objects\[\d\]\.fields\.n\./)], computed: [] });
+  });
+
+  it('a hidden column an extension declares again as an ordinary one stays hidden', () => {
+    expect(answers([{ objects: [order({ n: bad })] }, child, { objectExtensions: [hide('mark', false)] }]))
+      .toEqual({ paths: [expect.stringMatching(/^objects\[\d\]\.fields\.n\./)], computed: [] });
+    const pin = rollUp({ filter: { pin: 'x' } });
+    expect(answers([{ objects: [order({ n: pin })] }, child, { objectExtensions: [hide('pin', false)] }]))
+      .toEqual({ paths: [expect.stringMatching(/^objects\[\d\]\.fields\.n\./)], computed: [] });
+  });
+
+  it('two packages at one priority: the order decides what is computed, so the build says nothing', () => {
+    const [a, b] = [{ objectExtensions: [on(bad)] }, { objectExtensions: [on(good)] }];
+    const base = { objects: [order({}), line(), person] };
+    expect(answers([base, a, b])).toEqual({ paths: [], computed: ['n'] });
+    expect(answers([base, b, a])).toEqual({ paths: [], computed: [] });
+  });
+});
+
+describe('a write that makes a column internal', () => {
   async function host() {
     const engine = engineOf([SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject]);
     engine.registerDriver(new SqliteWasmDriver({ filename: ':memory:' }) as never, true);
@@ -155,8 +221,57 @@ describe('saving a child object that makes a column internal', () => {
     // The child names both, so they are stored before it.
     await save(person);
     await save(order({}));
-    return { engine, save };
+    /** Each item saved as a draft, then the whole package published: the answer's advisories, by item. */
+    const publishAll = async (items: Array<{ type: string; item: Record<string, unknown>; name: string }>) => {
+      for (const { type, item, name } of items) {
+        const draft = await protocol.saveMetaItem({ type, name, item, packageId: PKG, mode: 'draft' });
+        expect((draft.advisories ?? []).filter((a: { rule?: string }) => a.rule === RULE)).toEqual([]);
+      }
+      const answer = await protocol.publishPackageDrafts({ packageId: PKG });
+      expect(answer.failed).toEqual([]);
+      return Object.fromEntries((answer.published as Array<{ name: string; advisories?: Array<{ rule?: string; path: string; severity: string }> }>)
+        .map((p) => [p.name, (p.advisories ?? []).filter((a) => a.rule === RULE).map(({ severity, path }) => ({ severity, path }))]));
+    };
+    const saveExtension = async (item: { extend: string } & Record<string, unknown>) => {
+      const answer = await protocol.saveMetaItem({ type: 'object_extension', name: item.extend, item, packageId: PKG });
+      return (answer.advisories ?? []).filter((a: { rule?: string }) => a.rule === RULE) as Array<{ severity: string; path: string }>;
+    };
+    return { engine, save, publishAll, saveExtension };
   }
+  const SAID = { severity: 'warning', path: 'objects.qa_order.fields.n.summaryOperations.filter' };
+  const hiddenLine = line({ code: { type: 'text', label: 'Code', internal: true } });
+
+  it('published with its whole package, is named as a save names it, and not again', async () => {
+    const { save, publishAll } = await host();
+    await save(line());
+    await save(order({ n: rollUp({ filter: { code: 'x' } }) }));
+    expect(await publishAll([{ type: 'object', name: 'qa_line', item: hiddenLine }])).toEqual({ qa_line: [SAID] });
+    expect(await publishAll([{ type: 'object', name: 'qa_line', item: { ...hiddenLine, label: 'Lines' } }])).toEqual({ qa_line: [] });
+  });
+
+  it('published beside the corrected roll-up, says nothing', async () => {
+    const { save, publishAll } = await host();
+    await save(line());
+    await save(order({ n: rollUp({ filter: { code: 'x' } }) }));
+    expect(await publishAll([
+      { type: 'object', name: 'qa_line', item: hiddenLine },
+      { type: 'object', name: 'qa_order', item: order({ n: rollUp({ filter: { amount: 1 } }) }) },
+    ])).toEqual({ qa_line: [], qa_order: [] });
+  });
+
+  it('by an object extension, is named once', async () => {
+    const { engine, save, saveExtension } = await host();
+    await save(line());
+    const extension = (internal: boolean, label = 'Late') => ({
+      extend: 'qa_line', fields: { late: { type: 'text', label, ...(internal ? { internal } : {}) } },
+    });
+    expect(await saveExtension(extension(false))).toEqual([]);
+    await save(order({ n: rollUp({ filter: { late: 'x' } }) }));
+    expect(engine.getOwnedSummaryDescriptors('qa_order')).toHaveLength(1);
+    expect(await saveExtension(extension(true))).toMatchObject([SAID]);
+    expect(engine.getOwnedSummaryDescriptors('qa_order')).toHaveLength(0);
+    expect(await saveExtension(extension(true, 'Later'))).toEqual([]);
+  });
 
   it('is accepted, names each roll-up it stops once, and says nothing at the next save', async () => {
     const { engine, save } = await host();

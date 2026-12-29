@@ -1498,10 +1498,15 @@ export const SUBJECT_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateRefer
  * published extension (`liveObjectExtension`): the door hands the target
  * WITHOUT it, so without a stored pass every re-save of an extension under an
  * already ungrouped dataset read as the write that ungrouped it.
+ *
+ * [#45489] `validateSummaryReadableColumns` too: hiding a column puts the
+ * finding on the stored object whose roll-up reads it, so "Publish all" with
+ * only the child drafted said nothing where a save warns.
  */
 export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set([
   'validateDatasetRecordModeMeasures',
   'validateTransferCascades',
+  'validateSummaryReadableColumns',
 ]);
 
 /** [#32666] `context` with every judged-subject collection withheld. */
@@ -1662,7 +1667,7 @@ export function runRuntimeAuthoringRules(args: {
   /**
    * [#45489] The host engine's `summaryReadRefusal`, bound to that engine and
    * handed to the rules as `AuthoringRuleContext.summaryReadRefusal`. Omitted,
-   * an object write says nothing about the roll-ups it stops.
+   * a write says nothing about the roll-ups it stops.
    */
   summaryReadRefusal?: AuthoringRuleContext['summaryReadRefusal'];
   /**
