@@ -8,7 +8,7 @@
 
 import * as React from 'react';
 import { formatDate, formatDateTime, toDisplayDate } from '@object-ui/core';
-import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
+import { formatDisplayNumber, resolveFieldCurrency, useDisplayLocale, useLocalization, useObjectTranslation } from '@object-ui/i18n';
 import { useSafeFieldLabel } from '@object-ui/react';
 import type { FieldChangeEntry } from '@object-ui/types';
 import type { ActivityFieldChange } from './renderers/recordActivityFeed';
@@ -24,8 +24,26 @@ import { useDetailTranslation } from './useDetailTranslation';
  */
 const STORED_DATE_SHAPE = /^\d{4}-\d{2}-\d{2}(?:$|[T ]\d{2}:\d{2})/;
 
+/** A money side as the server stores it: a plain number. A side already written for the reader stays as written. */
+const STORED_NUMBER_SHAPE = /^-?\d+(?:\.\d+)?$/;
+
+/** The option types that hold several values; a `select` does with `multiple`. */
+const SEVERAL_OPTIONS_TYPES: ReadonlySet<unknown> = new Set(['multiselect', 'checkboxes']);
+
 interface ObjectSchemaFields {
-  fields?: Record<string, { label?: unknown; type?: unknown; options?: Array<{ value?: unknown; label?: unknown }> }>;
+  fields?: Record<string, { label?: unknown; type?: unknown; multiple?: unknown; options?: Array<{ value?: unknown; label?: unknown }> }>;
+}
+
+/** The money face of a stored amount: the currency's own decimals, or the stored ones where no currency is known. */
+function moneyText(amount: number, currency: string | undefined, locale: string | undefined): string {
+  const plain = () => formatDisplayNumber(amount, { locale, minimumFractionDigits: 2, maximumFractionDigits: 20 });
+  if (!currency) return plain();
+  try {
+    return formatDisplayNumber(amount, { locale, currency });
+  } catch {
+    // A code `Intl` refuses: the amount, with the code as given beside it.
+    return `${currency} ${plain()}`;
+  }
 }
 
 /** Right to left, a side keeps its place beside the arrow whatever script it is written in (U+2068, U+2069). */
@@ -41,7 +59,8 @@ const isolated = (text: string): string => `\u2068${text}\u2069`;
  *   the record's own sections use; the machine name where no schema names it.
  * - A side, `null` when it is empty: an option by the field's option label in
  *   the reader's language (the served text, the label the writer read, when
- *   the field declares none for it), a yes/no by the pack's word, a
+ *   the field declares none for it), several options by each one's label, an
+ *   amount of money in its field's currency, a yes/no by the pack's word, a
  *   `markdown` / `html` / `richtext` value by its plain text
  *   (`fieldValuePlainText`, objectstack#40112), a `date` / `datetime` value by
  *   the face the record page's own cell draws it with in the display locale
@@ -57,6 +76,7 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
   const { t } = useDetailTranslation();
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
   const locale = useDisplayLocale();
+  const { currency: tenantCurrency } = useLocalization();
   const { direction } = useObjectTranslation();
   const fields = (objectSchema as ObjectSchemaFields | undefined)?.fields;
 
@@ -82,6 +102,23 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
         return objectName ? fieldOptionLabel(objectName, change.field, option, authored) : authored;
       }
       const type = fields?.[change.field]?.type;
+      const def = fields?.[change.field];
+      const stored = display !== undefined && display !== '' ? display : value;
+      // Several options are served as their stored values, one comma between
+      // them (`String` of the array). Named only when every part is declared:
+      // an option that is gone, or a value with a comma in it, stays as served.
+      if (Array.isArray(def?.options) && (SEVERAL_OPTIONS_TYPES.has(type) || def.multiple === true) && typeof stored === 'string') {
+        const labels = stored.split(',').map((part) => {
+          const declared = def.options?.find((o) => String(o?.value) === part);
+          if (!declared) return null;
+          const authored = typeof declared.label === 'string' && declared.label ? declared.label : part;
+          return objectName ? fieldOptionLabel(objectName, change.field, part, authored) : authored;
+        });
+        if (labels.every((label) => label !== null)) return labels.join(', ');
+      }
+      if (type === 'currency' && ((typeof stored === 'string' && STORED_NUMBER_SHAPE.test(stored)) || typeof stored === 'number')) {
+        return moneyText(Number(stored), resolveFieldCurrency(def as Parameters<typeof resolveFieldCurrency>[0], tenantCurrency), locale);
+      }
       if (type === 'date' || type === 'datetime') {
         const served = display !== undefined && display !== '' ? display : value;
         const readable = (typeof served === 'string' && STORED_DATE_SHAPE.test(served)) || typeof served === 'number';
@@ -103,7 +140,7 @@ export function useFieldChangeWording(objectName: string | undefined, objectSche
       const text = fieldValuePlainText(String(value), fields?.[change.field]?.type);
       return text === '' ? null : text;
     },
-    [objectName, fields, fieldOptionLabel, locale, t],
+    [objectName, fields, fieldOptionLabel, locale, tenantCurrency, t],
   );
 
   const changeLineText = React.useCallback(

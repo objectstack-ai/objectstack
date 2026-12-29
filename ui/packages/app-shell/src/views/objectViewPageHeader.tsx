@@ -610,7 +610,9 @@ export function ObjectViewPageHeader({ hosted = false, comments, ...props }: Obj
     }, []);
     useListPageScope(pageColumn);
     return (
-             <div className="hidden sm:block" ref={headerRootRef}>
+             // The phone's page bar names the page up to 767 px, so this row, when
+             // it holds the name alone, starts above it (objectstack#46632).
+             <div className={hosted ? 'hidden md:block' : 'hidden sm:block'} ref={headerRootRef}>
              <PageHeader
                  posture="list"
                  // The object's plural: the page lists its records (objectui#11696).
