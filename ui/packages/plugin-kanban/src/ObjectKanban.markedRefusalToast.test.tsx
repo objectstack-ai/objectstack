@@ -218,11 +218,11 @@ describe('ObjectKanban — a marked refusal reaches the card-move toast (#5902)'
     expect(await dropAndReadToast()).toBe(MARKED);
   });
 
-  it('keeps the generic string for an UNMARKED 409', async () => {
+  it('says in its own words that somebody else changed the record on an UNMARKED 409', async () => {
     await mountBoard(makeDataSource(conflict()));
     const said = await dropAndReadToast();
     expect(said).not.toBe(MARKED);
-    expect(said).toBe('Record was modified by another user');
+    expect(said).toBe('This record was modified by someone else');
   });
 
   it('keeps the generic string for an UNMARKED 400', async () => {
