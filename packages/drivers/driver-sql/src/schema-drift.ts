@@ -45,6 +45,7 @@ import { PLATFORM_SYSTEM_FIELD_NAMES, SystemFieldName } from '@objectstack/spec/
 
 import { retiredGeneratedIndex, retiredGeneratedIndexDropMessage } from './retired-generated-indexes.js';
 import { widenedIntegerColumn } from './integer-column-widening.js';
+import { needsMysqlLongText } from './mysql-long-text.js';
 import { mysqlTextColumnDefault } from './mysql-column-restatement.js';
 import { isPgPreCanonicalNowTextDefault, pgPreCanonicalNowTextDefaultMessage } from './pg-now-text-default.js';
 
@@ -281,6 +282,11 @@ export type DriftOp =
    * `safe`: every stored integer converts exactly and no value is refused.
    */
   | { type: 'widen_integer_to_numeric'; table: string; column: string }
+  /**
+   * MySQL only: a `TEXT` column (64 KB) whose field declares a `maxLength`
+   * that needs `LONGTEXT` (`mysql-long-text.ts`). Loses nothing.
+   */
+  | { type: 'widen_text_to_longtext'; table: string; column: string }
   /**
    * REPORT ONLY (#12121). The column is a `varchar(n)` under a TEXT-family
    * field that declared NO usable bound — the shape `createColumn` emits as
@@ -608,7 +614,8 @@ const DESTRUCTIVE_COLUMN_REMEDY = {
 
 /**
  * The remedy sentence each `safe` COLUMN entry of a declared field
- * (`widen_date_to_datetime`, `widen_integer_to_numeric`, `widen_varchar`, `drop_column_default`,
+ * (`widen_date_to_datetime`, `widen_integer_to_numeric`, `widen_varchar`, `widen_text_to_longtext`,
+ * `drop_column_default`,
  * `set_column_default`) ends
  * with, naming the act per object kind as the `relax_not_null` message does.
  * A publish applies these entries (`applyPublishedColumnChanges`) only for an
@@ -2148,6 +2155,35 @@ export function diffManagedTable(args: {
           message: `${table}.${fieldName}: metadata caps at ${declaredMaxLength} chars but the column allows ${col.maxLength} — narrowing may truncate.${DESTRUCTIVE_COLUMN_REMEDY.narrow_varchar}`,
         });
       }
+    }
+
+    // ── a declared length a MySQL TEXT column cannot hold ────────────
+    //
+    // A TEXT column stops at 65,535 bytes, so a value the declaration allows is
+    // refused. `varcharColumnChars` answers `null` for a column the emitter
+    // builds as text, keyed or not.
+    if (
+      dialect === 'mysql' &&
+      !declaresJsonColumn &&
+      needsMysqlLongText(field, col.type) &&
+      varcharColumnChars?.(field, keyedColumns?.get(fieldName)) === null
+    ) {
+      out.push({
+        kind: 'type_mismatch',
+        remoteName: table,
+        table,
+        column: fieldName,
+        expected: 'longtext',
+        actual: String(col.type),
+        severity: 'warning',
+        category: 'safe',
+        op: { type: 'widen_text_to_longtext', table, column: fieldName },
+        message:
+          `${table}.${fieldName}: metadata allows ${declaredMaxLength} chars but the column is ` +
+          `${String(col.type).toUpperCase()}, so MySQL refuses a value past that type's size. Converting it to ` +
+          `LONGTEXT cannot lose data; MySQL rewrites the table and holds back writes to it until that is done. ` +
+          SAFE_COLUMN_REMEDY,
+      });
     }
 
     // ── a field the emitter builds as varchar(n) over a MySQL TEXT column ──

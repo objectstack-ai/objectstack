@@ -3779,7 +3779,18 @@ export const CEILINGS = new Map([
   // sentence restates another of this file. 16499 -> 18814 bytes (+2315 net: -24 cut, +2339
   // added), the measured remainder, +579, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(18814 / 4)
-  ['skills/objectstack-platform/references/operations.md', 4704],
+  // 4704 -> 4803 (#46561, datasets, reports and dashboards): § Syncable packages names the
+  // three types `os pull` / `os push` now carry, their files, that each is a typed constant
+  // (`UI.Dataset`, `UI.Report`, `UI.Dashboard`) and never `defineDataset` / `defineReport`,
+  // which an agent reaches for because `os generate dataset` writes one in `src/`, and what
+  // each may read: a dataset an object of the package, a report or dashboard widget its
+  // datasets, the menu its reports and dashboards. Without it the list of types is false and
+  // the first push of such a file is refused. NO DELETION PAYS FOR IT: the file was read whole
+  // and no sentence restates another. 18814 -> 19209 bytes (+395, all added), the measured
+  // +99, pinned AT the measurement, by the standing ruling 「A:先削重复,余额按实测提高」
+  // (record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(19209 / 4)
+  ['skills/objectstack-platform/references/operations.md', 4803],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook

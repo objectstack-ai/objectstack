@@ -69,7 +69,7 @@ import { matchAppBySegment } from '../utils/index.js';
 import { appAddressSegment, appIdentityKey, appStudioDesignPath, isSameApp } from '../utils/appRoute.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
-import { appSwitcherOrder, isSetupApp } from '../console/workbenchApp.js';
+import { appSwitcherOrder, isSetupApp, isSwitchedOn } from '../console/workbenchApp.js';
 import { useStudioEntryGate } from '../hooks/useStudioDesignGate.js';
 import { addAppEntryClick, useAddAppEntries, useMayAddApp, type AddAppEntry } from '../hooks/useAddAppEntries.js';
 import { AppMark } from './AppMark.js';
@@ -237,7 +237,9 @@ function AppMenuList({
   const navigate = useNavigate();
   const rootHref = useHref('/');
   const openApp = (app: any, opening: AppOpening) => {
-    if (opening.state) {
+    // A page inside the app: the remembered one, or the desktop's home, whose
+    // own address crosses no redirect. Everything else is the host's landing.
+    if (opening.state || opening.to !== `/apps/${appAddressSegment(apps, app) ?? app.name}`) {
       confirmUnsavedLeave(() => navigate(opening.to, { state: opening.state }), documentHref(rootHref, opening.to));
     } else {
       onAppChange(appAddressSegment(apps, app) ?? app.name);
@@ -458,7 +460,7 @@ export function SidebarAppMenu({ activeAppName, onAppChange, openAreas = null, g
   // app the viewer's permission sets hide): the row still names where they are.
   // Resolved among every app the route opens, so a key read back here names the
   // app it was made for.
-  const activeApp = matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName);
+  const activeApp = matchAppBySegment(apps.filter(isSwitchedOn), activeAppName);
   if (!activeApp) return null;
   const activeLabel = appLabel(activeApp);
   const activeArea =

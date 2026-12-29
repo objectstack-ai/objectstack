@@ -322,9 +322,7 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     if (!dataSource || parentId == null || !derived) return;
     Promise.resolve(dataSource.find(objectName, {
       $filter: { [relationshipField]: parentId },
-      ...(derived.sortField
-        ? { $orderby: [{ field: derived.sortField, order: 'asc' as const }, { field: 'id', order: 'asc' as const }] }
-        : {}),
+      $orderby: derived.lineOrder,
       $top: BODY_TABLE_EDIT_LIMIT,
     }))
       .then((res: any) => {

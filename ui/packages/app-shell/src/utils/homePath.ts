@@ -46,7 +46,7 @@ import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/setupApp.js';
 // The workbench is matched by its package id alone (ADR-0048: one app per
 // package, and its address): it is code-delivered and always carries one, so an
 // app merely NAMED `workbench` is somebody's product app.
-import { WORKBENCH_APP_PACKAGE_ID } from '../console/workbenchApp.js';
+import { WORKBENCH_APP_PACKAGE_ID, isSwitchedOn } from '../console/workbenchApp.js';
 
 /**
  * The retired workspace launcher's address. It resolves the landing order like
@@ -94,9 +94,9 @@ export function resolveDeclaredHomePath(
   return declared ? `/apps/${appAddressSegment(apps, declared)}` : null;
 }
 
-/** An app this viewer can see: not switched off, not hidden. */
+/** An app this viewer can see: not switched off (the workbench never is), not hidden. */
 export function isVisible(app: DeclaredHomeApp): boolean {
-  return app.active !== false && app.hidden !== true;
+  return isSwitchedOn(app) && app.hidden !== true;
 }
 
 /**
@@ -149,15 +149,19 @@ export type LandingPreference = 'workbench' | 'last_app';
  *   5. else the first visible PRODUCT app — the landing of a member whose
  *      permission sets hide the workbench, and of a server that ships none;
  *      never a platform built-in such as Setup (objectui#4048);
- *   6. else {@link HOME_LAUNCHER_PATH}, which draws only the no-apps empty
- *      state.
+ *   6. else the workbench again, out of `everyApp`: a permission set that hides
+ *      it takes entries out of its menu, never the home itself, so a member who
+ *      can open no app starts there (objectstack#46560);
+ *   7. else, on a server that ships no workbench, {@link HOME_LAUNCHER_PATH},
+ *      which draws only the no-apps empty state.
  *
  * A deep link never reaches this order: sign-in returns to the `?redirect=`
  * it captured.
  *
  * `apps` is the list the member's permission sets show (`/me/apps`, applied
  * by `useServedApps` before this is called), so a set-hidden app — the
- * workbench included — is simply absent. `tabPermissions` absent (no answer
+ * workbench included — is simply absent; `everyApp` is the list before that
+ * narrowing, and only step 6 reads it. `tabPermissions` absent (no answer
  * held) skips step 2. `landing` absent or `null` is "no choice".
  *
  * The same answer `/` and `/home` redirect to (`resolveLandingPath` in
@@ -169,6 +173,7 @@ export function resolveHomePath(
   lastApp: string | null | undefined,
   tabPermissions?: MergedTabPermissions | null,
   landing?: LandingPreference | null,
+  everyApp: readonly DeclaredHomeApp[] | null | undefined = apps,
 ): string {
   const list = (apps ?? []).filter((a): a is DeclaredHomeApp & { name: string } => Boolean(a?.name));
   const declared = resolveDeclaredHomePath(apps);
@@ -183,5 +188,7 @@ export function resolveHomePath(
   const next = ordered.find((a): a is DeclaredHomeApp & { name: string } => Boolean(a));
   if (next) return `/apps/${appAddressSegment(apps, next)}`;
   const first = list.find((a) => isVisible(a) && isProductApp(a));
-  return first ? `/apps/${appAddressSegment(apps, first)}` : HOME_LAUNCHER_PATH;
+  if (first) return `/apps/${appAddressSegment(apps, first)}`;
+  const home = (everyApp ?? []).find((a) => a?._packageId === WORKBENCH_APP_PACKAGE_ID);
+  return home ? `/apps/${appAddressSegment(everyApp, home)}` : HOME_LAUNCHER_PATH;
 }

@@ -17,8 +17,8 @@ import {
   ElementDataSourceGate,
   useActionTextLocalizer,
   useFilterScope,
+  useListedObject,
   useMetadataItem,
-  useMetadataSelector,
   useRecordContext,
   useResolvedFilter,
   usePreviewMode,
@@ -43,11 +43,13 @@ import {
   toPredicateRecord,
   readWithheldFieldNames,
   refersToWithheldField,
+  relatedLineOrder,
   withoutWithheldFilterFields,
   withheldNamesLeftOut,
   type ElementDataSourceConfig,
 } from '@object-ui/core';
 import type { RecordRelatedListComponentProps } from '@object-ui/types';
+import { normalizeSortSpec } from '../relatedListSort.js';
 import { RelatedList } from '../RelatedList';
 import { RecordBodyTableEditorSlotContext, RecordBodyTablesContext, RelatedListCompactContext, RelatedListEnlargedContext, RelatedListTotalReportContext } from '../relatedListCompact';
 import { relatedCardId } from '../synth/relatedArrangement';
@@ -268,16 +270,17 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   // lines: they take the body-table look wherever the page puts them, a tab or
   // a section of an authored page included, with nothing to declare. The
   // relationship says so in the child's own definition, the one read above.
-  // An object registry another reader has already loaded answers on the first
-  // paint. ⛔ Reading `metadata.objects` starts that whole read, so it is
-  // read only once it is there: a related list never asks for it.
+  // The page's own objects answer on the first paint (`useListedObject`).
   const relationshipField = schema.relationshipField;
-  const listedRelationship = useMetadataSelector((metadata) =>
-    ((metadata.getTypeStatus?.('object') ?? 'ready') === 'ready'
-      ? (metadata.objects.find((object: any) => object?.name === objectName) as { fields?: Record<string, RelationshipFieldDef | undefined> } | undefined)
-        ?.fields?.[relationshipField ?? '']
-      : undefined));
-  const relationship = relatedObjectDef?.fields?.[relationshipField ?? ''] ?? listedRelationship;
+  const { object: listedObjectDef } = useListedObject<{ fields?: Record<string, RelationshipFieldDef | undefined> }>(objectName);
+  const relationship = (relatedObjectDef ?? listedObjectDef)?.fields?.[relationshipField ?? '']
+    ?? listedObjectDef?.fields?.[relationshipField ?? ''];
+  // objectstack#46624 — a list of the document's lines that declares no order
+  // of its own asks for theirs (`documentLineOrder`). The page's one request
+  // asks the same order (`recordPageRelatedLists`).
+  const rowOrder = normalizeSortSpec(schema.sort).length > 0
+    ? schema.sort
+    : relatedLineOrder(relatedObjectDef ?? listedObjectDef, relationshipField, ctx?.objectName, listedObjectDef ?? relatedObjectDef);
   const relationshipId = objectName && relationshipField ? relatedCardId(objectName, relationshipField) : null;
   const linesOfRecord =
     !panel && !enlarged
@@ -816,7 +819,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
               ? schema.limit
               : SPEC_DEFAULT_LIMIT
           }
-          defaultSort={schema.sort}
+          defaultSort={rowOrder}
           recordLink={schema.recordLink}
           // The list's own scope, ANDed with the parent relationship by
           // `RelatedList` (spec `RecordRelatedListProps.filter`,

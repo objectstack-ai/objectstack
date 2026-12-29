@@ -122,8 +122,22 @@ describe('the safe column entries name the remedy per object kind', () => {
     dialect: 'postgres',
   });
 
-  it.each(['widen_date_to_datetime', 'widen_integer_to_numeric', 'widen_varchar', 'drop_column_default'])('%s', (op) => {
-    const entry = only(safeDrift, op);
+  const mysqlSafeDrift = diffManagedTable({
+    table: 't',
+    fields: { body: { type: 'textarea', maxLength: 100_000 } } as never,
+    columns: [{ name: 'body', type: 'text', nullable: true }],
+    dialect: 'mysql',
+    varcharColumnChars: () => null,
+  });
+
+  it.each([
+    'widen_date_to_datetime',
+    'widen_integer_to_numeric',
+    'widen_varchar',
+    'widen_text_to_longtext',
+    'drop_column_default',
+  ])('%s', (op) => {
+    const entry = only([...safeDrift, ...mysqlSafeDrift], op);
     expect(entry.category).toBe('safe');
     expect(entry.message).toContain(
       'For an object authored in this environment, publishing the object applies it; for an object a package ' +

@@ -473,6 +473,10 @@
  * (`surfaceWidth`) reads as `wide` — a whole package, a top-level directory, a package-wide `**` — with no
  * `(reason: …)` directly after its code span (`fileSurfaceRefusal`). Packages are the globs of the
  * `pnpm-workspace.yaml` in the checkout this file runs from. Nothing already on the board is re-judged.
+ * A third row is write-time only as well (#46610): a `File surface:` naming both a path the tier verdict mandates by
+ * path (ADR text, the published skills, the PM skill, the dev-agent definition) and other files is two cards on one,
+ * unless each such path names the exception it takes, `(exception: NAME)` (`mixedSurfaceRefusal`; `surfaceMix` in
+ * `dispatch-gates.mjs` says what mixes, and `--tier` prints the same finding).
  *
  * ## The first line is the seat's signature, or the body is refused (#27113)
  *
@@ -993,7 +997,7 @@ import { fileSurfaceValue, surfaceTokens, surfaceWidth, workspacePackageGlobs } 
 // The fourth owner: the `model:` value of a claim's `Container & model:` line
 // is judged against the tier ladder `dispatch-gates.mjs` derives — the
 // ceiling's spellings live there, beside the constant, and are never restated.
-import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME, TIER_DEFAULT, TIER_FLOOR, EFFORT_ABOVE_TABLE, EFFORT_BY_SIZE, ceilingTierSpellings, claimTierWriteRefusal, containerModelRefusal } from './dispatch-gates.mjs';
+import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME, TIER_DEFAULT, TIER_FLOOR, EFFORT_ABOVE_TABLE, EFFORT_BY_SIZE, MIXED_SURFACE_EXCEPTIONS, ceilingTierSpellings, claimTierWriteRefusal, containerModelRefusal, surfaceMix, surfaceMixFinding } from './dispatch-gates.mjs';
 // A PASS record's finding lines, read by the queue guard's own reader in a sibling module (#38900).
 import { recordVerdictLineRefusals, VERDICT_LINE_KEY, VERDICT_LINE_SPELLING } from './post-stamped.verdict-lines.mjs';
 // The record's `Local-runs:` line is read by the file that owns the record's
@@ -2020,6 +2024,7 @@ export const CLAIM_KEY_SPELLINGS = Object.freeze({
   'Thread-read': '`Thread-read: ID` at the START of a line — ONE comment id, or `none`, and nothing after it',
   'Clause-②': '`Clause-②: yes` or `Clause-②: no` at the START of a line — reasoning after the value is fine, a quotation around it is not',
   'File surface': '`File surface: `FILE`, `FILE` (stop on breach; explain in the report)` at the START of a line — the FILES the card expects to touch, every path in its own code span (a qualifier is the same key: `File surface (PR 1): …`); a path outside a code span, or a value of prose alone, names no path to `check-handover --inflight`. A directory entry is followed by its reason, directly after its code span and on its line: `DIRECTORY/` (reason: why the whole directory). A test beside a claimed file, a generated output and the changeset are implicit and are not listed',
+  'File surface (mixed)': `one card's files only. A path that takes an exception carries its name directly after its code span, or after its \`(reason: …)\`: ${MIXED_SURFACE_EXCEPTIONS.map((name) => `\`PATH\` (exception: ${name})`).join(', or ')}; words may follow the name after a comma. Test files, changesets, generated outputs and the text budget ledgers mix nothing`,
   // The line's 定档 half prints its pairs FROM the table's one copy (`EFFORT_BY_SIZE`), never typed here.
   'Container & model': `\`Container & model: …, model: TIER (…)\` at the START of a line — the ceiling tier (\`CONTRACT_REVIEW_TIER\`) carries, on the SAME line, the \`MANDATORY\` line \`dispatch-gates --tier\` printed for the card's paths (\`--tier --repo owner/name PATH…\` for a sister repo) or \`reason: …\` naming the per-card ruling; the default and floor tiers cite nothing. A claim being written carries the line, opening with its size and ending in its effort (\`Container & model: SIZE, mode:…, model: TIER (…), effort: VALUE\`) — ${Object.entries(EFFORT_BY_SIZE).map(([size, effort]) => `${size} \`${effort}\``).join(', ')}; any other pairing carries \`reason: …\` inside the effort slot, and \`${EFFORT_ABOVE_TABLE.value}\` is for a \`File surface:\` naming \`${EFFORT_ABOVE_TABLE.surface}**\` alone`,
 });
@@ -2117,6 +2122,39 @@ export function fileSurfaceRefusal(body, { workspace = [] } = {}) {
   return { key: 'File surface', kind: 'wide', line: keyLine(text, 'File surface'), why: `${wide.map((entry) => `\`${entry.path}\` reads as ${entry.why}`).join('; ')} (\`surfaceWidth\`, \`check-handover.mjs\`), with no \`(reason: …)\` directly after its code span. A claim names the FILES its card expects to touch; an entry this wide queues every later dispatch that meets it, so it says why the whole of it is needed, or it is narrowed to the files. A path in a code span is an entry wherever it stands on the line, inside a reason too.` };
 }
 
+/** A code span of the surface value and every parenthesis that directly follows it on its line. */
+const SURFACE_SPAN_AND_NOTES = /`([^`\n]+)`((?:[ \t]*[(（][^()（）\n]*[)）])*)/gu;
+
+/** `(exception: NAME)`, words after a comma allowed: group 1 is the name. */
+const EXCEPTION_NOTE = /[(（][ \t]*exception[ \t]*[:：][ \t]*([^(),;（），；\n]*)/iu;
+
+/**
+ * The row a claim being written earns when its `File surface:` names both text that owns a card of its own and other
+ * files (#46610) — `null` when it does not, or when every such path names one of the two exceptions. What is mixed is
+ * `surfaceMix`'s to say (`dispatch-gates.mjs`, the finding `--tier` prints); what a line names is `surfaceTokens`'.
+ * Only the exception's name is read here, one per path: a name on another path covers that path alone.
+ *
+ * Measured: a claim named three packages and one ADR, was accepted, and every round of its card, a two-file rework
+ * included, ran at the review tier because of 40 lines of ADR text.
+ */
+export function mixedSurfaceRefusal(body) {
+  const text = String(body ?? '');
+  const value = fileSurfaceValue(text);
+  if (value === null) return null;
+  const mix = surfaceMix(surfaceTokens(value).paths);
+  if (!mix.mixed) return null;
+  const named = new Map();
+  for (const m of value.matchAll(SURFACE_SPAN_AND_NOTES)) {
+    const name = EXCEPTION_NOTE.exec(m[2])?.[1].trim().toLowerCase();
+    if (name !== undefined) for (const path of surfaceTokens(`\`${m[1]}\``).paths) named.set(path, name);
+  }
+  const open = mix.text.filter((path) => !MIXED_SURFACE_EXCEPTIONS.includes(named.get(path)));
+  if (open.length === 0) return null;
+  const unknown = open.filter((path) => named.has(path)).map((path) => `\`${path}\` names \`${named.get(path)}\`, which is no exception`);
+  const { sides, remedy } = surfaceMixFinding({ text: open, other: mix.other });
+  return { key: 'File surface (mixed)', line: keyLine(text, 'File surface'), why: `one card names ${sides}${unknown.length === 0 ? '' : `; ${unknown.join('; ')}`}. The text puts the review tier and its approval on every round of the whole card. Remedy: ${remedy}.` };
+}
+
 /** The first line naming a key — a LOCATOR for the writer's eye, ⛔ never the judgement. */
 function keyLine(text, key) {
   const hit = text.split(/\r?\n/).find((line) => line.includes(key));
@@ -2174,6 +2212,9 @@ export function claimKeyedLineRefusals(body, { workspace = checkoutWorkspaceGlob
   // The surface, on a claim BEING MADE only, as 定档 — absence is a row here too: a claim already on the board, or quoted down a report, is not re-judged.
   const surface = openingClaimLine(text) !== null ? fileSurfaceRefusal(text, { workspace }) : null;
   if (surface !== null) rows.push(surface);
+  // Two cards on one surface, on a claim BEING MADE only: a row of its own, so that a wide entry and a mix are both heard at once.
+  const mixed = openingClaimLine(text) !== null ? mixedSurfaceRefusal(text) : null;
+  if (mixed !== null) rows.push(mixed);
   return rows;
 }
 
@@ -2183,7 +2224,7 @@ export function keyedLineRefusalText(rows) {
     `post-stamped: REFUSED — ${rows.length} keyed line(s) in this \`Claim:\` cannot be read by the checker that owns them, or are refused by it. Nothing was written.\n` +
     rows.map((r, i) => `  ${i + 1}. [${r.key}] ${r.why}\n      line:  ${r.line}\n      write: ${CLAIM_KEY_SPELLINGS[r.key]}`).join('\n') +
     '\n\n  `claimSeatNumber` and `h50ThreadReadMismatch` (`check-half-states.mjs`), `readClause2Line` (`clause2-line.mjs`) and\n' +
-    '  `containerModelRefusal` and `claimTierWriteRefusal` (`dispatch-gates.mjs`), and `fileSurfaceValue`, `surfaceTokens` and `surfaceWidth` (`check-handover.mjs`)\n' +
+    '  `containerModelRefusal`, `claimTierWriteRefusal` and `surfaceMix` (`dispatch-gates.mjs`), and `fileSurfaceValue`, `surfaceTokens` and `surfaceWidth` (`check-handover.mjs`)\n' +
     '  are imported HERE, so this IS the row they would file — hours earlier,\n' +
     '  and on your own claim rather than on someone else\'s post. ⛔ No flag turns it off: a line those readers cannot read\n' +
     '  is a half-state, not a formatting preference.'
@@ -4612,7 +4653,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the size refusal: a 422 the platform answered is not a route that never existed': 53,
   'the two positions: a declaration renders as bare digits, and the patrol reads digits': 24,
   'the shared rule: this tool and H56 cannot come to disagree': 6,
-  'the keyed lines: a claim\'s exact-value fields, judged by the readers that own them': 57,
+  'the keyed lines: a claim\'s exact-value fields, judged by the readers that own them': 68,
   'the record line: a `## Contract review` record\'s `Head-sha:` and `Local-runs:` lines, judged when present — an absent line is not re-judged': 18,
   'the finding lines: a PASS record\'s must-fix/should-fix lines, read by the queue guard\'s own reader before the write': 13,
   'the vacant body: a VACANT seat post\'s ledger holds pointers, never obligations': 27,
@@ -5854,7 +5895,8 @@ export function selfTest() {
     // The surface line of the claim this row was dispatched under, as it stands on its card: prose in parentheses after each file, key names in code spans.
     const MEASURED_CLAIM = 'File surface: `.claude/skills/pm-dispatch/SKILL.md` (the claim template\'s `File surface:` line only, net bytes paid by deletion in the same file: the ratchet cap is 33327 = the file today), `.claude/skills/pm-dispatch/references/execution-duties.md` (the 并行纪律 ① line and the 认领 lines on the surface only), `.claude/skills/pm-dispatch/references/area-lease.md` (the widening step only), `scripts/pm/post-stamped.mjs` (`fileSurfaceRefusal` / `claimKeyedLineRefusals` rows and their self-test), `scripts/pm/label-write.mjs` (the self-test claim fixtures gain a surface line, nothing else), `scripts/pm/check-skill-line-ratchet.mjs` (the cap rows of the two files above, only if the ratchet asks for the new byte counts). If the change needs anything else, stop and say so in the report.';
     t('⭐ CONTROL — the claim template\'s form, filled in, passes: files, and a whole package followed by its reason', keys(SURFACE(TEMPLATE_FILLED)) === '' && kindOf(SURFACE(TEMPLATE_FILLED)) === null);
-    t('⭐ CONTROL — two measured claim lines pass as written, and so does the form the template had before (a `**` over a sub-directory)', [MEASURED_CLAIM, FILE_LEVEL_CLAIM, TEMPLATE_BEFORE].every((line) => keys(SURFACE(line)) === '' && kindOf(SURFACE(line)) === null) && surfaceTokens(fileSurfaceValue(MEASURED_CLAIM)).paths.length === 6);
+    // FLIPPED in part, on purpose (#46610): the measured claim names the PM skill beside three scripts, which is two cards on one. Its paths and widths still read, so `fileSurfaceRefusal` has no row for it; the mix has.
+    t('⭐ CONTROL — two measured claim lines read as written, and so does the form the template had before (a `**` over a sub-directory); the one that names the PM skill beside scripts earns the mixed row alone', [FILE_LEVEL_CLAIM, TEMPLATE_BEFORE].every((line) => keys(SURFACE(line)) === '' && kindOf(SURFACE(line)) === null) && kindOf(SURFACE(MEASURED_CLAIM)) === null && keys(SURFACE(MEASURED_CLAIM)) === 'File surface (mixed)' && surfaceTokens(fileSurfaceValue(MEASURED_CLAIM)).paths.length === 6);
     t('⭐ the qualified spelling `File surface (PR 1):` passes — the reader learnt it, so this door accepts it the same day', keys(SURFACE('File surface (PR 1): `a/b.ts`')) === '' && keys(SURFACE('**File surface (PR 2):** `a/c.ts`')) === '');
     t('⛔ a surface line that NAMES NO PATH is refused: prose only, a path outside a code span, the template left unfilled (today\'s and the one before), a value its own fence empties', ['File surface: none in the repository this round; the thread writes a design note.', 'File surface: scripts/pm/x.mjs only', 'File surface: `FILE`, `FILE` (stop on breach; explain in the report)', 'File surface: `<预期触碰的目录>` (stop on breach; explain in the report)', 'File surface: Not `scripts/pm/x.mjs`.'].every((line) => keys(SURFACE(line)) === 'File surface' && kindOf(SURFACE(line)) === 'no-path'));
     t('⛔ a key spelled so the reader sees NO line is refused, named as unreadable', ['File-surface: `a/b.mjs`', 'File surfaces: `a/b.mjs`', 'file surface: `a/b.mjs`', '- **Files surface:** `a/b.mjs`'].every((line) => keys(SURFACE(line)) === 'File surface' && kindOf(SURFACE(line)) === 'unreadable'));
@@ -5881,6 +5923,54 @@ export function selfTest() {
     t('⭐ left to itself the door reads THIS checkout\'s `pnpm-workspace.yaml`, through the in-flight check\'s own parser: a real package of this repository is wide with no reason and passes with one', claimKeyedLineRefusals(SURFACE('File surface: `packages/spec/`')).some((r) => r.key === 'File surface' && r.kind === 'wide') && claimKeyedLineRefusals(SURFACE('File surface: `packages/spec/` (reason: the whole contract package is regenerated)')).length === 0 && /workspacePackageGlobs\(readFileSync\(new URL\('\.\.\/\.\.\/pnpm-workspace\.yaml', import\.meta\.url\), 'utf8'\)\)/u.test(stampSource));
     t('one row per key: a claim whose surface is wide AND whose other keys read is refused once, on the surface', refusals(SURFACE('File surface: `scripts/`')).map((r) => `${r.key}/${r.kind}`).join() === 'File surface/wide');
     t('structural: the surface reader and the width classifier are IMPORTED from the in-flight check, ⛔ never restated here, and absence and width are judged on a claim BEING MADE only', /^import \{ fileSurfaceValue, surfaceTokens, surfaceWidth, workspacePackageGlobs \} from '\.\/check-handover\.mjs';$/mu.test(stampSource) && !/function\s+(fileSurfaceValue|surfaceTokens|isPathToken|surfaceWidth|workspacePackageGlobs|directoryWidth)\b/u.test(stampSource) && /const surface = openingClaimLine\(text\) !== null \? fileSurfaceRefusal\(text, \{ workspace \}\) : null;/u.test(stampSource));
+    // ── two cards on one surface (#46610): text that owns a card of its own beside other files, write time only ──
+    const MIXED = 'File surface (mixed)';
+    // The surface line of the card's incident, claim 8116199431 on #46116, as it stands there.
+    const INCIDENT_PATHS = 'File surface: `packages/objectql/src/engine-security-resolvers.ts`, `packages/objectql/src/engine-top-level.ts`, `packages/objectql/src/stored-expression-linked-record-rights-46116.test.ts` (new), `packages/plugins/plugin-security/src/stored-expression-linked-record-rights-46116.test.ts` (new), `packages/lint/src/stored-expression-inputs.ts`, `packages/lint/src/stored-expression-inputs.test.ts`, `packages/lint/src/validate-rollup-source-visibility.ts`, `packages/lint/src/validate-rollup-source-visibility-computed-source-46116.test.ts` (new), `packages/lint/src/rule-explanations/report-runtime-filter.ts`, `packages/lint/src/rule-explanations/security-posture.ts`, `packages/core/src/security/second-object-read-exposure.pin.test.ts`, `content/docs/data-modeling/formulas.mdx`, `content/docs/data-modeling/fields.mdx`, `content/docs/deployment/validating-metadata.mdx`';
+    const INCIDENT_CLAIM = `${INCIDENT_PATHS}, \`docs/adr/0079-record-display-name.md\` (stop on breach; explain in the report)`;
+    // The last twenty claims on the board that were not mixed, read once on 2026-12-28; a long one keeps its first four paths.
+    const BOARD_CLAIMS = [
+      'File surface: `scripts/pm/dispatch-gates.mjs`, `scripts/pm/dispatch-gates.self-test.mjs`, `scripts/pm/post-stamped.mjs`', // #46610, claim 8157307048
+      'File surface: `ui/packages/app-shell/src/layout/sidebarAreaElection.ts`, `ui/packages/app-shell/src/layout/__tests__/sidebarAreaElection.sameObject-46253.test.tsx`, `content/docs/ui/apps.mdx`', // #46253, claim 8157246191
+      'File surface: `packages/metadata-protocol/src/migrations/runtime-indexes-at-schema-sync.ts`, `packages/metadata-protocol/src/migrations/sys-setting-identity-index.ts`, `packages/metadata-protocol/src/migrations/notification-preference-identity-index.ts`, `packages/metadata-protocol/src/migrations/partial-index-probe.ts`', // #46588, claim 8157233268, the first 4 of 10 paths
+      'File surface: `ui/apps/console/src/components/FormPage.tsx`, `ui/apps/console/src/components/FormPage.occ-46618.test.tsx`, `ui/packages/plugin-form/src/core.ts`, `ui/apps/console/vite.config.ts`', // #46618, claim 8157125917, the first 4 of 8 paths
+      'File surface: `packages/drivers/driver-sql/src/pg-zone-names.ts`, `packages/drivers/driver-sql/src/sql-driver-46605-server-zone-names.test.ts`, `packages/drivers/driver-sql/src/sql-driver.ts`, `packages/drivers/driver-sql/src/sql-driver-aggregation.ts`', // #46605, claim 8157040909, the first 4 of 5 paths
+      'File surface: `packages/runtime/src/app-plugin.ts`, `packages/runtime/src/default-datasource-plugin.ts`, `packages/runtime/src/operator-named-database.ts`, `packages/runtime/src/standalone-stack.ts`', // #46604, claim 8156869505, the first 4 of 13 paths
+      'File surface: `ui/apps/console/src/components/FormPage.tsx`, `ui/apps/console/src/components/FormPage.occ-46618.test.tsx`, `ui/packages/plugin-form/src/occSave.tsx`, `docs/qa/platform-checklist/areas/records-forms.json`', // #46618, claim 8156858673
+      'File surface: `packages/cli/src/utils/organization-ownership-apply.ts`, `packages/cli/src/commands/migrate/organization-ownership.ts`, `packages/cli/src/commands/migrate/organization-ownership.live-dialects.test.ts`, `.github/workflows/ci.yml`', // #46570, claim 8156852847
+      'File surface: `ui/packages/app-shell/src/views/SearchResultsPage.tsx`, `ui/packages/app-shell/src/chrome/CommandPalette.tsx`, `ui/packages/app-shell/src/console/appObjectScope.ts`, `ui/packages/app-shell/src/views/__tests__/SearchResultsPage.areaEntries-46559.test.tsx`', // #46559, claim 8156702102, the first 4 of 5 paths
+      'File surface: `ui/packages/app-shell/src/layout/UnifiedSidebar.tsx`, `ui/packages/app-shell/src/layout/MenuAppAreas.tsx`, `ui/packages/app-shell/src/layout/WorkbenchHomeMenu.tsx`, `ui/packages/app-shell/src/layout/workbenchHomeMenuModel.ts`', // #46560, claim 8155898863, the first 4 of 17 paths
+      'File surface: `ui/packages/fields/src/widgets/FilePreviewDialog.tsx`, `ui/packages/app-shell/src/views/AttachmentVersionDialogs.tsx`, `ui/packages/app-shell/src/views/RecordAttachmentsPanel.tsx`, `ui/packages/app-shell/src/views/AttachmentComments.tsx`', // #46527, claim 8155640958, the first 4 of 11 paths
+      'File surface: `packages/spec/src/data/field.zod.ts`, `packages/spec/src/data/object.metadata-form.ts`, `packages/spec/src/shared/evaluated-slot-population.test.ts`, `packages/spec/src/system/metadata-form-zod-reconciliation.test.ts`', // #46538, claim 8155360853, the first 4 of 24 paths
+      'File surface: `ui/packages/app-shell/src/layout/sidebarAreaElection.ts`, `ui/packages/app-shell/src/layout/__tests__/sidebarAreaElection.sameObject-46253.test.tsx`, `ui/packages/layout/src/NavigationRenderer.tsx`', // #46253, claim 8155322932
+      'File surface: `content/docs/build-without-code.mdx`, `ui/packages/app-shell/src/layout/DesignModePageHold.tsx`, `ui/packages/app-shell/src/layout/consoleRoutePaths.ts`, `ui/packages/app-shell/src/views/RecordDetailView.tsx`', // #46519, claim 8155121006, the first 4 of 7 paths
+      'File surface: `ui/packages/app-shell/src/console/workbench/WorkbenchHomePage.tsx`, `ui/packages/app-shell/src/console/workbench/WorkbenchAppDock.tsx`, `ui/packages/app-shell/src/console/workbench/WorkbenchAllAppsPanel.tsx`, `ui/packages/app-shell/src/console/workbench/workbenchHomeBlocks.tsx`', // #46560, claim 8155034221, the first 4 of 14 paths
+      'File surface: `packages/plugins/plugin-auth/src/**`, `localization.currency`, `packages/services/service-settings/src/localization-currency-lock.ts`, `packages/services/service-settings/src/settings-service-plugin.ts`', // #46460, claim 8154060667, the first 4 of 15 paths
+      'File surface: `ui/packages/plugin-report/src/builder/ReportBuilder.tsx`, `ui/packages/plugin-report/src/builder/reportBuilderModel.ts`, `ui/packages/plugin-report/README.md`, `ui/packages/app-shell/src/views/ReportBuilderHost.tsx`', // #46552, claim 8153732274, the first 4 of 9 paths
+      'File surface: `packages/spec/src/security/sharing.zod.ts`, `packages/spec/src/contracts/sharing-service.ts`, `packages/lint/src/`, `packages/plugins/plugin-sharing/src/`', // #46294, claim 8153576882, the first 4 of 7 paths
+      'File surface: `packages/services/service-analytics/src/plugin.ts`, `packages/services/service-analytics/src/hop-object.ts`, `packages/services/service-analytics/src/__tests__/include-every-relation-type.test.ts`, `packages/services/service-analytics/src/__tests__/relationship-reference-carrier.test.ts`', // #46553, claim 8153559672, the first 4 of 7 paths
+      'File surface: `ui/packages/plugin-report/src/builder/ReportBuilder.tsx`, `ui/packages/plugin-report/src/builder/reportBuilderModel.ts`, `ui/packages/plugin-report/README.md`, `ui/packages/app-shell/src/views/ReportBuilderHost.tsx`', // #46552, claim 8153525760, the first 4 of 10 paths
+    ];
+    // Real claims of the same week that DO name the listed text and mix nothing: an ADR alone, skills alone, skills with a budget ledger, and a generated reference page beside code.
+    const TEXT_CLAIMS = [
+      'File surface: `docs/adr/0171-syncable-packages-pull-push.md`', // #46459, claim 8141467555
+      'File surface: `skills/objectstack-automation/SKILL.md`, `skills/objectstack-ask/SKILL.md`', // #44628, claim 8136208392
+      'File surface: `skills/objectstack-platform/SKILL.md`, `skills/objectstack-platform/references/bootstrap.md`, `skills/objectstack-platform/references/operations.md`, `skills/objectstack-platform/evals/config-plugins-ops.json`, `scripts/check-skills-token-ratchet.mjs`', // #46485, claim 8151956911
+      'File surface: `skills/objectstack-ui/evals/analytics-inline-vs-dataset.json`, `ui/scripts/check-skill-eval-tokens.mjs` (comment and printed text only)', // #42890, claim 8091779437, two of its five paths
+      'File surface: `skills/objectstack-project/references/platform-catalog.md`, `packages/spec/src/kernel/platform-capabilities.ts`', // #46190, claim 8145856969, two of its paths
+    ];
+    const mixedOf = (line) => mixedSurfaceRefusal(SURFACE(line));
+    t('⛔ THE INCIDENT: the claim of #46116, three packages and one ADR on one line, is REFUSED, and the row names both sides and the remedy', keys(SURFACE(INCIDENT_CLAIM)) === MIXED && (() => { const why = mixedOf(INCIDENT_CLAIM).why; return why.includes('its own: `docs/adr/0079-record-display-name.md`;') && why.includes('`packages/objectql/src/engine-top-level.ts`') && why.includes('`content/docs/data-modeling/fields.mdx`') && !why.includes('.test.ts') && why.includes('a separate `domain:skills` card'); })());
+    t('⭐ CONTROL — the same claim without the ADR passes, and so does the ADR alone', keys(SURFACE(INCIDENT_PATHS)) === '' && keys(SURFACE('File surface: `docs/adr/0079-record-display-name.md`')) === '');
+    t('⭐ CONTROL — the last twenty unmixed claims of the board earn no mixed row', BOARD_CLAIMS.length === 20 && BOARD_CLAIMS.every((line) => surfaceTokens(fileSurfaceValue(line)).paths.length > 0 && mixedOf(line) === null));
+    t('⭐ CONTROL — real claims that name the listed text and mix nothing pass', TEXT_CLAIMS.every((line) => mixedOf(line) === null));
+    t('⭐ each exception passes once the path NAMES it, directly or after its reason, in the spellings a claim is written in', [...MIXED_SURFACE_EXCEPTIONS.flatMap((name) => [`\`docs/adr/0079-x.md\` (exception: ${name})`, `\`docs/adr/0079-x.md\` (reason: one term) (exception: ${name}, both refusals are in the dispatch order)`, `\`docs/adr/0079-x.md\`（Exception：${name}）`])].every((entry) => mixedOf(`File surface: ${entry}, \`packages/lint/src/a.ts\` (stop on breach; explain in the report)`) === null));
+    t('⛔ an UNNAMED exception, another name, an empty one and a name in prose are each refused, and an unknown name is quoted back', ['(exception)', '(exception: )', '(exception: small)', '(exception: enumeration rows of two skills)', 'under the two-way pin exception', '(stop on breach; exception: two-way pin)'].every((note) => mixedOf(`File surface: \`docs/adr/0079-x.md\` ${note}, \`packages/lint/src/a.ts\``)?.key === MIXED) && mixedOf('File surface: `docs/adr/0079-x.md` (exception: small), `packages/lint/src/a.ts`').why.includes('names `small`, which is no exception'));
+    t('⛔ a name covers its OWN path alone: the second ADR, or a name written on the code side, is still refused, and only the open path is listed', (() => { const two = mixedOf('File surface: `docs/adr/0001-a.md` (exception: two-way pin), `docs/adr/0002-b.md`, `packages/lint/src/a.ts`'); return two?.key === MIXED && two.why.includes('0002-b.md') && !two.why.includes('0001-a.md') && mixedOf('File surface: `docs/adr/0001-a.md`, `packages/lint/src/a.ts` (exception: two-way pin)')?.key === MIXED; })());
+    t('a fenced path is not on the surface, and the multi-line and per-pull-request spellings are read as the surface reader reads them', mixedOf('File surface: `packages/lint/src/a.ts`. Not `docs/adr/0001-a.md`.') === null && mixedOf('File surface:\n- `packages/lint/src/a.ts`\n- `docs/adr/0001-a.md`')?.key === MIXED && mixedSurfaceRefusal('Claim: x\nFile surface (PR 1): `packages/lint/src/a.ts`\nFile surface (PR 2): `docs/adr/0001-a.md`')?.key === MIXED);
+    t('⛔ WRITE TIME only: a mixed line quoted down a report, in an amendment or with no `Claim:` is untouched', keys(`Round report\n\nClaim: PM loop round 1\n${INCIDENT_CLAIM}`) === '' && keys(`Claim amendment: widened\n${INCIDENT_CLAIM}`) === '' && keys(`os-dev-report\n\n${INCIDENT_CLAIM}`) === '');
+    t('a surface both wide and mixed hears both rows at once, and the refusal prints the exceptions\' spelling', keys(SURFACE('File surface: `skills/`, `packages/lint/src/a.ts`')) === `File surface,${MIXED}` && (() => { const text = keyedLineRefusalText(refusals(SURFACE(INCIDENT_CLAIM))); return text.includes(CLAIM_KEY_SPELLINGS[MIXED]) && MIXED_SURFACE_EXCEPTIONS.every((name) => text.includes(`(exception: ${name})`)) && text.includes('execution-duties.md'); })());
+    t('structural: what mixes and the exceptions\' names are IMPORTED from the tier ladder\'s file, ⛔ never restated here', /import \{[^}]*\bsurfaceMix, surfaceMixFinding \} from '\.\/dispatch-gates\.mjs';/u.test(stampSource) && !/function\s+(surfaceMix|surfaceMixFinding)\b/u.test(stampSource) && !/const\s+MIXED_SURFACE_EXCEPTIONS\b/u.test(stampSource));
   }
 
   // ── the record line ──────────────────────────────────────────────────────

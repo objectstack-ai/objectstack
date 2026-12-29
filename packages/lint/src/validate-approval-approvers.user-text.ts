@@ -29,6 +29,7 @@
  * | `approval-approvers-may-resolve-empty` | `slate` (`group` · `manager`), `locked` (`yes` · `no`) |
  * | `approval-expression-no-empty-policy` | — |
  * | `approval-escalation-reassign-no-target` | — |
+ * | `approval-exclude-field-not-a-user` | `field` |
  *
  * `approval-expression-invalid` is also this rule's `error` id for an
  * expression that cannot run; those push sites carry no params, so a refusal
@@ -49,6 +50,7 @@ import {
   APPROVAL_APPROVER_TYPE_UNSUPPORTED,
   APPROVAL_APPROVERS_MAY_RESOLVE_EMPTY,
   APPROVAL_ESCALATION_REASSIGN_NO_TARGET,
+  APPROVAL_EXCLUDE_FIELD_NOT_A_USER,
   APPROVAL_EXPRESSION_INVALID,
   APPROVAL_EXPRESSION_NO_EMPTY_POLICY,
 } from './validate-approval-approvers.js';
@@ -456,5 +458,46 @@ export const APPROVAL_APPROVERS_USER_TEXT: UserTextCatalog = Object.freeze({
       `플로우 "${p.flow}"의 승인 노드 "${p.node}"는 요청을 재배정하는 방식으로 에스컬레이션하지만 재배정할 대상을 ` +
       `지정하지 않았으므로, 에스컬레이션 시 알림만 보내고 요청은 원래 승인자에게 남습니다. 에스컬레이션 대상을 ` +
       `지정하거나 에스컬레이션을 알림으로 바꾸세요.`,
+  },
+  [APPROVAL_EXCLUDE_FIELD_NOT_A_USER]: {
+    en: (p) =>
+      `Approval node "${p.node}" in flow "${p.flow}" keeps the people in the field "${p.field}" from approving, but ` +
+      `that field does not hold users, so it keeps nobody out. Choose a field that holds users, such as the ` +
+      `person who created the record.`,
+    'zh-Hans': (p) =>
+      `流程“${p.flow}”的审批节点“${p.node}”不允许字段“${p.field}”中的人审批，但该字段存放的不是用户，因此不会排除任何人。` +
+      `请选择存放用户的字段，例如记录的创建人。`,
+    'zh-Hant': (p) =>
+      `流程「${p.flow}」的審批節點「${p.node}」不允許欄位「${p.field}」中的人審批，但該欄位存放的不是使用者，因此不會排除任何人。` +
+      `請選擇存放使用者的欄位，例如記錄的建立者。`,
+    es: (p) =>
+      `El nodo de aprobación "${p.node}" del flujo "${p.flow}" impide que aprueben las personas del campo ` +
+      `"${p.field}", pero ese campo no contiene usuarios, así que no excluye a nadie. Elija un campo que contenga ` +
+      `usuarios, como la persona que creó el registro.`,
+    ar: (p) =>
+      `تمنع عقدة الموافقة "${p.node}" في التدفق "${p.flow}" الأشخاص الموجودين في الحقل "${p.field}" من الموافقة، لكن ` +
+      `هذا الحقل لا يحتوي على مستخدمين، لذلك لا يُستبعد أحد. اختر حقلًا يحتوي على مستخدمين، مثل الشخص الذي أنشأ السجل.`,
+    fr: (p) =>
+      `Le nœud d’approbation « ${p.node} » du flux « ${p.flow} » empêche les personnes du champ « ${p.field} » ` +
+      `d’approuver, mais ce champ ne contient pas d’utilisateurs : personne n’est donc exclu. Choisissez un champ ` +
+      `qui contient des utilisateurs, comme la personne qui a créé l’enregistrement.`,
+    'pt-BR': (p) =>
+      `O nó de aprovação "${p.node}" do fluxo "${p.flow}" impede que as pessoas do campo "${p.field}" aprovem, mas ` +
+      `esse campo não contém usuários, então ninguém é excluído. Escolha um campo que contenha usuários, como a ` +
+      `pessoa que criou o registro.`,
+    ru: (p) =>
+      `Узел согласования «${p.node}» потока «${p.flow}» не даёт согласовывать людям из поля «${p.field}», но в этом ` +
+      `поле хранятся не пользователи, поэтому никто не исключается. Выберите поле с пользователями, например ` +
+      `автора записи.`,
+    de: (p) =>
+      `Der Genehmigungsknoten „${p.node}“ im Flow „${p.flow}“ lässt die Personen im Feld „${p.field}“ nicht ` +
+      `genehmigen, aber dieses Feld enthält keine Benutzer, sodass niemand ausgeschlossen wird. Wählen Sie ein Feld ` +
+      `mit Benutzern, etwa die Person, die den Datensatz erstellt hat.`,
+    ja: (p) =>
+      `フロー「${p.flow}」の承認ノード「${p.node}」は、フィールド「${p.field}」の人による承認を許可しない設定ですが、` +
+      `このフィールドにはユーザーが入らないため、誰も除外されません。レコードの作成者など、ユーザーが入るフィールドを選択してください。`,
+    ko: (p) =>
+      `플로우 "${p.flow}"의 승인 노드 "${p.node}"는 필드 "${p.field}"에 있는 사람이 승인하지 못하게 하지만, 이 필드에는 ` +
+      `사용자가 들어 있지 않아 아무도 제외되지 않습니다. 레코드를 만든 사람처럼 사용자가 들어 있는 필드를 선택하세요.`,
   },
 });

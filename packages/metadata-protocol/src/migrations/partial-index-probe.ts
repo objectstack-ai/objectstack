@@ -530,11 +530,23 @@ export function quoteMysqlIdentifier(name: string): string {
  *
  * `keyParts` are spelled by the caller for MySQL, backtick-quoted. No
  * `IF NOT EXISTS`: MySQL has none for `CREATE INDEX`.
+ *
+ * `rowScope` is the partial index's `WHERE`, which MySQL has none of: a row
+ * outside it digests to NULL, and a UNIQUE index exempts NULLs. MySQL stores
+ * the `CASE` and the comparison in it each in parentheses of its own, so both
+ * are written that way and {@link comparableMysqlIndexKey} knows a standing
+ * index again; the caller brings the comparison's.
  */
-export function buildMysqlDigestUniqueIndexSql(indexName: string, table: string, keyParts: readonly string[]): string {
+export function buildMysqlDigestUniqueIndexSql(
+    indexName: string,
+    table: string,
+    keyParts: readonly string[],
+    rowScope?: string,
+): string {
+    const digest = `UNHEX(SHA2(CONCAT(${keyParts.join(', 0x1f, ')}), 256))`;
     return (
         `CREATE UNIQUE INDEX ${quoteMysqlIdentifier(indexName)} ON ${quoteMysqlIdentifier(table)} ` +
-        `((UNHEX(SHA2(CONCAT(${keyParts.join(', 0x1f, ')}), 256))))`
+        `((${rowScope === undefined ? digest : `(CASE WHEN ${rowScope} THEN ${digest} END)`}))`
     );
 }
 
@@ -1105,7 +1117,10 @@ function comparableMysqlIndexKey(text: string): string | undefined {
  * 2. **The verdict is a read-back**, as on PostgreSQL: the probe's catalog
  *    definition is the target, and `'created'` is answered only when the real
  *    name reads back equal to it.
- * 3. **A real name that already holds the target is left alone**, and
+ * 3. **The replace is one statement**: the probe index takes the real name in
+ *    the `ALTER TABLE` that drops the previous index, so the table is never
+ *    without its key, and a refused statement leaves the previous one in force.
+ * 4. **A real name that already holds the target is left alone**, and
  *    [#43078] with no probe when the catalog already says so
  *    ({@link comparableMysqlIndexKey}): the probe is DDL, which a server running
  *    as a user without that right was refused on every boot, over an index that
@@ -1152,28 +1167,26 @@ async function probeThenReplaceIndexMysql(
         return { status: classifyIndexFailure(err), detail: operatorFacingErrorText(err), failedAt: 'probe' };
     }
     const target = await readMysqlIndex(exec, table, probeIndexName);
-    await dropMysqlIndex(exec, table, probeIndexName);
-    if ('error' in target) return unreadable(target.error);
-    if (target.shape === undefined) {
+    if ('error' in target || target.shape === undefined || current.shape?.definition === target.shape.definition) {
+        await dropMysqlIndex(exec, table, probeIndexName);
+        if ('error' in target) return unreadable(target.error);
+        if (target.shape !== undefined) return { status: 'created' };
         return unreadable(`the probe index '${probeIndexName}' was created but its definition could not be read back`);
     }
 
-    if (current.shape?.definition === target.shape.definition) return { status: 'created' };
-
-    if (current.shape !== undefined) {
-        const refusal = await dropMysqlIndex(exec, table, indexName);
-        if (refusal !== undefined) {
-            return {
-                status: 'failed',
-                detail: `'${indexName}' still holds its previous definition (${current.shape.definition}): the drop was refused: ${refusal}`,
-                failedAt: 'verify',
-            };
-        }
-    }
+    const dropPrevious = current.shape === undefined ? '' : `DROP INDEX ${quoteMysqlIdentifier(indexName)}, `;
     try {
-        await exec(buildSql(indexName, client));
+        await exec(
+            `ALTER TABLE ${quoteMysqlIdentifier(table)} ${dropPrevious}` +
+                `RENAME INDEX ${quoteMysqlIdentifier(probeIndexName)} TO ${quoteMysqlIdentifier(indexName)}`,
+        );
     } catch (err: unknown) {
-        return { status: 'failed', detail: operatorFacingErrorText(err), failedAt: 'replace' };
+        await dropMysqlIndex(exec, table, probeIndexName);
+        const previous =
+            current.shape === undefined
+                ? `no index holds '${indexName}'`
+                : `'${indexName}' still holds its previous definition (${current.shape.definition})`;
+        return { status: 'failed', detail: `${previous}: the replace was refused: ${operatorFacingErrorText(err)}`, failedAt: 'verify' };
     }
     const landed = await readMysqlIndex(exec, table, indexName);
     if ('error' in landed || landed.shape?.definition !== target.shape.definition) {

@@ -58,6 +58,8 @@
  * attachment kit's stricter parent-EDIT rule on insert exists because attaching a
  * FILE mutates the record's content surface). Rewriting or removing someone
  * else's words is moderation, hence the tighter author-or-parent-editor rule.
+ * A read granted for reading alone (a pending approver's) does not count here:
+ * the insert rule is asked on the write's behalf (`askedByAWrite`).
  *
  * ## Parent EDIT
  *
@@ -149,7 +151,7 @@
  * objects, so the two can never disagree about who is exempt.
  */
 
-import { resolveReadableParentIds, withoutOperationPrivateKeys } from '@objectstack/core';
+import { askedByAWrite, resolveReadableParentIds, withoutOperationPrivateKeys } from '@objectstack/core';
 import type { StandardErrorCode } from '@objectstack/spec/api';
 import type { ISecurityService, ISharingService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
@@ -734,10 +736,12 @@ function callerContext(ctx: any): ExecutionContext {
 
 /** Can the CALLER read `(object, recordId)`? A caller-scoped `findOne` through
  * the hook api, so the parent's OWD/sharing, RLS and object-level CRUD all
- * decide it. Any throw (unknown object, driver error) reads as "no". */
+ * decide it. Asked on the write's behalf (`askedByAWrite`): a read granted for
+ * reading alone puts nothing on a thread. Any throw (unknown object, driver
+ * error) reads as "no". */
 async function callerCanRead(ctx: any, target: CommentThreadTarget): Promise<boolean> {
   try {
-    return !!(await ctx.api.object(target.object).findOne({ where: { id: target.recordId } }));
+    return !!(await askedByAWrite(async () => ctx.api.object(target.object).findOne({ where: { id: target.recordId } })));
   } catch {
     return false;
   }
@@ -930,7 +934,8 @@ export function installCommentAccessHooks(
    *
    * "Can read the comment" is asked of {@link resolveReadableParentIds}, the
    * evaluator the reaction read gate asks, so the create door never admits a
-   * reaction the read door would hide.
+   * reaction the read door would hide; and on the write's behalf, as
+   * {@link callerCanRead} asks.
    */
   const authorizeReactionInsert = async (ctx: any, data: Record<string, unknown>): Promise<void> => {
     const userId: unknown = ctx.session.userId;
@@ -943,11 +948,11 @@ export function installCommentAccessHooks(
     if ((typeof commentId !== 'string' && typeof commentId !== 'number') || String(commentId) === '') {
       forbid(`Cannot react: comment_id ${JSON.stringify(commentId ?? null)} does not name a comment`);
     }
-    const readable = await resolveReadableParentIds(
+    const readable = await askedByAWrite(() => resolveReadableParentIds(
       engine,
       callerContext(ctx),
       new Map([[COMMENT_OBJECT, new Set([String(commentId)])]]),
-    );
+    ));
     if (!readable.get(COMMENT_OBJECT)?.has(String(commentId))) {
       forbid(`Cannot react to comment ${String(commentId)}: the comment does not exist or you cannot read it`);
     }

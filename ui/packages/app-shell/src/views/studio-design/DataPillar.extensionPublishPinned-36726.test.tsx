@@ -153,9 +153,10 @@ vi.mock('./packages-io', async (importOriginal) => {
   return { ...mod, fetchPackages: vi.fn(async () => []) };
 });
 
+const ADAPTER = { getObjectSchema: async () => null };
 vi.mock('@object-ui/react', async (importOriginal) => {
   const mod = await importOriginal<typeof import('@object-ui/react')>();
-  return { ...mod, useAdapter: () => ({}) };
+  return { ...mod, useAdapter: () => ADAPTER };
 });
 
 vi.mock('@object-ui/plugin-view', async (importOriginal) => {
