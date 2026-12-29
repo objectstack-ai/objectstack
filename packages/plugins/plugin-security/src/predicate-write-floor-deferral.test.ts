@@ -645,16 +645,16 @@ describe('[#35802] a predicate write composes the platform ownership floor per r
     // PERSON holding the member baseline, which no OAuth ceiling carries, so
     // the caller's half keeps that floor. [#46791, ruling of record
     // 5578140650] CAROL's half asks what CAROL's own write is given: her
-    // `allow` replaces her floor per row, asked once for each row it refuses.
-    for (const verb of ['update', 'delete'] as const) {
+    // `allow` replaces her floor per row, asked once for each row she did not create.
+    for (const [verb, ask] of [['update', 'edit'], ['delete', 'delete']] as const) {
       it(`BOB on behalf of CAROL, ${verb}: nothing — r4 (his, created by her) is refused by his own floor alone`, async () => {
         const asked = await expectPredicateMatchesById(verb, onBehalfOf(memberOf(BOB, REP_SET.name), CAROL), []);
-        expect(asked).toEqual([`${verb === 'update' ? 'edit' : verb}:r1`, `${verb === 'update' ? 'edit' : verb}:r2`, `${verb === 'update' ? 'edit' : verb}:r3`]);
+        expect(asked).toEqual([`${ask}:r1`, `${ask}:r3`]);
       });
     }
     it("ALICE on behalf of CAROL, update: r1 and r3, the rows ALICE created — CAROL's Modify All admits every row, ALICE's own floor holds back r2 and r4", async () => {
       const asked = await expectPredicateMatchesById('update', onBehalfOf(memberOf(ALICE, REP_SET.name), CAROL), ['r1', 'r3']);
-      expect(asked).toEqual(['edit:r1', 'edit:r2', 'edit:r3']);
+      expect(asked).toEqual(['edit:r1', 'edit:r3']);
     });
     // The positive case. ERIN's Modify All is the depth her agent leg acts
     // at (ADR-0090 D10, ruled 2026-09-08: a ceiling that declares no depth

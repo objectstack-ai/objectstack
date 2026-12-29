@@ -1302,7 +1302,7 @@ function delegatedRows(posture: TenancyPosture, label: string, walled: boolean):
     // half of the master set at the ceiling's EFFECTIVE depth ('own'), so the
     // detail was absent to a caller who could read its master — the drift
     // ADR-0055 §2's equality forbids — and the update answered 404.
-    [D_ORG, true, 'update', 'DETAIL', 'd_under_theirs', "a detail under someone else's master", 'admitted', '#46791', EXPLAIN_KEEPS_FLOOR],
+    [D_ORG, true, 'update', 'DETAIL', 'd_under_theirs', "a detail under someone else's master", 'admitted', '#46791'],
     [D_OWN, true, 'update', 'PARENT', 'p_own_mine', 'its own row', 'admitted'],
     [D_OWN, true, 'update', 'PARENT', 'p_theirs', 'a row it cannot read', REFUSED_NOT_FOUND],
     // The delegators themselves.

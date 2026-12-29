@@ -176,11 +176,9 @@ async function boot(posture: TenancyPosture) {
         { name: 'qa_bounded_updates', object: OBJ, operation: 'update', using: "name != 'held'" },
         { name: 'qa_bounded_deletes', object: OBJ, operation: 'delete', using: "name != 'held'" },
         { name: 'qa_bounded_master_updates', object: MASTER, operation: 'update', using: "name != 'held'" },
-        // [#24792] The one region where the delegator's own composition still
-        // narrows under ruling A: a `controlled_by_parent` object, where the
-        // delegator's direct write carries the master-gate vouch and the
-        // floor yields to the master, so this policy decides alone, while the
-        // delegated path's floor-standing filter keeps the floor beside it.
+        // [#24792] On a `controlled_by_parent` object the delegator's direct write
+        // carries the master-gate vouch and the floor yields to the master, so
+        // this policy decides alone, for the delegator and on its behalf.
         { name: 'qa_bounded_detail_updates', object: DETAIL, operation: 'update', using: "note != 'held'" },
       ],
     }),

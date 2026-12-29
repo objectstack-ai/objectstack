@@ -214,7 +214,7 @@ describe('[ADR-0090 D10] an assistant with write access changes and deletes what
   it('a flow the assistant starts writes with the same two bounds', async () => {
     const run = async (who: string) => {
       const id = await colleaguesCase();
-      const answer = await callTool(assistants[who]!, 'run_action', { actionName: 'run_edit_case', objectName: CASE, recordId: id }); console.log('FLOWANS', JSON.stringify(answer).slice(0, 900));
+      const answer = await callTool(assistants[who]!, 'run_action', { actionName: 'run_edit_case', objectName: CASE, recordId: id });
       return answered('flow', id, answer);
     };
     expect((await run('manager')).done).toBe(true);
