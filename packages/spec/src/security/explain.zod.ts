@@ -552,6 +552,62 @@ const ExplainRecordVerdictSchema = lazySchema(() => z.object({
   ]).optional().describe('The pipeline layer that decided the record-level outcome (excluded it, or last admitted it); omitted for a missing record. For a principal explaining itself whose own read of the object is refused, the layer that refused that read, for every record id alike; omitted for every id when no read layer names the refusal.'),
 }));
 
+/** A company as the explain report names it. `name` is `null` where the person asking may not read the unit. */
+const ExplainCompanySchema = lazySchema(() => z.object({
+  id: z.string().describe('Id of the business unit.'),
+  name: z.string().nullable().describe('Its name, or null where the person asking may not read the unit.'),
+}));
+
+/**
+ * [ADR-0117 D6/D7] The companies behind ONE record's answer: the record's own,
+ * those that count for the person explained and why each does, and the reason
+ * the row rules came to. Facts beside the verdict, never an input to it.
+ *
+ * Output only. Not exported: consumers hold it as
+ * `NonNullable<ExplainDecision['companies']>`.
+ */
+const ExplainCompaniesSchema = lazySchema(() => z.object({
+  record: ExplainCompanySchema.nullable()
+    .describe('The company the record is marked with (owning_company_id). A mark that names a group is every company of that group. Null: the record names no company.'),
+  counted: z.array(z.object({
+    through: z.enum(['membership', 'scope'])
+      .describe("Why these companies count: 'membership', the person's own companies; 'scope', a post held with the record scope 'company'."),
+    permissionSets: z.array(z.string()).optional()
+      .describe("For 'scope': the permission sets held through the post that carry the scope 'company' for this operation."),
+    position: z.string().optional()
+      .describe("For 'scope': the position the post is held in. Absent for a direct grant."),
+    companies: z.array(ExplainCompanySchema)
+      .describe('The companies this way covers. Empty: it covers none.'),
+    coversRecord: z.boolean()
+      .describe("Whether the record's company mark is among what this way covers. Whether that admits the record is the verdict's to say."),
+  })).describe("The ways a company counts for the person: one entry for membership, then one for each post with the record scope 'company'."),
+  reason: z.object({
+    kind: z.enum([
+      'owner', 'default_everyone', 'default_own_company', 'scope', 'view_all',
+      'share', 'sharing_rule', 'approval', 'queue', 'parent', 'read_missing', 'none',
+    ]).describe(
+      "What the row rules came to, about the record alone: an export or a transfer also takes a right of its own, which the 'object_crud' layer reports. 'owner': the person owns the record. 'default_everyone' and 'default_own_company': the object's default visibility opens it, to everyone or to the people of the record's company. " +
+      "'scope': the record scope of a permission set. 'view_all': View All, or Modify All for a write. 'share': a share made by hand or for a team. 'sharing_rule': a sharing rule. " +
+      "'approval': a pending approval step waits on the person. 'queue': the person is a member of the queue the record sits in. 'parent': the record follows another record, and that one decides, whether it lets the person do it or refuses. " +
+      "'read_missing': refused, although one of these ways to write covers the record: the person cannot read it, and a write takes both. 'none': none of these lets the person do it.",
+    ),
+    permissionSets: z.array(z.string()).optional()
+      .describe("For 'scope' and 'view_all': the permission sets that give it. For 'read_missing': the sets whose record scope covers the record for the write. With 'oneOf', one of them does and the report does not tell which."),
+    oneOf: z.literal(true).optional()
+      .describe("Present where the person holds record scopes at several places (units, or the people who report to them), at least one of which reaches the record, and the report does not tell which: 'permissionSets' then lists every set in question. Absent: every set listed reaches it."),
+    scope: z.enum(['company', 'own_and_reports', 'unit', 'unit_and_below', 'org']).optional()
+      .describe("For 'scope' and 'read_missing': which record scope. Absent where the sets bring several and the report does not tell which one reached the record."),
+    rule: z.object({
+      name: z.string().describe('The name of the rule.'),
+      label: z.string().optional().describe('Its label, where it has one and the person asking may read the rule.'),
+      withinRecordCompany: z.literal(true).optional().describe("Present where the rule shares within the record's company only and the person asking may read the rule."),
+    }).optional().describe("For 'sharing_rule': the rule."),
+  }).optional().describe(
+    "Why the record's ownership, default visibility, record scopes and shares, or the record it follows, let the person do it or refuse it. record.decidedBy names the layer the answer stopped at, which can be 'rls' beside a reason: the ownership floor of a write stands there. " +
+    'Absent where something else decided: a row-level security rule of the app, the wall between organizations, an object right, or a check that failed.',
+  ),
+}));
+
 /** The full decision report. */
 export const ExplainDecisionSchema = lazySchema(() => z.object({
   /** The bottom line — would the middleware allow this operation? */
@@ -629,6 +685,18 @@ export const ExplainDecisionSchema = lazySchema(() => z.object({
    */
   records: z.array(ExplainRecordVerdictSchema).optional()
     .describe('Per-record verdicts for a batch request — records[i] answers recordIds[i]; set only when the request carried recordIds.'),
+  /**
+   * [ADR-0117 D6/D7] The companies behind the record's answer. Read-only
+   * output, present only when all of this holds: the request carried a
+   * `recordId`; it explains ANOTHER person; the organization keeps at least two
+   * companies; and the person asking reads the record, its company included. A
+   * person who explains themselves gets the report without it. It is also left
+   * out for a record of another organization than the person's posts apply in,
+   * for an agent that acts for a person, and where the posts, units or
+   * memberships could not be read.
+   */
+  companies: ExplainCompaniesSchema.optional()
+    .describe("The companies behind the record's answer: the record's company, the companies that count for the person and why, and the reason. Set only for a singular record request that explains another person, in an organization with at least two companies, where the asker reads the record and its company. Never set when a person explains themselves, for a record of another organization than the person's posts apply in, for an agent that acts for a person, or where the posts, units or memberships could not be read."),
 }));
 export type ExplainDecision = z.input<typeof ExplainDecisionSchema>;
 /** Post-parse shape of {@link ExplainDecision} — defaults applied, transforms run (ADR-0122). */
