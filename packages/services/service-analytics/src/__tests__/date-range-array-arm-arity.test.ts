@@ -315,3 +315,34 @@ describe('#17124 CONTROL — a two-element window answers exactly as it did befo
     ]);
   });
 });
+
+describe('#47076 — a range whose first day is after its last is REFUSED on every face', () => {
+  const REVERSED: ReadonlyArray<readonly [string, string]> = [
+    ['2026-12-31', '2026-12-01'],
+    ['2026-12-31T00:00:00.000Z', '2026-12-01T00:00:00.000Z'],
+    // The text sorts first; as a time it is an hour later.
+    ['2026-12-01T00:00:00.000-05:00', '2026-12-01T04:00:00.000Z'],
+  ];
+  for (const [faceName, drive] of FACES) {
+    for (const range of REVERSED) {
+      it(`${faceName} refuses ${JSON.stringify(range)} and names both`, async () => {
+        const err = await refusalFrom(() => drive(range));
+        expect(err?.code).toBe('ANALYTICS_DATE_RANGE_UNRECOGNIZED');
+        expect(err?.status).toBe(400);
+        expect(err?.message).toContain(`starts on ${range[0]} and ends on ${range[1]}`);
+      });
+    }
+
+    it(`${faceName} answers a window whose texts sort the wrong way but whose times do not`, async () => {
+      // 10:00Z to 11:00Z of 1 December.
+      const range = ['2026-12-02T00:00:00.000+14:00', '2026-12-01T11:00:00.000Z'];
+      expect(await refusalFrom(() => drive(range))).toBeUndefined();
+    });
+  }
+
+  it('refuses a range that is reversed only once its {date-macro} tokens are read', async () => {
+    const err = await refusalFrom(() => objectqlBounds(['{today}', '{7_days_ago}']));
+    expect(err?.code).toBe('ANALYTICS_DATE_RANGE_UNRECOGNIZED');
+    expect(err?.message).toMatch(/starts on \d{4}-\d{2}-\d{2} and ends on \d{4}-\d{2}-\d{2}/);
+  });
+});

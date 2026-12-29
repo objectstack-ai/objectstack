@@ -45,6 +45,7 @@ import '@objectstack/spec/api';
 import '@objectstack/spec/data';
 
 import { describe, it, expect, vi } from 'vitest';
+import { assertDateRangeOrder } from '@objectstack/core';
 // Loaded at module top, so no clocked case pays the source's first dynamic import
 // (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/objectql';
@@ -655,5 +656,26 @@ describe('#17550 §6 — an unrecognised `compareTo.kind` is refused at the door
         // arriving at this door later.
         const verdict = datasetCompareKindRefusalMessage('nonsense', 'schema').split(' Refused at')[0];
         expect(res.body.message).toContain(verdict);
+    });
+});
+
+describe('#47076 — a range the service refuses because it starts after it ends', () => {
+    it('answers 400 with the service\'s own sentence, both days in it', async () => {
+        const { route, queryDataset } = buildRoute();
+        queryDataset.mockImplementation(async () => { assertDateRangeOrder('2026-12-31', '2026-12-01'); });
+        const res = mockRes();
+        await route.handler({
+            method: 'POST', params: {}, headers: {},
+            body: {
+                dataset: inlineDataset,
+                selection: {
+                    measures: ['revenue'],
+                    timeDimensions: [{ dimension: 'close_date', dateRange: ['2026-12-31', '2026-12-01'] }],
+                },
+            },
+        } as any, res);
+        expect(res.statusCode).toBe(400);
+        expect(res.body.code).toBe('ANALYTICS_DATE_RANGE_UNRECOGNIZED');
+        expect(res.body.message).toContain('starts on 2026-12-31 and ends on 2026-12-01');
     });
 });

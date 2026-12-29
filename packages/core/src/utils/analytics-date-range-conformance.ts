@@ -157,6 +157,16 @@ export const ANALYTICS_DATE_RANGE_NOT_A_WINDOW: readonly (readonly unknown[])[] 
   [null, null],
 ];
 
+/**
+ * [#47076] Two dates whose first is after the last: a window no moment lies in.
+ * Each face used to answer it, with no rows or with wrong balances.
+ */
+export const ANALYTICS_DATE_RANGE_REVERSED: readonly (readonly [string, string])[] = [
+  ['2026-12-31', '2026-12-01'],
+  // Later as a time, though the text sorts first.
+  ['2026-12-01T00:00:00.000-05:00', '2026-12-01T04:00:00.000Z'],
+];
+
 /** The three rolling presets: their window runs through today and stops before tomorrow begins. */
 const ROLLING: readonly DateRangePreset[] = ['last_7_days', 'last_30_days', 'last_90_days'];
 
@@ -296,6 +306,21 @@ export async function analyticsDateRangeConformanceFindings(
       continue;
     }
     judgeRefusal(bad, got.refusal);
+  }
+
+  for (const reversed of ANALYTICS_DATE_RANGE_REVERSED) {
+    const got = await attempt(face, reversed);
+    if ('window' in got) {
+      say(
+        `ANSWERED ${JSON.stringify(reversed)} with [${got.window.start}, ${got.window.end}] instead `
+        + 'of refusing: its first bound is after its last',
+      );
+      continue;
+    }
+    judgeRefusal(reversed, got.refusal);
+    for (const bound of reversed) {
+      if (!got.refusal.message?.includes(bound)) say(`refused ${JSON.stringify(reversed)} without naming ${bound}`);
+    }
   }
 
   if (envelopes.size > 1) {

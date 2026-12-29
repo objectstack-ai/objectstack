@@ -86,7 +86,7 @@ import {
   type DateRangePreset,
 } from '@objectstack/spec/data';
 import type { LoweredDateRangeWindow } from './analytics-date-range-conformance.js';
-import { bucketDateKey, zonedDateStartToUtcMs } from './datetime.js';
+import { bucketDateKey, nextUtcCalendarDay, utcInstantMs, zonedDateStartToUtcMs } from './datetime.js';
 import { resolveFilterToken } from './filter-tokens.js';
 
 /**
@@ -309,6 +309,54 @@ export function analyticsDateRangeUnrecognizedError(input: unknown): Error {
   err.code = 'ANALYTICS_DATE_RANGE_UNRECOGNIZED';
   err.status = 400;
   return err;
+}
+
+/** A bare day starts at most this long before its UTC midnight (UTC+14), and after it (UTC-12). */
+const EARLIEST_DAY_START_MS = 14 * 60 * 60 * 1000;
+const LATEST_DAY_START_MS = 12 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * [#47076] Whether an explicit `[start, end]` window ends before it starts, so
+ * that no moment can lie in it.
+ *
+ * - Two bare days are compared as days.
+ * - Two instants are compared as times: the same evening written with two
+ *   offsets is not reversed, whatever the texts say.
+ * - A bare day beside an instant is a whole day of a calendar this rule is not
+ *   told: which zone reads it depends on the column. It is reversed only when
+ *   it is so in every zone.
+ * - A bound that names neither (a `{date-macro}` token not expanded yet, a text
+ *   that is no date) is not judged here.
+ */
+function isReversedDateRange(start: string, end: string): boolean {
+  const from = utcInstantMs(start);
+  const to = utcInstantMs(end);
+  if (from === null || to === null) return false;
+  const fromDay = nextUtcCalendarDay(start) !== null;
+  const toDay = nextUtcCalendarDay(end) !== null;
+  if (fromDay === toDay) return from > to;
+  return fromDay ? from - EARLIEST_DAY_START_MS > to : from >= to + DAY_MS + LATEST_DAY_START_MS;
+}
+
+/**
+ * [#47076] Refuse a caller's explicit window whose first bound is after its last.
+ *
+ * Such a window used to be answered: no rows where rows are counted, which
+ * reads as "nothing happened", and believable wrong numbers where a balance is
+ * taken at each end. ONE check and ONE sentence for `driver-memory`'s cube face
+ * and every `service-analytics` face. A report shows the sentence to the person
+ * who picked the days, so it names both as they were asked and says what to do.
+ *
+ * @throws `400 ANALYTICS_DATE_RANGE_UNRECOGNIZED`, the envelope of every
+ *   `dateRange` that is not a window.
+ */
+export function assertDateRangeOrder(start: string, end: string): void {
+  if (!isReversedDateRange(start, end)) return;
+  const err = analyticsDateRangeUnrecognizedError([start, end]);
+  err.message = `The date range is the wrong way round: it starts on ${start} and ends on ${end}. `
+    + 'Put the earlier date first. For a single day, use that day as both the start and the end.';
+  throw err;
 }
 
 /**

@@ -349,6 +349,9 @@ same custom-range switch, on by default.
 - **A custom period may name one date.** An end date alone counts everything up to and
   including that day; a start date alone counts everything from that day on. Records with no
   date are left out either way.
+- **The start may not be after the end.** Such a period is refused with a message that names
+  both dates, and the report shows the message instead of numbers. A single day is that day
+  as both the start and the end.
 - **Compare with the previous period** is a switch beside the period chip, not a report key.
   Like the chip's own pick, it belongs to the viewer and is not saved. While it is on and the
   period names a window, the chart is compared with **the window just before it**
