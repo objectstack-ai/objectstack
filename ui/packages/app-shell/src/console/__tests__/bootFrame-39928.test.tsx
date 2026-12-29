@@ -33,6 +33,7 @@ import { zh } from '@object-ui/i18n/locales';
 import { ROUTE_SKELETON_KINDS, skeletonKindForPath, type SkeletonKind } from '../skeletonKindForPath';
 import { LAST_LANDING_KIND_KEY } from '../lastLandingKind';
 import { RouteMetadataSkeleton } from '../ConsoleBootShell';
+import { ObjectOsMark } from '../../chrome/ObjectOsMark';
 import { BOOT_PROGRESS_SLOT, BOOT_STEP, BOOT_WAKING_LINE_MS, bootProgressSlot, markBootProgress } from '../../chrome/LoadingScreen';
 
 // Seeded from this file (happy-dom's `URL` is not node's, so no `new URL(rel, import.meta.url)`).
@@ -262,6 +263,20 @@ describe('the cold frame: the mark and the progress bar (objectstack#39928)', ()
     const mark = frame.querySelector('.bs-mark');
     expect(mark?.tagName.toLowerCase()).toBe('svg');
     expect(frame.textContent).toBe('');
+  });
+
+  it('draws it shape for shape as LoadingScreen does, so React taking over changes no pixel', () => {
+    const shapes = (svg: Element) =>
+      [...svg.children].map((el) => ({
+        tag: el.tagName.toLowerCase(),
+        ...Object.fromEntries([...el.attributes].map((attr) => [attr.name, attr.value])),
+      }));
+    const drawn = drawAt('/home').querySelector('.bs-mark')!;
+    const { container } = render(<ObjectOsMark variant="full" />);
+    const react = container.querySelector('svg')!;
+    expect(shapes(drawn)).toHaveLength(4);
+    expect(shapes(drawn)).toEqual(shapes(react));
+    expect(drawn.getAttribute('viewBox')).toBe(react.getAttribute('viewBox'));
   });
 
   it("draws the deployment's cached logo on the first frame", () => {

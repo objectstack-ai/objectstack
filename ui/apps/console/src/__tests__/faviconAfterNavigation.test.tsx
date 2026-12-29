@@ -188,9 +188,9 @@ describe('environment control', () => {
     expect(getFaviconUrl()).toBe(OPERATOR);
   });
 
-  it('with no operator favicon the shipped link keeps its empty href', async () => {
+  it('with no operator favicon the shipped link keeps the product’s own icon', async () => {
     await boot({ faviconUrl: null });
-    expect(iconHref()).toBe('');
+    expect(iconHref()).toBe('./favicon.svg');
     expect(getFaviconUrl()).toBeUndefined();
   });
 });
@@ -263,13 +263,14 @@ describe('leaving the app shows the operator favicon again (objectui#10379)', ()
     expect(iconHref()).toBe(OPERATOR);
   });
 
-  it('with no operator favicon, leaving restores the empty href the page shipped', async () => {
+  it('with no operator favicon, the tab shows the product’s own icon, and leaving an app restores it', async () => {
     await boot({ faviconUrl: null });
+    expect(iconHref()).toBe('./favicon.svg');
     renderAt('/apps/a');
     goTo('go to app a, page 2');
     expect(iconHref()).toBe(APP_A);
     goTo('leave the apps');
-    expect(iconHref()).toBe('');
+    expect(iconHref()).toBe('./favicon.svg');
   });
 });
 
