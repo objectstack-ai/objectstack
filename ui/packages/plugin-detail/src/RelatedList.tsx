@@ -3417,7 +3417,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
      // Without this, page authors passing `columns: ['status', 'amount']`
      // would see raw values (e.g. `planned`, unformatted numbers).
      const fieldHeader = (key: string, def: any): string =>
-       def?.label || resolveFieldLabel(relatedObjectName, key, def) || key;
+       def?.label || resolveFieldLabel(relatedObjectName, key, key);
      const normalizeColumn = (c: any): any => {
        if (typeof c !== 'string') {
          // Object column: resolve the identity ONCE, then hand the table an

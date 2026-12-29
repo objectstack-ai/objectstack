@@ -55,10 +55,12 @@ const fields = {
       { value: 'running', label: 'Running' },
     ],
   },
+  // A label is optional on a field.
+  note: { type: 'text' },
 };
 
 const rows = [
-  { id: 't1', status: 'planned', extra: 'x' },
+  { id: 't1', status: 'planned', extra: 'x', note: 'Call back' },
   { id: 't2', status: 'running' },
 ];
 
@@ -122,6 +124,12 @@ describe('RelatedList — the spec `label` reaches the adapter as `header` (#535
     unmount();
     renderList(['status']);
     await waitFor(() => expect(headers()).toEqual(['SchemaLabel']));
+  });
+
+  it('shows the name of a field that has no label, in both forms', async () => {
+    renderList(['note', { field: 'note' }]);
+    await waitFor(() => expect(headers()).toEqual(['note', 'note']));
+    expect(screen.getAllByText('Call back')).toHaveLength(2);
   });
 
   it('leaves blank a header authored blank, and one of a column that is no field', async () => {
