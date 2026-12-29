@@ -23,6 +23,8 @@ const KEYED = 'os45981_keyed';
 const BARE = 'os45981_bare';
 const LOGGED = 'os45981_logged';
 const LOG = 'os45981_log';
+const NULLED = 'os45981_nulled';
+const NULL_LOG = 'os45981_null_log';
 const BYPASS = { bypassTenantAudit: true } as never;
 const SILENT = { warn() {}, error() {}, info() {}, debug() {} };
 const refusing = (field: string, code: string) => ({
@@ -45,7 +47,7 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
       let driver: SqlDriver;
       const strict = mode !== '';
       const run = (sql: string) => driver.getKnex().raw(sql);
-      const drop = async () => { for (const table of [T, FILLED, KEYED, BARE, LOGGED, LOG]) await run(`drop table if exists ${table}`); };
+      const drop = async () => { for (const table of [T, FILLED, KEYED, BARE, LOGGED, LOG, NULLED, NULL_LOG]) await run(`drop table if exists ${table}`); };
       const reset = async () => {
         await run(`delete from ${T}`);
         await run(`insert into ${T} (id, title) values ('seed', 'seed')`);
@@ -83,6 +85,9 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
         await run(`create table ${LOG} (id int primary key auto_increment, note varchar(20), parent int not null)`);
         await run(`create table ${LOGGED} (id varchar(20) primary key, parent int not null)`);
         await run(`create trigger os45981_log_it before insert on ${LOGGED} for each row insert into ${LOG} (note) values (new.id)`);
+        await run(`create table ${NULL_LOG} (remote_parent int not null)`);
+        await run(`create table ${NULLED} (id varchar(20) primary key, remote_parent int not null)`);
+        await run(`create trigger os45981_null_it before insert on ${NULLED} for each row insert into ${NULL_LOG} values (null)`);
         const lookup = { type: 'lookup', reference: KEYED };
         const fields = {
           id: { type: 'text' }, title: { type: 'text' }, hits: { type: 'number' }, quantity: { type: 'number' },
@@ -95,6 +100,9 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
           fields: { id: { type: 'text' }, title: { type: 'text' }, organization_id: lookup, parent: lookup, preset: lookup },
         } as never);
         driver.registerExternalObject({ name: LOGGED, external: { remoteName: LOGGED }, fields: { id: { type: 'text' }, parent: lookup } } as never);
+        driver.registerExternalObject({
+          name: NULLED, external: { remoteName: NULLED, columnMap: { remote_parent: 'parent' } }, fields: { id: { type: 'text' }, parent: lookup },
+        } as never);
         driver.registerExternalObject({ name: KEYED, external: { remoteName: KEYED }, fields: { id: { type: 'text' }, title: { type: 'text' } } } as never);
       });
       afterAll(async () => {
@@ -213,6 +221,14 @@ declareDialectCell(MYSQL_CELL, 'a related id its column cannot hold', (cell) => 
           await run(`delete from ${BARE}`);
           await run(`alter table ${BARE} modify remote_parent int not null`);
         }
+      });
+
+      it('an organization the column cannot hold is refused, though the driver stamps it', async () => {
+        await expect(driver.create(BARE, { id: 'a', parent: 2 }, { tenantId: 'org_abc' } as never)).rejects.toMatchObject(refusing('organization_id', 'invalid_number'));
+      });
+
+      it("a null a trigger's own insert writes is no mistake of the caller", async () => {
+        await expect(driver.create(NULLED, { id: 'a', parent: 5 }, BYPASS)).rejects.toMatchObject({ code: 'ER_BAD_NULL_ERROR' });
       });
 
       it("a column a trigger's own insert leaves out is no mistake of the caller", async () => {

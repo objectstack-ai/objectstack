@@ -369,10 +369,11 @@ export function writeValueRefusal(
   }
 
   // [#45981] The engine reads the column of a refused null, but it cannot tell which
-  // field has a remote name of its own. One that has none keeps the engine's words.
+  // field has a remote name of its own. One that has none keeps the engine's words. A null
+  // this write did not send is a trigger's own, and stays the fault it was.
   if (code === 'ER_BAD_NULL_ERROR') {
     const column = /Column '([^']+)' cannot be null\s*$/.exec(message)?.[1];
-    if (column === undefined || !written.has(column)) return undefined;
+    if (column === undefined || !rows.some((row) => row?.[column] === null)) return undefined;
     const field = fieldOf(column);
     return field === undefined || field === column ? undefined : refuse([column], REQUIRED_REASON);
   }

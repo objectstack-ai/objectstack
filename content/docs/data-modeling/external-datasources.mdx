@@ -174,8 +174,9 @@ leaves out such a column, where it has no default, holds 0 as well. For a record
 a `lookup`, that is another record. Such a write is refused with `400 VALIDATION_FAILED` and the
 field, and nothing is written. Other number fields store what MySQL stores. If a `BEFORE` trigger of
 the remote table fills in the `lookup`, it still does in strict mode. Without strict mode the write
-is refused before the trigger runs: send the value, or make the column nullable. A changed column
-counts without a reconnect: before such a refusal, the driver reads the catalog again when its
+is refused before the trigger runs: send the value, or make the column nullable. A view, and a table
+whose engine has no transactions, count as not strict under `STRICT_TRANS_TABLES` alone. A changed
+column counts without a reconnect: before such a refusal, the driver reads the catalog again when its
 reading is ten seconds old or older.
 
 **A value you write that the remote table refuses is a client error on every database.** A
