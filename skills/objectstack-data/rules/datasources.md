@@ -36,6 +36,7 @@ ObjectSchema.create({
 });
 ```
 
+- ❌ `field.columnName` does not exist on any object: a parse error.
 - **Walled posture (`OS_TENANCY_POSTURE=isolated`): every external
   object states its organization scope** — its own `organization_id` field (or
   `columnMap` onto it), `tenancy: { enabled: false }` (shared), or
@@ -52,12 +53,15 @@ A declared datasource connects at boot when it is **external**
 be connected fails the boot, and a query against a mapped object throws.
 
 A `default: true` rule makes its datasource the primary database. A database
-the operator names (`--database-url`, `OS_DATABASE_URL`, `DATABASE_URL`,
-`os dev --fresh`) replaces **that rule's datasource only**, in every command:
-its objects, platform ones included, live in the named database. An object placed by name (its `datasource`; a `namespace`, `package`
+the operator names (`--database`, `--database-url`, `OS_DATABASE_URL`,
+`DATABASE_URL`, `TURSO_DATABASE_URL`, `os dev --fresh`) replaces **that rule's
+datasource only**, in every command: its objects, platform ones included,
+live in the named database, and records already in the datasource are not
+moved. An object placed by name (its `datasource`; a `namespace`, `package`
 or `objectPattern` rule) stays put; when every object is, the command stops.
-To stay on the declared datasource, name no database: unset a host's
-`DATABASE_URL`.
+To stay on the declared datasource, name its own database in the URL (a
+production `os serve` whose config brings its own plugins is refused without
+`OS_DATABASE_URL`), or name no database: unset a host's `DATABASE_URL`.
 
 ## Credentials — fail-closed
 

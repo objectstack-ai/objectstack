@@ -1875,18 +1875,19 @@ export const CEILINGS = new Map([
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42350 / 4)
   ['skills/objectstack-data/references/data-hooks.md', 10588],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
-  // 908 -> 978 (#46674): one paragraph says what a database the operator names
-  // (`--database-url`, `OS_DATABASE_URL`, `DATABASE_URL`, `os dev --fresh`) does to a stack
-  // that declares its own: it replaces the datasource of the `default: true` rule only,
-  // objects placed by name stay, the command stops when every object is placed by name, and
-  // the way back is to name no database. The skill said none of it, so a model told an owner
-  // their records were in the declared datasource. Raise path the standing ruling
-  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST: the
-  // numbered auto-connect list folded into one sentence, the `schemaMode` table folded into
-  // three lines, and the `field.columnName` bullet (its parse error names `external.columnMap`).
-  // 3631 -> 3911 bytes (+280), the measured remainder, pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/rules/datasources.md) / 4) == ceil(3911 / 4)
-  ['skills/objectstack-data/rules/datasources.md', 978],
+  // 908 -> 1052 (#46674): one paragraph says what a database the operator names (the two
+  // flags, the three variables, `os dev --fresh`) does to a stack that declares its own: it
+  // replaces the datasource of the `default: true` rule only, records already there are not
+  // moved, objects placed by name stay, the command stops when every object is placed by
+  // name, and the two ways back (name the datasource's own database, which a production
+  // `os serve` with its own plugins needs; or name no database). The skill said none of it,
+  // so a model told an owner their records were in the declared datasource. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST: the numbered auto-connect list folded into one sentence, the `schemaMode`
+  // table folded into three lines, and the `field.columnName` bullet cut to one line (the
+  // rule stays). 3631 -> 4206 bytes (+575), the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/datasources.md) / 4) == ceil(4206 / 4)
+  ['skills/objectstack-data/rules/datasources.md', 1052],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
   // (the two `tree` rows) and PR #16369 (the ASCII decision tree deleted)
   // both merged. Lowering to the landed count is the ratchet's ordinary
