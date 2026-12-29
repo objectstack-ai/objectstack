@@ -96,7 +96,7 @@ function declareServer(label: string, server: Server): void {
           ['deleteMany', (options: never) => driver.deleteMany(UUIDS, { where } as never, options)],
         ] as const) {
           expect(await caught(() => call(BYPASS)), `${door} ${id}`).toMatchObject(refusedFilter);
-          expect(await caught(() => driver.getKnex().transaction((transaction) => call({ bypassTenantAudit: true, transaction } as never))), `${door} ${id} in a transaction`)
+          expect(await caught(() => driver.getKnex().transaction(async (transaction) => { await call({ bypassTenantAudit: true, transaction } as never); })), `${door} ${id} in a transaction`)
             .toMatchObject(refusedFilter);
         }
         // The doors that take an id: 400 on each server, in the code its reading has.

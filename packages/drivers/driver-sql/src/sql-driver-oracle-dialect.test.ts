@@ -316,10 +316,12 @@ const UUID_2_HEX = '7C9E6679742540DE944BE07FC1F90AE7';
  * An Oracle driver whose catalog read is answered from `catalog` (remote
  * table → its RAW(16) columns; a missing entry throws, as a failed read), and
  * whose statements are captured instead of sent: `_query` records the SQL
- * and bindings and answers `respond(obj)` as the rows.
+ * and bindings and answers `respond(obj)` as the rows. The catalog read of the
+ * column types before a write ([#46598]) is counted apart, and answers nothing.
  */
 class OracleUuidProbe extends SqlDriver {
   catalogReads: string[] = [];
+  typeReads = 0;
   sent: Array<{ sql: string; bindings: unknown[] }> = [];
   respond: (obj: { sql: string; method?: string }) => unknown[] = () => [];
   constructor(private readonly catalog: Record<string, string[]>) {
@@ -347,8 +349,10 @@ class OracleUuidProbe extends SqlDriver {
     client.acquireConnection = async () => ({});
     client.releaseConnection = async () => undefined;
     client._query = async (_conn: unknown, obj: any) => {
-      this.sent.push({ sql: obj.sql, bindings: obj.bindings });
-      obj.response = this.respond(obj);
+      const types = /all_tab_columns/.test(obj.sql);
+      if (types) this.typeReads += 1;
+      else this.sent.push({ sql: obj.sql, bindings: obj.bindings });
+      obj.response = types ? [] : this.respond(obj);
       obj.rowsAffected = 1;
       return obj;
     };

@@ -359,7 +359,8 @@ describe('the rule for a written row, with no server', () => {
   it('judges a key alone: another number field is a quantity', async () => {
     const { host, raw } = mssql('int');
     await expect(assertExactRowKeys(host, ORDERS, [{ parent: '7', total: '' }, null])).resolves.toBeUndefined();
-    expect(raw).not.toHaveBeenCalled();
+    // [#46598] A write reads the types once, for what the server may refuse.
+    expect(raw).toHaveBeenCalledTimes(1);
   });
 
   it('judges a long run of digits in linear time', async () => {
