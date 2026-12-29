@@ -21,8 +21,11 @@ export const entry: SemanticMigration = {
     + '(record.start_at + record.end_at > 5), a date field ordered against a length of time (record.start_at > '
     + 'duration(\'1h\')). It is the shape behind a guard or in a branch too (record.done && now() - record.start_at < '
     + 'now()): no row that reaches the operator gets an answer, but a condition where &&, || or ? : decided '
-    + 'without that operator answered on those rows until now. So is a label joined to a number (\'Due \' + record.due '
-    + '+ \' \' + record.amount). Not the shape: a length of time against a length of time (now() - record.start_at > '
+    + 'without that operator answered on those rows until now. So is a label that reads a date field, joined to a number (\'Due \' + record.due '
+    + '+ \' \' + record.amount). One shape is refused though some rows answered it: a ? : whose branches are '
+    + 'both dates, one of them a sum, plus or minus a length of time ((record.done ? record.start_at + '
+    + 'record.end_at : record.start_at) + duration(\'1h\')); a row that holds the date as an instant answered in the '
+    + 'other branch. Not the shape: a length of time against a length of time (now() - record.start_at > '
     + 'duration(\'24h\')), a date against a date, equality and in, or an operand whose type is not known (dyn(...), '
     + 'a flow variable, a lookup)',
   replacement:
@@ -31,7 +34,8 @@ export const entry: SemanticMigration = {
     + 'addDays(now(), -1). In a label, write the number as text: string(record.amount). At a sharing rule, which lowers no function call, compare the field itself with a date '
     + 'written as text (record.start_at > \'2026-01-01T00:00:00Z\')',
   reason:
-    'CEL has no operation for the pairing, so the expression faults on every row that reaches it (no such overload), '
+    'CEL has no operation for the pairing, so the expression faults on every row that reaches it (no such overload; '
+    + 'the one exception is named above), '
     + 'whether the row holds the date as text, as an instant or as null. A formula field reads null, a fail-closed '
     + 'rule refuses every write, an advisory rule is skipped, and a flow condition fails the run. The type check '
     + 'refused a date against a number and arithmetic on a date\'s text, and stopped there, so these passed os '

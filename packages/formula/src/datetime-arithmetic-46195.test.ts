@@ -97,6 +97,16 @@ describe('#46195 the check and the engine, one table', () => {
     expect(CELLS.filter((c) => EQUALITIES.includes(c.operator) && mismatched(c)).map((c) => c.source)).toEqual([]);
   });
 
+  it('refuses one shape a row holding a `Date` answers: two date branches, one of them a sum, beside a length of time', () => {
+    for (const operator of ['+', '-']) {
+      const source = `(record.done ? record.start_at + record.end_at : record.start_at) ${operator} duration('1h')`;
+      expect(evaluate(source, { ...DATE_ROW, done: false }), source).toMatchObject({ ok: true });
+      expect(evaluate(source, DATE_ROW).ok, source).toBe(false);
+      for (const done of [true, false]) expect(evaluate(source, { ...TEXT_ROW, done }).ok, source).toBe(false);
+      expect(codes(source, RECORD, 'value'), source).toEqual(['date-operand-mismatch']);
+    }
+  });
+
   it('answers with one finding', () => {
     expect(CELLS.filter((c) => mismatched(c) && c.found.length !== 1).map((c) => c.source)).toEqual([]);
   });
