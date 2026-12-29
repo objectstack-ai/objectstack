@@ -4314,6 +4314,8 @@ const ja = {
       allApps: 'すべてのアプリ',
       empty: '利用できるアプリはまだ設定されていません',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'ホームをカスタマイズ',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'まず何から始めますか？',
@@ -4548,6 +4550,7 @@ const ja = {
       productHome: "{{product}} ホーム",
       addApp: 'アプリを追加',
       areasOf: '{{app}} のエリア',
+      lastPage: '前回:「{{page}}」',
     },
     activityFeed: {
       title: "最近の活動",

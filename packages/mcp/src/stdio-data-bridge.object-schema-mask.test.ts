@@ -215,6 +215,33 @@ describe('[ADR-0106] stdio describe_object / list_objects / validate_expression 
   }
 });
 
+// [#46630] The tool gives the save's option-label refusal, which names the field
+// and the stored value. A caller not served the field gets neither.
+describe('[ADR-0106] validate_expression names no option of a field the caller is not served', () => {
+  const MASKED = OBJECT_SCHEMA_MASK_CASES.find((c) => c.expect.kind === 'fields' && c.expect.absent.includes('salary_grade'))!;
+  const judgedBy = (testCase: ObjectSchemaMaskCase | undefined, site: string) =>
+    underDeployment(testCase, async () => {
+      const session = await connectBridge(testCase);
+      try {
+        return await session.call('validate_expression', { objectName: OBJECT, expression: "record.salary_grade == 'Band A'", site });
+      } finally {
+        await session.close();
+      }
+    });
+
+  for (const site of ['validation', 'flow_condition']) {
+    it(`site ${site}`, async () => {
+      const served = await judgedBy(undefined, site);
+      expect(served.json.ok).toBe(false);
+      expect(served.text).toContain('band_a');
+
+      const masked = await judgedBy(MASKED, site);
+      expect(masked.json.inScope.fields).not.toContain('salary_grade');
+      expect(masked.text).not.toMatch(/band_a|band_b|Band B|option-label/);
+    });
+  }
+});
+
 describe('[decision 6840464379] an unreadable object its owner opens through a schemaReadDelegate', () => {
   const UNREADABLE = OBJECT_SCHEMA_MASK_CASES.find((c) => c.id === 'unreadable-object/absent')!;
   const caseWith = (readable: readonly string[]): ObjectSchemaMaskCase => ({ ...UNREADABLE, readable });

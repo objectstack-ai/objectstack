@@ -66,6 +66,7 @@ import {
 import { FileText, Pencil, RotateCw } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
+import { RememberedPageFallback } from '../components/RememberedPageFallback.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { useBundledItem } from '../providers/bundledReads.js';
 import { RouteMetadataSkeleton } from '../console/ConsoleBootShell.js';
@@ -516,17 +517,19 @@ export function PageView() {
       return <RouteMetadataSkeleton kind="page" testId="page-loading" />;
     }
     return (
-      <div className="h-full flex items-center justify-center p-8">
-        <Empty>
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
-            <FileText className="h-6 w-6 text-muted-foreground" />
-          </div>
-          <EmptyTitle>{t('empty.pageNotFound')}</EmptyTitle>
-          <EmptyDescription>
-            {t('empty.pageNotFoundDescription', { name: pageName })}
-          </EmptyDescription>
-        </Empty>
-      </div>
+      <RememberedPageFallback>
+        <div className="h-full flex items-center justify-center p-8">
+          <Empty>
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-muted">
+              <FileText className="h-6 w-6 text-muted-foreground" />
+            </div>
+            <EmptyTitle>{t('empty.pageNotFound')}</EmptyTitle>
+            <EmptyDescription>
+              {t('empty.pageNotFoundDescription', { name: pageName })}
+            </EmptyDescription>
+          </Empty>
+        </div>
+      </RememberedPageFallback>
     );
   }
 

@@ -4312,6 +4312,8 @@ const de = {
       allApps: 'Alle Apps',
       empty: 'Für Sie wurden noch keine Apps eingerichtet',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Startseite anpassen',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'Womit möchten Sie beginnen?',
@@ -4546,6 +4548,7 @@ const de = {
       productHome: "{{product}} Startseite",
       addApp: 'App hinzufügen',
       areasOf: 'Bereiche von {{app}}',
+      lastPage: 'Zuletzt bei „{{page}}“',
     },
     activityFeed: {
       title: "Letzte Aktivitäten",

@@ -32,6 +32,7 @@ import { useMetadata } from '../../providers/MetadataProvider.js';
 import { objectHostAppSegment, type ObjectHostApp } from '../../utils/objectHostApp.js';
 import { timeAgo } from '../../utils/relativeTime.js';
 import { getIcon } from '../../utils/getIcon.js';
+import { readObjectsByName } from '../../hooks/useObjectPresence.js';
 
 export type TFn = (key: string, opts?: any) => string;
 
@@ -561,14 +562,46 @@ function approvalTitle(r: PendingApprovalRequest): string {
  * "Recently accessed" and "Activity feed" columns (objectui#12604): a 15 px /
  * 600 heading, 8 px above a bordered card.
  */
-function HomeSection({ title, testId, children }: { title: string; testId: string; children: React.ReactNode }) {
+function HomeSection({
+  title,
+  testId,
+  action,
+  children,
+}: {
+  title: string;
+  testId: string;
+  /** A link drawn at the end of the heading line; the section then fills its cell's height. */
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  if (action === undefined) {
+    return (
+      <section className="min-w-0" data-testid={testId}>
+        <h2 className="mb-2 text-sm font-medium tracking-tight">{title}</h2>
+        {children}
+      </section>
+    );
+  }
   return (
-    <section className="min-w-0" data-testid={testId}>
-      <h2 className="mb-2 text-sm font-medium tracking-tight">{title}</h2>
+    <section className="flex min-w-0 flex-col" data-testid={testId}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium tracking-tight">{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
   );
 }
+
+/** How many rows each of the two paired cards lists, so the two are as tall as each other. */
+export const PAIRED_ROWS = 5;
+
+/**
+ * One row of the activity feed or of Recent where the two stand side by side
+ * (objectstack#46560): a tile, one line of text and one muted line under it.
+ * Both cards draw this row, so their rows line up across the gap.
+ */
+const PAIRED_ROW = 'flex h-14 w-full items-center gap-2.5 px-3 py-2 text-start text-sm leading-snug';
 
 /**
  * The kind icon of a "Recently accessed" row (objectui#12604): a record draws
@@ -632,7 +665,10 @@ export function HomeContinue({
   t,
   labelOf,
   describe,
+  paired = false,
 }: {
+  /** Drawn beside the activity feed: its rows and height are the feed card's. */
+  paired?: boolean;
   items: RecentItem[];
   onOpen: (href: string) => void;
   t: TFn;
@@ -641,14 +677,14 @@ export function HomeContinue({
 }) {
   const displayLocale = useDisplayLocale();
   return (
-    <HomeSection title={t('home.recentApps.title', { defaultValue: 'Recent' })} testId="home-recent">
+    <HomeSection title={t('home.recentApps.title', { defaultValue: 'Recent' })} testId="home-recent" action={paired ? null : undefined}>
       {items.length === 0 ? (
         <p className="flex h-10 items-center rounded-lg border border-border bg-card px-3 text-xs text-muted-foreground">
           {t('home.continueEmpty', { defaultValue: 'Items you open will show up here.' })}
         </p>
       ) : (
-        <ul className="overflow-hidden rounded-lg border border-border bg-card">
-          {items.map((it) => {
+        <ul className={cn('overflow-hidden rounded-lg border border-border bg-card', paired && 'flex-1')}>
+          {(paired ? items.slice(0, PAIRED_ROWS) : items).map((it) => {
             const { context, app, icon, color, object } = describe(it);
             const Icon = icon ? getIcon(icon) : RECENT_ICON[it.type] || FileText;
             const trail = [context, app, timeAgo(it.visitedAt, displayLocale)].filter(Boolean).join(' · ');
@@ -659,7 +695,10 @@ export function HomeContinue({
                   onClick={() => onOpen(it.href)}
                   data-testid="home-recent-row"
                   data-recent-type={it.type}
-                  className="flex h-10 w-full items-center gap-2.5 px-3 text-start text-sm transition-colors hover:bg-muted/60 max-sm:h-11"
+                  className={cn(
+                    'transition-colors hover:bg-muted/60',
+                    paired ? PAIRED_ROW : 'flex h-10 w-full items-center gap-2.5 px-3 text-start text-sm max-sm:h-11',
+                  )}
                 >
                   {/* objectstack#36141 — the menu's rule: an object row is its
                       object's tile, every other row the neutral tile. */}
@@ -670,10 +709,19 @@ export function HomeContinue({
                       <NeutralIconTile glyph={Icon} size="md" />
                     )}
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{labelOf(it)}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground" data-testid="home-recent-trail">
-                    {trail}
+                  <span className={cn('min-w-0 flex-1', !paired && 'truncate')}>
+                    {paired ? <span className="block truncate">{labelOf(it)}</span> : labelOf(it)}
+                    {paired && (
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground" data-testid="home-recent-trail">
+                        {trail}
+                      </span>
+                    )}
                   </span>
+                  {!paired && (
+                    <span className="shrink-0 text-xs text-muted-foreground" data-testid="home-recent-trail">
+                      {trail}
+                    </span>
+                  )}
                 </button>
               </li>
             );
@@ -726,11 +774,11 @@ export function HomeContinue({
  * markup here. A line that does not name its record names it first, by its
  * title (objectstack#44765), which leads to the record.
  */
-function HomeActivityLine({ item }: { item: ActivityItem }) {
+function HomeActivityLine({ item, oneLine = false }: { item: ActivityItem; oneLine?: boolean }) {
   const { title, what } = useActivityLineParts(item);
   const whole = title ? `${title}${RECORD_TITLE_SEPARATOR}${what}` : what;
   return (
-    <p className="line-clamp-3 whitespace-pre-line break-words" title={`${item.user} ${whole}`} data-testid="home-activity-line">
+    <p className={oneLine ? 'truncate' : 'line-clamp-3 whitespace-pre-line break-words'} title={`${item.user} ${whole}`} data-testid="home-activity-line">
       <span className="font-medium">{item.user}</span>{' '}
       <span className="text-muted-foreground" data-testid="home-activity-what">
         {title && (
@@ -772,14 +820,56 @@ function HomeActivityRecordTitle({ item, title }: { item: ActivityItem; title: s
   );
 }
 
-export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFeedReading; onViewAll: () => void; t: TFn }) {
+/** The tile of the object an activity row is about, as the menu draws that object. */
+function ActivityObjectTile({ objectName }: { objectName: string }) {
+  const metadata = useMetadata();
+  const objects = readObjectsByName(metadata, [objectName]) as Array<{ name?: unknown; icon?: unknown; color?: unknown } | null | undefined>;
+  const def = objects.find((o) => o?.name === objectName);
+  const icon = typeof def?.icon === 'string' && def.icon !== '' ? def.icon : undefined;
+  return (
+    <span className="inline-flex shrink-0" data-testid="home-activity-icon" data-icon={icon}>
+      <ObjectIconTile glyph={icon ? getIcon(icon) : Database} color={typeof def?.color === 'string' ? def.color : undefined} size="md" />
+    </span>
+  );
+}
+
+export function HomeActivity({
+  activity,
+  onViewAll,
+  t,
+  paired = false,
+}: {
+  activity: ActivityFeedReading;
+  onViewAll: () => void;
+  t: TFn;
+  /** Drawn beside Recent: its rows are Recent's, and 「View all」 is on the heading line. */
+  paired?: boolean;
+}) {
   // The display locale, as `HomeActionCenter` above (objectui#10668).
   const displayLocale = useDisplayLocale();
   if (!activity.readable) return null;
   const items = activity.value;
+  const viewAll = (
+    <button
+      type="button"
+      onClick={onViewAll}
+      className={cn(
+        'inline-flex items-center gap-1 text-xs text-primary hover:underline',
+        paired ? '-my-1 py-1' : 'h-10 max-sm:min-h-11',
+      )}
+      data-testid="home-activity-view-all"
+    >
+      {t('layout.activityFeed.viewAll', { defaultValue: 'View all activity' })}
+      <ArrowRight className="h-3 w-3" />
+    </button>
+  );
   return (
-    <HomeSection title={t('sidebar.activityFeed', { defaultValue: 'Activity feed' })} testId="home-activity">
-      <div className="overflow-hidden rounded-lg border border-border bg-card">
+    <HomeSection
+      title={t('sidebar.activityFeed', { defaultValue: 'Activity feed' })}
+      testId="home-activity"
+      action={paired ? viewAll : undefined}
+    >
+      <div className={cn('overflow-hidden rounded-lg border border-border bg-card', paired && 'flex-1')}>
         {/* Beside the list, not only in place of it, as on the action centre. */}
         {activity.status !== 'ready' && (
           <div
@@ -817,6 +907,22 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
               {t('layout.activityFeed.empty', { defaultValue: 'No recent activity' })}
             </p>
           )
+        ) : paired ? (
+          <ul>
+            {items.slice(0, PAIRED_ROWS).map((a) => (
+              <li key={a.id} className="border-t border-border first:border-t-0" data-testid="home-activity-row">
+                <div className={PAIRED_ROW}>
+                  <ActivityObjectTile objectName={a.objectName} />
+                  <div className="min-w-0 flex-1">
+                    <HomeActivityLine item={a} oneLine />
+                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                      <ActivityObjectLabel objectName={a.objectName} /> · {timeAgo(a.timestamp, displayLocale)}
+                    </div>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
         ) : (
           <ul>
             {items.slice(0, 5).map((a) => (
@@ -829,17 +935,7 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
             ))}
           </ul>
         )}
-        <div className="border-t border-border px-3">
-          <button
-            type="button"
-            onClick={onViewAll}
-            className="inline-flex h-10 items-center gap-1 text-xs text-primary hover:underline max-sm:min-h-11"
-            data-testid="home-activity-view-all"
-          >
-            {t('layout.activityFeed.viewAll', { defaultValue: 'View all activity' })}
-            <ArrowRight className="h-3 w-3" />
-          </button>
-        </div>
+        {!paired && <div className="border-t border-border px-3">{viewAll}</div>}
       </div>
     </HomeSection>
   );

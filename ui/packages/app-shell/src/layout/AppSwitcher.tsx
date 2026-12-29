@@ -56,7 +56,7 @@ import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { useHomePath } from '../hooks/useHomePath.js';
 import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { SETUP_APP_NAME, SETUP_APP_PACKAGE_ID } from '../console/ConsoleShell.js';
-import { workbenchFirst } from '../console/workbenchApp.js';
+import { isSwitchedOn, workbenchFirst } from '../console/workbenchApp.js';
 import { GO_HOME_SHORTCUT, shortcutKeycaps } from '../chrome/advertisedShortcuts.js';
 import { isSingleAppSwitcherHidden } from '../runtime-config.js';
 import { AppMark } from './AppMark.js';
@@ -144,7 +144,7 @@ export function AppSwitcher({
   // ADR-0048 (A) — route segment may be a package id; match by it (name fallback).
   // Among every app the route opens, the ones the menu does not offer included,
   // so a key read back here names the app it was made for (objectstack#43614).
-  const activeApp = matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName) || activeApps[0];
+  const activeApp = matchAppBySegment(apps.filter(isSwitchedOn), activeAppName) || activeApps[0];
 
   const published = useOpenAppAreas();
   const areaNavigation = useAreaNavigation();

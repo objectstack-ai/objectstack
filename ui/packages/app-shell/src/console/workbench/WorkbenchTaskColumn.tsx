@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The workbench home's 「My tasks」 column: the first of the today section's
- * three columns, beside 「Awaiting approval」 and 「Notifications」, in the same
- * card (`WorkColumn`).
+ * The workbench home's 「My tasks」 card, the block `workbench:tasks`: the card
+ * 「Awaiting approval」 and 「Notifications」 are (`WorkColumn`). The default home
+ * page does not name it; an override of the page may (objectstack#46560).
  *
  * It lists the open tasks assigned to the person — the platform's `sys_task`,
  * read with the filter of its `assigned_to_me` list view (assignee = me, status
@@ -25,7 +25,7 @@
  * @module
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, SquareCheck } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
@@ -35,6 +35,7 @@ import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useDataInvalidation } from '@object-ui/react';
 import { useAdapter } from '../../providers/AdapterProvider.js';
+import { useHeldAnswer } from '../../hooks/useHeldAnswer.js';
 import type { HomeInboxStatus } from '../../hooks/useHomeInbox.js';
 import { timeAgo } from '../../utils/relativeTime.js';
 import { ColumnBody, MY_WORK_ROWS, WorkColumn, type TFn } from '../home/HomeRail.js';
@@ -112,6 +113,10 @@ function toTaskRow(raw: unknown): WorkbenchTaskRow | null {
   return { id: String(id), title, ...(dueAt ? { dueAt } : {}) };
 }
 
+type TasksAnswer = Pick<WorkbenchTasksReading, 'rows' | 'total' | 'status'>;
+
+const NOT_ANSWERED: TasksAnswer = { rows: [], total: 0, status: 'loading' };
+
 /**
  * The open tasks assigned to the signed-in person. Re-reads when `sys_task`
  * changes through the console; a re-read that fails keeps the rows it had and
@@ -138,12 +143,12 @@ export function useWorkbenchTasks({ read = true }: { read?: boolean } = {}): Wor
   }).allowed;
   const changed = useDataInvalidation(WORKBENCH_TASK_OBJECT);
   // `loading` until the first answer; a re-read keeps the last answer on show
-  // and its status until it settles.
-  const [state, setState] = useState<Pick<WorkbenchTasksReading, 'rows' | 'total' | 'status'>>({
-    rows: [],
-    total: 0,
-    status: 'loading',
-  });
+  // and its status until it settles. A return to the home is a re-read too: it
+  // starts from the answer the last visit drew (objectstack#46560).
+  const heldAnswer = useHeldAnswer<TasksAnswer>('workbench-tasks');
+  const heldRef = useRef(heldAnswer);
+  heldRef.current = heldAnswer;
+  const [state, setState] = useState<TasksAnswer>(() => (read ? heldAnswer.get() : undefined) ?? NOT_ANSWERED);
 
   useEffect(() => {
     if (!read || !readable || !userId || typeof dataSource?.find !== 'function') return;
@@ -165,7 +170,9 @@ export function useWorkbenchTasks({ read = true }: { read?: boolean } = {}): Wor
           data.map(toTaskRow).filter((r): r is WorkbenchTaskRow => r !== null),
         );
         const total = typeof res?.total === 'number' && res.total >= rows.length ? res.total : rows.length;
-        setState({ rows, total, status: 'ready' });
+        const answer: TasksAnswer = { rows, total, status: 'ready' };
+        heldRef.current.set(answer);
+        setState(answer);
       },
       () => {
         if (!live) return;

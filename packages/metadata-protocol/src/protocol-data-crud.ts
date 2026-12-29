@@ -37,6 +37,7 @@ import {
     storedMetadataBodyProjection,
     storedMetadataHashEvaluateRefusal,
 } from './metadata-redaction.js';
+import { blankAsNullColumns, blankStorageForm } from '@objectstack/core';
 import { CLONE_STRIP_FIELDS } from './protocol-write-constants.js';
 import { projectionFieldsValue } from './protocol-list-query-params.js';
 import { assertQueryReadRows, planQueryReadWindow, resolveQueryReadLimits } from '@objectstack/types';
@@ -1104,6 +1105,7 @@ export class ProtocolDataCrudFacet {
         const data: Record<string, any> = { ...source };
         for (const f of CLONE_STRIP_FIELDS) delete data[f];
         const fields: Record<string, any> = schema?.fields || {};
+        const blanks = blankAsNullColumns(schema);
         for (const [name, def] of Object.entries(fields)) {
             if (!def) continue;
             // Engine-/automation-owned values: injected system/audit columns,
@@ -1115,17 +1117,27 @@ export class ProtocolDataCrudFacet {
                 delete data[name];
                 continue;
             }
-            // [#29200] A read-only column the source left EMPTY is not carried
-            // into the insert. Carried, it reached `engine.insert`'s strip as a
-            // present key and was reported in `droppedFields` (and the
-            // `X-ObjectStack-Dropped-Fields` header) although neither the caller
-            // nor the source supplied a value. Leaving it out stores the same
-            // row: the strip would have taken it from a non-system caller, and
-            // the insert's defaults treat an explicit `null` exactly as an
-            // omitted key. A read-only column that HOLDS a value is still
-            // carried, stripped and reported (#15703), and so is one the caller
-            // sets through `overrides`, which are applied below.
-            if ((def as any).readonly && data[name] == null) delete data[name];
+            // [#29200/#46622] A column the source left EMPTY is not carried into
+            // the insert: a clone is judged as the create the caller could have
+            // sent, and nobody supplied a value here. Carried as a present key,
+            // an empty column was refused by field permissions when the caller
+            // may not edit it, and a read-only one was reported in
+            // `droppedFields` (and the `X-ObjectStack-Dropped-Fields` header).
+            // The insert's defaults treat an explicit `null` exactly as an
+            // omitted key, so leaving it out stores the same row (but for a
+            // column whose database default no field declares any more: it
+            // takes that default, as on a create that omits it).
+            //
+            // EMPTY is the write door's own reading: `null`, or a blank that
+            // door stores as `null` (a list-valued column's `[]` from a row
+            // written before that rule). A text `''`, `0` and `false` are values:
+            // left out, `''` would become `null`, which a rule can refuse.
+            //
+            // A column that HOLDS a value is still carried and judged: refused
+            // when the caller may not edit it, stripped and reported when it is
+            // read-only (#15703). So is one the caller names in `overrides`,
+            // `null` included; those are applied below.
+            if ((blankStorageForm(data[name], blanks.get(name)) ?? null) === null) delete data[name];
         }
         // Caller overrides win (new name, cleared unique field, reset status…).
         // Each override is set as the row's own column, so a column the object
