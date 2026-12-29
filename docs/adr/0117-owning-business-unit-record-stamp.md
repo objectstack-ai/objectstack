@@ -777,7 +777,7 @@ unit 档用户眼前抹掉。因此：
 > 每个岗位管到哪几家公司（[#44093](https://github.com/objectstack-ai/objectstack/issues/44093)）；权限集的 `company` 范围（[#44094](https://github.com/objectstack-ai/objectstack/issues/44094)）；
 > 对象默认里的「本公司」（[#46270](https://github.com/objectstack-ai/objectstack/issues/46270)，由 [#46495](https://github.com/objectstack-ai/objectstack/pull/46495)、[#46670](https://github.com/objectstack-ai/objectstack/pull/46670)、[#46719](https://github.com/objectstack-ai/objectstack/pull/46719)）；
 > 按岗位找审批人（[#44096](https://github.com/objectstack-ai/objectstack/issues/44096)，由 [#46393](https://github.com/objectstack-ai/objectstack/pull/46393)）；新建和转公司时的公司限制（[#46272](https://github.com/objectstack-ai/objectstack/issues/46272)，由 [#46513](https://github.com/objectstack-ai/objectstack/pull/46513)）；
-> 按岗位共享的规则的选项，服务端一半（[#46271](https://github.com/objectstack-ai/objectstack/issues/46271) 的第一部分，由 [#46395](https://github.com/objectstack-ai/objectstack/pull/46395)），它在「设置」里的表单还没有落地。
+> 按岗位共享的规则的选项（[#46271](https://github.com/objectstack-ai/objectstack/issues/46271)，由 [#46395](https://github.com/objectstack-ai/objectstack/pull/46395)、[#46590](https://github.com/objectstack-ai/objectstack/pull/46590)、[#46826](https://github.com/objectstack-ai/objectstack/pull/46826)）。
 > 表里其余各行不在这条注记里。表里「**提议**，维护者看过，还没有答复」一格照文首同日的修订读。
 
 ## 未决问题
