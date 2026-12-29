@@ -179,6 +179,7 @@ describe('which receivers are read', () => {
     ['a handle declared twice', "let t = ctx.api.object('t'); t = new Map(); t.get(1);"],
     ['a Map', "const seen = new Map(); seen.get(1); await ctx.api.object('t').find();"],
     ['a member the body sets itself', "const t = ctx.api.object('t'); t.get = (id) => t.findOne({ where: { id } }); await t.get(1);"],
+    ['an api the body sets itself', "ctx.api = mine; await ctx.api.findOne('t'); await ctx.api.object('t').get(1);"],
     ['sudo()', "await ctx.api.sudo().object('t').findOne({ id });"],
     ['withRunAs', "await withRunAs(ctx, 'system').object('t').findOne();"],
     ['a handle of sudo()', "const sys = ctx.api.sudo(); await sys.object('t').get(1);"],

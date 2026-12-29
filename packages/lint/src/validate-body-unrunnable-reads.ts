@@ -52,7 +52,7 @@
  * `ctx.api.object(…)`, the parameter of a `ctx.api.transaction` callback
  * included; `filter` for `where`, `top` for `limit`, and `lockRows` on `find`
  * and `findOne`, which all run; a name the body sets itself
- * (`repo.get = …`). The other methods that are missing on
+ * (`repo.get = …`, `ctx.api = …`). The other methods that are missing on
  * `ctx.api` (`update`, `delete`) are writes, and are not judged here.
  *
  * A name that the body also binds as a parameter, a function or a class is not
@@ -70,7 +70,7 @@
  * never parsed or run: this rule gates the runtime `action`, `object` and
  * `hook` doors, where the source parsers may never load.
  *
- * Every reported form, each form a hint gives instead and each legal neighbour
+ * Each kind of reported call, each form a hint gives instead and each legal neighbour
  * is run through the real sandbox and engine in `packages/runtime/src/sandbox/
  * body-unrunnable-reads.integration.test.ts`, and judged by this rule in the
  * same case.
@@ -359,6 +359,7 @@ function withoutShadowedNames(masked: string): string | undefined {
 export function bodyReadsThatAlwaysThrow(source: string): RefusedRead[] {
   if (!/\bapi\b/.test(source)) return [];
   const masked = maskBodySource(source);
+  if (/\.\s*(?:api|object)\s*=(?![=>])/.test(masked)) return []; // the body puts a handle of its own there
   const readable = withoutShadowedNames(masked);
   if (readable === undefined) return [];
   /** A body that puts a member of its own under one of these names (`repo.get = …`) may call it. */
