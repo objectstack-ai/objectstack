@@ -161,8 +161,8 @@ function leftOperandReading(): EvaluationReading {
 }
 
 /**
- * About {@link EvaluationReading.programs}, keyed on the source `env.parse` was
- * handed (#24536).
+ * How the programs of an {@link EvaluationReading} are kept: keyed on the source
+ * `env.parse` was handed (#24536), at most this many.
  *
  * With the environment built once, parsing and type-checking were most of what
  * an evaluation still cost, and one source is evaluated once per row. A cel-js
