@@ -489,7 +489,7 @@ import {
 } from './marketplace-install-local-organization-check.js';
 import {
     heldTranslationsOf, removeTakenOverTranslations, replacedTranslationTexts, replacedTranslationTextsAnswer, replacedTranslationTextsSentence,
-    takenOverTranslationsSentence, withEarlierItemsTakenOver, withTranslationsNamedAsStudioDoes,
+    stayingTranslationsSentence, takenOverTranslationsSentence, withEarlierItemsTakenOver, withTranslationsNamedAsStudioDoes,
 } from './marketplace-install-local-translations.js';
 // [ADR-0146 D2, #28410] The override write gate's one rule and its item walk,
 // asked at the managed install exactly as the publish doors ask them.
@@ -7473,13 +7473,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // [#46793] Last, because a removal cannot be put back: the emptied items
         // an earlier install left. One that stays holds no text.
         const stay = await removeTakenOverTranslations(facade, manifestId, emptied, userId);
-        for (const { name, why } of stay) {
-            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: translation '${name}' of an earlier install holds no text any more, `
-                + `and it could not be removed (${why}). Remove it, or install the package again.`);
-        }
+        if (stay.length > 0) ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: ${stayingTranslationsSentence(stay)}`);
         const gone = [...emptied.keys()].filter((name) => !stay.some((one) => one.name === name));
         const kept = written.filter(({ type, name }) => type !== 'translation' || !gone.includes(name));
         const goneSentence = gone.length > 0 ? ` ${takenOverTranslationsSentence(gone)}` : '';
+        const staySentence = stay.length > 0 ? ` ${stayingTranslationsSentence(stay)}` : '';
         if (replacedAdjustments.length > 0) {
             ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
                 + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
@@ -7538,7 +7536,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     }
                     : {}),
                 note: `The package's items are items of the writable pair '${manifestId}' of '${baseId}': served now, and `
-                    + `editable here. Refresh the console to see them.${goneSentence}`,
+                    + `editable here. Refresh the console to see them.${goneSentence}${staySentence}`,
             },
         }, 200);
     };

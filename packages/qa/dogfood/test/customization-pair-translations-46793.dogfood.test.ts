@@ -225,6 +225,53 @@ describe('dogfood: an app\'s names in one language, moved with its customization
       expect(await shown(BEFORE)).toBe('旧文件的名字');
       expect(answer).not.toHaveProperty('replacedTexts');
     }, CASE);
+
+    /** The Chinese bundle of an export whose one rename was made and then cleared, as Studio leaves its item. */
+    let cleared: Record<string, unknown>;
+    it('CONTROL: Studio leaves a cleared rename as an item without a text, and the export carries it', async () => {
+      await clear();
+      await save(BEFORE.item, { objects: { showcase_account: { fields: {} } } });
+      const exported = await call('GET', `/packages/${PAIR}/export`);
+      expect(exported.status, JSON.stringify(exported.body)).toBe(200);
+      expect(exported.body.data.translations).toEqual([{ 'zh-CN': { objects: { showcase_account: { fields: {} } } } }]);
+      cleared = exported.body.data.translations[0]['zh-CN'];
+    }, CASE);
+
+    it.each([
+      ['a rename made and then cleared', () => cleared],
+      ['an empty bundle', () => ({})],
+    ])('is left alone, and so is a held rename, by a file that holds %s and no other text', async (_what, bundle) => {
+      await clear();
+      await save(EARLIER, earlier());
+      await rename(BEFORE, '本地的名字');
+      const served = [await shown(BEFORE), await shown(AFTER)];
+      const answer = await install({ ...manifest, translations: [{ 'zh-CN': bundle() }] });
+      expect(await held()).toEqual([BEFORE.item, EARLIER]);
+      expect([await shown(BEFORE), await shown(AFTER)]).toEqual(served);
+      expect(answer).not.toHaveProperty('replacedTexts');
+      // The held rename kept its text: it is served once the earlier item is out of its way.
+      expect((await call('DELETE', inPair(`/meta/translation/${EARLIER}`, SHOWCASE))).status).toBe(200);
+      expect(await shown(BEFORE)).toBe('本地的名字');
+    }, CASE);
+
+    it('stays without a text when its removal fails, the answer says so, and the next install removes it', async () => {
+      await clear();
+      await save(EARLIER, earlier());
+      protocol.deleteMetaItem = async () => { throw new Error('the store is gone'); };
+      let answer: any;
+      try {
+        answer = await install();
+      } finally {
+        delete protocol.deleteMetaItem;
+      }
+      expect(answer.note).toContain(EARLIER);
+      expect(answer.written).toContainEqual({ type: 'translation', name: EARLIER });
+      expect(await held()).toEqual([EARLIER, ...STUDIO_NAMES].sort());
+      for (const [, what] of ALL) expect(await shown(what)).toBe('文件里的名字');
+      const again = await install();
+      expect(again).not.toHaveProperty('replacedTexts');
+      expect(await held()).toEqual(STUDIO_NAMES);
+    }, CASE);
   });
 
   it('an item somebody named by hand is neither renamed nor removed, and wins where its name sorts later', async () => {

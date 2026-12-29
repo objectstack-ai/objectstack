@@ -430,8 +430,24 @@ describe('[#43949] install-local — a pair install writes the translations of i
             const res = await h.install(file());
             expect(res.status).toBe(200);
             expect(res.payload.data.written).toContainEqual({ type: 'translation', name: EARLIER });
-            expect(res.payload.data.note).not.toContain(EARLIER);
+            // The answer says why an item without a text is among those written, and not that it is gone.
+            expect(res.payload.data.note).toContain(EARLIER);
+            expect(res.payload.data.note).toContain('Changed since.');
+            expect(res.payload.data.note).not.toContain('is gone');
             expect(h.logger.warn.mock.calls.some(([m]: any[]) => String(m).includes(EARLIER) && String(m).includes('Changed since.'))).toBe(true);
+        });
+
+        it.each([
+            ['an empty bundle of its language', {}],
+            ['a rename that was made and then cleared', { objects: { showcase_task: { fields: {} } } }],
+        ])('is left alone, and so is a rename held here, by a file that holds only %s', async (_what, bundle) => {
+            const h = await mount(dir, { heldTranslations: held, save: saveAnswer });
+            const res = await h.install(withWords([{ 'zh-CN': bundle }]));
+            expect(res.status, JSON.stringify(res.payload)).toBe(200);
+            expect(h.saveMetaItem).not.toHaveBeenCalled();
+            expect(h.deleteMetaItem).not.toHaveBeenCalled();
+            expect(res.payload.data.written).toEqual([]);
+            expect(res.payload.data).not.toHaveProperty('replacedTexts');
         });
 
         it.each([

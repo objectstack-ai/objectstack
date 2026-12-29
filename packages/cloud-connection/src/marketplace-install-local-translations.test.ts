@@ -56,8 +56,15 @@ describe('withTranslationsNamedAsStudioDoes', () => {
 
     it.each([
         ['a language with no text writes nothing', {}, []],
+        ['a rename made and then cleared writes nothing', { objects: { crm_lead: { fields: {} } } }, []],
+        ['empty groups, blanks and empty word lists write nothing',
+            { objects: { crm_lead: { label: '', _views: { all: {} } } }, apps: { crm: { navigation: { leads: { keywords: [] } } } }, messages: {} }, []],
+        ['a thing with no text writes nothing beside one that has one', { objects: { crm_lead: { fields: {} } }, pages: { a: { label: '甲' } } },
+            [['a_page_zh_cn', undefined]]],
+        ['a value that is no text is kept for the save door', { pages: { a: { label: 5 }, b: null } },
+            [['a_page_zh_cn', undefined], ['b_page_zh_cn', undefined]]],
         ['`overrides` beside no text is kept for the save door', { overrides: { package: 'x' } }, [[EARLIER, { package: 'x' }]]],
-        ['`overrides` beside texts stands beside each', { overrides: { package: 'x' }, pages: { a: {}, b: {} } },
+        ['`overrides` beside texts stands beside each', { overrides: { package: 'x' }, pages: { a: { label: '甲' }, b: { label: '乙' } } },
             [['a_page_zh_cn', { package: 'x' }], ['b_page_zh_cn', { package: 'x' }]]],
         ['a group that is no map is kept for the save door', { objects: 'no' }, [[EARLIER, undefined]]],
     ])('%s', (_what, groups, expected) => {
@@ -83,6 +90,8 @@ describe('withEarlierItemsTakenOver', () => {
 
     it.each([
         ['none is held', lead, []],
+        ['the file\'s bundle of the language is empty', {}, [{ name: EARLIER, locale: 'zh-CN', ...lead }]],
+        ['the file holds a cleared rename alone', { objects: { crm_lead: { fields: {} } } }, [{ name: EARLIER, locale: 'zh-CN', ...lead }]],
         ['the held one is of another language by now', lead, [{ name: EARLIER, locale: 'ja-JP', ...lead }]],
         ['the file writes it itself', { ...lead, messages: { a: 'b' } }, [{ name: EARLIER, locale: 'zh-CN', ...lead }]],
     ])('takes over none where %s', (_what, groups, held) => {
@@ -105,5 +114,13 @@ describe('replacedTranslationTexts', () => {
             type: 'translation', name: EARLIER, locale: 'zh-CN',
             removed: [{ key: 'crm_lead.fields.title.label', held: '标题' }, { key: 'apps.crm.navigation.leads.keywords', held: '客户, 线索' }],
         }]);
+    });
+
+    it('a blank the file gives is no text, so the held one it replaces is named', () => {
+        const held = [{ name: 'crm_lead_fields_zh_cn', locale: 'zh-CN', objects: { crm_lead: { label: '线索', pluralLabel: '' } } }];
+        const items = named({ objects: { crm_lead: { label: '', fields: { title: { label: '标题' } } } } });
+        expect(replacedTranslationTexts(items, held)).toEqual([
+            { type: 'translation', name: 'crm_lead_fields_zh_cn', locale: 'zh-CN', removed: [{ key: 'crm_lead.label', held: '线索' }] },
+        ]);
     });
 });
