@@ -227,7 +227,8 @@ function isComputed(def: unknown): boolean {
 /**
  * Whether a child field holds a line's position: a `number` field carrying one
  * of the {@link INLINE_GRID_SORT_FIELDS} names. The one test all three
- * derivations below ask, so the grid never stamps a field it draws.
+ * derivations below ask, so a derived grid never stamps a field it draws. A
+ * written column may name that field, and is stamped.
  */
 function isLinePosition(name: string, field: unknown): boolean {
   return INLINE_GRID_SORT_FIELDS.has(name) && prop(field, 'type') === 'number';

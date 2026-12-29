@@ -86,10 +86,12 @@ function serverOrder(rows: Row[], orderby: unknown): Row[] {
 /** The two members of a read's query the fake server answers. */
 type ReadParams = { $filter?: { invoice?: unknown }; $orderby?: unknown } | undefined;
 
+type ChildSchema = { name: string; fields: Record<string, unknown> };
+
 /** Mount an edit form over `table`, the server's lines in the server's own order. */
 function renderForm(
   table: Row[],
-  lineSchema: { name: string; fields: Record<string, unknown> } | Error = LINE_SCHEMA,
+  lineSchema: ChildSchema | Promise<ChildSchema> | Error = LINE_SCHEMA,
   detail: Record<string, unknown> = DETAIL,
 ) {
   const batch = vi.fn(async (ops: Op[]) => ({
@@ -338,6 +340,18 @@ describe('a grid whose every column gives its `type` keeps the order of its line
     const { container, ds } = renderForm(lines, child, TYPED);
     await ready(container, ds, 3);
     expect(screen.queryAllByLabelText('From the child')).toEqual([]);
+  });
+
+  it('reads the lines and offers Save only once the child\'s definition is there', async () => {
+    let answer!: (schema: ChildSchema) => void;
+    const { container, ds } = renderForm(lines, new Promise<ChildSchema>((resolve) => { answer = resolve; }), TYPED);
+    await waitFor(() => expect((container.querySelector('input[name="ref"]') as HTMLInputElement | null)?.value).toBe('INV-1'));
+    await act(async () => {});
+    expect(lineReads(ds)).toEqual([]);
+    expect(saveButton().disabled).toBe(true);
+    await act(async () => { answer(LINE_SCHEMA); });
+    await ready(container, ds, 3);
+    expect(drawn()).toEqual(['B', 'C', 'A']);
   });
 
   it('still opens when the child\'s definition cannot be read', async () => {

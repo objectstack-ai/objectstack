@@ -19,7 +19,8 @@ export const entry: SemanticMigration = {
     + 'into it as numbers. Changing the type of the old field in place converts no stored value, and saving the '
     + 'object that way answers 409 `destructive_change` until it is sent again with `force`. Where the field '
     + 'holds a value people type or pick, change nothing: it is kept now. To leave it out of the grid, '
-    + 'list the columns in the placing group\'s `formColumns`',
+    + 'list the columns in the placing group\'s `formColumns`. A `number` field with one of these names is renumbered '
+    + 'also where it is a listed column, so a number people type themselves needs another field name',
   reason:
     'The grid writes 0, 1, 2 into the position field of every line whenever a line is added, removed or moved. The field '
     + 'was picked by its name alone, so a text `sequence` or a select `sort` lost what people had put in it. A `number` '

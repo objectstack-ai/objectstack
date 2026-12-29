@@ -77,12 +77,12 @@
  *      under the grid's key, and off-list members are NOT forwarded, including
  *      one written in the grid's own spelling (`allowAdd`): the grid's
  *      `allowAdd` / `allowDelete` are the map's verdicts, never the author's.
- *   2c. `sortField` is no member (objectui#11070 round 9). On a detail the
- *      block derives, the grid's `sortField` is the child's sort-named field
- *      even when a `sortField` naming another field is written beside it. On
- *      a fully configured detail, which derives nothing, a written one leaves
- *      the grid's `sortField` empty. The compile-time block at the end of this
- *      file refuses the member by name.
+ *   2c. `sortField` is no member (objectui#11070 round 9). The grid's
+ *      `sortField` is the child's position field even when a `sortField`
+ *      naming another field is written beside it: on a detail the block
+ *      derives, and on a fully configured one, whose columns stay as written
+ *      (objectstack#46750). The compile-time block at the end of this file
+ *      refuses the member by name.
  *   3. `inlineMode: 'form'` turns the grid into a list with an `Add` action.
  *      In grid mode, `formFields` wider than `columns` offers the row form, and
  *      without that the offer is withheld. Each arm is the control for the
