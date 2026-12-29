@@ -337,14 +337,29 @@ function hold(form: Row = FORM) {
   return () => release();
 }
 
+/** Holds the write until the returned function refuses it for its title. */
+function holdRefusal() {
+  let refuse: () => void = () => {};
+  const gate = new Promise<void>((resolve) => { refuse = resolve; });
+  const answer = server();
+  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
+    if (init?.method !== 'PATCH') return answer(input, init);
+    await gate;
+    return new Response(JSON.stringify({
+      error: 'Title is taken', code: 'VALIDATION_FAILED', fields: [{ field: 'title', message: 'Title is taken' }],
+    }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+  }));
+  return () => refuse();
+}
+
 describe('objectstack#46618: the address changes around a save', () => {
   let go: (to: string) => void = () => {};
   const Go = () => { go = useNavigate(); return null; };
   const at = (query: string) => `/forms/showcase_task.edit${query}`;
   /** Opens the form of task-42 with a new title typed. */
-  async function edit() {
+  async function edit(query = '?recordId=task-42') {
     render(
-      <MemoryRouter initialEntries={[at('?recordId=task-42')]}>
+      <MemoryRouter initialEntries={[at(query)]}>
         <Go />
         <Routes>
           <Route
@@ -352,6 +367,7 @@ describe('objectstack#46618: the address changes around a save', () => {
             element={<FormPage mode="internal" recordPath={(object, id) => `/record/${object}/${id}`} />}
           />
           <Route path="/record/:object/:id" element={<div data-testid="record-page" />} />
+          <Route path="/elsewhere" element={<div data-testid="elsewhere" />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -404,16 +420,7 @@ describe('objectstack#46618: the address changes around a save', () => {
   });
 
   it('a refusal answered after the move marks nothing on the other form', async () => {
-    let refuse: () => void = () => {};
-    const gate = new Promise<void>((resolve) => { refuse = resolve; });
-    const answer = server();
-    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
-      if (init?.method !== 'PATCH') return answer(input, init);
-      await gate;
-      return new Response(JSON.stringify({
-        error: 'Title is taken', code: 'VALIDATION_FAILED', fields: [{ field: 'title', message: 'Title is taken' }],
-      }), { status: 400, headers: { 'Content-Type': 'application/json' } });
-    }));
+    const refuse = holdRefusal();
     await edit();
     await submit();
     await another();
@@ -423,6 +430,89 @@ describe('objectstack#46618: the address changes around a save', () => {
     await settled();
     expect(screen.queryByText(/Title is taken/)).toBeNull();
     expect(screen.getByLabelText(/Title/)).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  /** objectstack#46694: to another record and back, so the address is the first one again. */
+  async function awayAndBack() {
+    await another();
+    act(() => go(at('?recordId=task-42')));
+    await waitFor(() => expect(screen.getByLabelText(/Title/)).toHaveValue('Theirs'));
+  }
+
+  it('away and back: a late save leaves the new form alone, and its next save keeps the title', async () => {
+    const release = hold({ ...FORM, submitBehavior: { kind: 'next-record' } });
+    await edit();
+    await submit();
+    await awayAndBack();
+    release();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(screen.getByLabelText(/Title/)).toBeInTheDocument();
+
+    await retype(/Notes/, 'Second');
+    await submit();
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1].body).toEqual({ notes: 'Second' });
+    await waitFor(() => expect(row).toMatchObject({ title: 'Mine', notes: 'Second' }));
+  });
+
+  it('away and back: a late conflict opens no dialog and says that nothing was saved', async () => {
+    const release = hold();
+    await edit();
+    elsewhere({ priority: 'high' }, 2);
+    await submit();
+    await awayAndBack();
+    release();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith('Could not save. Please try again.', expect.objectContaining({
+      description: 'This record was modified by someone else',
+    }));
+    await settled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(writes).toHaveLength(1);
+  });
+
+  it('away and back: a late refusal marks nothing on the new form', async () => {
+    const refuse = holdRefusal();
+    await edit();
+    await submit();
+    await awayAndBack();
+    refuse();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    await settled();
+    expect(screen.queryByText(/Title is taken/)).toBeNull();
+    expect(screen.getByLabelText(/Title/)).not.toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('left altogether: a late conflict says that nothing was saved', async () => {
+    const release = hold();
+    await edit();
+    elsewhere({ priority: 'high' }, 2);
+    await submit();
+    act(() => go('/elsewhere'));
+    await screen.findByTestId('elsewhere');
+    release();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not save. Please try again.', expect.objectContaining({
+      description: 'This record was modified by someone else',
+    })));
+    expect(writes).toHaveLength(1);
+    expect(row).toMatchObject({ title: 'Theirs', priority: 'high' });
+  });
+
+  it.each([['an edit', '?recordId=task-42'], ['a create', '']])('left altogether: %s saved late is said and takes nobody away', async (_name, query) => {
+    const release = hold();
+    await edit(query);
+    await submit();
+    act(() => go('/elsewhere'));
+    release();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    // eslint-disable-next-line object-ui/no-fixed-sleep-in-test -- proves that no navigation follows
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.getByTestId('elsewhere')).toBeInTheDocument();
   });
 
   it("the shell's own parameters are no other record: the save goes where it goes", async () => {

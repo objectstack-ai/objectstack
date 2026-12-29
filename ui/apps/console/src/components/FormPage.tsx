@@ -2798,8 +2798,13 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
   const [loaded, setLoaded] = useState<LoadedForm | null>(null);
   /** What the address opens now. A save that outlives it must not touch the form that replaced its own. */
   const opened = `${identifier}?${asked}`;
-  const openedRef = useRef(opened);
-  useEffect(() => { openedRef.current = opened; }, [opened]);
+  /**
+   * How often this page has left what it had open, for another form or for
+   * good. A count, not the address: a record left and opened again has the same
+   * address, but its form was loaded anew and is not the one that began a save.
+   */
+  const movesRef = useRef(0);
+  useEffect(() => () => { movesRef.current += 1; }, [opened]);
   /** The guarded save of an edit and its "Save conflict" dialog (objectstack#46618). */
   const { saveWithOcc, conflictDialog } = useOccSave(opened);
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -3206,6 +3211,9 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
     if (reportRefusals(loaded.object, refusals)) return;
     setSubmitting(true);
     setError(null);
+    const begunAt = movesRef.current;
+    /** The reader has left this form since the submit: its answer may only be said. */
+    const left = () => movesRef.current !== begunAt;
     try {
       // A server-owned field the user touched and cleared must not travel as a
       // blank — that stores `''` and defeats the declaration the empty control
@@ -3246,7 +3254,12 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
         // "Keep editing": nothing was written, and the form keeps every value.
         if (outcome.status === 'cancelled') {
           // The form that would show it is gone, so say that the save did not happen.
-          if (openedRef.current !== opened) toast.error(t('form.conflictTitle'), { id: outcomeToastId });
+          if (left()) {
+            toast.error(t('form.submitFailed'), {
+              id: outcomeToastId,
+              description: t('detail.concurrentUpdateTitle'),
+            });
+          }
           return;
         }
         result = { record: outcome.result };
@@ -3273,8 +3286,9 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
               mode: editingId ? 'edit' : 'create',
             });
       if (wrote) toast.success(confirmation, { id: outcomeToastId });
-      // The address opened another record while this one was being saved.
-      if (editingId && openedRef.current !== opened) return;
+      // The reader has left this form while it was being saved: the answer
+      // neither changes the form they are on now nor takes them anywhere.
+      if (left()) return;
       // The record as this submit left it. A form that stays open compares its
       // next save with this, not with the first read, or a value put back to
       // what it was at first would read as unchanged and never be sent. It
@@ -3411,9 +3425,9 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
           break;
       }
     } catch (err: any) {
-      // The address opened another record meanwhile: its form carries no mark
-      // and no banner of this refusal.
-      if (editingId && openedRef.current !== opened) {
+      // The reader has left this form meanwhile: the one they are on now carries
+      // no mark and no banner of this refusal.
+      if (left()) {
         const said = err instanceof WriteRefusal ? refusalText(err, null, t) : err?.message ?? String(err);
         toast.error(refusalContent(said), { id: outcomeToastId });
         return;
