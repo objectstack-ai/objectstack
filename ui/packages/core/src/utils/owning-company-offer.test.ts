@@ -89,6 +89,20 @@ describe('the company a platform object lets a person choose', () => {
     setSeveralCompanies(true);
     expect(hiddenOf(applyOwningCompanyOffer(webhook({ name: 'deal' })))).toEqual(['record_company_id']);
   });
+
+  // objectstack#46271: a sharing rule's switch, with nothing to switch while there is one company.
+  it('shows the sharing rule option by the same answer, and leaves another hidden field of the rule alone', () => {
+    const rule = (): any => ({
+      name: 'sys_sharing_rule',
+      fields: { within_record_company: { type: 'boolean', hidden: true }, recipient_expand_as: { type: 'text', hidden: true } },
+    });
+    const schema = rule();
+    expect(applyOwningCompanyOffer(schema)).toEqual(rule());
+    setSeveralCompanies(true);
+    expect(hiddenOf(applyOwningCompanyOffer(schema))).toEqual(['recipient_expand_as']);
+    setSeveralCompanies(false);
+    expect(applyOwningCompanyOffer(schema)).toEqual(rule());
+  });
 });
 
 it('tells its subscribers only when the answer changes', () => {
