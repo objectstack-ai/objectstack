@@ -12,6 +12,5 @@ that the object definition given to the page does not have. What a person typed 
 the form declared for such a field made the whole save fail.
 
 The page now leaves the field out and sends nothing for it, by the rule page blocks already use (`servedFieldTest` in
-`@object-ui/core`). A stacked section with nothing else in it is not drawn. Someone who may author metadata still sees
-the input, so a mistyped name is still found. Public forms, and a page whose object definition did not load, are
-unchanged. Tabs and wizard steps keep their number and order.
+`@object-ui/core`). A stacked section with nothing else in it is not drawn. An author still sees the input, so
+a mistyped name is still found. Public forms, and a page whose object definition did not load, are unchanged. Tabs and wizard steps keep their number and order.
