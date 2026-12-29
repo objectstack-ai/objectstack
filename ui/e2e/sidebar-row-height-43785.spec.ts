@@ -64,6 +64,7 @@ const COUNT = [
 ]
   .map((m) => m[1])
   .join(' ');
+const COUNTED_LABEL = pick('packages/layout/src/NavigationRenderer.tsx', /const BADGED_LABEL_CLASS = '([^']+)';/, 'the label beside a count');
 
 function fixtures(): Plugin {
   const code = `
@@ -83,11 +84,15 @@ export function render({ collapsible, open, phone }) {
       row('action', { className: phoneClass }, h(S.SidebarMenuAction, { 'data-on': 'action' })),
       row('badge', { className: phoneClass }, h(S.SidebarMenuBadge, { 'data-on': 'badge' }, '4')),
       row('large', { size: 'lg' }),
-      ...['count', 'countAlone'].map((id) =>
+      ...[
+        ['count', 'Approvals waiting for my decision this week', '3'],
+        ['countAlone', 'Approvals waiting for my decision this week', '3'],
+        ['countLong', 'Genehmigungsanfragenverwaltung', '99+'],
+      ].map(([id, label, count]) =>
         h(S.SidebarMenuItem, { key: id },
-          h(S.SidebarMenuButton, { 'data-row': id, className: phoneClass }, tile, h('span', { 'data-label': id }, 'Approvals waiting for my decision this week'),
-            h('div', { 'data-count': id, className: ${JSON.stringify(COUNT)} }, '3')),
-          id === 'count' && h(S.SidebarMenuAction, { showOnHover: true, 'data-count-action': '', 'data-state': 'closed' }))),
+          h(S.SidebarMenuButton, { 'data-row': id, className: phoneClass }, tile, h('span', { 'data-label': id, className: ${JSON.stringify(COUNTED_LABEL)} }, label),
+            h('div', { 'data-count': id, className: ${JSON.stringify(COUNT)} }, count)),
+          id !== 'countAlone' && h(S.SidebarMenuAction, { showOnHover: true, 'data-count-action': id, 'data-state': 'closed' }))),
       h('li', { key: 'p' }, h('div', { 'data-row': 'placeholder', className: ${JSON.stringify(PLACEHOLDER)} }, 'Choose')),
       h('li', { key: 'b' }, h('div', { 'data-row': 'boot', className: ${JSON.stringify(BOOT_ROW)} }))));
   // A phone draws no docked sidebar: its rows sit in a drawer or in the page.
@@ -223,7 +228,7 @@ test.describe("an entry's count in the menu", () => {
       const count = box('[data-count="count"]');
       return {
         toRow: box('[data-row="count"]').right - count.right,
-        toAction: box('[data-count-action]').left - count.right,
+        toAction: box('[data-count-action="count"]').left - count.right,
         aloneToRow: box('[data-row="countAlone"]').right - box('[data-count="countAlone"]').right,
       };
     });
@@ -260,9 +265,37 @@ test.describe("an entry's count in the menu", () => {
     await page.locator('[data-row="count"]').focus();
     expect((await gaps(page)).toAction).toBeGreaterThanOrEqual(0);
     await page.locator('[data-row="count"]').blur();
-    await page.locator('[data-count-action]').evaluate((el) => el.setAttribute('data-state', 'open'));
+    await page.locator('[data-count-action="count"]').evaluate((el) => el.setAttribute('data-state', 'open'));
     expect((await gaps(page)).toAction).toBeGreaterThanOrEqual(0);
   });
+
+  for (const form of ['open', 'openIcon'] as const) {
+    for (const width of ['200px', '16rem']) {
+      test(`${form}, ${width} wide: a label of one long word leaves the count whole`, async ({ page }) => {
+        await readings(page, form, 1440);
+        await settle(page);
+        await page.evaluate((w) => {
+          document.querySelector<HTMLElement>('[style*="--sidebar-width"]')!.style.setProperty('--sidebar-width', w);
+        }, width);
+        const read = () =>
+          page.evaluate(() => {
+            const row = document.querySelector('[data-row="countLong"]')!.getBoundingClientRect();
+            const label = document.querySelector('[data-label="countLong"]')!.getBoundingClientRect();
+            const count = document.querySelector<HTMLElement>('[data-count="countLong"]')!;
+            const box = count.getBoundingClientRect();
+            return { row: row.width, toEnd: row.right - box.right, afterLabel: box.left - label.right, cut: count.scrollWidth - count.clientWidth };
+          });
+        const atRest = await read();
+        expect(atRest.row).toBeLessThan(width === '200px' ? 200 : 256);
+        expect(atRest).toMatchObject({ toEnd: 8, cut: 0 });
+        expect(atRest.afterLabel).toBeGreaterThanOrEqual(0);
+        await page.locator('[data-row="countLong"]').hover();
+        const hovered = await read();
+        expect(hovered.toEnd).toBeGreaterThanOrEqual(8);
+        expect(hovered.afterLabel).toBeGreaterThanOrEqual(0);
+      });
+    }
+  }
 
   test('keeps clear of the action where it is always drawn', async ({ page }) => {
     await readings(page, 'phone', 375);
