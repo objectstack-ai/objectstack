@@ -394,12 +394,11 @@ describe('[#44094] the record depth "company"', () => {
     };
     const held = recordsOf(DEAL).filter(({ owner, mark }) => owner === 'office' || COVERS.cob_sales!.includes(mark));
     expect(await list(DEAL, context)).toEqual(held.map(({ id }) => id).sort());
-    // An agent writes only records its person created. Of those the depth takes the ones of the company.
-    const made = [recordId(DEAL, 'li', 'cob_east'), recordId(DEAL, 'li', 'cob_south'), recordId(DEAL, null, 'cob_east')];
-    for (const id of made) await driver.update(DEAL, id, { created_by: 'office' } as never);
-    expect(await updateById(DEAL, recordsOf(DEAL).map(({ id }) => id), context)).toEqual([recordId(DEAL, 'li', 'cob_east')]);
-    expect(await updateMany(DEAL, context)).toEqual([recordId(DEAL, 'li', 'cob_east')]);
-    for (const id of made) await driver.update(DEAL, id, { created_by: null } as never);
+    // [#46791] The person may change every record of the organization, whoever made it. Of those the
+    // agent's own depth leaves the ones of the company, a record with no owner left out.
+    const changed = held.filter(({ owner }) => owner !== null).map(({ id }) => id).sort();
+    expect(await updateById(DEAL, recordsOf(DEAL).map(({ id }) => id), context)).toEqual(changed);
+    expect(await updateMany(DEAL, context)).toEqual(changed);
   });
 
   it('with one company left, `company` answers what `org` answers', async () => {

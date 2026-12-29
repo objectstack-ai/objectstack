@@ -218,7 +218,8 @@ describe('[#46270] own company in the default visibility', () => {
     for (const line of Object.values(await preview(QUOTE, 'public_read'))) expect(line).toEqual({ lost: null, gained: null });
   }, 240_000);
 
-  it('with one company an agent changes what it changes on `private`, not what it changes under "everyone"', async () => {
+  // [#46791] It changed only what it changes on `private` until a person's agent followed the person.
+  it('with one company an agent acting for a person changes what that person changes: every record, as under "everyone"', async () => {
     await create('ann', BOARD);
     const agentOf = async (person: string) => ({
       ...await contextOf(person), principalKind: 'agent', permissions: [baseline.name], positions: [], permissionSetAddresses: undefined,
@@ -231,6 +232,11 @@ describe('[#46270] own company in the default visibility', () => {
     };
     expect(await changed('amy', BOARD)).toBe(true);
     for (const object of [CUSTOMER, ORDER]) {
+      expect(await changed('amy', object), object).toBe(true);
+      expect(await changed('ann', object), `${object}, made by the person it acts for`).toBe(true);
+    }
+    // Where only the owner edits, a colleague's agent is refused as the colleague is.
+    for (const object of [QUOTE, NOTICE]) {
       expect(await changed('amy', object), object).toBe(false);
       expect(await changed('ann', object), `${object}, made by the person it acts for`).toBe(true);
     }

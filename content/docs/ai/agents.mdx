@@ -110,7 +110,8 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
   consent scopes (`data:read`, `data:write`) are a real ceiling, not just a
   tool-family filter: they narrow the exposed tools **and** cap what the agent
   can do at the data layer — a `data:read` token can never write a record even
-  where you could. **Business actions are gated differently**:
+  where you could ([what an assistant may write](#what-an-assistant-may-write)).
+  **Business actions are gated differently**:
   `actions:execute` + the action's declared capabilities decide *which* actions
   the agent may invoke, and only actions the app author explicitly exposed to
   AI (`ai: { exposed: true }`) are invokable at all — but an invoked action's
@@ -237,6 +238,33 @@ connector* is not a second door to it — a network fact, not a platform switch.
 On a plain-HTTP non-localhost deployment the OAuth track stays dark and the
 endpoint is API-key-only, fail-closed.
 </Callout>
+
+### What an assistant may write
+
+An assistant you connect with write access (`data:write`) changes and deletes
+the records you may change and delete, and no other. It does not matter who
+created the record: your record scope (your own, your unit's, your company's,
+everyone's), an edit share, a record's queue and the parent of a detail line
+count for the assistant as they count for you. A flow the assistant starts for
+you, one that runs as the user, writes by the same rule.
+
+It still may not:
+
+- give a record to another owner, queue or company, even where you may.
+  Claiming a record from a queue, or putting it back, works where you may do it;
+- manage a record's shares;
+- write user accounts and the other platform tables behind sign-in and access;
+- reach an object marked `access: { default: 'private' }`;
+- change a record that only a
+  [row-level policy](/docs/permissions/rls) opens to you, outside your record
+  scope and your shares;
+- change a record that has no owner, where only `modifyAllRecords` opens it to
+  you;
+- change a detail line you own under a parent you may only read
+  (`ownerMayEdit`).
+
+A record you may not change is refused to the assistant as it is refused to
+you. An edit share lets it change the record and never delete it.
 
 ## You extend the platform with **skills**, and with agents of your own
 

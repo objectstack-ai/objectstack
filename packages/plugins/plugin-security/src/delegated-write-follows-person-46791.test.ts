@@ -26,7 +26,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { assembleExecutionContext, ObjectKernel, resolveAuthzContext, type Plugin, type PluginContext } from '@objectstack/core';
+import { assembleExecutionContext, MOVE_OWNING_COMPANY, ObjectKernel, resolveAuthzContext, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
@@ -48,6 +48,9 @@ const DEAL = 'dwp_deal';
 const NOTICE = 'dwp_notice';
 /** `public_read_write`. */
 const WIDE = 'dwp_wide';
+/** "Own company" by default: everybody reads and the record's company edits; the record's company reads and edits. */
+const CUSTOMER = 'dwp_customer';
+const QUOTE = 'dwp_quote';
 /** `private`, its records have no owner. */
 const MEMO = 'dwp_memo';
 /** Everybody's, its records have no owner. */
@@ -61,7 +64,7 @@ const PART = 'dwp_part';
 const OWNED_PART = 'dwp_owned_part';
 /** A private object: a wildcard grant does not reach it. */
 const VAULT = 'dwp_vault';
-const OWNED = [DEAL, NOTICE, WIDE, RULED, RULED_NOTICE, ORDER] as const;
+const OWNED = [DEAL, NOTICE, WIDE, CUSTOMER, QUOTE, RULED, RULED_NOTICE, ORDER] as const;
 
 const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
 const SCOPES = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'company', 'org'] as const;
@@ -117,10 +120,10 @@ const objectOf = (name: string, more: Row = {}, fields: Row = {}) => ({
 
 interface World { name: string; posture: 'single' | 'isolated'; companies: 1 | 2; asked: Array<[readonly Person[], readonly string[]]> }
 const WORLDS: World[] = [
-  { name: 'one company', posture: 'single', companies: 1, asked: [[['company'], [DEAL, PART]]] },
+  { name: 'one company', posture: 'single', companies: 1, asked: [[['company'], [DEAL, PART]], [['own'], [CUSTOMER, QUOTE]]] },
   {
     name: 'two companies', posture: 'single', companies: 2,
-    asked: [[PEOPLE, [DEAL, PART, RULED_NOTICE]], [['own', 'company'], [NOTICE, WIDE, MEMO, SETTING, RULED]], [['portal'], [NOTICE, WIDE, MEMO]]],
+    asked: [[PEOPLE, [DEAL, PART, RULED_NOTICE]], [['own', 'company'], [NOTICE, WIDE, MEMO, SETTING, RULED]], [['own', 'portal'], [CUSTOMER, QUOTE]], [['portal'], [NOTICE, WIDE, MEMO]]],
   },
   { name: 'two companies, and a wall between organizations', posture: 'isolated', companies: 2, asked: [[['company', 'modify_all'], [DEAL, PART]]] },
 ];
@@ -147,6 +150,7 @@ async function boot({ posture, companies }: Pick<World, 'posture' | 'companies'>
       objects: [
         SysUser, SysMember, SysOrganization,
         objectOf(DEAL, {}, { sealed: { type: 'text', label: 'Sealed' } }), objectOf(VAULT, { access: { default: 'private' } }), objectOf(NOTICE, { sharingModel: 'public_read' }), objectOf(WIDE, { sharingModel: 'public_read_write' }),
+        objectOf(CUSTOMER, { sharingModel: 'public_read_company_write' }), objectOf(QUOTE, { sharingModel: 'company_read_write' }),
         objectOf(MEMO, { ownership: 'none' }), objectOf(SETTING, { ownership: 'org', sharingModel: 'public_read_write' }),
         objectOf(RULED), objectOf(RULED_NOTICE, { sharingModel: 'public_read' }), objectOf(ORDER),
         objectOf(PART, { sharingModel: 'controlled_by_parent' }, { order: { type: 'master_detail', reference: ORDER, label: 'Order', required: true } }),
@@ -389,6 +393,13 @@ describe('one assistant, one record at a time', () => {
     expect(await sent(DEAL, 'modify_all', kinds['mine']!, { owner_id: NEARBY }, false)).toBe('');
     expect(await sent(DEAL, 'modify_all', kinds['mine']!, { owner_id: NEARBY })).toBe(REFUSED);
     expect(await sent(DEAL, 'modify_all', kinds['my company\'s']!, { owner_id: 'modify_all' })).toBe(REFUSED);
+    // Moving it to another company takes the same grant.
+    for (const assistant of [false, true]) {
+      const id = await rig.seed(DEAL, 'modify_all', KINDS['mine']!, rig.nextBatch());
+      const context = await rig.contextOf('modify_all', assistant);
+      const move = { context, [MOVE_OWNING_COMPANY]: true };
+      expect(await rig.answerOf(() => rig.ql.update(DEAL, { id, owning_company_id: 'south' }, move as never))).toBe(assistant ? REFUSED : '');
+    }
   });
 
   it('taking a record nobody owns is the person\'s own right to take it (ADR-0142 D4)', async () => {

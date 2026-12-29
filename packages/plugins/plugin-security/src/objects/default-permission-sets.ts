@@ -1816,8 +1816,15 @@ const baseDefaultPermissionSets: PermissionSet[] = [
   // `intersectDelegatedScope`): the delegator's own depth stands, so
   // `agent ∩ user = user` for visibility and the Setup page's promise —
   // "every call runs under the caller's own permissions and row-level
-  // security" — is true rather than rewritten. ⛔ Everything below is what the
-  // ceiling still removes, and none of it moved:
+  // security" — is true rather than rewritten.
+  //
+  // [#46791, the same ruling] A WRITE follows the person as a read does. The
+  // person's half of an update or a delete is the answer their own direct
+  // request gets: their write scope, an edit share, the record's queue, a row
+  // rule, the master of a detail, and the ownership floor only where their own
+  // request meets it (`by-id-write-composition.ts`). A ceiling carries no floor
+  // and no row rule, so its own half takes nothing away here. ⛔ Everything
+  // below is what the ceiling still removes:
   //
   //   `data:read` → `mcp_agent_data_read`
   //     · NO write of any kind. `allowCreate` / `allowEdit` / `allowDelete` are
@@ -1840,8 +1847,20 @@ const baseDefaultPermissionSets: PermissionSet[] = [
   //     · `sys_*` / better-auth-managed identity tables stay READ-ONLY via
   //       `denyWritesOnManagedObjects()` — the one arm that survives even an
   //       admin delegator.
-  //     · NO `allowTransfer` (unchanged: the write ceiling never carried it).
+  //     · NO `allowTransfer` (unchanged: the write ceiling never carried it): no
+  //       record gets another owner, queue or company. A record in a queue may
+  //       still be claimed and released where the person may do it (ADR-0142 D4).
   //     · NO `allowExport`.
+  //     · Two records the person may change and the assistant may not, both
+  //       answered by `@objectstack/plugin-sharing`'s own gate, which asks for
+  //       no one who acts for another: one that only an authored row rule opens
+  //       to the person, outside their scope and shares
+  //       (`probeAuthoredRowWrite`); and one without an owner that only
+  //       `modifyAllRecords` opens to them.
+  //     · `ownerMayEdit` on a `controlled_by_parent` detail: the owner of a line
+  //       who may only read its master edits it themselves, not through an
+  //       assistant (ADR-0055, the 2026-10-26 amendment, keeps that for a ruling
+  //       of its own).
   //
   //   neither scope → `mcp_agent_restricted`
   //     · `objects: {}` — no object reaches the agent at all; the resolved list
@@ -1873,10 +1892,12 @@ const baseDefaultPermissionSets: PermissionSet[] = [
     label: 'MCP Agent — Read & Write',
     // The read+write ceiling for an agent acting on behalf of a user, from the
     // OAuth `data:write` scope: full CRUD, still bounded by the delegating
-    // user's own permissions. The better-auth managed identity tables stay
-    // read-only ("user and sign-in data" in the copy).
+    // user's own permissions. The copy names what the scope still takes away
+    // from that user: the better-auth managed identity tables stay read-only
+    // ("user and sign-in data"), and no share is managed and no record handed
+    // over ("sharing and ownership").
     description:
-      'AI assistants a user connects with read and write access: they read and change what that user can, except user and sign-in data.',
+      'AI assistants a user connects for reading and writing: they read, change and delete what that user can, except user and sign-in data, sharing and ownership.',
     objects: {
       '*': { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true },
       // Even a write-scoped agent must not mutate better-auth identity tables

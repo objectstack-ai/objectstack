@@ -1005,7 +1005,7 @@ export async function assertControlledByParentChainEditable(
     // follows: an insert single or batch, a by-id or predicate update or
     // delete, a body that re-points the reference or empties an optional one.
     // On an on-behalf-of write the gate runs once per principal, so each is
-    // asked the read under its own context (ADR-0090 D10: both floors kept).
+    // asked the read under its own context (ADR-0090 D10).
     if (hopRel.writeRequiresMasterRead) {
       await assertMasterRowReadable.call(this, hopRel, hopMasterId, context, masterEditDenied);
       break;

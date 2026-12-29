@@ -108,8 +108,7 @@ created beside the policy. To restrict edit itself, choose a tighter sharing mod
 exception: on a
 `controlled_by_parent` detail, a write is
 judged by its master gate instead of the floor, so a detail policy bounds every
-detail row written, by id or by predicate (a write made on another user's
-behalf keeps the floor). A `modifyAllRecords` holder with an `edit` share on
+detail row written, by id or by predicate. A `modifyAllRecords` holder with an `edit` share on
 the master, or in its queue, writes its details as a member with that share
 does. To cap what a caller
 may do to rows they created, use a `check` (it judges the stored image) or a
@@ -143,8 +142,9 @@ queue membership, plus **edit** shares for an `update` (a share never grants
 `delete`), plus the rows an app-authored `using` policy for that
 verb admits, as a by-id write of each of those rows is admitted. An `update`
 widener widens the update and a `delete` widener the delete, never the other
-verb, and the read bound above still holds. A write on another user's behalf
-is not widened by an app policy, by id or by predicate. A `where` that carries a
+verb, and the read bound above still holds. A write an assistant makes for a
+person is not widened by an app policy, by id or by predicate: a row only the
+policy opens to the person, the person changes themselves. A `where` that carries a
 scalar `id` **beside other keys** under `multi: true`, and an `id` that is
 falsy (`''`, `0`), run as predicate writes and meet the same bound.
 

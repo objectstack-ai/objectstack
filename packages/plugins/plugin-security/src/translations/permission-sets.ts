@@ -56,7 +56,7 @@ export const zhCNPermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'MCP AI 助手 — 读写',
-    description: '用户以读写权限连接的 AI 助手：可读取和修改该用户能访问的内容，但用户与登录数据除外。',
+    description: '用户以读写权限连接的 AI 助手：可读取、修改和删除该用户能读取、修改和删除的内容，但用户与登录数据、共享和记录归属除外。',
   },
   mcp_agent_restricted: {
     label: 'MCP AI 助手 — 无数据权限',
@@ -95,7 +95,7 @@ export const jaJPPermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'MCP AI アシスタント — 読み書き',
-    description: 'ユーザーが読み書き権限で接続した AI アシスタント：そのユーザーが扱えるものを参照・変更できますが、ユーザーとサインインのデータは除きます。',
+    description: 'ユーザーが読み書き権限で接続した AI アシスタント：そのユーザーが参照・変更・削除できるものを同じように扱えますが、ユーザーとサインインのデータ、共有、所有者の変更は除きます。',
   },
   mcp_agent_restricted: {
     label: 'MCP AI アシスタント — データ権限なし',
@@ -134,7 +134,7 @@ export const esESPermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'Asistente de IA MCP — Lectura y escritura',
-    description: 'Asistentes de IA que un usuario conecta con lectura y escritura: leen y cambian lo que ese usuario puede, salvo datos de usuario y de inicio de sesión.',
+    description: 'Asistentes de IA conectados con lectura y escritura: leen, cambian y borran lo que su usuario puede, salvo datos de usuario y de acceso, permisos y propietario.',
   },
   mcp_agent_restricted: {
     label: 'Asistente de IA MCP — Sin acceso a datos',
@@ -173,7 +173,7 @@ export const zhHantPermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'MCP AI 助理 — 讀寫',
-    description: '使用者以讀寫權限連接的 AI 助理：可讀取並變更該使用者能存取的內容，但使用者與登入資料除外。',
+    description: '使用者以讀寫權限連接的 AI 助理：可讀取、變更和刪除該使用者能讀取、變更和刪除的內容，但使用者與登入資料、共用和記錄歸屬除外。',
   },
   mcp_agent_restricted: {
     label: 'MCP AI 助理 — 無資料權限',
@@ -212,7 +212,7 @@ export const arPermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'مساعد MCP للذكاء الاصطناعي — قراءة وكتابة',
-    description: 'مساعدو الذكاء الاصطناعي الذين يربطهم المستخدم بصلاحية القراءة والكتابة: يقرؤون ويغيّرون ما يستطيعه ذلك المستخدم، باستثناء بيانات المستخدمين وتسجيل الدخول.',
+    description: 'مساعدو ذكاء اصطناعي يربطهم المستخدم بالقراءة والكتابة: يقرؤون ويغيّرون ويحذفون ما يستطيعه، باستثناء بيانات المستخدمين والدخول والمشاركة ونقل الملكية.',
   },
   mcp_agent_restricted: {
     label: 'مساعد MCP للذكاء الاصطناعي — دون وصول إلى البيانات',
@@ -251,7 +251,7 @@ export const frPermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'Assistant IA MCP — Lecture et écriture',
-    description: 'Assistants IA qu’un utilisateur connecte en lecture et écriture : lisent et modifient ce que cet utilisateur peut, sauf données d’utilisateur et de connexion.',
+    description: 'Assistants IA connectés en lecture et écriture : lisent, modifient et suppriment ce que leur utilisateur peut, sauf comptes, connexion, partage et propriétaire.',
   },
   mcp_agent_restricted: {
     label: 'Assistant IA MCP — Sans accès aux données',
@@ -290,7 +290,7 @@ export const ptBRPermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'Assistente de IA MCP — Leitura e gravação',
-    description: 'Assistentes de IA que um usuário conecta com leitura e gravação: leem e alteram o que esse usuário pode, exceto dados de usuário e de login.',
+    description: 'Assistentes de IA conectados com leitura e gravação: leem, alteram e excluem o que o usuário pode, exceto dados de usuário e login, compartilhamento e dono.',
   },
   mcp_agent_restricted: {
     label: 'Assistente de IA MCP — Sem acesso a dados',
@@ -329,7 +329,7 @@ export const ruPermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'ИИ-помощник MCP — чтение и запись',
-    description: 'ИИ-помощники, подключённые пользователем с доступом на чтение и запись: читают и изменяют то, что может этот пользователь, кроме данных пользователей и входа.',
+    description: 'ИИ-помощники с доступом на чтение и запись: читают, изменяют и удаляют то, что может их пользователь, кроме учётных записей, входа, общего доступа и владельца.',
   },
   mcp_agent_restricted: {
     label: 'ИИ-помощник MCP — без доступа к данным',
@@ -368,7 +368,7 @@ export const dePermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'MCP-KI-Assistent — Lesen und Schreiben',
-    description: 'KI-Assistenten, die ein Benutzer mit Lese- und Schreibzugriff verbindet: lesen und ändern, was dieser Benutzer darf, außer Benutzer- und Anmeldedaten.',
+    description: 'KI-Assistenten mit Lese- und Schreibzugriff: lesen, ändern und löschen, was ihr Benutzer darf, außer Benutzer- und Anmeldedaten, Freigaben und Besitzer.',
   },
   mcp_agent_restricted: {
     label: 'MCP-KI-Assistent — Ohne Datenzugriff',
@@ -407,7 +407,7 @@ export const koPermissionSets: PermissionSetTranslations = {
   },
   mcp_agent_data_write: {
     label: 'MCP AI 도우미 — 읽기/쓰기',
-    description: '사용자가 읽기/쓰기 권한으로 연결한 AI 도우미: 그 사용자가 다룰 수 있는 것을 읽고 바꾸지만, 사용자 및 로그인 데이터는 제외합니다.',
+    description: '사용자가 읽기/쓰기 권한으로 연결한 AI 도우미: 그 사용자가 읽고 바꾸고 삭제할 수 있는 것을 똑같이 다루지만, 사용자 및 로그인 데이터, 공유, 소유자 변경은 제외합니다.',
   },
   mcp_agent_restricted: {
     label: 'MCP AI 도우미 — 데이터 접근 없음',

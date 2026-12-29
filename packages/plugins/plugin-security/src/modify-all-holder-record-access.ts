@@ -49,10 +49,9 @@
  * for a caller holding the bit on the object, only where the bypass `allow`
  * replaced the floor (`dropPlatformOwnershipFloor`), and only where an
  * authored term stands beside the floor: elsewhere the bypass `allow` admits
- * the row and the answer changes nothing. Not asked for a delegated write
- * (`onBehalfOf`): a holder acting as delegator gains nothing from an `edit`
- * share or the queue here, and the delegated write keeps the composition as it
- * stood (the narrower answer).
+ * the row and the answer changes nothing. On a delegated write
+ * (`onBehalfOf`) it is asked for the person, as on their own write (#46791),
+ * and not for the principal that acts for them.
  */
 
 import type { RecordDepth } from '@objectstack/spec/contracts';
