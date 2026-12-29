@@ -61,6 +61,15 @@
  *     organizations) is refused by the store's own constraint at the write, and
  *     that violation is answered with the same code.
  *
+ * [#47070] A required `lookup` whose target is gone is a 400 too, as a create
+ * with the same values is: `VALIDATION_FAILED`, one `reference_not_found` on the
+ * field, in a restore's own words ({@link lookupTargetRefusal}). Gone is neither
+ * live nor a row of this entry. A target another entry holds is said to be in
+ * the recycle bin, and restoring it first lets this one through; that answer,
+ * like `RESTORE_PARENT_IN_RECYCLE_BIN`, comes only when nothing permanent stands
+ * for any row. A multi-valued field is refused when none of its targets is left.
+ * An OPTIONAL lookup is not judged: the row comes back as it stood.
+ *
  * A re-link to a restored row the caller cannot read is refused 400 by the
  * `engine.update` that writes it, `reference_not_found` on the field, and what
  * the restore wrote before it is undone.
@@ -119,7 +128,7 @@ import type { OperationContext, ReferentialClearOption } from '../engine-top-lev
 import { REFERENTIAL_CLEAR_OPTION, declaredMultiValued } from '../engine-top-level.js';
 import { SummaryRecomputeError, type SummaryRecomputeFailure } from '../summary-errors.js';
 import { displayLabels } from '../duplicate-record-error.js';
-import type { ValidationMessageContext } from '../validation/record-validator.js';
+import { ValidationError, resolveFieldLabel, type ValidationMessageContext } from '../validation/record-validator.js';
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
 import { treeParentGuard, type TreeRelink } from '../tree-parent-cycle.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
@@ -232,6 +241,8 @@ interface FieldDef {
   readonly reference?: unknown;
   readonly unique?: unknown;
   readonly multiple?: unknown;
+  readonly required?: unknown;
+  readonly label?: string;
 }
 
 function fieldsOf(schema: unknown): Record<string, FieldDef> {
@@ -378,6 +389,48 @@ function uniqueValueTakenRefusal(
   );
   if (cause !== undefined) err.cause = redactBoundStatement(cause);
   return err;
+}
+
+/** A required `lookup` of a row of the entry, none of whose targets is live or in the entry. */
+interface MissingLookupTarget {
+  readonly row: RecycleBinSnapshotRow;
+  readonly field: string;
+  readonly target: string;
+  readonly ids: readonly string[];
+}
+
+/**
+ * [#47070] The refusal of a restore whose row would come back with a required
+ * lookup to a record that is gone: the code of a create with the same values
+ * (`400 VALIDATION_FAILED`, `reference_not_found` on the field), naming the row,
+ * the field and, when `heldBy` is given, the recycle-bin entry to restore first
+ * (`constraint.recycleBinEntryId`). The target's id is told only to a caller who
+ * may query the field ({@link readableRecords}): it is a stored value of it.
+ */
+async function lookupTargetRefusal(
+  this: Pick<RecycleBinRestoreHost, '_registry' | 'validationMessageContext' | 'find' | 'logger'>,
+  missing: MissingLookupTarget,
+  heldBy: { id: string; entryId: string } | undefined,
+  context: ExecutionContext | undefined,
+): Promise<Error> {
+  const { row, field, target } = missing;
+  const messages = this.validationMessageContext(row.object, context);
+  const label = resolveFieldLabel(field, fieldsOf(this._registry.getObject(row.object))[field], messages);
+  const named = (await readableRecords.call(this, row.object, field, [row.id], context)) !== undefined;
+  const value = heldBy?.id ?? missing.ids[0];
+  const shown = named ? ` ('${value}')` : '';
+  const message = heldBy
+    ? `This record cannot be restored yet: the ${label}${shown} of '${row.object}' '${row.id}' is in the recycle bin. Restore that record first.`
+    : `This record cannot be restored: the ${label}${shown} of '${row.object}' '${row.id}' no longer exists, and ${label} is required. `
+      + `Create the record again with another ${label}.`;
+  return new ValidationError([{
+    field,
+    code: 'reference_not_found',
+    message,
+    label,
+    constraint: { target, ...(heldBy ? { recycleBinEntryId: heldBy.entryId } : {}) },
+    ...(named ? { value } : {}),
+  }]);
 }
 
 /** The display label of an object's field in the caller's locale, or `undefined` when it has none (no field, or no label declared or translated). */
@@ -625,14 +678,15 @@ function instantOf(value: unknown): string | undefined {
  * bookkeeping by its own rules.
  *
  * Every row is judged for the PERMANENT refusals first (package uninstalled,
- * approval cancelled, parent purged, id or unique value taken), and only then is a parent that is
+ * approval cancelled, parent purged, id or unique value taken, target of a
+ * required lookup purged), and only then is a parent, or such a target, that is
  * in the bin answered: `RESTORE_PARENT_IN_RECYCLE_BIN` tells the caller that
  * restoring another entry first lets this one through, which is false while a
  * permanent reason stands, so it never hides one. A parent loop is judged
  * between the two: a person can open one by moving a record, but restoring
  * another entry does not.
  *
- * The parents that are neither live nor in this entry are collected across
+ * The parents and targets that are neither live nor in this entry are collected across
  * every row and field first, and the bin is asked about all of them at once
  * ({@link parentEntriesOf}): an entry of 500 details under one missing parent
  * reads the bin once, not 500 times.
@@ -720,16 +774,89 @@ async function judgeRestore(
   //    through another door. Judged before anything is written; a restore in
   //    a system context passes.
   await judgeClosedStateRestore.call(this, liveParents, context);
-  // 4. The bin, asked once about every missing parent: one not held is purged
-  //    (permanent); then, nothing permanent standing, one held is the reason.
-  const heldBy = missing.length === 0 ? new Map<string, string>() : await parentEntriesOf.call(this, [...missingParents.values()], entryId, context);
+  const missingTargets = await missingLookupTargets.call(this, rows, inEntry, context);
+  // 4. The bin, asked once about every missing parent and lookup target: one not
+  //    held is purged (permanent); then, nothing permanent standing, one held is
+  //    the reason.
+  const wanted = new Map(missingParents);
+  for (const m of missingTargets) for (const id of m.ids) wanted.set(keyOf(m.target, id), { object: m.target, id });
+  const heldBy = wanted.size === 0 ? new Map<string, string>() : await parentEntriesOf.call(this, [...wanted.values()], entryId, context);
   for (const m of missing) {
     if (!heldBy.has(keyOf(m.parent.object, m.parent.id))) throw parentPurgedRefusal(entryId, m.row, m.field, m.parent);
   }
+  const heldTargetOf = (m: MissingLookupTarget) => m.ids.find((targetId) => heldBy.has(keyOf(m.target, targetId)));
+  const purgedTarget = missingTargets.find((m) => heldTargetOf(m) === undefined);
+  if (purgedTarget) throw await lookupTargetRefusal.call(this, purgedTarget, undefined, context);
   await judgeParentLoops.call(this, rows, clearedReferences, context);
-  if (missing.length === 0) return;
-  const first = missing[0];
-  throw parentInRecycleBinRefusal(entryId, first.row, first.field, first.parent, heldBy.get(keyOf(first.parent.object, first.parent.id))!);
+  if (missing.length > 0) {
+    const first = missing[0];
+    throw parentInRecycleBinRefusal(entryId, first.row, first.field, first.parent, heldBy.get(keyOf(first.parent.object, first.parent.id))!);
+  }
+  if (missingTargets.length > 0) {
+    const targetId = heldTargetOf(missingTargets[0])!;
+    throw await lookupTargetRefusal.call(this, missingTargets[0], { id: targetId, entryId: heldBy.get(keyOf(missingTargets[0].target, targetId))! }, context);
+  }
+}
+
+/** How many ids one read of {@link missingLookupTargets} asks for. */
+const TARGET_PROBE_SIZE = 200;
+
+/**
+ * [#47070] The required `lookup` fields of the entry's rows that name only
+ * records that are gone, in row order. Each target is asked for once, however
+ * many rows name it.
+ *
+ * The question is whether the record exists, not whether the caller may read
+ * it: a restored row keeps a reference its restorer cannot read, so the read is
+ * the system's, over every organization. As on a write
+ * (`assertReferencesResolve`), a target that cannot be checked refuses nothing:
+ * its object is not registered, or the read of it fails.
+ */
+async function missingLookupTargets(
+  this: Pick<RecycleBinRestoreHost, '_registry' | 'find' | 'logger'>,
+  rows: RecycleBinSnapshotRow[],
+  inEntry: ReadonlySet<string>,
+  context: ExecutionContext | undefined,
+): Promise<MissingLookupTarget[]> {
+  const named: MissingLookupTarget[] = [];
+  const asked = new Map<string, Set<string>>();
+  for (const row of rows) {
+    for (const [field, def] of Object.entries(fieldsOf(this._registry.getObject(row.object)))) {
+      if (def?.type !== 'lookup' || def.required !== true || typeof def.reference !== 'string') continue;
+      const target = def.reference;
+      if (!this._registry.getObject(target)) continue;
+      const stored = row.values[field];
+      const ids = (Array.isArray(stored) ? stored : [stored]).filter((v) => holdsValue(v) && typeof v !== 'object').map(String);
+      if (ids.length === 0 || ids.some((id) => inEntry.has(`${target}\u0000${id}`))) continue;
+      named.push({ row, field, target, ids });
+      const ofTarget = asked.get(target) ?? new Set<string>();
+      for (const id of ids) ofTarget.add(id);
+      asked.set(target, ofTarget);
+    }
+  }
+  const system = { ...(context?.transaction !== undefined ? { transaction: context.transaction } : {}), isSystem: true } as ExecutionContext;
+  const live = new Map<string, ReadonlySet<string>>();
+  for (const [target, wanted] of asked) {
+    const ids = [...wanted];
+    const found = new Set<string>();
+    try {
+      for (let i = 0; i < ids.length; i += TARGET_PROBE_SIZE) {
+        const chunk = ids.slice(i, i + TARGET_PROBE_SIZE);
+        for (const record of await this.find(target, { where: { id: { $in: chunk } }, fields: ['id'], limit: chunk.length, context: system })) {
+          found.add(String(record.id));
+        }
+      }
+      live.set(target, found);
+    } catch (error) {
+      this.logger.warn('[recycle-bin] the records a restored row must name could not be read, so the restore did not check that they exist', {
+        object: target, error: redactBoundStatement(error),
+      });
+    }
+  }
+  return named.filter(({ target, ids }) => {
+    const found = live.get(target);
+    return found !== undefined && !ids.some((id) => found.has(id));
+  });
 }
 
 /**
