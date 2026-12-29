@@ -193,7 +193,7 @@ export interface DatasourceConnectionServiceConfig {
    * when unset. A plugin whose host gave it no logger passes the kernel's, so
    * the line never goes missing from a start.
    */
-  refusalLogger?: Pick<Logger, 'warn'>;
+  refusalLogger?: { warn: (message: string) => void };
   logger?: Logger;
 }
 

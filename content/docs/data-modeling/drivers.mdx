@@ -140,8 +140,8 @@ of `memory`. Which file is accepted depends on who declares the datasource:
 The server keeps for itself the platform's own database, the files SQLite keeps
 beside it (`-wal`, `-shm`, `-journal`), and the environment files `.env` and
 `.env.*`. A `memory` datasource writes only to a new file or to one it wrote
-before. The data directory is `.objectstack/data` in the project, or
-`$OS_HOME/data` when `OS_HOME` is set. A path is judged where it leads, symbolic
+before. The data directory is `.objectstack/data` under the directory the
+server runs in, and `$OS_HOME/data` as well when `OS_HOME` is set. A path is judged where it leads, symbolic
 links and `..` included. `:memory:` names no file and is always accepted.
 
 Test connection and Save refuse another file and name the setting. A datasource
