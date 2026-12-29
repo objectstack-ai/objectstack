@@ -14,7 +14,7 @@ import { InitiateChunkedUploadRequestSchema, UploadScopeSchema } from '@objectst
 import { sendOk, sendError, sendServerFault } from '@objectstack/types';
 // The commit door's attach arm relays the attach verb's declared refusals as
 // the print door relays its service's: the producer's code and status.
-import { declaredRefusalMessage, demotedDeclaredCode, resolveThrownHttpError } from '@objectstack/types';
+import { declaredRefusalMessage, demotedDeclaredCode, noActiveOrganizationRefusal, resolveThrownHttpError } from '@objectstack/types';
 // [#32712] The upload-link `PUT` relays a refusal for a person: the producer's
 // own code prefix off its text, the `/api/v1/data` door's rule, and a text the
 // producer marked for the user kept verbatim.
@@ -1217,6 +1217,19 @@ export function registerStorageFamily(
     return true;
   };
 
+  // ── No active organization (#46591) ──────────────────────────────────
+  // The two init doors store the file row under the session's organization.
+  // When the session has none, a walled posture refuses the insert, and the
+  // caller gets what the record door answers. Read from the error the engine
+  // threw, so any other failure stays the door's 500. `true` ⇒ answered.
+  const refuseNoActiveOrganization = (err: unknown, door: string, res: IHttpResponse): boolean => {
+    const refusal = noActiveOrganizationRefusal(err);
+    if (!refusal) return false;
+    opts.logger?.warn(`[storage] ${door}: refused with ${refusal.status} ${refusal.code}. ${refusal.message}`);
+    sendError(res, refusal.status, refusal.code, refusal.message);
+    return true;
+  };
+
   // ── Terminal upload-session statuses (#7667) ─────────────────────────────
   // `sys_upload_session.status` declares `failed` and `expired`, the retention
   // backstop reaps on them (`onlyWhen: { status: { $in: ['completed',
@@ -1329,8 +1342,9 @@ export function registerStorageFamily(
   // POST /storage/upload/presigned
   // ---------------------------------------------------------------------------
   mountFamilyRoute('post', `${basePath}/upload/presigned`, async (req: IHttpRequest, res: IHttpResponse) => {
+    let session: StorageUploadSession | null | false = false;
     try {
-      const session = await requireUploadSession(req, res);
+      session = await requireUploadSession(req, res);
       if (session === false) return;
       const { filename, mimeType, size, scope, bucket } = req.body ?? {};
       if (!filename || !mimeType || size == null) {
@@ -1413,6 +1427,7 @@ export function registerStorageFamily(
         downloadUrl: `${basePath}/files/${fileId}/url`,
       });
     } catch (err: any) {
+      if (session && refuseNoActiveOrganization(err, 'presigned upload', res)) return;
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }
   });
@@ -1539,8 +1554,9 @@ export function registerStorageFamily(
   // POST /storage/upload/chunked
   // ---------------------------------------------------------------------------
   mountFamilyRoute('post', `${basePath}/upload/chunked`, async (req: IHttpRequest, res: IHttpResponse) => {
+    let session: StorageUploadSession | null | false = false;
     try {
-      const session = await requireUploadSession(req, res);
+      session = await requireUploadSession(req, res);
       if (session === false) return;
       const body = req.body ?? {};
       // [#27801] The presence check refuses nothing the schema parse below
@@ -1640,6 +1656,7 @@ export function registerStorageFamily(
         expiresAt,
       });
     } catch (err: any) {
+      if (session && refuseNoActiveOrganization(err, 'chunked upload', res)) return;
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }
   });

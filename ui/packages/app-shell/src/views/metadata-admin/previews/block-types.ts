@@ -46,6 +46,7 @@ import {
   LayoutList,
   type LucideIcon,
 } from 'lucide-react';
+import { homeBlockMeta } from './home-block-types.js';
 
 export type BlockTypeId =
   // data — object-bound views & layout grid (the high-traffic app-page blocks)
@@ -376,7 +377,8 @@ export interface BlockDisplayMeta {
 
 /**
  * Resolve the canvas chrome for a block `type`: its palette entry when it has
- * one, otherwise an alias sibling's ({@link BLOCK_RENDERER_ALIAS_GROUPS}).
+ * one, the workbench home's own for a `workbench:*` block, otherwise an alias
+ * sibling's ({@link BLOCK_RENDERER_ALIAS_GROUPS}).
  * `undefined` for everything else, so the caller draws
  * {@link UnknownBlockIcon}. Nothing here makes a type offerable — the palette
  * is built from {@link BLOCK_TYPE_META} alone ({@link TYPES_BY_CATEGORY}).
@@ -384,6 +386,8 @@ export interface BlockDisplayMeta {
 export function resolveBlockDisplayMeta(type: string): BlockDisplayMeta | undefined {
   const direct = BLOCK_TYPE_META[type as BlockTypeId];
   if (direct) return { Icon: direct.Icon, category: direct.category };
+  const home = homeBlockMeta(type);
+  if (home) return { Icon: home.Icon, category: 'layout' };
   for (const group of BLOCK_RENDERER_ALIAS_GROUPS) {
     if (!group.includes(type)) continue;
     for (const sibling of group) {

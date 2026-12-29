@@ -41,6 +41,9 @@ import { resolveRecordFormTarget, resolveRecordFormModalLayout, resolveRecordFor
 import { deriveRecordSurface, deriveRecordFlowSurface } from '@object-ui/plugin-view/core';
 import { RecordDuplicateContext, useRecordDuplicateNotice, type OpenRecordDuplicate } from '../views/recordDuplicateHost.js';
 import { isPhoneViewportNow, usePhoneViewport } from '../hooks/usePhoneViewport.js';
+import { useDesktopHome } from '../hooks/useDesktopHome.js';
+import { isWorkbenchApp } from './workbenchApp.js';
+import { WORKBENCH_HOME_ROUTE } from './workbench/workbenchApp.js';
 import { PhoneAppHome } from '../layout/PhoneAppHome.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import { RECORD_DRAWER_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
@@ -2332,6 +2335,10 @@ function AppRootLanding({
   // redirect to its first entry. Read synchronously, so the first frame does
   // not start a redirect a phone would then undo.
   const phone = usePhoneViewport();
+  // objectstack#46560, objectstack#46639 — on a desktop and on a phone the
+  // workbench's root is the home itself: its fixed entry, which no override of the app's menu, no declared landing
+  // and no permission set takes away.
+  const desktopHome = useDesktopHome();
   // objectstack#40661 — on the name alias, a root that opens no landing moves
   // onto the app's address as it renders, search, hash and state kept.
   const onAddress = (page: ReactNode): ReactNode =>
@@ -2343,6 +2350,10 @@ function AppRootLanding({
     ) : (
       page
     );
+  if ((desktopHome || phone) && isWorkbenchApp(app)) {
+    const target = canonicalRoot ? `${canonicalRoot.replace(/\/+$/, '')}/${WORKBENCH_HOME_ROUTE}` : WORKBENCH_HOME_ROUTE;
+    return <RedirectWithRouteSkeleton to={carryQueryOntoLanding(target, location.search, location.hash)} replace recordsLanding />;
+  }
   // objectstack#25338 — an app that names objects, none of which this member
   // may read, has nothing for them: its dashboards and pages would answer a
   // grid of "You don't have access" tiles. Say so once, before any landing is

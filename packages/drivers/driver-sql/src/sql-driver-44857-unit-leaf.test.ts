@@ -205,6 +205,15 @@ function declareUnitLeaf(cell: DialectCell): void {
         await seedDocs();
       });
 
+      it('a count reads each id once on MySQL, and as every other statement elsewhere (#46742)', async () => {
+        const [{ sql }] = await statementsOf(knex, () => driver.count(DOC, { where: seamed({ id: { $in: read() } }) }));
+        const [open, close] = cell.id === 'mysql'
+          ? ['select record_id from (select distinct record_id, CAST(record_id AS BINARY) AS spelling', ') as granted)']
+          : ['select record_id', ')'];
+        expect(plain(sql)).toContain(`id in (${open} from ${GRANTS} where object_name = ?`);
+        expect(plain(sql)).toContain(`record_id is not null and ${notBlank}${close}`);
+      });
+
       it('no organizations: the inner read carries no organization predicate', async () => {
         const leaf = UnitSharedRecordIds.read({ ...inputs(['bu_east']), organization: null });
         const [{ sql }] = await statementsOf(knex, () => driver.find(DOC, { where: seamed({ id: { $in: leaf } }) }));
@@ -269,8 +278,9 @@ function declareUnitLeaf(cell: DialectCell): void {
  * session's `max_heap_table_size`, so a session limit of 16 KB meets a few
  * hundred grants as the 16 MB default meets tens of thousands. Each read door is
  * held to two readings: its statement reads the grants once, and the same
- * statement without the hint runs the subquery for each record (the control,
- * without which a plan that was right anyway would prove nothing). The unit
+ * statement without the hint, its grants read as they stand, runs the subquery
+ * for each record (the control, without which a plan that was right anyway
+ * would prove nothing). The unit
  * and the person arm take different records, so each record has one grant at
  * most and looking one up stays cheap, as it is at the product's size.
  */
@@ -334,6 +344,13 @@ function declareMysqlPlanPins(driverOf: () => SqlDriver): void {
     });
     /** MySQL reads the grants once for a subquery in the select list whatever the limit, so this door has no control. */
     const IN_A_PROJECTION = 'aggregate, the leaf in a measure filter';
+    /** Here it is the composed scope, not the leaf in it, that MySQL would run for each record without the hint. */
+    const COMPOSED = 'count, the leaf inside a composed ReadableIds scope';
+    /** `sql` with the grants read as they stand, where a door that counts reads each id once (#46742): so read, this data needs no hint. */
+    const asTheyStand = (sql: string): string => {
+      const once = 'from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from';
+      return sql.split(once).join('from').split(') as `granted`)').join(')');
+    };
     const doors: [string, (d: SqlDriver) => Promise<unknown>][] = [
       ['count, the unit leaf', (d) => d.count(BIG, { where: scoped(unitLeaf()) })],
       ['count, the person leaf', (d) => d.count(BIG, { where: scoped(personLeaf()) })],
@@ -350,7 +367,7 @@ function declareMysqlPlanPins(driverOf: () => SqlDriver): void {
       })],
       ['distinct', (d) => d.distinct(BIG, 'label', scoped(unitLeaf()))],
       ['findWithWindowFunctions', (d) => d.findWithWindowFunctions(BIG, { where: scoped(unitLeaf()) })],
-      ['count, the leaf inside a composed ReadableIds scope', (d) => d.count(BIG, {
+      [COMPOSED, (d) => d.count(BIG, {
         where: seamed({ $or: [{ owner: 'u_none' }, { parent: { $in: ReadableIds.compose(ReadableIds.of(BIG), scoped(unitLeaf())) } }] }),
       })],
     ];
@@ -364,7 +381,8 @@ function declareMysqlPlanPins(driverOf: () => SqlDriver): void {
         expect(sql.startsWith(`select ${HINT} `), sql).toBe(true);
         expect(sql.split(HINT)).toHaveLength(2);
         const hinted = await planOf(sql, bindings);
-        const bare = await planOf(sql.replace(`${HINT} `, ''), bindings);
+        const unhinted = sql.replace(`${HINT} `, '');
+        const bare = await planOf(name === COMPOSED ? unhinted : asTheyStand(unhinted), bindings);
         expect(hinted).not.toMatch(DEPENDENT);
         if (name === IN_A_PROJECTION) expect(bare).not.toMatch(DEPENDENT);
         else expect(bare).toMatch(DEPENDENT);

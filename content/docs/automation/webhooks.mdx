@@ -172,7 +172,7 @@ returned in full by `GET /api/v1/data/sys_webhook`.
 | `id`              | text      | Primary key.                                                                       |
 | `name`            | text      | snake_case name, unique **per organization** — referenced in logs and audit. |
 | `label`           | text      | Optional display label.                                                            |
-| `object_name`     | text      | Short object name whose record events fire this webhook; empty means any object. `sys_http_delivery` and `sys_webhook` are refused ([see below](#objects-a-webhook-cannot-subscribe-to)). |
+| `object_name`     | text      | Short object name whose record events fire this webhook; empty means every app object, and [no platform object](#platform-objects). `sys_http_delivery` and `sys_webhook` are refused ([see below](#objects-a-webhook-cannot-subscribe-to)). |
 | `record_company_id`      | lookup    | Optional. The one company (a business unit of kind `company`) whose records this webhook sends; empty means every record ([see below](#a-webhook-for-one-company)). |
 | `triggers`        | select    | Multi-select of `create` / `update` / `delete` plus the opt-in bulk pair `bulk_update` / `bulk_delete` ([see below](#bulk-writes-bulk_update-and-bulk_delete)), stored as an array (the enqueuer also accepts a legacy comma-separated string). |
 | `url`             | text      | External endpoint that receives each delivery, sent with the row's `method`.       |
@@ -294,7 +294,7 @@ never delivered, whatever subscription is stored:
 
 Saving a webhook whose `object_name` is one of them is refused
 (`VALIDATION_ERROR` / `400`) on create, update, import and seed. Choose another
-object, or leave `object_name` empty to receive the changes of every other
+object, or leave `object_name` empty to receive the changes of every app
 object.
 
 A row already stored on one of them, or a declared webhook on one of them, never
@@ -309,6 +309,32 @@ when nothing else about the object changed: send only the fields you change, or
 change `object_name` too. For a declared webhook, change `object` in its
 declaration, or switch it off through the activation door. To alert on failed deliveries,
 filter the delivery list by `status` (§3.2) instead of subscribing to it.
+
+### Platform objects
+
+A webhook treats an object as a platform object when its name begins with
+`sys_`, `cloud_` or `ai_`, or when its definition says `isSystem: true`. Users,
+positions and the audit log are such objects. An app's own object whose name
+begins with one of the three prefixes, such as `ai_lab_note`, counts as one too,
+so a webhook for it has to name it. Three rules hold for these objects, for a
+`sys_webhook` row and for a webhook declared in code alike:
+
+- **A webhook without an object sends app records only.** It receives no change
+  of a platform object, bulk events included. One `info` line in the server log
+  says so for each such webhook. To receive the changes of a platform object,
+  add a webhook that names it, one for each object.
+- **A column the platform restricts is never sent.** A field of a platform
+  object that declares `requiredPermissions` is left out of the body, in `after`
+  and in `changes`, also when the webhook names the object. The rest of the
+  record is sent. A receiver that needs such a value has to read it over the
+  data API as a user who holds the permission.
+- **An object the platform restricts as a whole is sent without the record.**
+  When a platform object asks for a permission to be read at all
+  (`requiredPermissions` on the object, or its `read`), the body says which
+  record changed and how, and has no `after` and no `changes`, as a delete has
+  none. The same holds when the server cannot read the definition of an object
+  whose name begins with one of the three prefixes; one `warn` line in the server log says
+  so.
 
 ### A webhook for one company
 
@@ -545,6 +571,7 @@ consumer must reject), the engine publishes a **separate** aggregate event:
     id: '<uuid>',                 // unique event id
     type: 'data.records.updated',
     object: 'account',
+    organizationId: 'org_1',      // when every affected record is known to be one organization's
     matched: 40,                  // how many records the predicate affected
     userId: 'usr_1',              // when the write names an actor
     timestamp: '<ISO 8601>',
@@ -567,8 +594,17 @@ webhooks: [{
 }]
 ```
 
-Two properties worth knowing:
+Three properties worth knowing:
 
+- **One organization, or none named.** With several organizations, the event
+  names the organization whose boundary the write ran inside. This covers a
+  person's own bulk write and one made by a system flow, whoever started it, a
+  scheduled flow that declares its `organization` included. On a `single`
+  deployment it names the deployment's organization when there is exactly one.
+  The key is absent when the write could reach the records of several
+  organizations, such as a platform administrator's write across them. A webhook
+  that belongs to an organization receives only the events that name its
+  organization.
 - **No event when nothing matched.** A predicate that affected zero rows
   changed no data, so it publishes nothing — an idle background sweep does not
   become an hourly "0 records" delivery.
@@ -620,7 +656,9 @@ For each incoming event the subscriber:
    object AND whose `triggers` include the event's action AND whose
    `record_company_id`, when set, is the company of the record. An event on
    `sys_http_delivery` or `sys_webhook` matches nothing
-   ([see above](#objects-a-webhook-cannot-subscribe-to)).
+   ([see above](#objects-a-webhook-cannot-subscribe-to)), and an event on any
+   other platform object matches only a webhook that names it
+   ([see above](#platform-objects)).
 2. For each match, builds the payload (§5). The name of the record's company is
    read once and then held in memory; it is read again after a business unit
    changes and at each cache refresh. One more read asks whether the webhook has
@@ -759,6 +797,12 @@ Notes:
 - **`timestamp`** — event timestamp, an ISO 8601 string (passed through
   unchanged from the originating realtime event's `timestamp` field — not
   an epoch-ms number).
+- **`after`** and **`changes`** leave out the fields the platform never sends:
+  those marked `internal`, and on a platform object those that declare
+  `requiredPermissions` ([see above](#platform-objects)). A secret field that is
+  set arrives as a mask. A delete carries neither key, and nor does any event of
+  a platform object that is restricted as a whole
+  ([see above](#platform-objects)).
 - **`owningCompanyId`** and **`owningCompanyName`** — the company the record
   belongs to (a business unit of kind `company`, the record's
   `owning_company_id`), so a receiver can route the message without a second

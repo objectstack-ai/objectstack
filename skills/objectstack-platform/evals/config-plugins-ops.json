@@ -553,6 +553,22 @@
           "--replace"
         ]
       }
+    },
+    {
+      "id": 28,
+      "prompt": "Our support desk package is in `packages/com.acme.desk/` and its manifest says `syncable: true`: people adjust it in Studio, and we keep the files in step with `os pull` and `os push`. Its object `ticket` has a select field `status` and a number field `hours`. Add a dataset named `ticket_numbers` to the package, beside the datasets it already has: tickets by status, with the number of tickets and the sum of their hours. Show every file you add in full, and each line you add to a file that is already there. None of the project's files are in this directory.",
+      "expected_output": "One new file, `packages/com.acme.desk/datasets/ticket_numbers.dataset.ts`, named for the dataset, holding one typed constant of literal values: `import * as UI from '@objectstack/spec/ui';` and `export const TicketNumbersDataset: UI.Dataset = { name: 'ticket_numbers', label: 'Ticket numbers', object: 'ticket', dimensions: [{ name: 'status', label: 'Status', field: 'status' }], measures: [{ name: 'tickets', label: 'Tickets', aggregate: 'count' }, { name: 'hours', label: 'Hours', aggregate: 'sum', field: 'hours' }] };`. One line added to `datasets/index.ts`: `export { TicketNumbersDataset } from './ticket_numbers.dataset.js';`. The package's `index.ts` already hands the `datasets` folder to the stack, so it does not change. Not `defineDataset`, which is what `os generate dataset` writes: the files of a syncable package are read as data and never run, the only calls they may hold are `ObjectSchema.create`, `Field.*` and `defineTranslationBundle`, and `os push` and `os pull` stop at that file and say to write it as `export const NAME: UI.Dataset = { … };`. Nothing goes under `src/` or into `objectstack.config.ts`, which never imports the folder. The dataset's `object` is an object of this package, here `ticket`; another package's is refused. Then `os pull`, `os push`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "ticket_numbers.dataset.ts",
+          "./ticket_numbers.dataset.js"
+        ],
+        "must_not_contain": [],
+        "must_not_contain_in_code": [
+          "defineDataset("
+        ]
+      }
     }
   ]
 }

@@ -205,7 +205,9 @@ describe('[ADR-0155 O2] the catalog prime and the cast it puts on the inner read
     expect(probe.compile(EXT, where).sql).toContain('"id" in (select CAST(NULLIF("record_id", \'\') AS "pg_catalog"."int4")');
   });
 
-  it('every other dialect reads no catalog and compiles step 3\'s statement', async () => {
+  it('every other dialect reads no catalog and casts to no key type', async () => {
+    // MySQL's `spelling` keeps two ids apart and is compared with nothing (#46742).
+    const NO_KEY_CAST = /CAST\((?!`record_id` AS BINARY\) AS `spelling`)/;
     const configs: Record<string, SqlDriverConfig> = {
       sqlite: { client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as SqlDriverConfig,
       mysql: { client: 'mysql2', connection: {} } as unknown as SqlDriverConfig,
@@ -217,7 +219,7 @@ describe('[ADR-0155 O2] the catalog prime and the cast it puts on the inner read
       const raw = vi.spyOn(client, 'raw');
       await probe.prime(EXT, leafWhere());
       expect(raw, dialect).not.toHaveBeenCalled();
-      expect(probe.compile(EXT, leafWhere()).sql, dialect).not.toMatch(/CAST\(/);
+      expect(probe.compile(EXT, leafWhere()).sql, dialect).not.toMatch(NO_KEY_CAST);
       await probe.disconnect?.();
     }
   });

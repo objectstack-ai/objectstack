@@ -3,7 +3,7 @@
   "version": "19.0.0",
   "type": "module",
   "sideEffects": false,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Core logic, types, and validation for ObjectUI. Zero React dependencies.",
   "homepage": "https://objectstack.ai/docs/frontend",
   "repository": {
@@ -62,6 +62,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

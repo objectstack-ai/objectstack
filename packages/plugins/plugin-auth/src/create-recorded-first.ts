@@ -17,6 +17,12 @@
  *    was sent. Here the pending invitation is looked for again, right before
  *    the insert, one insert at a time per person and organization.
  *
+ * `sys_team` is unique by name inside its organization, and better-auth never
+ * looks for a team of that name, on a create or on a rename: it has the code
+ * (`TEAM_ALREADY_EXISTS`) and no door that answers it. The store's refusal is
+ * the only check, so both writes read it as that verdict
+ * ({@link teamWriteUnlessNameTaken}), sent together or a day apart.
+ *
  * `POST /organization/add-member` also takes turns per user
  * ({@link addMemberInTurn}). The adapter adopts a membership it finds right
  * before the insert (`adopt-membership.ts`), so a later request that arrived
@@ -67,6 +73,16 @@ const USER_EXISTS: VendorVerdict = {
   message: 'User already exists. Use another email.',
 };
 
+/**
+ * better-auth's code with a sentence of ours: no vendor door sends its own
+ * ("Team already exists"), which does not say that the name is the trouble.
+ */
+export const TEAM_NAME_TAKEN: VendorVerdict = {
+  status: 400,
+  code: 'TEAM_ALREADY_EXISTS',
+  message: 'This organization already has a team with this name. Use a different name.',
+};
+
 /** Every verdict restated here, for the test that holds each equal to better-auth's own entry. */
 export const RESTATED_VENDOR_VERDICTS: readonly VendorVerdict[] = [
   ORGANIZATION_EXISTS, ALREADY_INVITED, ALREADY_A_MEMBER, USER_EXISTS,
@@ -115,19 +131,58 @@ export function addMemberInTurn<R>(userId: string, add: () => Promise<R>): Promi
   return serializePerKey(`add-member:${userId}`, add);
 }
 
-/** The read {@link insertUnlessRecorded} makes; the auth adapter's data engine. */
-export interface PendingInvitationReader {
+/** The reads this module makes; the auth adapter's data engine. */
+export interface RecordedFirstReader {
   find(object: string, query: { where: Record<string, unknown>; fields: string[] }): Promise<unknown>;
+}
+
+/**
+ * Did the store refuse this team for its name? The unique key is the name and
+ * the organization, and the refusal names the part a person typed: `name`.
+ * MySQL names no column, so there the team that holds the name is looked for:
+ * a duplicate on another unique value of the row is not this verdict.
+ */
+async function isTakenTeamName(engine: RecordedFirstReader, row: Record<string, unknown>, error: unknown): Promise<boolean> {
+  if (!isDuplicateRefusal(error)) return false;
+  const { object, field } = error as { object?: unknown; field?: unknown };
+  if (object !== SystemObjectName.TEAM) return false;
+  if (field !== undefined) return field === 'name';
+  const { id, name, organization_id: organizationId } = row;
+  if (typeof name !== 'string' || typeof organizationId !== 'string') return false;
+  const holders = await engine.find(SystemObjectName.TEAM, { where: { name, organization_id: organizationId }, fields: ['id'] });
+  return Array.isArray(holders) && holders.some((holder) => holder?.id !== id);
+}
+
+/**
+ * Run `write` for one of the adapter's rows, and answer {@link TEAM_NAME_TAKEN}
+ * when it is a team and its organization already has one of that name. `row` is
+ * the row as it would be stored. Any other row, and any other failure, passes
+ * through untouched.
+ */
+export async function teamWriteUnlessNameTaken<R>(
+  engine: RecordedFirstReader,
+  objectName: string,
+  row: Record<string, unknown>,
+  write: () => Promise<R>,
+): Promise<R> {
+  if (objectName !== SystemObjectName.TEAM) return write();
+  try {
+    return await write();
+  } catch (err) {
+    if (!await isTakenTeamName(engine, row, err)) throw err;
+    return refuse(TEAM_NAME_TAKEN, err);
+  }
 }
 
 /**
  * Run `insert` for one of the adapter's rows, and answer the vendor's own
  * refusal when an organization with that slug, or a pending invitation for
- * that person, was recorded since the vendor looked. Any other row, and any
- * other failure, passes through untouched.
+ * that person, was recorded since the vendor looked. A team whose name is
+ * taken is refused as well ({@link teamWriteUnlessNameTaken}). Any other row,
+ * and any other failure, passes through untouched.
  */
 export async function insertUnlessRecorded<R>(
-  engine: PendingInvitationReader,
+  engine: RecordedFirstReader,
   objectName: string,
   row: Record<string, unknown>,
   insert: () => Promise<R>,
@@ -140,6 +195,7 @@ export async function insertUnlessRecorded<R>(
       return refuse(ORGANIZATION_EXISTS, err);
     }
   }
+  if (objectName === SystemObjectName.TEAM) return teamWriteUnlessNameTaken(engine, objectName, row, insert);
   const { email, organization_id: organizationId, status } = row;
   if (objectName !== SystemObjectName.INVITATION || status !== 'pending'
     || typeof email !== 'string' || typeof organizationId !== 'string') {

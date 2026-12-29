@@ -517,6 +517,15 @@ describe('deriveDetail takes the line-position field from the spec (deriveInline
     expect(sortFieldOf(child({ sequence: { type: 'number' }, position: { type: 'number' } }))).toBe('sequence');
     expect(sortFieldOf(child({ position: { type: 'number' }, sequence: { type: 'number' } }))).toBe('position');
   });
+
+  it('a sort-named field that is no number is a column of the grid and never the position (objectstack#46726)', () => {
+    const schema = child({ sequence: { type: 'text', label: 'Sequence' }, sort: { type: 'select', label: 'Sort', options: [] } });
+    const detail = deriveDetail('inv_line', schema, 'inv', { booleanLabel });
+    expect(detail.sortField).toBeUndefined();
+    expect(detail.columns.map((c) => c.name)).toEqual(['sequence', 'sort', 'description']);
+    expect(detail.formFields).toEqual(['sequence', 'sort', 'description']);
+    expect(sortFieldOf(child({ sequence: { type: 'text' }, position: { type: 'number' } }))).toBe('position');
+  });
 });
 
 /**

@@ -221,7 +221,7 @@ export const PostgresConfigSchema = lazySchema(() => strictObject(
     .describe('Host address').meta({ title: 'Host' }),
 
   /** Port number. */
-  port: z.number().int().default(5432).describe('Port number').meta({ title: 'Port' }),
+  port: z.number().int().min(1).max(65535).default(5432).describe('Port number').meta({ title: 'Port' }),
 
   /** Database name. Required unless `url` carries it. Placeholder-free since #8336. */
   database: placeholderFree(z.string(), 'database').optional()

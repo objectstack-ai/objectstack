@@ -120,7 +120,6 @@ const READERS: Readonly<Record<string, string>> = {
   'packages/plugins/plugin-security/src/access-adjustment-cell-words.ts': 'one word per value; its test holds all six',
   'packages/spec/src/security/access-impact.zod.ts': "the answer's own words for what one person meets",
   'packages/spec/src/security/sharing.zod.ts': 'an older list of the baselines, read by no enforcement',
-  'packages/spec/src/ai/solution-blueprint.zod.ts': 'what the builder offers, a choice and not a reading',
   'packages/spec/src/system/object-storage.zod.ts': "a stored file's access word, which is another setting",
   'packages/services/service-storage/src/record-file-access.ts': "a stored file's access word",
   'packages/services/service-storage/src/storage-routes.ts': "a stored file's access word",

@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -43,7 +43,8 @@
  *    declares a string arm too, but it means `'field'`/`'-field'`, so the two
  *    string arms are NOT interchangeable and the inherit must translate.
  *  - COUNTER-PROBE: a child with NO list-view sort must still produce a
- *    WORKING related list that sends NO `$orderby`. Without it, "inheritance"
+ *    WORKING related list that inherits none and asks for the order of a
+ *    document's undeclared lines (objectstack#46624). Without it, "inheritance"
  *    would be satisfiable by inventing an order for everyone.
  *
  * ## The hole this inheritance inherits (attached deliberately, not fixed)
@@ -63,6 +64,8 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+// The page loads it on demand: paid here, outside any case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { MetadataCtx } from '@object-ui/react';
 import { resetRetiredSortSpellingReports } from '../../../core/src/utils/sort-query';
 
@@ -189,6 +192,9 @@ function renderPage(objects: any[], dataSource: any) {
   );
 }
 
+/** objectstack#46624 — the order of lines nobody declared one for: this child has no date of creation in its definition. */
+const UNDECLARED = [{ field: 'id', order: 'asc' }];
+
 /**
  * Render the page with the related list's whole face already open and return
  * the params the list's own fetch went out with.
@@ -253,7 +259,7 @@ describe('derived related list — inherited $orderby on the wire (objectui#5795
     expect(params.$orderby).toEqual([{ field: 'seq_no', order: 'desc' }]);
   });
 
-  it('RETIRED DIALECT — a legacy string arm sends NO $orderby, and never a field named for the clause (objectui#8221)', async () => {
+  it('RETIRED DIALECT — a legacy string arm is not inherited, and never a field named for the clause (objectui#8221)', async () => {
     resetRetiredSortSpellingReports();
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
@@ -261,14 +267,14 @@ describe('derived related list — inherited $orderby on the wire (objectui#5795
 
       // Refused end to end: the retirement reaches the wire, not just the
       // helper's unit test.
-      expect('$orderby' in params).toBe(false);
+      expect(params.$orderby).toEqual(UNDECLARED);
       // The failure this leg has always existed for, stated so a regression
       // reads plainly: an un-normalized inherit orders by a FIELD NAMED
       // `seq_no desc`. Refusal prevents it just as translation did; forwarding
       // the string verbatim would not.
       expect(JSON.stringify(params)).not.toContain('seq_no desc');
       // LIVE CONTROL — the query really ran and really is the related list's
-      // own, so the absent `$orderby` means "refused", not "nothing fetched".
+      // own, so the order of undeclared lines means "refused", not "nothing fetched".
       expect(params.$filter).toEqual({ [PARENT]: RECORD_ID });
       expect(params.$top).toBeGreaterThan(0);
 
@@ -280,17 +286,17 @@ describe('derived related list — inherited $orderby on the wire (objectui#5795
     }
   });
 
-  it('COUNTER-PROBE — no declared sort sends NO $orderby, and the list still works', async () => {
+  it('COUNTER-PROBE — no declared sort inherits none, and the list still works', async () => {
     const params = await childQueryParams(undefined);
-    expect('$orderby' in params).toBe(false);
+    expect(params.$orderby).toEqual(UNDECLARED);
     // Live control: the list is a real, scoped, windowed query — so the
-    // missing `$orderby` above means "nothing was inherited", not "nothing
+    // order of undeclared lines above means "nothing was inherited", not "nothing
     // was fetched".
     expect(params.$filter).toEqual({ [PARENT]: RECORD_ID });
     expect(params.$top).toBeGreaterThan(0);
   });
 
   it('COUNTER-PROBE — a list view with an empty sort is the same as none', async () => {
-    expect('$orderby' in (await childQueryParams({ sort: [] }))).toBe(false);
+    expect((await childQueryParams({ sort: [] })).$orderby).toEqual(UNDECLARED);
   });
 });

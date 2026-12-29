@@ -381,6 +381,8 @@ export const SysActivity = ObjectSchema.create({
       required: false,
       readonly: true,
       description: 'JSON-serialized additional context',
+      // More than MySQL's TEXT holds (64 KB), so the column is LONGTEXT there.
+      maxLength: 1_073_741_823,
       group: 'Context',
     }),
 

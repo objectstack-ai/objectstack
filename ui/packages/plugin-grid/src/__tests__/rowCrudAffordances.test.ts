@@ -1,4 +1,4 @@
-// Copyright (c) 2026 ObjectStack Inc. MIT.
+// Copyright (c) 2026 ObjectStack Inc. Apache-2.0.
 import { describe, it, expect } from 'vitest';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import {

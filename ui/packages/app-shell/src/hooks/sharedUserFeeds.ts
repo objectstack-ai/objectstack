@@ -969,13 +969,14 @@ export function useSharedPendingApprovals(): SharedFeedSnapshot<number> {
  *
  * Package-internal: not exported from `./index.ts` or the package entry.
  */
-export function useSharedPendingApprovalRequests(): SharedFeedSnapshot<{
+export function useSharedPendingApprovalRequests(options: { enabled?: boolean } = {}): SharedFeedSnapshot<{
   requests: PendingApprovalRequest[];
   total: number;
 }> {
   const { user } = useAuth();
   // The sign-in gate and the whole query: the caller's own inbox (objectstack#34302).
-  const key = approverInboxId(user);
+  // `enabled: false` asks for nothing and reads `idle`, as the activity feed's does.
+  const key = options.enabled === false ? null : approverInboxId(user);
 
   return useSharedFeed(approvalsFeed, key, async ({ markUnavailable, markFailed }) => {
     if (!key) return undefined;
@@ -1593,14 +1594,14 @@ function idsWithoutReceipt(ids: readonly string[], got: readonly unknown[]): str
  * `error` so a denial cannot reach a consumer wearing the shape of an empty
  * inbox (#4235, objectstack#7344).
  */
-export function useSharedInboxFeed(): SharedFeedSnapshot<InboxNotification[]> {
+export function useSharedInboxFeed(options: { enabled?: boolean } = {}): SharedFeedSnapshot<InboxNotification[]> {
   const dataSource = useAdapter();
   const { user } = useAuth();
   const userId = user?.id;
   // Scoped by adapter AND user: the query is `mine`, so another user's rows
   // must never be served from cache after a session switch.
   const adapter = adapterKey(dataSource);
-  const key = adapter && userId ? `${adapter}:${userId}` : null;
+  const key = options.enabled !== false && adapter && userId ? `${adapter}:${userId}` : null;
 
   return useSharedFeed(inboxFeed, key, async ({ markUnavailable, markFailed }) => {
     if (!dataSource || !userId || !key) return undefined;

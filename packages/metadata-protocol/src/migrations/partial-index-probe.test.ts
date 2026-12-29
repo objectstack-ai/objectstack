@@ -725,6 +725,16 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
                 indexes.set(m[1]!, [{ column_name: null, expression: m[2]!.toLowerCase(), non_unique: 0 }]);
                 return [{ affectedRows: 0 }, undefined];
             }
+            m = /^ALTER TABLE `t` (?:DROP INDEX `(\w+)`, )?RENAME INDEX `(\w+)` TO `(\w+)`$/.exec(sql);
+            if (m) {
+                if (m[1] !== undefined && !indexes.has(m[1])) refuse(new Error(`Can't DROP '${m[1]}'; check that column/key exists`));
+                const renamed = indexes.get(m[2]!);
+                if (renamed === undefined) return refuse(new Error(`Key '${m[2]}' doesn't exist in table 't'`));
+                if (m[1] === undefined && indexes.has(m[3]!)) refuse(new Error(`Duplicate key name '${m[3]}'`));
+                indexes.delete(m[2]!);
+                indexes.set(m[3]!, renamed);
+                return [{ affectedRows: 0 }, undefined];
+            }
             m = /^ALTER TABLE `t` DROP COLUMN `(\w+)`$/.exec(sql);
             if (m) {
                 columns.delete(m[1]!);
@@ -734,6 +744,9 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
         };
         return { exec, seen, refused, indexes, columns };
     };
+
+    /** The one statement that replaces the previous index with the probe. */
+    const REPLACE = `ALTER TABLE \`t\` DROP INDEX \`${REAL}\`, RENAME INDEX \`${PROBE}\` TO \`${REAL}\``;
 
     /** The driver's hash-shadow-carried UNIQUE, as `driver-sql` builds the declared key on MySQL. */
     const SHADOW_CARRIED: IndexRow[] = [{ column_name: SHADOW, expression: null, non_unique: 0 }];
@@ -749,11 +762,13 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
         expect(db.refused).toEqual([]);
         // Nothing MySQL cannot parse: no IF [NOT] EXISTS anywhere.
         expect(db.seen.some((sql) => /IF (NOT )?EXISTS/i.test(sql))).toBe(false);
-        // The probe is built before the real name is touched.
-        const probeCreate = db.seen.indexOf(buildSql(PROBE, 'mysql2'));
-        const realDrop = db.seen.indexOf(`DROP INDEX \`${REAL}\` ON \`t\``);
-        expect(probeCreate).toBeGreaterThanOrEqual(0);
-        expect(realDrop).toBeGreaterThan(probeCreate);
+        // The previous index goes in the statement that puts the probe in its place:
+        // the table is never without its key.
+        expect(db.seen.filter((sql) => /^(CREATE|DROP|ALTER)/.test(sql))).toEqual([
+            buildSql(PROBE, 'mysql2'),
+            REPLACE,
+            `ALTER TABLE \`t\` DROP COLUMN \`${SHADOW}\``,
+        ]);
         expect(db.indexes.get(REAL)![0]!.expression).toContain("coalesce(`k`, '')");
         expect(db.indexes.has(PROBE)).toBe(false);
         expect(db.columns.has(SHADOW)).toBe(false);
@@ -782,7 +797,7 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
         ]) {
             const db = mysqlDouble({ indexes: { [REAL]: [row] } });
             expect(await probeThenReplaceIndex(db.exec, OPTS)).toEqual({ status: 'created' });
-            expect(db.seen, JSON.stringify(row)).toContain(`DROP INDEX \`${REAL}\` ON \`t\``);
+            expect(db.seen, JSON.stringify(row)).toContain(REPLACE);
             expect(db.indexes.get(REAL)![0]).toMatchObject({ non_unique: 0, expression: expect.stringContaining('coalesce(') });
         }
     });
@@ -797,7 +812,7 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
         const expression = STORED.replace("_utf8mb4\\'\\'", () => stored);
         const db = mysqlDouble({ indexes: { [REAL]: [{ column_name: null, expression, non_unique: 0 }] } });
         expect(await probeThenReplaceIndex(db.exec, { ...OPTS, buildSql: custom })).toEqual({ status: 'created' });
-        expect(db.seen).toContain(custom(REAL));
+        expect(db.seen.filter(isDdl)).toEqual([custom(PROBE), REPLACE]);
     });
 
     it('[#43198] the wanted literal in the stored spelling is left alone', async () => {
@@ -884,14 +899,14 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
         const db = mysqlDouble({ indexes: { [PROBE]: residue } });
 
         expect((await probeThenReplaceIndex(db.exec, OPTS)).status).toBe('created');
-        expect(db.seen.filter((sql) => sql === `DROP INDEX \`${PROBE}\` ON \`t\``)).toHaveLength(2);
+        expect(db.seen.filter((sql) => sql === `DROP INDEX \`${PROBE}\` ON \`t\``)).toHaveLength(1);
         expect(db.refused).toEqual([]);
     });
 
-    it('a refused drop of the real name is failed at verify, naming the refusal, with the previous index in force', async () => {
+    it('a refused replace is failed at verify, naming the refusal, with the previous index in force and no probe left', async () => {
         const db = mysqlDouble({
             indexes: { [REAL]: SHADOW_CARRIED },
-            refuse: new RegExp(`^DROP INDEX \`${REAL}\``),
+            refuse: /RENAME INDEX/,
             refusal: new Error('Lock wait timeout exceeded'),
         });
 
@@ -900,7 +915,25 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
         expect(outcome.status).toBe('failed');
         expect(outcome.failedAt).toBe('verify');
         expect(outcome.detail).toContain('Lock wait timeout exceeded');
-        expect(db.seen).not.toContain(buildSql(REAL, 'mysql2'));
+        expect(db.indexes.get(REAL)).toEqual(SHADOW_CARRIED);
+        expect(db.indexes.has(PROBE)).toBe(false);
+    });
+
+    it('[#46612] a row scope: rows outside it digest to NULL, and the index as MySQL stores it is left alone', async () => {
+        const scoped = (indexName: string) =>
+            buildMysqlDigestUniqueIndexSql(indexName, 't', ['`a`', "COALESCE(`k`, '')"], "(`state` = 'active')");
+        expect(scoped(REAL)).toBe(
+            "CREATE UNIQUE INDEX `uniq_t_k` ON `t` (((CASE WHEN (`state` = 'active') THEN " +
+                "UNHEX(SHA2(CONCAT(`a`, 0x1f, COALESCE(`k`, '')), 256)) END)))",
+        );
+        const stored = (state: string) => `(case when (\`state\` = _utf8mb4\\'${state}\\') then ${STORED} end)`;
+        const standing = mysqlDouble({ indexes: { [REAL]: [{ column_name: null, expression: stored('active'), non_unique: 0 }] } });
+        expect(await probeThenReplaceIndex(standing.exec, { ...OPTS, buildSql: scoped })).toEqual({ status: 'created' });
+        expect(standing.seen.filter(isDdl)).toEqual([]);
+
+        const other = mysqlDouble({ indexes: { [REAL]: [{ column_name: null, expression: stored('draft'), non_unique: 0 }] } });
+        expect(await probeThenReplaceIndex(other.exec, { ...OPTS, buildSql: scoped })).toEqual({ status: 'created' });
+        expect(other.seen).toContain(REPLACE);
     });
 
     it('retires only a GENERATED column named as a shadow and keyed by nothing else', async () => {

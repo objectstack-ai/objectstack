@@ -235,7 +235,7 @@ describe('stdio credentialEnv — the metadata read', () => {
 });
 
 describe('declarative stdio instance through the automation service', () => {
-    const REF = 'OS_TEST_MCP_STDIO_CREDENTIAL_REF';
+    const REF = 'TEST_MCP_STDIO_CREDENTIAL_REF';
 
     function boot(credentialResolver: ((ref: string) => string | undefined) | undefined, marker: string) {
         const declared = [

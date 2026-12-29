@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  *
  * `record:line_items` consumes `PageComponentSchema.dataSource` (objectstack#7121),
@@ -100,7 +100,9 @@ describe('record:line_items — dataSource: { object } (objectstack#7121)', () =
     // the object, not the scope. With nothing else authored the filter is the
     // untouched MongoDB-style object it has always been.
     expect(params.$filter).toEqual({ invoice: 'inv-1' });
-    expect(params.$orderby).toBeUndefined();
+    // Nothing authored: the sort of the child's default list view, here its
+    // only one (objectstack#46624).
+    expect(params.$orderby).toEqual({ qty: 'desc' });
     expect(params.$top).toBe(500);
   });
 
@@ -139,7 +141,9 @@ describe('record:line_items — dataSource: { object } (objectstack#7121)', () =
     const [object, params] = await firstQuery(adapter);
     expect(object).toBe('invoice_line');
     expect(params.$filter).toEqual({ invoice: 'inv-1' });
-    expect(params.$orderby).toBeUndefined();
+    // Nothing authored: the sort of the child's default list view, here its
+    // only one (objectstack#46624).
+    expect(params.$orderby).toEqual({ qty: 'desc' });
     expect(params.$top).toBe(500);
   });
 });

@@ -3010,6 +3010,13 @@ const ar = {
       envLockBadgeTitle: "ثبّت مسؤول المنصة هذه القيمة — لا يمكن تغييرها هنا.",
       inUseLockBadge: "مقفل لأنه قيد الاستخدام",
       inUseLockNote: "يوضح الإشعار في أعلى هذه الصفحة ما الذي يستخدم هذه القيمة ومتى يمكن تغييرها مجددًا.",
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} اقتراح بحسب لغتك ولم يُحفظ بعد. بعد حفظ العملة الافتراضية لا يمكن تغييرها متى أُدخل سعر صرف أو سجل فيه مبالغ محوَّلة. وإذا كان قد أُدخل شيء من ذلك من قبل، فلا يمكن تغييرها من لحظة الحفظ.',
+      currencyUnsetNote: 'بعد حفظ العملة الافتراضية لا يمكن تغييرها متى أُدخل سعر صرف أو سجل فيه مبالغ محوَّلة. وإذا كان قد أُدخل شيء من ذلك من قبل، فلا يمكن تغييرها من لحظة الحفظ.',
+      currencyChangeableNote: 'يمكن تغيير العملة الافتراضية إلى أن يُدخَل سعر صرف أو سجل فيه مبالغ محوَّلة. وبعد ذلك لا يمكن تغييرها.',
+      currencySuggestedConfirm: 'تأكيد {{currency}}',
       savedBeneathPin: "توجد أيضًا قيمة محفوظة هنا. تظل قيمة متغير البيئة سارية، وتعود القيمة المحفوظة إذا أُزيل المتغير.",
       clearSaved: "مسح القيمة المحفوظة",
       clearSavedConfirm: "ستُمسح القيمة المحفوظة هنا، فلا تعود عند إزالة متغير البيئة. تظل قيمة متغير البيئة سارية.",
@@ -3051,7 +3058,7 @@ const ar = {
     },
     firstRunChecklist: {
       title: "جهّز نظامك",
-      description: "ما ينبغي إعداده قبل أن يبدأ زملاؤك. يمكن تغيير كل عنصر لاحقًا في الإعداد.",
+      description: "ما ينبغي إعداده قبل أن يبدأ زملاؤك. يمكن تغيير كل عنصر لاحقًا في الإعداد، ما عدا العملة الافتراضية.",
       progress: "اكتمل {{done}} من {{total}}",
       dismiss: "إخفاء القائمة",
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -3074,7 +3081,7 @@ const ar = {
         nameRequired: "أدخل اسمًا لمؤسستك.",
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: 'لا تزال المؤسسة تحمل الاسم الافتراضي للمنصة "{{name}}". أدخل الاسم الخاص بمؤسستك.',
-        prefilled: "القيم التي لم تُعيَّن بعد مقترحة من متصفحك. لن يُحفظ شيء حتى تضغط حفظ.",
+        prefilled: "القيم التي لم تُعيَّن بعد مقترحة من لغتك ومتصفحك. لن يُحفظ شيء حتى تضغط حفظ.",
         save: "حفظ",
         saved: "تم حفظ البيانات الأساسية للمؤسسة",
       },
@@ -4711,6 +4718,8 @@ const ar = {
       allApps: 'كل التطبيقات',
       empty: 'لم يتم إعداد أي تطبيقات لك بعد',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'تخصيص الصفحة الرئيسية',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'ماذا تريد أن تفعل أولاً؟',
