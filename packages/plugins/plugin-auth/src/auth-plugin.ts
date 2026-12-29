@@ -140,11 +140,6 @@ import { runSysSessionRevoke, sysSessionRevokeDepsFor } from './sys-session-revo
 import { oneAccountReadFaultAtMount, oneAccountRefusalAtMount } from './one-account-per-request.js';
 import { answerOneTimeTokenHandoff } from './one-time-token-handoff.js';
 import { readJsonRequestBody } from './request-json-body.js';
-import {
-  seedCreatedOrganizationCurrency,
-  withOrganizationDefaultCurrency,
-  type CurrencySettingsDoor,
-} from './organization-default-currency.js';
 import type { CounterStore } from './rate-limit-storage.js';
 import { resolveKernelCache } from './kernel-cache.js';
 import { authIdentityManifest } from './manifest.js';
@@ -1078,25 +1073,12 @@ export class AuthPlugin implements Plugin {
       }
     };
 
-    // [#25495] A new organization takes its creator's default currency
-    // (`localization.currency`), derived from their stored language or the
-    // creating request's `Accept-Language`; nothing derivable ⇒ nothing
-    // written, a value already set ⇒ left alone. Wrapped AFTER
-    // `auth:configure` so a host's own `onOrganizationCreated`, from the
-    // plugin options or from a configure handler, still runs, and runs first.
-    // The settings service is resolved when an organization is created, not
-    // here: it starts after this plugin.
-    authConfig.onOrganizationCreated = withOrganizationDefaultCurrency(authConfig.onOrganizationCreated, {
-      dataEngine,
-      getSettings: () => {
-        try {
-          return ctx.getService<CurrencySettingsDoor>('settings');
-        } catch {
-          return undefined;
-        }
-      },
-      logger: ctx.logger,
-    });
+    // [#46460, ruling record 8142681234] A new organization stores no
+    // currency: nobody was asked at its creation. `localization.currency`
+    // stays unset until an administrator saves it (the first-run checklist and
+    // the Language & Region settings page both suggest one, from the stored
+    // language first and the browser's language second).
+    // A host's own `onOrganizationCreated` runs as given.
 
     this.declaredAuthOptions = captureDeclaredAuthOptions(authConfig);
     // Initialize auth manager with data engine
@@ -2144,33 +2126,9 @@ export class AuthPlugin implements Plugin {
             // own chain, which never rejects.
             void runBackfillOnDefaultOrg?.('default-org-created');
           }
-          // [#25651] The Default Organization is created at boot with no
-          // creator, so it never reaches `onOrganizationCreated` (#25495). Its
-          // first owner stands in for the creator: when the owner is first
-          // bound (this call bound or promoted them, which the once-gate admits
-          // once), the organization takes that owner's default currency by the
-          // same rule and the same write — their stored `sys_user.locale`, else
-          // the binding request's `Accept-Language`. On a first sign-up this
-          // call runs inside that sign-up's request (the `sys_user` /
-          // `sys_user_permission_set` write middleware), so its headers are
-          // visible. Nothing derivable ⇒ nothing written; a value already set
-          // is kept. Never throws.
-          if ((res.memberCreated || res.ownerPromoted === true) && res.defaultOrgId && res.ownerUserId) {
-            await seedCreatedOrganizationCurrency(
-              { organizationId: res.defaultOrgId, userId: res.ownerUserId },
-              {
-                dataEngine: ql,
-                getSettings: () => {
-                  try {
-                    return ctx.getService<CurrencySettingsDoor>('settings');
-                  } catch {
-                    return undefined;
-                  }
-                },
-                logger: ctx.logger,
-              },
-            );
-          }
+          // [#46460, ruling record 8142681234] The Default Organization's first
+          // owner is not asked for a currency here either, and none is stored
+          // for them: see the note at `onOrganizationCreated` above.
         } catch (e) {
           ctx.logger.warn?.('[auth] ensureDefaultOrganization failed', {
             error: (e as Error).message,

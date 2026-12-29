@@ -53,6 +53,9 @@ const STUDIO_EN: Record<string, string> = {
   'perm.owd.chip': 'OWD {value}',
   'perm.owd.private': 'Only the owner can see',
   'perm.owd.public_read': 'Everyone can see',
+  'perm.owd.company_read': 'Own company can see',
+  'perm.owd.company_read_write': 'Own company can see and edit',
+  'perm.owd.public_read_company_write': 'Everyone can see, own company can edit',
   'perm.owd.public_read_write': 'Everyone can see and edit',
   'perm.owd.controlled_by_parent': 'Follows its parent record',
   'perm.bulk.read': 'Read only',
@@ -2860,20 +2863,29 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.settings.relatedListsColumnCount': '{count} columns',
   'engine.studio.settings.sharing': 'Who can see which records',
   'engine.studio.settings.sharingHint': 'The starting point for who sees records; positions and sharing rules can open access further',
-  'engine.studio.settings.sharingModel': 'Sharing — who can see and edit records someone else owns',
+  'engine.studio.settings.sharingModel': 'Who can see its records',
+  'engine.studio.settings.sharingEdit': 'Who can edit them',
+  'engine.studio.settings.whoOwner': 'Only the owner',
+  'engine.studio.settings.whoCompany': 'Own company',
+  'engine.studio.settings.whoEveryone': 'Everyone',
+  'engine.studio.settings.whoCompanyNote':
+    'Only one company? You can ignore “Own company”: it means everyone then. With several, it is the people of the record’s company.',
   'engine.studio.settings.sharingUnset': '(not set — publishing is refused)',
-  'engine.studio.settings.sharingPrivate': 'Only the owner can see',
-  'engine.studio.settings.sharingPublicRead': 'Everyone can see',
-  'engine.studio.settings.sharingPublicReadWrite': 'Everyone can see and edit',
   'engine.studio.settings.sharingControlledByParent': 'Follows its parent record',
   'engine.studio.settings.sharingDescUnset':
-    'Not set — publishing this object is refused. Left unset, it behaves as “Only the owner can see”, but this has to be a deliberate choice, not a blank. Pick one — “Only the owner can see” keeps the same behaviour, chosen on purpose.',
+    'Not set — publishing this object is refused. Left unset, it behaves as “Only the owner can see”, but this has to be a deliberate choice, not a blank. Pick one — “Only the owner” keeps the same behaviour, chosen on purpose.',
   'engine.studio.settings.sharingDescPrivate':
     'Only the owner (plus users given access through positions or sharing rules) can open a record. View and edit permissions then cover the user\'s own records only.',
   'engine.studio.settings.sharingDescPublicRead':
     'Every user in the organization can see all records; only the owner can edit.',
   'engine.studio.settings.sharingDescPublicReadWrite':
     'Every user in the organization can see and edit all records.',
+  'engine.studio.settings.sharingDescCompanyRead':
+    'Every user of the record’s company can see it; only the owner can edit.',
+  'engine.studio.settings.sharingDescCompanyReadWrite':
+    'Every user of the record’s company can see and edit it.',
+  'engine.studio.settings.sharingDescPublicReadCompanyWrite':
+    'Every user in the organization can see all records; the users of the record’s company can edit it.',
   'engine.studio.settings.sharingDescControlledByParent':
     'Who can see a record follows the parent record it belongs to, through its master-detail relationship.',
   // The controlled-by-parent refusal, one row per refusal shape the spec stamps
@@ -3064,9 +3076,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.data.idPlaceholder': 'Identifier (e.g. repair_ticket)',
   // [`7a90afdf9`] The create dialog's third field. `新建对象` used to ask for
   // exactly two things and produce an object the publish door refuses.
-  'engine.studio.data.owdLabel': 'Who can see which records',
   'engine.studio.data.owdHint':
-    'Required to publish, and changeable later under Settings → Who can see which records. “Only the owner can see” matches what the runtime already does when nothing is set.',
+    'Required to publish, and changeable later under Settings → Who can see its records. “Only the owner” matches what the runtime already does when nothing is set.',
   'engine.studio.data.newObject': 'New object',
   'engine.studio.data.readOnlyPackage': 'This package is read-only — switch to or create a writable package to add objects',
   'engine.studio.data.firstObjectTitle': 'Start with your first object',
@@ -4804,7 +4815,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.owd.description':
     'Who can see which records, for every object this package owns — check it at a glance and change it in bulk. Save makes the changes live at once, exactly like the object’s Settings tab.',
   'engine.studio.owd.colObject': 'Object',
-  'engine.studio.owd.colInternal': 'Who can see which records',
+  'engine.studio.owd.colInternal': 'Who can see',
+  'engine.studio.owd.colEdit': 'Who can edit',
   'engine.studio.owd.none': 'This package declares no objects.',
   'engine.studio.owd.loadFailed': 'Failed to load this package’s objects.',
   'engine.studio.owd.unsaved': 'Unsaved',

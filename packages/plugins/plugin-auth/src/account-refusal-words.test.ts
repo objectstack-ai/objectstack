@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A refusal at the five account doors carries a sentence in the request's
+ * A refusal at the seven account doors carries a sentence in the request's
  * language, beside an unchanged status, `code` and `message`.
  *
  * `ANSWERS` is this suite's own list of what each door can answer, written out
@@ -44,6 +44,8 @@ const ANSWERS: Record<string, string[]> = {
     'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL', 'USER_ALREADY_EXISTS', 'INVALID_EMAIL', 'NO_ACTIVE_ORGANIZATION',
     'FAILED_TO_CREATE_USER',
   ],
+  '/organization/create-team': ['TEAM_ALREADY_EXISTS'],
+  '/organization/update-team': ['TEAM_ALREADY_EXISTS'],
   '/organization/remove-team': [
     'UNABLE_TO_REMOVE_LAST_TEAM', 'TEAM_NOT_FOUND', 'ORGANIZATION_NOT_FOUND', 'YOU_ARE_NOT_ALLOWED_TO_DELETE_THIS_TEAM',
     'YOU_ARE_NOT_ALLOWED_TO_DELETE_TEAMS_IN_THIS_ORGANIZATION', 'NO_ACTIVE_ORGANIZATION',
@@ -65,7 +67,7 @@ async function answer(door: string, name: string, language?: string) {
   return { userMessage, untouched: got === sent };
 }
 
-describe('the five account doors', () => {
+describe('the seven account doors', () => {
   it('cover the shipped languages', () => {
     expect(LANGUAGES).toHaveLength(10);
     expect(Object.keys(ACCOUNT_REFUSALS_BY_DOOR).sort()).toEqual(Object.keys(ANSWERS).sort());
@@ -231,6 +233,16 @@ describe('the running auth service', () => {
       status: 400, code: 'UNABLE_TO_REMOVE_LAST_TEAM', message: 'Unable to remove last team',
       userMessage: '无法删除最后一个团队。请先创建另一个团队，再删除这个团队。',
     });
+    // A name the organization already uses, on a create and on a rename.
+    const taken = {
+      status: 400, code: 'TEAM_ALREADY_EXISTS',
+      message: 'This organization already has a team with this name. Use a different name.',
+      userMessage: '本组织已有同名团队。请使用其他名称。',
+    };
+    expect((await call('/organization/create-team', { name: 'Team', organizationId }, cookie)).answer).toEqual(taken);
+    const second = await call('/organization/create-team', { name: 'Second', organizationId }, cookie);
+    expect(second.answer).toMatchObject({ status: 200, name: 'Second' });
+    expect((await call('/organization/update-team', { teamId: (second.answer as { id?: string }).id, data: { name: 'Team', organizationId } }, cookie)).answer).toEqual(taken);
     await engine.update('sys_member', { id: 'm1', role: 'member' }, isSystem);
     expect((await team({ teamId, organizationId })).answer).toEqual({
       status: 403, code: 'YOU_ARE_NOT_ALLOWED_TO_DELETE_TEAMS_IN_THIS_ORGANIZATION',

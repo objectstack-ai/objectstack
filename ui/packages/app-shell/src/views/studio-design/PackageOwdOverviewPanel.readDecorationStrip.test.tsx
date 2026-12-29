@@ -34,6 +34,8 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
@@ -113,7 +115,7 @@ describe('PackageOwdOverviewPanel — read decorations never reach the save (obj
     );
     await screen.findByTestId('owd-row-crm_contact');
 
-    await pickOwd('owd-internal-crm_contact', t('engine.studio.settings.sharingPublicRead', 'en-US'));
+    await pickOwd('owd-internal-crm_contact', t('engine.studio.settings.whoEveryone', 'en-US'));
     fireEvent.click(await screen.findByTestId('studio-save'));
 
     // CONTROL: the save really happened, and really carried the edit. Every

@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { HTTP_SIGNATURE_HEADER, signHttpBody } from '@objectstack/core';
+import { HTTP_SIGNATURE_HEADER, signHttpBody, waitOutside } from '@objectstack/core';
 import type { PluginContext } from '@objectstack/core';
 import { defaultEgressGuard, findEgressRefusal, type EgressGuard } from '@objectstack/core/egress';
 import { defineActionDescriptor, HttpConfigSchema } from '@objectstack/spec/automation';
@@ -506,7 +506,8 @@ export function registerHttpNodes(engine: AutomationEngine, ctx: PluginContext, 
             }
 
             // ── Request/response mode (default; preserves http_request) ───────
-            return sendInline();
+            // A run of a bulk write lets the next one go on while this one waits.
+            return waitOutside(sendInline);
         },
     });
 

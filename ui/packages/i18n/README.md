@@ -632,4 +632,4 @@ catalogue in `apps/console/vite.config.ts` — never a second loader.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE).
+Apache-2.0 — see [LICENSE](./LICENSE).

@@ -26,6 +26,7 @@ import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/secu
 import { SeedLoaderService } from './seed-loader.js';
 import { recordSeedOutcome } from './seed-summary.js';
 import { contributeCodeDatasourceNames } from './code-datasource-names.js';
+import { namedDatabaseRefusal, operatorNamedDatabaseNotice, readOperatorNamedDatabase, yieldDefaultRules } from './operator-named-database.js';
 import { connectPackageDatasources, recordBootDatasourceConnect } from './declared-datasources.js';
 import { mergeSeedDatasets, readSeedDatasets, readSeedDatasetsAhead, registerSeedReplayerOnce } from './seed-datasets.js';
 import { checkBootSeedLocale, describeSeedLocale, resolveBootSeedLocale, resolveSeedLocaleForLoad } from './seed-locale.js';
@@ -1092,6 +1093,11 @@ export class AppPlugin implements Plugin {
      * Hand the stack's `datasourceMapping` rules to the engine — the one
      * install site, called at most once per boot. Answers whether there were
      * rules to install.
+     *
+     * [#46604] On a boot whose database an operator named, a DEFAULT rule
+     * yields to it and says so once, and a mapping that leaves it none of the
+     * objects is refused here, before any datasource is connected or synced
+     * (`operator-named-database.ts`).
      */
     private installDatasourceMapping(ctx: PluginContext, ql: IObjectQLEngine, appId: string): boolean {
         this.datasourceMappingInstalled = true;
@@ -1101,7 +1107,23 @@ export class AppPlugin implements Plugin {
             appId,
             ruleCount: datasourceMapping.length,
         });
-        ql.setDatasourceMapping(datasourceMapping);
+        const named = readOperatorNamedDatabase(ctx);
+        if (!named) {
+            ql.setDatasourceMapping(datasourceMapping);
+            return datasourceMapping.length > 0;
+        }
+        const dsDefs = this.convertedCollection(ctx, 'datasources');
+        const declared = Array.isArray(dsDefs)
+            ? dsDefs
+            : Object.entries((dsDefs ?? {}) as Record<string, object>).map(([name, def]) => ({ name, ...def }));
+        const { rules, yielded } = yieldDefaultRules(datasourceMapping, declared, named);
+        ql.setDatasourceMapping(rules);
+        if (yielded.length > 0 && !named.announced) {
+            named.announced = true;
+            ctx.logger.warn(operatorNamedDatabaseNotice(yielded));
+        }
+        const refusal = namedDatabaseRefusal(ql, declared, named);
+        if (refusal) throw new Error(refusal);
         return datasourceMapping.length > 0;
     }
 

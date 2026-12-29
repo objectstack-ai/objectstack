@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-kanban",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Kanban board plugin for ObjectUI, powered by dnd-kit",
   "homepage": "https://objectstack.ai/docs/frontend/plugins/plugin-kanban",
   "repository": {
@@ -91,6 +91,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

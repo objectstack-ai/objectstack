@@ -1,4 +1,4 @@
-// Copyright (c) 2026 ObjectStack. Licensed under the MIT license.
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // objectui#2382 — the 已分配用户 section must count EFFECTIVE holders:
 // direct grants ∪ holders of every position bound to the set. A

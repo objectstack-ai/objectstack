@@ -1547,3 +1547,85 @@ describe('[#40349] one of two holders deleted: a rollback restores only the rema
         }
     }, 60_000);
 });
+
+describe('[#46695] a field an extension adds must point at an object that exists, at every door that makes it live', () => {
+    const NOWHERE = 'crm_acount';
+    const lookup = (reference: string) => ({ ref__c: { type: 'lookup', label: 'Ref', reference } });
+    const plain = (label: string) => ({ label, sharingModel: 'public_read_write', fields: { name: { type: 'text', label: 'Name' } } });
+    const refusalOf = async (run: () => Promise<unknown>): Promise<any> => {
+        try { await run(); } catch (e) { return e; }
+        return undefined;
+    };
+    const expectRefused = (caught: any, key: string) => {
+        expect({ code: caught?.code, status: caught?.status }, caught?.message).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        const issue = (caught.issues ?? []).find((i: any) => String(i.message).includes('object-reference-unknown') || i.rule === 'object-reference-unknown');
+        expect(issue, JSON.stringify(caught.issues)).toBeDefined();
+        expect(issue.path).toMatch(new RegExp(`fields\\.ref__c\\.${key.replace('.', '\\.')}$`));
+        expect(issue.message).toContain(`"${NOWHERE}" is not a published object of this deployment`);
+    };
+
+    it.each([
+        ['a lookup', lookup(NOWHERE), 'reference'],
+        ['a master-detail', { ref__c: { type: 'master_detail', label: 'Ref', reference: NOWHERE } }, 'reference'],
+        ['a roll-up', { ref__c: { type: 'summary', label: 'Ref', summaryOperations: { object: NOWHERE, function: 'count' } } }, 'summaryOperations.object'],
+    ])('%s: the publish and the direct save are refused, and the draft stays a draft', async (_kind, fields, key) => {
+        const rig = await boot();
+        const item = regionBody({ fields });
+        // The draft is taken: the object may be a draft of the same package, saved next.
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item, mode: 'draft', packageId: PAIR });
+        expectRefused(await refusalOf(() => rig.protocol.publishMetaItem({ type: TYPE, name: TARGET, packageId: PAIR })), key);
+        expectRefused(await refusalOf(() => rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item, mode: 'publish', packageId: PAIR })), key);
+        expect(await rig.rows()).toEqual([{ name: TARGET, package_id: PAIR, state: 'draft' }]);
+        expect((await rig.fieldsOn()).registry).not.toContain('ref__c');
+    }, 60_000);
+
+    it('CONTROL: an object of the base, and one of a package this one does not declare, publish', async () => {
+        const rig = await boot();
+        await rig.protocol.saveMetaItem({ type: 'object', name: 'other_thing', item: { name: 'other_thing', ...plain('Thing') }, mode: 'publish', packageId: OTHER });
+        for (const target of [TARGET, 'other_thing']) await rig.saveAndPublish(PAIR, regionBody({ fields: lookup(target) }));
+        expect((rig.engine.registry.getObject(TARGET) as any).fields.ref__c.reference).toBe('other_thing');
+    }, 60_000);
+
+    it('a package-wide publish takes the object and the field that points at it together', async () => {
+        const rig = await boot();
+        const name = 'crm_custom_thing';
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: regionBody({ fields: lookup(name) }), mode: 'draft', packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: 'object', name, item: { name, ...plain('Thing') }, mode: 'draft', packageId: PAIR });
+        // The field alone: its target is still a draft, and the sentence says so instead of denying the draft.
+        const alone = await refusalOf(() => rig.protocol.publishMetaItem({ type: TYPE, name: TARGET, packageId: PAIR }));
+        expect(alone?.issues?.[0]?.message).toContain('a draft does not count');
+        expect(alone?.issues?.[0]?.message).not.toMatch(/exists nowhere|saved object/);
+        const result = await rig.protocol.publishPackageDrafts({ packageId: PAIR });
+        expect(result.failed, JSON.stringify(result)).toEqual([]);
+        expect((rig.engine.registry.getObject(TARGET) as any).fields.ref__c.reference).toBe(name);
+    }, 60_000);
+
+    it('a package-wide publish names the extension in failed[] and publishes nothing', async () => {
+        const rig = await boot();
+        const name = 'crm_custom_thing';
+        await rig.protocol.saveMetaItem({ type: TYPE, name: TARGET, item: regionBody({ fields: lookup(NOWHERE) }), mode: 'draft', packageId: PAIR });
+        await rig.protocol.saveMetaItem({ type: 'object', name, item: { name, ...plain('Thing') }, mode: 'draft', packageId: PAIR });
+        const result = await rig.protocol.publishPackageDrafts({ packageId: PAIR });
+        const named = result.failed.find((f: any) => f.type === TYPE && f.name === TARGET);
+        expect(named, JSON.stringify(result.failed)).toMatchObject({ code: 'INVALID_METADATA' });
+        expect(result.publishedCount).toBe(0);
+        expect((await rig.fieldsOn()).registry).not.toContain('ref__c');
+        expect(rig.engine.registry.getObject(name)).toBeUndefined();
+    }, 60_000);
+
+    it('once the object is gone, the package\'s other fields can still be saved, and no new field may point there', async () => {
+        const rig = await boot();
+        const gone = 'other_thing';
+        await rig.protocol.saveMetaItem({ type: 'object', name: gone, item: { name: gone, ...plain('Thing') }, mode: 'publish', packageId: OTHER });
+        await rig.saveAndPublish(PAIR, regionBody({ fields: lookup(gone) }));
+        await rig.protocol.deletePackage({ packageId: OTHER });
+        expect(rig.engine.registry.getObject(gone)).toBeUndefined();
+
+        await rig.saveAndPublish(PAIR, regionBody({ fields: { ...lookup(gone), region__c: { type: 'text', label: 'Region' } } }));
+        expect((await rig.fieldsOn()).registry).toEqual(expect.arrayContaining(['ref__c', 'region__c']));
+        const caught = await refusalOf(() => rig.saveAndPublish(PAIR, regionBody({
+            fields: { ...lookup(gone), region__c: { type: 'text', label: 'Region' }, second__c: { type: 'lookup', label: 'Second', reference: gone } },
+        })));
+        expect(caught?.issues?.map((i: any) => i.path)).toEqual([expect.stringMatching(/fields\.second__c\.reference$/)]);
+    }, 60_000);
+});
