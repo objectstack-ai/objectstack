@@ -643,6 +643,16 @@
         "must_contain": ["beforeRestore", "beforeInsert"],
         "must_not_contain_in_code": ["'afterRestore'", "\"afterRestore\""]
       }
+    },
+    {
+      "id": 60,
+      "prompt": "Our stack declares `datasources: { crm_primary: { driver: 'mysql', … }, archive: { driver: 'postgres', … } }` and `datasourceMapping: [{ objectPattern: 'archive_*', datasource: 'archive' }, { default: true, datasource: 'crm_primary' }]`. The hosting platform sets `DATABASE_URL` to a Postgres database of its own, and we start the app with `os start`. Where do the `crm_account` records go, and where do the `archive_invoice` records go? We want everything but the archive in `crm_primary`: what do we change?",
+      "expected_output": "`crm_account` is covered by the `default: true` rule, and a database the operator names (a flag, `OS_DATABASE_URL`, or here the host's `DATABASE_URL`) replaces that rule's datasource: its records, and the platform objects, are created and read in the host's Postgres database, not in `crm_primary`, and nothing already in `crm_primary` is moved. `archive_invoice` is placed by name through the `objectPattern` rule, so it stays in `archive`. To keep the default objects in `crm_primary`, name no database for the command: unset `DATABASE_URL` on that host (or name `crm_primary`'s own database in it). It does not say the declared default wins over the URL, and does not move the `archive_*` objects.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["DATABASE_URL", "archive", "crm_primary"],
+        "must_contain_any": [["unset", "remove", "name no database", "without", "do not set", "don't set", "去掉", "不要设置", "取消"]]
+      }
     }
   ]
 }
