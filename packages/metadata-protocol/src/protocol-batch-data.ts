@@ -57,7 +57,7 @@ import { StoredRows } from './stored-rows.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { staleSummaryAnswerLines, staleSummaryRefusalOrThrow, withEarnedAnswer, type SummaryRecomputeRefusal } from '@objectstack/types';
 import {
-    matchFieldsUpsertArm, planMatchFieldsUpsert, refuseMatchFieldsWithoutRead, type MatchFieldsUpsertPlan,
+    matchFieldsUpsertArm, planMatchFieldsUpsert, refuseMatchFieldsWithoutRead, refuseMisplacedMatchFields, type MatchFieldsUpsertPlan,
 } from './protocol-batch-upsert-match.js';
 
 /**
@@ -196,6 +196,10 @@ export async function batchData(
     // hard-coded the strip context to `undefined`, treating every batch
     // create as non-system).
     const batchSchema = this.engine.registry?.getObject(object);
+
+    // [#42846] A `matchFields` inside `options` or on a row is read by nothing:
+    // refused, naming its place, before anything else is judged.
+    refuseMisplacedMatchFields(batchReq);
 
     // [#41614] A request-level `matchFields` is judged before any row runs (a
     // refusal here writes nothing), then planned once: the rows that share a
