@@ -29,17 +29,22 @@
  *       mounting ask nothing again; a second open of the record asks again;
  *   (d) with no definition in hand, it waits for the definition, and asks
  *       once it lands;
+ *   (e) objectstack#46990 — leaving a record asks for it no second time while
+ *       the way out is still being drawn, so a record opened again draws the
+ *       answer of that open, through the REAL adapter;
  *   CONTROLs: an approval request's record route, a list route and an
  *   adapter without `prefetchRecordPage` ask nothing.
  */
 
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { AuthProvider, ActiveOrganizationStorage } from '@object-ui/auth';
 import type { AuthClient, AuthOrganization } from '@object-ui/auth';
+import { ObjectStackAdapter } from '@object-ui/data-objectstack';
+import type { RecordPagePayload, RecordPageRequest } from '@object-ui/types';
 // The console's draft bar loads the linter lazily: pay that load while the file
 // is collected, never inside a case's timeout (`check:test-source-alias`).
 import '@objectstack/lint';
@@ -64,27 +69,41 @@ vi.mock('../../layout/ConsoleLayout', () => ({
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
 vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
-vi.mock('../../views/ObjectView', () => ({
-  ObjectView: ({ objects }: { objects: Array<{ name: string }> }) => (
-    <div data-testid="object-view">{objects.map((o) => o.name).join(',')}</div>
-  ),
-}));
+vi.mock('../../views/ObjectView', async () => {
+  const { use } = await import('react');
+  return {
+    ObjectView: ({ objects }: { objects: Array<{ name: string }> }) => {
+      // objectstack#46990 — while set, the list cannot be drawn yet.
+      if (viewMount.holdList) use(viewMount.holdList);
+      return <div data-testid="object-view">{objects.map((o) => o.name).join(',')}</div>;
+    },
+  };
+});
 vi.mock('../../views/RecordDetailView', async () => {
   const { useParams } = await import('react-router-dom');
   const { usePageAssignment } = await import('@object-ui/react');
-  const { useEffect: useMountEffect } = await import('react');
+  const { use, useEffect: useMountEffect, useLayoutEffect, useState: useRecordState } = await import('react');
   function RecordDetailView({ objects }: { objects?: Array<{ name?: string }> }) {
     const params = useParams();
+    if (viewMount.holdRecord && params.recordId === viewMount.holdRecord.id) use(viewMount.holdRecord.until);
     // objectstack#42128 — the page the real view picks, through the same hook.
     const { page, loading } = usePageAssignment(params.objectName);
     // objectstack#42128 — what the view's first effect finds already asked.
     useMountEffect(() => {
       viewMount.prefetchesAtFirstEffect ??= viewMount.prefetchCalls();
     }, []);
+    // objectstack#46990 — the page's own read, and what it draws of it.
+    const [drawn, setDrawn] = useRecordState<unknown>(null);
+    useLayoutEffect(() => {
+      if (!viewMount.pageRequest) return;
+      void dataSourceStub.getRecordPage(String(params.objectName), String(params.recordId), viewMount.pageRequest)
+        .then((page) => setDrawn(page?.record?.sent ?? null));
+    }, [params.objectName, params.recordId]);
     return (
       <div
         data-testid="record-view"
         data-page={loading ? 'loading' : (page?.name ?? 'none')}
+        data-sent={String(drawn)}
         data-objects={(objects ?? []).map((o) => o?.name).join(',')}
       >
         {`${params.objectName}/${params.recordId}`}
@@ -105,13 +124,19 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
 const viewMount = vi.hoisted(() => ({
   prefetchesAtFirstEffect: undefined as number | undefined,
   prefetchCalls: (): number => 0,
+  /** While set, the object's list suspends. */
+  holdList: null as Promise<void> | null,
+  /** While set, the view of this record suspends. */
+  holdRecord: null as { id: string; until: Promise<void> } | null,
+  /** While set, the record view reads its page with this request and draws the record's `sent`. */
+  pageRequest: null as RecordPageRequest | null,
 }));
 
 /** The adapter the route hands its views: the record page's two doors, recorded. */
 const dataSourceStub = vi.hoisted(() => ({
   onConnectionStateChange: () => () => {},
   getConnectionState: () => 'connected',
-  getRecordPage: async () => null,
+  getRecordPage: (async () => null) as (object: string, id: string, request: RecordPageRequest) => Promise<RecordPagePayload | null>,
   getRecordFieldAccess: async () => null,
   prefetchRecordPage: (() => undefined) as unknown,
 }));
@@ -246,6 +271,15 @@ function authClient(): AuthClient {
 }
 
 const nav: { current: NavigateFunction | null } = { current: null };
+/** Renders the shown route again, at once: what a metadata answer landing does (`AppContent` reads the store). */
+const again: { current: (() => void) | null } = { current: null };
+function RouteHost() {
+  const [, setCount] = useState(0);
+  useEffect(() => {
+    again.current = () => setCount((n) => n + 1);
+  }, []);
+  return <AppContent />;
+}
 function Navigator() {
   const navigate = useNavigate();
   useEffect(() => {
@@ -261,7 +295,7 @@ function boot(url: string) {
         <MemoryRouter initialEntries={[url]}>
           <Navigator />
           <Routes>
-            <Route path="/apps/:appName/*" element={<AppContent />} />
+            <Route path="/apps/:appName/*" element={<RouteHost />} />
           </Routes>
         </MemoryRouter>
       </MetadataProvider>
@@ -291,6 +325,10 @@ beforeEach(() => {
   dataSourceStub.prefetchRecordPage = prefetch;
   viewMount.prefetchesAtFirstEffect = undefined;
   viewMount.prefetchCalls = () => prefetch.mock.calls.length;
+  viewMount.holdList = null;
+  viewMount.holdRecord = null;
+  viewMount.pageRequest = null;
+  dataSourceStub.getRecordPage = async () => null;
   localStorage.clear();
   sessionStorage.clear();
   ActiveOrganizationStorage.clear();
@@ -388,6 +426,93 @@ describe('objectstack#41788 — the record route starts the page’s first reque
     await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
     await settle();
     expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('objectstack#46990 — a record opened again draws the answer of that open, not one asked while it was left', () => {
+  /** The record as the server holds it, and the record page reads it answered, in order. */
+  const stored = { sent: 0, answers: [] as number[] };
+
+  beforeEach(() => {
+    stored.sent = 0;
+    stored.answers = [];
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const fetch = async (input: RequestInfo | URL) => {
+      if (!String(input).endsWith('/page')) return json({ success: true, data: { capabilities: {}, routes: {} } });
+      stored.answers.push(stored.sent);
+      return json({ success: true, data: { record: { id: 'r1', sent: stored.sent } } });
+    };
+    const adapter = new ObjectStackAdapter({ baseUrl: 'http://test.local', fetch: fetch as typeof globalThis.fetch, autoReconnect: false });
+    prefetch.mockImplementation((object: string, id: string, request: RecordPageRequest) => adapter.prefetchRecordPage(object, id, request));
+    dataSourceStub.getRecordPage = (object, id, request) => adapter.getRecordPage(object, id, request);
+    viewMount.pageRequest = ACCOUNT_FIRST_PAINT;
+  });
+
+  it('(e) the shown record is not asked again while the list is still being drawn; opened again, it is read then', async () => {
+    boot('/apps/ops/crm_account/record/r1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-sent', '0'));
+    await settle();
+    expect(stored.answers).toEqual([0]);
+
+    // The reader leaves for the list. The list is not ready to draw, so the
+    // record stays on screen, and it renders again when metadata lands.
+    const list = gate();
+    viewMount.holdList = list.promise;
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account');
+    });
+    expect(screen.getByTestId('record-view')).toBeInTheDocument();
+    await act(async () => {
+      again.current!();
+    });
+    await settle();
+
+    viewMount.holdList = null;
+    await act(async () => {
+      list.open();
+    });
+    await waitFor(() => expect(screen.queryByTestId('record-view')).toBeNull());
+
+    // Somebody else changes the record; the reader opens it again.
+    stored.sent = 15;
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account/record/r1');
+    });
+    await waitFor(() => expect(screen.getByTestId('record-view')).not.toHaveAttribute('data-sent', 'null'));
+    expect(screen.getByTestId('record-view')).toHaveAttribute('data-sent', '15');
+    expect(stored.answers).toEqual([0, 15]);
+  });
+
+  it('(e) nor while another record is being opened from it', async () => {
+    boot('/apps/ops/crm_account/record/r1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-sent', '0'));
+    await settle();
+    prefetch.mockClear();
+
+    const pages = gate();
+    viewMount.holdRecord = { id: 'r2', until: pages.promise };
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account/record/r2');
+    });
+    expect(screen.getByTestId('record-view')).toHaveTextContent('crm_account/r1');
+    await act(async () => {
+      again.current!();
+    });
+    await settle();
+    expect(prefetch.mock.calls.map(([, id]) => id)).toEqual(['r2']);
+
+    viewMount.holdRecord = null;
+    await act(async () => {
+      pages.open();
+    });
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_account/r2'));
+
+    // Back on the first record: this open asks it.
+    await act(async () => {
+      nav.current!(-1);
+    });
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_account/r1'));
+    expect(prefetch.mock.calls.map(([, id]) => id)).toEqual(['r2', 'r1']);
   });
 });
 
