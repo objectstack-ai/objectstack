@@ -72,6 +72,7 @@ import {
     DATABASE_DRIVER_SELECTION_ALIASES,
     DATABASE_DRIVER_SELECTION_IDS,
     driverHasLocalDefault,
+    CREDENTIAL_URL_QUERY_PARAM_NAMES,
     redactUrlCredentials,
     resolveDatabaseDriverId,
 } from '@objectstack/spec/data';
@@ -974,7 +975,7 @@ export function resolveStandaloneDatabase(config?: StandaloneStackConfig): Resol
         ? cfg.databaseUrlDatasource?.trim()
         : undefined;
     const credentialDatasource = resolution.credentialDatasource
-        ?? (handedOn && !isSqlite && redactUrlCredentials(url) === url ? handedOn : undefined);
+        ?? (handedOn && !isSqlite && redactUrlCredentials(url, CREDENTIAL_URL_QUERY_PARAM_NAMES) === url ? handedOn : undefined);
     const declared = named
         ? cfg.databaseUrlDeclared?.trim() || handedOn
         : resolution.datasourceName;

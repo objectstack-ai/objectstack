@@ -222,10 +222,9 @@ const WORKBENCH_HOME_COMPONENT_REF = 'workbench:home';
 /**
  * Where a phone opening the environment goes when the landing is the
  * workbench (objectstack#40049): the workbench home's own address, not the
- * app root. On a phone the root draws the app's menu, so the first screen a
- * new person saw was the workbench's menu list while their desktop opened on
- * its home. The menu stays where it was, one 「‹」 away: the home's back
- * control opens the app root.
+ * app root, so a phone's first screen is the page a desktop opens on. The home
+ * is the first level there: it draws the workbench's menu itself and has no
+ * back control (objectstack#46639).
  *
  * `null` (the root stands) when `landing` is not the workbench, or when the
  * workbench the member is served carries no home entry, as a customized one

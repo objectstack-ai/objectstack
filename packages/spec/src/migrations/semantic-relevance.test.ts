@@ -131,6 +131,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:flow-sequential-branch-durable-pause-refused': ['flows'],
   '19:flow-value-envelope-macro-date-read-date-text-fault-refused': ['flows'],
   '19:flow-variable-name-unreadable-refused': ['flows'],
+  '19:connector-credential-platform-name-refused': ['connectors', 'flows'],
   '19:form-page-predicates-option-label-refused': ['forms', 'pages'],
   '19:form-required-hidden-by-identity-visible-when': ['forms'],
   '19:form-required-in-gated-section': ['forms'],
@@ -246,6 +247,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:view-bulk-actions-declared-on-the-action': ['views', 'objects', 'pages'],
   '19:view-conditional-formatting-option-label-refused': ['views', 'pages'],
   '19:view-container-bound-by-its-list-views': ['views'],
+  '19:webhook-without-an-object-sends-app-records-only': ['webhooks'],
 };
 
 /** The keys the evaluation reads as carriers of other definitions, never as a family. */

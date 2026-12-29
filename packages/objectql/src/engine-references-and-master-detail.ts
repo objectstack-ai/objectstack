@@ -42,6 +42,7 @@
  * this module.
  */
 
+import { askedByAWrite } from '@objectstack/core';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import type { IRealtimeService } from '@objectstack/spec/contracts';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
@@ -140,7 +141,16 @@ export class ReferencesAndMasterDetailFacet {
       }
       return hit;
     };
+    const languages = context as { locale?: unknown; workspaceLocale?: unknown } | undefined;
+    const language = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
     return memoizeHomeAmountServing({
+      // [objectstack#46460] The host that answers the currency also words its
+      // absence. Read at the refusal, not when the serving is built.
+      unsetCurrencyMessage: async (refused) => this.homeLocalizationResolver?.unsetCurrencyWording?.({
+        ...refused,
+        locale: language(languages?.locale),
+        workspaceLocale: language(languages?.workspaceLocale),
+      }),
       homeCurrency: async (organizationId) => (await localizationOf(organizationId))?.currency,
       timezone: async (organizationId) => (await localizationOf(organizationId))?.timezone,
       rateOn: async (organizationId, currency, onOrBefore) => {
@@ -323,6 +333,11 @@ export class ReferencesAndMasterDetailFacet {
    * as a row that exists nowhere. [#42785] A read door that failed with a
    * declared server fault throws a `ReferenceReadFault`: it answered nothing.
    *
+   * [ruling 6429330267] The read door is asked on the write's behalf
+   * (`askedByAWrite`, `@objectstack/core`), here and in
+   * {@link callerReadableReferenceRow}: a read granted for reading alone names
+   * no record on another row.
+   *
    * `null` (fail-open) only where {@link referenceExists} answers it, and for
    * an unresolvable or unregistered target, which has no read door to ask
    * either. A SYSTEM caller reaches it only as a flow run's elevated write, or
@@ -341,7 +356,7 @@ export class ReferencesAndMasterDetailFacet {
       return null;
     }
     if (!this._registry.getObject(master)) return null;
-    const readable = await this.masterDetailHeadersCallerReads(master, [id], context, 'throw');
+    const readable = await askedByAWrite(() => this.masterDetailHeadersCallerReads(master, [id], context, 'throw'));
     if (!readable.has(String(id))) return false;
     return this.referenceExists(target, id, context);
   }
@@ -363,7 +378,7 @@ export class ReferencesAndMasterDetailFacet {
       return null;
     }
     if (!this._registry.getObject(resolved)) return null;
-    const readable = await this.masterDetailHeadersCallerReads(resolved, [id], context, 'throw');
+    const readable = await askedByAWrite(() => this.masterDetailHeadersCallerReads(resolved, [id], context, 'throw'));
     if (!readable.has(String(id))) return false;
     return this.referenceRow(target, id, context, extraFields);
   }

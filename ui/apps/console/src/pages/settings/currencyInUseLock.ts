@@ -54,3 +54,42 @@ export function isCurrencyLockedInUse(namespace: string, served: ServedSettings)
 export function currencyLockStatement(namespace: string, served: ServedSettings): string | undefined {
   return currencyLockBanner(namespace, served)?.bannerText;
 }
+
+/**
+ * The line under a default currency that can still change (objectstack#46460),
+ * or `undefined` for one pinned by the environment, which nobody here chooses.
+ *
+ * The server refuses a change once an exchange rate, or a record in an object
+ * that declares a converted amount, is stored. So:
+ *
+ *  - A currency that is set and not locked: nothing of the kind is stored yet,
+ *    and the line says until when it can still change.
+ *  - A currency that is not set: such records may be stored already (they save
+ *    without an amount, and nothing here is told whether any exists), and then
+ *    the first save is final at once. The line says so in both cases, the
+ *    stricter reading always.
+ *  - While the field shows exactly the form's suggestion, the line also says
+ *    that it is a suggestion and that it is not saved.
+ *
+ * Not drawn for a currency already locked by its use: the lock's own statement
+ * stands there (`currencyLockStatement`).
+ */
+export function currencyChoiceNote(
+  state: {
+    /** The server holds a currency (`isKeySet`). */
+    set: boolean;
+    /** What the form suggests for an unset currency, when it suggests one. */
+    suggestion?: string;
+    /** What the field shows now. */
+    shown: string;
+    /** `locked` on the served value: the environment pins it. */
+    pinned: boolean;
+  },
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string | undefined {
+  if (state.pinned) return undefined;
+  if (state.set) return t('console.settingsView.currencyChangeableNote');
+  return state.suggestion !== undefined && state.shown === state.suggestion
+    ? t('console.settingsView.currencySuggestedNote', { currency: state.suggestion })
+    : t('console.settingsView.currencyUnsetNote');
+}

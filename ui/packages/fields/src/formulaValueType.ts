@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * Licensed under the MIT license found in the LICENSE file.
+ * Licensed under the Apache License 2.0 found in the LICENSE file.
  */
 
 import { summaryDeclaresCurrency } from './currency.js';
