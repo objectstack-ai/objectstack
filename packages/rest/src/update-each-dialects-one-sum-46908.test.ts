@@ -4,19 +4,22 @@
  * [#46908] `updateEach` sums the lines of a parent once.
  *
  * Every case runs twice on the real engine and the SQL driver: as shipped, and
- * with each entry recomputing by itself, as before. The two leave the same trace:
- * the same hooks in the same order with the same input, the same rows, answers
- * and errors. Only the statements sent differ.
+ * with a raw command after each line's hooks. The engine cannot tell what a raw
+ * command wrote, so each entry then recomputes by itself, as it did before. The
+ * two leave the same trace: the same hooks in the same order with the same
+ * input, the same rows, answers and errors. Only the statements sent differ.
+ *
+ * The PostgreSQL and MySQL cells run where `OS_TEST_POSTGRES_URL` /
+ * `OS_TEST_MYSQL_URL` are set and are a named skip otherwise. The live step of
+ * CI selects files by the name `update-each-dialects`, which is why this one starts with it.
  */
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ObjectQL } from './engine.js';
-import { StandingRollUps } from './update-each-roll-ups.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
 
 type Any = any;
-// By URL, so that the package gains no dependency and no type program reads the driver's sources.
-const { SqlDriver } = (await import(new URL('../../drivers/driver-sql/src/index.ts', import.meta.url).href)) as { SqlDriver: new (config: unknown) => Any };
-const [GRP, CUSTOMER, PRODUCT, LINE, LOG] = ['e46908_grp', 'e46908_customer', 'e46908_product', 'e46908_line', 'e46908_log'];
+const [GRP, CUSTOMER, PRODUCT, LINE, LOG] = ['rest_once46908_grp', 'rest_once46908_customer', 'rest_once46908_product', 'rest_once46908_line', 'rest_once46908_log'];
 const sum = (object: string, field: string, relationshipField: string, filter?: unknown) =>
   ({ type: 'summary', summaryOperations: { object, field, function: 'sum', relationshipField, ...(filter ? { filter } : {}) } });
 const OBJECTS = [
@@ -72,6 +75,8 @@ for (const cell of CELLS) {
     let current: Case | undefined;
     let trace: unknown[] = [];
     let sent: string[] = [];
+    /** Has every entry recompute by itself: the engine cannot tell what this command wrote. */
+    let raw = false;
     const plain = (v: unknown) => JSON.parse(JSON.stringify(v ?? null, (key, value) => (/_at$/.test(key) ? !!value : typeof value === 'string' && /^\d+(\.0+)?$/.test(value) ? Number(value) : value)));
 
     beforeAll(async () => {
@@ -87,6 +92,7 @@ for (const cell of CELLS) {
           trace.push(plain([event, object, { previous: ctx.previous, data: ctx.input.data, result: ctx.result }]));
           const act = object === LINE ? (event === 'afterUpdate' ? current?.after : current?.before) : object === CUSTOMER && event === 'afterUpdate' ? current?.above : undefined;
           await act?.(ctx, engine, (v) => trace.push(plain(['read', v])));
+          if (raw && object === LINE && event === 'afterUpdate') await engine.execute('select 1', { transaction: ctx.api.context?.transaction ?? ctx.transaction });
         }, { object, packageId: 'com.objectstack.test.e46908' });
       }
       driver.knex.on('query', (q: { sql: string }) => sent.push(q.sql));
@@ -119,16 +125,16 @@ for (const cell of CELLS) {
       }
       current = undefined;
       const stored: Any = {};
-      const statements = sent;
+      const statements = sent.filter((q) => q !== 'select 1');
       for (const table of TABLES) stored[table] = plain(await driver.knex(table).select().orderBy('id')).map((row: Any) => (table === LOG ? { note: row.note } : row));
       stored[LOG].sort((a: Any, b: Any) => a.note.localeCompare(b.note));
       return { answer, trace, stored, sums: statements.filter((q) => /^select.*(sum|max)\(/i.test(q) && q.includes(LINE)).length, statements: statements.length };
     };
 
     it.each(CASES)('$title', async (c) => {
-      const spy = vi.spyOn(StandingRollUps.prototype, 'recompute').mockImplementation(async (_t, asked, recompute) => recompute(...asked));
+      raw = true;
       let before: Awaited<ReturnType<typeof run>>;
-      try { before = await run(c); } finally { spy.mockRestore(); }
+      try { before = await run(c); } finally { raw = false; }
       const after = await run(c);
       if (process.env.SHOW) process.stdout.write(`${cell.id} | ${c.title} | sums ${before.sums} -> ${after.sums} | statements ${before.statements} -> ${after.statements} | ${JSON.stringify(after.answer).slice(0, 90)}\n`);
       expect(after.answer).toEqual(before.answer);
