@@ -260,6 +260,23 @@ const fr = {
     linkRemoved: "Le lien Slack de {{person}} a été supprimé.",
     cancel: "Annuler",
   },
+  aiModelStatus: {
+    summary: "Créer / Demander utilise {{conversational}} ({{conversationalSource}}) ; structuré utilise {{structured}} ({{structuredSource}}).",
+    summaryRouting: "Politique de routage : offres gratuites → {{free}}, offres payantes → {{paid}}.",
+    modelUnknown: "inconnu",
+    sourceUnknown: "non communiqué par l'adaptateur",
+    rowConversational: "Modèle Build / Ask",
+    rowStructured: "Structuré (blueprint / seed)",
+    rowReasoning: "Effort de raisonnement",
+    readFailed: "Impossible de lire le modèle d'IA effectif. Ce système n'exécute peut-être pas de service d'IA, ou vous n'avez pas la permission ai:read.",
+    readFailedWithStatus: "Impossible de lire le modèle d'IA effectif (HTTP {{status}}). Ce système n'exécute peut-être pas de service d'IA, ou vous n'avez pas la permission ai:read.",
+    overridesInEffect: "Surcharges actives : ",
+    noOverrides: "aucune — les valeurs par défaut du code déployé s'appliquent.",
+    adapter: "Adaptateur : ",
+    sourceCodeDefault: "valeur par défaut du code (aucune surcharge env)",
+    sourceInherits: "identique à build/ask",
+    sourcePinned: "figé par {{source}}",
+  },
 };
 
 export default fr;

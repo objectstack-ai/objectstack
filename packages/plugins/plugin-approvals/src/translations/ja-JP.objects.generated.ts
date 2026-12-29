@@ -230,7 +230,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       approval_recall: {
         label: "取り下げ",
-        description: "このリクエストを取り下げますか？承認者は操作できなくなり、レコードのロックが解除されます。",
+        description: "このリクエストを取り下げますか？承認者は操作できなくなり、レコードのロックが解除されます。レコードの値は、リクエスト前の値に戻ることがあります。",
         successMessage: "「{{ result.request.record_title }}」を取り下げました",
         params: {
           comment: {

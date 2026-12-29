@@ -46,5 +46,20 @@ only what the README does not say.
 - Look at the first frame (it must not be blank) and at one frame of every scene.
 - You can measure loudness, but not judge how the voice and the music sound. Say so, and ask the person to listen.
 - Name sample data on screen that should perhaps not be public, such as "Dev Admin".
-- Give the person the MP4. Uploading or publishing it needs their explicit go-ahead for that file and that
-  destination; never ask for a key in chat.
+- Keep the film before the machine is gone: `node docs/screenshots/product-demo/upload.mjs film <product>/<film>
+  <film.mp4>` puts it in a private bucket and prints a link that plays it for 7 days. This needs no go-ahead. Whoever
+  has the link can watch, so give it to the person, never to a public issue, pull request or page.
+  `upload.mjs link <key>` makes a new link.
+- `<product>` is what the film is about (`objectos`, `objectstack`, `hotcrm` or `hoterp`), not the website that shows
+  it. `<film>` is the film's name on the website where it has one.
+- Keep what the film was made from as well, for later changes: `upload.mjs dir <product>/<film> <work dir>`. Look
+  through the directory first: no key and no customer's data goes there. Recorder scripts are code: they go into the
+  repository. To change a film later, `upload.mjs get <product>/<film> <new dir>` brings all of it back;
+  `upload.mjs list` shows what there is.
+- `upload.mjs delete <key>` cannot be undone. Run it only when the person has confirmed that very file.
+- Where the command says that a variable is not set, give the person the MP4 itself and say so. Never ask for a key
+  in chat.
+- Publishing a film, on www.objectos.ai or any other website, needs the person's explicit go-ahead for that file and
+  that destination. A website serves a 1080p copy, never the 4K film: fetch the kept film with its link, run
+  `node docs/screenshots/product-demo/web-copy.mjs <film.mp4> <copy.mp4>`, and give the copy to the website's own
+  command. For www.objectos.ai that is in `content/videos/README.md` of `objectstack-ai/www.objectos.ai`.

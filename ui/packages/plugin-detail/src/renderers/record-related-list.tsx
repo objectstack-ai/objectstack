@@ -25,6 +25,7 @@ import {
   useSafeFieldLabel,
   useSettledSchema,
   useRelatedRecordActions,
+  runsOnStoredRecord,
   type ElementDataSourceMapping,
   type RelatedRowActionDef,
 } from '@object-ui/react';
@@ -468,8 +469,11 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
    * hands over a delete there, so this one would be the only row action drawn.
    */
   const previewing = usePreviewMode();
+  // objectstack#46763 — not where the reader may only read the parent record:
+  // what the picker links, and what it unlinks, is that record's.
+  const add = handlers?.parentWritesWithheld ? undefined : schema.add;
   const removeFallbackCandidate =
-    !previewing && !!objectName && !!schema.add && !!ctx?.dataSource && !handlers?.onDelete;
+    !previewing && !!objectName && !!add && !!ctx?.dataSource && !handlers?.onDelete;
   const { item: relatedObjectMeta, loading: relatedObjectMetaLoading } = useMetadataItem(
     'object',
     needsActionLookup || removeFallbackCandidate ? objectName : null,
@@ -649,16 +653,17 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
   // The actions the list draws — see `placedActions` above for the rule. An
   // authored surface is handed down only beside the host's executor for it:
   // an action offered with nothing to run it would be a dead button.
+  // objectstack#46763 — less those the host says the server refuses this reader.
+  const offered = <A,>(actions: A[] | undefined, withheld: boolean | undefined): A[] | undefined => {
+    const drawn = withheld ? actions?.filter((action) => !runsOnStoredRecord(action)) : actions;
+    return drawn && drawn.length > 0 ? drawn : undefined;
+  };
   const toolbarActions = placedActions
-    ? handlers?.onToolbarAction && placedActions.toolbar.length > 0
-      ? placedActions.toolbar
-      : undefined
-    : handlers?.toolbarActions;
+    ? handlers?.onToolbarAction ? offered(placedActions.toolbar, handlers.parentWritesWithheld) : undefined
+    : offered(handlers?.toolbarActions, handlers?.parentWritesWithheld);
   const rowActions = placedActions
-    ? handlers?.onRowAction && placedActions.row.length > 0
-      ? placedActions.row
-      : undefined
-    : handlers?.rowActions;
+    ? handlers?.onRowAction ? offered(placedActions.row, handlers.rowWritesWithheld) : undefined
+    : offered(handlers?.rowActions, handlers?.rowWritesWithheld);
   const refusedActions = placedActions?.refused ?? [];
   /**
    * Authored actions that resolved and were placed, but that no host executor
@@ -744,7 +749,7 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
     !bodyTable &&
     !showActionRefusals &&
     !showUnservedActions &&
-    (panel || (!schema.add && !(toolbarActions && toolbarActions.length > 0)));
+    (panel || (!add && !(toolbarActions && toolbarActions.length > 0)));
 
   return (
     <RelatedListStackSlot
@@ -840,14 +845,16 @@ const RecordRelatedListBody: React.FC<RecordRelatedListRendererProps> = ({
             // divergence, kept invisible by the cast. The mirror now carries the
             // protocol's array, so the declaration reaches this read and a
             // wrong-shaped picker filter is refused here instead of downstream.
-            schema.add
+            add
               ? {
-                  ...schema.add,
+                  ...add,
                   // The Add-button label may carry inline translations too.
-                  label: pickLocalized(schema.add.label, language) || undefined,
+                  label: pickLocalized(add.label, language) || undefined,
                 }
               : undefined
           }
+          addWithheld={handlers?.parentWritesWithheld}
+          rowEditWithheld={handlers?.rowWritesWithheld}
           rowActions={rowActions}
           onRowAction={handlers?.onRowAction}
           toolbarActions={toolbarActions}

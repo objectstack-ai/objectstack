@@ -71,11 +71,42 @@ interface PersonReader {
 }
 
 /**
+ * Whom a watermark names, for one person at the keyboard: the administrator
+ * `impersonatedBy` names in an impersonation session, the user otherwise. The
+ * screen watermark reads it here, and so does whoever marks a file with the
+ * same name (objectstack#46319). Never throws: a person whose row cannot be
+ * read is still named, from what the caller holds.
+ */
+export async function resolveWatermarkPerson(input: {
+  engine: unknown;
+  user: { id: string; name?: unknown; email?: unknown };
+  impersonatedBy?: unknown;
+}): Promise<ScreenWatermarkIdentity> {
+  const { engine, user } = input;
+  const administrator = text(input.impersonatedBy);
+  const personId = administrator || user.id;
+  const held: ScreenWatermarkPerson = administrator ? { id: administrator } : user;
+  let row: ScreenWatermarkPerson | undefined;
+  try {
+    row = ((await (engine as PersonReader | undefined)?.findOne('sys_user', {
+      where: { id: personId },
+      fields: ['id', 'name', 'email', 'phone_number'],
+      context: SYSTEM_CTX,
+    })) ?? undefined) as ScreenWatermarkPerson | undefined;
+  } catch (err: any) {
+    console.warn(
+      '[auth] the watermark could not read the person\'s record; it names them from the session:',
+      err?.message ?? String(err),
+    );
+  }
+  return screenWatermarkIdentity({ ...held, ...row, id: personId });
+}
+
+/**
  * The mark of one session, or `undefined` for none.
  *
  * Never throws: a fault here must not sign anybody out. A switch that cannot
- * be read shows no mark and says so; a person whose row cannot be read is
- * still marked, from what the session holds.
+ * be read shows no mark and says so.
  */
 export async function resolveScreenWatermark(input: {
   source: ScreenWatermarkSource | undefined;
@@ -97,21 +128,5 @@ export async function resolveScreenWatermark(input: {
     return undefined;
   }
 
-  const administrator = text(session?.impersonatedBy);
-  const personId = administrator || user.id;
-  const held: ScreenWatermarkPerson = administrator ? { id: administrator } : user;
-  let row: ScreenWatermarkPerson | undefined;
-  try {
-    row = ((await (engine as PersonReader | undefined)?.findOne('sys_user', {
-      where: { id: personId },
-      fields: ['id', 'name', 'email', 'phone_number'],
-      context: SYSTEM_CTX,
-    })) ?? undefined) as ScreenWatermarkPerson | undefined;
-  } catch (err: any) {
-    console.warn(
-      '[auth] the screen watermark could not read the person\'s record; it names them from the session:',
-      err?.message ?? String(err),
-    );
-  }
-  return screenWatermarkIdentity({ ...held, ...row, id: personId });
+  return resolveWatermarkPerson({ engine, user, impersonatedBy: session?.impersonatedBy });
 }

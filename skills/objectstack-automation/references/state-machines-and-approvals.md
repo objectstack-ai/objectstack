@@ -231,6 +231,12 @@ pending request only and calls a closed record unlocked.
 | `queue` | Members of ownership queue `value` at node entry; an empty queue adds nobody. A packaged flow: below |
 | `expression` | A **CEL expression** resolved at node entry (`value` = the expression string) — see **Dynamic approvers** below. The optional `resolveAs: 'user'(default) \| 'department' \| 'position' \| 'team'` re-expands each resolved id through the graph |
 
+**From an organization's second company on, a `position`** goes to the
+holders nearest the record's company (`owning_company_id`): in it, else in
+the next company above, one by one, last at the group's top.
+A record with no company goes to the top at once; no holder at any of these
+is an empty slate (`onEmptyApprovers`).
+
 **A packaged flow's `queue` approver** (ADR-0150 D3) resolves `value` as a
 packaged assignment rule does (examples-flows.md § Assignment rules), from the package
 whose flow body runs; a disabled package holds none. `acme.deals` naming
@@ -325,13 +331,6 @@ export const DynamicApprovalFlow = defineFlow({
   ],
 });
 ```
-
-Time-word cheat sheet across surfaces:
-
-| Surface | Event-time record | Pre-event record | Live record |
-|:-|:-|:-|:-|
-| Flow condition / CEL envelope / `{{ }}` hole | `record` (trigger snapshot) | `previous` | — (use a `get_record` node) |
-| Approval `expression` approver | `trigger.*` | `vars.previous` | `current.*` |
 
 Object-hook `ctx` is a different vocabulary — see **objectstack-data**
 `references/data-hooks.md`.

@@ -95,6 +95,9 @@ const zh = {
     sameName_one: '有 {{count}} 个文件和已有附件同名',
     sameName_other: '有 {{count}} 个文件和已有附件同名',
   },
+  recordReadBasis: {
+    approvalStep: '这条记录只在等你审批期间对你开放，你可以查看并作出决定。',
+  },
 };
 
 export default zh;

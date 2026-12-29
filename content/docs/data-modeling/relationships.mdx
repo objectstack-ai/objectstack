@@ -126,6 +126,12 @@ this.
 - **A field that already points at an object that has gone since** does not block other changes to
   its object.
 
+The object must also be one the package can count on. When an installed app that your package does not
+declare ships it, the same doors refuse the field with `field-target-outside-closure`, and the message
+names the app. Declare it in your manifest's
+[`dependencies`](/docs/deployment/app-dependencies) and publish again. Platform objects, and objects
+that belong to no package, need no declaration.
+
 ### When the referenced record is deleted
 
 `deleteBehavior` on the lookup says what a delete of the referenced record does to the records that
