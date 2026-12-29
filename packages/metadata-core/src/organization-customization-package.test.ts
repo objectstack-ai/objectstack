@@ -157,8 +157,8 @@ describe('organizationCustomizationManifestRefusal, export shape: a real export 
 });
 
 describe('organizationCustomizationTypeRefusalMessage: the type gate (merge question 18)', () => {
-    it('positions, permission sets, views and object extensions are admitted', () => {
-        for (const type of ['position', 'permission', 'view', 'object_extension']) {
+    it('positions, permission sets, views, object extensions and translations are admitted', () => {
+        for (const type of ['position', 'permission', 'view', 'object_extension', 'translation']) {
             for (const verb of ['save', 'publish', 'install', 'rollback'] as const) {
                 expect(organizationCustomizationTypeRefusalMessage(type, 'x', verb), `${type} ${verb}`).toBeUndefined();
             }
@@ -168,8 +168,31 @@ describe('organizationCustomizationTypeRefusalMessage: the type gate (merge ques
     it('any other type is refused with the type, the name, the package and the admitted types', () => {
         const message = organizationCustomizationTypeRefusalMessage('dashboard', 'all_accounts', 'save');
         expect(message).toContain("Cannot save dashboard 'all_accounts' into package 'com.objectstack.organization-customization'");
-        expect(message).toContain('takes positions, permission sets, views and object extensions only (types `position`, `permission`, `view`, `object_extension`)');
+        expect(message).toContain('takes positions, permission sets, views, object extensions and translations of Users and Organizations only (types `position`, `permission`, `view`, `object_extension`, `translation`)');
         expect(message).toMatch(/Nothing was written\.$/);
+    });
+
+    it('[ADR-0146 D3, 2026-12-29] a translation is admitted by its keys: Users and Organizations alone', () => {
+        const users = { name: 'sys_user_fields_zh_cn', locale: 'zh-CN', objects: { sys_user: { fields: { name: { label: '姓名' } } } } };
+        for (const verb of ['save', 'publish', 'install', 'rollback'] as const) {
+            expect(organizationCustomizationTypeRefusalMessage('translation', 'x', verb, users), verb).toBeUndefined();
+        }
+        const mixed = { ...users, objects: { ...users.objects, crm_lead: {} }, apps: { crm: {} } };
+        expect(organizationCustomizationTypeRefusalMessage('translation', 'zh_cn', 'save', mixed)).toBe(
+            "Cannot save translation 'zh_cn' into package 'com.objectstack.organization-customization': it is the deployment's "
+            + 'organization customization package (ADR-0146 D3), which takes a translation of Users and Organizations only '
+            + '(`objects.sys_user` and `objects.sys_organization`). This one also carries `objects.crm_lead`, `apps`. Keep only '
+            + 'those two here, and save the rest into another writable package. Nothing was written.',
+        );
+        expect(organizationCustomizationTypeRefusalMessage('translation', 'zh_cn', 'publish', mixed)).toMatch(/Keep only those two here\. Nothing was published\.$/);
+        expect(organizationCustomizationTypeRefusalMessage('translation', 'zh_cn', 'install', mixed)).toMatch(/Remove them from the body.*Nothing was installed\.$/);
+        expect(organizationCustomizationTypeRefusalMessage('translation', 'zh_cn', 'rollback', mixed)).toMatch(/^Cannot roll back translation.*Nothing was restored\.$/);
+        const many = { objects: Object.fromEntries('abcdefg'.split('').map((key) => [key, {}])) };
+        expect(organizationCustomizationTypeRefusalMessage('translation', 'zh_cn', 'save', many)).toContain('`objects.e` (+2 more).');
+    });
+
+    it('another type is judged by its type alone, whatever its body', () => {
+        expect(organizationCustomizationTypeRefusalMessage('view', 'v', 'save', { apps: {} })).toBeUndefined();
     });
 
     it('each verb says what was not done', () => {
