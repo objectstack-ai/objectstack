@@ -28,8 +28,8 @@ import {
   MULTI_COMPANY_GATE_SERVICE, type HierarchyScopeContext, type IMultiCompanyGate, type ISecurityService, type ISharingService,
 } from '@objectstack/spec/contracts';
 import { PermissionSetSchema } from '@objectstack/spec/security';
-import { SecurityPlugin } from './security-plugin.js';
-import { defaultPermissionSets } from './objects/default-permission-sets.js';
+import { SecurityPlugin } from '../security-plugin.js';
+import { defaultPermissionSets } from '../objects/default-permission-sets.js';
 
 export type Row = Record<string, any>;
 export const ORG = 'org_dwp';

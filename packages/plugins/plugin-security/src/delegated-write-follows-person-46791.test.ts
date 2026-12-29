@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   boot, CUSTOMER, DEAL, MEMO, NOTICE, PART, QUOTE, RULED, RULED_NOTICE, RULE_ADMITS, SETTING, table, WIDE, writtenSubtraction,
   type Rig, type Table, type World,
-} from './delegated-write-follows-person.testkit.js';
+} from './__tests__/delegated-write-follows-person.testkit.js';
 
 const WORLDS: World[] = [
   { name: 'one company', posture: 'single', companies: 1, asked: [[['company'], [DEAL, PART]], [['own'], [CUSTOMER, QUOTE]]] },

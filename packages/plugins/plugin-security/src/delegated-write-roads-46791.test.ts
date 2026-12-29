@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   boot, CUSTOMER, DEAL, FAR, KINDS, MEMO, NOTICE, ORDER, ORG, PART, RULED, RULED_KINDS, RULED_NOTICE, VERBS, WIDE,
   type Rig, type Row, type Verb,
-} from './delegated-write-follows-person.testkit.js';
+} from './__tests__/delegated-write-follows-person.testkit.js';
 
 describe('no other road takes an assistant beyond its person', () => {
   let rig: Rig;

@@ -18,7 +18,7 @@ import { MOVE_OWNING_COMPANY } from '@objectstack/core';
 import {
   boot, CUSTOMER, DEAL, ELSEWHERE, FAR, KINDS, LOOSE_PART, NEARBY, NOTICE, ORDER, ORG, OWNED_PART, PART, QUOTE, RULED_NOTICE, VAULT, WIDE,
   type Kind, type Rig, type Row,
-} from './delegated-write-follows-person.testkit.js';
+} from './__tests__/delegated-write-follows-person.testkit.js';
 
 describe('one assistant, one record at a time', () => {
   let rig: Rig;
