@@ -126,6 +126,8 @@ export function deriveUserFields(schema: any): UserFieldDef[] {
 }
 
 export function RecipientPickerField(props: FieldWidgetComponentProps<string>) {
+  // Read here, by the widget: each face below draws it, on a control of its own.
+  const { className } = props;
   // A rule that takes the business unit from the record names a FIELD, from a list
   // only the server's verdict can give: the console registers that list on demand
   // (`record-unit-field`, `@object-ui/app-shell`). A host without it gets the text
@@ -133,10 +135,10 @@ export function RecipientPickerField(props: FieldWidgetComponentProps<string>) {
   if (readsUnitFromRecord(props.dependentValues)) {
     const RecordUnitField = ComponentRegistry.get('field:record-unit-field');
     // eslint-disable-next-line react-hooks/static-components -- the registry answers the one component registered under the key, not one created during render
-    if (RecordUnitField) return <RecordUnitField {...props} />;
-    return props.readonly && !props.value ? <EmptyValue /> : <RecipientText {...props} />;
+    if (RecordUnitField) return <RecordUnitField {...props} className={className} />;
+    return props.readonly && !props.value ? <EmptyValue /> : <RecipientText {...props} className={className} />;
   }
-  return <RecipientOfKind {...props} />;
+  return <RecipientOfKind {...props} className={className} />;
 }
 
 function RecipientOfKind(props: FieldWidgetComponentProps<string>) {

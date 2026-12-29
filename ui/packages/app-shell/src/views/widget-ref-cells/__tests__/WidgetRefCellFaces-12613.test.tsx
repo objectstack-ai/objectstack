@@ -709,6 +709,15 @@ describe('a sharing rule that takes the business unit from the record', () => {
     expect(getCellRenderer(resolveCellRendererType({ type: 'select', widget: 'recipient-kind' }))).toBe(RecipientKindCell);
   });
 
+  it('names nothing until the face lands, where its option would call a unit a user', async () => {
+    const Lazy: React.FC<CellRendererProps> = (props) => (
+      <RecipientKindCell {...props} field={{ name: 'recipient_type', type: 'select', options: OPTIONS } as any} />
+    );
+    renderFaces(Lazy, [kind('business_unit')]);
+    expect(cell(0)).toBeEmptyDOMElement();
+    await waitFor(() => expect(cell(0)).toHaveTextContent(/^Business unit on the record$/));
+  });
+
   it('names the kind by the width beside it, and never calls a unit a user where the width is not known', async () => {
     renderFaces(KindFace, [
       kind('business_unit'), kind('unit_and_subordinates'), kind(null), kind(undefined, false), kind('a_later_width'),

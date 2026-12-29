@@ -25,7 +25,7 @@
  */
 
 import * as React from 'react';
-import { SelectCellRenderer, TextCellRenderer, registerFieldRenderer, type CellRendererProps } from '@object-ui/fields';
+import { FIELD_RECIPIENT_TYPE, SelectCellRenderer, TextCellRenderer, registerFieldRenderer, type CellRendererProps } from '@object-ui/fields';
 
 const loadFaces = () => import('./WidgetRefCellFaces.js');
 const LazyObjectRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.ObjectRefCellFace })));
@@ -68,10 +68,14 @@ export function QueueRefCell(props: CellRendererProps) {
 
 registerFieldRenderer('recipient-picker', RecipientCell);
 
-/** The `recipient-kind` key's face: a sharing rule's recipient type, its option's own badge until the face lands. */
+/**
+ * The `recipient-kind` key's face: a sharing rule's recipient type, its option's own
+ * badge until the face lands. For the stored `field` nothing until then: its option
+ * names a user, and the rule may be for a business unit.
+ */
 export function RecipientKindCell(props: CellRendererProps) {
   return (
-    <React.Suspense fallback={<SelectCellRenderer {...props} />}>
+    <React.Suspense fallback={props.value === FIELD_RECIPIENT_TYPE ? null : <SelectCellRenderer {...props} />}>
       <LazyRecipientKindFace {...props} />
     </React.Suspense>
   );
