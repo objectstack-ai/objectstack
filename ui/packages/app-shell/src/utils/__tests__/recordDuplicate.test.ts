@@ -18,6 +18,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { FIELD_TYPES } from '@objectstack/spec/browser-safe';
+import { SysWebhook } from '../../../../../../packages/plugins/plugin-webhooks/src/sys-webhook.object.js';
 import { buildRecordDuplicate, type DuplicableObject } from '../recordDuplicate';
 // The source's own dynamic imports, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
@@ -194,6 +195,23 @@ describe('buildRecordDuplicate', () => {
       .toEqual({ label: 'Deals', recipient_type: 'position' });
     // Any other object keeps the rule: what the form does not list is not copied.
     expect(build({ ...rule, object: { name: 'repair_order', fields } }).values).not.toHaveProperty('within_record_company');
+  });
+
+  // The same loss on a webhook: a copy without its company sends the changes of every record.
+  it('carries the company a webhook is limited to, whether or not the form lists it', () => {
+    const shown = (hidden: boolean): DuplicableObject => {
+      const fields = SysWebhook.fields as Record<string, object>;
+      expect(fields.record_company_id).toMatchObject({ type: 'lookup', hidden: true });
+      return { name: SysWebhook.name, fields: { ...fields, record_company_id: { ...fields.record_company_id, hidden } } };
+    };
+    const source = { id: 'w1', label: 'Orders', record_company_id: 'bu_east' };
+    for (const hidden of [true, false]) {
+      expect(build({ object: shown(hidden), source }).values).toMatchObject({ label: 'Orders', record_company_id: 'bu_east' });
+      // A read that expands the lookup, and a webhook for every company.
+      expect(build({ object: shown(hidden), source: { ...source, record_company_id: { id: 'bu_east', name: 'East' } } }).values)
+        .toHaveProperty('record_company_id', 'bu_east');
+      expect(build({ object: shown(hidden), source: { ...source, record_company_id: null } }).values).not.toHaveProperty('record_company_id');
+    }
   });
 
   it('reads fields served as an array', () => {

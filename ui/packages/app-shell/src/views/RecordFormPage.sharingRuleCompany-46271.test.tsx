@@ -15,6 +15,9 @@
  *  - the New page, with the values in its address: Clone of an app's rule the
  *    server serves no criteria for;
  *  - the New dialog, with the values handed over: Duplicate of a rule's record.
+ *
+ * The company a webhook is limited to travels the second way too, while the form
+ * does not draw it.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -44,12 +47,22 @@ const RULE = {
   },
 };
 
+const WEBHOOK = {
+  name: 'sys_webhook',
+  label: 'Webhook',
+  pluralLabel: 'Webhooks',
+  fields: {
+    label: { type: 'text', label: 'Display Label' },
+    record_company_id: { type: 'lookup', label: 'Company', reference: 'sys_business_unit', hidden: true },
+  },
+};
+
 const { create, dataSource } = vi.hoisted(() => {
   const create = vi.fn(async (_object: string, data: Record<string, unknown>) => ({ id: 'r1', ...data }));
   return { create, dataSource: { current: null as any } };
 });
 dataSource.current = {
-  getObjectSchema: async () => RULE,
+  getObjectSchema: async (name: string) => (name === WEBHOOK.name ? WEBHOOK : RULE),
   find: async () => ({ data: [], total: 0 }),
   findOne: async () => null,
   create,
@@ -72,11 +85,11 @@ afterEach(() => {
 
 const VALUES = { name: 'deals_copy', label: 'Deals (copy)', recipient_type: 'position', recipient_id: 'manager' };
 
-async function save(): Promise<Record<string, unknown>> {
+async function save(object = RULE.name): Promise<Record<string, unknown>> {
   await waitFor(() => expect(screen.getByDisplayValue('Deals (copy)')).toBeInTheDocument());
   fireEvent.click(screen.getByRole('button', { name: /^(save|create)/i }));
   await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
-  expect(create.mock.calls[0][0]).toBe('sys_sharing_rule');
+  expect(create.mock.calls[0][0]).toBe(object);
   return create.mock.calls[0][1];
 }
 
@@ -93,7 +106,7 @@ function openPage(values: Record<string, string>) {
   );
 }
 
-function openDialog(initialValues: Record<string, unknown>) {
+function openDialog(initialValues: Record<string, unknown>, object: typeof RULE | typeof WEBHOOK = RULE) {
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
       <ObjectForm
@@ -102,10 +115,10 @@ function openDialog(initialValues: Record<string, unknown>) {
           formType: 'modal',
           open: true,
           mode: 'create',
-          objectName: RULE.name,
-          title: 'Duplicate Sharing Rule',
+          objectName: object.name,
+          title: `Duplicate ${object.label}`,
           submitText: 'Save',
-          fields: recordFormFieldNames(RULE.fields, 'create'),
+          fields: recordFormFieldNames(object.fields, 'create'),
           initialValues,
         } as any}
         dataSource={dataSource.current}
@@ -125,6 +138,12 @@ describe('a copied sharing rule keeps the option its create form does not draw (
   it('in the New dialog, from the values handed over', async () => {
     openDialog({ ...VALUES, within_record_company: true });
     expect(await save()).toMatchObject({ ...VALUES, within_record_company: true });
+  });
+
+  it('and the company of a copied webhook, in the New dialog', async () => {
+    openDialog({ label: 'Deals (copy)', record_company_id: 'bu_east' }, WEBHOOK);
+    expect(await save(WEBHOOK.name)).toMatchObject({ label: 'Deals (copy)', record_company_id: 'bu_east' });
+    expect(screen.queryByText('Company')).toBeNull();
   });
 
   it('CONTROL: a copy of a rule without the option does not switch it on', async () => {

@@ -105,6 +105,8 @@ describe('cloneRecordOf keeps the option that shares a record only within its co
       cloneRecordOf(declared(), served(false), target),
       cloneRecordOf(declared(), null, target),
       cloneRecordOf(declared(false), null, target),
+      // The server's answer wins over the declaration.
+      cloneRecordOf(declared(true), served(false), target),
     ]) {
       expect(record).not.toHaveProperty('within_record_company');
     }

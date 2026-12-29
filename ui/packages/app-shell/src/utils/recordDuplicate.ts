@@ -26,8 +26,8 @@
  * field this caller may not read, a secret or password (its read answers a
  * placeholder), and a masked value (`138****5678`).
  *
- * One kind of value is carried although the form does not list it: a switch
- * that narrows whom the record gives access to ({@link NARROWING_SWITCHES}).
+ * One kind of value is carried although the form does not list it: a setting
+ * that narrows whom the record reaches ({@link NARROWING_SETTINGS}).
  *
  * An empty field of the source is left out, so the form's own default fills
  * it, as the server's clone does with a stored `null`.
@@ -65,17 +65,21 @@ interface FieldDef {
 }
 
 /**
- * Switches, by object, that narrow whom a record gives access to and that its
- * create form does not list. A copy without one would give access to more
- * people than its source, and nothing on the form would say so.
+ * Settings, by object, that narrow whom a record gives access to or whose data
+ * it sends out, and that its create form does not list, or lists only for some
+ * people. A copy without one would reach further than its source, and nothing on
+ * the form would say so.
  *
  * Named one by one: a field's definition does not tell a setting from what the
  * system or a person recorded about this one record (`certified_by` of
- * `sys_user_position`), which a copy must not claim. An entry goes when the
- * create form lists the field, since it is then carried like any other.
+ * `sys_user_position`), which a copy must not claim. An entry goes only when
+ * the create form ALWAYS lists the field. The Console shows a choice about
+ * companies from the second company on (`owning-company-offer.ts` in
+ * `@object-ui/core`), so a field shown that way stays here.
  */
-const NARROWING_SWITCHES: Readonly<Record<string, readonly string[]>> = {
+const NARROWING_SETTINGS: Readonly<Record<string, readonly string[]>> = {
   sys_sharing_rule: ['within_record_company'],
+  sys_webhook: ['record_company_id'],
 };
 
 /** Types whose value is a record id, served as the record when it is expanded. */
@@ -224,8 +228,11 @@ export function buildRecordDuplicate(opts: {
     if (!isEmpty(value)) values[name] = value;
   }
 
-  for (const name of NARROWING_SWITCHES[object.name] ?? []) {
-    if (defs[name] && source[name] === true && createKeepsField(object, object.name, name, perms)) values[name] = true;
+  for (const name of NARROWING_SETTINGS[object.name] ?? []) {
+    const held = source[name];
+    // A switch that is off narrows nothing. A field the form lists is carried above.
+    if (name in values || !defs[name] || isEmpty(held) || held === false) continue;
+    if (createKeepsField(object, object.name, name, perms)) values[name] = storedValue(defs[name], held);
   }
 
   const title = getRecordDisplayName(object, source);
