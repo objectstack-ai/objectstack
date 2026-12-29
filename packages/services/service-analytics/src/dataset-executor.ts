@@ -78,11 +78,12 @@ export type CompareTo = DatasetCompareTo;
  * `compareTo` columns are attached, and after derived measures are computed —
  * never by forwarding them blindly to every sub-query. Two reasons:
  *
- *  1. **Correctness.** A supplementary measure-scoped query selects ONE measure;
- *     forwarding `ORDER BY <other_measure>` to it emits SQL referencing a column
- *     that query never selects, and forwarding `LIMIT` truncates it before the
- *     merge, so rows silently vanish from the grid. A derived measure has no SQL
- *     column at all, yet is a perfectly reasonable sort key.
+ *  1. **Correctness.** A supplementary measure-scoped query selects only the
+ *     measures with its filter; forwarding `ORDER BY <other_measure>` to it
+ *     emits SQL referencing a column that query never selects, and forwarding
+ *     `LIMIT` truncates it before the merge, so rows silently vanish from the
+ *     grid. A derived measure has no SQL column at all, yet is a perfectly
+ *     reasonable sort key.
  *  2. **One comparator.** Sorting the assembled grid here orders it the same way
  *     whichever strategy served each sub-query. (Each strategy also honours a
  *     query's own `order`/`limit`/`offset` — `NativeSQLStrategy` in SQL, the
@@ -1783,7 +1784,8 @@ export class DatasetExecutor {
         }
       }
     }
-    // The columns follow the selection, whichever query answered them.
+    // The filtered measures, then the balances: each in the order of the selection,
+    // whichever query answered them.
     for (const m of [...filtered, ...measures.filter((name) => compiled.balances?.[name])]) {
       result.fields.push({ name: m, type: 'number' });
     }
