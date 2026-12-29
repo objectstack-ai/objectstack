@@ -230,7 +230,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       approval_recall: {
         label: "撤回",
-        description: "撤回该请求？撤回后审批人将无法继续处理，记录随即解锁。",
+        description: "撤回该请求？撤回后审批人将无法继续处理，记录随即解锁。记录的值可能会恢复到提交请求之前。",
         successMessage: "已撤回“{{ result.request.record_title }}”",
         params: {
           comment: {

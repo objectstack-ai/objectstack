@@ -976,16 +976,16 @@ function acceptedChildTypesOf(fn: AggregationFunction): string {
  * every recompute would. The answer of a pair the table accepts is a number,
  * which the column stores.
  *
- * ## The child object — not judged
+ * ## The child object — not judged here
  *
- * A `summaryOperations.object` naming no object the walk holds is SILENCE, at
- * every door. #28661 measured a legitimate order that needs it admitted: the
- * unmanaged install (`install-local --unmanaged`) saves a package's items one
- * active save at a time, so a parent's roll-up is written before the child it
- * reads exists (`crm_opportunity.line_total` before
- * `crm_opportunity_line_item`); on the CLI the child may be a dependency
- * package's object. A child that never arrives reads nothing — the roll-up
- * stays 0 / null — but nothing fails.
+ * A `summaryOperations.object` naming no object the walk holds is SILENCE in
+ * THIS rule, at every door: on the CLI the child may be a dependency package's
+ * object, and the unmanaged install (`install-local --unmanaged`, #28661) saves
+ * a package's items one active save at a time, so a parent's roll-up is
+ * written before the child it reads exists (`crm_opportunity.line_total` before
+ * `crm_opportunity_line_item`). The publish door refuses a child that is
+ * neither published nor written by the same publish or install, through
+ * `validateObjectReferences` (#46730).
  *
  * ## The child's reference back to the parent — judged once the child resolves
  *

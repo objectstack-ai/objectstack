@@ -161,7 +161,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "Business unit reach",
-        help: "For a rule that shares each record with the business unit one of its fields names: whether the units below it are included. Not available yet."
+        help: "For a rule that shares each record with the business unit one of its fields names: whether the units below it are included."
       },
       access_level: {
         label: "Access Level",

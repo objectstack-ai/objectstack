@@ -27,7 +27,6 @@ const issuesOf = (body: unknown): Array<[string, string]> => {
 const WITHOUT_COMPANY: Array<[string, Record<string, unknown>]> = [
   ["ownership 'none'", { ownership: 'none', sharingModel: 'public_read' }],
   ["ownership 'org'", { ownership: 'org' }],
-  ["ownership 'business_unit'", { ownership: 'business_unit' }],
   ['systemFields: false', { systemFields: false }],
   // The one kind a connector or datasource pull writes into, so a pull never matches by a per-company key.
   ['a synced object', { managedBy: 'synced' }],

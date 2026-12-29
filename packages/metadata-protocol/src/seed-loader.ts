@@ -658,7 +658,7 @@ function seedRowTenantColumn(definition: unknown): string | null {
  *
  * A declared `owner_id` is the author's and wins, whatever its type (the
  * registry lets it win too). An object the pass gives no owner (`ownership:
- * 'org' | 'none' | 'business_unit'`, `managedBy`, a `sys_*` name,
+ * 'org' | 'none'`, `managedBy`, a `sys_*` name,
  * `systemFields: false`) gets nothing added.
  */
 function seedReferenceGraphFields(definition: { fields: Record<string, unknown> }): Record<string, unknown> {

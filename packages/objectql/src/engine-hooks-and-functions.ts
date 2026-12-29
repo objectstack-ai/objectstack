@@ -59,6 +59,7 @@ import { bindHookNotice } from './hook-notice.js';
 import { keepStoredHookRow } from './hook-stored-row.js';
 import { bindHooksToEngine } from './hook-binder.js';
 import type { BindHooksOptions } from './hook-binder.js';
+import { isWithheldNow } from './hook-package-switch.js';
 import {
   DISPATCHABLE_HOOK_EVENTS, assertDispatchableHookEvent, assertHookScopeNotSelfCancelling,
   assertValidHookExcludeObjects, assertValidHookObject, assertValidUnscopedMultiWriteFlag, hookMatchesObject,
@@ -501,11 +502,14 @@ export class HooksAndFunctionsFacet {
    * run, so the row set is still needed. Over-reading in that case is a cost,
    * never a correctness loss — and it is the SAFE side of the asymmetry above,
    * which is why the pin asserts an implication rather than an equality.
+   *
+   * [#39769] A hook of a switched-off package is not counted: the dispatch
+   * withholds it, and {@link isWithheldNow} is that same answer.
    */
   static hasHooksFor(this: Pick<HooksAndFunctionsHost, 'hooks'>, event: string, object: string): boolean {
     const entries = this.hooks.get(event);
     if (!entries || entries.length === 0) return false;
-    return entries.some((entry) => hookMatchesObject(entry, object));
+    return entries.some((entry) => hookMatchesObject(entry, object) && !isWithheldNow(entry));
   }
 
   /**

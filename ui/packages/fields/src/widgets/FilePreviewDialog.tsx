@@ -82,6 +82,9 @@ import { FilePreviewHostContext, isViewOnlyAnswer, isViewOnlyRefusal } from './f
 import { PdfView } from './PdfView.js';
 import { printPdf } from './pdfPrint.js';
 
+/** What a link to a file's bytes is asked for: the storage doors' `purpose` parameter. */
+export type FileLinkPurpose = 'view' | 'download' | 'open';
+
 /** One file the dialog can show. A `FileValueView` satisfies it as it is. */
 export interface FilePreviewItem {
   /**
@@ -113,8 +116,12 @@ export interface FilePreviewDialogProps {
    * The link the preview reads, minted by the same check as the download.
    * A rejection is the refusal: its `message` is shown as it is, so pass the
    * copy the download would have shown. Default: the file's own `url`.
+   *
+   * `purpose` says what the link is for, and goes to the download door as it
+   * is: `view` (also when absent) to show the file here, `download` to take a
+   * copy, `open` for a new tab. The server records a copy in the audit log.
    */
-  resolveUrl?: (file: FilePreviewItem, index: number) => Promise<string>;
+  resolveUrl?: (file: FilePreviewItem, index: number, purpose?: FileLinkPurpose) => Promise<string>;
   /**
    * The link of an Office file's PDF copy, minted by the storage preview door
    * (`GET …/files/:fileId/preview/url`) after the same check as the download.
@@ -236,6 +243,12 @@ const DEFAULT_COPY: Record<string, string> = {
   'fields.image.counter': '{{current}} / {{total}}',
 };
 
+/** Whether a browser tab shows a file of this type; any other it saves. The server's list decides what is recorded. */
+function browserShows(file: FilePreviewItem): boolean {
+  const type = essenceOf(file.mimeType);
+  return type !== 'image/svg+xml' && (/^(image|audio|video)\//.test(type) || type === 'application/pdf' || type === 'text/plain');
+}
+
 /** The type mark: the icon the attachment rows and file fields draw too. */
 function FileBadge({ name, mimeType }: { name: string; mimeType?: string }) {
   return (
@@ -355,6 +368,22 @@ class PreviewDoorAnswer extends Error {
   }
 }
 
+/** Whether `url` is a stored file's own address on this origin (`…/storage/files/:id`). */
+function isStoredFileAddress(url: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const parsed = new URL(url, window.location.href);
+    return /\/storage\/files\/[^/]+$/.test(parsed.pathname) && !parsed.search && parsed.origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
+/** A stored file's address, saying what it is asked for; any other URL as it is. */
+function withPurpose(url: string, purpose: FileLinkPurpose): string {
+  return isStoredFileAddress(url) ? `${url}?purpose=${purpose}` : url;
+}
+
 /**
  * The preview door's JSON route for a file: beside its stable storage endpoint
  * (`…/storage/files/:id` → `…/storage/files/:id/preview/url`), else from its id
@@ -367,16 +396,7 @@ function previewRouteOf(file: FilePreviewItem): string | undefined {
 /** One of a stored file's JSON routes, as {@link previewRouteOf} finds it. */
 function storageRouteOf(file: FilePreviewItem, door: '/url' | '/preview/url'): string | undefined {
   const url = file.url?.trim();
-  if (url && typeof window !== 'undefined') {
-    try {
-      const parsed = new URL(url, window.location.href);
-      if (/\/storage\/files\/[^/]+$/.test(parsed.pathname) && !parsed.search && parsed.origin === window.location.origin) {
-        return `${url.replace(/\/+$/, '')}${door}`;
-      }
-    } catch {
-      /* not a URL */
-    }
-  }
+  if (url && isStoredFileAddress(url)) return `${url.replace(/\/+$/, '')}${door}`;
   if (file.id) return `/api/v1/storage/files/${encodeURIComponent(file.id)}${door}`;
   return undefined;
 }
@@ -424,7 +444,9 @@ function isSameOrigin(url: string): boolean {
 
 /**
  * Hook state for one dialog: resolves each file's URL once and remembers it,
- * so previous / next and the header's buttons never mint twice.
+ * so previous / next and the header's buttons never mint twice. Only the link
+ * the view reads is remembered: a copy taken and a new tab ask for their own,
+ * so that the server hears of each.
  */
 function useResolver(
   resolveUrl: FilePreviewDialogProps['resolveUrl'],
@@ -442,13 +464,17 @@ function useResolver(
     latest.current = { resolveUrl, fetchImpl, t };
   });
   return React.useCallback(
-    (file: FilePreviewItem, index: number): Promise<string> => {
+    (file: FilePreviewItem, index: number, purpose: FileLinkPurpose = 'view'): Promise<string> => {
       const { resolveUrl, fetchImpl, t } = latest.current;
+      if (purpose !== 'view' && resolveUrl) return resolveUrl(file, index, purpose);
       const key = fileKey(file, index);
+      // The file's own address, for another purpose than the view's.
+      const forPurpose = (shown: Promise<string>): Promise<string> =>
+        purpose === 'view' ? shown : shown.then(() => withPurpose(file.url!.trim(), purpose));
       const hit = cache.current.get(key);
-      if (hit) return hit;
+      if (hit) return forPurpose(hit);
       const run = (async () => {
-        if (resolveUrl) return resolveUrl(file, index);
+        if (resolveUrl) return resolveUrl(file, index, 'view');
         const url = file.url?.trim();
         if (!url) throw new PreviewRefusal(t('fields.filePreview.loadFailed'));
         // The stable storage endpoint answers a refusal itself and a grant with
@@ -457,7 +483,7 @@ function useResolver(
         if (isSameOrigin(url)) {
           let res: Response | undefined;
           try {
-            res = await fetchImpl(url, { redirect: 'manual', credentials: 'same-origin' });
+            res = await fetchImpl(withPurpose(url, 'view'), { redirect: 'manual', credentials: 'same-origin' });
           } catch {
             res = undefined; // Unreadable here; the view itself will say so.
           }
@@ -470,12 +496,12 @@ function useResolver(
             if (res.status >= 400) throw new PreviewRefusal(t('fields.filePreview.loadFailed'));
           }
         }
-        return url;
+        return withPurpose(url, 'view');
       })();
       cache.current.set(key, run);
       // A failed resolution is not remembered: the next try asks again.
       run.catch(() => cache.current.delete(key));
-      return run;
+      return forPurpose(run);
     },
     [],
   );
@@ -667,7 +693,7 @@ export function FilePreviewDialog({
         if (resolveUrl) {
           await resolve(file, index);
         } else if (route) {
-          const res = await doFetch(route, { credentials: 'same-origin' });
+          const res = await doFetch(`${route}?purpose=view`, { credentials: 'same-origin' });
           refused = await isViewOnlyAnswer(res);
           if (!refused && !res.ok) {
             throw new PreviewRefusal(tr(res.status === 401 || res.status === 403 ? 'fields.filePreview.denied' : 'fields.filePreview.loadFailed'));
@@ -827,7 +853,9 @@ export function FilePreviewDialog({
       return;
     }
     try {
-      const url = resolvedUrl ?? (await resolve(file, index));
+      // A type the tab shows opens the link at hand, inside the click. The tab
+      // saves any other, so the server is asked and records the copy.
+      const url = resolvedUrl && browserShows(file) ? resolvedUrl : await resolve(file, index, 'open');
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (err) {
       if (isViewOnlyRefusal(err)) {
@@ -848,7 +876,7 @@ export function FilePreviewDialog({
       return;
     }
     try {
-      const url = resolvedUrl ?? (await resolve(file, index));
+      const url = await resolve(file, index, 'download');
       const a = document.createElement('a');
       a.href = url;
       a.download = file.name;
@@ -867,7 +895,7 @@ export function FilePreviewDialog({
         message: err instanceof Error && err.message ? err.message : tr('fields.filePreview.loadFailed'),
       });
     }
-  }, [file, index, key, onDownload, resolvedUrl, resolve, setState, settleAccess, tr]);
+  }, [file, index, key, onDownload, resolve, setState, settleAccess, tr]);
 
   const retry = React.useCallback(() => {
     setState({ status: 'loading' });

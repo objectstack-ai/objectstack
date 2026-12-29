@@ -284,7 +284,7 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // package one at a time, and two of them may point at each other.
   {
     name: 'validateObjectReferences',
-    runtimeTypes: ['flow', 'dataset', 'action', 'object_extension'],
+    runtimeTypes: ['flow', 'dataset', 'action', 'object_extension', 'object'],
     // [#35143] `wholeCollection` as the list-view member states it (#24668):
     // a gated write that names no package is judged against everything the
     // host serves, so the flow-node site refuses there; the CLI advises.
@@ -300,6 +300,15 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
               extensionWrite: {
                 ...(ctx.deploymentObjectNames !== undefined ? { deploymentObjectNames: ctx.deploymentObjectNames } : {}),
                 ...(ctx.liveObjectExtension !== undefined ? { live: ctx.liveObjectExtension } : {}),
+              },
+            }
+          : {}),
+        // [#46730] An object write: its own fields' targets, and no other site.
+        ...(ctx?.runtimeWriteType === 'object' && ctx.writtenObject !== undefined
+          ? {
+              objectWrite: {
+                ...ctx.writtenObject,
+                ...(ctx.deploymentObjectNames !== undefined ? { deploymentObjectNames: ctx.deploymentObjectNames } : {}),
               },
             }
           : {}),
@@ -1136,11 +1145,11 @@ export interface ReferenceIntegrityRunOptions {
    */
   packageScope?: { readonly packageId: string; readonly dependencies: readonly string[] };
   /**
-   * [#44031] On a page or object extension write under a closure, every object
-   * name the deployment holds; spells the same key as
+   * [#44031] On a page, object extension or object write, every object name the
+   * deployment holds; spells the same key as
    * `AuthoringRuleContext.deploymentObjectNames`. Read by
-   * `validatePageObjectBindings` and, for the fields an extension adds
-   * (#46695), by `validateObjectReferences`.
+   * `validatePageObjectBindings` and, for the fields the write carries
+   * (#46695, #46730), by `validateObjectReferences`.
    */
   deploymentObjectNames?: ReadonlySet<string>;
   /**
@@ -1149,6 +1158,12 @@ export interface ReferenceIntegrityRunOptions {
    * `validateObjectReferences`.
    */
   liveObjectExtension?: StoredObjectExtension;
+  /**
+   * [#46730] On an object write, the object written and what is live in its
+   * place; spells the same key as `AuthoringRuleContext.writtenObject`. Read
+   * by `validateObjectReferences`.
+   */
+  writtenObject?: { readonly name: string; readonly live?: { readonly fields?: unknown } };
 }
 
 /**

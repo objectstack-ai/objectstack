@@ -161,7 +161,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "ビジネスユニットの範囲",
-        help: "各レコードを、そのレコードの項目で指定されたビジネスユニットと共有するルールで、下位のユニットも含めるかどうかを示します。現在はまだ使用できません。"
+        help: "各レコードを、そのレコードの項目で指定されたビジネスユニットと共有するルールで、下位のユニットも含めるかどうかを示します。"
       },
       access_level: {
         label: "アクセスレベル",

@@ -520,6 +520,42 @@ The person's browser still receives what it shows. This keeps copies off the
 usual paths; it does not stop a screenshot, or someone who reads the browser's own
 traffic.
 
+### Who downloaded a file
+
+Where `@objectstack/plugin-audit` is installed, each download leaves one row in
+the audit log: who, when, the file's name, and the record that holds it. An
+administrator reads them in **Setup → Audit Log → Downloads**. Every edition
+records them, and they are kept as long as the rest of the audit log.
+
+- A download is the Console's Download button, a new tab for a type the browser
+  saves instead of showing, any link an API key is handed, and the link an AI
+  assistant gets with a record's file.
+- Opening a file to view it is not a download, and a refused download leaves no
+  row.
+- A row says that a download started, not that the bytes arrived. Someone who
+  views a file and saves it with the browser's own tools leaves no row.
+- A file on several records names one the person can read, and the row's details
+  say how many hold it. A file no record holds names itself.
+- When the file is held by a field the reader of the log may not read, the row
+  shows no file name. A person who cannot read the record does not see the row.
+- A ledger that cannot be written never stops the download. The server log says
+  that rows are being lost.
+
+A client says what it wants a link for with the `purpose` query parameter of
+`GET /storage/files/:fileId/url` and `GET /storage/files/:fileId`:
+
+| `purpose` | Meaning | Recorded |
+| --- | --- | --- |
+| `download` | Take a copy | Always |
+| `view` | Show the file in the page | Never, except for an API key |
+| `open` | Open it in a new tab | When the type is not on the inline allow-list below, so the browser saves it |
+| *(absent)* on `/url` | | As `download` |
+| *(absent)* on `/storage/files/:fileId` | | As `open`; a picture is a view, so an `<img>` leaves no row |
+
+Any other value is refused `VALIDATION_ERROR` (400). The parameter decides what
+is recorded and nothing about who may download, so it is the client's word: a
+person who calls the API themselves can say `view`.
+
 ### How a downloaded file is answered
 
 A file opened from its signed URL is rendered in place only when its type is on

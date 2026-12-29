@@ -2267,6 +2267,11 @@ export class ProtocolSaveFacet {
             ...(singularType === 'flow' && request.copyPlanFlowNames !== undefined && request.copyPlanFlowNames.length > 0
                 ? { pending: { flows: request.copyPlanFlowNames.map((name) => ({ name })) } }
                 : {}),
+            // [#46730] The objects the same install or copy writes beside this
+            // one, stated by its door: a field may point at one that is not in yet.
+            ...((singularType === 'object' || singularType === 'object_extension') && request.plannedObjectNames !== undefined
+                ? { pending: { objectNames: request.plannedObjectNames } }
+                : {}),
             // [#20611] The redaction context. The read path withholds a
             // credential from every served definition (a flow's start-node
             // `config.secret`), so a body saved back after a read arrives

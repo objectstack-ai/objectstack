@@ -20,7 +20,9 @@ finds nothing at all.
 the same plugin writes from ObjectQL lifecycle hooks are the write side of the
 same ledger and are not described here; `login` / `logout` rows arrive through a
 different surface entirely, the
-[`services.audit` slot](/docs/kernel/runtime-services/audit-service).
+[`services.audit` slot](/docs/kernel/runtime-services/audit-service). Who
+**downloaded** a file is recorded without an opt-in, as `download` rows: see
+[Who downloaded a file](/docs/permissions/attachments-access#who-downloaded-a-file).
 </Callout>
 
 ## Turning it on

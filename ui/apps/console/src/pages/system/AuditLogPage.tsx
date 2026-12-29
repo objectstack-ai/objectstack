@@ -130,6 +130,8 @@ interface AuditRow {
   actor?: string | null;
   object_name?: string | null;
   record_id?: string | null;
+  /** The file a `download` row is about; the row's record is the one that holds it. */
+  file_name?: string | null;
   ip_address?: string | null;
   user_agent?: string | null;
   old_value?: string | null;
@@ -156,6 +158,12 @@ const AUDIT_OBJECT = 'sys_audit_log';
 /** The served `sys_audit_log` document among the console's served objects, if any. */
 function auditObjectOf(objects: readonly unknown[]): unknown {
   return objects.find((o) => (o as { name?: unknown } | null)?.name === AUDIT_OBJECT);
+}
+
+/** The served label of the ledger's `file_name` field, in the viewer's language. */
+function fileLabelOf(auditObject: unknown): string {
+  const label = (auditObject as { fields?: { file_name?: { label?: unknown } } } | undefined)?.fields?.file_name?.label;
+  return typeof label === 'string' && label ? label : 'file_name';
 }
 
 /**
@@ -814,7 +822,9 @@ export function AuditLogPage() {
                         {/* The record by its display name, through the batched
                             pointer resolver the grid's `referenceVia` columns
                             use (`sys_audit_log.record_id` is the id half of the
-                            pair `object_name` types). */}
+                            pair `object_name` types). A download names its file
+                            first, then the record that holds it (objectstack#46318). */}
+                        {r.file_name && <span className="block break-words text-sm">{r.file_name}</span>}
                         {r.id && subjectWords.has(r.id) ? (
                           // The words the owner saw on the screen where the
                           // change was made (objectstack#40300); the raw id is
@@ -917,6 +927,12 @@ export function AuditLogPage() {
                     {objectLabelOf(objects, selected.object_name) ?? '—'} / {selected.record_id || '—'}
                   </div>
                 </div>
+                {selected.file_name && (
+                  <div className="col-span-2">
+                    <div className="text-xs text-muted-foreground">{fileLabelOf(auditObjectOf(objects))}</div>
+                    <div className="break-words">{selected.file_name}</div>
+                  </div>
+                )}
                 {selected.user_agent && (
                   <div className="col-span-2">
                     <div className="text-xs text-muted-foreground">{t('console.system.auditLog.userAgent', { defaultValue: 'User Agent' })}</div>

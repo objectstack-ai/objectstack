@@ -554,7 +554,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "레코드 소유권 모델입니다. 없으면 user로 해석됩니다.",
         options: {
           user: "사용자 — 재할당 가능한 owner_id와 owning_company_id",
-          business_unit: "사업 단위 — owner_id 없음",
           org: "조직",
           none: "없음 — 레코드별 소유자 없음, 두 기준 모두 없음"
         }

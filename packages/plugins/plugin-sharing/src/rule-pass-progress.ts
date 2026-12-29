@@ -40,6 +40,18 @@
  * row keeps what the first run reached. The row is finished when the last of
  * them is done; a pass that stops or fails before that leaves the rule owed.
  *
+ * ## The version
+ *
+ * `version` is the rule a pass was begun for, and a pass that finishes leaves it. A
+ * server of a release before that cleared it there, and clears it where it changes a rule.
+ *
+ * [ADR-0172 D7] For a rule that takes its business unit from the record it also says
+ * whether the pass came after every save that had read the rule as it was before
+ * (`unit-rule-rows.ts`), which only a write of the rule or a pass that took the lock of
+ * the object knows. {@link awaitedVersion}: the lock was taken and no pass has begun since.
+ * {@link lateVersion}: a pass was begun without it, and leaves nothing when it finishes.
+ * So the row carries the rule's version once a pass has ended that can be relied on.
+ *
  * ## One row, several writers
  *
  * `pass` names the pass that may write its place. Whoever starts a pass or
@@ -123,15 +135,26 @@ export interface StandingRulePass extends RulePassRow {
   readonly begun: boolean;
   /** Changes whenever a pass begins, is called for, or comes further. */
   readonly place: string;
+  /** The version the row carries (module doc, "The version"). */
+  readonly version: string | null;
 }
 
 interface StoredRow extends StandingRulePass {
   readonly id: string;
   readonly pass: string;
-  readonly version: string | null;
   readonly settledThrough: string | null;
   readonly recordsChanged: number;
 }
+
+/** The mark takes the place of the hash's first characters: the column holds no more than the hash. */
+const AWAITED = 'o:';
+const LATE = 'l:';
+
+/** What the row carries when the pass of `version` may begin and none has (module doc, "The version"). */
+export const awaitedVersion = (version: string): string => AWAITED + version.slice(AWAITED.length);
+
+/** What it carries while a pass runs that leaves nothing when it finishes. */
+const lateVersion = (version: string): string => LATE + version.slice(LATE.length);
 
 const text = (value: unknown): string | null => (value === null || value === undefined || value === '' ? null : String(value));
 
@@ -148,7 +171,7 @@ function readRow(row: Record<string, unknown>): StoredRow {
     pass: String(row.pass ?? ''),
     version,
     settledThrough,
-    begun: version !== null,
+    begun: version !== null && !version.startsWith(AWAITED),
     place: `${String(row.pass ?? '')} ${settledThrough ?? ''}`,
     recordsChanged: Number.isFinite(changed) ? changed : 0,
     finishedAt: Number.isFinite(finished) ? finished : null,
@@ -171,9 +194,11 @@ export class RulePassProgress {
    * Begin a pass of `rule` and make it the one that writes its place. With
    * `resume` it goes on from the stored place, when that place was reached for
    * `version`. `undefined` when the row could not be taken: the pass then runs
-   * whole and keeps no place.
+   * whole and keeps no place. `late`: the row does not carry `version` when it finishes
+   * (module doc, "The version").
    */
-  async begin(rule: string, version: string, options: { resume?: boolean } = {}): Promise<RulePass | undefined> {
+  async begin(rule: string, of: string, options: { resume?: boolean; late?: boolean } = {}): Promise<RulePass | undefined> {
+    const version = options.late ? lateVersion(of) : of;
     try {
       for (let attempt = 0; attempt < BEGIN_ATTEMPTS; attempt += 1) {
         const [row] = await this.read({ rule });
@@ -189,7 +214,7 @@ export class RulePassProgress {
         // Taken only as it was read: a row reset in between is read again, so
         // a place the reset withdrew is never written back.
         const taken = row ? await this.write({ rule, pass: row.pass }, opened) : await this.add({ rule, ...opened });
-        if (taken) return this.started(rule, pass, from);
+        if (taken) return this.started(rule, pass, options.late ? null : version, from);
       }
       this.warn('another writer kept taking the row', rule);
     } catch (err) {
@@ -223,6 +248,11 @@ export class RulePassProgress {
     return this.write(
       { rule: { $in: [...rules] } }, { owed: true, pass: randomUUID(), version: null, settled_through: null, records_changed: 0 },
     );
+  }
+
+  /** The version `rule`'s row carries (module doc, "The version"). Throws. */
+  async versionIn(rule: string): Promise<string | null> {
+    return (await this.read({ rule }))[0]?.version ?? null;
   }
 
   /** Which pass holds `rule`'s row now, for {@link release}; `undefined` when it has none, or cannot be read. Never throws. */
@@ -287,16 +317,18 @@ export class RulePassProgress {
   async require(rule: string, owed = false): Promise<void> {
     const [row] = await this.read({ rule });
     if (!row && (await this.add({ rule, owed, pass: randomUUID(), records_changed: 0 })) > 0) return;
-    if (owed && !row?.owed) await this.write({ rule, owed: false }, { owed: true });
+    if (owed && !row?.owed) await this.write({ rule, owed: false }, { owed: true, version: null });
   }
 
   /**
    * Take `rule`'s row in the open transaction, which then holds its lock, and owe
-   * the rule a pass. Answers the row's new holder, for {@link release}. Throws.
+   * the rule a pass. Answers the row's new holder, for {@link release}. `ordered`: the
+   * version of the rule, when this transaction holds the lock of its object as well
+   * ({@link awaitedVersion}). Throws.
    */
-  async hold(rule: string): Promise<string> {
+  async hold(rule: string, ordered?: string): Promise<string> {
     const pass = randomUUID();
-    const owed = { owed: true, pass, version: null, settled_through: null, records_changed: 0 };
+    const owed = { owed: true, pass, version: ordered === undefined ? null : awaitedVersion(ordered), settled_through: null, records_changed: 0 };
     if ((await this.write({ rule }, owed)) > 0) return pass;
     // The insert may meet another writer's, and the transaction has to outlive that refusal.
     let cause: unknown;
@@ -317,7 +349,7 @@ export class RulePassProgress {
     }
   }
 
-  private started(rule: string, pass: string, from: StoredRow | undefined): RulePass {
+  private started(rule: string, pass: string, leaves: string | null, from: StoredRow | undefined): RulePass {
     const recordsChangedBefore = from?.recordsChanged ?? 0;
     let mine = true;
     let failed = false;
@@ -339,7 +371,7 @@ export class RulePassProgress {
       unconfirmed: () => { confirmed = false; },
       finish: async (stillOwed = false) => {
         if (confirmed) {
-          await put({ owed: stillOwed, version: null, settled_through: null, records_changed: 0, finished_at: new Date().toISOString() });
+          await put({ owed: stillOwed, version: stillOwed ? null : leaves, settled_through: null, records_changed: 0, finished_at: new Date().toISOString() });
         }
       },
     };

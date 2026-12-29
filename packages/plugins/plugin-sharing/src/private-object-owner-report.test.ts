@@ -2,7 +2,7 @@
 
 /**
  * [ADR-0117 D1] A stored or installed private object whose owner the platform
- * cannot read yet is loaded and named once at boot, at `warn`.
+ * cannot read is loaded and named once at boot, at `warn`.
  */
 
 import { describe, expect, it, vi } from 'vitest';

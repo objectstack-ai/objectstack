@@ -23,7 +23,7 @@ import type {
     ConnectorOrigin,
     ConnectorDescriptor,
 } from '@objectstack/spec/integration';
-import type { DroppedFieldsEvent } from '@objectstack/spec/data';
+import type { WriteReports } from './run-refused-writes.js';
 // #5660 — the degrade registration reports a FOREIGN failure (a third-party
 // provider factory's text), so it renders it as structured `meta` rather than
 // interpolating it into the log message. See ./thrown-cause-diagnostics.ts.
@@ -2277,9 +2277,9 @@ export class AutomationEngine implements IAutomationService {
         skipBubble: boolean,
         childSummary?: FlowRunSummary,
         childRefusal?: ChildRunRefusal,
-        childDroppedFields?: readonly DroppedFieldsEvent[],
+        childReports?: WriteReports,
     ): Promise<AutomationResult> {
-        return this.suspension.resumeInternal(runId, signal, skipBubble, childSummary, childRefusal, childDroppedFields);
+        return this.suspension.resumeInternal(runId, signal, skipBubble, childSummary, childRefusal, childReports);
     }
 
     /**

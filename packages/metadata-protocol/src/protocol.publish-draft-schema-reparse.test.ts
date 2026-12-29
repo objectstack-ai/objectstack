@@ -128,6 +128,8 @@ function makeStubEngine(options: { rollback?: boolean } = {}) {
         registry: {
             registerItem: () => {},
             registerObject: () => {},
+            // What the ledger's `tenant_id` points at: a published platform object.
+            listItems: (type: string) => (type === 'object' ? [{ name: 'sys_organization', fields: {} }] : []),
             getPackage: (id: string) => (manifests[id] ? { manifest: manifests[id] } : undefined),
             getAllPackages: () => Object.values(manifests).map((manifest) => ({ manifest })),
         },

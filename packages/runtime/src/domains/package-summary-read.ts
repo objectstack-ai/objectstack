@@ -8,7 +8,8 @@
  * The full list carried every manifest whole (605 KB on a hosted tenant) to a
  * console gate that reads five members per row, on every full page load, with
  * no validator. This answer keeps those members, since #43261 the two more
- * the Studio surface reads (`version`, `admittedTypes`), and since #44850 the
+ * the Studio surface reads (`version`, `admittedTypes`; `syncedTypes` came with
+ * #46783), and since #44850 the
  * ones Setup → Installed Apps draws its list from (`source`, `status`,
  * `enabled`, `disableable`, `uninstallable`, `manifest.type`,
  * `manifest.dependencies`), in the full list's own row nesting, and sends
@@ -43,12 +44,13 @@ const SUMMARY_MANIFEST_STRINGS = ['name', 'scope', 'namespace', 'version', 'type
 /** The registry row's own members a summary row keeps — `PackageSummarySchema`. */
 const SUMMARY_ROW_MEMBERS = ['source', 'status', 'enabled'] as const;
 
-/** The verdicts and `admittedTypes` a read door stamps on a row. */
+/** The verdicts, `admittedTypes` and `syncedTypes` a read door stamps on a row. */
 interface ServedVerdicts {
     writable: boolean;
     disableable: boolean;
     uninstallable: boolean;
     admittedTypes?: string[];
+    syncedTypes?: string[];
 }
 
 /**
@@ -56,7 +58,7 @@ interface ServedVerdicts {
  * imports this one: the summary row's verdicts are the full list's, stamped by
  * the same function. ⛔ Never ask a verdict's predicate here.
  */
-export type StampServedVerdicts = (engine: unknown, row: { manifest: { id: string } }) => ServedVerdicts;
+export type StampServedVerdicts = (engine: unknown, row: { manifest: { id: string; syncable?: unknown } }) => ServedVerdicts;
 
 interface SummaryRow extends ServedVerdicts {
     manifest: { id: string; dependencies?: Record<string, string> } & Record<string, unknown>;
@@ -95,7 +97,7 @@ function toPackageSummary(engine: unknown, pkg: unknown, stamp: StampServedVerdi
     }
     const dependencies = declaredDependencies(source.dependencies);
     if (dependencies) manifest.dependencies = dependencies;
-    const { writable, disableable, uninstallable, admittedTypes } = stamp(engine, { manifest: { id } });
+    const { writable, disableable, uninstallable, admittedTypes, syncedTypes } = stamp(engine, { manifest: { id, syncable: source.syncable } });
     return {
         manifest,
         ...Object.fromEntries(SUMMARY_ROW_MEMBERS.filter((m) => row[m] !== undefined).map((m) => [m, row[m]])),
@@ -103,6 +105,7 @@ function toPackageSummary(engine: unknown, pkg: unknown, stamp: StampServedVerdi
         disableable,
         uninstallable,
         ...(admittedTypes ? { admittedTypes } : {}),
+        ...(syncedTypes ? { syncedTypes } : {}),
     };
 }
 

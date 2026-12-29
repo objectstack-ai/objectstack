@@ -554,7 +554,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Record-ownership model. Absent resolves to user.",
         options: {
           user: "User — reassignable owner_id plus owning_company_id",
-          business_unit: "Business unit — no owner_id",
           org: "Organization",
           none: "None — no per-record owner, neither anchor"
         }

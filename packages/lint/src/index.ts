@@ -562,13 +562,15 @@ export type { OrgAxisFinding, OrgAxisSeverity } from './validate-org-axis-red-li
 // `condition` is read ONLY through `compileCelToFilter`, and the `object`
 // decides whether `assertNotInertGrant` would refuse the grant outright — so
 // the lint calls the same compiler and mirrors the same verdict function,
-// rather than modelling either consumer.
+// rather than modelling either consumer. The field a `sharedWith` with `expandAs`
+// names is judged by the verdict the sharing service itself asks (ADR-0172).
 export {
   validateSharingRuleEnforceability,
   SHARING_RULE_UNLOWERABLE_CONDITION,
   SHARING_RULE_RUNTIME_VARIABLE_CONDITION,
   SHARING_RULE_OBJECT_NOT_SHAREABLE,
   SHARING_RULE_OBJECT_CONTROLLED_BY_PARENT,
+  SHARING_RULE_UNIT_FIELD_INVALID,
   SHARING_RULE_OBJECT_WITHOUT_COMPANY,
 } from './validate-sharing-rule-enforceability.js';
 export type {

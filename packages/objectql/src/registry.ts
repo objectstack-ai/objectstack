@@ -516,8 +516,9 @@ export function applySystemFields(
   // per-record owner is meaningless: any platform-managed table (`managedBy`
   // is set — config/append-only/system/platform; `better-auth` already
   // returned above), the `sys_*` namespace, or an explicit opt-out via
-  // `ownership: 'business_unit' | 'org' | 'none'` on the schema (Dataverse-style
-  // — catalog / junction tables, and records a unit owns). Note this is the
+  // `ownership: 'org' | 'none'` on the schema (Dataverse-style — catalog /
+  // junction tables; a stored object may still say the retired
+  // `'business_unit'`, which gets none either). Note this is the
   // SAFE default direction: forgetting the opt-out leaves a harmless spare
   // column, whereas the old opt-IN model let authors silently ship objects with
   // no working ownership at all.
@@ -1043,7 +1044,7 @@ class ObjectQueueColumnRefusedError extends Error {
         'whose records have a user owner (`ownership: \'user\'`, the default): it holds the ownership queue a ' +
         'record without an owner sits in, and the platform injects it. Rename the business field (for ' +
         'example `support_queue`), or, when the object\'s records have no user owner, declare ' +
-        '`ownership: \'business_unit\'`, `\'org\'` or `\'none\'`.',
+        '`ownership: \'org\'` or `\'none\'`.',
     );
     this.name = 'ObjectQueueColumnRefusedError';
     this.objectName = objectName;

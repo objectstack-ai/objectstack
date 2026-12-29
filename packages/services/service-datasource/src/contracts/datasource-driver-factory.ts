@@ -43,6 +43,14 @@ export interface DatasourceConnectionSpec {
    * constructed as `managed`, with DDL ungated at the driver level.
    */
   schemaMode?: 'managed' | 'external' | 'validate-only';
+  /**
+   * This is the server's own database address, named by its operator
+   * (`OS_DATABASE_URL`, a flag, a host's own composition), so what it leaves out
+   * may come from the client's environment variables. Absent means the
+   * datasource was authored, and it answers for every connection value itself.
+   * Set by the caller, ⛔ never copied from a record, a declaration or a request.
+   */
+  serverAddress?: boolean;
   /** Cleartext secret (password / DSN) injected for this connection only. */
   secret?: string;
   /**

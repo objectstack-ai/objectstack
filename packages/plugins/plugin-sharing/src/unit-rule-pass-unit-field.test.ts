@@ -6,7 +6,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { bootRecordUnits, EAST, openWith, pause, REACHES_THE_LOCK_MS, SOUTH, watched, type RecordUnitDatabase } from './__tests__/record-unit.testkit.js';
+import { bootRecordUnits, EAST, openWith, pause, REACHES_THE_LOCK_MS, SOUTH, WAITS, watched, type RecordUnitDatabase } from './__tests__/record-unit.testkit.js';
 import { DEAL, IN_ORG, ORG, ORG_B, SYSTEM } from './__tests__/rule-pass.testkit.js';
 import { DATABASES, DECLARED, declaredRule, RULE, type UnitDatabaseOptions } from './__tests__/unit-rule-pass.testkit.js';
 import { SysSharingRuleBackfill } from './objects/sys-sharing-rule-backfill.object.js';
@@ -105,6 +105,75 @@ for (const database of DATABASES) {
       expect(await upkeep.run()).toMatchObject({ failed: [] });
       expect(await t.rowsOf()).toEqual([]);
       expect(warned(`the sharing rule 'open_deals' shares nothing`)).toHaveLength(1);
+    });
+
+    describe('a pass known to come after every save that read the rule as it was before', () => {
+      const upkeepOf = async () => {
+        t.one.ql.registerObject(SysSharingRuleBackfill as never);
+        await t.one.ql.syncObjectSchema(SysSharingRuleBackfill.name);
+        return new UnitRowUpkeep({ engine: t.one.ql as never, rules: t.one.rules, passes: new RulePassProgress(t.one.ql as never) });
+      };
+      const pass = async () => (await t.read('sys_sharing_rule_pass', { rule: RULE }))[0];
+      /** As a server of the earlier release changes a rule: with no lock of the object, and the version cleared. */
+      const changedThere = async (data: Record<string, unknown>) => {
+        await t.one.driver.update('sys_sharing_rule', RULE, data);
+        const row = await pass();
+        if (row) await t.one.driver.update('sys_sharing_rule_pass', row.id, { version: null });
+      };
+
+      it('leaves the version of the rule, and the upkeep has nothing to do until it is cleared', async () => {
+        await boot();
+        await t.unitFieldRule();
+        await t.deals(2, 'open', { unit: EAST });
+        await t.evaluate();
+        const { version } = (await pass())!;
+        expect(version).toBe(t.one.rules.unitPassVersion((await t.one.rules.listEveryRule({}, SYSTEM))[0]!));
+        const upkeep = await upkeepOf();
+        expect(await upkeep.run()).toMatchObject({ passed: [] });
+        await changedThere({ criteria_json: '{"stage":"won"}' });
+        expect(await upkeep.run()).toMatchObject({ passed: [RULE] });
+        expect(await t.rowsOf()).toEqual([]);
+        // Changed back, the rule reads as it did when its last pass ended, and only the missing version tells.
+        await changedThere({ criteria_json: '{"stage":"open"}' });
+        expect(await upkeep.run()).toMatchObject({ passed: [RULE] });
+        expect(await t.shared()).toHaveLength(2);
+        expect((await pass())!.version).toBe(version);
+        expect(await upkeep.run()).toMatchObject({ passed: [] });
+      });
+
+      it('a write of the rule through this release takes the order itself, and its pass leaves the version too', async () => {
+        await boot();
+        await t.unitFieldRule();
+        await t.deals(1, 'open', { unit: EAST });
+        await t.evaluate();
+        await t.by.rule({ recipient_expand_as: 'unit_and_subordinates' });
+        expect(await pass()).toMatchObject({ version: expect.stringMatching(/^o:/) });
+        await t.evaluate();
+        expect(await pass()).toMatchObject({ version: expect.stringMatching(/^[0-9a-f]{64}$/) });
+        expect((await t.rowsOf()).map((row) => row.recipient_type)).toEqual(['unit_and_subordinates']);
+      });
+
+      it.runIf(database.id !== 'sqlite')('one that cannot have that order runs and leaves no version, by the look too, which holds up no save for long; the look after the save removes what it stored', async () => {
+        await boot({ recordUnits: { ...WAITS, followMs: 200, updateMs: 2_000 } });
+        await t.unitFieldRule();
+        await t.deals(1, 'open', { unit: EAST });
+        await t.evaluate();
+        const open = await openWith(t.other, () => t.byOther.insert({ id: 'd1', unit_id: EAST }));
+        await changedThere({ criteria_json: '{"stage":"won"}' });
+        const upkeep = await upkeepOf();
+        const look = watched(upkeep.run());
+        // It asks for the lock behind the open save, and this update of the field behind it.
+        await pause(REACHES_THE_LOCK_MS / 2);
+        await t.by.update('d00000', { unit_id: SOUTH });
+        expect(await look.done).toMatchObject({ passed: [RULE], failed: [] });
+        const { owed, version } = (await pass())!;
+        expect([Boolean(owed), version]).toEqual([false, null]);
+        await open.commit();
+        expect(await t.shared()).toEqual([`d1 ${EAST}`]);
+        expect(await upkeep.run()).toMatchObject({ passed: [RULE], failed: [] });
+        expect(await t.rowsOf()).toEqual([]);
+        expect((await pass())!.version).toMatch(/^[0-9a-f]{64}$/);
+      });
     });
 
     it('a declared rule on an object with no organization shares in the organization of the unit, where it is served', async () => {
