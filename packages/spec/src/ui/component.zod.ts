@@ -6924,7 +6924,7 @@ const formFieldNameList = () => z.array(z.string({
  * `allowAdd` / `allowDelete` (each `!== false` and off on a read-only or
  * disabled grid), `minRows` / `maxRows` (Remove stops at `minRows`, and Add,
  * Duplicate and the blank entry row stop at `maxRows`), `totalField` (summed
- * into the footer), `sortField` (stamped on every row by `emit`),
+ * into the footer), `sortField` (holds the order of the rows),
  * `allowReorder` and `addLabel`. That is the whole read set: a key the widget
  * does not read is not declared.
  *
@@ -6959,7 +6959,7 @@ function objectFormRuntimeFieldGridMembers() {
     addLabel: z.string().optional()
       .describe('Label of a `grid` field\'s Add button, also named in its empty state (the locale\'s own wording when unset). A plain string. Read only by the `grid` widget'),
     sortField: z.string().optional()
-      .describe('A field on each row that a `grid` field stamps with the row\'s index (0, 1, 2, …) on every change, so the order a drag-reorder leaves is saved with the rows (rows carry no position when unset). A row field, not one of `columns`: a column of that name has its typed value overwritten. Read only by the `grid` widget'),
+      .describe('The field on each row in which a `grid` field keeps the order of its rows, so the order a drag-reorder leaves is saved with them (rows carry no position when unset). The grid stamps it with the row\'s index (0, 1, 2, …) whenever a row is added, removed or moved. Where one of `columns` has that name and people can type in it, their numbers stay instead: a removed row changes no other row\'s number, an added row goes on from the highest one, and a move hands the same numbers out in the new order, changing one only where it is empty or the order needs a higher one. Read only by the `grid` widget'),
   };
 }
 /** One of the `grid` widget's camelCase field-level keys ({@link objectFormRuntimeFieldGridMembers}). */

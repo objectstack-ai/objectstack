@@ -1202,7 +1202,7 @@ export const FormFieldSchema = z.looseObject({
   addLabel: z.string().optional()
     .describe('Label of a `grid` field\'s Add button; read only by the `grid` widget'),
   sortField: z.string().optional()
-    .describe('Name of the row field a `grid` field stamps with each row\'s index, so a drag-reorder persists; read only by the `grid` widget'),
+    .describe('Name of the row field in which a `grid` field keeps the order of its rows, so a drag-reorder persists; read only by the `grid` widget'),
   // objectui#11610 — the eight retired snake_case spellings, each REFUSED BY
   // NAME with the camelCase key to write instead (the TS twin's `?: never`
   // tombstones). One list feeds both the arms and the `grid` widget's own

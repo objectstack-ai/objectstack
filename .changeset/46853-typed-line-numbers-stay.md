@@ -1,5 +1,7 @@
 ---
 '@object-ui/fields': patch
+'@object-ui/types': patch
+'@objectstack/spec': patch
 ---
 
 fix(fields): removing, adding or moving a line no longer overwrites the line numbers people typed
@@ -17,3 +19,5 @@ Such a grid now writes a number only where the order needs one:
 - **Duplicate** gives the copy a whole number between its line and the next one (15 between 10 and 20). Where there is no room, it keeps the number it was copied with.
 
 A grid without that column, or with a column nobody can type in, numbers its lines 0, 1, 2 as before.
+
+The descriptions of the grid's `sortField` and the upgrade note `line-position-field-is-a-number` now say this. No key, type or accepted value changes.
