@@ -92,6 +92,19 @@ describe('LineItemsPanel: more changed lines than one save takes (#45358)', () =
     expect((screen.getByRole('button', { name: save }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('a save the server crashed on reads in the language of the person (objectstack#46557)', async () => {
+    const { batchTransaction } = setup('zh-CN');
+    batchTransaction.mockRejectedValueOnce(Object.assign(new Error('Internal server error'), {
+      httpStatus: 500,
+      code: 'INTERNAL_ERROR',
+      details: { error: 'Internal server error', code: 'INTERNAL_ERROR' },
+    }));
+    await changeAndSave(MAX, '保存');
+
+    expect(await screen.findByText('服务器出错，操作没有完成。请重试；如果仍然失败，请联系管理员。')).toBeTruthy();
+    expect(screen.queryByText(/Internal server error/)).toBeNull();
+  });
+
   it('CONTROL: as many changed lines as one save takes are saved', async () => {
     const { batchTransaction, find } = setup('en');
     await changeAndSave(MAX, 'Save');

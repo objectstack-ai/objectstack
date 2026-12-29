@@ -1778,13 +1778,22 @@ function quoteString(value: string, quote: string): string {
   return out + quote;
 }
 
+/** A text as a template literal, with its lines as lines: how a script, or any text that was written so, stays readable. */
+function templateText(value: string): string {
+  const escaped = value.replace(/[\\`]|\$(?=\{)/g, '\\$&')
+    // A bare return would be read back as a line feed, and the others are not seen.
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u2028\u2029]/g, (ch) => (ch === '\r' ? '\\r' : `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`));
+  return `\`${escaped}\``;
+}
+
 export function keyText(key: string, quote: string): string {
-  return IDENTIFIER_RE.test(key) ? key : quoteString(key, quote);
+  return IDENTIFIER_RE.test(key) ? key : quoteString(key, quote === '`' ? "'" : quote);
 }
 
 /** A converted value as TypeScript source; throws `unspellable` for a value no literal can spell. */
 export function spellValue(value: unknown, indent: string, quote = "'"): string {
-  if (typeof value === 'string') return quoteString(value, quote);
+  if (typeof value === 'string') return quote === '`' || value.includes('\n') ? templateText(value) : quoteString(value, quote);
+  if (quote === '`') return spellValue(value, indent);
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) refuse('unspellable', `the converted value ${String(value)} has no literal spelling`);
     return Object.is(value, -0) ? '0' : String(value);
@@ -2026,7 +2035,7 @@ class Planner {
   private quoteOf(file: SourceFileRec, node: TS.Node | undefined): string {
     if (node && (this.ts.isStringLiteral(node) || this.ts.isNoSubstitutionTemplateLiteral(node))) {
       const q = file.text[node.getStart(file.sf)]!;
-      if (q === '"' || q === "'") return q;
+      if (q === '"' || q === "'" || q === '`') return q;
     }
     return "'";
   }

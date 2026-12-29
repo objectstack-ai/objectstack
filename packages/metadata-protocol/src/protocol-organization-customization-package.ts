@@ -166,12 +166,13 @@ async function ensureOnce(
 
 /**
  * THE TYPE GATE (merge question 18): the organization customization package
- * takes positions, permission sets, views and object extensions, and no other
- * type. `null` unless
+ * takes positions, permission sets, views, object extensions and
+ * translations of Users and Organizations, and no other type. `null` unless
  * `request.packageId` is the INSTALLED package (the id AND the namespace,
  * read off the registry: a package under the id with another namespace is an
  * author's and takes any type) and the type is not one it takes; else the
- * refusal, `422 WRITABLE_PACKAGE_REQUIRED` — the code of the named-base rule
+ * refusal (of a `translation` whose `item` is handed over, also when it names
+ * anything else: ADR-0146 D3, the note of 2026-12-29), `422 WRITABLE_PACKAGE_REQUIRED` — the code of the named-base rule
  * it is asked beside, whose consumer branch ("name another writable
  * package") is the way out. Registry reads only, so a door asks it before
  * any store read or write. Asked by the save door (a package named, or the
@@ -188,7 +189,7 @@ async function ensureOnce(
  */
 export function organizationCustomizationTypeRefusal(
     engine: unknown,
-    request: { type: string; name: string; packageId?: string | null },
+    request: { type: string; name: string; packageId?: string | null; item?: unknown },
     verb: OrganizationCustomizationTypeVerb = 'save',
 ): Error | null {
     const packageId = request.packageId;
@@ -199,7 +200,7 @@ export function organizationCustomizationTypeRefusal(
         : undefined;
     if (!isInstalledOrganizationCustomizationPackage(packageId, lookup)) return null;
     const type = pluralToSingular(request.type);
-    const message = organizationCustomizationTypeRefusalMessage(type, request.name, verb);
+    const message = organizationCustomizationTypeRefusalMessage(type, request.name, verb, request.item);
     if (message === undefined) return null;
     return Object.assign(new Error(message), {
         code: 'WRITABLE_PACKAGE_REQUIRED',

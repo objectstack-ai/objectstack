@@ -256,4 +256,16 @@ describe('a mark of a balance measure (objectstack#46444)', () => {
     expect(filter).not.toContain('$gte');
     expect(filter).not.toContain('2026-03-31');
   });
+
+  it('opens nothing for a mark its own row states no range for (objectstack#46472)', async () => {
+    const range = { deal_count: { posted: { field: 'day', lt: '2026-03-01' } } };
+    const { click } = await draw({
+      answer: { balanceDrillRanges: BY_STAGE.map((row) => (row.stage === 'won' ? {} : range)) },
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await click();
+    await waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('no record list matches')));
+    expect(dialog()).toBeNull();
+    warn.mockRestore();
+  });
 });

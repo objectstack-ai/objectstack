@@ -338,6 +338,25 @@ describe('[ADR-0153 D2, D3] a full read that cannot tell whether the source has 
         expect(await e.marks()).toEqual(['c250']);
     }, MANY_ROWS_LIMIT);
 
+    it.each([
+        ['marks deletes', {}, UNFOUND],
+        ['deletePolicy: ignore', { deletePolicy: 'ignore' }, 'ignored'],
+        ['a watermark, with deletePolicy: ignore', incremental, 'ignored'],
+    ])('[ADR-0153 D7] %s: the run row and the pull\'s answer give one reason, naming the path; corrected, neither gives one', async (_name, source, deletes) => {
+        const e = await onEngine({ ...source, paging: misspelt(BY_CURSOR) }, paged(() => range(1, 3), 2));
+        const last = async (id: string | undefined) => (await e.ql.find(SYNC_RUN_OBJECT, { where: { id }, context: SYS } as never) as Rec[])[0];
+        const cut = await e.pull();
+        const run = await last(cut.syncRunId);
+        expect(run).toMatchObject({ status: 'degraded', deletes });
+        expect(cut.degradedReason).toContain('paging.nextPath "body.nxt"');
+        expect(run.degraded_reason).toBe(cut.degradedReason);
+
+        e.define('crm_contacts', { ...source, paging: BY_CURSOR });
+        const whole = await e.pull();
+        expect(whole.degradedReason).toBeUndefined();
+        expect(await last(whole.syncRunId)).toMatchObject({ status: 'completed', degraded_reason: null });
+    });
+
     it('no paging declared and a page of records: completed, unjudged, and a warning names the way out', async () => {
         const { logger, warned } = recording();
         const e = await onEngine({ paging: BY_PAGE }, paged(() => range(1, 250)), { logger });

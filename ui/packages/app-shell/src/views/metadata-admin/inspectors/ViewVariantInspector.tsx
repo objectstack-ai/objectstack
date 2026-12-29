@@ -88,6 +88,7 @@ import { ConditionalFormattingEditor } from '../ConditionalFormattingEditor.js';
 import { getViewForm, getListVariantSchema, writeViewBody } from '../view-schema.js';
 import { mergeServerFields } from '../mergeServerFields.js';
 import { t } from '../i18n.js';
+import { readObjectBinding } from './viewObjectBinding.js';
 import { viewTypeLabel as typeLabel } from '../viewTypeLabels.js';
 
 /**
@@ -133,30 +134,6 @@ export interface ViewVariantInspectorProps extends MetadataDefaultInspectorProps
 
 /** Keys re-pinned from the live draft after every spec-form edit. */
 const PRESERVED_KEYS = ['columns', 'data', 'name'] as const;
-
-/**
- * Resolve the object a view is bound to. The canonical ViewItem carries the
- * binding at the TOP LEVEL (`draft.object`). A list `config` body additionally
- * denormalizes it into its render data source (`config.data.object`). We
- * therefore prefer the body's render binding (so the preview stays accurate)
- * but always fall back to the top-level FK.
- */
-function readObjectBinding(
-  variant: Record<string, unknown>,
-  draft: Record<string, unknown>,
-): { value: string; path: 'data.object' | 'object' | 'top' } {
-  const data = variant.data as Record<string, unknown> | undefined;
-  if (data && typeof data === 'object' && typeof data.object === 'string' && data.object) {
-    return { value: data.object, path: 'data.object' };
-  }
-  if (typeof variant.object === 'string' && variant.object) {
-    return { value: variant.object, path: 'object' };
-  }
-  if (typeof draft.object === 'string' && draft.object) {
-    return { value: draft.object, path: 'top' };
-  }
-  return { value: '', path: 'top' };
-}
 
 /**
  * Build the View-type picker's options (`InspectorSelectField`) from the spec

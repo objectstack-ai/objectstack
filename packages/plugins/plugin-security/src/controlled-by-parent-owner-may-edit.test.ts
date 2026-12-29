@@ -398,8 +398,9 @@ describe('[#25760] what the opt-in does NOT widen — each shape keeps the maste
   });
 
   it('a DELEGATED update by the owner (on behalf of a delegator with the same grants) is refused by the master gate', async () => {
-    // A delegated by-id write keeps BOTH floors at step 2.7 (ADR-0090 D10:
-    // the detail's floor is not handed to the master gate on that path), so
+    // A delegated by-id write keeps the floor the caller's own sets carry at
+    // step 2.7 (ADR-0090 D10: the caller's half is not handed to the master
+    // gate on that path), so
     // the owner CREATED this row — its own floor passes — and the delegator
     // is bound by none; the only thing left to refuse is the master gate,
     // which is what the owner leg must leave standing on a delegated write.

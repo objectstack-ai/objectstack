@@ -91,7 +91,10 @@ export async function writeTargets(reader: SourceReader, id: string, before: Fol
         stated: stated.map(({ path, change }) => ({ ...change, path: [...path, ...change.path] })),
         applied: stated.map((_, i) => ({ toMajor: 0, conversionId: String(i), surface: 'sync', from: '', to: '', path: '' })),
       });
-      for (const { path, after } of plan.rewrites) files.set(relative(scratch, path).split('\\').join('/'), after);
+      for (const { path, after } of plan.rewrites) {
+        const file = relative(scratch, path).split('\\').join('/');
+        files.set(file, withLineEndsOf(files.get(file)!, after));
+      }
       for (const { application, refusal } of plan.manual) {
         const { key, change } = stated[Number(application.conversionId)]!;
         const container = wholeInstead(change, whole.get(key));
@@ -114,6 +117,9 @@ export async function writeTargets(reader: SourceReader, id: string, before: Fol
   }
   return { files, placed, unwritten };
 }
+
+/** A text with the line ends of another: a script of several lines is written with line feeds. */
+const withLineEndsOf = (before: string, after: string): string => (/\r\n/.test(before) && !/(^|[^\r])\n/.test(before) ? after.replace(/\r?\n/g, '\r\n') : after);
 
 /** Where a refused change may be written whole instead: the field it is in, or the list it is in. */
 function wholeInstead(change: StatedChange, tried: ReadonlySet<string> | undefined): Segment[] | undefined {

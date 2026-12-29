@@ -118,18 +118,24 @@ describe('settings-pages namespace — lazy by construction', () => {
 describe('settings-pages namespace — cut out of the packs', () => {
   it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: the catalogue holds only the groups the namespace names', (code) => {
     const catalogue = CATALOGUES[code];
-    expect(Object.keys(catalogue).sort()).toEqual([...SETTINGS_PAGES_NAMESPACE_GROUPS].sort());
+    // `recycleBin.page` is a group inside one: `recycleBin.refusal` stays in the pack.
+    expect(Object.keys(catalogue).sort()).toEqual(SETTINGS_PAGES_NAMESPACE_GROUPS.map((group) => group.split('.')[0]).sort());
+    expect(Object.keys(catalogue.recycleBin as Tree)).toEqual(['page']);
+    for (const group of SETTINGS_PAGES_NAMESPACE_GROUPS) expect(typeof lookup(catalogue, group), group).toBe('object');
     expect(typeof lookup(catalogue, SETTINGS_PAGES_NAMESPACE_PROBE_KEY)).toBe('string');
   });
 
   it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: no pack holds a moved group', (code) => {
     for (const group of SETTINGS_PAGES_NAMESPACE_GROUPS) expect(lookup(PACKS[code], group), group).toBeUndefined();
+    expect(Object.keys(PACKS[code].recycleBin as Tree)).toEqual(['refusal']);
     // Lit control: the pack itself is there.
     expect(typeof lookup(PACKS[code], 'console.errors.tryAgain')).toBe('string');
   });
 
   it.each(BUILT_IN_LANGUAGE_CODES.map((code) => [code]))('%s: the same leaves as the en catalogue', (code) => {
-    expect(leaves(CATALOGUES[code]).sort()).toEqual(leaves(enNs).sort());
+    // A language has its own plural forms of a counted string (`all-locales-key-parity` holds those).
+    const names = (tree: Tree) => [...new Set(leaves(tree).map((leaf) => leaf.replace(/_(?:zero|one|two|few|many|other)$/, '')))].sort();
+    expect(names(CATALOGUES[code])).toEqual(names(enNs));
   });
 });
 

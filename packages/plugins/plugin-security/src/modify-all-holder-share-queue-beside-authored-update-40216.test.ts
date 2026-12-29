@@ -419,8 +419,9 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     }
   });
 
-  // A delegated write keeps the floors and the stand-in check of BOTH
-  // principals, whichever side the holder is on.
+  // On a delegated write the floor and the stand-in check of the caller's own
+  // sets stay, and the other user's half is asked as their own write is
+  // (#46791), whichever side the holder is on.
   const grantInStore = (id: string, userId: string, set: string) =>
     (ql as unknown as { getDriver(o: string): { create(o: string, r: unknown): Promise<unknown> } })
       .getDriver('sys_user_permission_set')

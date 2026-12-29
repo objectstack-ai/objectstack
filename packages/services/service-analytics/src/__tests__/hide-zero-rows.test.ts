@@ -195,7 +195,12 @@ for (const cell of CELLS) {
           };
           const plain = await ask(crossed);
           const hidden = await ask({ ...crossed, hideZeroRowsBy: ['item', 'site'] });
-          expect(hidden.totals).toEqual(plain.totals);
+          // [#47027] PostgreSQL adds `glue`'s +0.1 +0.2 -0.3 in the order of its plan, which
+          // follows the lines' ORDER BY, and a total added up from the lines takes that over.
+          const shown = (totals: typeof plain.totals) => totals!.map((t) => t.rows.map((row) => (
+            Object.fromEntries(Object.entries(row).map(([c, v]) => [c, typeof v === 'number' ? Number(v.toFixed(9)) + 0 : v]))
+          )));
+          expect(shown(hidden.totals)).toEqual(shown(plain.totals));
           expect(hidden.rows.map((r) => `${r.item}/${r.site}`)).toEqual([
             'gear/east', 'gear/west', 'nail/east', 'nail/west', 'pipe/west',
           ]);

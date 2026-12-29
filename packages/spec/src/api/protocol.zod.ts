@@ -2039,7 +2039,7 @@ export const PublishMetaItemResponseSchema = lazySchema(() => z.object({
  * Declares the JSON body `POST /api/v1/packages/:id/publish-drafts` reads
  * (ADR-0033, ADR-0146 D1), measured at the door
  * (`packages/runtime/src/domains/packages.ts`) and not assumed. The package
- * is the `:id` path segment, never a body member. The door reads exactly two
+ * is the `:id` path segment, never a body member. The door reads three
  * body members and hands them to `publishPackageDrafts`:
  *
  * - `message` — parsed with this declaration's member; a note it refuses (a
@@ -2047,7 +2047,10 @@ export const PublishMetaItemResponseSchema = lazySchema(() => z.object({
  *   naming `message` before anything is published;
  * - `backfill` — forwarded as sent whenever the key is present; the protocol
  *   judges its shape before anything is published and refuses the whole
- *   request `400 VALIDATION_ERROR` with every bad entry in `issues[]`.
+ *   request `400 VALIDATION_ERROR` with every bad entry in `issues[]`;
+ * - `items` — forwarded as sent and judged the same way: a list that is empty,
+ *   malformed or names an item twice is refused `400 VALIDATION_ERROR`, so a
+ *   request that meant a few drafts never publishes all of them.
  *
  * Every other member is ignored, so the object is NOT strict: unknown keys
  * are stripped, not refused. That keeps an existing caller working —
@@ -2059,7 +2062,7 @@ export const PublishMetaItemResponseSchema = lazySchema(() => z.object({
  * them from the body (the execution context is the caller's own).
  *
  * The body is optional on the wire; an absent body reads as `{}`, a publish
- * with no note and no backfill.
+ * of every pending draft with no note and no backfill.
  */
 export const PublishPackageDraftsRequestSchema = lazySchema(() => z.object({
   message: z.string().optional().describe(
@@ -2067,6 +2070,28 @@ export const PublishPackageDraftsRequestSchema = lazySchema(() => z.object({
     + 'and so does every item history row this publish writes, as '
     + '`change_note` (read back as each history event\'s `message`). Absent or '
     + 'empty, those rows record the sentence naming the package instead.',
+  ),
+  items: z.array(z.object({
+    type: z.string().min(1).describe('Metadata type of the draft.'),
+    name: z.string().min(1).describe('Name of the draft.'),
+    draftVersion: z.string().optional().describe(
+      'Version token of the draft the caller wrote or read: a draft that '
+      + 'changed since is refused `METADATA_CONFLICT`, as on the per-item publish.',
+    ),
+    parentVersion: z.string().nullable().optional().describe(
+      'Version token of the published item this draft replaces, `null` for '
+      + '"nothing is published under this name": one that changed since is '
+      + 'refused `METADATA_CONFLICT`, as on the per-item publish.',
+    ),
+  }).strict()).min(1).optional().describe(
+    'The drafts to publish, each named once, with optional version pins. '
+    + 'Absent, every pending draft of the package is published. The named '
+    + 'drafts are published together or not at all; the package\'s other '
+    + 'drafts stay pending, and a named item that needs one of them is '
+    + 'refused. A named item with no pending draft (`NO_DRAFT`) or a pin that '
+    + 'does not hold refuses the whole batch with `outcome: \'refused\'`, '
+    + 'named in `failed[]`. Of an item with bundle members (`email_template`) '
+    + 'an entry names the canonical member.',
   ),
   backfill: z.array(z.object({
     object: z.string().min(1).describe('Name of the object whose existing rows are written.'),

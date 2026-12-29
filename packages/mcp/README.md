@@ -160,7 +160,7 @@ apply):
 // Business actions — operate the app, not just its rows
 'list_actions'         // Invokable business actions the caller may run
 'run_action'           // Invoke an action by name or listed face with { recordId, params }
-'resume_run'           // Continue a run paused on a screen with { runId, values, screenNodeId }
+'resume_run'           // Continue a run paused on a screen with { runId, values, screenNodeId, screenVisitId }
 
 // Governed metrics (ADR-0149)
 'list_datasets'        // Governed datasets: measures and dimensions, with labels, synonyms and exact matches
@@ -219,7 +219,8 @@ it through the framework's own action mechanism
 task", "convert this lead". When a flow action stops on a screen, `run_action`
 answers `status: 'paused'` with a `runId` and the `screen`, and `resume_run`
 submits that screen's values to continue the run. `screenNodeId` names the
-screen they answer, and a run that has moved on to another one refuses them. The
+screen they answer and `screenVisitId` the one showing of it, and a run that has
+moved on refuses them. The
 runtime's bridge admits
 it only for the caller's own run, behind the same gates as `run_action`.
 

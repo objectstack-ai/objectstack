@@ -842,14 +842,16 @@ describe('[#8757] §4 NON-REGRESSION — everything the floor is still the only 
  *
  * ## Not covered here, and why
  *
- * The ADR-0090 D10 on-behalf-of path: leg 1 excludes it (the delegation link is
- * read off `opCtx.context`, which both of the gate's per-principal passes
- * share), so a delegated write keeps BOTH principals' floors exactly as before.
+ * The ADR-0090 D10 on-behalf-of path: leg 1 runs once per principal and leaves
+ * the caller's own pass out (the delegation link on that pass's `context`), so
+ * the caller keeps the floor its own sets carry, and the delegator is asked as
+ * for a write of their own (#46791).
  * This harness cannot reach that path — `resolveDelegatorContext` reconstructs
  * the delegator from `sys_user` and its grant tables, and with none of them in
  * the fixture the write is refused at delegator resolution, long before either
- * row gate runs. The exclusion is therefore the unchanged-behaviour direction
- * by construction rather than by measurement here.
+ * row gate runs. Both halves are measured in
+ * `controlled-by-parent-chain-middle-master.test.ts` (pin 4) and in the
+ * `delegated-write-*-46791` suites.
  */
 describe('[#8865] §5 leg 1 composes with the SAME ownership authority the by-id path does', () => {
   it('an `edit`-level record share on the MASTER now reaches its children — and the same share is what moved it', async () => {

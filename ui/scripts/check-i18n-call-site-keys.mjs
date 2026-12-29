@@ -1471,13 +1471,16 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // `list.newField.*`: the entry and form render once this namespace answered ready; the design-mode
   // save passes an English default at each call.
   'packages/i18n/src/namespaces/list-fields/': Object.freeze(['packages/app-shell/src/']),
-  // objectstack#43743, #46041, #46319: groups each read by one settings page, which
-  // renders under app-shell's `I18nNamespaceGate`. In `views/setup/` those are
-  // `ConnectorConnectionsPage.tsx`, `PublicFormsSetupPage.tsx` and
-  // `SlackSetupPage.tsx`; the other pages there are not framed.
+  // objectstack#43743, #46041, #46319, #46949: groups read by single settings pages, which
+  // render under app-shell's `I18nNamespaceGate`. In `views/setup/` those are
+  // `ConnectorConnectionsPage.tsx`, `ConnectorCredentialsPage.tsx`,
+  // `PublicFormsSetupPage.tsx`, `RecycleBinPage.tsx` and `SlackSetupPage.tsx`;
+  // the other pages there are not framed. In `console/marketplace/` it is
+  // `ConnectorCredentialsStep.tsx`, under a gate of its own.
   'packages/i18n/src/namespaces/settings-pages/': Object.freeze([
     'packages/app-shell/src/console/diagnostics/',
     'packages/app-shell/src/console/linked-accounts/',
+    'packages/app-shell/src/console/marketplace/',
     'packages/app-shell/src/console/mobile-app/',
     'packages/app-shell/src/console/notification-settings/',
     'packages/app-shell/src/views/setup/',

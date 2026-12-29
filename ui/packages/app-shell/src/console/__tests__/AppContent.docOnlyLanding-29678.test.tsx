@@ -213,7 +213,7 @@ function DocsProbe() {
 }
 const DOCS_ROUTES = <Route path="docs/*" element={<DocsProbe />} />;
 
-function renderConsoleAt(initialUrl: string, apiFetch: ApiFetch) {
+function renderConsoleAt(initialUrl: string | { pathname: string; state: unknown }, apiFetch: ApiFetch) {
   return render(
     <SchemaRendererContext.Provider value={{ dataSource: null, apiFetch } as never}>
       <MePermissionsProvider initialPermissions={EVERYTHING_READABLE}>
@@ -297,6 +297,28 @@ describe('objectstack-ai/objectstack#29678 — a doc-only app opens its first do
 
     expect(await screen.findByTestId('object-view')).toBeInTheDocument();
     expect(pathname()).toBe('/apps/crm/crm_case');
+  });
+
+  it('coming back from its documentation, an app that opens on it shows its menu (objectstack#46632)', async () => {
+    metadataApps = [{ name: 'handbook', label: 'Handbook', navigation: [docEntry('nav_manual', { book: 'manual' })] }];
+    renderConsoleAt({ pathname: '/apps/handbook', state: { cameFromAppDocs: true } }, heldApiFetch().apiFetch);
+
+    const status = await screen.findByRole('status');
+    expect(status).toHaveAttribute('data-reason', 'menu-after-docs');
+    expect(status).toHaveTextContent('Handbook opens from its menu');
+    // Its menu has pages, so nothing says that it has none.
+    expect(status).not.toHaveTextContent('no page of its own');
+    expect(pathname()).toBe('/apps/handbook');
+    expect(screen.queryByTestId('docs-probe')).not.toBeInTheDocument();
+  });
+
+  it('coming back from its documentation, an app that opens on a working page opens there (objectstack#46632)', async () => {
+    metadataApps = [
+      { name: 'crm', label: 'CRM', navigation: [docEntry('nav_manual', { book: 'manual' }), plainEntry('nav_deals', 'crm_deal')] },
+    ];
+    renderConsoleAt({ pathname: '/apps/crm', state: { cameFromAppDocs: true } }, heldApiFetch().apiFetch);
+    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
+    expect(pathname()).toBe('/apps/crm/crm_deal');
   });
 
   it('CONTROL: an app that shows the member no navigation keeps the no-access empty state', async () => {

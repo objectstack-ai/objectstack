@@ -1455,7 +1455,10 @@ export function PackagesPage() {
       {!loading && !error && updatesUnavailable && (
         <p className="mb-4 flex items-start gap-2 text-sm text-muted-foreground" data-testid="pkg-updates-unavailable">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          {t('engine.packages.installedApps.updatesUnavailable', locale)}
+          {/* Switched off by the deployment is not a read that failed just now (objectstack#46632). */}
+          {isMarketplaceEnabled()
+            ? t('engine.packages.installedApps.updatesUnavailable', locale)
+            : t('engine.packages.installedApps.updatesNoMarketplace', locale)}
         </p>
       )}
       {!loading && !error && showMarketplaceActions && localListUnread && (

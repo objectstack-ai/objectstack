@@ -10,8 +10,8 @@ import * as React from 'react';
 import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, LookupValuePicker, Skeleton } from '@object-ui/components';
 import { ChevronDown, X, Plus } from 'lucide-react';
 import type { ListViewSchema } from '@object-ui/types';
-import { isMultiValueField, isViewFilterFieldReference, normalizeFilterOperator } from '@objectstack/spec/browser-safe';
-import { ComponentRegistry } from '@object-ui/core';
+import { isFilterAST, isMultiValueField, isViewFilterFieldReference, isViewFilterOrGroup, normalizeFilterOperator } from '@objectstack/spec/browser-safe';
+import { ComponentRegistry, toFilterNodeSafely } from '@object-ui/core';
 import { useSafeFieldLabel, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 // THE GATE the maintainer ruled onto `@object-ui/fields`' surface
 // (objectui#4914, ruling B); the implementation is homed in
@@ -235,8 +235,35 @@ export interface UserFiltersHandle {
 }
 
 /**
+ * A part of a preset's `filter` that cannot be read, as the author wrote it,
+ * inside a node that is no condition (objectstack#46927). The list's own
+ * normalizing keeps the node, no reader on the way lowers what it holds, and
+ * the server refuses it with a `400`. Left out instead, the tab would list
+ * every record.
+ */
+const unreadableCondition = (filter: unknown): any[] => [{ filter }];
+
+/**
+ * One entry of a spec preset's `filter` as one condition of the list's AND
+ * (objectstack#46927). A rule is its triple. An any-of group is one `or` node,
+ * by the lowering a saved view's groups take. `ViewTabSchema` refuses every
+ * other shape, and so does the server (see {@link unreadableCondition}).
+ */
+function presetCondition(entry: any): any[] {
+  if (isViewFilterOrGroup(entry)) {
+    // Another key beside `or` says more than the group's node would.
+    const lowered = Object.keys(entry).length === 1 ? toFilterNodeSafely([entry]) : undefined;
+    const node = lowered?.ok && Array.isArray(lowered.node) ? lowered.node[0] : undefined;
+    if (Array.isArray(node) && isFilterAST(node)) return node;
+  } else if (typeof entry?.field === 'string') {
+    return [entry.field, normalizeFilterOperator(entry.operator), entry.value];
+  }
+  return unreadableCondition(entry);
+}
+
+/**
  * Normalize tab presets to the client shape. Accepts both:
- * - @objectstack/spec ViewTab: `{ name, label, filter: ViewFilterRule[], isDefault }`
+ * - @objectstack/spec ViewTab: `{ name, label, filter: ViewFilterElement[], isDefault }`
  * - legacy client shape: `{ id, label, filters: triplet[], default }`
  *
  * **The spec rule → AST lowering is purely structural**, and deliberately owns
@@ -300,11 +327,9 @@ function normalizeTabPresets(tabs: any[]): Array<{ id: string; label: string; fi
       label: typeof t.label === 'string' ? t.label : (t.label?.toString?.() ?? t.id ?? t.name),
       filters: Array.isArray(t.filters)
         ? t.filters
-        : (Array.isArray(t.filter)
-            ? t.filter
-                .filter((r: any) => r && typeof r.field === 'string')
-                .map((r: any) => [r.field, normalizeFilterOperator(r.operator), r.value])
-            : []),
+        : Array.isArray(t.filter)
+          ? t.filter.map(presetCondition)
+          : t.filter == null ? [] : [unreadableCondition(t.filter)],
       default: t.default ?? t.isDefault,
     }));
 }

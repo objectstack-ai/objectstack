@@ -416,13 +416,19 @@ export class ApprovalNotifier {
    * not sent writes nothing there. A messaging service without that door, or
    * a store with no notification events, leaves the bell as it was.
    *
-   * `submitter` is the person who submitted the request, handed when a
-   * colleague took it back (#46496, the step's `recallBy: 'record_editors'`):
-   * they are told by the same topic with a sentence of their own, ⛔ whatever
-   * the step's `outcomeNotice` says, which is about a decision. Where they were
-   * an approver as well they get that sentence alone.
+   * `submitter` is the person who submitted the request, handed when it was
+   * taken back through an arm other than the submitter's own: a colleague's
+   * (#46496, the step's `recallBy: 'record_editors'`) or the override's
+   * (#39770, an administrator). They are told by the same topic with a sentence
+   * of their own, ⛔ whatever the step's `outcomeNotice` says, which is about a
+   * decision. Where they were an approver as well they get that sentence alone.
+   * Their sentence names the person who recalled it, so a recall that no person
+   * stands behind (a system context) sends it to no one, and a submitter who is
+   * the recaller is not told: such a submitter hears only what an approver
+   * hears, where they were one.
    *
-   * A recall from the revise window has no pending slate (the send-back
+   * A recall from the revise window is the submitter's own (the other arms
+   * reach a pending request only) and has no pending slate (the send-back
    * emptied it), so it tells no one. Best-effort like every `notify()`: the
    * recall is durable before this runs, so nothing here can fail it.
    */
@@ -437,7 +443,7 @@ export class ApprovalNotifier {
   ): Promise<void> {
     const actor = recordedActor(context);
     const approvers = [...new Set(slate.filter((a) => a && !a.includes(':') && a !== actor))];
-    const told = submitter && submitter !== actor ? submitter : undefined;
+    const told = actor && submitter && submitter !== actor ? submitter : undefined;
     if (!approvers.length && !told) return;
     let person: string | undefined;
     if (actor) {

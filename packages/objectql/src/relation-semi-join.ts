@@ -40,14 +40,16 @@
  *
  * - **Before planning** — the registry already answers: the related object
  *   has a restriction no planned `where` can carry: an object-scoped
- *   middleware or an `afterFind` hook on the related object (both act after
- *   its driver call), another datasource than the read's object, a federated
+ *   middleware or an `afterFind` hook with no `condition` on the related object
+ *   (both act after its driver call), another datasource than the read's object, a federated
  *   related object, a related object of another tenancy class than the
  *   read's object under a walled posture (its driver options differ). The
  *   related read is dispatched once. (A read whose driver compiles no
  *   subquery is not a fallback: it is refused before this point.)
- * - **After planning** — the related read did not reach exactly one driver
- *   call, or came back with rows the driver never returned (a middleware
+ * - **After planning** — an `afterFind` hook whose `condition` holds for this
+ *   very read would run on it (`after-find-hook-verdict.ts`; one whose
+ *   condition is false does not count), the related read did not reach exactly
+ *   one driver call, or it came back with rows the driver never returned (a middleware
  *   answered without the driver, or added rows after it).
  * - **At the executor boundary** — the outer read's driver options differ
  *   from the ones the related read's own driver call was given
@@ -105,6 +107,8 @@
  * object the map does not hold.
  */
 
+import { afterFindHooksAllDeclareACondition } from './after-find-hook-verdict.js';
+import type { HookEntry } from './engine-top-level.js';
 import { ReadableIds, RLS_DENY_FILTER, type FilterCondition } from '@objectstack/spec/data';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { isDriverTenantScopedSchema } from './engine-driver-options.js';
@@ -123,8 +127,13 @@ export const RELATION_SCOPE_PLAN: unique symbol = Symbol('objectql.relationScope
 
 /** What a planned read is handed: where to put its driver call, and what to answer. */
 export interface RelationScopePlan {
-  /** Called at the driver call with exactly what the driver would have been handed. */
-  capture(where: FilterCondition | undefined, driverOptions: unknown): void;
+  /**
+   * Called at the driver call with exactly what the driver would have been
+   * handed. `afterFindHookRuns` is `find`'s answer to whether an `afterFind`
+   * hook would run on this read (`after-find-hook-verdict.ts`); an `aggregate`
+   * dispatches none, and is planned for no object that has one.
+   */
+  capture(where: FilterCondition | undefined, driverOptions: unknown, afterFindHookRuns?: boolean): void;
   /** The answer the planned read gives in place of the driver's: an empty array of this plan's own. */
   readonly rows: unknown[];
 }
@@ -152,6 +161,8 @@ export function driverNameOf(driver: { readonly name?: unknown } | undefined): s
 export interface RelationSemiJoinServesHost {
   uncomposableReadableIdsParent(object: string, parent: string): unknown;
   hasHooksFor(event: string, object: string): boolean;
+  /** The engine's `afterFind` registrations, for every object. */
+  afterFindHooks(): readonly HookEntry[] | undefined;
   getDriver(object: string): { readonly name?: unknown; readonly supports?: unknown } | undefined;
   /** The registered schema of `object` (`undefined` when none is registered). */
   getObjectSchema(object: string): unknown;
@@ -168,7 +179,12 @@ export interface RelationSemiJoinServesHost {
  *   (an object-scoped read middleware narrows its rows after its driver call;
  *   it is bound to another datasource than `object`);
  * - no `afterFind` hook is registered for `target` (a hook may filter the
- *   rows the id read returns, after its driver call);
+ *   rows the id read returns, after its driver call), or, where the caller says
+ *   that its plan is a `find` (`plansFind`), every one that is declares a
+ *   `condition`: that read tells at its driver call whether one of them would
+ *   run on it, and then the plan is not used
+ *   ({@link planRelationSemiJoinLeaf}). A caller that says nothing keeps the
+ *   id read for any hook;
  * - `target` is not federated (ADR-0015 `external`): the driver prepares a
  *   federated object's remote catalog facts for the object a read door is
  *   reading, and a subquery's object is not that object;
@@ -181,9 +197,9 @@ export interface RelationSemiJoinServesHost {
  *   a read on one that does not never gets here on a read verb — it is
  *   refused first (`relation-filter-lowering.ts`#`relationSemiJoinDriverRefusal`).
  */
-export function relationSemiJoinServes(this: RelationSemiJoinServesHost, object: string, target: string): boolean {
+export function relationSemiJoinServes(this: RelationSemiJoinServesHost, object: string, target: string, plansFind = false): boolean {
   if (this.uncomposableReadableIdsParent(object, target) !== undefined) return false;
-  if (this.hasHooksFor('afterFind', target)) return false;
+  if (this.hasHooksFor('afterFind', target) && !(plansFind && afterFindHooksAllDeclareACondition(this.afterFindHooks() ?? [], target))) return false;
   const targetSchema = this.getObjectSchema(target);
   if (isFederatedObject(targetSchema)) return false;
   if (
@@ -245,7 +261,7 @@ const plannedScopes = new WeakMap<object, PlannedRelationScope>();
  * as the id read's would. `readIds` is the id read itself.
  *
  * Answers `null` — read the ids instead — unless the read reached exactly one
- * driver call and its answer came back with no row in it. A middleware that
+ * driver call, no `afterFind` hook would run on it, and its answer came back with no row in it. A middleware that
  * answered without the driver, or that added rows after it, is a read the
  * planned `where` does not describe. A middleware that reshapes the rows
  * (the field mask maps each row to a masked copy) changes no id and is not
@@ -253,19 +269,21 @@ const plannedScopes = new WeakMap<object, PlannedRelationScope>();
  * call bounds a relation condition only when it is registered for that
  * object, as ADR-0139 D5.2 bounds a `ReadableIds` parent: an object-keyed
  * middleware or an `afterFind` hook, for which {@link relationSemiJoinServes}
- * keeps the id read.
+ * keeps the id read, or, for a hook whose `condition` holds, this function.
  */
 export async function planRelationSemiJoinLeaf(
   target: string,
   plan: (p: RelationScopePlan) => Promise<unknown>,
   readIds: () => Promise<unknown[]>,
 ): Promise<ReturnType<typeof ReadableIds.of> | null> {
-  const captured: Array<{ where: FilterCondition | undefined; driverOptions: unknown }> = [];
+  const captured: Array<{ where: FilterCondition | undefined; driverOptions: unknown; afterFindHookRuns: boolean | undefined }> = [];
   const rows: unknown[] = [];
-  const answer = await plan({ rows, capture: (where, driverOptions) => { captured.push({ where, driverOptions }); } });
+  const answer = await plan({ rows, capture: (where, driverOptions, afterFindHookRuns) => { captured.push({ where, driverOptions, afterFindHookRuns }); } });
+  if (captured.some((read) => read.afterFindHookRuns)) return null;
   if (captured.length !== 1 || !Array.isArray(answer) || answer.length !== 0 || rows.length !== 0) return null;
   const leaf = ReadableIds.of(target);
-  plannedScopes.set(leaf, { ...captured[0], readIds });
+  const { where, driverOptions } = captured[0];
+  plannedScopes.set(leaf, { where, driverOptions, readIds });
   return leaf;
 }
 

@@ -104,7 +104,9 @@ import { registerShareLinkRoutes } from './share-link-routes.js';
 import { SHAREABLE_OBJECTS_ROUTE, registerShareableObjectsRoutes } from './shareable-objects-routes.js';
 import { SharingRulesNotRunningError } from './shareable-objects.js';
 import {
+  hasRuleHooksByName,
   rebindRuleHooks,
+  ruleHooksForOtherObjects,
   bindRuleRestoreRecompute,
   bindRuleCriteriaGuard,
   bindRuleObjectEnforcementGuard,
@@ -112,6 +114,7 @@ import {
   bindRuleReferenceGuard,
   RULE_REBIND_TRIGGER_PACKAGE,
 } from './rule-hooks.js';
+import type { RuleHooksOnOtherObjects } from './rule-hooks-other-objects.js';
 import { repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { RULE_PASS_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
 import { bindRuleProvenanceStamp, unbindRuleProvenanceStamp } from './sharing-rule-provenance.js';
@@ -145,7 +148,7 @@ import { OwnedObjectBypassError } from './bypass-objects.js';
 import { reportUnitRowStorageAtBoot, storesUnitRows } from './unit-row-storage.js';
 import { installHierarchy, type InstalledHierarchy } from './hierarchy/hierarchy-wiring.js';
 import type { GuardableEngine } from './hierarchy/manager-chain-org-gate.js';
-import { RecordUnitBinding } from './record-unit-binding.js';
+import { followMutations, RecordUnitBinding } from './record-unit-binding.js';
 import { reportUnservedUnitRules, scheduleUnitRowUpkeep, UNIT_ROW_UPKEEP_JOB_NAME, UnitRowUpkeep } from './unit-row-upgrade.js';
 import { CallerUnits } from './caller-units.js';
 import { OWN_SHARE_READ_OBJECT, ownShareRead } from './own-share-read.js';
@@ -565,7 +568,10 @@ export class SharingServicePlugin implements Plugin {
   private unitRowUpkeepJobs?: IJobService;
   /** [ADR-0172 D2] There too: what binds the hooks of the rules that take their unit from the record, and how it stops hearing of changes. */
   private recordUnits?: RecordUnitBinding;
-  private recordUnitsUnheard?: () => void;
+  /** The rule hooks on the objects not bound by name. */
+  private otherObjectsRuleHooks?: RuleHooksOnOtherObjects;
+  private mutationsUnheard?: () => void;
+  private followDeclaredRules?: () => Promise<void>;
   /** The declared-rule backfill has ended, or this start had none to run. */
   private declaredRuleBackfillDone = false;
   /** Where each rule's whole-rule recompute stands, across restarts. */
@@ -601,6 +607,50 @@ export class SharingServicePlugin implements Plugin {
     const ruleService = this.ruleService;
     if (!ruleService) return;
     await rebindRuleHooks(engine, ruleService, ctx.logger as any);
+  }
+
+  /** {@link bindRuleHooks} in turn with every other rebind. A failure is said, and leaves the previous bindings in place. */
+  private async rebindRuleHooksInTurn(engine: any, ctx: PluginContext): Promise<void> {
+    const run = this.ruleRebindChain.then(() => this.bindRuleHooks(engine, ctx));
+    // The chain must never hold a rejection (it would poison later
+    // rebinds); the failure is observed through `run`.
+    this.ruleRebindChain = run.catch(() => undefined);
+    try {
+      await run;
+    } catch (err: any) {
+      ctx.logger.warn('SharingServicePlugin: sharing-rule hook rebind failed — previous bindings kept', {
+        error: err?.message,
+      });
+    }
+  }
+
+  /** The registry may have changed: the hooks that depend on what an object is are bound again. */
+  private async followRegistry(): Promise<void> {
+    this.otherObjectsRuleHooks?.bind();
+    await this.recordUnits?.refresh();
+    await this.followDeclaredRules?.();
+  }
+
+  /** The rule hooks on the objects not bound by name ({@link RuleHooksOnOtherObjects}), kept in step with the registry. */
+  private bindRuleHooksOnOtherObjects(engine: any, sharing: SharingService, ctx: PluginContext): void {
+    const hooks = ruleHooksForOtherObjects(
+      engine, this.ruleService!, sharing, () => this.rebindRuleHooksInTurn(engine, ctx), ctx.logger as any,
+    );
+    hooks.bind();
+    this.otherObjectsRuleHooks = hooks;
+    // A declared rule that came with a package. ⛔ The rebind is not waited for: a pass of a rule may be in turn before it.
+    this.followDeclaredRules = async () => {
+      const declared = await this.ruleService?.listDeclaredRuleObjects() ?? [];
+      if (declared.some((object) => !hasRuleHooksByName(engine, object))) void this.rebindRuleHooksInTurn(engine, ctx);
+    };
+    let protocol: unknown;
+    try { protocol = ctx.getService('protocol'); } catch { /* a kernel with no door that saves metadata */ }
+    this.mutationsUnheard = followMutations(protocol, () => {
+      void this.followRegistry().catch((err: any) => ctx.logger.warn(
+        'SharingServicePlugin: the sharing-rule hooks could not follow a change of the metadata; the next one, or the next start, binds them',
+        { error: err?.message },
+      ));
+    });
   }
 
   /**
@@ -655,13 +705,6 @@ export class SharingServicePlugin implements Plugin {
    * confirms the grants it writes itself (`rule-pass-second-reading.ts`).
    */
   private bindRuleRebindTriggers(engine: any, ctx: PluginContext): void {
-    const scheduleRebind = (): Promise<void> => {
-      const run = this.ruleRebindChain.then(() => this.bindRuleHooks(engine, ctx));
-      // The chain must never hold a rejection (it would poison later
-      // rebinds); callers observe failures through `run`.
-      this.ruleRebindChain = run.catch(() => undefined);
-      return run;
-    };
     /**
      * Reconcile the written rule's grants, chained behind the rebind so two
      * rapid writes can't interleave their reconciles. Best-effort: a failure
@@ -698,15 +741,7 @@ export class SharingServicePlugin implements Plugin {
       return run;
     };
 
-    const rebindOrWarn = async (): Promise<void> => {
-      try {
-        await scheduleRebind();
-      } catch (err: any) {
-        ctx.logger.warn('SharingServicePlugin: sharing-rule hook rebind failed — previous bindings kept', {
-          error: err?.message,
-        });
-      }
-    };
+    const rebindOrWarn = (): Promise<void> => this.rebindRuleHooksInTurn(engine, ctx);
 
     const makeHandler = (event: string) => async (hookCtx: any) => {
       const deleted = event === 'afterDelete';
@@ -1055,7 +1090,8 @@ export class SharingServicePlugin implements Plugin {
     this.stopping = true;
     // The pass after a time zone change likewise.
     await this.zoneChanges?.stop();
-    this.recordUnitsUnheard?.();
+    this.mutationsUnheard?.();
+    this.otherObjectsRuleHooks?.stop();
     // The pass over passed dates likewise: it ends before its next person, and
     // leaves its watermark where the next boot's run starts.
     try { await this.passedDatesJobs?.cancel?.(PASSED_DATES_JOB_NAME); } catch { /* the job service is already gone */ }
@@ -1139,9 +1175,6 @@ export class SharingServicePlugin implements Plugin {
       engine: engine as any, rules: ruleService, look: () => this.unitRowUpkeep!.runAnew(), logger: ctx.logger as any,
     });
     this.recordUnits.bind();
-    let protocol: unknown;
-    try { protocol = ctx.getService('protocol'); } catch { /* a kernel with no door that saves metadata */ }
-    this.recordUnitsUnheard = this.recordUnits.followMutations(protocol);
     let jobs: IJobService | undefined;
     try { jobs = ctx.getService<IJobService>('job'); } catch { /* not composed — said by the scheduler */ }
     this.unitRowUpkeepJobs = await scheduleUnitRowUpkeep(this.unitRowUpkeep, jobs, ctx.logger as any);
@@ -1163,7 +1196,7 @@ export class SharingServicePlugin implements Plugin {
     catch { /* not up yet: `kernel:ready` below installs the hierarchy, or says there is no engine */ }
     if (startedEngine) this.installHierarchyOnce(ctx, startedEngine);
     // [ADR-0172 D2] After the engine has taken the reloaded objects in, on the same hook.
-    ctx.hook('metadata:reloaded', async () => { await this.recordUnits?.refresh(); });
+    ctx.hook('metadata:reloaded', () => this.followRegistry());
     ctx.hook('kernel:ready', async () => {
       // The engine SEEN WHOLE (`registerHook` / `unregisterHooksByPackage` /
       // `registerMiddleware` are all bound below), which is the `objectql`
@@ -1413,6 +1446,7 @@ export class SharingServicePlugin implements Plugin {
           // Bound per OBJECT, never per organization: an organization the
           // middleware above serves later needs no rebind (`bindRuleHooks`).
           await this.bindRuleHooks(engine, ctx);
+          this.bindRuleHooksOnOtherObjects(engine, this.service, ctx);
           this.bindRuleRebindTriggers(engine, ctx);
           // A recycle-bin restore runs no hook (ADR-0148 D2): re-evaluate each
           // restored row's rules before the restore returns, on the objects
@@ -1904,6 +1938,8 @@ export class SharingServicePlugin implements Plugin {
 
       const ruleService = this.ruleService;
       if (!ruleService) return;
+      // The seeds and the late plugins have registered their objects by now.
+      this.otherObjectsRuleHooks?.bind();
       // [ADR-0170 D3, D7] Where grants name a unit: the rules that share nothing
       // because their object's storage cannot serve such a grant, and what the
       // passes below have to move. See `unit-row-upgrade.ts`.
