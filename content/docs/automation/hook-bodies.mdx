@@ -82,7 +82,7 @@ A JavaScript **function body** (not a full module) executed inside QuickJS.
 ```jsonc
 {
   "language": "js",
-  "source": "const total = await ctx.api.object('opportunity').count({ account_id: ctx.input.id }); ctx.input.opportunity_count = total;",
+  "source": "const total = await ctx.api.object('opportunity').count({ where: { account_id: ctx.input.id } }); ctx.input.opportunity_count = total;",
   "capabilities": ["api.read"],
   "timeoutMs": 250,
   "memoryMb": 32
@@ -99,7 +99,7 @@ The script sees only what the surrounding `ctx` object exposes:
 | `ctx.previous` | The record as it was before the write (update and delete events). | none |
 | `ctx.user` / `ctx.session` | Identity context. | none |
 | `ctx.provenance` | Where the write came from (hook bodies only) — see [Write provenance](#write-provenance--ctxprovenance). Absent on a write with no origin. | none |
-| `ctx.api.object(name).find\|count\|aggregate` | Cross-object reads, scoped to current tenant. | `api.read` |
+| `ctx.api.object(name).find\|findOne\|count\|aggregate` | Cross-object reads, scoped to current tenant. A filter goes inside `where`: `findOne({ where: { id } })`. Some calls throw every time: see [Reads that always throw](#reads-that-always-throw). | `api.read` |
 | `ctx.api.object(name).insert\|update\|delete` | Cross-object writes. `delete` takes its options, never a bare id: `delete({ where: { id } })` deletes one record, `delete({ where: { id: { $in: ids } }, multi: true })` a list. A body also has `updateById(id, { … })`. It cannot run `upsert`, `updateMany`, `deleteMany` or `deleteById`: see [Writes a body cannot run](#writes-a-body-cannot-run). | `api.write` |
 | `ctx.api.object(name).updateEach([{ where, data }])` | Changes many records in one call, each with its own values and its own condition. See [Changing many records](#changing-many-records-each-with-its-own-values). | `api.write` |
 | `ctx.api.object(name).find\|findOne({ …, lockRows: true })` | Reads the records and holds them until the transaction ends: other writers of them wait, and nothing is written. See [Holding a record without changing it](/docs/automation/hooks#holding-a-record-without-changing-it). | `api.read` and `api.write` |
@@ -208,6 +208,23 @@ else await account.insert({ code, name });
 ```
 
 This needs `api.read` beside `api.write`. Declare the field you match on `unique: true`, so that two runs at the same time cannot insert it twice: the second insert is refused.
+
+### Reads that always throw
+
+An action or hook body with a read that can never answer is refused by `os validate`, `os build` and `os lint`, and when the action, hook or object is published (`body-unrunnable-read`). A draft still saves. A job body is not checked for these calls before it runs.
+
+| Instead of | Write |
+|---|---|
+| `ctx.api.findOne('deal', { … })`, and `find`, `count`, `aggregate`, `query` or `insert` on `ctx.api` itself | `ctx.api.object('deal').findOne({ where: { … } })` |
+| `get(id)`, `findById(id)`, `findOne({ id })` | `findOne({ where: { id } })` |
+| `list()` | `find({ where: { … } })` |
+| `first()` | `findOne({ where: { … }, orderBy: [{ field: 'name', order: 'asc' }] })` |
+| `find({ stage: 'won' })`, `count({ stage: 'won' })` | `find({ where: { stage: 'won' } })`, `count({ where: { stage: 'won' } })` |
+| `find({ sort: … })`, `find({ select: … })` | `find({ orderBy: [{ field: 'name', order: 'asc' }] })`, `find({ fields: ['name'] })` |
+| `count({ limit: 10 })`, `aggregate({ orderBy: … })` | The same call without it: `count` and `aggregate` take no sort, projection or limit |
+| `findOne()`, `findOne({})`, `findOne({ where: {} })` | `findOne({ where: { … } })`, or `findOne({ orderBy: [{ field: 'created_at', order: 'desc' }] })` for the newest record, or `find({ limit: 1 })` when any record will do |
+
+Only a call that throws at every run is reported. `find({ id })` is not: it throws when `id` has a value, and it answers **every** record when `id` is empty. Write `find({ where: { id } })`. A query held in a variable, or built with a spread, is not checked either.
 
 ### Changing many records, each with its own values
 

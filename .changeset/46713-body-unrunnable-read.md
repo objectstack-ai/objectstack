@@ -1,0 +1,32 @@
+---
+'@objectstack/lint': minor
+'@objectstack/spec': minor
+---
+
+feat(lint)!: an action or hook body with a `ctx.api` read that always throws is refused with body-unrunnable-read
+
+Clause-②: yes (narrowing)
+Metadata-protocol: narrowed
+Skills-docs: updated here — content/docs/automation/hook-bodies.mdx and content/docs/deployment/validating-metadata.mdx; skills/objectstack-data/references/data-hooks.md already teaches the right forms and teaches none that is refused
+
+<!-- adr-0087: registered body-unrunnable-reads-refused -->
+
+**BREAKING** accept-set narrowing at the metadata write doors and on the CLI.
+
+- **A body with a read that can never answer is refused.** In an L2 action body (an object's inline `actions[]` included) or an L2 hook body, each of these is now `body-unrunnable-read` at `error`: `find`, `findOne`, `count`, `aggregate`, `query` or `insert` called on `ctx.api` itself; `get`, `findById`, `list` or `first` on `ctx.api.object(X)`; a read with a query key it does not take, where the value is written out and not null (`find({ name: 'A' })`, `find({ sort: 'name' })`, `find({ select: ['name'] })`, `count({ limit: 10 })`); and a `findOne` that names no record (`findOne()`, `findOne({})`, `findOne({ id })`, an empty `where` with no `orderBy` and no `search`). `os validate`, `os build` and `os lint` report it, the draft verdict answers `publishable: false` with the finding, and a publish of the action, hook or object, or a save that goes live without a draft, is refused `422 INVALID_METADATA`. A draft holding such a body still saves, and its verdict names the fix. Before, those doors accepted the body, and the call threw each time it ran.
+- **Only calls that throw at every run are reported.** `find({ id })` with a variable is not: it throws when `id` has a value, and answers every record when it is empty. Neither is a query held in a variable, one with a spread or a computed key, a field that a `where` names, an optional call (`get?.(…)`), a call on `ctx.api.sudo()`, or a call through a name that the body also uses for a parameter or a function. `filter` for `where`, `top` for `limit` on `find` and `findOne`, and `lockRows` stay legal. A call that is caught or guarded (`try`, `if (repo.get)`) is refused too, also where the body completes today.
+- **An inline `handler` or `target` that `os build` lowers to a body is judged as that body.** The calls fail in process as well.
+- **Nothing changes at run time.** A stored action, hook or object with such a body still loads. Its next publish, or save that goes live, is refused until the call is replaced.
+- `@objectstack/lint` exports the rule id as `BODY_UNRUNNABLE_READ`, and `os explain body-unrunnable-read` answers for it.
+
+| Before (refused now) | After |
+|:--|:--|
+| `await ctx.api.findOne('deal', { where: { code } })` | `await ctx.api.object('deal').findOne({ where: { code } })` |
+| `await ctx.api.object('deal').get(id)` | `await ctx.api.object('deal').findOne({ where: { id } })` |
+| `await ctx.api.object('deal').findOne({ id })` | `await ctx.api.object('deal').findOne({ where: { id } })` |
+| `await ctx.api.object('deal').find({ stage: 'won', sort: 'name' })` | `await ctx.api.object('deal').find({ where: { stage: 'won' }, orderBy: [{ field: 'name', order: 'asc' }] })` |
+| `await ctx.api.object('deal').count({ limit: 10 })` | `await ctx.api.object('deal').count()` |
+
+FROM → TO: `ctx.api.findOne('deal', …)` → `ctx.api.object('deal').findOne({ where: { … } })`. Fix: call the read on `ctx.api.object(NAME)`, and put every condition inside `where`.
+
+`os migrate meta` lists the entry `body-unrunnable-reads-refused`.
