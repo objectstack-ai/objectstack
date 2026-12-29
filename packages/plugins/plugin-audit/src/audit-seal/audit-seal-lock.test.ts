@@ -10,6 +10,7 @@ import {
   trySealPassLocks,
   type AuditSealLockEngine,
 } from './seal-lock.js';
+import { SLICE_MS, type PacedLoop } from './seal-pace.js';
 import { AuditSealer } from './sealer.js';
 import { LocalCheckpointSigner } from './signer.js';
 import { bindingCrypto, lockableStore, memoryEngine, MemoryStore, recordingLogger, SESSION_LOCK_MYSQL_DATABASE, sessionLockDatabase } from './seal-store.testkit.js';
@@ -407,6 +408,26 @@ describe('a stalled connection cannot hang the hold\'s finish or a sealer pass: 
     return answer;
   }
 
+  /**
+   * A busy process on the fake clock: every step of the pass uses its slice up, others are always at work, and a rest
+   * is fake time, so it counts within {@link BOUNDED_MS}. The loop a pass is paced on otherwise is this process's own,
+   * whose turns and rests are real time: on a busy machine the fake minute is over before the first of them is.
+   */
+  function busyLoop() {
+    const loop = {
+      clock: 0,
+      stops: 0,
+      active: () => (loop.clock += SLICE_MS),
+      now: () => loop.clock,
+      turn: async () => { loop.stops += 1; },
+      rest: (ms: number) => {
+        loop.stops += 1;
+        return { over: new Promise<void>((resolve) => { setTimeout(resolve, ms); }), end: () => undefined };
+      },
+    };
+    return loop satisfies PacedLoop;
+  }
+
   beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
   afterEach(() => { vi.useRealTimers(); });
 
@@ -435,8 +456,9 @@ describe('a stalled connection cannot hang the hold\'s finish or a sealer pass: 
     lockableStore(store.hot, db);
     const crypto = bindingCrypto();
     const logger = recordingLogger();
+    const pacedLoop = busyLoop();
     const sealer = new AuditSealer({
-      engine: store.engine, crypto, signer: () => new LocalCheckpointSigner({ engine: store.engine, crypto }), logger, now: () => DAY0 + 12 * H,
+      engine: store.engine, crypto, signer: () => new LocalCheckpointSigner({ engine: store.engine, crypto }), logger, now: () => DAY0 + 12 * H, pacedLoop,
     });
     store.hot.table('sys_audit_log').push({ id: 'r1', created_at: new Date(DAY0 + 8 * H).toISOString(), tenant_id: 'org_a', new_value: '{}' });
     const find = store.hot.find.bind(store.hot);
@@ -446,6 +468,7 @@ describe('a stalled connection cannot hang the hold\'s finish or a sealer pass: 
       return find(object, query);
     };
     expect(await answerWithin(sealer.runPass(), BOUNDED_MS)).toBe(0);
+    expect(pacedLoop.stops).toBeGreaterThan(1); // it gave a turn and rested on the way, and still ended within the bound
     expect(store.hot.table('sys_audit_checkpoint')).toEqual([]);
     expect(logger.lines.map((l) => l.message)).toContainEqual(
       expect.stringMatching(/sealing 'sys_audit_log' FAILED .*the audit seal lock on the database of 'sys_audit_log' lapsed/),
