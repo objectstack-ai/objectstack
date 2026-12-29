@@ -182,7 +182,7 @@ describe('a connector reads only the server variables the operator lists', () =>
         expect(reason).toMatch(/^credential '/);
         expect(reason).toContain(`credential ${shown} is not set`);
         // The log is JSON, so a backslash in it is doubled.
-        for (const said of [reason, log().replaceAll('\\\\', '\\')]) {
+        for (const said of [reason, log().split('\\\\').join('\\')]) {
             if (shown !== `'${ref}'`) expect(said).not.toContain(ref);
             expect(said).toContain(`${shown} is a name that cannot be listed in ${LIST}`);
             expect(said).not.toMatch(new RegExp(`add .* to ${LIST}|${LIST}=`));
