@@ -124,7 +124,7 @@ const TabIcon: React.FC<{ name: string }> = ({ name }) => (
 const TabFace: React.FC<{ tab: RecordTab; muted?: boolean; menu?: boolean }> = ({ tab, muted, menu }) => (
   <>
     {tab.icon && <TabIcon name={tab.icon} />}
-    <span className={cn(isEmptyRecordTab(tab) && 'opacity-70')} data-record-tab-label="">
+    <span className={cn('truncate', isEmptyRecordTab(tab) && 'opacity-70')} title={tab.label} data-record-tab-label="">
       {tab.label}
     </span>
     {hasCount(tab) && <CountChip count={tab.count} muted={muted} />}
@@ -269,7 +269,16 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
       data-record-tab-row=""
       data-record-tab-row-shown={shown.length}
     >
-      <div role="tablist" aria-label={tabsLabel} className="flex min-w-0 items-center gap-4" onKeyDown={onKeyDown}>
+      {/* objectstack#46632 — the row keeps 「概览」 and one more tab whatever
+          their names measure, so a name longer than the room is cut, never
+          drawn under 「更多」. The columns share the room evenly up to each
+          tab's own width: a short tab stays whole and the long one gives. */}
+      <div
+        role="tablist"
+        aria-label={tabsLabel}
+        className="grid min-w-0 auto-cols-[minmax(0,max-content)] grid-flow-col items-center gap-4"
+        onKeyDown={onKeyDown}
+      >
         {shown.map((tab) => {
           const active = tab.id === activeTabId;
           const arrange = menuOf(tab) ? tab.arrange! : null;
@@ -286,7 +295,7 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
               tabIndex={active ? 0 : -1}
               className={cn(
                 TAB_CLASS,
-                'rounded-t-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'min-w-0 rounded-t-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 active
                   ? 'border-primary font-medium text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground',
