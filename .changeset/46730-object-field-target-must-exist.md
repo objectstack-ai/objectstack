@@ -24,9 +24,9 @@ Refused:
 Not refused:
 
 - a draft save, because the target may be a draft of the same package;
-- two objects that point at each other, or at one written later, in one package publish, one install or one package copy: the set is judged whole. Saved live one at a time, the first of the two is refused until the other exists, so save them as drafts and publish the package;
+- two objects that point at each other, or at one written later, in one package publish or one install: the set is judged whole. Saved live one at a time, the first of the two is refused until the other exists, so save them as drafts and publish the package;
 - a save over a published object for a field that already points at the same missing object, so its other fields can still be changed after an app is uninstalled;
-- a copy of a package and a move into one, which carry such a field as it is;
+- a copy of a package and a move into one, which judge no field target and carry each field as it is;
 - an object that exists in a package the object's package does not declare in `dependencies`, as before;
 - a restart.
 
