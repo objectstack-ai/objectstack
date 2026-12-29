@@ -22,24 +22,34 @@ export function fieldLabelsOf(schema: unknown): Map<string, string> {
   }));
 }
 
-/** The labels of `object`'s fields; `undefined` while they load, empty where they cannot be read. */
-export function useFieldLabels(object: string, dataSource?: unknown): ReadonlyMap<string, string> | undefined {
+/** The definition of `object` through the form's data source: `undefined` while it loads, `null` where it cannot be read. */
+function useObjectDefinition(object: string, dataSource?: unknown): unknown {
   const inherited = React.useContext(SchemaRendererContext)?.dataSource;
   const source = reads(dataSource) ? dataSource : reads(inherited) ? inherited : null;
-  const [read, setRead] = React.useState<{ source: SchemaReader; object: string; labels: ReadonlyMap<string, string> } | null>(null);
+  const [read, setRead] = React.useState<{ source: SchemaReader; object: string; schema: unknown } | null>(null);
   React.useEffect(() => {
     if (!source || !object) return;
     let cancelled = false;
-    const settle = (labels: ReadonlyMap<string, string>) => {
-      if (!cancelled) setRead({ source, object, labels });
+    const settle = (schema: unknown) => {
+      if (!cancelled) setRead({ source, object, schema: schema ?? null });
     };
-    Promise.resolve(source.getObjectSchema(object)).then((schema) => settle(fieldLabelsOf(schema)), () => settle(new Map()));
+    Promise.resolve(source.getObjectSchema(object)).then(settle, () => settle(null));
     return () => {
       cancelled = true;
     };
   }, [source, object]);
-  if (!source || !object) return NONE;
-  return read && read.source === source && read.object === object ? read.labels : undefined;
+  if (!source || !object) return null;
+  return read && read.source === source && read.object === object ? read.schema : undefined;
 }
 
-const NONE: ReadonlyMap<string, string> = new Map();
+/** The labels of `object`'s fields; `undefined` while they load, empty where they cannot be read. */
+export function useFieldLabels(object: string, dataSource?: unknown): ReadonlyMap<string, string> | undefined {
+  const schema = useObjectDefinition(object, dataSource);
+  return React.useMemo(() => (schema === undefined ? undefined : fieldLabelsOf(schema)), [schema]);
+}
+
+/** One field of `object` as its definition serves it; `undefined` while it loads and where there is none. */
+export function useFieldDefinition(object: string, field: string, dataSource?: unknown): Readonly<Record<string, unknown>> | undefined {
+  const schema = useObjectDefinition(object, dataSource);
+  return (schema as { fields?: Record<string, Record<string, unknown>> } | null | undefined)?.fields?.[field];
+}
