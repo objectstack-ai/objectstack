@@ -189,6 +189,25 @@ Both `DatasetMeasureSchema` and `DatasetDimensionSchema` gain two optional keys.
 >   from `provenance` alone (`packages/services/service-analytics/src/dataset-next-step.ts#composeDatasetSourceLine`),
 >   so that sentence holds as written, and the line and the block state one thing. No decision changes.
 
+> **Note (2026-12-29, card [#45768](https://github.com/objectstack-ai/objectstack/issues/45768); built by PR
+> [#45608](https://github.com/objectstack-ai/objectstack/pull/45608) for
+> [#45539](https://github.com/objectstack-ai/objectstack/issues/45539), merge `3ebd94c59c`) — `filterFields` also
+> lists a field that no dimension reads.** The `filterFields` bullet of the Note of 2026-12-25 above gives a field an
+> entry in two cases: a dimension this caller may use labels it, or it is "a select field that stores several values,
+> which no dimension can group by". On `main` the second case is wider. No decision changes, and that bullet is left
+> as written.
+>
+> - **Which fields.** A field has an entry when a dimension this caller may use labels it, or when no dimension of the
+>   dataset reads it and this caller may read it and filter on it. A select field that stores several values is one
+>   case of the second, no longer a case of its own. The contract text is the description of `filterFields` in
+>   `packages/spec/src/ai/dataset-tools.zod.ts#DatasetProvenanceSchema`. Who may be told of a field is
+>   `packages/services/service-analytics/src/field-read-admission.ts#mayTellOfField`.
+> - **By which label.** In the second case the entry carries the field's own label, as this caller is served it. A
+>   field of a related record is shown by the labels along its path, joined by a dot
+>   (`packages/services/service-analytics/src/dataset-tools.ts#ownFieldNaming`). A select field that is served with
+>   options and no label has an entry too, under its name, and "its own label" does not say so. A field that a
+>   dimension reads is as that bullet says: it has an entry only by the label of a dimension this caller may use.
+
 ### D3 — The selection rule, and provenance the model cannot invent
 
 The rule is stated once here and carried in three places: the tool descriptions (for MCP clients), cloud's planner (the product's enforcement), and the D5 evaluation (the measurement).

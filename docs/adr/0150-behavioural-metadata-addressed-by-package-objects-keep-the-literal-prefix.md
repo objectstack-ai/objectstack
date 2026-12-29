@@ -363,6 +363,34 @@ A caller with no package (an environment item, a context-free door, an MCP clien
 >
 > This note qualifies that one bullet. The note's first and third bullets are not re-read here.
 
+> **Amendment note (2026-12-29, carried by [#45768](https://github.com/objectstack-ai/objectstack/issues/45768);
+> PR [#45677](https://github.com/objectstack-ai/objectstack/pull/45677), merge `e079194895`, and PR
+> [#45819](https://github.com/objectstack-ai/objectstack/pull/45819), merge `3d4f3c2cec`).** The second bullet of the
+> 2026-12-25 note above says that a package which holds the name by a stored row of its own alone "hides nothing",
+> and that "The reads withhold nothing" for a package-less row or draft beside it. **Of a published row that no
+> longer describes `main`: beside the stored rows of disabled packages alone, the reads withhold a row of no package,
+> whether or not one of those packages ships the name.** No decision changes, and that note is left as written.
+>
+> - **What the reads answer.** Where every package that stores a row of the name is disabled and no enabled package
+>   holds the name, a published row of no package is those packages' customization and is hidden with them. The
+>   by-name read that names no package answers no item, and the type's list leaves the row out, as it already did.
+>   That holds for every type but `object` and `package`, for any number of disabled packages, and in whichever order
+>   the rows were loaded. The registry still binds a package-less row only among the packages that ship the name, as
+>   the first bullet of that note says. The read asks the stored rows as well
+>   (`packages/metadata-protocol/src/protocol-read-beside-disabled-rows.ts#disabledRowHolderOf`, after
+>   `packages/metadata-protocol/src/protocol-withheld-row-holder.ts#packagelessRowWithheldHolder`).
+>
+> - **What still holds of a draft.** Where the disabled packages only store rows of the name, the draft read and the
+>   preview still show a draft of no package. The sentence of
+>   [ADR-0048](./0048-cross-package-metadata-collision.md) that the third bullet of that note quotes speaks of such a
+>   draft, so the two records still say one thing of it.
+>
+> Pins, in `packages/objectql/src/disabled-package-draft-write-doors.test.ts`, the group "[#44343, #44158, #44156]
+> beside a disabled package's stored row, the read naming no package answers what the list answers, in every load
+> order": "CONTROL: %s, one disabled package's row and a row of no package: no item, in either order" and "%s, a
+> second disabled package's row and a row of no package beside it: no item, and the row returns with its package".
+> The disable section of `content/docs/api/metadata-api.mdx` says the same to a caller.
+
 > **Amendment note (2026-12-27, contract review
 > [`8120869419`](https://github.com/objectstack-ai/objectstack/pull/46248#issuecomment-8120869419) on PR
 > [#46248](https://github.com/objectstack-ai/objectstack/pull/46248), note N2; carried by
