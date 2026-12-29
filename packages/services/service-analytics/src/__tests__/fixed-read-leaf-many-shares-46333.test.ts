@@ -61,7 +61,7 @@ describe('[#46333] the blank-id guard of the shared-records subquery, per dialec
       expect(pg.params).toEqual(plain.params);
 
       for (const dialect of ['sqlite', 'mssql', 'oracle']) expect(compile(leaf, dialect), dialect).toEqual(plain);
-      expect(compile(leaf, 'mysql')).toEqual({ ...plain, sql: plain.sql.replaceAll('"', '`') });
+      expect(compile(leaf, 'mysql')).toEqual({ ...plain, sql: plain.sql.replace(/"/g, '`') });
     });
   }
 });
@@ -192,7 +192,7 @@ describe.skipIf(!PG_URL)(
         // The native statement: the ObjectQL strategy's comes from the driver, which binds the blank.
         expect(sql.split(NOW)).toHaveLength(3);
         expect(await subplansOf(sql, params)).toEqual(['hashed SubPlan', 'hashed SubPlan']);
-        expect(await subplansOf(sql.replaceAll(NOW, BEFORE), params)).toEqual(['SubPlan', 'SubPlan']);
+        expect(await subplansOf(sql.split(NOW).join(BEFORE), params)).toEqual(['SubPlan', 'SubPlan']);
       });
     }
 
@@ -210,7 +210,7 @@ describe.skipIf(!PG_URL)(
             expect(sql).toContain(NOW);
             const idsBy = async (clause: string) => (await run(`select "id" from "${ODD}" where ${clause}`, params)).map((r) => String(r.id)).sort();
             expect(await idsBy(sql)).toEqual(expected);
-            expect(await idsBy(sql.replaceAll(NOW, BEFORE))).toEqual(expected);
+            expect(await idsBy(sql.split(NOW).join(BEFORE))).toEqual(expected);
           });
         }
       }
