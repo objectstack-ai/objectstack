@@ -146,17 +146,27 @@ column that holds something else, such as a digest or an address, reads and is w
 UUID too. `VARBINARY(16)` is left as it is.
 
 **A SQL Server `uniqueidentifier` column takes UUIDs only.** The driver reads which columns
-have that type from the catalog, once per table. A filter value, a record id or a stored key
-that is not a UUID is refused with a `400` before the statement is sent. A PostgreSQL `uuid`, a
-MySQL `BINARY(16)` and an Oracle `RAW(16)` column answer the same `400`; on PostgreSQL the
-statement is sent, and the refusal is read from the server's error. A UUID with other characters after
-it is refused too: SQL Server drops them, so it would reach the record of the shorter one.
+have that type from the catalog, once per table: before its first write, or before the first
+comparison with a text or a number that is not a UUID. A filter value (the text operators
+aside), a record id, or the key a new or changed row holds in its `id` or in a lookup is
+refused with a `400` when it is not a UUID, before the statement is sent. A PostgreSQL `uuid`,
+a MySQL `BINARY(16)` and an Oracle `RAW(16)` column answer the same `400`; on PostgreSQL the
+statement is sent, and the refusal is read from the server's error. A UUID with other
+characters after it is refused too: SQL Server drops them, so it would reach the record of the
+shorter one. If the column is changed to a text type in the remote database, no reconnect is
+needed: before the driver refuses a value by a reading ten seconds old or older, it reads the
+catalog again.
 
-**A value the remote table refuses is a client error on every database.** A duplicate key
-answers `409 UNIQUE_VIOLATION`. A missing value, one of the wrong type and one too long for its
-column answer `400 VALIDATION_FAILED` with the field. MySQL, SQL Server and Oracle before 23ai
-do not say which column a duplicate is in, so that answer names no field there. A value that a trigger
-of the remote table could not store is not one you sent, and stays a `500`.
+**A value you write that the remote table refuses is a client error on every database.** A
+duplicate key answers `409 UNIQUE_VIOLATION`. A missing value, one of the wrong type and one
+too long for its column answer `400 VALIDATION_FAILED` with the field. MySQL, SQL Server and
+Oracle before 23ai do not say which column a duplicate is in, so that answer names no field
+there. A value that a trigger of the remote table could not store is not one you sent, and
+stays a `500`. So does, on SQL Server and Oracle, a text that may be a date or a number under
+other regional settings, such as the date `13/01/2024`, or `1,5` on Oracle: send an ISO 8601
+date, and a number with a point. A value that is only compared is another matter. Over a UUID
+column it is refused as above, but a word in a filter on a number column ends in the database's
+own error, a `500`, on PostgreSQL, SQL Server and Oracle.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
@@ -828,10 +838,11 @@ What is different from the other SQL drivers:
   lower-case text, `LOWER(CONVERT(nvarchar(36), col))`, so a fragment copied from a
   read finds its row. The case-exact operators follow that read form, so
   `$startsWith: '3f2504e0'` matches and `$startsWith: '3F2504E0'` does not;
-  `$icontains` and `$ilike` match either case. The driver learns which columns
-  are GUIDs from the remote catalog
-  (`INFORMATION_SCHEMA.COLUMNS`) the first time a read uses a text operator on the
-  object, never from the shape of the value you filter by.
+  `$icontains` and `$ilike` match either case. Any other filter value that is not a
+  GUID is refused with a `400` (see section 2). The driver learns which columns are
+  GUIDs from the remote catalog, never from the shape of the value you filter by: for a
+  text operator from `INFORMATION_SCHEMA.COLUMNS`, the first time a read uses one on the
+  object, and for the refusal as section 2 says.
 - **Text matching** follows the platform's contract, not the database's collation:
   `$contains` / `$startsWith` / `$endsWith` / `$like` are case-exact even on SQL
   Server's case-insensitive default collations, and `$icontains` folds A–Z only.

@@ -27,4 +27,6 @@ its column answer `400 VALIDATION_FAILED` with the field. All of them were a
 
 On SQL Server the column types of an external table are read once per table and
 connection pool, before its first write and before the first comparison with a
-text or a number that is no UUID.
+text or a number that is no UUID. They are read again before a value is refused by
+a reading ten seconds old, so a column changed from `uniqueidentifier` to text needs
+no new connection pool. On Oracle they are read once before the first write.
