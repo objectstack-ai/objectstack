@@ -26,7 +26,7 @@ export const entry: SemanticMigration = {
     + 'was none, and for one it changes it was the old definition. So a rule on a formula field was called publishable, '
     + 'and every read by a holder of the permission set answered INVALID_FILTER (400) once it was published. The same '
     + 'reading refused a rule on a stored field the write adds; that rule is accepted now. The object is judged with the '
-    + 'fields other enabled packages\' published extensions add to it, as it will be served. What only the database driver '
+    + 'fields that published extensions of enabled packages add to it, as it will be served. What only the database driver '
     + 'refuses is not judged, such as a plain comparison on a field that holds a list or json. Stored metadata still loads '
     + 'and is not rewritten, and no read decides differently.',
   acceptanceCriteria:

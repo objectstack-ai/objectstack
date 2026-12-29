@@ -80,12 +80,18 @@ export function fieldsServedAfterWrite(
     for (const draft of write.pending?.objects ?? []) if (isObjectDefinition(draft)) bodies.set(draft.name, draft);
     if (write.type === 'object' && isObjectDefinition(write.body)) bodies.set(write.name, write.body);
     // A package holds one extension per object, and a row bound to no package
-    // contributes none.
+    // contributes none. Several stated for one object are read as one, the later
+    // field winning, as `foldPendingObjectExtensions` reads them: a file judged
+    // item by item states the served ones beside its own (`protocol-save-judge.ts`).
     const extensions = new Map<string, Fields>();
     const extender = write.packageId || undefined;
     if (extender !== undefined) {
         for (const draft of write.pending?.objectExtensions ?? []) {
-            if (isRec(draft) && typeof draft.extend === 'string' && draft.extend !== '') extensions.set(draft.extend, draft);
+            if (!isRec(draft) || typeof draft.extend !== 'string' || draft.extend === '') continue;
+            const before = extensions.get(draft.extend);
+            extensions.set(draft.extend, before === undefined
+                ? draft
+                : { ...before, ...draft, fields: { ...(before.fields as Fields | undefined), ...(draft.fields as Fields | undefined) } });
         }
     }
 

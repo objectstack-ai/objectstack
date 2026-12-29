@@ -172,6 +172,10 @@ describe('the fields the registry will serve', () => {
         expect(layersAsked({ type: 'object', name: 'crm_deal', body: own, packageId: null }).asked)
             .toEqual({ crm_deal: [{ ownership: 'own', packageId: 'sys_metadata', definition: own }] });
         expect(layersAsked({ pending, packageId: null }).asked).toEqual({ crm_deal: [{ ownership: 'own', packageId: 'sys_metadata', definition: own }] });
+        // Two stated for one object are one layer.
+        const two = [{ extend: 'crm_task', fields: { a: field('text'), b: field('number') } }, { extend: 'crm_task', fields: { b: field('text') } }];
+        expect(layersAsked({ pending: { objectExtensions: two } }).asked)
+            .toEqual({ crm_task: [{ ownership: 'extend', packageId: 'com.a', definition: { fields: { a: field('text'), b: field('text') } } }] });
     });
 
     it('are left out where the registry cannot answer, so the drafted fields are judged', () => {
