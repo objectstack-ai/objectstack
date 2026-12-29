@@ -2221,6 +2221,16 @@ one of its object's own validation rules refuses today, such as one saved before
 rule was written, is not filled. The run lists each with the reason and exits 1. The dry
 run does not try the rules, so it counts such a record under its company, and says so.
 
+**A sealed object.** A row of an object that declares `lifecycle.seal` is treated as
+[a sealed audit row](#sealed-audit-rows-os-migrate-audit-). One that was sealed while
+this column stood empty is refused: the column is sealed in clear, and no amendment
+covers that. It stays as it is, the run names it, and every run exits `1` while there is
+one. A record made from it still takes the company it belongs to. A row that is not
+sealed yet, or was sealed before the column existed, gets its company. Where the company
+changes a computed value that is sealed, a signed amendment is written first. On SQLite
+and Turso, `--apply` then needs `--sealer-stopped`. With `--json`, `report.sealed` holds
+`amended`, `refused` and `signing`; it is absent when no sealed row would be written.
+
 Compose the run as the deployment boots, with `--dev` or `--preset` where it uses them.
 Without the auth and sharing services there are no business units to read, and the command
 refuses with `business_units_not_composed`. While

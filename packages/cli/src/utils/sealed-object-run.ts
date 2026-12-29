@@ -88,6 +88,9 @@ export const QUIET = { info: (): void => {}, warn: (): void => {} };
 /** The closing line of a run that left sealed rows as they are. */
 export const SEALED_ROWS_LEFT = 'Not finished: the sealed row(s) listed above are as they were.';
 
+/** Why a sealed row that this run did not find at first is not written. */
+export const SEALED_ROW_MOVED = 'the row belongs to a sealed object and changed while this run was reading: re-run';
+
 /** The engine of a boot, under the type this module and the walks use it by. */
 export const engineOf = (stack: SchemaStack): WritingEngine => stack.kernel.getService('objectql');
 
@@ -116,10 +119,15 @@ export async function runWithSealedObjects<R extends object, S extends object = 
   const wanted = new Set<string>();
   let covered = run.candidates;
   if (candidates.length > 0) {
+    const want = (object: string): void => { if (declaresSeal(engine.getObject(object))) wanted.add(object); };
     const counting = viewOf(engine, {
       update: (object: string, data: Row) => {
-        if (declaresSeal(engine.getObject(object))) wanted.add(object);
+        want(object);
         return Promise.resolve(data);
+      },
+      updateEach: (object: string, entries: readonly unknown[]) => {
+        if (entries.length > 0) want(object);
+        return Promise.resolve({ changed: entries.length, unchanged: [] });
       },
       insert: (_object: string, data: Row) => Promise.resolve({ id: 'rehearsal', ...data }),
     });
@@ -134,12 +142,15 @@ export async function runWithSealedObjects<R extends object, S extends object = 
   const objects = candidates.filter((name) => wanted.has(name));
 
   // Not reached by a row this run found, and never written past the seal by one it did not.
-  const unsealed = (target: WritingEngine): WritingEngine => candidates.length === 0 ? target : viewOf(target, {
-    update: (object: string, data: Row, options?: Row) => {
-      if (declaresSeal(target.getObject(object))) return Promise.reject(new Error('the row belongs to a sealed object and changed while this run was reading: re-run'));
-      return target.update(object, data, options);
-    },
-  });
+  const unsealed = (target: WritingEngine): WritingEngine => {
+    const orRefuse = <T>(object: string, write: () => Promise<T>): Promise<T> =>
+      declaresSeal(target.getObject(object)) ? Promise.reject(new Error(SEALED_ROW_MOVED)) : write();
+    return candidates.length === 0 ? target : viewOf(target, {
+      update: (object: string, data: Row, options?: Row) => orRefuse(object, () => target.update(object, data, options)),
+      updateEach: (object: string, entries: Parameters<WritingEngine['updateEach']>[1], options?: Row) =>
+        orRefuse(object, () => target.updateEach(object, entries, options)),
+    });
+  };
   if (objects.length === 0) return run.walk(pass(own.stack, unsealed(engine)));
 
   const dry = apply || run.finish ? undefined : await run.walk(pass(own.stack, engine));

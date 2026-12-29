@@ -138,6 +138,17 @@ export interface OwningCompanyBackfillOptions {
   columnAbsent?: (object: string) => boolean;
   /** Retry policy for one read or write; defaults to the transient defaults. */
   retry?: RetryOptions;
+  /**
+   * Records this run decides and does not write, on an apply either: `take` is
+   * given each one that would be, and the caller writes it. They count as
+   * decided, and what is made from one takes its company. `os migrate
+   * owning-companies` hands over the sealed ones (`lifecycle.seal`), whose
+   * write needs a signed amendment first (ADR-0154 D7).
+   */
+  handOver?: {
+    holds(object: string): boolean;
+    take(record: { object: string; recordId: string; companyId: string; organizationId: string | null }): void;
+  };
 }
 
 /** How many records of one object get one company. */
@@ -312,8 +323,8 @@ class OrganizationPass {
   private readonly tallies = new Map<string, OwningCompanyBackfillObject & { byCompany: Map<string, number> }>();
   /**
    * The companies this run has decided and the database does not hold, by object
-   * and id: all of them on a dry run, the failed writes on an apply. Kept for the
-   * objects others are made from.
+   * and id: all of them on a dry run, the failed writes and the records handed
+   * over on an apply. Kept for the objects others are made from.
    */
   private readonly unstored = new Map<string, Map<string, string>>();
   private readonly sources = new Set<string>();
@@ -512,6 +523,7 @@ class OrganizationPass {
       if (tally.sampleUndecidedIds.length < MAX_SAMPLE_IDS) tally.sampleUndecidedIds.push(String(row.id));
     });
     const judge = this.judgeOf(object);
+    const handOver = this.options.handOver?.holds(object) === true ? this.options.handOver : undefined;
     let open = answered;
     while (open.length > 0) {
       const refused = await judge.refusedOf(open.map(({ row, company }) => ({ row, companyId: company })));
@@ -522,11 +534,14 @@ class OrganizationPass {
         tally.byCompany.set(company, (tally.byCompany.get(company) ?? 0) + 1);
       }
       const failed = tally.failed;
-      if (this.report.applied) {
+      if (this.report.applied && !handOver) {
         if (decided.length > 0) await this.write(object, decided, tally);
         judge.forget();
       } else {
-        for (const { row, company } of decided) this.remember(object, row, company);
+        for (const { row, company } of decided) {
+          this.remember(object, row, company);
+          handOver?.take({ object, recordId: String(row.id), companyId: company, organizationId: this.organizationId });
+        }
       }
       // Where a write failed, the number it was to take may be free for the next record.
       if (tally.failed === failed) {
@@ -743,7 +758,7 @@ export function formatOwningCompanyBackfillReport(report: OwningCompanyBackfillR
     lines.push('Change the value on one of the two records, then run it again.');
   }
   if (report.failures.length > 0) {
-    lines.push(`✗ ${report.failures.length} record(s) could not be written:`);
+    lines.push(`✗ ${report.failures.length} record(s) ${applied ? 'could' : 'would'} not be written:`);
     for (const { object, recordId, error } of report.failures.slice(0, MAX_LISTED_FAILURES)) lines.push(`  • ${object} ${recordId}: ${error}`);
     if (report.failures.length > MAX_LISTED_FAILURES) lines.push(`  … and ${report.failures.length - MAX_LISTED_FAILURES} more`);
     lines.push('Run it again once they can be: it reads only records that still have no company.');

@@ -275,6 +275,23 @@ describe('[ADR-0117] the company of old records', () => {
     expect(markOf('b_order', 'bad')).toBe('south');
   });
 
+  it('[#46314] hands a record over with its company instead of writing it, on either mode, and what is made from it takes that company', async () => {
+    old('account', 'acc', { owner_id: 'zhang' });
+    old('b_order', 'ord', { owner_id: 'chen', account: 'acc' });
+    old('b_order', 'none', { account: 'gone' });
+    old('a_invoice', 'inv', { owner_id: 'zhang', account: 'acc', order: 'ord' });
+    for (const apply of [false, true]) {
+      const taken: unknown[] = [];
+      const report = await backfillOwningCompanies(engine, silent, {
+        apply, handOver: { holds: (object) => object === 'b_order', take: (record) => { taken.push(record); } },
+      });
+      expect(taken).toEqual([{ object: 'b_order', recordId: 'ord', companyId: 'south', organizationId: 'org_1' }]);
+      expect(report).toMatchObject({ empty: 4, decided: 3, undecided: 1, written: apply ? 2 : 0, failures: [] });
+      expect(counts(report)).toContainEqual(['org_1', 'a_invoice', { south: 1 }, 0]);
+    }
+    expect([markOf('b_order', 'ord'), markOf('a_invoice', 'inv'), markOf('account', 'acc')]).toEqual([null, 'south', 'east']);
+  });
+
   it('a record that a rule of its object refuses today is listed with the reason, and stays empty', async () => {
     define({ name: 'payment', fields: { name, amount: { type: 'number', label: 'Amount' } },
       validations: [{ type: 'script', name: 'positive', message: 'Amount is negative', condition: 'record.amount < 0', severity: 'error' }] });

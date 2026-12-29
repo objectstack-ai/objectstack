@@ -17,7 +17,11 @@ import {
   errorCodeFields,
 } from '../../utils/format.js';
 import { StorageNameMapping, SystemFieldName } from '@objectstack/spec/system';
-import { bootSchemaStack } from '../../utils/schema-migrate.js';
+import { sealerStoppedFlag } from '../../utils/audit-seal-lock.js';
+import { printSealedRows, sealedRowsFail } from '../../utils/blank-sealed-objects.js';
+import { bootSchemaStack, type SchemaStack } from '../../utils/schema-migrate.js';
+import { OwnBoot, QUIET, SEALED_ROWS_LEFT } from '../../utils/sealed-object-run.js';
+import { fillWithSealedRecords } from '../../utils/sealed-owning-companies.js';
 import { describeUnloadableHostConfig } from '../../utils/schema-migration-plugins.js';
 import {
   flushBeforeWriting,
@@ -79,6 +83,12 @@ const NO_BUSINESS_UNITS =
  * dry run goes on over what loads, names the app, and never answers "nothing to
  * fill". A host config that cannot be loaded, and a composition without business
  * units, refuse both. No deployment flag is recorded: nothing depends on the run.
+ *
+ * ## A sealed record
+ *
+ * One of an object that declares `lifecycle.seal` is amended before it is
+ * written, or refused (ADR-0154 D7): `../../utils/sealed-owning-companies.ts`.
+ * A company that was sealed empty stands in clear, so that record is refused.
  */
 export default class MigrateOwningCompanies extends Command {
   static override description =
@@ -115,9 +125,18 @@ export default class MigrateOwningCompanies extends Command {
       options: Object.keys(STACK_TIER_PRESETS),
     }),
     json: Flags.boolean({ description: 'Output as JSON (implies non-interactive; requires --yes to apply)' }),
+    'sealer-stopped': sealerStoppedFlag,
   };
 
+  /** This command's own boot, and the process exit when a sealed object made it load the host. */
+  private readonly own = new OwnBoot();
+
   async run(): Promise<void> {
+    await this.migrate();
+    await this.own.leave();
+  }
+
+  private async migrate(): Promise<void> {
     const { flags } = await this.parse(MigrateOwningCompanies);
     const timer = createTimer();
     const apply = flags.apply;
@@ -176,30 +195,35 @@ export default class MigrateOwningCompanies extends Command {
       printStep(apply ? 'Booting data stack (APPLY mode)…' : 'Booting data stack (dry run)…');
     }
 
-    let stack;
+    const serveFlags = { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) };
+    let stack: SchemaStack;
     try {
       // The dry run boots read-only; `--apply` holds the schema DDL back and runs
       // it before it writes, so that the column is there (`rewritingBoot`).
-      const booted = await bootSchemaStack({
-        jsonOutput: flags.json,
-        databaseUrl: flags['database-url'],
-        composeHostStack: true,
-        // Organizations and people (auth) and business units (sharing): the served platform brings them.
-        composeServedPlatform: true,
-        serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
-        composeInstalledPackages: true,
-        composeDeclaredDatasources: true,
-        extraPlugins: await buildDataMigrationPlugins(),
-        ...rewritingBoot(apply),
+      let refused = null as ReturnType<typeof verifiedRunRefusal>;
+      const booted = await this.own.start(async () => {
+        const up = await bootSchemaStack({
+          jsonOutput: flags.json,
+          databaseUrl: flags['database-url'],
+          composeHostStack: true,
+          // Organizations and people (auth) and business units (sharing): the served platform brings them.
+          composeServedPlatform: true,
+          serveFlags,
+          composeInstalledPackages: true,
+          composeDeclaredDatasources: true,
+          extraPlugins: await buildDataMigrationPlugins(),
+          ...rewritingBoot(apply),
+        });
+        // Without the host config not even the business units are known, so a dry run has no answer either.
+        const unloadable = describeUnloadableHostConfig(up.composition, { noDdlExecuted: true });
+        refused = apply || unloadable !== null
+          ? verifiedRunRefusal(up.composition, 'a record made from one of theirs would get its owner\'s company instead, for good.',
+              unloadable, 'Nothing was written.')
+          : null;
+        return refused === null ? flushBeforeWriting(up, apply) : up;
       });
-      // Without the host config not even the business units are known, so a dry run has no answer either.
-      const unloadable = describeUnloadableHostConfig(booted.composition, { noDdlExecuted: true });
-      const refused = apply || unloadable !== null
-        ? verifiedRunRefusal(booted.composition, 'a record made from one of theirs would get its owner\'s company instead, for good.',
-            unloadable, 'Nothing was written.')
-        : null;
       if (refused !== null) {
-        await booted.shutdown();
+        await this.own.stop();
         if (flags.json) {
           await emitJson({ ...refused, installedPackages: installedPackagesOf(booted.composition) }, 0, { compact: true });
         } else {
@@ -209,7 +233,7 @@ export default class MigrateOwningCompanies extends Command {
         this.exit(1);
         return;
       }
-      stack = await flushBeforeWriting(booted, apply);
+      stack = booted;
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
@@ -242,19 +266,41 @@ export default class MigrateOwningCompanies extends Command {
         ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
         : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
 
-      // The read-only boot creates no table: one that is not there holds no record.
-      // Nor does it add a column: the tables that still lack this one hold empty records only.
-      const lacking = new Set(apply ? [] : stack.pendingSchemaWork
-        .filter(({ kind, columns }) => kind === 'add_columns' && columns.includes(SystemFieldName.OWNING_COMPANY_ID))
-        .map(({ table }) => table));
-      const reads = absentTableReads(stack, (object) => engine.getObject(object));
-      const report = await backfillOwningCompanies({
-        getObject: (name) => engine.getObject(name),
-        getConfigs: () => engine.getConfigs(),
-        find: (object, options) => reads.rows(object, () => engine.find(object, options)),
-        updateEach: (object, entries, options) => engine.updateEach(object, entries, options),
-      }, logger, { apply, columnAbsent: (object) => lacking.has(StorageNameMapping.resolveTableName(engine.getObject(object) as never)) });
-      reads.notice(flags.json === true);
+      const report = await fillWithSealedRecords({
+        command: 'os migrate owning-companies',
+        own: this.own,
+        candidates: Object.keys(engine.getConfigs()),
+        apply,
+        sealerStopped: flags['sealer-stopped'],
+        jsonOutput: flags.json,
+        databaseUrl: flags['database-url'],
+        serveFlags,
+        warn: (line) => logger.warn(line),
+        fill: async ({ stack, engine, apply, rehearsal }, handOver) => {
+          // The read-only boot creates no table: one that is not there holds no record.
+          // Nor does it add a column: the tables that still lack this one hold empty records only.
+          const lacking = new Set(apply ? [] : stack.pendingSchemaWork
+            .filter(({ kind, columns }) => kind === 'add_columns' && columns.includes(SystemFieldName.OWNING_COMPANY_ID))
+            .map(({ table }) => table));
+          const lacksColumn = (object: string): boolean =>
+            lacking.has(StorageNameMapping.resolveTableName(engine.getObject(object) as never));
+          const reads = absentTableReads(stack, (object) => engine.getObject(object));
+          const filled = await backfillOwningCompanies({
+            getObject: (name) => engine.getObject(name),
+            getConfigs: () => engine.getConfigs(),
+            find: (object, options) => reads.rows(object, () => engine.find(object, options)),
+            updateEach: (object, entries, options) => engine.updateEach(object, entries, options),
+          }, rehearsal ? QUIET : logger, {
+            apply,
+            columnAbsent: lacksColumn,
+            // No checkpoint holds a column the table has not got, so such a record owes no amendment.
+            handOver: handOver && { ...handOver, holds: (object) => handOver.holds(object) && !lacksColumn(object) },
+          });
+          if (!rehearsal) reads.notice(flags.json === true);
+          return filled;
+        },
+      });
+      stack = this.own.stack;
 
       // What the walk could not read: an installed app. (A host config that does not load was refused above.)
       const incomplete = verifiedRunIncomplete(stack.composition, 'No record without a company found', null);
@@ -269,7 +315,7 @@ export default class MigrateOwningCompanies extends Command {
           report,
           duration: timer.elapsed(),
         });
-        if (report.failures.length > 0) this.exit(1);
+        if (report.failures.length > 0 || sealedRowsFail(report)) this.exit(1);
         return;
       }
 
@@ -286,8 +332,11 @@ export default class MigrateOwningCompanies extends Command {
       console.log(`${withoutCleanAnswer(formatOwningCompanyBackfillReport(report), incomplete).join('\n')}${journalNote}`);
       console.log('');
 
+      printSealedRows(report);
       if (report.failures.length > 0) {
-        printError(`${report.failures.length} record(s) could not be written. Re-run to finish them.`);
+        printError(`${report.failures.length} record(s) ${apply ? 'could not be written. Re-run to finish them' : 'would not be written'}.`);
+      } else if (sealedRowsFail(report)) {
+        printWarning(SEALED_ROWS_LEFT);
       } else if (apply && report.written > 0) {
         printSuccess(`Wrote the company of ${report.written} record(s).`);
       } else if (incomplete !== null) {
@@ -304,14 +353,14 @@ export default class MigrateOwningCompanies extends Command {
       }
       console.log(chalk.dim(`  ${timer.display()}`));
       console.log('');
-      if (report.failures.length > 0) this.exit(1);
+      if (report.failures.length > 0 || sealedRowsFail(report)) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (flags.json) { await emitJson({ error: error.message, ...errorCodeFields(error) }, 0, { compact: true }); this.exit(1); }
       printError(error.message || String(error));
       this.exit(1);
     } finally {
-      await stack.shutdown();
+      await this.own.stop();
     }
   }
 }

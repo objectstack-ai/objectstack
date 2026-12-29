@@ -36,6 +36,7 @@ function deployment(options: {
     getObject: () => ({ fields: { qty: { type: 'number' }, twice: { type: 'number' } } }),
     getDriverForObject: () => driver,
     insert: async () => ({}),
+    updateEach: async (_object: string, entries: unknown[]) => ({ changed: entries.length, unchanged: [] }),
     registerMiddleware: (fn: (typeof middlewares)[number]) => { middlewares.push(fn); },
     async update(object: string, data: Row) {
       const context: any = { object, operation: 'update', data };
@@ -77,6 +78,16 @@ describe('sealedView', () => {
     expect(d.named).toEqual([{ qty: 5, twice: 10 }]);
     expect(d.stored()).toEqual({ id: 'r1', qty: 5, twice: 10, note: 'kept', updated_at: 'then' });
     expect([...d.rows.amended]).toEqual([`${OBJECT}/r1`]);
+  });
+
+  it('refuses a list of writes to a sealed object, on a rehearsal too, and lets one to another object through', async () => {
+    const d = deployment();
+    const entries = [{ where: { id: 'r1' }, data: { qty: 5 } }];
+    for (const apply of [true, false]) {
+      await expect(d.view(apply).updateEach(OBJECT, entries)).rejects.toThrow('written one by one, each after its amendment');
+      expect(await d.view(apply).updateEach('app_open', entries)).toEqual({ changed: 1, unchanged: [] });
+    }
+    expect(d.stored()).toMatchObject({ qty: 2 });
   });
 
   it('decides the same on a rehearsal, and stores nothing', async () => {

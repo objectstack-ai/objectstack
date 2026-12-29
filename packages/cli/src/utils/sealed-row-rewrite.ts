@@ -70,6 +70,8 @@ export interface SealedObjectsBoot {
    * `storage` the file store and its ownership hooks.
    */
   readonly plugins?: { readonly audit?: boolean; readonly storage?: boolean };
+  /** What the migration's own boot passes of `--dev` and `--preset`: the host is composed the same way here. */
+  readonly serveFlags?: { readonly dev?: boolean; readonly preset?: string };
   warn(line: string): void;
 }
 
@@ -101,6 +103,7 @@ export async function bootForSealedObjects<T>(
       ...(plugins.storage ? [] : redaction.plugins),
     ],
     ...sealedRewriteBoot(apply),
+    ...(options.serveFlags ? { serveFlags: options.serveFlags } : {}),
     // The installed apps, whose sealed objects the migration's own boot walks too.
     composeInstalledPackages: true,
   });

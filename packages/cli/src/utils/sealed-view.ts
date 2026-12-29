@@ -20,12 +20,15 @@ interface OperationContext {
   postHookWriteImageCheck?: { honoured?: boolean; evaluate(images: readonly Row[]): Promise<void> };
 }
 
+type UpdateEachEntries = ReadonlyArray<{ readonly where: Row; readonly data: Row }>;
+
 /** The engine, as far as this module and the walks it runs use it. */
 export interface WritingEngine {
   getObject(name: string): { readonly fields?: Record<string, { readonly type?: string }> } | undefined;
   getDriverForObject(name: string): unknown;
   insert(object: string, data: Row, options?: Row): Promise<unknown>;
   update(object: string, data: Row, options?: Row): Promise<unknown>;
+  updateEach(object: string, entries: UpdateEachEntries, options?: Row): Promise<{ changed: number; unchanged: number[] }>;
   registerMiddleware(fn: (context: OperationContext, next: () => Promise<void>) => Promise<void>): void;
 }
 
@@ -33,10 +36,10 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /** `engine` with `writes` in place of its own methods; every other member is the engine's. */
-export function viewOf<E extends object>(engine: E, writes: Partial<Record<'update' | 'insert', unknown>>): E {
+export function viewOf<E extends object>(engine: E, writes: Partial<Record<'update' | 'insert' | 'updateEach', unknown>>): E {
   return new Proxy(engine, {
     get(target, key) {
-      if (Object.hasOwn(writes, key)) return writes[key as 'update' | 'insert'];
+      if (Object.hasOwn(writes, key)) return writes[key as keyof typeof writes];
       const member = Reflect.get(target, key, target) as unknown;
       return typeof member === 'function' ? member.bind(target) : member;
     },
@@ -95,7 +98,8 @@ async function putBack(driver: RowDriver, object: string, id: string, before: Ro
 /**
  * The engine for sealed objects: each update is decided over the row it would
  * leave, and with `apply` amended and stored. A refused one throws, as a write
- * the database refused does.
+ * the database refused does. `updateEach` is refused on a sealed object: it
+ * writes rows together, and an amendment is decided and stored row by row.
  */
 export function sealedView(engine: WritingEngine, amender: RedactionAmender, rows: SealedRows, apply: boolean): WritingEngine {
   let pending: { object: string; id: string; judge(image: Row): void } | undefined;
@@ -214,7 +218,11 @@ export function sealedView(engine: WritingEngine, amender: RedactionAmender, row
   };
   const insert = (object: string, data: Row, options?: Row): Promise<unknown> =>
     apply ? engine.insert(object, data, options) : Promise.resolve({ id: 'rehearsal', ...data });
-  return viewOf(engine, { update, insert });
+  const updateEach: WritingEngine['updateEach'] = async (object, entries, options) => {
+    if (amender.isSealed(object)) throw new Error(`the rows of ${object} are sealed: they are written one by one, each after its amendment`);
+    return apply ? engine.updateEach(object, entries, options) : { changed: entries.length, unchanged: [] };
+  };
+  return viewOf(engine, { update, insert, updateEach });
 }
 
 /** Two halves of one run, as one report: numbers add up, lists join, and a flag either half raised stands. */
