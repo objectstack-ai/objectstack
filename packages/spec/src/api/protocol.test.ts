@@ -1419,8 +1419,29 @@ describe('PublishPackageDraftsRequestSchema (declares the batch publish request 
       .toEqual([{ code: 'unrecognized_keys', path: 'backfill.0' }]);
   });
 
-  it('declares exactly the two members the door reads', () => {
-    expect(Object.keys(PublishPackageDraftsRequestSchema.shape).sort()).toEqual(['backfill', 'message']);
+  it('accepts a list of drafts, each with the pins of the per-item publish; `null` pins a name with nothing published', () => {
+    const items = [
+      { type: 'view', name: 'notes_open' },
+      { type: 'view', name: 'notes_closed', draftVersion: 'sha256:1', parentVersion: 'sha256:0' },
+      { type: 'object', name: 'notes_note', parentVersion: null },
+    ];
+    expect(PublishPackageDraftsRequestSchema.parse({ items })).toEqual({ items });
+  });
+
+  it('refuses a list that is no list or is empty, and an entry that lacks a name or carries another key', () => {
+    expect(issuesOf({ items: null })).toEqual([{ code: 'invalid_type', path: 'items' }]);
+    expect(issuesOf({ items: 'notes_open' })).toEqual([{ code: 'invalid_type', path: 'items' }]);
+    expect(issuesOf({ items: [] })).toEqual([{ code: 'too_small', path: 'items' }]);
+    expect(issuesOf({ items: [{ type: 'view' }] })).toEqual([{ code: 'invalid_type', path: 'items.0.name' }]);
+    expect(issuesOf({ items: [{ type: 'view', name: '' }] })).toEqual([{ code: 'too_small', path: 'items.0.name' }]);
+    expect(issuesOf({ items: [{ type: 'view', name: 'notes_open', draftVersion: null }] }))
+      .toEqual([{ code: 'invalid_type', path: 'items.0.draftVersion' }]);
+    expect(issuesOf({ items: [{ type: 'view', name: 'notes_open', force: true }] }))
+      .toEqual([{ code: 'unrecognized_keys', path: 'items.0' }]);
+  });
+
+  it('declares exactly the three members the door reads', () => {
+    expect(Object.keys(PublishPackageDraftsRequestSchema.shape).sort()).toEqual(['backfill', 'items', 'message']);
   });
 });
 

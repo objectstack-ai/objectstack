@@ -3656,7 +3656,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 // went ahead and every history row recorded the default note,
                 // and the caller never learnt its note was ignored.
                 //
-                // ⛔ Only `message` is judged here. `backfill` keeps its one
+                // ⛔ Only `message` is judged here. `backfill`, like `items`, keeps its one
                 // refusal, the protocol's shape judgement below (same status,
                 // code and `issues[]` as before); parsing it here too would be a
                 // second judge with a second sentence. Unknown keys are not
@@ -3683,7 +3683,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                             handled: true,
                             response: deps.error(
                                 `Invalid publish-drafts body — ${located}. Nothing was published: the body is a JSON `
-                                + 'object, { "message"?: string, "backfill"?: [...] }; send one, or send no body to '
+                                + 'object, { "message"?: string, "items"?: [...], "backfill"?: [...] }; send one, or send no body to '
                                 + 'publish with the sentence naming the package as the note.',
                                 400,
                             ),
@@ -3721,6 +3721,8 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                         // its shape and what it names, and refuses the whole
                         // request before anything is published.
                         ...(body?.backfill !== undefined ? { backfill: body.backfill } : {}),
+                        // [#47009] …and so is the list of drafts to publish.
+                        ...(body?.items !== undefined ? { items: body.items } : {}),
                         // [#32656] The languages the findings' `userMessage` is
                         // composed in: the request's locale, then the workspace
                         // default, off THIS caller's execution context.
