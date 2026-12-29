@@ -39,7 +39,7 @@ const above = (n: number): number => Math.floor(n) + 1;
 
 /**
  * What the numbers go up by: the gap they have most often, the smaller of two
- * that are as frequent (10, 15, 20, 30, 40 go up by 10). With no gap to read,
+ * that are as frequent (10, 15, 20, 30, 40, 50 go up by 10). With no gap to read,
  * the roundness of the number says it: 10 for 10, 20 or 30, 100 for 100, else 1.
  */
 function usualStep(sorted: readonly number[]): number {
@@ -62,7 +62,7 @@ function usualStep(sorted: readonly number[]): number {
  */
 export function positionOfAdded(positions: readonly unknown[], own?: unknown): number {
   const sorted = numbersOf(positions);
-  const last = sorted.at(-1);
+  const last = sorted[sorted.length - 1];
   return last === undefined ? numberOf(own) ?? positions.length : withoutResidue(last + usualStep(sorted));
 }
 

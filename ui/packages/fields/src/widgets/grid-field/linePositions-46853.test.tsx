@@ -13,7 +13,7 @@
  * differs from that read, as a master-detail form does it.
  */
 import { describe, expect, it } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import type { GridFieldMetadata } from '@object-ui/types';
 import type { GridColumn, LineFieldAccess } from '../GridField.js';
@@ -144,7 +144,7 @@ describe('the position column people type in keeps their numbers', () => {
       if (name.startsWith('unordered')) grid.type('No.', 3, '5');
       grid.drag(from, to);
       expectKept(grid);
-      act(() => document.body.replaceChildren());
+      cleanup();
     }
   });
 
@@ -187,7 +187,7 @@ describe('the position column people type in keeps their numbers', () => {
       const grid = open(lines(10, 20, 30), { columns: [STEP, { ...NO, ...over }] });
       grid.remove(0);
       expect(grid.drawn()).toEqual([['B', 20], ['C', 30]]);
-      act(() => document.body.replaceChildren());
+      cleanup();
     }
   });
 });
@@ -213,7 +213,7 @@ describe('a grid in which nobody types the position numbers its lines itself, as
 
 describe('the rule', () => {
   it.each([
-    ['the gap there is most', [10, 15, 20, 30, 40], 50],
+    ['the gap there is most', [10, 15, 20, 30, 40, 50], 60],
     ['the smaller of two gaps', [10, 20, 40], 50],
     ['the highest number, wherever it stands', [10, 40, 20, 30], 50],
     ['one number: its round step', [30], 40],
