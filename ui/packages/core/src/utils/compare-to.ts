@@ -381,7 +381,13 @@ function bucketKeyAtOrdinal(ordinal: number, granularity: BucketGranularity): st
  * The rule is the one the dataset executor lines a dataset chart up by
  * (`alignedCompareBucketKey` in `dataset-executor.ts`): the n-th bucket of the
  * earlier window goes with the n-th of the current one, counted on the calendar,
- * and a year before with the same bucket a year on.
+ * and a year before with the bucket of the same date a year on.
+ *
+ * Date words are read a year earlier, and a window of theirs can start on another
+ * date there: this week, Monday 9 March 2026, was Monday 10 March 2025, and seven
+ * days ago is a day off once a 29 February lies between. Its days and weeks go
+ * n-th with n-th too, or days the comparison counted would have no place. A month
+ * and longer go with the same month a year on in every case.
  *
  * The answer reads one earlier key: the key it goes with; `undefined` when the
  * current window has no such bucket (29 January beside February), and the group is
@@ -397,8 +403,11 @@ export function comparedBucketPairing(
   now: Date = new Date(),
 ): ((earlierKey: unknown) => string | null | undefined) | undefined {
   const window = comparedPeriods(filter, now).get(field);
-  const earlier = window && (compareTo.kind === 'previousYear' ? windowYearBefore(window) : previousWindow(window.start, window.end));
+  // The window the comparison is counted in, as its query states it.
+  const earlier = window && (closedWindows(shiftFilterByCompareTo(filter, compareTo, now), now).get(field) ?? windowYearBefore(window));
   if (!window || !earlier) return undefined;
+  const sameDates = compareTo.kind === 'previousYear'
+    && (earlier.start === dayYearBefore(window.start) || (granularity !== 'day' && granularity !== 'week'));
   const first = bucketOrdinal(window.start, granularity);
   const last = bucketOrdinal(window.end, granularity);
   const steps = first - bucketOrdinal(earlier.start, granularity);
@@ -406,8 +415,8 @@ export function comparedBucketPairing(
     const day = typeof earlierKey === 'string' ? bucketKeyToCalendarRange(earlierKey, granularity)?.start : undefined;
     if (day === undefined) return null;
     // The year after a leap year has no 29 February.
-    if (compareTo.kind === 'previousYear' && granularity === 'day' && day.endsWith('-02-29')) return undefined;
-    const ordinal = compareTo.kind === 'previousYear'
+    if (sameDates && granularity === 'day' && day.endsWith('-02-29')) return undefined;
+    const ordinal = sameDates
       ? bucketOrdinal(dayYearAfter(day), granularity)
       : bucketOrdinal(day, granularity) + steps;
     return ordinal < first || ordinal > last ? undefined : bucketKeyAtOrdinal(ordinal, granularity);

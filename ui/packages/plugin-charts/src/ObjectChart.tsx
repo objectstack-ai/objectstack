@@ -1832,10 +1832,12 @@ export const ObjectChart = (props: ObjectChartProps) => {
         const comparedGroup = event.series === comparisonKey && groupByField
           ? drillableRows.find((row) => (row?.[`__raw_${groupByField}`] ?? row?.[groupByField]) === rawCategory)?.[COMPARED_GROUP_KEY]
           : undefined;
-        const categoryCondition = drillGroup?.granularity ? dateGroupCondition(comparedGroup ?? rawCategory, drillGroup)
+        const countedIn = comparedGroup ?? rawCategory;
+        const categoryCondition = drillGroup?.granularity ? dateGroupCondition(countedIn, drillGroup)
           : rawCategory === '' ? { $eq: '' } : undefined;
+        // An authored filter reads the group the clicked value was counted in too.
         setResolvedDrillFilter(categoryCondition
-          && computeDrillFilter(drillDown, event, { groupByField: drillField, categoryCondition }));
+          && computeDrillFilter(drillDown, { ...event, category: countedIn as any }, { groupByField: drillField, categoryCondition }));
         setDrillEvent(event);
       }
     : undefined;

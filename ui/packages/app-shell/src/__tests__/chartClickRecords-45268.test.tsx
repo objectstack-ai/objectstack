@@ -295,6 +295,14 @@ describe('a click on a bar of the comparison period (objectstack#45463)', () => 
     ]);
   });
 
+  it('reads the earlier date group in an authored filter that writes it into a longer text', async () => {
+    const month = { field: 'closed_on', dateGranularity: 'month' };
+    const authored = { drillDown: { filter: { closed_on: { $gte: '${event.category}-01' } } } };
+    expect(await bars(month, { kind: 'previousPeriod' }, during('month'), authored)).toEqual([
+      ['Feb 2026', 'd'], ['Feb 2026 × vs previous month', 'bc'],
+    ]);
+  });
+
   it('keeps the rest of the chart filter, and moves a period that an authored filter repeats', async () => {
     const authored = { drillDown: { filter: { ...during('month'), region: '${event.category}' } } };
     expect(await bars({ field: 'region' }, { kind: 'previousPeriod' }, { ...during('month'), stage: 'won' }, authored)).toEqual([

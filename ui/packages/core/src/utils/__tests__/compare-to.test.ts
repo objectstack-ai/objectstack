@@ -544,6 +544,28 @@ describe('comparedBucketPairing', () => {
     expect(pairs([...window] as [string, string], 'previousYear', granularity, [...earlier])).toEqual([...current]);
   });
 
+  // Date words are read a year earlier, and their window can start on another date there.
+  it.each([
+    // Thursday 12 March 2026: Monday 9 to Sunday 15 March, against Monday 10 to Sunday 16 March 2025.
+    ['day', 'current_week_start', 'current_week_end', '2026-03-12', ['2025-03-10', '2025-03-16'], ['2026-03-09', '2026-03-15']],
+    ['week', 'current_week_start', 'current_week_end', '2026-03-12', ['2025-W11'], ['2026-W11']],
+    // Monday 4 January 2027, in W01, against the week of Saturday 4 January 2026.
+    ['week', 'current_week_start', 'current_week_end', '2027-01-04', ['2026-W01'], ['2027-W01']],
+    ['day', 'last_week_start', 'last_week_end', '2026-03-12', ['2025-03-03', '2025-03-09'], ['2026-03-02', '2026-03-08']],
+    // From 24 February 2029, and from 25 February in 2028, which has a 29th.
+    ['day', '7_days_ago', 'today', '2029-03-03', ['2028-02-25', '2028-02-29', '2028-03-03'], ['2029-02-24', '2029-02-28', '2029-03-03']],
+    // The same window in both years: 29 February has no day to stand beside.
+    ['day', 'current_month_start', 'current_month_end', '2029-02-10', ['2028-02-28', '2028-02-29'], ['2029-02-28', undefined]],
+    // Monday 1 June 2026, against 26 May to 1 June 2025: June goes with June, never May.
+    ['month', 'current_week_start', 'current_week_end', '2026-06-01', ['2025-05', '2025-06'], [undefined, '2026-06']],
+  ] as const)('previousYear by %s, {%s} to {%s} on %s', (granularity, start, end, today, earlier, current) => {
+    const [year, month, day] = today.split('-').map(Number);
+    const pair = comparedBucketPairing(
+      { d: { $gte: `{${start}}`, $lte: `{${end}}` } }, { kind: 'previousYear' }, 'd', granularity, new Date(year, month - 1, day, 12),
+    )!;
+    expect(earlier.map(pair)).toEqual([...current]);
+  });
+
   it('answers null for a value that is no date group, which keeps its own key', () => {
     expect(pairs(['2026-03-01', '2026-03-31'], 'previousPeriod', 'month', [null, '', 'won', '2026-02-01'])).toEqual([null, null, null, null]);
   });

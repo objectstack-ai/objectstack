@@ -291,7 +291,7 @@ describe('ObjectChart — grouped by the compared date', () => {
     ]);
   });
 
-  it('CONTROL: grouped by another field, the groups keep their own keys', async () => {
+  it('CONTROL: grouped by the date itself, without day, week or month, the groups keep their own keys', async () => {
     expect(await rowsOf('month', [['2026-03', 5]], [['2026-02', 3]], 'close_date')).toEqual([
       ['2026-03', 5, undefined], ['2026-02', undefined, 3],
     ]);
