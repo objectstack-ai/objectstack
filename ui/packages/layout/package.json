@@ -64,7 +64,7 @@
     "page",
     "navigation"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "author": "ObjectStack Team <team@objectstack.ai>",
   "repository": {
     "type": "git",
@@ -82,6 +82,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

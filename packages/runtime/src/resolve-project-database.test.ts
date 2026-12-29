@@ -314,10 +314,15 @@ describe('resolveProjectDatabaseUrl — config-declared default datasource', () 
     expect(resolve(mysql).credentialDatasource).toBe('primary');
     expect(resolve({ driver: 'postgres', config: { url: 'postgres://app@db/crm' } }).credentialDatasource).toBe('primary');
 
+    // A url secret other than the login one leaves the login to the environment.
+    expect(resolve({ driver: 'mongodb', config: { url: 'mongodb://app@db/crm?proxyHost=p&proxyPassword=x' } }).credentialDatasource)
+      .toBe('primary');
+
     // A declared credential wins and never falls back to the environment.
     for (const declared of [
       { ...mysql, config: { url: 'mysql://app:inline@db/crm' } },
       { driver: 'postgres', config: { url: 'postgres://app@db/crm?password=inline' } },
+      { ...mysql, config: { url: 'mysql://app@db/crm?password1=inline' } },
       { ...mysql, external: { credentialsRef: 'sys_secret:1' } },
       { ...mysql, external: { connector: 'erp' } },
       // A file has no password.

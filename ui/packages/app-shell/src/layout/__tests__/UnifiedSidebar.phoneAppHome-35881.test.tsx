@@ -84,12 +84,6 @@ vi.mock('../../providers/MetadataProvider', () => ({
   useMetadata: () => ({ apps: appsFixture, objects: [] }),
 }));
 
-// objectstack#39878 — the workbench's ask-AI box is its own module, pinned in
-// the workbench home's suite; here it stands in by its test id.
-vi.mock('../../console/workbench/WorkbenchAskSlot', () => ({
-  WorkbenchAskSlot: () => <section data-testid="workbench-ask-slot" />,
-}));
-
 vi.mock('../../providers/ExpressionProvider', () => ({
   useExpressionContext: () => ({ evaluator: null }),
   evaluateVisibility: (expr: unknown) => expr !== false && expr !== 'false',
@@ -155,9 +149,11 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
 }));
 
 import { SidebarProvider } from '@object-ui/components';
-// `PhoneAppHome` now reaches the workbench's ask-AI box, whose module graph
-// loads the linter lazily; pay that load during collection, not inside a case.
+// The sidebar's module graph loads the linter lazily; pay that load during
+// collection, not inside a case.
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/spec/kernel';
 import { UnifiedSidebar } from '../UnifiedSidebar';
 import { PhoneAppHome, PhoneAppHomeSlotProvider } from '../PhoneAppHome';
 
@@ -242,34 +238,5 @@ describe('the phone app home is the app\'s whole menu (objectstack#35881)', () =
   it('CONTROL — with no app home on the page, the sidebar draws its menu nowhere else', () => {
     renderHome({ withPage: false });
     expect(screen.queryByTestId('phone-app-home-nav')).toBeNull();
-  });
-});
-
-describe('the workbench\'s phone home draws the ask-AI box above its menu (objectstack#39878)', () => {
-  function renderAppHome(basePath: string) {
-    appsFixture = [SALES, WORKBENCH];
-    return render(
-      <MemoryRouter initialEntries={[basePath]}>
-        <PhoneAppHomeSlotProvider>
-          <PhoneAppHome basePath={basePath} />
-        </PhoneAppHomeSlotProvider>
-      </MemoryRouter>,
-    );
-  }
-
-  it('at the workbench\'s address, by package id or by name, the box sits above the menu', () => {
-    for (const basePath of ['/apps/com.objectstack.workbench', '/apps/workbench']) {
-      renderAppHome(basePath);
-      const box = screen.getByTestId('workbench-ask-slot');
-      const menu = screen.getByTestId('phone-app-home-menu');
-      expect(box.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      cleanup();
-    }
-  });
-
-  it('CONTROL — another app\'s phone home draws no box', () => {
-    renderAppHome('/apps/sales');
-    expect(screen.getByTestId('phone-app-home-menu')).toBeInTheDocument();
-    expect(screen.queryByTestId('workbench-ask-slot')).toBeNull();
   });
 });

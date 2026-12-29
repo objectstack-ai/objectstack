@@ -2,7 +2,7 @@
  * ObjectUI — a save that may be sent twice
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  *
  * What a form and its data source share about a save whose answer can be lost

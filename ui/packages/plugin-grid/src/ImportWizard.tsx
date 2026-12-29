@@ -1,6 +1,6 @@
 /**
  * ObjectUI – Copyright (c) 2024-present ObjectStack Inc.
- * Licensed under MIT. Phase 15 L1: CSV/Excel Import Wizard
+ * Licensed under the Apache-2.0 license. Phase 15 L1: CSV/Excel Import Wizard
  */
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
