@@ -1784,6 +1784,7 @@
     "api/PackageSummary:manifest",
     "api/PackageSummary:source",
     "api/PackageSummary:status",
+    "api/PackageSummary:syncedTypes",
     "api/PackageSummary:uninstallable",
     "api/PackageSummary:writable",
     "api/PackageSummaryManifest:dependencies",

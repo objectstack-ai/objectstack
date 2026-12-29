@@ -18,7 +18,7 @@
 
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronRight, Layers, LayoutGrid } from 'lucide-react';
+import { ChevronRight, LayoutGrid } from 'lucide-react';
 import {
   SidebarMenuAction,
   SidebarMenuButton,
@@ -39,6 +39,7 @@ import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { appSwitcherOrder } from '../console/workbenchApp.js';
 import { useWorkbenchAddAppsKind } from '../console/workbench/WorkbenchAppDock.js';
 import { WorkbenchAllAppsPanel } from '../console/workbench/WorkbenchAllAppsPanel.js';
+import { ObjectOsMark } from '../chrome/ObjectOsMark.js';
 import { AppMark } from './AppMark.js';
 import { MenuAppAreas, useAreaLabel, type AreasOf } from './MenuAppAreas.js';
 import { useAppOpenings } from './useAppOpenings.js';
@@ -53,12 +54,7 @@ export function HomeMenuHead() {
       {logoUrl ? (
         <img src={logoUrl} alt="" className="size-[22px] shrink-0 object-contain" />
       ) : (
-        <span
-          className="flex size-[22px] shrink-0 items-center justify-center rounded-[5px] bg-primary text-primary-foreground"
-          aria-hidden
-        >
-          <Layers className="size-3.5" />
-        </span>
+        <ObjectOsMark variant="small" className="size-[22px]" />
       )}
       <span className="min-w-0 truncate text-sm font-semibold text-sidebar-foreground" title={productName}>
         {productName}

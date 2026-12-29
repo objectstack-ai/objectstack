@@ -21,6 +21,7 @@ import { z } from 'zod';
  * Tracks the lifecycle of a flow execution instance.
  */
 import { lazySchema } from '../shared/lazy-schema';
+import { ErrorCode } from '../api/error-code-ledger.zod';
 import { DroppedFieldsEventSchema } from '../data/data-engine.zod';
 export const ExecutionStatus = z.enum([
   'pending',     // Queued, not yet started
@@ -156,6 +157,47 @@ export const ExecutionStepSkipReasonSchema = lazySchema(() => z.object({
 export type ExecutionStepSkipReason = z.input<typeof ExecutionStepSkipReasonSchema>;
 
 /**
+ * Records of one object that a flow's steps were given and the platform
+ * refused to store, where the run went on: the element of
+ * `AutomationResult.refusedWrites` and of a step's `refusedWrites`.
+ *
+ * Three rules for the numbers: `refused` is at least 1; `written + refused`
+ * is at most `total` (less only when a fault stopped a step midway, so the
+ * rest was never settled); and a step that ran again counts each time, as a
+ * run summary's `acted` does.
+ *
+ * `first` holds the `code` and `message` a FAILED run answers as
+ * `innerRefusal` (`FlowInnerRefusalSchema`, `api/automation-api.zod.ts`) and,
+ * beside them, the text its producer marked for an end user. It is declared
+ * here and not by reference on purpose: that schema is a member of every flow
+ * door's failure details, whose key set is ruled (B′ on #24914), and it does
+ * not grow with this one.
+ */
+export const FlowRefusedWritesSchema = lazySchema(() => z.object({
+  object: z.string().describe('Object the records were for'),
+  total: z.number().int().min(1).describe(
+    'Records the steps were given for this object. A step that ran more than once counts each time',
+  ),
+  written: z.number().int().min(0).describe('Records stored. For `create_record` this is the step\'s own `created`'),
+  refused: z.number().int().min(1).describe('Records refused, at least 1. `written + refused` is at most `total`'),
+  first: z.object({
+    code: ErrorCode.describe(
+      'The refusal\'s code in its wire spelling, the one a record save of the same write answers in '
+      + '`error.code` (e.g. `UNIQUE_VIOLATION`)',
+    ),
+    message: z.string().describe('The refusal\'s own diagnostic text, verbatim, without a node or operation prefix'),
+    userMessage: z.string().optional().describe(
+      'The text the refusal\'s producer marked for an end user, verbatim. Absent when it marked none; '
+      + 'where present, show it in place of `message`',
+    ),
+  }).optional().describe(
+    'The first refusal of this object that carries a code. Absent when none does (a hook that crashed, for '
+    + 'instance); never made up from a message text',
+  ),
+}));
+export type FlowRefusedWrites = z.input<typeof FlowRefusedWritesSchema>;
+
+/**
  * Execution Step Log Entry
  * Records the result of executing a single node in the flow graph.
  */
@@ -219,6 +261,11 @@ export const ExecutionStepLogSchema = lazySchema(() => z.object({
     .describe('Advisory warnings from the node executor. A `success` step may carry them — e.g. a write whose requested fields the data engine legally stripped — so a step that partially did not land never reads as a clean success. Absent when the executor raised none'),
   droppedFields: z.array(DroppedFieldsEventSchema).optional()
     .describe('The data engine\'s own drop events behind those warnings: which caller-supplied fields of which object the write did not store, and why. Absent when the step dropped nothing'),
+  // The records this step was given and the platform refused, when the step
+  // reports a refusal as a result: the per-step source the run's terminal
+  // answer (`AutomationResult.refusedWrites`) is folded from.
+  refusedWrites: z.array(FlowRefusedWritesSchema).optional()
+    .describe('The records this step was given and the platform refused to store, one entry per object: a `create_record` step with a list that goes on past a refused record, or a `subflow` or `map` step whose child runs did. A step that failed on a refusal says so in `error` instead. Absent when no record was refused'),
   // [ADR-0162 Execution item 8] The child runs a delegating step started, so a
   // reader of one run can follow its log to the runs of its tree: a child's
   // own log is a row of its own, and nothing else on the parent's log names it
@@ -600,6 +647,7 @@ export type ConcurrencyPolicy = z.input<typeof ConcurrencyPolicySchema>;
 // Type Exports
 // ==========================================
 
+export type FlowRefusedWritesParsed = z.infer<typeof FlowRefusedWritesSchema>;
 export type ExecutionStepLogParsed = z.infer<typeof ExecutionStepLogSchema>;
 export type ExecutionLogParsed = z.infer<typeof ExecutionLogSchema>;
 export type FlowRunSummaryParsed = z.infer<typeof FlowRunSummarySchema>;

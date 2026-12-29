@@ -2565,7 +2565,7 @@ const STEP18_RATIONALE: readonly RationaleFragment[] = [
       + 'enforce-or-remove; the spec half of objectui\'s own retirement of the override). The console '
       + 'stopped reading the '
       + 'authored override: the field its line grid stamps with each line\'s position on '
-      + 'drag-reorder is derived from the child object — its first field named `position`, '
+      + 'drag-reorder is derived from the child object — its first number field named `position`, '
       + '`sort_order`, `sequence`, `line_no`, `line_number` or `sort` — and the pinned console had '
       + 'crossed that change while the spec still declared the key, so an authored value published '
       + 'green and was dropped. A retiredKey tombstone on the strict detail entry with one D2 '

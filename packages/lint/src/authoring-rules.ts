@@ -552,12 +552,15 @@ export interface AuthoringRuleContext {
    * host's whole collection before the package-closure narrowing: with
    * `packageScope`, it tells an object nobody installed from one the package
    * does not declare. Set by the runtime publish gate on a `page` or
-   * `object_extension` write under a closure only; ABSENT everywhere else. Read
+   * `object_extension` write under a closure, and on every `object` write; the
+   * objects the same install or copy writes are in it (`plannedObjectNames`).
+   * ABSENT everywhere else. Read
    * through the reference-integrity suite, by `validatePageObjectBindings`,
    * which on a record page leaves a related list and a reference rail entry on
    * an object nobody installed alone, as the Console leaves them out there, and
    * by `validateObjectReferences`, which refuses a field of the written
-   * extension that points at an object nobody installed (#46695).
+   * extension or object that points at an object nobody installed (#46695,
+   * #46730).
    */
   deploymentObjectNames?: ReadonlySet<string>;
   /**
@@ -568,6 +571,14 @@ export interface AuthoringRuleContext {
    * is not judged again.
    */
   liveObjectExtension?: StoredObjectExtension;
+  /**
+   * [#46730] Set by the runtime gate on an `object` write only: the name of the
+   * written object and, where there is one, the object as served today, which
+   * the write replaces. Read by `validateObjectReferences`, which judges the
+   * targets of that object's fields and leaves a field alone that already
+   * points at the same object.
+   */
+  writtenObject?: { readonly name: string; readonly live?: { readonly fields?: unknown } };
   /**
    * [#25234] The deployment's membership-key owners: the keys the registered
    * `rls-membership-resolver` declares (`IRlsMembershipResolver.keys`, empty

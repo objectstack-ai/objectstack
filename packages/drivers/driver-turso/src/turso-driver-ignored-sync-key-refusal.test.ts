@@ -118,7 +118,7 @@ describe('`sync` with no `syncUrl` — refused at construction, in every mode', 
 
 describe('CONTROLS — what the refusals must leave accepted', () => {
   it('a forced remote mode with no syncUrl constructs, connects, and reports sync as off', async () => {
-    const client = { close() {} };
+    const client = { execute: async () => ({ columns: [], rows: [] }), close() {} };
     const driver = new TursoDriver({ url: REMOTE, mode: 'remote', client: client as never });
 
     expect(driver.transportMode).toBe('remote');

@@ -238,19 +238,25 @@ export function useAppShellBranding(branding?: AppShellBranding, title?: string)
     // that case restores nothing either.
     //
     // The capture reads the ATTRIBUTE, not the `link.href` property: the
-    // property is the URL resolved against the document, so an icon link that
-    // ships `href=""` (the console's does, until an operator favicon is
-    // configured) would read back as the page's own URL and be "restored" to a
-    // value it never had. `null` means the attribute was absent, and the
+    // property is the URL resolved against the document, so a relative
+    // one (the console's own icon) would be "restored" as an absolute URL, and
+    // an empty one as the page's own. `null` means the attribute was absent, and the
     // cleanup removes it rather than inventing an empty one.
+    //
+    // `type` states the format of the icon that was there, not of the app's,
+    // whose format is not known here: a browser may skip an icon whose stated
+    // type it does not support. So it is absent while the app's icon stands.
     let faviconLink: HTMLLinkElement | null = null;
     let previousFaviconHref: string | null = null;
+    let previousFaviconType: string | null = null;
     if (branding?.favicon) {
       const link = document.querySelector<HTMLLinkElement>('#favicon')
         || document.querySelector<HTMLLinkElement>('link[rel="icon"]');
       if (link) {
         faviconLink = link;
         previousFaviconHref = link.getAttribute('href');
+        previousFaviconType = link.getAttribute('type');
+        link.removeAttribute('type');
         link.href = branding.favicon;
       }
     }
@@ -274,6 +280,9 @@ export function useAppShellBranding(branding?: AppShellBranding, title?: string)
           faviconLink.removeAttribute('href');
         } else {
           faviconLink.setAttribute('href', previousFaviconHref);
+        }
+        if (previousFaviconType !== null) {
+          faviconLink.setAttribute('type', previousFaviconType);
         }
       }
       root.style.removeProperty('--brand-primary');
