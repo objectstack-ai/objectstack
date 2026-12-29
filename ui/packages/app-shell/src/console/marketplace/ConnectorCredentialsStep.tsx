@@ -21,6 +21,10 @@
  * Where the listing cannot be read (a walled tenancy posture, a runtime
  * without the door) the step draws no inputs: `fallbackNote`, the install
  * door's own sentence when it sent one, says where the credentials go instead.
+ *
+ * Its strings are the Setup page's, in the lazy `settings-pages` i18n namespace,
+ * not the marketplace's: the part that has a credential to ask for renders under
+ * its own `I18nNamespaceGate`, so an install that needs none fetches no catalogue.
  */
 
 import { useEffect, useState } from 'react';
@@ -28,7 +32,9 @@ import { Link } from 'react-router-dom';
 import { KeyRound } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useSettingsPagesNamespace } from '@object-ui/i18n/namespaces/settings-pages';
 import type { ConnectorCredentialRef } from '@objectstack/spec/contracts';
+import { I18nNamespaceGate } from '../../components/I18nNamespaceGate.js';
 import { CredentialValueForm } from '../../views/setup/CredentialValueForm.js';
 import {
   connectorCredentialsPagePath,
@@ -52,7 +58,6 @@ type StepRead =
 type Outcome = 'set' | 'skipped';
 
 export function ConnectorCredentialsStep({ packageId, fallbackNote, className }: ConnectorCredentialsStepProps) {
-  const { t } = useObjectTranslation();
   // Both are kept with the package they belong to, so a step handed another
   // package reads as still reading, with nothing done, until its own listing lands.
   const [stored, setStored] = useState<{ packageId: string; read: StepRead } | null>(null);
@@ -101,9 +106,42 @@ export function ConnectorCredentialsStep({ packageId, fallbackNote, className }:
       : cur));
   };
 
-  const open = read.refs.filter((r) => outcomes[r.ref] === undefined);
-  const set = read.refs.filter((r) => outcomes[r.ref] === 'set');
-  const skipped = read.refs.filter((r) => outcomes[r.ref] === 'skipped');
+  return (
+    <CredentialsStepBody
+      packageId={packageId}
+      refs={read.refs}
+      outcomes={outcomes}
+      onWritten={onWritten}
+      onSkip={(ref) => settle(ref, 'skipped')}
+      className={className}
+    />
+  );
+}
+
+interface CredentialsStepProps {
+  packageId: string;
+  refs: ConnectorCredentialRef[];
+  outcomes: Record<string, Outcome>;
+  onWritten: (entry: ConnectorCredentialRef) => void;
+  onSkip: (ref: string) => void;
+  className?: string;
+}
+
+/** The step once it has a credential to ask for: its words first, then the inputs. */
+function CredentialsStepBody(props: CredentialsStepProps) {
+  const settingsPagesNamespace = useSettingsPagesNamespace();
+  return (
+    <I18nNamespaceGate name="settings-pages" namespace={settingsPagesNamespace} className={`p-0 sm:p-0 ${props.className ?? ''}`}>
+      <CredentialsStepSection {...props} />
+    </I18nNamespaceGate>
+  );
+}
+
+function CredentialsStepSection({ packageId, refs, outcomes, onWritten, onSkip, className }: CredentialsStepProps) {
+  const { t } = useObjectTranslation();
+  const open = refs.filter((r) => outcomes[r.ref] === undefined);
+  const set = refs.filter((r) => outcomes[r.ref] === 'set');
+  const skipped = refs.filter((r) => outcomes[r.ref] === 'skipped');
   const pagePath = connectorCredentialsPagePath();
 
   return (
@@ -146,7 +184,7 @@ export function ConnectorCredentialsStep({ packageId, fallbackNote, className }:
                     type="button"
                     size="sm"
                     variant="ghost"
-                    onClick={() => settle(entry.ref, 'skipped')}
+                    onClick={() => onSkip(entry.ref)}
                   >
                     {t('connectorCredentials.skip', { defaultValue: 'Skip for now' })}
                   </Button>
