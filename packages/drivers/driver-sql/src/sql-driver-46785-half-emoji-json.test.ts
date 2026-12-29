@@ -15,6 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { postgresStoredJsonbSql } from '@objectstack/core';
 import { SqlDriver } from './sql-driver.js';
+import { predicateValueRefusal } from './sql-driver-value-refusal.js';
 import { DIALECT_CELLS, declareDialectCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 
 const T = 'os46785_json';
@@ -72,6 +73,37 @@ for (const cell of DIALECT_CELLS) {
       it('matches a whole emoji, and a backslash followed by ud83d as plain characters', async () => {
         expect(await ids({ where: { labels: { $contains: `${HIGH}${LOW}` } } })).toEqual(['r3']);
         expect(await ids({ where: { labels: { $contains: SPELLED } } })).toEqual(['r3']);
+      });
+
+      it('refuses a filter value that holds a half where the database cannot read one, and finds no record on SQLite', async () => {
+        const refused = { code: 'INVALID_FILTER', status: 400 };
+        for (const field of ['labels', 'extra']) {
+          for (const half of [`cut${HIGH}`, `${LOW}x`, `${HIGH}${HIGH}`, `"'\\${HIGH}`]) {
+            const contains = { [field]: { $contains: half } };
+            if (c.id === 'sqlite') {
+              expect(await ids({ where: contains })).toEqual([]);
+              continue;
+            }
+            for (const where of [contains, { [field]: { $notContains: half } }, { $or: [{ [field]: { $contains: 'x' } }, contains] }]) {
+              const label = JSON.stringify(where);
+              await expect(driver.find(T, { where } as never), label).rejects.toMatchObject(refused);
+              await expect(driver.count(T, { where } as never), label).rejects.toMatchObject(refused);
+              await expect(driver.updateMany(T, { where } as never, { rank: 9 }), label).rejects.toMatchObject(refused);
+            }
+          }
+        }
+      });
+
+      it.runIf(c.id !== 'sqlite')('a stored text that holds a half stays a fault, whatever else it and the filter spell', async () => {
+        const knex = driver.getKnex();
+        const stored = JSON.stringify(["unnamed portal parameter $1 = '...'", `JSON_CONTAINS(\`x\`, '["${HIGH}"]')`, HIGH]);
+        await knex.raw('create temporary table os46785_text as select ? as txt', [stored]);
+        const read = c.id === 'mysql'
+          ? knex.raw('select * from os46785_text where JSON_CONTAINS(`txt`, ?) and txt = ?', [`["${HIGH}${LOW}","\\\\ud83d"]`, stored])
+          : knex.raw('select * from os46785_text where cast(txt as jsonb) @> ?::jsonb and txt = ?', ['["x"]', stored]);
+        const fault = await read.then(() => undefined, (e: { code: string }) => e);
+        expect(fault?.code).toBe(c.id === 'mysql' ? 'ER_INVALID_JSON_TEXT_IN_PARAM' : '22P02');
+        expect(predicateValueRefusal(fault)).toBeUndefined();
       });
 
       it('answers every read of the field as it does without that row', async () => {

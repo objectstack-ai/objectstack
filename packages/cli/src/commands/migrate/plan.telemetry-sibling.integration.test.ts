@@ -1,5 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 80 — spawns the real producer once per single-cause fixture: two serving boots (development with the sibling on, and the no-sibling control) and five spawns of the source CLI (plan and apply after the development boot; the control plan, and the plan with the sibling on, after the control boot), every one a distinct triple; slowest CI reading 62.26 s (run 41217827347) of the five scheduled CI runs 41199450735, 41217827347, 41237094739, 41255489006, 41271604267, x 1.25, rounded up
+// test-budget: 80 — spawns the real producer once per single-cause fixture: two serving boots (development with the sibling on, and the no-sibling control) and six spawns of the source CLI (plan and apply after the development boot, and the plan's text once the new day's table is missing; the control plan, and the plan with the sibling on, after the control boot), every one a distinct triple; slowest CI reading 62.26 s (run 41217827347) of the five scheduled CI runs 41199450735, 41217827347, 41237094739, 41255489006, 41271604267, x 1.25, rounded up
 
 import { describe, it, expect, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
@@ -150,11 +150,11 @@ function serveBoot(f: Fixture, extra: NodeJS.ProcessEnv = {}): string {
 /** The message an assertion on what the boot provisioned carries, so its failure names the boot's own account. */
 const afterBoot = (bootOutput: string, what: string): string => `${what}\n${bootOutput}`;
 
-function command(f: Fixture, argv: string[], extra: NodeJS.ProcessEnv = {}): { exit: number | null; payload: any } {
+function command(f: Fixture, argv: string[], extra: NodeJS.ProcessEnv = {}): { exit: number | null; payload: any; text: string } {
   const run = spawnSync(process.execPath, [RUN_DEV, 'migrate', ...argv], { cwd: f.dir, env: childEnv(f, extra), encoding: 'utf8', timeout: 240_000 });
   let payload: any;
   try { payload = JSON.parse(run.stdout); } catch { payload = { unparsed: `${run.stdout}\n${run.stderr}`.slice(-800) }; }
-  return { exit: run.status, payload };
+  return { exit: run.status, payload, text: run.stdout };
 }
 
 /** A database's tables, a rotation shard read as its object. */
@@ -230,6 +230,16 @@ describe('os migrate plan / apply plan each object against the database it lives
     // No orphan in the primary, and nothing moved in either database.
     expect(tables(f.primary)).toEqual(primaryTables);
     expect({ primary: state(f.primary), sibling: state(f.sibling) }).toEqual(before);
+
+    // [#46405] Just after 00:00 UTC: the read view is there, the new day's table is not.
+    const day = new Database(f.sibling);
+    try {
+      const { name } = day.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'sys_activity\\_\\_r%' ESCAPE '\\'").get() as { name: string };
+      day.exec(`DROP TABLE ${name}`);
+    } finally { day.close(); }
+    const midnight = command(f, ['plan'], siblingOn(f));
+    expect(midnight.exit, midnight.text.slice(-800)).toBe(0);
+    expect(midnight.text).toMatch(/sys_activity \[create_table, \d+ column\(s\)\]\n +Kept as one table per day\. A running server creates/);
   }, CASE_TIMEOUT_MS);
 
   it('the control — a deployment with no sibling plans as it did; with the sibling on, an absent one is planned and not created', () => {
