@@ -749,6 +749,29 @@ const CHART_TYPE_MAP: Record<string, string> = {
 export { chartConfigPresentation } from '@object-ui/core';
 
 /**
+ * The frame of a dataset table or cross-tab (objectstack#46818). The rows
+ * scroll in the inner box, so the refresh bar on the frame stays in view, and
+ * the header and total rows stick to the box's edges. The box is only as tall
+ * as its host lets it be: `DashboardRenderer` gives the tile the height its
+ * `layout.h` names. `data-dataset-table` is what that host's tile body looks for
+ * to drop its padding. Paper cannot scroll, so there the box opens, the sticky
+ * rows go back to their place, and every row prints.
+ */
+const TABLE_FRAME_CLASS = 'relative flex h-full min-h-0 w-full flex-col print:block';
+const TABLE_SCROLLER_CLASS =
+  'min-h-0 w-full flex-auto overflow-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring print:overflow-visible';
+/** Every cell pads itself; the outer cells take a little more, as the table runs to the card's edge. */
+const TABLE_CLASS = 'w-full text-xs [&_tr>*:first-child]:ps-3 [&_tr>*:last-child]:pe-3';
+/**
+ * A stuck row needs an opaque ground, or the rows under it show through, and a
+ * line of its own: a collapsed table border scrolls away with its row.
+ */
+const TABLE_HEAD_CLASS =
+  'sticky top-0 z-10 bg-card after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border print:static print:after:hidden';
+const TABLE_TOTAL_CLASS =
+  'sticky bottom-0 z-10 bg-card after:pointer-events-none after:absolute after:inset-x-0 after:top-0 after:h-px after:bg-border print:static print:after:hidden';
+
+/**
  * A dataset-bound widget: a metric tile, a table / pivot, or a chart, drawn
  * from one dataset query.
  *
@@ -1473,6 +1496,12 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
   // below stay, and this bar marks the refresh. Each data branch's root is
   // positioned, so the bar anchors to the tile's top edge.
   const refreshBar = <RefreshIndicator active={!!state.refreshing} ariaLabel={tt('dashboard.refreshing', 'Refreshing…')} />;
+  // The keyboard scrolls a table's rows, and a screen reader names the area it
+  // scrolls after the tile (objectstack#46818).
+  const tableScrollerProps = {
+    tabIndex: 0,
+    ...(typeof widget?.title === 'string' && widget.title ? { role: 'region', 'aria-label': widget.title } : {}),
+  };
   // A metric (single value) over an empty dataset is 0, not an empty state —
   // the latter reads as broken for KPIs like "Total Books" on a fresh app.
   // Charts and tables keep the empty state (there is genuinely nothing to
@@ -1926,7 +1955,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
       // per-window header to qualify, which is exactly what stacking traded.
       const compareCaption = comparedValues.length > 0 ? (
         <caption
-          className="px-2 pb-1 text-start text-[10px] font-normal text-muted-foreground"
+          className="px-3 py-1 text-start text-[10px] font-normal text-muted-foreground"
           data-testid="matrix-compare-caption"
         >
           {compareLabel}
@@ -1947,11 +1976,12 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
       const showTotalRow = colTotalById.size > 0;
       const totalLabel = tt('dashboard.total', 'Total');
       return (
-        <div className="relative h-full w-full overflow-auto p-1" data-testid="dataset-matrix">{refreshBar}
-          <table className="w-full text-xs">
+        <div className={TABLE_FRAME_CLASS} data-dataset-table="" data-testid="dataset-matrix">{refreshBar}
+          <div className={TABLE_SCROLLER_CLASS} data-testid="dataset-table-scroller" {...tableScrollerProps}>
+          <table className={TABLE_CLASS}>
             {compareCaption}
-            <thead className="bg-muted/40">
-              <tr>
+            <thead className={TABLE_HEAD_CLASS}>
+              <tr className="bg-muted/40">
                 {rowDims.map((d) => (
                   <th key={d} className="px-2 py-1.5 text-start font-medium whitespace-nowrap">{headerLabel(d)}</th>
                 ))}
@@ -2001,7 +2031,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
                 </tr>
               ))}
               {showTotalRow && (
-                <tr className="border-t bg-muted/30 font-medium" data-testid="matrix-total-row">
+                <tr className={cn('border-t font-medium [&>td]:bg-muted/30', TABLE_TOTAL_CLASS)} data-testid="matrix-total-row">
                   {rowDims.length > 0 && (
                     <td colSpan={rowDims.length} className="px-2 py-1 whitespace-nowrap">{totalLabel}</td>
                   )}
@@ -2024,6 +2054,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
               )}
             </tbody>
           </table>
+          </div>
           {drillDrawer}
         </div>
       );
@@ -2189,10 +2220,11 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
     };
 
     return (
-      <div className="relative h-full w-full overflow-auto p-1">{refreshBar}
-        <table className="w-full text-xs">
-          <thead className="bg-muted/40">
-            <tr>
+      <div className={TABLE_FRAME_CLASS} data-dataset-table="">{refreshBar}
+        <div className={TABLE_SCROLLER_CLASS} data-testid="dataset-table-scroller" {...tableScrollerProps}>
+        <table className={TABLE_CLASS}>
+          <thead className={TABLE_HEAD_CLASS}>
+            <tr className="bg-muted/40">
               {columns.map((c) => {
                 const numeric = numericColumns.has(c);
                 return (
@@ -2280,8 +2312,8 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
               pairing `openDrill` depends on. It carries no click handler and
               no `dataset-drill-row` id, so it drills nowhere. */}
           {totalsRow && (
-            <tfoot className="bg-muted/30">
-              <tr className="border-t font-medium" data-testid="dataset-table-total-row">
+            <tfoot className={TABLE_TOTAL_CLASS}>
+              <tr className="border-t bg-muted/30 font-medium" data-testid="dataset-table-total-row">
                 {/* One label cell spanning the dimension columns. The footer
                     renders only under `wantsFlatTotals`, which requires a
                     dimension (a dimensionless table's one row IS the total,
@@ -2309,6 +2341,7 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
             </tfoot>
           )}
         </table>
+        </div>
         {drillDrawer}
       </div>
     );

@@ -257,6 +257,23 @@ const zhHant = {
     linkRemoved: "已移除 {{person}} 的 Slack 關聯。",
     cancel: "取消",
   },
+  aiModelStatus: {
+    summary: '構建 / 提問使用 {{conversational}}（{{conversationalSource}}）；結構化使用 {{structured}}（{{structuredSource}}）。',
+    summaryRouting: '路由策略：免費方案 → {{free}}，付費方案 → {{paid}}。',
+    modelUnknown: '未知',
+    sourceUnknown: '配接器未上報',
+    rowConversational: 'Build / Ask 模型',
+    rowStructured: '結構化（藍圖 / 種子）',
+    rowReasoning: '推理強度',
+    readFailed: '無法讀取有效 AI 模型。本系統可能未執行 AI 服務，或你沒有 ai:read 權限。',
+    readFailedWithStatus: '無法讀取有效 AI 模型（HTTP {{status}}）。本系統可能未執行 AI 服務，或你沒有 ai:read 權限。',
+    overridesInEffect: '生效的 env 覆蓋：',
+    noOverrides: '無 —— 跑的是部署程式碼的預設值。',
+    adapter: '配接器：',
+    sourceCodeDefault: '程式碼預設（無 env 覆蓋）',
+    sourceInherits: '與 build/ask 相同',
+    sourcePinned: '被 {{source}} 釘住',
+  },
 };
 
 export default zhHant;

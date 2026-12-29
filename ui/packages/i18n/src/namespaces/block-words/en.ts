@@ -106,6 +106,10 @@ const en = {
     sameName_one: '{{count}} file has the same name as an attachment',
     sameName_other: '{{count}} files have the same name as an attachment',
   },
+  recordReadBasis: {
+    // The line under a record's header where only a pending approval step opens it to its reader.
+    approvalStep: 'This record is open to you only while your approval is pending. You can read it and decide.',
+  },
 };
 
 export default en;

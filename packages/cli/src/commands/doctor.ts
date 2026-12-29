@@ -33,6 +33,12 @@ import {
   type GlobalUniqueFinding,
   isGroupPostureRequest,
   REQUESTABLE_TENANCY_POSTURES,
+  CONNECTOR_ENV_CREDENTIALS_ENV,
+  type ConnectorCredentialUse,
+  connectorEnvCredentialListProblems,
+  readConnectorEnvCredentialList,
+  unlistedConnectorEnvCredentialMessage,
+  unlistedConnectorEnvCredentials,
 } from '@objectstack/types';
 // The posture vocabulary, read from the package that DEFINES it (#5382) — the
 // fix list below enumerates the accepted values, and a second literal list
@@ -127,6 +133,7 @@ export const DOCTOR_ENV_INPUTS = [
   'OS_TENANCY_POSTURE',
   'OS_MULTI_ORG_ENABLED',
   SCHEDULED_WORK_ENV,
+  CONNECTOR_ENV_CREDENTIALS_ENV,
   // [#30217] Where the installed-package ledger lives: `<OS_HOME>/installed-packages`
   // when set (`readInstalledPackageEntries`).
   'OS_HOME',
@@ -406,6 +413,45 @@ export function scheduledWorkCheck(reading: DotenvReading): HealthCheckResult {
         + '      switch and runs either way.\n'
         + `      ${envSourceSentence(reading, provenance)}`,
   };
+}
+
+/** The credential references the declarative connectors of `connectors` name, each with the connectors naming it. */
+function connectorCredentialUses(connectors: readonly unknown[]): ConnectorCredentialUse[] {
+  const uses = new Map<string, Set<string>>();
+  for (const connector of connectors) {
+    const { name, auth } = (connector ?? {}) as { name?: unknown; auth?: Record<string, unknown> | null };
+    if (typeof name !== 'string' || !auth || typeof auth !== 'object') continue;
+    for (const ref of [auth.credentialRef, auth.vendorPublicKeyRef]) {
+      if (typeof ref === 'string' && ref !== '') uses.set(ref, (uses.get(ref) ?? new Set<string>()).add(name));
+    }
+  }
+  return [...uses].map(([ref, names]) => ({ ref, connectors: [...names] }));
+}
+
+/**
+ * What the operator has to list on `OS_CONNECTOR_ENV_CREDENTIALS`: one warning
+ * row per environment variable that is set, that one of `connectors` names, and
+ * that is not listed, so the connector does not read it. Read through the
+ * `.env*` cascade, as `os serve` reads it. The row names the variable, never its
+ * value. A connector stored in the database is not seen here; the server's log
+ * names those.
+ */
+export function connectorEnvCredentialChecks(reading: DotenvReading, connectors: readonly unknown[]): HealthCheckResult[] {
+  return withDotenvOverlay(reading, () => {
+    const list = readConnectorEnvCredentialList();
+    const unlisted = unlistedConnectorEnvCredentials(connectorCredentialUses(connectors));
+    return unlisted.map((use) => ({
+      name: 'Connector credentials',
+      status: 'warning' as const,
+      message: unlistedConnectorEnvCredentialMessage(use, list, unlisted),
+    }));
+  });
+}
+
+/** What is wrong with `OS_CONNECTOR_ENV_CREDENTIALS` itself, one warning row each. */
+export function connectorEnvCredentialListChecks(reading: DotenvReading): HealthCheckResult[] {
+  return withDotenvOverlay(reading, () => connectorEnvCredentialListProblems(readConnectorEnvCredentialList()))
+    .map((message) => ({ name: 'Connector credentials', status: 'warning' as const, message }));
 }
 
 /**
@@ -2489,6 +2535,13 @@ export default class Doctor extends Command {
     results.push(...installedPackageLedgerChecks(ledgerReading));
     results.push(...installedPackageReservedMarkerChecks(ledgerReading.entries));
 
+    results.push(...connectorEnvCredentialListChecks(dotenvReading));
+    // The connectors whose server variables are judged below, in one report so
+    // its line to write is whole: the installed packages' here, the project's own
+    // added once its config is loaded.
+    const namedConnectors: unknown[] = ledgerReading.entries
+      .flatMap((entry: any) => (Array.isArray(entry?.manifest?.connectors) ? entry.manifest.connectors : []));
+
     // Display environment results
     let hasErrors = false;
     let hasWarnings = false;
@@ -2591,6 +2644,8 @@ export default class Doctor extends Command {
         // printed a clean bill of health. Envelope keys (`manifest`) are
         // untouched, and a stack with no `packages[]` has nothing to fold.
         const config: any = authoringRuleUnionStack(normalizeStackInput(rawConfig as Record<string, unknown>));
+
+        if (Array.isArray(config.connectors)) namedConnectors.push(...config.connectors);
 
         // Protocol drift: installed platform outside the range the app declares.
         printStep('Checking platform protocol version...');
@@ -2792,7 +2847,13 @@ export default class Doctor extends Command {
         printSuccess('Deprecation scan      No deprecated patterns found');
       }
     }
-    
+
+    // The server variables a connector would read and the operator has not listed.
+    for (const row of connectorEnvCredentialChecks(dotenvReading, namedConnectors)) {
+      hasWarnings = true;
+      renderHealthCheckResult(row, flags.verbose);
+    }
+
     console.log('');
     
     // Summary

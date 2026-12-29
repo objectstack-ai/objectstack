@@ -44,7 +44,12 @@
  * this package's surface is unchanged.
  */
 
-import { packageDependencyClosure, widenPairClosureToAppMembers, type PackageClosureRegistry } from '@objectstack/metadata-core';
+import {
+    isOrganizationCustomizationManifest,
+    packageDependencyClosure,
+    widenPairClosureToAppMembers,
+    type PackageClosureRegistry,
+} from '@objectstack/metadata-core';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 
 export { packageDependencyClosure, widenPairClosureToAppMembers };
@@ -70,13 +75,21 @@ export interface WritePackageScopeHost {
  * admits. This body keeps the two host guards: a registry with no
  * `getPackage`, and the silent `catch` answering `undefined`. An App's pair's
  * closure is widened by the App's members ({@link widenPairClosureToAppMembers}).
+ *
+ * [#46731] `dependenciesFixed` marks the organization customization package,
+ * whose manifest the platform keeps: it can declare no dependency, so the gate
+ * does not ask one of the fields it holds.
  */
 export function resolveWritePackageScope(
     this: Pick<WritePackageScopeHost, 'engine'>,
     packageId: string | null | undefined,
-): { packageId: string; dependencies: string[] } | undefined {
+): { packageId: string; dependencies: string[]; dependenciesFixed?: true } | undefined {
     try {
-        return packageDependencyClosure(packageId, this.engine.registry as PackageClosureRegistry | undefined);
+        const registry = this.engine.registry as PackageClosureRegistry | undefined;
+        const closure = packageDependencyClosure(packageId, registry);
+        return closure && isOrganizationCustomizationManifest(registry?.getPackage?.(closure.packageId)?.manifest)
+            ? { ...closure, dependenciesFixed: true }
+            : closure;
     } catch {
         // Context gathering must never fail a write (the same contract
         // `listCollection` above holds). An unreadable registry means an

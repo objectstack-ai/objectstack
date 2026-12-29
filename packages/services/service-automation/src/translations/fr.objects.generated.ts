@@ -92,7 +92,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Identifiants de connecteur",
     pluralLabel: "Identifiants des connecteurs",
-    description: "Stockage des identifiants des connecteurs, en écriture seule et jamais relu : un enregistrement chiffré par référence définie par un administrateur. Une variable d’environnement du serveur portant le même nom est prioritaire.",
+    description: "Stockage des identifiants des connecteurs, en écriture seule et jamais relu : un enregistrement chiffré par référence définie par un administrateur. Une variable d’environnement du serveur portant le même nom est prioritaire si l’opérateur l’a inscrite sur la liste.",
     fields: {
       ref: {
         label: "Référence des identifiants",
