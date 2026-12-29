@@ -37,6 +37,7 @@
  * this module.
  */
 
+import { explainMysqlKeyRetrievalRefusal } from './mysql-key-retrieval-refusal.js';
 import { readMysqlServer } from './mysql-server-identity.js';
 import { readPgZoneNames } from './pg-zone-names.js';
 import { SqliteDatabaseFileError } from './sqlite-database-file.js';
@@ -95,7 +96,7 @@ export class LifecycleFacet {
       }
     } catch (error) {
       if (this.isSqlite) await this.releaseRefusedSqliteConnection();
-      throw error;
+      throw explainMysqlKeyRetrievalRefusal(error);
     }
   }
 
