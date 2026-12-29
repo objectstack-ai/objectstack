@@ -9,7 +9,7 @@
 feat: a package publish can name the drafts it publishes, and `os push` stops only on a draft of what it changes
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 - `POST /api/v1/packages/:id/publish-drafts` reads an optional `items` list: the type and name of each draft to publish, with the two version pins of the per-item publish (`draftVersion`, `parentVersion`). The named drafts are published together or not at all, as one commit, and the package's other drafts stay pending. A named item with no draft, or a pin that does not hold, refuses the whole batch, named in `failed[]`; a list that is empty, malformed or names an item twice is a `400`. Without `items` the door publishes every pending draft, as before. A server older than this one does not read the member and publishes every draft.
 - `packages.publishDrafts(id, { items })` in the client sends the list.
