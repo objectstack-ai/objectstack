@@ -53,6 +53,7 @@ import { AlertTriangle, ChevronDown, ChevronsUpDown, ChevronUp, Eye, EyeOff, Plu
 import { iconNames } from 'lucide-react/dynamic.mjs';
 import { toast } from 'sonner';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useBundledScript } from './BundledScriptNote.js';
 import { ChoicePrompt } from './ChoicePrompt.js';
 import { useMetadataLocale, t, tFormat, translateEnumOption } from './i18n.js';
 import type { SupportedLocale } from './i18n.js';
@@ -4332,11 +4333,13 @@ export function CodeWidget({
   schema,
   value,
   onChange,
-  readOnly,
+  readOnly: readOnlyField,
   fieldSpec,
   ariaLabelledBy,
 }: WidgetProps) {
   const locale = useMetadataLocale();
+  const bundled = useBundledScript(value, { readOnly: readOnlyField, locale });
+  const readOnly = readOnlyField || bundled.locked;
   const language = inferCodeLanguage(fieldSpec, schema);
   const isExpression = language === EXPRESSION_LANGUAGE;
   // Expression slot: `expressionSource` never stringifies an envelope into
@@ -4368,6 +4371,7 @@ export function CodeWidget({
         <span>{language}</span>
         {readOnly && <span>{t('engine.form.readOnly', locale)}</span>}
       </div>
+      {bundled.note}
       <div ref={containerRef}>
         {monacoStatus === 'unavailable' ? (
           // The fallback is this widget's own element, so it takes the same

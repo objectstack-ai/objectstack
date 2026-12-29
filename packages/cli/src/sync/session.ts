@@ -10,8 +10,9 @@ import { join, relative } from 'node:path';
 import { Args, Flags } from '@oclif/core';
 import { DEFAULT_RUNTIME_INSTALL_URL, runtimeInstallTarget } from '../utils/runtime-target.js';
 import { askYesNo, canAskOnTerminal } from '../utils/terminal-confirm.js';
+import { makeScripts, type MadeScripts } from './logic.js';
 import {
-  checkPackageSource, configImportOfPackage, readFolder, readPackageSource, type FolderFiles, type PackageSource,
+  checkPackageSource, configImportOfPackage, readFolder, readPackageSource, storedSource, type FolderFiles, type PackageSource,
 } from './package-source.js';
 import { SyncServer, isLoopbackAddress, type ServedPackage } from './server.js';
 import { PACKAGE_INDEX_FILE, sourceReader, type Finding, type SourceReader } from './source-file.js';
@@ -52,6 +53,9 @@ export interface SyncSession {
   folder: FolderFiles | null;
   /** The folder's documents, checked; null when there is no folder. */
   source: PackageSource | null;
+  /** The same documents as an environment stores them: each `handler` with the script made of it. */
+  stored: PackageSource | null;
+  made: MadeScripts | null;
   stateFile: string;
   state: SyncState | null;
   scratch: string;
@@ -76,15 +80,17 @@ export async function openSyncSession(projectRoot: string, input: { id?: string;
 
   const folder = readFolder(packageDir);
   const source = folder && readPackageSource(reader, id, folder);
-  if (source) {
-    const findings = await checkPackageSource(source);
+  const made = source && await makeScripts(packageDir, source.docs);
+  const stored = source && made && storedSource(source, made);
+  if (stored) {
+    const findings = await checkPackageSource(stored);
     if (findings.length > 0) {
       throw new SyncStop(`${findings.length === 1 ? 'One thing' : `${findings.length} things`} in packages/${id} cannot be synced:`, findingLines(findings, packageDir, projectRoot));
     }
   }
   const stateFile = syncStateFile(projectRoot, target.url, id);
   return {
-    id, projectRoot, packageDir, reader, folder, source, stateFile,
+    id, projectRoot, packageDir, reader, folder, source, stored, made, stateFile,
     server: new SyncServer(target.url, target.token),
     state: readSyncState(stateFile),
     scratch: join(projectRoot, '.objectstack', 'sync', `.work-${process.pid}`),
@@ -118,13 +124,27 @@ export function findingLines(findings: readonly Finding[], dir: string, projectR
   return findings.map(({ file, line, message }) => `${relative(projectRoot, join(dir, file))}${line === undefined ? '' : `:${line}`}  ${message}`);
 }
 
-/** The one package of the project whose `index.ts` declares the key. */
-function onlySyncablePackage(projectRoot: string): string {
+/** The ids of the project's syncable packages. */
+function syncablePackages(projectRoot: string): string[] {
   const dir = join(projectRoot, 'packages');
-  const ids = (existsSync(dir) ? readdirSync(dir) : []).filter((name) => {
+  return (existsSync(dir) ? readdirSync(dir) : []).filter((name) => {
     const index = join(dir, name, PACKAGE_INDEX_FILE);
     return existsSync(index) && /^\s*syncable:\s*true\b/m.test(readFileSync(index, 'utf8'));
   });
+}
+
+/** The objects of the project's syncable packages, for `os generate types`. What cannot be read is left out: `os push` says why. */
+export async function objectsOfSyncablePackages(projectRoot: string): Promise<Array<Record<string, unknown>>> {
+  const ids = syncablePackages(projectRoot);
+  if (ids.length === 0) return [];
+  const reader = await sourceReader();
+  return ids.flatMap((id) => [...readPackageSource(reader, id, readFolder(join(projectRoot, 'packages', id))!).docs.values()])
+    .filter(({ type }) => type === 'object').map(({ value }) => value);
+}
+
+/** The one package of the project whose `index.ts` declares the key. */
+function onlySyncablePackage(projectRoot: string): string {
+  const ids = syncablePackages(projectRoot);
   if (ids.length === 1) return ids[0]!;
   throw new SyncStop(ids.length === 0
     ? 'Which package? This project has no folder in `packages/` that declares `syncable: true`, so name the package by its id.'
