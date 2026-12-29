@@ -606,6 +606,8 @@ const ru = {
       selectField: "Выберите поле пользователя",
       noUserFields: "В этом объекте нет полей пользователя",
       fieldNotUserTyped: "{{name}} — не поле пользователя",
+      recordField: 'Какое поле записи',
+      recordFieldHelp: 'Показаны только поля этого объекта, в которых указано подразделение.',
     },
     filterCondition: {
       selectObjectFirst: "Сначала выберите объект.",

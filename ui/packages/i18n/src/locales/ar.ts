@@ -619,6 +619,8 @@ const ar = {
       selectField: "اختر حقل مستخدم",
       noUserFields: "لا توجد حقول مستخدم في هذا الكائن",
       fieldNotUserTyped: "{{name}} — ليس حقل مستخدم",
+      recordField: 'أي حقل في السجل',
+      recordFieldHelp: 'تُعرض فقط حقول هذا الكائن التي تحمل وحدة أعمال.',
     },
     filterCondition: {
       selectObjectFirst: "اختر كائناً أولاً.",
