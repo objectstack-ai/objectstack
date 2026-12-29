@@ -83,6 +83,8 @@ export interface SharingRuleProjection {
   criteria?: unknown;
   recipient_type?: string;
   recipient_id?: string;
+  /** The recipient is a field of the record that holds a business unit, and this is how far below it the rule reaches. */
+  recipient_expand_as?: string | null;
   /** The rule shares each record only with the position's holders who cover its company. */
   within_record_company?: boolean;
   access_level?: string;
@@ -137,6 +139,8 @@ export function suggestCloneName(source: string, declaredNames: Iterable<string>
  * `within_record_company` narrows whom the rule shares with, and no refusal
  * names it when it is missing: a copy without it shares with more people than
  * its original. So it is carried whenever the source has it, and only then.
+ * `recipient_expand_as` is carried the same way: a copy without it would take the
+ * field for one that holds a user.
  */
 export function cloneRecordOf(
   declaration: Record<string, unknown>,
@@ -150,11 +154,13 @@ export function cloneRecordOf(
   const objectName = projection?.object_name ?? declaration.object;
   if (typeof objectName === 'string' && objectName) record.object_name = objectName;
   if (projection?.criteria != null) record.criteria_json = JSON.stringify(projection.criteria);
-  const sharedWith = declaration.sharedWith as { type?: unknown; value?: unknown; withinRecordCompany?: unknown } | undefined;
+  const sharedWith = declaration.sharedWith as { type?: unknown; value?: unknown; withinRecordCompany?: unknown; expandAs?: unknown } | undefined;
   const recipientType = projection?.recipient_type ?? sharedWith?.type;
   const recipientId = projection?.recipient_id ?? sharedWith?.value;
   if (typeof recipientType === 'string' && recipientType) record.recipient_type = recipientType;
   if (typeof recipientId === 'string' && recipientId) record.recipient_id = recipientId;
+  const width = projection?.recipient_expand_as ?? sharedWith?.expandAs;
+  if (typeof width === 'string' && width) record.recipient_expand_as = width;
   if ((projection?.within_record_company ?? sharedWith?.withinRecordCompany) === true) record.within_record_company = true;
   const access = projection?.access_level ?? declaration.accessLevel;
   if (typeof access === 'string' && access) record.access_level = access;

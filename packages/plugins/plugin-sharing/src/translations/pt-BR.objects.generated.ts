@@ -140,7 +140,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Tipo de destinatário",
-        help: "Quem recebe o acesso. Escolher uma equipe, unidade de negócios, cargo ou fila dá acesso a todos que estão nela. \"Unidade de negócios e subordinadas\" também cobre todas as unidades abaixo da escolhida. \"Campo\" compartilha cada registro com o usuário ou usuários guardados em um dos próprios campos dele — informe esse campo como destinatário.",
+        help: "Quem recebe o acesso. Escolher uma equipe, unidade de negócios, cargo ou fila dá acesso a todos que estão nela. \"Unidade de negócios e subordinadas\" também cobre todas as unidades abaixo da escolhida. \"Usuário do registro\" compartilha cada registro com o usuário ou usuários guardados em um dos próprios campos dele — informe esse campo como destinatário.",
         options: {
           user: "Usuário",
           team: "Equipe",
@@ -148,12 +148,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           position: "Cargo",
           unit_and_subordinates: "Unidade de negócios e subordinadas",
           queue: "Fila",
-          field: "Campo"
+          field: "Usuário do registro"
         }
       },
       recipient_id: {
         label: "Destinatário",
-        help: "O usuário, a equipe, a unidade de negócios, o cargo ou a fila específicos que recebem o acesso — ou, para o tipo de destinatário \"Campo\", o nome do campo do registro que guarda o usuário ou usuários com quem compartilhar."
+        help: "O usuário, a equipe, a unidade de negócios, o cargo ou a fila específicos que recebem o acesso — ou, para o tipo de destinatário \"Usuário do registro\", o nome do campo do registro que guarda o usuário ou usuários com quem compartilhar."
       },
       within_record_company: {
         label: "Somente dentro da empresa do registro",

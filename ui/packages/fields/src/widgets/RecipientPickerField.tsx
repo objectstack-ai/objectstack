@@ -1,5 +1,6 @@
 import React from 'react';
 import { Combobox, EmptyValue, cn } from '@object-ui/components';
+import { ComponentRegistry } from '@object-ui/core';
 import { MetadataCtx, SchemaRendererContext } from '@object-ui/react';
 import type { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
@@ -11,6 +12,7 @@ import {
   RECIPIENT_RECORD_KINDS,
   RECIPIENT_REGISTRY_AND_RECORD_KINDS,
   RECIPIENT_REGISTRY_KINDS,
+  readsUnitFromRecord,
   recipientCandidateLabel,
 } from './recipientKinds.js';
 import { mergeQueueCandidates } from './queueCandidates.js';
@@ -48,6 +50,10 @@ import { mergeQueueCandidates } from './queueCandidates.js';
  *
  *   field                 → a user-valued COLUMN of the shared object, store
  *                           the column's `name` (see FIELD_RECIPIENT_TYPE)
+ *
+ * With a width in the sibling `recipient_expand_as` that `field` kind takes a
+ * BUSINESS UNIT from the record instead (`readsUnitFromRecord`), and another list
+ * is drawn; the caption the form gives the field changes with it.
  *
  * When `recipient_type` changes after mount the stored id is reset (an id valid
  * for one type is meaningless for another). Unknown types degrade to a plain
@@ -120,7 +126,35 @@ export function deriveUserFields(schema: any): UserFieldDef[] {
 }
 
 export function RecipientPickerField(props: FieldWidgetComponentProps<string>) {
+  // A rule that takes the business unit from the record names a FIELD, from a list
+  // only the server's verdict can give: the console registers that list on demand
+  // (`record-unit-field`, `@object-ui/app-shell`). A host without it gets the text
+  // input, never the user fields, which such a rule cannot name.
+  if (readsUnitFromRecord(props.dependentValues)) {
+    const RecordUnitField = ComponentRegistry.get('field:record-unit-field');
+    if (RecordUnitField) return <RecordUnitField {...props} />;
+    return props.readonly && !props.value ? <EmptyValue /> : <RecipientText {...props} />;
+  }
+  return <RecipientOfKind {...props} />;
+}
+
+function RecipientOfKind(props: FieldWidgetComponentProps<string>) {
   return useRecipientPicker(props);
+}
+
+/** The recipient as text: what stands where no list can be filled. */
+function RecipientText({ value, onChange, readonly, className, error, ...props }: FieldWidgetComponentProps<string>) {
+  return (
+    <input
+      // DOM pass-through onto the real focusable control (objectui#3318).
+      {...toDomProps(props)}
+      className={cn('w-full rounded border bg-background px-2 py-1 text-sm', className)}
+      value={value ?? ''}
+      disabled={props.disabled || readonly}
+      onChange={(e) => onChange(e.target.value)}
+      aria-invalid={!!error}
+    />
+  );
 }
 
 /**
@@ -389,20 +423,7 @@ export function useRecipientPicker(
     // field is never un-editable. `field` reaches here too when the data
     // source cannot enumerate an object's columns: a hand-typed name is worse
     // than a list, and better than a list that can never fill.
-    return (
-      <input
-        // DOM pass-through onto the real focusable control (objectui#3318).
-        {...toDomProps(props)}
-        className={cn(
-          'w-full rounded border bg-background px-2 py-1 text-sm',
-          className,
-        )}
-        value={value ?? ''}
-        disabled={disabled || readonly}
-        onChange={(e) => onChange(e.target.value as any)}
-        aria-invalid={!!error}
-      />
-    );
+    return <RecipientText {...props} value={value} onChange={onChange} readonly={readonly} className={className} error={error} />;
   }
 
   if (readonly) {

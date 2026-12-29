@@ -603,6 +603,8 @@ const zh = {
       selectField: '请选择用户字段',
       noUserFields: '此对象没有用户字段',
       fieldNotUserTyped: '{{name}} — 不是用户字段',
+      recordField: '看记录上的哪个字段',
+      recordFieldHelp: '只列出这个对象上填业务单元的字段。',
     },
     filterCondition: {
       selectObjectFirst: '请先选择对象。',

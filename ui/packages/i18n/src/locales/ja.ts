@@ -593,6 +593,8 @@ const ja = {
       selectField: "ユーザーフィールドを選択",
       noUserFields: "このオブジェクトにユーザーフィールドはありません",
       fieldNotUserTyped: "{{name}} — ユーザーフィールドではありません",
+      recordField: 'レコード上のどのフィールドか',
+      recordFieldHelp: 'このオブジェクトのうち、ビジネスユニットを保持するフィールドだけを表示します。',
     },
     filterCondition: {
       selectObjectFirst: "先にオブジェクトを選択してください。",

@@ -140,7 +140,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "接收方類型",
-        help: "誰會取得存取權。選擇團隊、業務單位、職位或佇列時，其中每個人都會取得存取權。「業務單位及下級」還涵蓋所選單位以下的每個單位。「欄位」會把每筆記錄共用給該記錄自身某個欄位中保存的使用者——請將該欄位填為接收方。",
+        help: "誰會取得存取權。選擇團隊、業務單位、職位或佇列時，其中每個人都會取得存取權。「業務單位及下級」還涵蓋所選單位以下的每個單位。「記錄上的使用者」會把每筆記錄共用給該記錄自身某個欄位中保存的使用者——請將該欄位填為接收方。",
         options: {
           user: "使用者",
           team: "團隊",
@@ -148,12 +148,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           position: "職位",
           unit_and_subordinates: "業務單位及下級",
           queue: "佇列",
-          field: "欄位"
+          field: "記錄上的使用者"
         }
       },
       recipient_id: {
         label: "接收方",
-        help: "取得存取權的特定使用者、團隊、業務單位、職位或佇列；接收方類型為「欄位」時，則為保存要共用之使用者的記錄欄位名稱。"
+        help: "取得存取權的特定使用者、團隊、業務單位、職位或佇列；接收方類型為「記錄上的使用者」時，則為保存要共用之使用者的記錄欄位名稱。"
       },
       within_record_company: {
         label: "只給記錄所屬公司的人",

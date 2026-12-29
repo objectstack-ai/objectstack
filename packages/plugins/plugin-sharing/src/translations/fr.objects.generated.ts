@@ -140,7 +140,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Type de destinataire",
-        help: "Qui reçoit l’accès. Choisir une équipe, une unité commerciale, un poste ou une file d’attente donne l’accès à toutes les personnes qu’ils contiennent. « Unité commerciale et subordonnées » couvre aussi chaque unité sous celle que vous choisissez. « Champ » partage chaque enregistrement avec le ou les utilisateurs indiqués dans l’un de ses propres champs — indiquez ce champ comme destinataire.",
+        help: "Qui reçoit l’accès. Choisir une équipe, une unité commerciale, un poste ou une file d’attente donne l’accès à toutes les personnes qu’ils contiennent. « Unité commerciale et subordonnées » couvre aussi chaque unité sous celle que vous choisissez. « Utilisateur de l’enregistrement » partage chaque enregistrement avec le ou les utilisateurs indiqués dans l’un de ses propres champs — indiquez ce champ comme destinataire.",
         options: {
           user: "Utilisateur",
           team: "Équipe",
@@ -148,12 +148,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           position: "Poste",
           unit_and_subordinates: "Unité commerciale et subordonnées",
           queue: "File d’attente",
-          field: "Champ"
+          field: "Utilisateur de l’enregistrement"
         }
       },
       recipient_id: {
         label: "Destinataire",
-        help: "L’utilisateur, l’équipe, l’unité commerciale, le poste ou la file d’attente précis qui reçoit l’accès — ou, pour le type de destinataire « Champ », le nom du champ de l’enregistrement qui contient le ou les utilisateurs avec qui partager."
+        help: "L’utilisateur, l’équipe, l’unité commerciale, le poste ou la file d’attente précis qui reçoit l’accès — ou, pour le type de destinataire « Utilisateur de l’enregistrement », le nom du champ de l’enregistrement qui contient le ou les utilisateurs avec qui partager."
       },
       within_record_company: {
         label: "Uniquement au sein de l’entreprise de l’enregistrement",

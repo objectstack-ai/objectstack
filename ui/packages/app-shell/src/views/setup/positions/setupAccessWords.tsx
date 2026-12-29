@@ -81,6 +81,7 @@ const TWO_LANGUAGES: Record<SetupAccessGroup, { en: Record<string, string>; zh: 
   accessOverview: flatGroup('accessOverview'),
   permissionSets: flatGroup('permissionSets'),
   datasources: flatGroup('datasources'),
+  sharingRule: flatGroup('sharingRule'),
 };
 
 /** A group's words for a two-language surface: Chinese for a Chinese locale, English otherwise. */
@@ -149,6 +150,17 @@ export function SetupAccessFrame({ children }: { children: React.ReactNode }): R
       <FramedContext.Provider value={true}>{children}</FramedContext.Provider>
     </I18nNamespaceGate>
   );
+}
+
+/**
+ * {@link SetupAccessFrame} for one control among others, such as a field of a record
+ * form: `fallback` stands while the catalogue loads, in place of a page's skeleton. A
+ * catalogue that cannot be fetched leaves the control usable, in Chinese or English.
+ */
+export function SetupAccessInlineFrame({ fallback, children }: { fallback: React.ReactNode; children: React.ReactNode }): React.ReactElement {
+  const { status } = useSetupAccessNamespace();
+  if (status === 'loading') return <>{fallback}</>;
+  return <FramedContext.Provider value={status === 'ready'}>{children}</FramedContext.Provider>;
 }
 
 /** A group's formatter in the language of the page it is drawn on, and that language. */

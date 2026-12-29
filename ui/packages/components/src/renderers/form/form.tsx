@@ -584,6 +584,9 @@ const useSafeFormTranslation = createSafeTranslation(
     // here is what a form with no I18nProvider renders — byte-identical to the
     // English literal this replaced.
     'fields.options.empty': 'No options available',
+    // The caption of a sharing rule's recipient that is a field of the record (`captionFor`).
+    'fields.recipient.recordField': 'Which field on the record',
+    'fields.recipient.recordFieldHelp': 'Only the fields of this object that hold a business unit are listed.',
     'validation.required': '{{field}} is required',
     'validation.requiredParts': '{{field}} must include {{parts}}',
     'fields.address.street': 'Street Address',
@@ -1090,6 +1093,12 @@ function resolveFieldLabelling(type: string): 'control' | 'group' | 'display' {
   return declared === 'group' || declared === 'display' ? declared : 'control';
 }
 
+/** The label and help keys the field's widget answers for this record (`captionFor` of the registry), or `undefined` for its own. */
+function resolveFieldCaption(field: unknown, record: Readonly<Record<string, unknown>>): { label: string; description: string } | undefined {
+  const type = normalizeFieldType(resolveWidgetType(field) ?? '');
+  return ComponentRegistry.getMeta(type, 'field')?.captionFor?.(record);
+}
+
 /**
  * Does this type render a REGISTERED FIELD WIDGET (objectui#4788)?
  *
@@ -1521,14 +1530,21 @@ function stripRegisteredFieldProps(type: string, props: RenderFieldProps): Rende
 }
 
 /**
- * The registered widgets that draw a `referenceVia` pointer pair as one
- * control (`field:record-pointer`, `@object-ui/plugin-form`): its id half's
+ * The registered widgets that read and write sibling columns, first of all the one
+ * that draws a `referenceVia` pointer pair as one control (`field:record-pointer`, `@object-ui/plugin-form`): its id half's
  * value is the field's own, its object half is the sibling column the field
  * names. They get the live record (`dependentValues`), the sibling writer
  * (`onAutofill`, so a pick writes both halves in one change) and the data
  * source their record search reads through; every other widget is unchanged.
  */
-const POINTER_PAIR_WIDGET_TYPES: ReadonlySet<string> = new Set(['record-pointer']);
+const POINTER_PAIR_WIDGET_TYPES: ReadonlySet<string> = new Set([
+  'record-pointer',
+  // A sharing rule's recipient type writes the width stored beside it, and clears
+  // what the new type leaves without a meaning; its access level reads the rule's
+  // other choices (`@object-ui/app-shell`, `views/setup/sharing-rule-form`).
+  'recipient-kind',
+  'sharing-access-level',
+]);
 
 /** The registered widgets whose pick writes `lookupAutofill` targets through `onAutofill`. */
 const LOOKUP_AUTOFILL_WIDGET_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
@@ -4077,10 +4093,11 @@ ComponentRegistry.register('form',
     // field loop so a tabbed layout can place the very same row inside a tab
     // panel — every field, on every tab, belongs to this one form instance.
     const renderFormField = (field: FormFieldConfig): React.ReactNode => {
+      const caption = resolveFieldCaption(field, heldRecord);
       const {
         name,
-        label,
-        description,
+        label: declaredLabel,
+        description: declaredDescription,
         type = 'input',
         required: staticRequired = false,
         disabled: fieldDisabled = false,
@@ -4100,6 +4117,8 @@ ComponentRegistry.register('form',
 
       // Skip hidden fields
       if (hidden) return null;
+      const label = caption && declaredLabel ? t(caption.label) : declaredLabel;
+      const description = caption && declaredDescription ? t(caption.description) : declaredDescription;
 
       // A host slot (objectstack#35889): an empty full-width element the form's
       // host fills through a portal (`@object-ui/plugin-form` `formSlots.ts`,

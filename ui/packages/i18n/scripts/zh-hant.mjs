@@ -85,6 +85,10 @@ export const TWP_PHRASE_OVERRIDES = Object.freeze([
   // 岗 that ends one word before a 位 that starts the next (站岗位置) would take
   // it too; no Console string does today.
   ['崗位', '職位'],
+  // The Console's own addition: the business unit is 業務單位 in the platform's
+  // hand-written bundles, whose option and field labels the Console's sentences
+  // quote. 单元 → 單元 is the character-for-character reading.
+  ['業務單元', '業務單位'],
 ].map((pair) => Object.freeze(pair)));
 
 /**
@@ -276,6 +280,9 @@ export const CONVERSION_CASES = Object.freeze([
   // The access position is 職位, and the rule leaves every other 岗 alone.
   ['岗位成员', '職位成員'],
   ['暂无在岗人员', '暫無在崗人員'],
+  // The business unit is 業務單位, and the rule leaves every other 单元 alone.
+  ['记录上的业务单元及下级', '記錄上的業務單位及下級'],
+  ['单元测试', '單元測試'],
 ].map((pair) => Object.freeze(pair)));
 
 /**

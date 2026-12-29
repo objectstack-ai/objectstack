@@ -27,6 +27,7 @@ import { SchemaRendererContext as _SchemaRendererContext } from '@object-ui/reac
 import { MetadataStoreCtx, type MetadataStore } from '@object-ui/react';
 import { useRelatedRecordActions } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
+import { recipientCaption } from './widgets/recipientKinds.js';
 import { withFieldCarrier } from './withFieldCarrier.js';
 import { recoverableLazy } from './recoverableLazy.js';
 // Pure formatting rule shared with `AddressField`'s readonly branch — no React,
@@ -3626,6 +3627,14 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
 const MARKDOWN_WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set(['notification-template-preview']);
 
 /**
+ * Widget hints whose read face draws an option column together with a sibling:
+ * promoted over `select` alone, the type they are declared on.
+ * `recipient-kind` is a sharing rule's recipient type, two of whose choices are
+ * told apart by the width stored beside it.
+ */
+const OPTION_WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set(['recipient-kind']);
+
+/**
  * Resolve the canonical cell-renderer key for a field. Accepts either a
  * raw type string (back-compat) or a field-metadata object so that
  * format hints (`format: 'phone'` etc.) can promote a plain `text`
@@ -3638,6 +3647,9 @@ export function resolveCellRendererType(fieldOrType: string | { type?: string; f
   const baseType = (fieldOrType.type || '').toLowerCase();
   const widget = fieldOrType.widget;
   if (typeof widget === 'string' && WIDGET_CELL_RENDERER_TYPES.has(widget) && TEXTUAL_BASE_TYPES.has(baseType)) {
+    return widget;
+  }
+  if (typeof widget === 'string' && OPTION_WIDGET_CELL_RENDERER_TYPES.has(widget) && baseType === 'select') {
     return widget;
   }
   if (typeof widget === 'string' && MARKDOWN_WIDGET_CELL_RENDERER_TYPES.has(widget) && baseType === 'markdown') {
@@ -4381,6 +4393,7 @@ registerFieldRenderer('object-ref', TextCellRenderer);
 // so its read face is the same one.
 registerFieldRenderer('shareable-object-ref', TextCellRenderer);
 registerFieldRenderer('recipient-picker', TextCellRenderer);
+registerFieldRenderer('recipient-kind', SelectCellRenderer);
 // A queue's machine name: the host's face names it by the queue's label.
 registerFieldRenderer('queue-ref', TextCellRenderer);
 // A sharing grant's rule (organization rule row id, or declared rule name): the
@@ -5301,6 +5314,7 @@ export function registerField(fieldType: string): void {
     // (objectui#3961). One spelling of the default, in one place — while the
     // exhaustive record above still forces every widget to declare.
     ...(labelling !== 'control' ? { labelling } : null),
+    ...(fieldType === 'recipient-picker' ? { captionFor: recipientCaption } : null),
   });
 }
 
@@ -5551,6 +5565,7 @@ export {
   FIELD_RECIPIENT_TYPE,
   QUEUE_RECIPIENT_TYPE,
   recipientCandidateLabel,
+  readsUnitFromRecord,
 } from './widgets/recipientKinds.js';
 // The one two-source queue list (ADR-0142 D1): the recipient picker, its read
 // face and the flow designer's approver picker all build it here.

@@ -79,12 +79,15 @@ export const SysSharingRule = ObjectSchema.create({
       name: 'by_object',
       label: 'By Object',
       data: { provider: 'object', object: 'sys_sharing_rule' },
-      columns: ['object_name', 'label', 'recipient_type', 'access_level', 'active'],
+      columns: ['object_name', 'label', 'recipient_type', 'recipient_id', 'access_level', 'active'],
       // [#24701] Ordered by the target object, not grouped on it: a group header
       // draws `object_name` as its stored API name, while the Object cell draws
       // the object's icon and label (its object-picker widget). No column stores
       // the label, so no grouping key could carry it. The sort keeps one
       // object's rules together (`sys-sharing-rule.by-object.test.ts`).
+      // `recipient_id` stands beside `recipient_type` in every view: its
+      // `dependsOn` brings the width that tells a rule for the business unit on
+      // the record from one for a user.
       sort: [{ field: 'object_name', order: 'asc' }, { field: 'label', order: 'asc' }],
       pagination: { pageSize: 100 },
     },
@@ -201,14 +204,21 @@ export const SysSharingRule = ObjectSchema.create({
           { value: 'position', label: 'Position' },
           { value: 'unit_and_subordinates', label: 'Business unit and subordinates' },
           { value: 'queue', label: 'Queue' },
-          { value: 'field', label: 'Field' },
+          { value: 'field', label: 'User on the record' },
         ],
         label: 'Recipient Type',
         required: true,
         defaultValue: 'business_unit',
+        // Drawn as one list in two groups, whose last two choices ("Business unit
+        // on the record", with or without the units below) are this column's
+        // `field` and the width in `recipient_expand_as`. The console offers them
+        // where the shareable-objects door says they are served. A plain select
+        // when the widget is unavailable, which is why there is no `dependsOn`:
+        // the select would wait for a width most rules never have.
+        widget: 'recipient-kind',
         // The engine detail this used to spell out (which tree is walked, which
         // expansion is flat, the ADRs behind each) lives in the class doc above.
-        description: 'Who receives access. Picking a team, business unit, position or queue gives access to everyone in it. "Business unit and subordinates" also covers every unit below the one you pick. "Field" shares each record with the user or users held in one of its own fields — name that field as the recipient.',
+        description: 'Who receives access. Picking a team, business unit, position or queue gives access to everyone in it. "Business unit and subordinates" also covers every unit below the one you pick. "User on the record" shares each record with the user or users held in one of its own fields — name that field as the recipient.',
         group: 'Recipient',
       },
     ),
@@ -224,11 +234,13 @@ export const SysSharingRule = ObjectSchema.create({
       // (#15072) the NAME of a user-typed field of the shared object, which the
       // picker offers from the object named in the sibling `object_name`: its
       // "holds users" predicate is a clause-for-clause copy of this plugin's
-      // own `fieldHoldsUsers`. Falls back to a text input when the widget is
+      // own `fieldHoldsUsers`. With `recipient_expand_as` set the field holds a
+      // business unit instead, and the shareable-objects door names the fields
+      // that may be picked. Falls back to a text input when the widget is
       // unavailable.
       //
-      // `dependsOn` names BOTH siblings the widget reads — `recipient_type`
-      // picks the mode, and in `field` mode `object_name` decides whose columns
+      // `dependsOn` names EVERY sibling the widget reads — `recipient_type` and
+      // `recipient_expand_as` pick the mode, and in `field` mode `object_name` decides whose columns
       // are offered, the same dependency `criteria_json` declares a few lines
       // up. Declaring only the first was masked by the form renderer handing
       // widgets the WHOLE watched record instead of a `dependsOn`-scoped slice;
@@ -236,8 +248,8 @@ export const SysSharingRule = ObjectSchema.create({
       // would drop the object name and degrade `field` mode to a plain text
       // input in silence.
       widget: 'recipient-picker',
-      dependsOn: ['recipient_type', 'object_name'],
-      description: 'The specific user, team, business unit, position or queue that receives access — or, for the "Field" recipient type, the name of the record field that holds the user or users to share with.',
+      dependsOn: ['recipient_type', 'object_name', 'recipient_expand_as'],
+      description: 'The specific user, team, business unit, position or queue that receives access — or, for the "User on the record" recipient type, the name of the record field that holds the user or users to share with.',
       group: 'Recipient',
     }),
 
@@ -263,8 +275,9 @@ export const SysSharingRule = ObjectSchema.create({
     recipient_expand_as: Field.text({
       label: 'Business unit reach',
       required: false,
-      // Off the form, which has no control for it yet, and ⛔ not `readonly`: the
-      // engine would drop the value and store a rule that takes the unit for a user.
+      // Off the form as a control of its own: the `recipient-kind` control of
+      // `recipient_type` writes it. ⛔ Not `readonly`: the engine would drop the
+      // value and store a rule that takes the unit for a user.
       hidden: true,
       maxLength: 100,
       description: 'For a rule that shares each record with the business unit one of its fields names: whether the units below it are included.',
@@ -289,6 +302,9 @@ export const SysSharingRule = ObjectSchema.create({
         label: 'Access Level',
         required: true,
         defaultValue: 'read',
+        // The plain select, and under it what a rule that takes the business unit
+        // from the record will give, read from the form's other choices.
+        widget: 'sharing-access-level',
         description: 'What the recipients may do with the matching records — read them, or read and edit them.',
         group: 'Recipient',
       },

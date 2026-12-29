@@ -71,7 +71,7 @@ import {
   listedHoldersView,
   reportRefusedDeclaration,
 } from './package-scoped-declarations.js';
-import { listShareableObjects, type ShareableObject, type ShareableObjectsEngine } from './shareable-objects.js';
+import { listShareableObjects, type ShareableObjects, type ShareableObjectsEngine } from './shareable-objects.js';
 import { canonicalHash } from './declared-rule-backfill.js';
 import { RulePassProgress, withoutPlace, type RulePass, type RulePassPlace } from './rule-pass-progress.js';
 import {
@@ -105,7 +105,8 @@ import { UNIT_WORDS, type UnitRuleEngine } from './unit-rule-pass.js';
 import { byRule } from './record-unit-rows.js';
 import type { RecordUnitWrite } from './record-unit-write.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
-import { personRowsRefusal } from './record-unit-object.js';
+import { personRowsRefusal, recordUnitChoice } from './record-unit-object.js';
+import { unitGrantsCount } from './unit-share-arms.js';
 import { expandAsOf, namesUnitOnRecord, type RuleRecipient } from './record-unit-rule.js';
 
 /**
@@ -1514,11 +1515,17 @@ export class SharingRuleService implements ISharingRuleService {
    * out is one they refuse with `SHARING_NOT_ENABLED`. `request` is what the
    * labels are read in; with none, each object is listed by its declared label.
    */
-  listShareableObjects(context: ExecutionContext, request?: ShareLinkAnswerLocale): ShareableObject[] {
+  listShareableObjects(context: ExecutionContext, request?: ShareLinkAnswerLocale): ShareableObjects {
     this.assertCanManageRules(context); // [ADR-0111 D6]
     return listShareableObjects(
       this.engine as SharingEngine & ShareableObjectsEngine,
       (object) => this.sharing.sharingRuleObjectRefusal(object),
+      {
+        served: this.unitRules?.recordUnits !== undefined,
+        choice: (object) => (unitGrantsCount(this.engine, object)
+          ? recordUnitChoice(this.engine as Parameters<typeof recordUnitChoice>[0], object)
+          : { fields: [], obstacle: 'not-saved-together' }),
+      },
       request,
     );
   }

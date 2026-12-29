@@ -140,7 +140,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_type: {
         label: "Empfängertyp",
-        help: "Wer Zugriff erhält. Wählen Sie ein Team, einen Geschäftsbereich, eine Position oder eine Warteschlange, erhält jede Person darin Zugriff. „Geschäftsbereich und untergeordnete“ umfasst zusätzlich jeden Bereich unter dem gewählten. „Feld“ teilt jeden Datensatz mit dem oder den Benutzern, die in einem seiner eigenen Felder stehen — geben Sie dieses Feld als Empfänger an.",
+        help: "Wer Zugriff erhält. Wählen Sie ein Team, einen Geschäftsbereich, eine Position oder eine Warteschlange, erhält jede Person darin Zugriff. „Geschäftsbereich und untergeordnete“ umfasst zusätzlich jeden Bereich unter dem gewählten. „Benutzer im Datensatz“ teilt jeden Datensatz mit dem oder den Benutzern, die in einem seiner eigenen Felder stehen — geben Sie dieses Feld als Empfänger an.",
         options: {
           user: "Benutzer",
           team: "Team",
@@ -148,12 +148,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           position: "Position",
           unit_and_subordinates: "Geschäftsbereich und untergeordnete",
           queue: "Warteschlange",
-          field: "Feld"
+          field: "Benutzer im Datensatz"
         }
       },
       recipient_id: {
         label: "Empfänger",
-        help: "Der konkrete Benutzer, das Team, der Geschäftsbereich, die Position oder die Warteschlange, die Zugriff erhält — oder beim Empfängertyp „Feld“ der Name des Datensatzfelds, das den oder die Benutzer zum Teilen enthält."
+        help: "Der konkrete Benutzer, das Team, der Geschäftsbereich, die Position oder die Warteschlange, die Zugriff erhält — oder beim Empfängertyp „Benutzer im Datensatz“ der Name des Datensatzfelds, das den oder die Benutzer zum Teilen enthält."
       },
       within_record_company: {
         label: "Nur innerhalb des Unternehmens des Datensatzes",

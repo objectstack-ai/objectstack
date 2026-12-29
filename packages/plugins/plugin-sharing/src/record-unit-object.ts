@@ -17,6 +17,7 @@
 
 import { resolveTenantFieldName } from '@objectstack/objectql';
 import type { IDataDriver, SharingRuleRow } from '@objectstack/spec/contracts';
+import { isPlatformObjectSchema } from '@objectstack/spec/data';
 import { judgeRecordUnitField, recordUnitFields } from '@objectstack/spec/security';
 import { namesUnitOnRecord } from './record-unit-rule.js';
 
@@ -66,6 +67,25 @@ export function recordUnitRefusal(engine: RecordUnitEngine, rule: Pick<SharingRu
   if (refused) return refused;
   const verdict = judgeRecordUnitField(engine.getSchema?.(rule.object_name), rule.recipient_id);
   return verdict.accepted ? null : verdict.message;
+}
+
+/** Why a rule of this kind can name no field of an object, for a form to say in its reader's words. */
+export type RecordUnitObstacle = 'platform-object' | 'not-saved-together' | 'no-field';
+
+/**
+ * [ADR-0172 D6] What a form offers for a rule on `object`: the fields such a rule may
+ * name, in declaration order, or the one thing that leaves it none. A field listed here
+ * is one {@link recordUnitRefusal} admits, and one left out is one it refuses.
+ */
+export function recordUnitChoice(
+  engine: RecordUnitEngine,
+  object: string,
+): { readonly fields: readonly string[]; readonly obstacle?: RecordUnitObstacle } {
+  const schema = engine.getSchema?.(object);
+  if (isPlatformObjectSchema(schema)) return { fields: [], obstacle: 'platform-object' };
+  if (objectRefusal(engine, object) !== null) return { fields: [], obstacle: 'not-saved-together' };
+  const fields = recordUnitFields(schema);
+  return fields.length > 0 ? { fields } : { fields, obstacle: 'no-field' };
 }
 
 /** What a save of an eligible object is told apart by. */

@@ -29,6 +29,9 @@
  *     (`views/metadata-admin/datasource/`), and whose rows an imported table
  *     holds (`external/OrganizationScopeChoice.tsx`), which Studio asks too.
  *
+ *   - `setupAccess.sharingRule.*` — the sharing-rule form and the cells that name
+ *     its recipient (`views/setup/sharing-rule-form/`).
+ *
  * The pages ask for a word as `c('list.title')`, through the readers in
  * `views/setup/positions/`, which put the sub-group in front of the key.
  *

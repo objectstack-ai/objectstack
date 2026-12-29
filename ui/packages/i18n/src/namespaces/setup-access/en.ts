@@ -1118,6 +1118,32 @@ const en = {
         columnEveryTable: "Every selected table must have this column.",
       },
     },
+    // The sharing-rule form: the two choices that read the business unit off the record, and what such a rule does.
+    sharingRule: {
+      record_unit: "Business unit on the record",
+      record_unit_and_below: "Business unit on the record and subordinates",
+      choose: "Choose a recipient type",
+      groupFixed: "The same recipient for every record",
+      groupRecord: "Whoever each record names",
+      objectFirst: "Choose an object first.",
+      loading: "Loading…",
+      search: "Search…",
+      noMatch: "No matching field",
+      pickField: "Choose a field",
+      fieldGone: "{{field}} (cannot be used: it no longer holds one business unit)",
+      onRecord: "User or business unit on the record",
+      withBelow: "{{unit}} and the units below it",
+      effect: {
+        title: "What this rule does once it is saved",
+        unitRead: "Everyone in the business unit named in “{{field}}” can read the {{object}} records this rule matches. That is every member, not only the head.",
+        unitEdit: "Everyone in the business unit named in “{{field}}” can read and edit the {{object}} records this rule matches. That is every member, not only the head.",
+        belowRead: "Everyone in the business unit named in “{{field}}”, and in every unit below it, can read the {{object}} records this rule matches. That is every member of those units, not only their heads.",
+        belowEdit: "Everyone in the business unit named in “{{field}}”, and in every unit below it, can read and edit the {{object}} records this rule matches. That is every member of those units, not only their heads.",
+        empty: "{{object}} records whose “{{field}}” is empty are shared with nobody through this rule.",
+        decides: "Whoever can edit “{{field}}” decides who sees the record.",
+        editRights: "See the edit permissions of this field in the permission sets",
+      },
+    },
   },
 };
 

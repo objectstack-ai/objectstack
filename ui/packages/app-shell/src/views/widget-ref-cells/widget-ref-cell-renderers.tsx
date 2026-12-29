@@ -8,7 +8,8 @@
 
 /**
  * Registers the console's faces for `@object-ui/fields`' widget-hinted
- * reference keys, `object-ref` and `recipient-picker` (objectui#12613),
+ * reference keys, `object-ref`, `recipient-picker` (objectui#12613) and
+ * `recipient-kind` (a sharing rule's recipient type),
  * `queue-ref` and `sharing-rule-ref` (objectstack#39706), `setting-ref`
  * (objectstack#41947) and `job-ref` (objectstack#45905), the
  * way `record-pointer-card-renderer.tsx` registers the pointer card:
@@ -24,11 +25,12 @@
  */
 
 import * as React from 'react';
-import { TextCellRenderer, registerFieldRenderer, type CellRendererProps } from '@object-ui/fields';
+import { SelectCellRenderer, TextCellRenderer, registerFieldRenderer, type CellRendererProps } from '@object-ui/fields';
 
 const loadFaces = () => import('./WidgetRefCellFaces.js');
 const LazyObjectRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.ObjectRefCellFace })));
 const LazyRecipientFace = React.lazy(() => loadFaces().then((m) => ({ default: m.RecipientCellFace })));
+const LazyRecipientKindFace = React.lazy(() => loadFaces().then((m) => ({ default: m.RecipientKindCellFace })));
 const LazyQueueRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.QueueRefCellFace })));
 const LazySharingRuleRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.SharingRuleRefCellFace })));
 const LazySettingRefFace = React.lazy(() => loadFaces().then((m) => ({ default: m.SettingRefCellFace })));
@@ -65,6 +67,17 @@ export function QueueRefCell(props: CellRendererProps) {
 }
 
 registerFieldRenderer('recipient-picker', RecipientCell);
+
+/** The `recipient-kind` key's face: a sharing rule's recipient type, its option's own badge until the face lands. */
+export function RecipientKindCell(props: CellRendererProps) {
+  return (
+    <React.Suspense fallback={<SelectCellRenderer {...props} />}>
+      <LazyRecipientKindFace {...props} />
+    </React.Suspense>
+  );
+}
+
+registerFieldRenderer('recipient-kind', RecipientKindCell);
 registerFieldRenderer('queue-ref', QueueRefCell);
 
 /** The `sharing-rule-ref` key's face (objectstack#39706): the lazily loaded label face, text until it lands. */

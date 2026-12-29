@@ -41,8 +41,8 @@ describe('sys_sharing_rule select options', () => {
     const labels = optionsOf('recipient_type').map((o) => o.label);
     expect(labels).toContain('Business unit and subordinates');
     expect(help).toContain('"Business unit and subordinates"');
-    expect(labels).toContain('Field');
-    expect(help).toContain('"Field"');
+    expect(labels).toContain('User on the record');
+    expect(help).toContain('"User on the record"');
   });
 });
 

@@ -36,7 +36,9 @@
  *     registry kind's, so it carries the picker's 500-row cap on the rows: a
  *     queue past it is `unresolved` and draws its stored name;
  *   - the `field` kind → the shared object's schema through
- *     `deriveUserFields`, the picker's own column derivation.
+ *     `deriveUserFields`, the picker's own column derivation; for a rule that
+ *     takes a BUSINESS UNIT from the record, any field of that object by its label
+ *     (which fields may be named is the server's verdict, not this reader's);
  *   - `setting-ref` (a setting's key, named with the row's `namespace`,
  *     objectstack#41947) → the settings manifest list, `GET /api/settings`,
  *     read once: the manifests the reader may read, which are exactly the
@@ -106,8 +108,10 @@ import {
   RECIPIENT_REGISTRY_KINDS,
   deriveUserFields,
   mergeQueueCandidates,
+  readsUnitFromRecord,
   recipientCandidateLabel,
 } from '@object-ui/fields';
+import { fieldLabelsOf } from '../setup/sharing-rule-form/useFieldLabels.js';
 
 /** What a face knows about one stored reference. See the module doc. */
 export type RefLabel =
@@ -403,6 +407,8 @@ export function useRecipientLabel(
   const record = RECIPIENT_RECORD_KINDS[kind];
   const registry = RECIPIENT_REGISTRY_KINDS[kind];
   const twoSource = RECIPIENT_REGISTRY_AND_RECORD_KINDS[kind];
+  // Any field of the object for a rule that takes the unit from the record, else its user fields.
+  const fieldCatalog = readsUnitFromRecord(dependentValues) ? 'unit-field' : 'field';
   const id = dependentValues && typeof value === 'string' ? value : '';
   const key = !id
     ? ''
@@ -416,7 +422,7 @@ export function useRecipientLabel(
             ? JSON.stringify(['two-source', twoSource.type, id])
             : ''
           : kind === FIELD_RECIPIENT_TYPE && objectName && typeof dataSource?.getObjectSchema === 'function'
-            ? JSON.stringify(['field', objectName, id])
+            ? JSON.stringify([fieldCatalog, objectName, id])
             : '';
   const entry = useBookEntry(dataSource, key, (book) => {
     if (record) return book.askRecord(kind, id, key);
@@ -447,8 +453,9 @@ export function useRecipientLabel(
         return map;
       });
     }
-    book.ask(`field:${objectName}`, id, key, async () => {
+    book.ask(`${fieldCatalog}:${objectName}`, id, key, async () => {
       const schema = dataSource ? await dataSource.getObjectSchema(objectName) : null;
+      if (fieldCatalog === 'unit-field') return new Map([...fieldLabelsOf(schema)].map(([name, label]) => [name, { label }]));
       return new Map(deriveUserFields(schema).map((f) => [f.name, { label: f.label }]));
     });
   });

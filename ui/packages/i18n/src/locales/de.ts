@@ -593,6 +593,8 @@ const de = {
       selectField: "Benutzerfeld auswählen",
       noUserFields: "Dieses Objekt hat keine Benutzerfelder",
       fieldNotUserTyped: "{{name}} — kein Benutzerfeld",
+      recordField: 'Welches Feld im Datensatz',
+      recordFieldHelp: 'Aufgeführt sind nur die Felder dieses Objekts, die einen Geschäftsbereich enthalten.',
     },
     filterCondition: {
       selectObjectFirst: "Wählen Sie zuerst ein Objekt.",

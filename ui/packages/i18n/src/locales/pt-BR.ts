@@ -598,6 +598,8 @@ const pt = {
       selectField: "Selecionar um campo de usuário",
       noUserFields: "Este objeto não tem campos de usuário",
       fieldNotUserTyped: "{{name}} — não é um campo de usuário",
+      recordField: 'Qual campo do registro',
+      recordFieldHelp: 'São listados apenas os campos deste objeto que contêm uma unidade de negócios.',
     },
     filterCondition: {
       selectObjectFirst: "Selecione primeiro um objeto.",
