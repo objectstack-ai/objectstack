@@ -19,11 +19,13 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { SharingRuleExpandAs } from '@objectstack/spec/security';
 
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 import { bindRuleReferenceGuard } from './rule-hooks.js';
 import { SharingRuleService } from './sharing-rule-service.js';
 import { SharingService } from './sharing-service.js';
+import { UNIT_WORDS } from './unit-rule-pass.js';
 
 const DEAL = 'os42847_deal';
 const TASK = 'os42847_task';
@@ -41,6 +43,9 @@ const TABLES: Record<string, Fields> = {
     reviewer: { type: 'user', name: 'reviewer', label: 'Reviewer' },
     ...lookup('approver', 'sys_user'),
     ...lookup('account', TASK),
+    ...lookup('owning_unit', 'sys_business_unit'),
+    owning_business_unit_id: { ...lookup('owning_business_unit_id', 'sys_business_unit').owning_business_unit_id, system: true },
+    partner_units: { type: 'lookup', name: 'partner_units', label: 'Partner units', reference: 'sys_business_unit', multiple: true },
   },
   [TASK]: fieldsOf('status', 'owner_id', 'organization_id'),
   sys_sharing_rule: {
@@ -50,6 +55,15 @@ const TABLES: Record<string, Fields> = {
     ),
     active: { type: 'boolean', name: 'active', label: 'Active' },
     customized: { type: 'boolean', name: 'customized', label: 'Customized' },
+    within_record_company: { type: 'boolean', name: 'within_record_company', label: 'Within the company' },
+  },
+  sys_record_share: fieldsOf(
+    'organization_id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level',
+    'source', 'source_id', 'grant_key', 'granted_by', 'reason', 'expires_at', 'created_at', 'updated_at',
+  ),
+  sys_sharing_rule_pass: {
+    ...fieldsOf('rule', 'pass', 'version', 'settled_through', 'records_changed', 'finished_at'),
+    owed: { type: 'boolean', name: 'owed', label: 'Owed' },
   },
   sys_member: fieldsOf('user_id', 'organization_id', 'role'),
   sys_team: fieldsOf('name', 'organization_id'),
@@ -84,7 +98,7 @@ const OPERATOR = {
 } as unknown as ExecutionContext;
 const SYSTEM_A = { isSystem: true, tenantId: ORG_A, positions: [], permissions: [] } as unknown as ExecutionContext;
 
-interface Rule { object: string; recipientType: string; recipientId: string; criteria: Record<string, unknown> }
+interface Rule { object: string; recipientType: string; recipientId: string; expandAs?: string; withinRecordCompany?: boolean; criteria: Record<string, unknown> }
 const GOOD: Rule = { object: DEAL, recipientType: 'position', recipientId: 'sales_rep', criteria: { stage: 'won' } };
 
 const open: SqlDriver[] = [];
@@ -92,7 +106,7 @@ afterEach(async () => {
   for (const d of open.splice(0)) await d.disconnect().catch(() => undefined);
 });
 
-async function boot(posture: 'single' | 'isolated' | 'group' = 'isolated') {
+async function boot(posture: 'single' | 'isolated' | 'group' = 'isolated', storage?: 'unit rows' | 'person rows') {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
   const ql = new ObjectQL();
@@ -101,7 +115,7 @@ async function boot(posture: 'single' | 'isolated' | 'group' = 'isolated') {
   ql.setTenancyPostureProvider(() => posture);
   for (const [name, fields] of Object.entries(TABLES)) {
     const system = name.startsWith('sys_');
-    ql.registerObject({ name, label: name, fields, ...(system ? { isSystem: true } : { sharingModel: 'private' }) } as never);
+    ql.registerObject({ name, label: name, fields, ...(name === 'sys_sharing_rule_pass' ? { systemFields: { tenant: false } } : {}), ...(system ? { isSystem: true } : { sharingModel: 'private' }) } as never);
   }
   await driver.initObjects(Object.entries(TABLES).map(([name, fields]) => ({ name, fields })) as never);
   for (const [table, row] of ROWS) await driver.create(table, row as never);
@@ -110,7 +124,13 @@ async function boot(posture: 'single' | 'isolated' | 'group' = 'isolated') {
 
   const sharing = new SharingService({ engine: ql as never, tenancy: () => ({ posture }) });
   const rules = new SharingRuleService({ engine: ql as never, sharing });
-  bindRuleReferenceGuard(ql as never, sharing);
+  if (storage === 'unit rows') {
+    // An in-memory database cannot hold two transactions, so nothing here writes a grant: only the verdict is asked.
+    (ql as any).canRequireTransaction = () => true;
+    (driver as any).objectLockFor = () => async () => 'not-needed';
+    rules.storeUnitRows({ recordUnits: {} });
+  } else if (storage === 'person rows') rules.storePersonRows('the test says so');
+  bindRuleReferenceGuard(ql as never, sharing, rules);
   let n = 0;
   const row = (rule: Rule, id = `srule_${++n}`) => ({
     id, organization_id: ORG_A, name: id, label: id, object_name: rule.object, criteria_json: JSON.stringify(rule.criteria),
@@ -311,37 +331,100 @@ describe('[#42847] an update is judged on what it changes', () => {
   });
 });
 
-describe('[ADR-0172 D1] the width of a rule that takes its unit from the record is refused until it can be written', () => {
-  const refusal = { code: 'VALIDATION_FAILED', message: expect.stringContaining('recipient_expand_as cannot be set'), fields: [expect.objectContaining({ field: 'recipient_expand_as' })] };
-  const FIELD: Partial<Rule> = { recipientType: 'field', recipientId: 'reviewer' };
+describe('[ADR-0172 D1, D4, D5] a rule that takes its business unit from the record is judged at both doors', () => {
+  const unit = (recipientId = 'owning_unit', expandAs: string = 'business_unit') => ({ recipientType: 'field', recipientId, expandAs });
+  const columns = (rule: ReturnType<typeof unit>) => ({ recipient_type: rule.recipientType, recipient_id: rule.recipientId, recipient_expand_as: rule.expandAs });
+  const about = (field: string, message: RegExp) => ({ code: 'VALIDATION_FAILED', message: expect.stringMatching(message), fields: [expect.objectContaining({ field })] });
 
-  it.each(['business_unit', 'unit_and_subordinates', 'a word of a later release'])('the /data door takes no rule with %s, on an insert or a change', async (width) => {
-    const h = await boot();
-    expect(await h.insertRow({ recipient_type: 'field', recipient_id: 'reviewer', recipient_expand_as: width })).toMatchObject(refusal);
-    expect(await h.insertRow({ recipient_expand_as: width })).toMatchObject(refusal);
+  it.each(['business_unit', 'unit_and_subordinates'])('both doors store one with %s', async (expandAs) => {
+    const h = await boot('isolated', 'unit rows');
+    expect(await h.define(unit('owning_unit', expandAs))).toBeNull();
+    expect(await h.insertRow(columns(unit('owning_unit', expandAs)))).toBeNull();
+    expect(await h.stored()).toEqual([1, 2].map(() => expect.objectContaining({ recipient_type: 'field', recipient_id: 'owning_unit', recipient_expand_as: expandAs })));
+  });
+
+  it.each<[string, ReturnType<typeof unit>, string, RegExp]>([
+    ['another recipient type', { ...unit('bu_a'), recipientType: 'business_unit' }, 'recipient_expand_as', /belongs to a rule whose recipient type is 'field'/],
+    ['a word no version has', unit('owning_unit', 'unit_and_superiors'), 'recipient_expand_as', /"unit_and_superiors" is not a reach.*"business_unit", "unit_and_subordinates"/],
+    ['a field the object does not have', unit('no_such_field'), 'recipient_id', /no_such_field/],
+    ['a field of users', unit('reviewer'), 'recipient_id', /reviewer/],
+    ['a field of several units', unit('partner_units'), 'recipient_id', /partner_units/],
+    ['the unit the platform fills', unit('owning_business_unit_id'), 'recipient_id', /owning_business_unit_id/],
+    ['a path', unit('account.owning_unit'), 'recipient_id', /account\.owning_unit/],
+  ])('refuses %s at both doors, on a new rule and by a patch of a stored one', async (_name, rule, field, message) => {
+    const h = await boot('isolated', 'unit rows');
+    // `POST /sharing/rules` has no columns to name, so its refusal is the sentence alone.
+    expect((await h.define(rule))?.message).toMatch(message);
+    expect(await h.insertRow(columns(rule))).toMatchObject(about(field, message));
     expect(await h.stored()).toEqual([]);
-    await h.seed('srule_plain', FIELD);
-    expect(await h.update('srule_plain', { recipient_expand_as: width })).toMatchObject(refusal);
-    expect(await h.updateAll({ id: 'srule_plain' }, { recipient_expand_as: width })).toMatchObject(refusal);
-    // An empty one says no more than none.
-    expect(await h.update('srule_plain', { recipient_expand_as: '' })).toBeNull();
+    await h.seed('srule_plain', { recipientType: 'field', recipientId: 'reviewer' });
+    expect((await h.define(rule, ADMIN_A, 'srule_plain'))?.message).toMatch(message);
+    expect(await h.update('srule_plain', columns(rule))).toMatchObject(about(field, message));
+    expect(await h.updateAll({ id: 'srule_plain' }, columns(rule))).toMatchObject(about(field, message));
+    expect((await h.stored())[0]).toMatchObject({ recipient_type: 'field', recipient_id: 'reviewer' });
   });
 
-  it('a stored one can be switched off and renamed, and not given another field, object or reach', async () => {
-    const h = await boot();
-    await h.seed('srule_unit', FIELD, { recipient_expand_as: 'business_unit' });
-    expect(await h.update('srule_unit', { active: false })).toBeNull();
-    expect(await h.update('srule_unit', { label: 'Renamed' })).toBeNull();
-    for (const patch of [{ recipient_id: 'approver' }, { object_name: TASK }, { recipient_expand_as: 'unit_and_subordinates' }]) {
-      expect(await h.update('srule_unit', patch), JSON.stringify(patch)).toMatchObject(refusal);
-    }
-    expect((await h.stored())[0]).toMatchObject({ recipient_id: 'reviewer', object_name: DEAL, recipient_expand_as: 'business_unit' });
+  it('a patch is judged with what the stored rule already says', async () => {
+    const h = await boot('isolated', 'unit rows');
+    await h.seed('srule_plain', { recipientType: 'field', recipientId: 'reviewer' });
+    expect(await h.update('srule_plain', { recipient_expand_as: 'business_unit' })).toMatchObject(about('recipient_id', /reviewer/));
+    expect(await h.update('srule_plain', { recipient_id: 'owning_unit', recipient_expand_as: 'business_unit' })).toBeNull();
+    // Without the width the field would have to hold users again.
+    expect(await h.update('srule_plain', { recipient_expand_as: null })).toMatchObject(about('recipient_id', /holds users/));
+    expect(await h.update('srule_plain', { recipient_expand_as: '' })).toMatchObject(about('recipient_id', /holds users/));
+    expect(await h.update('srule_plain', { recipient_type: 'business_unit', recipient_id: 'bu_a' })).toMatchObject(about('recipient_expand_as', /belongs to/));
+    expect(await h.update('srule_plain', { object_name: TASK, criteria_json: '{"status":"open"}' })).toMatchObject(about('recipient_id', /owning_unit/));
+    expect(await h.update('srule_plain', { recipient_type: 'business_unit', recipient_id: 'bu_a', recipient_expand_as: null })).toBeNull();
   });
 
-  it('the rule service takes no width, and does not move a rule that has one', async () => {
-    const h = await boot();
-    await h.seed('srule_unit', FIELD, { recipient_expand_as: 'business_unit' });
-    expect(await h.define({ ...FIELD, recipientId: 'approver' }, ADMIN_A, 'srule_unit')).toMatchObject({ message: expect.stringContaining('recipient_expand_as cannot be set') });
-    expect((await h.stored())[0]).toMatchObject({ recipient_id: 'reviewer', recipient_expand_as: 'business_unit' });
+  it('the rule service replaces the whole recipient, so a definition without the width takes it away', async () => {
+    const h = await boot('isolated', 'unit rows');
+    expect(await h.define(unit(), ADMIN_A, 'r')).toBeNull();
+    expect((await h.define({ recipientType: 'field', recipientId: 'owning_unit' }, ADMIN_A, 'r'))?.message)
+      .toMatch(/holds users, .+ or share with the business unit this field holds: add expandAs, "business_unit" or "unit_and_subordinates"\.$/);
+    expect(await h.define({ recipientType: 'field', recipientId: 'reviewer' }, ADMIN_A, 'r')).toBeNull();
+    expect(await h.stored()).toEqual([expect.objectContaining({ recipient_id: 'reviewer', recipient_expand_as: null })]);
+  });
+
+  it('no door stores the width beside "only within the record\'s company", whichever recipient carries both', async () => {
+    const h = await boot('isolated', 'unit rows');
+    const within = /within/i;
+    // Beside a field the company is refused, beside a position the width is.
+    expect((await h.define({ ...unit(), withinRecordCompany: true }))?.message).toMatch(within);
+    expect(await h.insertRow({ ...columns(unit()), within_record_company: true })).toMatchObject(about('within_record_company', within));
+    const position = { ...unit('sales_rep'), recipientType: 'position' };
+    expect((await h.define({ ...position, withinRecordCompany: true }))?.message).toMatch(/belongs to/);
+    expect(await h.insertRow({ ...columns(position), within_record_company: true })).toMatchObject(about('recipient_expand_as', /belongs to/));
+    expect(await h.stored()).toEqual([]);
+    // A stored rule turned from the one to the other takes the first option off, and back again.
+    await h.seed('srule_turned', {}, { within_record_company: true });
+    expect(await h.update('srule_turned', { recipient_expand_as: 'business_unit' })).toMatchObject(about('recipient_expand_as', /belongs to/));
+    expect(await h.update('srule_turned', columns(unit()))).toBeNull();
+    expect((await h.stored())[0]).toMatchObject({ recipient_type: 'field', recipient_expand_as: 'business_unit', within_record_company: false });
+    expect(await h.update('srule_turned', { within_record_company: true })).toMatchObject(about('within_record_company', within));
+    expect(await h.define({ withinRecordCompany: true }, ADMIN_A, 'srule_turned')).toBeNull();
+    expect((await h.stored())[0]).toMatchObject({ recipient_type: 'position', recipient_expand_as: null, within_record_company: true });
+    expect(await h.define(unit(), ADMIN_A, 'srule_turned')).toBeNull();
+    expect((await h.stored())[0]).toMatchObject({ recipient_type: 'field', recipient_expand_as: 'business_unit', within_record_company: false });
+  });
+
+  it('with one row for each person every such rule is refused in one sentence that says why and what to do', async () => {
+    const h = await boot('isolated', 'person rows');
+    const sentence = /one grant row per business unit, and this deployment stores one row per person, because the test says so\. Name the business unit on the rule itself/;
+    expect((await h.define(unit()))?.message).toMatch(sentence);
+    expect(await h.insertRow(columns(unit()))).toMatchObject(about('recipient_id', sentence));
+    await h.seed('srule_plain', { recipientType: 'field', recipientId: 'reviewer' });
+    expect(await h.update('srule_plain', columns(unit()))).toMatchObject(about('recipient_id', sentence));
+    // One stored before the deployment moved here can still be switched off, renamed and given to a named unit.
+    await h.seed('srule_unit', { recipientType: 'field', recipientId: 'owning_unit' }, { recipient_expand_as: 'business_unit' });
+    expect(await h.update('srule_unit', { label: 'Renamed', active: false })).toBeNull();
+    expect(await h.update('srule_unit', { recipient_expand_as: 'unit_and_subordinates' })).toMatchObject(about('recipient_id', sentence));
+    expect(await h.update('srule_unit', { recipient_type: 'business_unit', recipient_id: 'bu_a', recipient_expand_as: null })).toBeNull();
+  });
+});
+
+describe('the words of `expandAs`', () => {
+  it('are the same here and in the authoring schema', () => {
+    expect([...UNIT_WORDS].sort()).toEqual([...SharingRuleExpandAs.options].sort());
   });
 });

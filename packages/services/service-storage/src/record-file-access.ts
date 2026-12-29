@@ -495,6 +495,8 @@ export interface RecordFileAccessDeps {
   };
   /** The download door's verdict on one file for one resolved caller (`judgeFileAccess`); `'view'`: read it, take no copy. */
   judgeFileRead(file: FileRecord, context: ExecutionContext): Promise<'allow' | 'view' | 'deny'>;
+  /** Tell the ledger the caller was handed a link to this file: its `download` row. Never throws. */
+  recordDownload?(file: FileRecord, context: ExecutionContext): Promise<void>;
   /** The download doors' servability rule (committed, or a tombstone something still holds). */
   isServable(file: FileRecord): Promise<boolean>;
   /**
@@ -976,6 +978,7 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
     // [#46121] A caller who may view the file and not download it is given its
     // content to read and no link to the file.
     const url = verdict === 'allow' ? await mintDownloadUrl(storage, file, ttl) : null;
+    if (url) await this.deps.recordDownload?.(file, caller);
     return {
       ...entry,
       maxBytes,

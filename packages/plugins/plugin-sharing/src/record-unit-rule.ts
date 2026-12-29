@@ -3,7 +3,7 @@
 /**
  * [ADR-0172 D1] A sharing rule that takes its business unit from a field of each
  * record: `recipient_type` is `field`, `recipient_id` names the field, and the column
- * `recipient_expand_as` says how far below that unit the rule reaches.
+ * `recipient_expand_as`, `expandAs` to an author, says how far below that unit the rule reaches.
  *
  * What such a rule gives is stored as the row of a rule for the unit itself: the width
  * is the row's `recipient_type`, the value of the field its `recipient_id`. So
@@ -21,11 +21,8 @@ import { UNIT_WORDS } from './unit-rule-pass.js';
 /** The column of `sys_sharing_rule` that holds the width. */
 export const EXPAND_AS_COLUMN = 'recipient_expand_as';
 
-/** A rule as this plugin serves it: with the width, which the contract does not carry until an author can write it. */
-export type ServedSharingRule = SharingRuleRow & { readonly recipient_expand_as?: string | null };
-
 /** The parts of a rule that say whom it names. */
-export type RuleRecipient = Pick<ServedSharingRule, 'recipient_type' | 'recipient_expand_as'>;
+export type RuleRecipient = Pick<SharingRuleRow, 'recipient_type' | 'recipient_expand_as'>;
 
 /** The width `rule` carries, known here or not; `null` for every rule without one. */
 export function expandAsOf(rule: RuleRecipient): string | null {

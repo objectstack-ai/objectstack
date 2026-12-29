@@ -143,7 +143,7 @@ import {
   type ShortcutChord,
   type ShortcutLabelTranslate,
 } from '../../chrome/advertisedShortcuts';
-import { getProductName } from '../../runtime-config';
+import { getProductName, initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
 import { en } from '@object-ui/i18n';
 import { useGoHomeShortcut } from '../../chrome/goHomeShortcut';
 import { loadEvalPermissionsAdapter } from '../../providers/evalPermissionsLoader';
@@ -397,6 +397,22 @@ describe('the advertised ⌘⇧H row names where the chord goes (objectstack#371
   it('CONTROL — on a phone, whose Home is still its app list, the row keeps 「Back to home」', () => {
     expect(mountAt(375)).toBe(english('console.shortcuts.goHome'));
     expect(english('console.shortcuts.goHome')).toBe('Back to home');
+  });
+});
+
+describe('what the mark draws (objectstack#46787)', () => {
+  afterEach(() => resetRuntimeConfigForTesting());
+
+  it('the product’s own mark on no tile, and the deployment’s logo alone where it set one', async () => {
+    mount('/apps/crm/lead');
+    expect(mark().querySelector('[data-objectos-mark="small"]')).toHaveClass('size-6');
+    expect(mark().innerHTML).not.toContain('bg-primary');
+    cleanup();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ branding: { logoUrl: '/acme.svg' } }) })));
+    await initRuntimeConfig();
+    mount('/apps/crm/lead');
+    expect(mark().querySelector('img')).toHaveAttribute('src', '/acme.svg');
+    expect(mark().querySelector('[data-objectos-mark]')).toBeNull();
   });
 });
 

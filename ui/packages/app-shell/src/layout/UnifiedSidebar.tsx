@@ -62,6 +62,7 @@ import { matchAppBySegment } from '../utils/index.js';
 import { appAddressSegment, appIdentityKey, navigationOnAppAddress } from '../utils/appRoute.js';
 import { withoutUnreadableObjectEntries } from '../utils/navObjectReadGate.js';
 import { useHomePath } from '../hooks/useHomePath.js';
+import { usePlatformHomePath } from '../hooks/usePlatformHomePath.js';
 // Aliased for symmetry with objectui's own `resolveKeyedI18nLabel` above (the
 // names stopped colliding in objectui#4167): this is the spec's resolver (new in
 // @objectstack/spec 17.0.0-rc.6) for the INLINE per-locale map form of
@@ -77,6 +78,7 @@ import { CONSOLE_BELOW_TOP_BAR } from './consoleTopBar.js';
 import { LocalizedSidebarTrigger } from './LocalizedSidebarTrigger.js';
 import { SidebarAppMenu, SidebarDocsPortalMenu } from './SidebarAppMenu.js';
 import { InboxBell } from './InboxBell.js';
+import { HomeKey, InboxArrivals, useHomeKey } from './HomeKey.js';
 import { AccountMenu } from './AccountMenu.js';
 import { withoutAccountMenuGroup } from './accountMenuNav.js';
 import { useCommandPalette, useCommandPaletteProviderMounted } from '../context/CommandPaletteProvider.js';
@@ -127,11 +129,9 @@ import { isSwitchedOn, isWorkbenchApp } from '../console/workbenchApp.js';
 import { WorkbenchRecentSection } from './workbenchRecentRow.js';
 import { HomeAppsSection, HomeMenuHead } from './WorkbenchHomeMenu.js';
 import { HOME_ENTRY_TILE_COLORS, configurableHomeEntries, fixedHomeEntries } from './workbenchHomeMenuModel.js';
-import { groupNotifications } from './inboxGrouping.js';
 import { useDesktopHome } from '../hooks/useDesktopHome.js';
-import { useApprovalsServed } from '../hooks/useApprovalsServed.js';
+import { useWaitingCounts } from '../hooks/useWaitingCounts.js';
 import { useLauncherApps, useServedApps } from '../hooks/useLauncherApps.js';
-import { useSharedInboxFeed, useSharedPendingApprovalRequests } from '../hooks/sharedUserFeeds.js';
 import { isAiServiceNavItem, useAiServiceState } from '../hooks/useAiService.js';
 
 /**
@@ -297,8 +297,8 @@ export function UnifiedSidebar({
   const [dragWidth, setDragWidth] = React.useState<number | null>(null);
   const sidebarWidth = dragWidth ?? keptWidth;
   // objectstack#36112 — from 768 px up the console draws no top bar: the
-  // sidebar starts at the top of the window and carries the app menu, the
-  // search and the bell in its head, and the account at its foot. The docs
+  // sidebar starts at the top of the window and carries the app menu and
+  // the search in its head, with the bell or the home key beside them, and the account at its foot. The docs
   // portal is the one page in no app that draws the same (objectstack#37197).
   const shellChrome = rail.desktop && (context === 'app' || docsPortal);
   // objectstack#36362 — while the design mode is on, its bar is above the
@@ -360,6 +360,9 @@ export function UnifiedSidebar({
   // objectui#7256 — every "Home" row below follows the product's DECLARED
   // landing, so the sidebar cannot offer a second home the top bar disowns.
   const homePath = useHomePath();
+  // The phone drawer's way out of the app: the platform home, never the landing,
+  // which may be the app in view.
+  const platformHomePath = usePlatformHomePath();
   // Filter switcher to non-hidden apps; active-app lookup spans all so
   // direct navigation to /apps/account still renders.
   const activeApps = apps.filter((a: any) => isSwitchedOn(a) && a.hidden !== true);
@@ -688,15 +691,11 @@ export function UnifiedSidebar({
   const workbench = context === 'app' && isWorkbenchApp(activeApp);
   const desktopHome = useDesktopHome();
   const homeMenu = workbench && shellChrome && desktopHome && !designMode && !docsNav;
-  // The feeds the bell reads: held, and asked once for every reader of them.
-  // Asked for only where this menu shows their counts.
-  const { value: inboxMessages } = useSharedInboxFeed({ enabled: homeMenu });
-  const approvalsServed = useApprovalsServed(apps);
-  const { value: approvalPage } = useSharedPendingApprovalRequests({ enabled: homeMenu });
-  const unreadTopics = React.useMemo(
-    () => (homeMenu ? groupNotifications(inboxMessages).filter((topic) => topic.unreadCount > 0).length : 0),
-    [homeMenu, inboxMessages],
-  );
+  // Where the home has a key, the menu's entries and the key's dot stand in for
+  // the bell.
+  const bell = useHomeKey() === null;
+  // Asked for only where this menu shows the counts.
+  const { unread, approvals } = useWaitingCounts(homeMenu);
   // A permission set that hides the workbench takes the entries it serves out
   // of the menu; the home, its fixed entries and its apps are everybody's.
   // Until the first answer says whether one does, none is drawn and then taken
@@ -715,8 +714,8 @@ export function UnifiedSidebar({
             ...fixedHomeEntries({
               segment: appAddressSegment(apps, activeApp) ?? activeApp.name,
               labels: { home: homeLabel, notifications: notificationsLabel, approvals: approvalsLabel },
-              unread: unreadTopics,
-              approvals: approvalsServed ? approvalPage.total : null,
+              unread,
+              approvals,
             }),
             ...(workbenchHidden ? [] : configurableHomeEntries(readableAppNavigation ?? [], visibleAreas)),
           ]
@@ -729,9 +728,8 @@ export function UnifiedSidebar({
       homeLabel,
       notificationsLabel,
       approvalsLabel,
-      unreadTopics,
-      approvalsServed,
-      approvalPage.total,
+      unread,
+      approvals,
       readableAppNavigation,
       JSON.stringify(visibleAreas.map((area) => area.id)),
     ],
@@ -1098,7 +1096,7 @@ export function UnifiedSidebar({
                 appLabel(activeApp)
               )}
             </span>
-            <Link to={homePath} onClick={() => setOpenMobile(false)} data-testid="mobile-sidebar-home" aria-label={t('layout.appSwitcher.allApps', { defaultValue: 'All apps' })} title={t('layout.appSwitcher.allApps', { defaultValue: 'All apps' })} className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring">
+            <Link to={platformHomePath ?? homePath} onClick={() => setOpenMobile(false)} data-testid="mobile-sidebar-home" aria-label={t('layout.appSwitcher.allApps', { defaultValue: 'All apps' })} title={t('layout.appSwitcher.allApps', { defaultValue: 'All apps' })} className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring">
               <LayoutGrid className="h-5 w-5" />
             </Link>
           </div>
@@ -1112,6 +1110,7 @@ export function UnifiedSidebar({
             className={cn('flex min-w-0 shrink-0 items-center gap-1 border-b px-2', PAGE_BAR_HEIGHT)}
             data-testid="sidebar-shell-head-app"
           >
+            {!homeMenu && <HomeKey />}
             {docsPortal ? (
               // objectstack#37197 — the portal is in no app: a neutral head
               // that opens the app list, with no app checked.
@@ -1137,6 +1136,7 @@ export function UnifiedSidebar({
               data-testid="sidebar-collapse"
             />
           </div>
+          {(hasCommandPalette || bell) && (
           <div className="flex min-w-0 items-center gap-1.5 px-2 pb-1 pt-2">
             {hasCommandPalette && (
               <button
@@ -1154,8 +1154,10 @@ export function UnifiedSidebar({
                 </kbd>
               </button>
             )}
-            <InboxBell />
+            {bell && <InboxBell />}
           </div>
+          )}
+          {!bell && <InboxArrivals />}
         </SidebarHeader>
       )}
       <SidebarContent className={`pt-2 ${ICON_RAIL_SCROLLS_VERTICALLY}`}>

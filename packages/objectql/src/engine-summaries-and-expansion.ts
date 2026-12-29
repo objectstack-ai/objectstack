@@ -53,7 +53,7 @@ import type { SummaryDescriptor } from './summary-aggregate.js';
 import { rowsSavedTogether, RowsToldApartError, type WriteBeside } from './insert-rows-together.js';
 import { reportRefusedSummaries, summaryReadRefusal, type SummaryReadRefusal } from './summary-read-guard.js';
 import { settleTotals, type WrittenTotals } from './summary-recompute-settle.js';
-import { heldUnmoved, seemUnmoved, type ComputedParent } from './summary-unmoved-parent.js';
+import { heldUnmoved, NEWLY_INSERTED, seemUnmoved, sumsMovedByNewLines, type ComputedParent } from './summary-unmoved-parent.js';
 import { countReadsCurrentScope, insideHookBody, needsPendingRollUps, runAsEngineWork, runOutsideHookBody, type RollUpReads } from './summary-batch-current-reads.js';
 import { ENGINE_WIRE_ONLY_SLOTS, WIRE_ONLY_CANONICAL_SHAPES, hookMatchesObject, hookNamesObject, type HookAccessReads, type HookEntry, type OperationContext } from './engine-top-level.js';
 import { isKernelPackageScope } from './engine-actions.js';
@@ -1188,7 +1188,9 @@ export class SummariesAndExpansionFacet {
       const fields = Object.fromEntries(computed.map((desc) => [desc.summaryField, values.get(desc)!.get(write.parentId)]));
       return { ...write, computed, fields, links: linksAbove(write.parentObject, fields), failed: [] as Array<[SummaryDescriptor, unknown]> };
     });
-    const unmoved = await unmovedOf(queue.filter((parent) => parent.computed.length > 0));
+    // [#46525] A new line can say by itself that its total moves.
+    const moved = previous === NEWLY_INSERTED ? sumsMovedByNewLines(queue, recs) : undefined;
+    const unmoved = await unmovedOf(queue.filter((parent) => parent.computed.length > 0 && !moved?.has(parent)));
     const written = new Map<WrittenTotals, (typeof queue)[number]>();
     const writeOne = async (parent: (typeof queue)[number]): Promise<void> => {
       const { parentObject, parentId, computed, fields, failed } = parent;

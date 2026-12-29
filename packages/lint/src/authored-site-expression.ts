@@ -116,14 +116,13 @@ export interface AuthoredSiteExpression {
    * start condition itself, or follows none. The walk answers both alike;
    * [#46630] the save's other rules do not, so both positions are judged and
    * every finding of either is given, a warning as well as a refusal. The save
-   * tells the two apart in three cases: a label on a time-relative flow is
-   * refused past the start condition only; one a bare read compares on a
-   * record-change flow whose variable shares the field's name is refused at
-   * the start condition only; and a date equality on a record-change flow is
-   * warned about (`flow-time-relative-antipattern`) at the start condition
-   * only. To ask about a condition of a flow that has no start condition, hand
-   * `'true'`: it proves nothing downstream and no rule speaks of it, so the
-   * answer is the save's.
+   * tells the two apart in two cases, both on a record-change flow: a label a
+   * bare read compares, where a variable shares the field's name, is refused
+   * at the start condition only; and a date equality is warned about
+   * (`flow-time-relative-antipattern`) at the start condition only. [#46678]
+   * On a time-relative flow both positions get one answer. To ask about a
+   * condition of a flow that has no start condition, hand `'true'`: it proves
+   * nothing downstream and no rule speaks of it, so the answer is the save's.
    */
   startCondition?: string;
   /**

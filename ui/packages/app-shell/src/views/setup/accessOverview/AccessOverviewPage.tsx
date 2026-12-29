@@ -86,6 +86,7 @@ import { sentenceGap, usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { showRefusal } from '../positions/ConfirmWriteDialog.js';
 import { SetupAccessFrame, joinNames } from '../positions/setupAccessWords.js';
+import { audiencesFor, mayEditBeside, visibilityPairOf, visibilityValueOf, type VisibilityAudience } from '../../defaultVisibilityChoices.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
 import { UpgradeNoticeLink } from '../upgradeNotices/UpgradeNoticeBanner.js';
 import { useUpgradeFindings } from '../upgradeNotices/useUpgradeFindings.js';
@@ -93,7 +94,6 @@ import { ExplainAccessDialog, type ExplainObjectOption } from './ExplainAccessDi
 import { AccessImpactPanel, type ImpactLabels } from './AccessImpactPanel.js';
 import { isCustomSharingModel } from '@objectstack/spec/data';
 import {
-  DEFAULT_VISIBILITY_CHOICES,
   DEFAULT_VISIBILITY_PATH,
   changeSentenceKeys,
   defaultVisibilityEntriesOf,
@@ -101,6 +101,7 @@ import {
   detailsOf,
   explainPickerGroups,
   isConfirmationRequired,
+  isTightening,
   isWidening,
   wideningCopyKind,
   masterOf,
@@ -598,6 +599,11 @@ function AccessOverview(): React.ReactElement {
           onOpenChange={(open) => !open && setEditing(null)}
           objectLabel={nameOf(editingRow)}
           entry={editingRow.visibility}
+          audiences={audiencesFor(
+            servedObjects.find((o) => o.name === editingRow.object),
+            editingRow.visibility.effective,
+            editingRow.visibility.appDefault,
+          )}
           details={detailsOf(servedObjects, editingRow.object).map((d) => labelOf(d.name) ?? d.label ?? '').filter(Boolean)}
           impactLabels={{ object: (name) => labelOf(name) ?? name, position: positionLabel, set: setLabel }}
           onSaved={(entry) => {
@@ -788,8 +794,9 @@ function DefaultCell({
 }
 
 /**
- * The change dialog (mockup `owd`): the three values, each with what it
- * means, the current one and the app's marked; the consequence sentences of
+ * The change dialog (mockup `owd`): who can see and who can edit, each the
+ * owner, own company or everyone (ADR-0168 D3.1), the current answers and the
+ * app's marked, and no more offered to edit than can see; the consequence sentences of
  * the change (ADR-0168 S3 (c), S5 (c)); for a widening an explicit confirm,
  * sent as `confirmWidening`. The impact panel (objectstack#41802) lists who
  * the proposed value really changes; it never blocks the save (who
@@ -804,6 +811,7 @@ export function DefaultVisibilityDialog({
   onOpenChange,
   objectLabel,
   entry,
+  audiences,
   details,
   impactLabels,
   onSaved,
@@ -812,6 +820,8 @@ export function DefaultVisibilityDialog({
   onOpenChange: (open: boolean) => void;
   objectLabel: string;
   entry: DefaultVisibilityEntry;
+  /** The answers this object can take, narrowest first (`audiencesFor`). */
+  audiences: readonly VisibilityAudience[];
   /** The labels of the details that follow this object. */
   details: readonly string[];
   /** The words the impact panel says names in (objectstack#41802). */
@@ -827,7 +837,11 @@ export function DefaultVisibilityDialog({
   const body = React.useRef<HTMLDivElement>(null);
 
   const changed = choice !== entry.effective;
+  const pair = visibilityPairOf(choice) ?? { see: 'owner', edit: 'owner' };
+  const current = visibilityPairOf(entry.effective);
+  const appPair = visibilityPairOf(entry.appDefault);
   const widensCurrent = changed && isWidening(entry.effective, choice);
+  const mixed = widensCurrent && isTightening(entry.effective, choice);
   // The door confirms a value wider than the app's, whatever the current one is.
   const widerThanApp = changed && choice !== entry.appDefault && isWidening(entry.appDefault, choice);
   const needsConfirm = changed && (widensCurrent || widerThanApp || serverAsked);
@@ -909,35 +923,48 @@ export function DefaultVisibilityDialog({
           tabIndex={0}
           data-testid="owd-body"
         >
-          <div className="space-y-2" role="radiogroup" aria-label={c('col.default')}>
-            {DEFAULT_VISIBILITY_CHOICES.map((value) => (
-              <label
-                key={value}
-                className={cn(
-                  'flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-sm',
-                  choice === value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50',
-                )}
-                data-testid="owd-choice"
-                data-value={value}
-              >
-                <input
-                  type="radio"
-                  name="owd-choice"
-                  className="mt-1"
-                  value={value}
-                  checked={choice === value}
-                  onChange={() => choose(value)}
-                />
-                <span className="min-w-0">
-                  <span className="font-medium">{c(sharingCopyKey(value))}</span>
-                  {entry.effective === value ? <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{c('owd.current')}</span> : null}
-                  {entry.appDefault === value ? <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{c('owd.appDefaultTag')}</span> : null}
-                  <span className="block text-xs text-muted-foreground">
-                    {c(value === 'private' ? 'owd.desc.private' : value === 'public_read' ? 'owd.desc.public_read' : 'owd.desc.public_read_write')}
-                  </span>
-                </span>
-              </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {(['see', 'edit'] as const).map((side) => (
+              <div key={side} className="space-y-2" role="radiogroup" aria-labelledby={`owd-${side}-title`} aria-describedby={side === 'edit' ? 'owd-limit' : undefined} data-testid={`owd-${side}`}>
+                <div id={`owd-${side}-title`} className="text-sm font-medium">{c(side === 'see' ? 'owd.who.see' : 'owd.who.change')}</div>
+                {audiences.map((value) => {
+                  // Narrowing who sees takes editing along, so the control never holds a pair the save would refuse.
+                  const beyond = side === 'edit' && !mayEditBeside(value, pair.see);
+                  const chosen = pair[side] === value;
+                  return (
+                    <label
+                      key={value}
+                      className={cn(
+                        'flex items-start gap-2.5 rounded-md border px-3 py-2 text-sm',
+                        beyond ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+                        chosen ? 'border-primary bg-primary/5' : beyond ? '' : 'hover:bg-muted/50',
+                      )}
+                      data-testid={`owd-${side}-choice`}
+                      data-value={value}
+                    >
+                      <input
+                        type="radio"
+                        name={`owd-${side}`}
+                        className="mt-1"
+                        value={value}
+                        checked={chosen}
+                        disabled={beyond}
+                        onChange={() => choose(visibilityValueOf({ ...pair, [side]: value }))}
+                      />
+                      <span className="min-w-0">
+                        <span className="font-medium">{c(`owd.who.${value}`)}</span>
+                        {current?.[side] === value ? <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{c('owd.current')}</span> : null}
+                        {appPair?.[side] === value ? <span className="ms-2 [unicode-bidi:isolate] text-xs text-muted-foreground">{c('owd.appDefaultTag')}</span> : null}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             ))}
+          </div>
+          <div className="space-y-1 text-xs text-muted-foreground" data-testid="owd-notes">
+            {audiences.includes('company') ? <p>{c('owd.who.companyNote')}</p> : null}
+            <p id="owd-limit">{c('owd.who.limit')}</p>
           </div>
           {changed ? (
             <div
@@ -951,7 +978,7 @@ export function DefaultVisibilityDialog({
               data-widening={String(widensCurrent)}
             >
               <p>
-                {widensCurrent ? <b>{c('owd.widening')}</b> : null}
+                {widensCurrent ? <b>{c(mixed ? 'owd.mixed' : 'owd.widening')}</b> : null}
                 {widensCurrent ? sentenceGap(locale) : null}
                 {sentences
                   .filter((key) => key !== 'owd.change.external')
@@ -959,7 +986,7 @@ export function DefaultVisibilityDialog({
                   .join(sentenceGap(locale))}
               </p>
               {details.length > 0 ? (
-                <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: joinNames(details, c('list.sep')), object: objectLabel })}</p>
+                <p>{c(mixed ? 'owd.change.detailsChange' : widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: joinNames(details, c('list.sep')), object: objectLabel })}</p>
               ) : null}
               {sentences.includes('owd.change.external') ? <p>{c('owd.change.external')}</p> : null}
             </div>
