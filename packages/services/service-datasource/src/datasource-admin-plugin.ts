@@ -687,7 +687,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
       // verdicts (framework#3827). Resolved lazily per call: the service exists
       // by the end of this init(), but the verdicts only appear once boot
       // auto-connect (AppPlugin.start) and any runtime pool writes have run.
-      connectionStates: () => this.connection?.listConnectionStates() ?? [],
+      connectionStates: () => this.connection?.listReportedStates() ?? [],
 
       logger,
     };

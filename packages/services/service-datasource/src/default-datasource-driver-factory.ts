@@ -800,17 +800,23 @@ function buildSqlPool(spec: DatasourceConnectionSpec): Record<string, unknown> {
 function buildMysqlConnection(spec: DatasourceConnectionSpec): unknown {
   const cfg = (spec.config ?? {}) as Record<string, unknown>;
   const mysqlSsl = mysqlSslOption(resolveSslOption(spec));
+  // As text: `mysql2` lets a url parameter win over a falsy option beside it, so
+  // a declared `false` would not hold against `?allowPublicKeyRetrieval=true`.
+  const keyRetrieval = typeof cfg.allowPublicKeyRetrieval === 'boolean'
+    ? { allowPublicKeyRetrieval: String(cfg.allowPublicKeyRetrieval) }
+    : undefined;
   const url = cfg.url as string | undefined;
   if (url) {
     // Nothing to carry beside the DSN: the bare-string passthrough this arm has
     // always emitted, unchanged. The blast radius of both commit 72050cc47 and
     // commit d70428ae7 is "something was declared", so a datasource that declared
-    // neither a secret nor TLS must not move at all.
-    if (mysqlSsl === undefined && !spec.secret) return url;
+    // none of a secret, TLS or the key retrieval must not move at all.
+    if (mysqlSsl === undefined && !spec.secret && !keyRetrieval) return url;
     return {
       uri: url,
       ...(spec.secret ? { password: spec.secret } : {}),
       ...(mysqlSsl !== undefined ? { ssl: mysqlSsl } : {}),
+      ...keyRetrieval,
     };
   }
   return {
@@ -820,6 +826,7 @@ function buildMysqlConnection(spec: DatasourceConnectionSpec): unknown {
     user: cfg.username,
     ...(spec.secret ? { password: spec.secret } : cfg.password ? { password: cfg.password } : {}),
     ...(mysqlSsl !== undefined ? { ssl: mysqlSsl } : {}),
+    ...keyRetrieval,
   };
 }
 

@@ -809,7 +809,18 @@ export type RuntimePendingDeclarations = RuntimeStackContext & {
      * sets that position gives.
      */
     positions?: readonly unknown[];
+    /**
+     * [#46730] The names of objects an install or copy writes in the same
+     * request, one at a time, as its door plans them (`plannedObjectNames`,
+     * `protocol-door-requests.ts`). Not a context collection: a name carries no
+     * body, so it joins only the names an object or extension field may point
+     * at. A publish batch states its drafts in `objects` instead.
+     */
+    objectNames?: readonly string[];
 };
+
+/** The batch's drafts alone: every key of {@link RuntimePendingDeclarations} that holds item bodies. */
+export type RuntimePendingDrafts = Omit<RuntimePendingDeclarations, 'objectNames'>;
 
 /**
  * Which context collection a pending draft of a given metadata type joins.
@@ -870,7 +881,7 @@ export const CLOSURE_CONTEXT_KEY_BY_TYPE = {
     // permission-set write of the same batch reads, never a context collection
     // (see {@link RuntimePendingDeclarations}).
     position: 'positions',
-} as const satisfies Readonly<Record<string, keyof RuntimePendingDeclarations>>;
+} as const satisfies Readonly<Record<string, keyof RuntimePendingDrafts>>;
 
 /**
  * Every context collection some row above routes into.
@@ -1882,6 +1893,11 @@ export function evaluateRuntimeAuthoringGate(args: {
             : {}),
         ...(args.liveObjectExtension !== undefined
             ? { liveObjectExtension: args.liveObjectExtension }
+            : {}),
+        // [#46730] The objects the same install or copy writes, for the targets
+        // of the fields an object or extension write carries.
+        ...(args.pending?.objectNames !== undefined
+            ? { plannedObjectNames: args.pending.objectNames }
             : {}),
         ...(args.flowNodeTypeVocabulary !== undefined
             ? { flowNodeTypeVocabulary: args.flowNodeTypeVocabulary }

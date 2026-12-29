@@ -172,6 +172,7 @@ describe('[#6409] TursoDriver remote — aggregate vocabulary conformance', () =
     const spy = { ...stub, execute: async (stmt: any) => { seen.push(stmt.sql); return stub.execute(stmt); } };
     const t = new TursoDriver({ url: 'libsql://conformance.turso.io', client: spy as never });
     await t.connect();
+    seen.length = 0; // what connect() asks the database
     await t.aggregate(CONFORMANCE_OBJECT.name, astFor({
       name: 'probe', function: 'count_distinct', field: 'stage', expected: [],
     }));
@@ -189,6 +190,7 @@ describe('[#6409] TursoDriver remote — aggregate vocabulary conformance', () =
     const spy = { ...stub, execute: async (stmt: any) => { seen.push(stmt.sql); return stub.execute(stmt); } };
     const t = new TursoDriver({ url: 'libsql://conformance.turso.io', client: spy as never });
     await t.connect();
+    seen.length = 0; // what connect() asks the database
     const ast = {
       object: CONFORMANCE_OBJECT.name,
       aggregations: [{ function: 'count_distinct', field: 'stage' }],

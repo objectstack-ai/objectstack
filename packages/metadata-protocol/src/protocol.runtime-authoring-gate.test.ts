@@ -3240,7 +3240,7 @@ describe('runtime authoring gate on OBJECT writes — a relationship into a stor
 
     for (const type of TYPES) {
         it(`(b) the control: a \`${type}\` to an ordinary platform table (\`sys_user\`) still saves, and the row lands`, async () => {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows } = makeProtocol([{ name: 'sys_user', fields: {} }]);
 
             const result = await protocol.saveMetaItem({ packageId: TEST_PKG, type: 'object', name: 'fx_ref', item: fxRef(type, 'sys_user') });
 

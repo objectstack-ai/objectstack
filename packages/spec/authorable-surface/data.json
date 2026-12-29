@@ -631,6 +631,7 @@
     "data/MssqlConfig:port",
     "data/MssqlConfig:ssl",
     "data/MssqlConfig:username",
+    "data/MysqlConfig:allowPublicKeyRetrieval",
     "data/MysqlConfig:autoMigrate",
     "data/MysqlConfig:database",
     "data/MysqlConfig:host",
