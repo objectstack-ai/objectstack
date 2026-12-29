@@ -86,19 +86,23 @@ async function readInstalledPluginsLeftOut(): Promise<InstalledPluginsLeftOut> {
   }
 }
 
-/** What the text answer says of them, the first line first; nothing when none was left out. */
-function describeInstalledPluginsLeftOut({ file, leftOut, unread }: InstalledPluginsLeftOut): string[] {
+/** What a person reads of them, the first line first; nothing when none was left out. The warning before a write adds `more`. */
+function describeInstalledPluginsLeftOut({ file, leftOut, unread }: InstalledPluginsLeftOut, more = ''): string[] {
   if (unread !== null) {
-    return [`Which plugins \`os plugin install\` installed here could not be read, so this answer is INCOMPLETE: ${unread}`];
+    return ['Which plugins `os plugin install` installed here could not be read, so the answer of this command is INCOMPLETE. A record '
+      + `made from a record of one of them can get its owner's company, for good.${more} The error: ${unread}`];
   }
   if (leftOut.length === 0) return [];
   return [
-    `${leftOut.length} plugin(s) installed by \`os plugin install\` (${file}) are left out of this command, so this answer is `
-      + 'INCOMPLETE where one of them declares an object: its records were not examined, and a record made from one of them '
-      + 'gets its owner\'s company.',
+    `${leftOut.length} plugin(s) installed by \`os plugin install\` (${file}) are left out of this command, so its answer is `
+      + 'INCOMPLETE where one of them declares an object: its records are not examined, and a record made from one of them '
+      + `can get its owner's company, for good.${more}`,
     ...leftOut.map(({ id, version }) => `${id}@${version}`),
   ];
 }
+
+/** Added while there is still time to stop: the dry run counts per object and company what `--apply` writes. */
+const DRY_RUN_FIRST = ' A dry run (without --apply) shows what would be written: how many records of each object get which company.';
 
 /**
  * `os migrate owning-companies`: write the company into the records that were
@@ -127,7 +131,9 @@ function describeInstalledPluginsLeftOut({ file, leftOut, unread }: InstalledPlu
  * units, refuse both. No deployment flag is recorded: nothing depends on the run.
  *
  * A plugin `os plugin install` installed is not composed here. The answer names
- * each one and calls itself incomplete, and `--apply` is not refused over them,
+ * each one and calls itself incomplete; `--apply` also names them before the
+ * prompt and the first write, because what it then writes from a plugin's record
+ * is for good. It is not refused over them,
  * unlike an app that could not be read: a version of that app can be installed
  * that loads, and no version of a plugin is composed, so a refusal would leave
  * such a deployment without the command.
@@ -188,6 +194,19 @@ export default class MigrateOwningCompanies extends Command {
     const { flags } = await this.parse(MigrateOwningCompanies);
     const timer = createTimer();
     const apply = flags.apply;
+    // In JSON mode keep stdout parseable — route warnings to stderr.
+    const logger = flags.json
+      ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
+      : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
+    const warnOfPlugins = ([first, ...plugins]: string[]): void => {
+      if (first === undefined) return;
+      logger.warn(first);
+      for (const plugin of plugins) {
+        const line = `      • ${plugin}`;
+        if (flags.json) console.error(line);
+        else console.log(chalk.yellow(line));
+      }
+    };
 
     if (!flags.json) printHeader('Migrate · owning-companies');
 
@@ -218,6 +237,9 @@ export default class MigrateOwningCompanies extends Command {
     if (occupancy.status === 'unknown' && !flags.json) {
       printWarning(`Could not check whether the database is in use — ${occupancy.detail}`);
     }
+
+    // Before the prompt and before any write. The probe above has loaded the project's .env files, which can name the environment.
+    if (apply) warnOfPlugins(describeInstalledPluginsLeftOut(await readInstalledPluginsLeftOut(), DRY_RUN_FIRST));
 
     if (apply && !flags.yes) {
       if (flags.json || !process.stdin.isTTY) {
@@ -309,11 +331,6 @@ export default class MigrateOwningCompanies extends Command {
 
       const { backfillOwningCompanies, formatOwningCompanyBackfillReport } = await import('@objectstack/objectql');
 
-      // In JSON mode keep stdout parseable — route warnings to stderr.
-      const logger = flags.json
-        ? { info: (m: string) => console.error(m), warn: (m: string) => console.error(m) }
-        : { info: (m: string) => printInfo(m), warn: (m: string) => printWarning(m) };
-
       // The walk is over this boot's objects, as this boot declares them, also where it runs on the sealed objects'
       // boot: that one holds the objects of the host's installed plugins too, whose tables this run brings nowhere.
       const schemas = engine.getConfigs();
@@ -382,10 +399,7 @@ export default class MigrateOwningCompanies extends Command {
 
       printInfo(`Database: ${chalk.white(stack.dbLabel)}`);
       printInstalledPackages(stack.composition, 'Its tables were not walked.');
-      if (pluginLines.length > 0) {
-        printWarning(pluginLines[0]!);
-        for (const line of pluginLines.slice(1)) console.log(chalk.yellow(`      • ${line}`));
-      }
+      warnOfPlugins(pluginLines);
       console.log('');
       // The report ends "no record or table was written"; on a SQLite file the
       // connect may still have switched the journal mode, which is its header.
