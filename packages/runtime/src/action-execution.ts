@@ -104,6 +104,7 @@ import type { HttpProtocolContext } from './http-dispatcher.js';
 // The ONE admitted sequence every action door shares; `invokeBusinessAction`
 // below is its MCP door (posture `ai`).
 import { addressedUnknownNameRefusal, refusalOfThrown, refuseDispatchToDisabledObject, runResolvedAction, type ActionRefusal } from './action-dispatch.js';
+import { listedJsonType, listedValueNote } from './action-param-listing.js';
 import { apiActionAttachmentTooLargeError, isRelayableAttachmentAnswer, readForwardAttachment, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import { admittingCredentialKind, type AdmittingCredentialKind } from './security/admitting-credential.js';
 import {
@@ -3797,19 +3798,6 @@ export function summarizeAction(
     };
 }
 
-export function jsonTypeOf(t: string | undefined): 'string' | 'number' | 'boolean' | 'array' {
-    switch (t) {
-        case 'number': case 'currency': case 'percent': case 'rating': case 'slider': case 'autonumber':
-            return 'number';
-        case 'boolean': case 'toggle':
-            return 'boolean';
-        case 'multiselect': case 'checkboxes': case 'tags':
-            return 'array';
-        default:
-            return 'string';
-    }
-}
-
 /**
  * Resolves an object definition by name — the objects an action's
  * `objectOverride` params name. `undefined` when there is no such object.
@@ -3859,15 +3847,24 @@ export function summarizeActionParams(
         const field = boundParamField(p, obj, objectOf);
         const name: string | undefined = p?.name ?? fieldRef;
         if (!name) continue;
-        const type = jsonTypeOf(p?.type ?? field?.type);
+        // What the param takes, against what it is called. The run door resolves
+        // the param with no `objectOf` ({@link enforceActionParams}), so under an
+        // `objectOverride` it judges type, `multiple`, options and `required` by
+        // the OWN object's field of that name: those four are listed from it. The
+        // label and the help text stay the named object's. Where `obj` shows no
+        // such own field (it has none, or this caller may not read it), the named
+        // object's field says what to send.
+        const judged = boundParamField(p, obj) ?? field;
+        const valueType: string | undefined = p?.type ?? judged?.type;
+        const multiple: boolean | undefined = p?.multiple ?? judged?.multiple;
         const label = typeof p?.label === 'string' ? p.label : field?.label;
         // A param's `helpText` is a `template` slot (#27948, ruling A): the
         // parsed value is `{ dialect: 'template', source }`, so the tool
         // schema reads its text, never the object — or an inline locale map
         // (#28266), read in the platform's source language.
         const help = paramHelpText(p?.helpText) ?? field?.description;
-        const description = [label, help].filter(Boolean).join(' — ') || undefined;
-        const optionSource = p?.options ?? field?.options;
+        const description = [label, help, listedValueNote(valueType, multiple)].filter(Boolean).join(' — ') || undefined;
+        const optionSource = p?.options ?? judged?.options;
         const enumVals = Array.isArray(optionSource)
             ? optionSource
                   .map((o: any) => (typeof o === 'string' ? o : o?.value))
@@ -3875,8 +3872,8 @@ export function summarizeActionParams(
             : [];
         out.push({
             name,
-            type,
-            required: Boolean(p?.required ?? field?.required ?? false),
+            type: listedJsonType(valueType, multiple),
+            required: Boolean(p?.required ?? judged?.required ?? false),
             ...(description ? { description } : {}),
             ...(enumVals.length > 0 ? { enum: enumVals } : {}),
         });
@@ -3907,7 +3904,7 @@ export interface FlowInputParamSummary {
     name: string;
     /**
      * The JSON type of the value to send. The collecting screen field's type
-     * decides it ({@link jsonTypeOf}); with no such field, or a field that
+     * decides it ({@link listedJsonType}); with no such field, or a field that
      * names no type, the variable's own type does, and there a `list` is
      * `'array'` and an `object` is `'object'`. What the list or the object
      * holds is not described: a flow variable does not declare it. A type
@@ -3916,7 +3913,11 @@ export interface FlowInputParamSummary {
     type: 'string' | 'number' | 'boolean' | 'array' | 'object';
     /** Whether the screen field that collects the variable requires it. */
     required: boolean;
-    /** The collecting screen field's label; absent when it has none. */
+    /**
+     * The collecting screen field's label, then what `type` leaves unsaid of
+     * the value (a `json` input takes any JSON value); absent when there is
+     * neither.
+     */
     description?: string;
     /**
      * The collecting screen field's option values that are strings. A number or
@@ -3929,7 +3930,7 @@ export interface FlowInputParamSummary {
 /**
  * The JSON type of a flow variable's own `type`. `list` and `object` are words
  * of `FlowVariableSchema.type` and of no field type, so they are read here and
- * not in {@link jsonTypeOf}, which also reads the field types of declared
+ * not in {@link listedJsonType}, which also reads the field types of declared
  * action params. The run binds the caller's value as sent, so a list listed as
  * a string reaches the flow as a string.
  */
@@ -3940,7 +3941,7 @@ function flowVariableJsonType(t: string | undefined): FlowInputParamSummary['typ
         case 'object':
             return 'object';
         default:
-            return jsonTypeOf(t);
+            return listedJsonType(t);
     }
 }
 
@@ -3976,8 +3977,9 @@ export function summarizeFlowInputParams(flow: any): FlowInputParamSummary[] {
         const name: unknown = v?.name;
         if (v?.isInput !== true || typeof name !== 'string' || !name) continue;
         const field = screenFields.get(name);
-        const type = field?.type != null ? jsonTypeOf(field.type) : flowVariableJsonType(v?.type);
-        const description = typeof field?.label === 'string' && field.label ? field.label : undefined;
+        const type = field?.type != null ? listedJsonType(field.type) : flowVariableJsonType(v?.type);
+        const label = typeof field?.label === 'string' ? field.label : undefined;
+        const description = [label, listedValueNote(field?.type ?? v?.type)].filter(Boolean).join(' — ') || undefined;
         const enumVals = Array.isArray(field?.options)
             ? field.options
                   .map((o: any) => (typeof o === 'string' ? o : o?.value))

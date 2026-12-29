@@ -145,7 +145,7 @@
  *
  * The affected population is counted in guard-wrapped STEPS, not jobs: some
  * jobs carry more than one guarded step on ONE job clock -- in ci.yml today
- * `test`, `temporal-conformance` and `dogfood` (`--list` prints the current
+ * `test`, `temporal-conformance-drivers` and `dogfood` (`--list` prints the current
  * census) -- so within each such job a later site's `p` includes the earlier
  * sites' entire runtime.
  *

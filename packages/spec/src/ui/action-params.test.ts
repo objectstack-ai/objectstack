@@ -82,6 +82,38 @@ describe('validateActionParams (ADR-0104 D2)', () => {
     expect(codes(validateActionParams(resolved, { watchers: 'u1' }))).toEqual(['invalid_shape']);
   });
 
+  it('tells a value of the wrong JSON type which list or object to send, on top of the value contract\'s own detail', () => {
+    const message = (type: string, value: unknown, multiple?: boolean) => {
+      const issues = validateActionParams([{ name: 'p', type, multiple }], { p: value });
+      expect(codes(issues)).toEqual(['invalid_shape']);
+      return issues[0].message;
+    };
+    const list = 'Invalid input: expected array, received string';
+    // JSON text of the kind the param takes: send the value, not its text.
+    expect(message('repeater', '[{"a":1}]')).toBe(`Action param "p" (repeater): ${list}. Send a list of objects: the list itself, not its JSON text`);
+    expect(message('vector', ' [1, 2]')).toBe(`Action param "p" (vector): ${list}. Send a list of numbers: the list itself, not its JSON text`);
+    expect(message('lookup', '["r1"]', true)).toBe(`Action param "p" (lookup): ${list}. Send a list of record ids: the list itself, not its JSON text`);
+    expect(message('file', '["f1"]', true)).toBe(`Action param "p" (file): ${list}. Send a list of file ids: the list itself, not its JSON text`);
+    expect(message('multiselect', '["a"]')).toBe(`Action param "p" (multiselect): ${list}. Send a list of option values: the list itself, not its JSON text`);
+    expect(message('tags', '["a"]')).toBe(`Action param "p" (tags): ${list}. Send a list of strings: the list itself, not its JSON text`);
+    expect(message('composite', '{"a":1}')).toMatch(/\. Send an object: the object itself, not its JSON text$/);
+    expect(message('location', '{"lat":1,"lng":2}')).toMatch(/\. Send an object with lat and lng: the object itself, not its JSON text$/);
+    // Other text, broken JSON, the text of the other kind, and no text at all: only what to send.
+    for (const value of ['r1', '["r1"', '{"id":"r1"}', { id: 'r1' }]) {
+      expect(message('lookup', value, true)).toMatch(/\. Send a list of record ids$/);
+    }
+  });
+
+  it('adds nothing where the kind is right or the param takes one plain value', () => {
+    const detail = (type: string, value: unknown) => validateActionParams([{ name: 'p', type }], { p: value })[0].message;
+    expect(detail('repeater', ['a'])).not.toContain('Send');
+    expect(detail('address', { postal_code: '1' })).not.toContain('Send');
+    expect(detail('number', '1')).toBe('Action param "p" (number): Invalid input: expected number, received string');
+    expect(detail('lookup', '["r1"]')).not.toContain('Send');
+    // An open contract refuses no text: `json` is unchanged.
+    expect(validateActionParams([{ name: 'p', type: 'json' }], { p: '[1]' })).toEqual([]);
+  });
+
   it('flags unknown params, but allows the dispatcher built-in keys', () => {
     const resolved: ResolvedActionParam[] = [{ name: 'title', type: 'text' }];
     const issues = validateActionParams(resolved, { title: 'x', bogus: 1, recordId: 'r1', objectName: 'o' });

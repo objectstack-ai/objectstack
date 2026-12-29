@@ -260,6 +260,23 @@ const ko = {
     linkRemoved: "{{person}}의 Slack 연결을 제거했습니다.",
     cancel: "취소",
   },
+  aiModelStatus: {
+    summary: "빌드 / 질문은 {{conversational}}({{conversationalSource}}), 구조화 출력은 {{structured}}({{structuredSource}})을(를) 사용합니다.",
+    summaryRouting: "라우팅 정책: 무료 요금제 → {{free}}, 유료 요금제 → {{paid}}.",
+    modelUnknown: "알 수 없음",
+    sourceUnknown: "어댑터가 보고하지 않음",
+    rowConversational: "Build / Ask 모델",
+    rowStructured: "구조화(블루프린트 / 시드)",
+    rowReasoning: "추론 강도",
+    readFailed: "유효한 AI 모델을 읽을 수 없습니다. 이 시스템에서 AI 서비스가 실행되지 않거나 ai:read 권한이 없을 수 있습니다.",
+    readFailedWithStatus: "유효한 AI 모델을 읽을 수 없습니다(HTTP {{status}}). 이 시스템에서 AI 서비스가 실행되지 않거나 ai:read 권한이 없을 수 있습니다.",
+    overridesInEffect: "적용 중인 재정의: ",
+    noOverrides: "없음 — 배포된 코드의 기본값으로 실행 중입니다.",
+    adapter: "어댑터: ",
+    sourceCodeDefault: "코드 기본값(env 재정의 없음)",
+    sourceInherits: "build/ask와 동일",
+    sourcePinned: "{{source}}에 의해 고정됨",
+  },
 };
 
 export default ko;

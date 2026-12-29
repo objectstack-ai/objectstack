@@ -3525,8 +3525,8 @@ export function registerAuthzMiddleware(
         // The delegator's half writes the same leaf over the master; the
         // engine composes it with the request's delegated context, whose
         // scope `getReadFilter` answers as the ADR-0090 D10 intersection
-        // (ADR-0139 D5.1 as amended), so both halves carry one subquery
-        // twice — correct rows, measured, and left as it is.
+        // (ADR-0139 D5.1 as amended), so both halves carry one subquery,
+        // and the engine keeps it once (`repeated-scope-conditions.ts`).
         const delCbp = this.computeControlledByParentFilter(opCtx.object, opCtx.operation, delegatorContext, delegatorSets);
         if (delCbp) extra.push(delCbp);
       }
