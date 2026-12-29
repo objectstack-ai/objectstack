@@ -536,36 +536,56 @@ function childFieldDef(
 }
 
 /**
- * The currency the document totals stack is denominated in (objectui#11132).
- *
- * Each entry that switches the stack on (one with an `amountField`) resolves its
- * amount's currency through `resolveFieldCurrency`, the one precedence every
- * currency face shares: the field's fixed currency, else the tenant default.
- * ⛔ No constant: the stack used to print a literal `¥` whatever either said.
- *
- * The stack adds every entry's amounts into ONE subtotal, so it has one
- * currency only when every entry resolves to the same code. When they differ,
- * or none is known, this answers `undefined` and the stack shows plain numbers,
- * the resolver's own answer for an amount with no known currency: never a
- * guessed sign.
+ * The currency of a collection's amounts, line by line (objectui#11132): the
+ * header's code for an amount that follows the header (ADR-0144 D2 as amended),
+ * else what `resolveFieldCurrency` answers for the amount field on that line,
+ * as the line grid reads it: the line's own code (objectstack#45940), the
+ * field's fixed currency, else the tenant default. `undefined` when none is
+ * known. ⛔ No constant: the totals used to print a literal `¥`.
  */
-function totalsCurrency(
-  entries: DetailEntry[],
+function amountCurrencyOf(
+  entry: DetailEntry,
   tenantCurrency: string | undefined,
-  header?: Readonly<Record<string, unknown>>,
-): string | undefined {
-  const codes = new Set(
-    entries
-      .filter((e) => !!e.config.amountField)
-      .map((e) =>
-        // An amount that follows the header's currency (ADR-0144 D2 as
-        // amended) is in the header's code; every other one keeps its own.
-        e.parentCurrencyFields && e.config.amountField && e.config.amountField in e.parentCurrencyFields
-          ? followedColumnCurrencies(e.parentCurrencyFields, header, tenantCurrency)?.[e.config.amountField]
-          : resolveFieldCurrency(e.amountFieldDef, tenantCurrency),
-      ),
-  );
-  return codes.size === 1 ? codes.values().next().value : undefined;
+  header: Readonly<Record<string, unknown>>,
+): (line?: Readonly<Record<string, unknown>>) => string | undefined {
+  const { amountField } = entry.config;
+  if (amountField && entry.parentCurrencyFields && amountField in entry.parentCurrencyFields) {
+    const followed = followedColumnCurrencies(entry.parentCurrencyFields, header, tenantCurrency)?.[amountField];
+    return () => followed;
+  }
+  return (line) => resolveFieldCurrency(entry.amountFieldDef, tenantCurrency, line);
+}
+
+/**
+ * The document's subtotal in each currency its lines hold, in the order the
+ * lines name them. Amounts in two currencies are never added
+ * (objectstack#46010); an amount with no known currency is in a sum of its own,
+ * as in the line grid's total row. Before any line has an amount there is one
+ * sum, 0, in the currency every collection's amount field states, if it is one.
+ *
+ * Counts what `sumRows` counts: a line the save skips adds nothing.
+ */
+function subtotalsByCurrency(
+  entries: DetailEntry[],
+  linesOf: (entry: DetailEntry) => Record<string, any>[],
+  tenantCurrency: string | undefined,
+  header: Readonly<Record<string, unknown>>,
+): [currency: string | undefined, subtotal: number][] {
+  const amounts = new Map<string | undefined, number[]>();
+  const stated = new Set<string | undefined>();
+  for (const entry of entries) {
+    const { amountField, relationshipField } = entry.config;
+    if (!amountField) continue;
+    const currencyOf = amountCurrencyOf(entry, tenantCurrency, header);
+    stated.add(currencyOf());
+    for (const line of linesOf(entry)) {
+      if (line[amountField] == null || line[amountField] === '' || isBlankRow(line, relationshipField)) continue;
+      const currency = currencyOf(line);
+      amounts.set(currency, [...(amounts.get(currency) ?? []), Number(line[amountField])]);
+    }
+  }
+  if (amounts.size === 0) amounts.set(stated.size === 1 ? [...stated][0] : undefined, []);
+  return [...amounts].map(([currency, counted]) => [currency, decimalSum(counted)]);
 }
 
 /**
@@ -1360,27 +1380,18 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   // total: each entry summed a different collection's rows, under its own
   // `amountField` (objectui#6371).
   // Only a DECLARED amount column is added: the same entries that switch the
-  // stack on (`showTaxStack`) and that `totalsCurrency` reads the currency
-  // from, i.e. those with an `amountField`. An entry that declares none adds
-  // nothing, even when its child has a column named `amount`.
-  const subtotal = decimalSum(
-    entries.map((e) =>
-      e.config.amountField ? sumRows(rowState[e.id]?.rows ?? [], e.config.amountField, e.config.relationshipField) : 0,
-    ),
-  );
+  // stack on (`showTaxStack`), i.e. those with an `amountField`. An entry that
+  // declares none adds nothing, even when its child has a column named `amount`.
+  const subtotals = subtotalsByCurrency(entries, (e) => rowState[e.id]?.rows ?? [], tenantCurrency, parentRecord);
   // One collection whose amounts this reader is not served leaves the document
   // totals short, so there is no stack then (objectstack#44800).
   const amountRefused = entries.some((e, i) => !e.config.amountField && !!resolvedEntries[i].config.amountField);
   const showTaxStack = taxRate !== null && !amountRefused && entries.some((e) => !!e.config.amountField);
   const taxPct = taxRate ?? 0;
-  const taxAmount = subtotal * (taxPct / 100);
-  const grandTotal = subtotal + taxAmount;
-  // The amounts' own currency, else the tenant's; never a constant sign
-  // (objectui#11132). See `totalsCurrency` and `formatTotalsAmount`.
-  const currency = totalsCurrency(entries, tenantCurrency, parentRecord);
-  // No amount is stated over lines that were not read (objectstack#44936).
+  // No amount is stated over lines that were not read (objectstack#44936): one
+  // block of dashes, whatever currencies the lines that were read hold.
   const amountsRead = entries.every((e) => !e.config.amountField || linesStatusOf(e) === 'read');
-  const money = (n: number) => (amountsRead ? formatTotalsAmount(n, currency, displayLocale) : '—');
+  const money = (n: number, currency: string | undefined) => (amountsRead ? formatTotalsAmount(n, currency, displayLocale) : '—');
 
   return (
     <>
@@ -1601,26 +1612,34 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       })}
 
       {/* Document totals stack (Subtotal / Tax / Total) — the right-aligned block
-          every invoicing tool shows. Live as lines and the header tax rate change. */}
+          every invoicing tool shows, once for each currency the lines hold.
+          Live as lines and the header tax rate change. */}
       {showTaxStack && (
         <div className="flex justify-end">
-          <dl className="w-64 space-y-1.5 text-sm" data-testid="md-totals">
-            <div className="flex items-center justify-between">
-              <dt className="text-muted-foreground">{t('form.masterDetail.subtotal')}</dt>
-              <dd className="tabular-nums" data-testid="md-subtotal">{money(subtotal)}</dd>
-            </div>
-            <div className="flex items-center justify-between">
-              <dt className="text-muted-foreground">{t('form.masterDetail.tax', { rate: taxPct })}</dt>
-              <dd className="tabular-nums" data-testid="md-tax">{money(taxAmount)}</dd>
-            </div>
-            <div className="flex items-center justify-between border-t border-border pt-1.5 text-base font-medium">
-              <dt>{t('form.masterDetail.total')}</dt>
-              <dd className="tabular-nums" data-testid="md-grand-total">{money(grandTotal)}</dd>
-            </div>
+          <div className="w-64 space-y-4 text-sm" data-testid="md-totals">
+            {(amountsRead ? subtotals : subtotals.slice(0, 1)).map(([currency, subtotal]) => {
+              const taxAmount = subtotal * (taxPct / 100);
+              return (
+                <dl key={currency ?? ''} className="space-y-1.5" data-testid="md-totals-currency">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted-foreground">{t('form.masterDetail.subtotal')}</dt>
+                    <dd className="tabular-nums" data-testid="md-subtotal">{money(subtotal, currency)}</dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-muted-foreground">{t('form.masterDetail.tax', { rate: taxPct })}</dt>
+                    <dd className="tabular-nums" data-testid="md-tax">{money(taxAmount, currency)}</dd>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-border pt-1.5 text-base font-medium">
+                    <dt>{t('form.masterDetail.total')}</dt>
+                    <dd className="tabular-nums" data-testid="md-grand-total">{money(subtotal + taxAmount, currency)}</dd>
+                  </div>
+                </dl>
+              );
+            })}
             {entries.some((e) => !!e.config.amountField && totalAwaitsSave(rowState[e.id]?.rows ?? [], e.config.amountField)) && (
               <p className="text-xs text-muted-foreground" data-testid="md-totals-await-save">{t('fields.grid.totalAwaitsSave')}</p>
             )}
-          </dl>
+          </div>
         </div>
       )}
     </>
