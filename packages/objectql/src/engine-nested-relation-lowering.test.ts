@@ -20,7 +20,7 @@
  * and its `data-nested-relation-permission.test.ts` (the real security layer).
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { isComposedReadableIds, ReadableIds } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineQueryOptions, FilterCondition } from '@objectstack/spec/data';
 import { CONTEXT_TIMEZONE_SLOT } from './context-timezone.js';
@@ -797,5 +797,230 @@ describe('[#33626] the semi-join falls back to the id read wherever it is not pr
     const r = await readsOf(engine, rec, { userId: 'u_b', tenantId: 'org_b' });
     expect(r.related).toHaveLength(0);
     expect(JSON.stringify(normalized(r.outerWhere))).toContain(`"SEMI_JOIN":"${OWNER}"`);
+  });
+});
+
+/**
+ * An `afterFind` hook on the related object keeps the id read for its `$in`
+ * only where it would RUN on that read. Every case is judged against the
+ * dispatch itself: the same read is made directly, and the condition is
+ * planned exactly where no hook ran on it.
+ */
+describe('an afterFind hook counts against the semi-join only where it would run on the related read', () => {
+  const APP = 'com.example.app';
+  /** The id read of `{ owner: { region: 'NA' } }`, as the lowering sends it. */
+  const ID_READ = { where: { region: 'NA' }, fields: ['id'], limit: RELATION_FILTER_ID_CAP + 1 } as unknown as EngineQueryOptions;
+  let engine: ObjectQL;
+  let rec: ReturnType<typeof makeRecordingDriver>;
+  let ran: string[];
+
+  beforeEach(async () => {
+    rec = makeRecordingDriver();
+    engine = new ObjectQL();
+    engine.registerDriver(rec.driver, true);
+    await engine.init();
+    engine.registry.registerObject(OWNER_OBJECT as any, 'test');
+    engine.registry.registerObject(LEDGER as any, 'test');
+    rec.answers.set(OWNER, idRows('u1', 'u2'));
+    ran = [];
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** Keeps `u1` alone: what a read rule kept in a hook does. */
+  const narrow = (name: string) => async (ctx: any) => {
+    if (ctx.object !== OWNER) return;
+    ran.push(name);
+    ctx.result = (ctx.result as any[]).filter((row) => row.id === 'u1');
+  };
+  const bind = (condition: string | undefined, over: Record<string, unknown> = {}, packageId = `app:${APP}`) => {
+    const name = String(over.name ?? 'narrow');
+    engine.bindHooks([{ name, object: OWNER, events: ['afterFind'], handler: narrow(name), ...(condition === undefined ? {} : { condition }), ...over }], { packageId });
+  };
+  const outerWhere = () => normalized(rec.reads.filter((r) => r.object === OBJECT).at(-1)?.ast?.where);
+  const PLANNED = { owner: { $in: { SEMI_JOIN: OWNER, scope: { region: 'NA' } } } };
+
+  /** `'planned'`, `'ids'`, or what the read was refused with; and it agrees with what the dispatch does on that read. */
+  async function served(context?: any): Promise<string> {
+    ran.length = 0;
+    const direct = await refusalOf(engine.find(OWNER, { ...ID_READ, ...(context ? { context } : {}) } as EngineQueryOptions));
+    const hookRuns = ran.length > 0 || direct !== null;
+    ran.length = 0;
+    rec.reads.length = 0;
+    const err = await refusalOf(engine.find(OBJECT, { where: { owner: { region: 'NA' } }, ...(context ? { context } : {}) } as EngineQueryOptions));
+    const answer = err !== null ? err.name : JSON.stringify(outerWhere()).includes('SEMI_JOIN') ? 'planned' : 'ids';
+    expect(answer === 'planned', `the plan is used exactly where the dispatch runs no hook (${answer})`).toBe(!hookRuns);
+    if (answer === 'planned') {
+      expect(rec.reads.map((r) => r.object), 'no related record is read').toEqual([OBJECT]);
+      expect(ran).toEqual([]);
+    }
+    if (answer === 'ids') expect(outerWhere(), 'what the hook left').toEqual({ owner: { $in: ['u1'] } });
+    return answer;
+  }
+
+  it.each([
+    ['false', 'planned'],
+    ['true', 'ids'],
+    // The request the hook would be handed is the id read's own: `id` alone, one past the cap.
+    [`record.ast.object == '${OWNER}'`, 'ids'],
+    [`record.ast.object == '${OBJECT}'`, 'planned'],
+    ['has(record.ast.limit) && record.ast.limit > 1000', 'ids'],
+    ['has(record.ast.limit) && record.ast.limit <= 1000', 'planned'],
+    ["!has(record.ast.fields) || 'region' in record.ast.fields", 'planned'],
+    ["!has(record.ast.fields) || 'id' in record.ast.fields", 'ids'],
+    ["has(record.ast.where) && has(record.ast.where.region) && record.ast.where.region == 'NA'", 'ids'],
+    ['has(record.options) && has(record.options.limit) && record.options.limit > 1000', 'ids'],
+    ['has(record.options) && has(record.options.offset)', 'planned'],
+    // A condition nobody can answer refuses the read, before and after.
+    ['record.nothing.at_all == 1', 'HookConditionError'],
+    ['previous.region == \'NA\'', 'HookConditionError'],
+    ['record.ast.limit >', 'HookConditionError'],
+  ])('condition `%s` → %s', async (condition, expected) => {
+    bind(condition);
+    expect(await served()).toBe(expected);
+  });
+
+  it('no condition, and a hook registered in code: the ids are read, and that is decided before the related read is planned', async () => {
+    const dispatched = { n: 0 };
+    engine.registerHook('beforeFind', async () => { dispatched.n += 1; }, { object: OWNER });
+    bind(undefined);
+    expect(await served()).toBe('ids');
+    expect(dispatched.n, 'the direct read and one id read').toBe(2);
+    engine.unregisterHooksByPackage(`app:${APP}`);
+    expect(await served()).toBe('planned');
+    engine.registerHook('afterFind', narrow('code'), { object: OWNER });
+    expect(await served()).toBe('ids');
+    dispatched.n = 0;
+    // One hook without a condition decides, whatever the others declare.
+    bind('false');
+    expect(await served()).toBe('ids');
+    expect(dispatched.n).toBe(2);
+    expect(ran).toEqual(['code']);
+  });
+
+  it('a condition that holds is learned at the driver call: the related read is dispatched twice, as for every fallback after planning', async () => {
+    const dispatched = { n: 0 };
+    engine.registerHook('beforeFind', async () => { dispatched.n += 1; }, { object: OWNER });
+    bind('true');
+    await engine.find(OBJECT, { where: { owner: { region: 'NA' } } } as EngineQueryOptions);
+    expect(dispatched.n).toBe(2);
+    expect(outerWhere()).toEqual({ owner: { $in: ['u1'] } });
+    expect(ran, 'the hook itself runs once').toEqual(['narrow']);
+  });
+
+  it('two conditions: one that holds is enough', async () => {
+    bind('false', { name: 'never_one' });
+    bind('false', { name: 'never_either' }, 'app:com.example.other');
+    expect(await served()).toBe('planned');
+    bind('true', { name: 'always' }, 'app:com.example.third');
+    expect(await served()).toBe('ids');
+    expect(ran).toEqual(['always']);
+  });
+
+  it('a hook on every object counts for the related one, and so does its condition; one that leaves the object out does not', async () => {
+    bind('false', { object: '*' });
+    expect(await served()).toBe('planned');
+    bind(`record.ast.object == '${OWNER}'`, { object: '*' });
+    expect(await served()).toBe('ids');
+    engine.unregisterHooksByPackage(`app:${APP}`);
+    engine.registerHook('afterFind', narrow('all_but'), { object: '*', excludeObjects: OWNER });
+    expect(await served()).toBe('planned');
+    engine.registerHook('afterFind', narrow('all'), {});
+    expect(await served()).toBe('ids');
+    expect(ran).toEqual(['all']);
+  });
+
+  it('a switched-off package\'s hook does not count, its unanswerable condition included; switched on, it does from the next read', async () => {
+    engine.registry.installPackage({ id: APP, name: APP, version: '1.0.0', type: 'app' } as never, 'code');
+    bind('true');
+    engine.registry.disablePackage(APP);
+    expect(await served()).toBe('planned');
+    engine.registry.enablePackage(APP);
+    expect(await served()).toBe('ids');
+    bind('record.nothing.at_all == 1');
+    engine.registry.disablePackage(APP);
+    expect(await served()).toBe('planned');
+    engine.registry.enablePackage(APP);
+    expect(await served()).toBe('HookConditionError');
+  });
+
+  it('the request is read as the beforeFind hooks leave it', async () => {
+    engine.registerHook('beforeFind', async (ctx: any) => { ctx.input.ast.orderBy = [{ field: 'id', order: 'desc' }]; }, { object: OWNER });
+    bind('has(record.ast.orderBy)');
+    expect(await served()).toBe('ids');
+    bind('!has(record.ast.orderBy)');
+    expect(await served()).toBe('planned');
+  });
+
+  it('a beforeFind hook that adds a filter still bounds the plan', async () => {
+    engine.registerHook('beforeFind', async (ctx: any) => { ctx.input.ast.where = { $and: [ctx.input.ast.where, { score: 1 }] }; }, { object: OWNER });
+    bind('false');
+    expect(await served()).toBe('planned');
+    expect(outerWhere()).toEqual({ owner: { $in: { SEMI_JOIN: OWNER, scope: { $and: [{ region: 'NA' }, { score: 1 }] } } } });
+  });
+
+  it('a beforeFind hook that puts something in the request\'s place: the gate reads that, so the ids are read', async () => {
+    engine.bindHooks([{ name: 'flag', object: OWNER, events: ['beforeFind'], handler: async (ctx: any) => { ctx.input.flag = 1; } }], { packageId: 'app:com.example.flag' });
+    bind('has(record.flag)');
+    expect(await served()).toBe('ids');
+    engine.unregisterHooksByPackage('app:com.example.flag');
+    expect(await served()).toBe('planned');
+    engine.registerHook('beforeFind', async (ctx: any) => { ctx.previous = { region: 'NA' }; }, { object: OWNER });
+    bind("previous.region == 'NA'");
+    expect(await served()).toBe('ids');
+  });
+
+  it('the condition reads the day in the zone of the reader', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-07-28T12:00:00Z') });
+    bind("isoDate(today()) == '2026-07-29'");
+    expect(await served({ timezone: 'Pacific/Kiritimati' })).toBe('ids');
+    expect(await served({ timezone: 'Pacific/Pago_Pago' })).toBe('planned');
+    expect(await served()).toBe('planned');
+  });
+
+  it('the acting user and a system read get the same answer, and a read that skips automations keeps the id read', async () => {
+    for (const context of [undefined, { userId: 'u_b' }, { isSystem: true }]) {
+      bind('false');
+      expect(await served(context), JSON.stringify(context)).toBe('planned');
+      bind('true');
+      expect(await served(context), JSON.stringify(context)).toBe('ids');
+    }
+    // The dispatch skips the hook there; the id read is slower, not wrong.
+    await engine.find(OBJECT, { where: { owner: { region: 'NA' } }, context: { isSystem: true, skipAutomations: true } } as unknown as EngineQueryOptions);
+    expect(outerWhere()).toEqual({ owner: { $in: ['u1', 'u2'] } });
+  });
+
+  it('every read verb, a second hop and planReadScope: no cap where the hook does not run, the cap and the hook where it does', async () => {
+    const many = idRows('u1', ...Array.from({ length: RELATION_FILTER_ID_CAP }, (_, i) => `x${i}`));
+    const where = { owner: { region: 'NA' } };
+    const twoHops = { parent: { owner: { region: 'NA' } } };
+    const callers: Array<[string, () => Promise<unknown>]> = [
+      ['find', () => engine.find(OBJECT, { where })],
+      ['findOne', () => engine.findOne(OBJECT, { where })],
+      ['count', () => engine.count(OBJECT, { where })],
+      ['aggregate', () => engine.aggregate(OBJECT, { where, aggregations: [{ function: 'count', alias: 'n' }] } as EngineAggregateOptions)],
+      ['two hops', () => engine.find(OBJECT, { where: twoHops } as EngineQueryOptions)],
+      ['planReadScope', async () => {
+        const scope = await engine.planReadScope(OBJECT, OWNER, { where: { region: 'NA' } });
+        return engine.find(OBJECT, { where: { title: { $in: scope } } } as EngineQueryOptions);
+      }],
+    ];
+    for (const [name, run] of callers) {
+      rec.answers.set(OWNER, many);
+      bind('false');
+      expect(await refusalOf(run()), name).toBeNull();
+      expect(JSON.stringify(outerWhere()), name).toContain('SEMI_JOIN');
+      expect(rec.reads.some((r) => r.object === OWNER), `${name}: no related record is read`).toBe(false);
+      expect(ran, name).toEqual([]);
+
+      bind('true');
+      expect(await refusalOf(run()), `${name}: narrowed to one`).toBeNull();
+      expect(JSON.stringify(outerWhere()), name).toContain('"$in":["u1"]');
+
+      // A hook that runs and leaves more than the cap: refused, never cut off.
+      bind('true', { handler: async () => { ran.push('fill'); } });
+      expect(envelopeOf(await refusalOf(run())), `${name}: past the cap`).toEqual(INVALID_FILTER);
+      ran.length = 0;
+      rec.reads.length = 0;
+    }
   });
 });

@@ -108,7 +108,7 @@
  */
 
 import { afterFindHooksAllDeclareACondition } from './after-find-hook-verdict.js';
-import type { HookEntry } from './engine.js';
+import type { HookEntry } from './engine-top-level.js';
 import { ReadableIds, RLS_DENY_FILTER, type FilterCondition } from '@objectstack/spec/data';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { isDriverTenantScopedSchema } from './engine-driver-options.js';

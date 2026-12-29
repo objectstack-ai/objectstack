@@ -249,6 +249,20 @@ describe('relation group join — DECLINED, with nothing read, wherever it is no
     expect(rec.calls).toEqual([]);
   });
 
+  it('a related object with an afterFind hook, also one whose condition is false: declined before the related read is planned', async () => {
+    for (const condition of [undefined, 'true', 'false']) {
+      const { engine, rec } = await makeEngine('com.objectstack.driver.sql');
+      engine.bindHooks([{ name: 'h', object: OPP, events: ['afterFind'], handler: async () => {}, ...(condition ? { condition } : {}) }], { packageId: 'app:test' });
+      let related = 0;
+      engine.registerMiddleware(async (op: any, next: () => Promise<void>) => { if (op.object === OPP) related += 1; await next(); });
+      const req = request();
+      await engine.aggregate(LINE, BASE_QUERY, { [RELATION_GROUP_BY]: req } as never);
+      expect(req.outcome?.kind, condition).toBe('declined');
+      expect(related, condition).toBe(0);
+      expect(rec.calls, condition).toEqual([]);
+    }
+  });
+
   it('a middleware that answers the related read without its driver: the related read is not one planned statement, declined', async () => {
     const { engine, rec } = await makeEngine('com.objectstack.driver.sql');
     engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {

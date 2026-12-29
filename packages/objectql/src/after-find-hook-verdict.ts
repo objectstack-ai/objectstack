@@ -44,7 +44,7 @@
 
 import type { HookContext } from '@objectstack/spec/data';
 import { ExpressionEngine } from '@objectstack/formula';
-import { hookMatchesObject, type HookEntry } from './engine.js';
+import { hookMatchesObject, type HookEntry } from './engine-top-level.js';
 import { isWithheldNow } from './hook-package-switch.js';
 import { declaredHookCondition } from './hook-wrappers.js';
 import { ruleScope } from './validation/rule-validator.js';
