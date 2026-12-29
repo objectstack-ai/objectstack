@@ -945,3 +945,84 @@ describe('a date field compared with any Timestamp-returning call (#38135)', () 
     expect(missed).toEqual([]);
   });
 });
+
+// #46951: a rewrite prints the parsed expression and the engine evaluates that
+// text. cel-js's own printer lost brackets, digits and characters on the way, so
+// a rewritten formula answered another value than the author's, with no error.
+describe('celEngine: a rewritten formula answers what its author wrote (#46951)', () => {
+  const record = {
+    a: 3, t: 100, p: 50, r: 20, x: 7.5, no: false, name: 'ab',
+    text: '100', d: '2026-06-20', tags: ['x'], rows: [{ n: 1 }],
+  };
+  const ctx = { now: new Date('2026-06-20T10:00:00Z'), record, previous: { d: new Date('2026-06-20T00:00:00Z') } };
+  const answer = (source: string): unknown => {
+    const r = celEngine.evaluate(cel(source), ctx);
+    return r.ok ? r.value : `${r.error.kind}: ${r.error.message.split('\n')[0]}`;
+  };
+
+  it.each([
+    ['record.a > 1 ? record.t - (record.p - record.r) : null', 70],
+    ['record.a > 1 ? record.t - (record.p + record.r) : null', 30],
+    ['record.t - (record.p - record.r)', 70],
+    ['record.a > 1 ? int(record.t) % (int(record.a) * 2) : null', 4],
+    ['record.a > 1 ? record.no == (record.a == 1) : null', true],
+    ['record.a > 1 ? record.no == (record.a == record.r) : null', true],
+  ])('%s is %s', (source, value) => {
+    expect(answer(source)).toBe(value);
+    expect(celEngine.compile(source).ok).toBe(true);
+  });
+
+  it.each([
+    ['0.12345678901234', 0.12345678901234],
+    ['0.0000000001 * 1.0', 1e-10],
+    ['1e30', 1e30],
+    ['1.5e-7', 1.5e-7],
+    ['"paid \u{1f600}"', 'paid \u{1f600}'],
+    ['record.name + "\u{1f600}"', 'ab\u{1f600}'],
+  ])('under a condition, %s is the value as written', (written, value) => {
+    expect(answer(`record.a > 1 ? ${written} : null`)).toBe(value);
+    expect(celEngine.compile(`record.a > 1 ? ${written} : null`).ok).toBe(true);
+  });
+
+  // The plain formula is evaluated as it was typed, so it is the oracle.
+  it.each([
+    'record.t - (record.p - (record.r - record.a))',
+    'record.t - (record.p - record.r) - (record.a - (1 - record.r))',
+    '-(record.t - (record.p - record.r))',
+    'record.t * double(int(record.p) % (int(record.r) - 13))',
+    'record.t / (record.p / (record.r / record.a))',
+    'record.t - (record.a > 1 ? record.p - (record.r - 1) : 0)',
+    'record.x - (record.t - (record.p + 0.5))',
+    'record.t - (record.x - (1.25 - record.a))',
+    'double(record.text) - (record.x - (record.p - record.r))',
+    'record.name + ("-" + (record.name + "!"))',
+    'size(record.name + (record.name + "!")) - (record.a - size(record.tags))',
+    'now() - (duration("3h") - duration("1h"))',
+    'now() - (now() - duration("1h"))',
+    '(now() - (now() - duration("90m"))) > duration("1h")',
+    'record.no == (record.t < record.p)',
+    '(record.t < record.p) == (record.no != (record.a in [1, 2]))',
+    '(record.a > 1) != (record.no || (record.t < record.p && record.no))',
+    'record.tags.map(i, record.t - (record.p - size(i)))[0]',
+    'record.rows.exists(i, record.a - (i.n - 1) == 3)',
+    '{"v": record.t - (record.p - record.r)}["v"]',
+  ])('%s answers the same with a condition around it and without', (formula) => {
+    const plain = celEngine.evaluate(cel(formula), ctx);
+    expect(plain.ok, JSON.stringify(plain)).toBe(true);
+    const conditional = celEngine.evaluate(cel(`record.a > 1 ? ${formula} : null`), ctx);
+    expect(conditional).toEqual(plain);
+    expect(celEngine.evaluate(cel(`record.a < 1 ? null : ${formula}`), ctx)).toEqual(plain);
+  });
+
+  // The other rewrites print too: each formula takes one, or two of them.
+  it.each([
+    ['a date field against today()', 'record.d == today() && record.t - (record.p - record.r) == 70', true],
+    ['a date field against a Date the driver bound', 'record.d == previous.d && record.t - (record.p - record.r) == 70', true],
+    ['has() over an indexed receiver', 'has(record.rows[0].n) && record.t - (record.p - record.r) == 70', true],
+    ['a number stored as text', 'record.t - (record.text - record.r)', 20],
+    ['a date text against a computed Timestamp', '(record.a > 1 ? now() : today()) - record.d > duration("9h") && record.t - (record.p - record.r) == 70', true],
+    ['two at once', 'record.d == today() ? record.t - (record.p - record.r) : null', 70],
+  ])('%s keeps the brackets', (_label, source, value) => {
+    expect(answer(source)).toBe(value);
+  });
+});

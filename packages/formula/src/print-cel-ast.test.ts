@@ -23,6 +23,9 @@ describe('printCelAst', () => {
     'record.a == 1 && (record.b != 2 || record.c > 3)',
     'size(record.tags) > 0',
     'record.status == "paid"',
+    // #46951: brackets the grammar needs. Without them these answer -17 and -11.
+    'record.a - (record.b - record.c)',
+    'record.amount * (record.b - (record.c - record.a))',
   ];
 
   it.each(SOURCES)('round-trips %s to a source the engine evaluates identically', (source) => {
