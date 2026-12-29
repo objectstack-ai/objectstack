@@ -370,7 +370,13 @@ export function RecordTopBar({ leading, leadingTestId, stepper, actionSlotRef, t
           >
             {record}
           </div>
-          <div className="flex min-w-0 shrink items-center justify-end gap-0.5" data-record-top-bar-controls="">
+          <div
+            className={cn(
+              'flex min-w-0 shrink items-center justify-end gap-0.5',
+              'group-has-[[data-page-header-actions-levers]]/record-row:my-1',
+            )}
+            data-record-top-bar-controls=""
+          >
             {comments}
             {actionSlotRef && (
               <>

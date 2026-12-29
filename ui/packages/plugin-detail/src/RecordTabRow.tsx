@@ -119,12 +119,13 @@ const TabIcon: React.FC<{ name: string }> = ({ name }) => (
 /**
  * A tab's face, shared by the row's button, the dropdown's items and the
  * measuring copy: the icon (a field tab's), the label, then the count chip
- * (above 0) or the dot.
+ * (above 0) or the dot. On the row a label longer than its tab is cut, with
+ * the whole of it as its tooltip; in the dropdown (`wrap`) it wraps.
  */
-const TabFace: React.FC<{ tab: RecordTab; muted?: boolean; menu?: boolean }> = ({ tab, muted, menu }) => (
+const TabFace: React.FC<{ tab: RecordTab; muted?: boolean; menu?: boolean; wrap?: boolean }> = ({ tab, muted, menu, wrap }) => (
   <>
     {tab.icon && <TabIcon name={tab.icon} />}
-    <span className={cn('truncate', isEmptyRecordTab(tab) && 'opacity-70')} title={tab.label} data-record-tab-label="">
+    <span className={cn(wrap ? 'min-w-0 break-words' : 'truncate', isEmptyRecordTab(tab) && 'opacity-70')} title={wrap ? undefined : tab.label} data-record-tab-label="">
       {tab.label}
     </span>
     {hasCount(tab) && <CountChip count={tab.count} muted={muted} />}
@@ -134,6 +135,9 @@ const TabFace: React.FC<{ tab: RecordTab; muted?: boolean; menu?: boolean }> = (
     {menu && <ChevronDown className="h-3 w-3 shrink-0 opacity-70" aria-hidden data-record-tab-menu-chevron="" />}
   </>
 );
+
+/** A menu of the row is never wider than the screen beside it: a long name wraps in it. */
+const MENU_WIDTH = 'max-w-[min(24rem,var(--radix-dropdown-menu-content-available-width))]';
 
 const TAB_CLASS =
   '-mb-px inline-flex h-11 sm:h-9 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 text-sm transition-colors';
@@ -231,6 +235,11 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
   const overflow = layout.overflow.map((index) => tabs[index]);
   const moreCount = overflow.length + hiddenTabs.length;
   const hasMenu = moreCount > 0 || !!onResetArrangement;
+  // Even the tabs the row always keeps do not fit at their own width: names are cut.
+  const cutsNames =
+    !!measure &&
+    measure.available > 0 &&
+    layout.shown.reduce((sum, index) => sum + (measure.widths[index] ?? 0) + TAB_GAP, hasMenu ? measure.more : -TAB_GAP) > measure.available;
   // The open tab's menu, if any: only the ACTIVE related tab opens one — a
   // click on any other selects it (objectstack#35783).
   const [menuFor, setMenuFor] = React.useState<string | null>(null);
@@ -344,7 +353,7 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
               <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
               <DropdownMenuContent
                 align="start"
-                className="min-w-36"
+                className={cn('min-w-36', MENU_WIDTH)}
                 data-record-tab-arrange-menu={tab.id}
                 onCloseAutoFocus={(event) => {
                   if (!hidRef.current) return;
@@ -353,6 +362,13 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
                   if (tabs[0]) tabRefs.current.get(tabs[0].id)?.focus();
                 }}
               >
+                {/* The open tab's whole name, where the row had to cut one: a
+                    touch screen shows no tooltip. */}
+                {cutsNames && (
+                  <DropdownMenuLabel className="break-words" data-record-tab-arrange-name="">
+                    {tab.label}
+                  </DropdownMenuLabel>
+                )}
                 {item('move-before', t('detail.recordTabMoveBefore', { defaultValue: 'Move left' }), <ArrowLeft className="h-3.5 w-3.5" />, arrange.before)}
                 {item('move-after', t('detail.recordTabMoveAfter', { defaultValue: 'Move right' }), <ArrowRight className="h-3.5 w-3.5" />, arrange.after)}
                 {item('hide', t('detail.relatedCardHide', { defaultValue: 'Hide' }), <EyeOff className="h-3.5 w-3.5" />)}
@@ -379,7 +395,7 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
               <ChevronDown className="h-3.5 w-3.5" aria-hidden />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-44">
+          <DropdownMenuContent align="start" className={cn('min-w-44', MENU_WIDTH)}>
             {overflow.map((tab) => (
               <DropdownMenuItem
                 key={tab.id}
@@ -388,7 +404,7 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
                 data-record-tab-empty={isEmptyRecordTab(tab) ? '' : undefined}
                 onSelect={() => onSelect(tab.id)}
               >
-                <TabFace tab={tab} />
+                <TabFace tab={tab} wrap />
               </DropdownMenuItem>
             ))}
             {hiddenTabs.length > 0 && (
@@ -406,7 +422,7 @@ export const RecordTabRow: React.FC<RecordTabRowProps> = ({
                     data-record-tab-empty={isEmptyRecordTab(tab) ? '' : undefined}
                     onSelect={() => onSelect(tab.id)}
                   >
-                    <TabFace tab={tab} />
+                    <TabFace tab={tab} wrap />
                   </DropdownMenuItem>
                 ))}
               </>
