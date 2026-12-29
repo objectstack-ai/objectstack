@@ -67,6 +67,9 @@ function mount(draft: Record<string, unknown>, id: string) {
 
 const fieldKey = () => screen.getByRole('combobox', { name: 'Field key' });
 
+/** The name a row of the column list shows, found by the field it stands for (the panel's heading has the same title). */
+const columnRow = (field: string) => screen.getByTitle(field, { selector: 'span' });
+
 /** The two shapes that keep the name beside the list body: as authored, and as the server serves one view of it. */
 const CONTAINER_FORMS = [
   ['the authored container', 'list', { object: 'repair_ticket', list: { type: 'grid', columns: COLUMNS } }],
@@ -82,8 +85,8 @@ describe.each(CONTAINER_FORMS)('#46910 — %s names the object, the list body do
     const { container } = mount(draft, `${key}.columns[1]`);
     await waitFor(() => expect(fieldKey()).toHaveTextContent('Hours spent · hours'));
     // The rows of the column list: the label, and the icon of the field's own type.
-    expect(screen.getByTitle('name')).toHaveTextContent('Ticket');
-    expect(screen.getByTitle('hours')).toHaveTextContent('Hours spent');
+    expect(columnRow('name')).toHaveTextContent('Ticket');
+    expect(columnRow('hours')).toHaveTextContent('Hours spent');
     expect(container.querySelectorAll('.lucide-hash')).toHaveLength(1);
     expect(state.metadataClient.get).not.toHaveBeenCalledWith('object', 'other_object', expect.anything());
   });
@@ -91,7 +94,7 @@ describe.each(CONTAINER_FORMS)('#46910 — %s names the object, the list body do
   it('marks a field the object lacks', async () => {
     mount(draft, `${key}.columns[2]`);
     await waitFor(() => expect(fieldKey()).toHaveTextContent('gone (not in object)'));
-    expect(screen.getByTitle('hours')).toHaveTextContent('Hours spent');
+    expect(columnRow('hours')).toHaveTextContent('Hours spent');
   });
 });
 
