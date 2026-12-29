@@ -73,6 +73,7 @@ import {
   SysSharingRulePass,
 } from './objects/index.js';
 import { SysQueueDetailPage } from './sys-queue.page.js';
+import { watchHeldReads } from './held-request-reads.js';
 import { OwnershipQueueService, specsReadBusinessUnits, type OwnershipQueueEngine } from './ownership-queue-service.js';
 import { bindQueueGuards, bindQueueRecipientRecompute, reportShadowedAuthoredQueues } from './queue-hooks.js';
 import { bindAssignmentRuleGuards, reportShadowedAuthoredAssignmentRules } from './assignment-rule-hooks.js';
@@ -1019,6 +1020,8 @@ export class SharingServicePlugin implements Plugin {
     let engine: unknown;
     try { engine = ctx.getService('objectql'); } catch { /* none yet: `kernel:ready` looks again */ }
     this.bindCompanyLimit(ctx, engine, { starting: true });
+    // [#46525] The watch on writes is in place before the first request.
+    if (engine) watchHeldReads(engine as OwnershipQueueEngine);
     ctx.logger.info('SharingServicePlugin: schema registered');
   }
 
