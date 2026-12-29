@@ -136,13 +136,14 @@ export interface SecurityServiceHost {
   getReadFilter: SecurityPlugin['getReadFilter'];
   getReadableFields: SecurityPlugin['getReadableFields'];
   getRecordFieldAccess: SecurityPlugin['getRecordFieldAccess'];
+  getRecordReadBasis: SecurityPlugin['getRecordReadBasis'];
   getWritableFields: SecurityPlugin['getWritableFields'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
 }
 
 /** The `security` service registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerSecurityService(
-  this: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<SecurityServiceHost, 'companyDepth' | 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeCompanyCoverage' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getRecordReadBasis' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -220,6 +221,10 @@ export function registerSecurityService(
       // it. See getRecordFieldAccess.
       getRecordFieldAccess: async (object: string, recordId: string, context?: any) =>
         this.getRecordFieldAccess(object, recordId, await zoned(context)),
+      // [#46763] Whether only a pending approval step lets the caller read the
+      // record: the record page offers such a reader no write. See getRecordReadBasis.
+      getRecordReadBasis: async (object: string, recordId: string, context?: any) =>
+        this.getRecordReadBasis(object, recordId, await zoned(context)),
       // [#20935] Its query-side twin: the fields steps 2.5b and 2.9 would not
       // refuse as a group key, an aggregate input, a filter or a sort key. A
       // field served MASKED is readable and NOT queryable, so a door that

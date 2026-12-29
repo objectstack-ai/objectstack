@@ -1487,9 +1487,10 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   // objectstack#44828: `chartNotes.*`, what a chart says when it cannot draw
   // all it was given, read under `ChartNote` (`chartNotes.tsx`).
   'packages/i18n/src/namespaces/chart-notes/': Object.freeze(['packages/plugin-charts/src/']),
-  // objectstack#44828, #46526: `chatWords.*`, `appPages.*`, `embeddableForm.*` and
-  // `attachmentVersions.*`, each read by one package behind its own frame (`chatWords.tsx`,
-  // `appPageWords.tsx`, `embeddableFormWords.ts`, `AttachmentVersionDialogs.tsx`).
+  // objectstack#44828, #46526, #46763: `chatWords.*`, `appPages.*`, `embeddableForm.*`,
+  // `attachmentVersions.*` and `recordReadBasis.*`, each read by one package behind its own
+  // frame (`chatWords.tsx`, `appPageWords.tsx`, `embeddableFormWords.ts`,
+  // `AttachmentVersionDialogs.tsx`, `RecordReadBasisNote.tsx`).
   'packages/i18n/src/namespaces/block-words/': Object.freeze([
     'packages/plugin-chatbot/src/',
     'packages/plugin-designer/src/',

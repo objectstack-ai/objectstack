@@ -252,3 +252,21 @@ describe('[#38995] the data lock part: asked by a flag, answered as the data loc
     }
   });
 });
+
+describe('[#46763] the read basis part: asked by a flag, answered in one word or refused', () => {
+  const base = { object: 'account', id: 'a1', record: { id: 'a1' }, related: [] };
+
+  it('takes the flag as a boolean only', () => {
+    expect(RecordPageRequestSchema.safeParse({ readBasis: true }).success).toBe(true);
+    expect(RecordPageRequestSchema.safeParse({ readBasis: 'own' }).success).toBe(false);
+  });
+
+  it('answers what lets the caller read the record, or a refusal alone', () => {
+    for (const readBasis of ['own', 'approval_step', { error: refusal }]) {
+      expect(RecordPageResponseSchema.safeParse({ ...base, readBasis }).success, JSON.stringify(readBasis)).toBe(true);
+    }
+    for (const readBasis of ['share', true, null, { error: refusal, basis: 'own' }]) {
+      expect(RecordPageResponseSchema.safeParse({ ...base, readBasis }).success, JSON.stringify(readBasis)).toBe(false);
+    }
+  });
+});
