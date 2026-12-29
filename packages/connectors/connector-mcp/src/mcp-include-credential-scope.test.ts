@@ -317,7 +317,8 @@ async function boot(entries: unknown[], server: ReturnType<typeof scopedServer>)
 describe('the materializer: a credential whose scopes hide an included tool degrades the instance, never the boot', () => {
     it('environment credential: the boot does not fail; degraded, listed `rejected`; recovers once the scopes cover the tools', async () => {
         process.env[REF] = NARROW_TOKEN;
-        envKeys.push(REF);
+        envKeys.push(REF, 'OS_CONNECTOR_ENV_CREDENTIALS');
+        process.env.OS_CONNECTOR_ENV_CREDENTIALS = REF;
         const out = captureOutput();
         const server = scopedServer({ [NARROW_TOKEN]: ['whoami'] });
         const { engine, descriptor, reload } = await boot([declared()], server);

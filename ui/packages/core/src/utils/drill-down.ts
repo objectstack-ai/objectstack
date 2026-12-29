@@ -387,3 +387,21 @@ export function composeDrillFilter(
     throw new FilterOperatorError((error as Error).message);
   }
 }
+
+/**
+ * The fields a drill's measure scope says hold a value (`{ field: { $null:
+ * false } }`, which the dataset answer's `drillScopes` writes for a measure
+ * over a field): the fields the clicked number aggregates, which its list shows
+ * by default. A measure with a filter of its own states both under `$and`, so
+ * ANDed members are read too; a field one branch of an `$or` names is not.
+ *
+ * One reading for the dashboard's tiles and the report's cells (objectstack#46781).
+ */
+export function measuredFieldsOf(scope: unknown): string[] {
+  if (!isPlainRecord(scope)) return [];
+  return Object.entries(scope).flatMap(([key, condition]) => {
+    if (key === '$and' && Array.isArray(condition)) return condition.flatMap(measuredFieldsOf);
+    const holdsAValue = isPlainRecord(condition) && condition.$null === false && Object.keys(condition).length === 1;
+    return !key.startsWith('$') && holdsAValue ? [key] : [];
+  });
+}

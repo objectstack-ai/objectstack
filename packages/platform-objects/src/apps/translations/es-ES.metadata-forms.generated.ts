@@ -3499,6 +3499,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "Descendente"
         }
       },
+      hideSubtotals: {
+        label: "Ocultar subtotales",
+        helpText: "En un informe de resumen con dos o más agrupaciones, muestra una fila por grupo y el total, sin encabezado ni subtotal para cada agrupación exterior. Es útil cuando las demás agrupaciones solo describen la primera."
+      },
       hideZeroRows: {
         label: "Ocultar filas en cero",
         helpText: "Omite las filas cuyos números son todos 0. Los totales no cambian."
@@ -3549,6 +3553,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "Orden"
+      },
+      "blocks.hideSubtotals": {
+        label: "Ocultar subtotales",
+        helpText: "En un bloque de resumen con dos o más agrupaciones, muestra una fila por grupo y el total, sin encabezado ni subtotal para cada agrupación exterior."
       },
       "blocks.hideZeroRows": {
         label: "Ocultar filas en cero",
@@ -5319,7 +5327,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "auth.credentialRef": {
         label: "Nombre del secreto",
-        helpText: "El nombre con el que se guarda el token, la clave o la contraseña, nunca el secreto en sí. Defina su valor en la configuración, en «Credenciales de conectores», o en una variable de entorno con ese nombre."
+        helpText: "El nombre con el que se guarda el token, la clave o la contraseña, nunca el secreto en sí. Defina su valor en la configuración, en «Credenciales de conectores», o en una variable de entorno del servidor con ese nombre que el operador haya incluido en la lista."
       },
       "auth.vendorPublicKeyRef": {
         label: "Nombre de la clave pública de Alipay",

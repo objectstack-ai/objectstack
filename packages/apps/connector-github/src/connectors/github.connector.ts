@@ -14,7 +14,7 @@ import { defineConnector } from '@objectstack/spec/integration';
  * `Authorization: Bearer <personal access token>`. The `bearer` auth below is
  * folded into exactly that header by the executor; the token itself is never
  * in this file — `credentialRef` names it, and the administrator supplies the
- * value (an environment variable of that name, or Setup → Integrations →
+ * value (a server variable of that name the operator lists, or Setup → Integrations →
  * Connector Credentials).
  *
  * `X-MCP-Readonly: true` asks the server to list only its read tools, and

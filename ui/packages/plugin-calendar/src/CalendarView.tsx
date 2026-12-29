@@ -559,6 +559,8 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
     })
   }, [locale, weekStart])
   const [draggedEventId, setDraggedEventId] = React.useState<string | number | null>(null)
+  // The event as it was grabbed: a newer one may have been read since.
+  const draggedEventRef = React.useRef<CalendarViewEvent | null>(null)
   const [dropTargetIndex, setDropTargetIndex] = React.useState<number | null>(null)
 
   // Pre-build event index by date key for O(1) lookup per cell instead of O(N).
@@ -618,6 +620,7 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
     sourceDay?: Date,
   ) => {
     setDraggedEventId(event.id)
+    draggedEventRef.current = event
     e.dataTransfer.effectAllowed = "move"
     const payload: DragPayload = {
       id: event.id,
@@ -667,7 +670,10 @@ function MonthView({ date, events, locale = "default", weekStart, onEventClick, 
       // Backwards-compat: older payloads were just the bare id string.
       payload = { id: raw, mode: "move" }
     }
-    const draggedEvent = events.find((ev) => String(ev.id) === String(payload.id))
+    const grabbed = draggedEventRef.current
+    const draggedEvent = grabbed && String(grabbed.id) === String(payload.id)
+      ? grabbed
+      : events.find((ev) => String(ev.id) === String(payload.id))
     if (!draggedEvent) return
 
     const targetWall = gridDayWall(targetDay)
@@ -887,6 +893,8 @@ interface TimeGridViewProps {
 type TimeGridMoveDrag = {
   kind: "move"
   eventId: string | number
+  /** The event as it was grabbed: a newer one may have been read since. */
+  event: CalendarViewEvent
   grabOffsetMs: number
   durationMs: number
   /** The event is drawn wholly inside one day, so a move keeps it inside the drop day. */
@@ -909,6 +917,8 @@ type TimeGridMoveDrag = {
 type TimeGridResizeDrag = {
   kind: "resize-top" | "resize-bottom"
   eventId: string | number
+  /** The event as it was grabbed: a newer one may have been read since. */
+  event: CalendarViewEvent
   keptMs: number
   dayIndex: number
   minutes: number
@@ -1245,23 +1255,19 @@ function TimeGridView({
           suppressNextClickRef.current = true
           onTimeRangeSelect(start, end)
         } else if (current.kind === "move" && onEventDrop) {
-          const ev = events.find((x) => String(x.id) === String(current.eventId))
-          if (ev) {
-            const targetDayIdx = current.dayIndex < 0 ? 0 : current.dayIndex
-            const dayDate = days[targetDayIdx] ?? days[0]
-            const newStart = atGridMinutes(dayDate, movedStartMinutes(current, slotMinutes), timeZone)
-            const newEnd = new Date(newStart.getTime() + current.durationMs)
-            suppressNextClickRef.current = true
-            onEventDrop(ev, newStart, newEnd)
-          }
+          const ev = current.event
+          const targetDayIdx = current.dayIndex < 0 ? 0 : current.dayIndex
+          const dayDate = days[targetDayIdx] ?? days[0]
+          const newStart = atGridMinutes(dayDate, movedStartMinutes(current, slotMinutes), timeZone)
+          const newEnd = new Date(newStart.getTime() + current.durationMs)
+          suppressNextClickRef.current = true
+          onEventDrop(ev, newStart, newEnd)
         } else if ((current.kind === "resize-top" || current.kind === "resize-bottom") && onEventDrop) {
-          const ev = events.find((x) => String(x.id) === String(current.eventId))
-          if (ev) {
-            const dayDate = days[current.dayIndex] ?? days[0]
-            const { start: newStart, end: newEnd } = resizedEvent(current, dayDate, slotMinutes, timeZone)
-            suppressNextClickRef.current = true
-            onEventDrop(ev, newStart, newEnd)
-          }
+          const ev = current.event
+          const dayDate = days[current.dayIndex] ?? days[0]
+          const { start: newStart, end: newEnd } = resizedEvent(current, dayDate, slotMinutes, timeZone)
+          suppressNextClickRef.current = true
+          onEventDrop(ev, newStart, newEnd)
         }
       } finally {
         setDrag(null)
@@ -1278,7 +1284,7 @@ function TimeGridView({
       window.removeEventListener("pointermove", onMove)
       window.removeEventListener("pointerup", onUp)
     }
-  }, [drag, days, events, slotMinutes, onEventDrop, onTimeRangeSelect, xToDayIndex, yToMinutes, timeZone])
+  }, [drag, days, slotMinutes, onEventDrop, onTimeRangeSelect, xToDayIndex, yToMinutes, timeZone])
 
   const weekdayLabels = React.useMemo(() => {
     return days.map((d) => ({
@@ -1318,6 +1324,7 @@ function TimeGridView({
       setDrag({
         kind: "move",
         eventId: entry.event.id,
+        event: entry.event,
         grabOffsetMs: Math.max(0, Math.min(durationMs, grabbedAt.getTime() - start.getTime())),
         durationMs,
         withinOneDay: entry.isStart && entry.isEnd,
@@ -1331,6 +1338,7 @@ function TimeGridView({
       setDrag({
         kind: zone === "top" ? "resize-top" : "resize-bottom",
         eventId: entry.event.id,
+        event: entry.event,
         keptMs: (zone === "top" ? end : start).getTime(),
         dayIndex,
         minutes,

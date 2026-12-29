@@ -14,9 +14,9 @@
  * the other container, or that the object has a second default list.
  */
 
-import { expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
+import { isAggregatedViewContainer } from '@objectstack/spec';
 import { deepEqualAuthored } from '@objectstack/spec/shared';
-import { deriveViewContainerObject } from '@objectstack/metadata/view-container';
+import { deriveViewContainerObject, expandPackagedViewContainer } from '@objectstack/metadata/view-container';
 
 const listed = (parts: readonly string[]): string =>
   parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
@@ -29,18 +29,20 @@ const listed = (parts: readonly string[]): string =>
  * container of one object are not judged here: each keeps its own.
  *
  * @param views The entries with their position in the `views` collection they were read from.
+ * @param ownsObject Whether the package declares the object, which decides the default lists the containers name.
  */
 export function warnSameObjectViewContainers(
   logger: { warn(message: string, meta?: Record<string, unknown>): void },
   packageId: string | undefined,
   views: Iterable<readonly [index: number, entry: unknown]>,
+  ownsObject: (object: string) => boolean,
 ): void {
-  const byObject = new Map<string, Array<{ path: string; container: unknown }>>();
+  const byObject = new Map<string, Array<{ path: string; container: Record<string, unknown> }>>();
   for (const [index, entry] of views) {
     if (!isAggregatedViewContainer(entry)) continue;
     const object = deriveViewContainerObject(entry);
     if (!object) continue;
-    byObject.set(object, [...(byObject.get(object) ?? []), { path: `views[${index}]`, container: entry }]);
+    byObject.set(object, [...(byObject.get(object) ?? []), { path: `views[${index}]`, container: entry as Record<string, unknown> }]);
   }
   for (const [object, held] of byObject) {
     if (held.length < 2 || held.every(({ container }) => deepEqualAuthored(container, held[0]!.container))) continue;
@@ -48,7 +50,7 @@ export function warnSameObjectViewContainers(
     const served = new Map<string, { config: unknown; isDefault: boolean }>();
     const replaced = new Set<string>();
     for (const { container } of held) {
-      for (const view of expandViewContainer(object, container)) {
+      for (const view of expandPackagedViewContainer(object, container, ownsObject(object))) {
         const earlier = served.get(view.name);
         if (earlier && !deepEqualAuthored(earlier.config, view.config)) replaced.add(view.name);
         served.set(view.name, { config: view.config, isDefault: view.viewKind === 'list' && view.isDefault === true });

@@ -31,7 +31,8 @@ listed as disconnected and its flows fail, naming the credential.
 
 Set the value in **Setup → Integrations → Connector Credentials**, or in the
 install dialog right after installing. An environment variable named
-`GITHUB_MCP_TOKEN` on the server takes precedence over a stored value.
+`GITHUB_MCP_TOKEN` on the server takes precedence over a stored value, once the
+server lists it: `OS_CONNECTOR_ENV_CREDENTIALS=GITHUB_MCP_TOKEN`.
 
 Prefer a fine-grained token. With a classic token, GitHub's server hides every
 tool whose scope the token lacks, though it keeps read tools that also work on

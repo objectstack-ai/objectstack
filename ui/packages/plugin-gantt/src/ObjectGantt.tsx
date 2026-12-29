@@ -46,8 +46,10 @@ import { useLocalization, useDisplayLocale, resolveFieldCurrency, formatDisplayN
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
   RecordDetailPanel,
+  currentValuesOf,
   deriveRecordPageHref,
   isConcurrentUpdateError,
+  updateAsSeen,
 } from '@object-ui/plugin-detail';
 import { usePermissions } from '@object-ui/permissions';
 import { ganttHandLockedInteractions, ganttPatchByHand, type GanttLockDefs } from './ganttHandLock';
@@ -2219,13 +2221,18 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
     toast.error(t('gantt.writeFailed'), { description: t('grid.readOnlyReason.readonly') });
   }, [t]);
 
+  const sayOvertaken = useCallback(() => {
+    toast.error(t('gantt.writeFailed'), { description: t('detail.concurrentUpdateTitle') });
+  }, [t]);
+
   // Persist a drag-driven reschedule back to the data source. Mirrors
   // ObjectCalendar.handleEventDropDefault: optimistic local patch, then
-  // dataSource.update; on failure we revert and log.
+  // dataSource.update; on failure we revert and log. Answers whether the change
+  // was written, so the view keeps no Undo for one that was not.
   const handleTaskUpdateDefault = useCallback(
-    async (task: GanttTask, changes: { start?: Date; end?: Date; title?: string; progress?: number }) => {
-      if (!ganttConfig) return;
-      if (!effectiveDataSource || typeof effectiveDataSource.update !== 'function') return;
+    async (task: GanttTask, changes: { start?: Date; end?: Date; title?: string; progress?: number }): Promise<boolean> => {
+      if (!ganttConfig) return false;
+      if (!effectiveDataSource || typeof effectiveDataSource.update !== 'function') return false;
 
       const { startDateField, endDateField, titleField, progressField } = ganttConfig;
       // A `date` field is written as the calendar day, a `datetime` as the
@@ -2241,7 +2248,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       }
       if (typeof changes.title === 'string' && titleField) patch[titleField] = changes.title;
       if (typeof changes.progress === 'number' && progressField) patch[progressField] = changes.progress;
-      if (Object.keys(patch).length === 0) return;
+      if (Object.keys(patch).length === 0) return false;
 
       // Every commit path lands here — drag, resize, progress, the in-place
       // editor, auto-schedule, the conflict reschedule, undo and redo — so the
@@ -2250,13 +2257,13 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       const verdict = ganttPatchByHand(patch, stored, objectSchema?.fields as GanttLockDefs, objectSchema, predicateScope);
       if (verdict.kind === 'refused') {
         refuseLockedWrite();
-        return;
+        return false;
       }
       for (const key of Object.keys(patch)) if (!(key in verdict.patch)) delete patch[key];
-      if (Object.keys(patch).length === 0) return;
+      if (Object.keys(patch).length === 0) return false;
 
       const recordId = (task as any).data?.id ?? (task as any).data?._id ?? task.id;
-      if (recordId == null) return;
+      if (recordId == null) return false;
 
       // Optimistic update — replace the matching record in local state.
       const prevSnapshot = data;
@@ -2267,18 +2274,41 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       );
 
       try {
-        await effectiveDataSource.update(resource, String(recordId), patch);
+        // `task.data` is the record the edited bar or row was drawn from.
+        const written = await updateAsSeen({
+          dataSource: effectiveDataSource,
+          objectName: resource,
+          recordId: String(recordId),
+          patch,
+          seen: stored,
+          lockedOver: (current) =>
+            ganttPatchByHand(patch, current, objectSchema?.fields as GanttLockDefs, objectSchema, predicateScope).kind === 'refused',
+        });
+        if (written === 'locked') {
+          setData(prevSnapshot);
+          refuseLockedWrite();
+        }
         // Read back so server-computed fields (parent rollups, alert
         // colors, recalculated durations) refresh — the optimistic patch
         // only knows what the client wrote (#2436 item 6).
         void reload({ silent: true });
+        return written === 'written';
       } catch (err) {
         console.error('[ObjectGantt] Failed to persist task update:', err);
         setData(prevSnapshot); // revert
-        notifyWriteError(err);
+        if (isConcurrentUpdateError(err)) {
+          // Their change is what the chart shows now.
+          const now = currentValuesOf(err, patch);
+          setData((prev) => prev.map((r) => (String(r.id ?? r._id) === String(recordId) ? { ...r, ...now } : r)));
+          sayOvertaken();
+          void reload({ silent: true });
+        } else {
+          notifyWriteError(err);
+        }
+        return false;
       }
     },
-    [ganttConfig, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite],
+    [ganttConfig, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, sayOvertaken],
   );
 
   // One edit of a target's links at a time (objectstack#46692): `tails` holds
@@ -2347,8 +2377,6 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         const answered = saved != null && typeof saved === 'object' && depField in saved && 'updated_at' in saved;
         writes.stored.set(edit.targetId, answered ? (saved as Record<string, unknown>) : { ...record, [depField]: value });
       };
-      const sayOvertaken = () =>
-        toast.error(t('gantt.writeFailed'), { description: t('detail.concurrentUpdateTitle') });
       const run = async () => {
         try {
           if (linkTypeIn(known()[depField], sourceId) === wanted) return;
@@ -2407,7 +2435,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       writes.tails.set(edit.targetId, turn);
       await turn;
     },
-    [ganttConfig, effectiveDataSource, resource, data, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, t],
+    [ganttConfig, effectiveDataSource, resource, data, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, sayOvertaken],
   );
 
   // Create + link type: re-invoking with a different type updates that link's type.

@@ -37,7 +37,8 @@
 import type { IPubSub } from '@objectstack/spec/contracts';
 import { redactPropagatedDriverFault } from '@objectstack/types';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { countWriteInTransaction, isWriteEpochOperation } from './write-epoch.js';
+import { countWriteInTransaction, RECOMPUTED, isWriteEpochOperation } from './write-epoch.js';
+import { SUMMARY_RECOMPUTE_WRITE } from './engine-summaries-and-expansion.js';
 import { trioTransactionScopeOf } from './engine-execute-transactions.js';
 import { READABLE_IDS_WRITE_IN_FLIGHT } from './engine-readable-ids-permission-formula.js';
 import { handlesAround, isDetachedUnitHandle, trioCommitQueueOf } from './unit-detach.js';
@@ -150,7 +151,11 @@ export class MiddlewareAndContextFacet {
       // [#44290] Every handle the write can run in is counted: one too many only
       // makes `updateEach` read a row again.
       const handles = new Set([ctx.context?.transaction, (ctx.options as { transaction?: unknown } | undefined)?.transaction, this.txStore.getStore()?.transaction, ...handlesAround(this.txStore)]);
-      for (const handle of handles) countWriteInTransaction(handle);
+      // [#46908] By object too; a restore writes rows of others, so it names none. The write
+      // of a roll-up's own recompute stands apart: it stores the sum of what is written already.
+      const recompute = (ctx.options as { [SUMMARY_RECOMPUTE_WRITE]?: unknown } | undefined)?.[SUMMARY_RECOMPUTE_WRITE] === true;
+      const written = ctx.operation === 'restore' ? undefined : recompute ? RECOMPUTED : ctx.object;
+      for (const handle of handles) countWriteInTransaction(handle, written);
     }
 
     const applicable = this.middlewares.filter(m =>
@@ -197,11 +202,12 @@ export class MiddlewareAndContextFacet {
     };
     const run = () => withoutZoneWait(ctx, () => publishTrioHandleFor(this.txStore, ctx.context?.transaction, settled));
     // A stored write a hook refused completes first, and throws here.
-    // [ADR-0117] A write ends what a transaction has read of the object for the
-    // owning company. A restore writes the rows of other objects too, and a name
+    // [ADR-0117] A write ends what a transaction, or the request, has read of the
+    // object for the owning company. A restore writes the rows of other objects too, and a name
     // the registry does not know gets no entry of its own.
     await (isWriteEpochOperation(ctx.operation)
-      ? droppingOwningCompanyReads(ctx.operation !== 'restore' && this.facade.registry.getObject(ctx.object) ? ctx.object : undefined, () => settlingStoredWrite(ctx, run, this.logger))
+      ? droppingOwningCompanyReads(ctx.operation !== 'restore' && this.facade.registry.getObject(ctx.object) ? ctx.object : undefined, () => settlingStoredWrite(ctx, run, this.logger),
+        (ended) => this.facade.runWhenOpenUnitSettles(ended, ctx.context?.transaction ?? (ctx.options as { transaction?: unknown } | undefined)?.transaction))
       : settlingStoredWrite(ctx, run, this.logger));
     return ctx.result;
   }
