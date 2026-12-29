@@ -6,6 +6,8 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { createMemoryI18n } from '@objectstack/core';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { actionsDoorAnswerOf } from '@objectstack/types';
+// Paid during collection: the doors' reach loads this package lazily (`check:test-source-alias`).
+import '@objectstack/metadata';
 import { executeRegisteredAction } from '../action-execution.js';
 import { actionCrashMessage, actionTimeoutMessage } from './action-timeout-message.js';
 import { actionBodyRunnerFactory } from './body-runner.js';
