@@ -269,6 +269,33 @@ describe("Setup's sharing-rule form: the business unit on the record", () => {
     expect(screen.queryByTestId('sharing-rule-effect')).toBeNull();
   });
 
+  it('a stored field is not called unusable where the server gives no answer', async () => {
+    const record = { id: 'r1', ...NEW, recipient_type: 'field', recipient_expand_as: 'business_unit', recipient_id: 'owning_unit', access_level: 'read' };
+    const { apiFetch } = open({ door: null, record });
+    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
+    await waitFor(() => expect(fieldRow('recipient_id')).toHaveTextContent('Owning unit'));
+    expect(fieldRow('recipient_id')).not.toHaveTextContent('cannot be used');
+  });
+
+  it('a stored field whose object no longer has one keeps its place, with the reason under it', async () => {
+    const record = { id: 'r1', ...NEW, object_name: 'crm_note', recipient_type: 'field', recipient_expand_as: 'business_unit', recipient_id: 'old_unit', access_level: 'read' };
+    open({ record });
+    await waitFor(() => expect(fieldRow('recipient_id')).toHaveTextContent('old_unit (cannot be used)'));
+    expect(screen.getByTestId('record-unit-no-field')).toHaveTextContent('This object has no field that holds a business unit.');
+  });
+
+  it('a change of the object clears a field the new one lacks, says why, and nothing is sent', async () => {
+    const { dataSource } = open({ values: NEW });
+    await pickKind('record_unit');
+    fireEvent.click((await openFields())[0]);
+    await waitFor(() => expect(fieldRow('recipient_id')).toHaveTextContent('Owning unit'));
+    fireEvent.change(screen.getByDisplayValue('crm_contract'), { target: { value: 'crm_note' } });
+    await waitFor(() => expect(screen.getByTestId('record-unit-no-field')).toHaveTextContent('This object has no field that holds a business unit.'));
+    expect(fieldRow('recipient_id')).not.toHaveTextContent('Owning unit');
+    await save();
+    expect(dataSource.create).not.toHaveBeenCalled();
+  });
+
   it('the link to the edit rights is for a person who may open the page', async () => {
     const record = { id: 'r1', ...NEW, recipient_type: 'field', recipient_expand_as: 'business_unit', recipient_id: 'owning_unit', access_level: 'read' };
     open({ record });
