@@ -21,6 +21,8 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { t } from '../metadata-admin/i18n';
 import { PackageOwdOverviewPanel } from './PackageOwdOverviewPanel';
@@ -28,9 +30,11 @@ import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests
 
 const PACKAGE = 'com.qa.owd';
 const L = (key: string) => t(key, 'en-US');
-const PUBLIC_READ = L('engine.studio.settings.sharingPublicRead');
-const PRIVATE = L('engine.studio.settings.sharingPrivate');
-const CBP = L('engine.studio.settings.sharingControlledByParent');
+const OWNER = L('engine.studio.settings.whoOwner');
+const EVERYONE = L('engine.studio.settings.whoEveryone');
+const PUBLIC_READ = [EVERYONE, OWNER] as const;
+const PRIVATE = [OWNER, OWNER] as const;
+const CBP = [L('engine.studio.settings.sharingControlledByParent')] as const;
 const PUBLISH_REFUSAL = 'Beta is referenced by a sharing rule that is not saved yet';
 
 type Body = Record<string, unknown>;
@@ -101,12 +105,19 @@ function renderPanel({ refusePublish, prereq }: { refusePublish?: string; prereq
   return server;
 }
 
-async function pick(name: string, option: string): Promise<void> {
+/** Answer a row's two questions, who can see and then who can edit, each only where the answer differs. */
+async function pick(name: string, [see, edit]: readonly [string, string?]): Promise<void> {
   await screen.findByTestId(`owd-row-${name}`);
-  fireEvent.keyDown(screen.getByTestId(`owd-internal-${name}`), { key: 'ArrowDown' });
-  fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: option }));
+  for (const [dial, option] of [[`owd-internal-${name}`, see], [`owd-edit-${name}`, edit]] as const) {
+    if (option === undefined || screen.getByTestId(dial).textContent === option) continue;
+    fireEvent.keyDown(screen.getByTestId(dial), { key: 'ArrowDown' });
+    fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: option }));
+  }
   await screen.findByTestId(`owd-dirty-${name}`);
 }
+
+/** The answers a row shows. */
+const shown = (name: string) => [screen.getByTestId(`owd-internal-${name}`).textContent, screen.getByTestId(`owd-edit-${name}`).textContent];
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -123,12 +134,12 @@ describe('the OWD overview when not every row goes through (objectstack#36511)',
     // Alpha: live, and read back as saved.
     await waitFor(() => expect(server.published.a_alpha.sharingModel).toBe('public_read'));
     await waitFor(() => expect(screen.queryByTestId('owd-dirty-a_alpha')).toBeNull());
-    expect(screen.getByTestId('owd-internal-a_alpha')).toHaveTextContent(PUBLIC_READ);
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ);
 
     // Beta: not live, its edit still on the page, named with the server's reason.
     expect(server.published.b_beta.sharingModel).toBe('private');
     expect(screen.getByTestId('owd-dirty-b_beta')).toBeInTheDocument();
-    expect(screen.getByTestId('owd-internal-b_beta')).toHaveTextContent(PUBLIC_READ);
+    expect(shown('b_beta')).toEqual(PUBLIC_READ);
     expect(await screen.findByText(new RegExp(`Beta: .*${PUBLISH_REFUSAL}`))).toBeInTheDocument();
 
     // The draft this Save wrote for Beta is taken back, at the package.
@@ -156,8 +167,8 @@ describe('the OWD overview when not every row goes through (objectstack#36511)',
     const writesBeforeCancel = server.writes.length;
     await pressStudioCancel();
     await waitFor(() => expect(screen.queryByTestId('owd-dirty-b_beta')).toBeNull());
-    expect(screen.getByTestId('owd-internal-a_alpha')).toHaveTextContent(PUBLIC_READ);
-    expect(screen.getByTestId('owd-internal-b_beta')).toHaveTextContent(PRIVATE);
+    expect(shown('a_alpha')).toEqual(PUBLIC_READ);
+    expect(shown('b_beta')).toEqual(PRIVATE);
     expect(server.writes.length, 'Cancel sends nothing').toBe(writesBeforeCancel);
   });
 

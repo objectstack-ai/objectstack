@@ -161,13 +161,9 @@ async function pick(trigger: HTMLElement, label: string): Promise<void> {
 // New object: record sharing (OWD)
 // ---------------------------------------------------------------------------
 
-const OWD_PRIVATE = en('engine.studio.settings.sharingPrivate');
-const OWD_PUBLIC_READ = en('engine.studio.settings.sharingPublicRead');
-const OWD_PUBLIC_READ_WRITE = en('engine.studio.settings.sharingPublicReadWrite');
-
-/** The name the native control had: its wrapping label's whole text, the gloss of the chosen model included. */
-const owdName = (descKey: string) =>
-  `${en('engine.studio.data.owdLabel')} ${en(descKey)} ${en('engine.studio.data.owdHint')}`;
+const OWNER = en('engine.studio.settings.whoOwner');
+const COMPANY = en('engine.studio.settings.whoCompany');
+const EVERYONE = en('engine.studio.settings.whoEveryone');
 
 /** The package the base reading of these saves was taken in. */
 const OBJECT_PKG = 'com.test.crmext';
@@ -193,13 +189,16 @@ async function submitObject(): Promise<string> {
 }
 
 /**
- * [option label, the JSON text of the save the create made]. The create is the
+ * [who can see, who can edit, the JSON text of the save the create made]. The create is the
  * first-write pin, `ifNoneMatch: '*'` (objectui#11773), stated as a create, `createOnly: true` (objectstack#39998).
  */
-const OWD_WRITES: ReadonlyArray<readonly [string, string]> = [
-  [OWD_PRIVATE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"private","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
-  [OWD_PUBLIC_READ, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
-  [OWD_PUBLIC_READ_WRITE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read_write","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+const OWD_WRITES: ReadonlyArray<readonly [string, string, string]> = [
+  [OWNER, OWNER, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"private","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [COMPANY, OWNER, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"company_read","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [COMPANY, COMPANY, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"company_read_write","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [EVERYONE, OWNER, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [EVERYONE, COMPANY, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read_company_write","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [EVERYONE, EVERYONE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read_write","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
 ];
 
 describe('New object picks its record sharing with the shared Select (objectui#11865)', () => {
@@ -208,27 +207,30 @@ describe('New object picks its record sharing with the shared Select (objectui#1
     expect(screen.getByRole('dialog').querySelector('select')).toBeNull();
     expect(trigger.tagName).toBe('BUTTON');
     expect(trigger).toHaveAttribute('role', 'combobox');
-    expect(trigger.textContent).toBe(OWD_PRIVATE);
-    expect(await listed(trigger)).toEqual([OWD_PRIVATE, OWD_PUBLIC_READ, OWD_PUBLIC_READ_WRITE]);
+    expect(trigger.textContent).toBe(OWNER);
+    expect(await listed(trigger)).toEqual([OWNER, COMPANY, EVERYONE]);
   });
 
-  // The two names were read on the native control; red there only because the second is read after a pick in the list.
-  it('keeps the name its wrapping label gave the native control, the chosen model’s gloss included', async () => {
+  it('each picker has its question as its name', async () => {
     const trigger = await openNewObject();
-    expect(trigger).toHaveAccessibleName(owdName('engine.studio.settings.sharingDescPrivate'));
-    await pick(trigger, OWD_PUBLIC_READ);
-    expect(screen.getByTestId('create-object-owd')).toHaveAccessibleName(owdName('engine.studio.settings.sharingDescPublicRead'));
+    expect(trigger).toHaveAccessibleName(en('engine.studio.settings.sharingModel'));
+    expect(screen.getByTestId('create-object-owd-edit')).toHaveAccessibleName(en('engine.studio.settings.sharingEdit'));
+    // What the choice means is read with either picker.
+    for (const id of ['create-object-owd', 'create-object-owd-edit']) {
+      expect(screen.getByTestId(id)).toHaveAccessibleDescription(en('engine.studio.settings.sharingDescPrivate'));
+    }
   });
 
-  it.each(OWD_WRITES.map((row) => [`→ ${row[0]}`, ...row] as const))('%s', async (_name, label, json) => {
+  it.each(OWD_WRITES.map((row) => [`→ ${row[0]} / ${row[1]}`, ...row] as const))('%s', async (_name, see, edit, json) => {
     const trigger = await openNewObject();
-    await pick(trigger, label);
+    await pick(trigger, see);
+    await pick(screen.getByTestId('create-object-owd-edit'), edit);
     expect(await submitObject()).toBe(json);
   });
 
   it('left untouched, the default is saved, as before', async () => {
     await openNewObject();
-    expect(await submitObject()).toBe(OWD_WRITES[0][1]);
+    expect(await submitObject()).toBe(OWD_WRITES[0][2]);
   });
 });
 
