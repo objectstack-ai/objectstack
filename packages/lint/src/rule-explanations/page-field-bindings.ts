@@ -16,7 +16,8 @@ export const PAGE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
     'It is an error where the block\'s own read names the field: a grid, list or related-list column, ' +
       'any `filter` (the block\'s, its `dataSource.filter`, a list page\'s `filterBy`), a grid\'s grouping, ' +
       'group totals, column footer and `searchableFields`, a metric\'s aggregate, the tab ' +
-      'filters of the list layouts that show tabs, and the relationship field a related list, line panel, reference rail or ' +
+      'filters of a kanban, calendar, gantt, timeline, gallery, map, timesheet or tree list whose ' +
+      '`userFilters.element` is `tabs`, and the relationship field a related list, line panel, reference rail or ' +
       'editing master-detail form reads by. The server answers an unknown name there with ' +
       '`400 INVALID_FIELD`, so the block shows an error and no records, and the page save is refused. It is a ' +
       'warning where only the renderer looks the name up (a card title, a lane, a calendar or map binding, a ' +

@@ -718,6 +718,14 @@ const FORM = all('unused', 'fields sections[].fields initialValues{} initialData
  */
 const lineLink: SlotGrade = (props) => (props.mode === 'edit' && props.recordId ? 'refusedLines' : 'unsaved');
 
+/**
+ * [#46174] A list view draws its tabs, and reads by a tab's filter, only for
+ * `userFilters.element: 'tabs'`. Every layout asks the same: any other control
+ * style, or none (a dropdown), leaves the tabs undrawn and their filters unread.
+ */
+const tabFilterIn = (...types: string[]) => when((props) =>
+  types.includes(strName(props.type) ?? 'grid') && isRec(props.userFilters) && props.userFilters.element === 'tabs');
+
 /** An inline line column: a computed one names no field of the child. */
 const lineColumn: SlotGrade = (_props, column) => (column.computed === true || column.expr !== undefined ? undefined : 'unused');
 
@@ -782,7 +790,7 @@ export const PAGE_BLOCK_FIELD_SLOTS: Readonly<Record<string, PageBlockFieldSlots
       ...all(inLayout('grid'), 'grouping.fields grouping.fields[].orderBy'),
       // An embedded grid draws no toolbar, so it searches and switches tabs nowhere.
       searchableFields: inLayout('kanban', 'calendar', 'gantt', 'timeline', 'gallery'),
-      'userFilters.tabs[].filter': inLayout('kanban', 'calendar', 'gantt', 'timeline', 'gallery', 'map', 'timesheet', 'tree'),
+      'userFilters.tabs[].filter': tabFilterIn('kanban', 'calendar', 'gantt', 'timeline', 'gallery', 'map', 'timesheet', 'tree'),
       ...all('unused', 'userFilters.fields columns[].summary.field columns[].prefix.field rowColor.field hiddenFields fieldOrder'),
       ...all('unused', 'gallery.coverField gallery.titleField gallery.visibleFields'),
       ...CALENDAR, ...GANTT, ...TIMELINE, ...MAP, ...TREE,

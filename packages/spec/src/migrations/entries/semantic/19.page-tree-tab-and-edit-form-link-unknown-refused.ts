@@ -10,8 +10,9 @@ export const entry: SemanticMigration = {
   surface:
     'Two page block properties that name a field the bound object does not have (`page-field-unknown`, now an error '
     + 'and before a warning), in `os validate` / `lint` / `build` and on a page saved or published through the metadata '
-    + 'doors: `userFilters.tabs[].filter` of a `list-view` whose `type` is `tree`, and `details[].relationshipField` of '
-    + 'an `object-master-detail-form` that edits a record (`mode: \'edit\'` with a `recordId`). On a form that creates, '
+    + 'doors: `userFilters.tabs[].filter` of a `list-view` whose `type` is `tree` and whose `userFilters.element` is `tabs`, and `details[].relationshipField` of '
+    + 'an `object-master-detail-form` that edits a record (`mode: \'edit\'` with a `recordId`). A tree '
+    + 'list with any other `element`, or none, draws no tabs and keeps the warning. On a form that creates, '
     + '`relationshipField` stays a warning: the form opens, and a save with no lines in it succeeds',
   replacement:
     'Name a field the object declares, or add the field to the object: the listed object for the tab filter, the child '

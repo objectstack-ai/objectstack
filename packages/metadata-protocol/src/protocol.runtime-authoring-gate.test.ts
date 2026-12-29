@@ -5763,9 +5763,9 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
     });
 
     // #46174 — two reads the server refuses: a tree list's tab filter, and the lines of a form that edits.
-    const tree = (field: string) => ({ type: 'list-view', properties: {
-        type: 'tree', data: { provider: 'object', object: OBJECT }, columns: ['subject'],
-        userFilters: { element: 'tabs', tabs: [{ name: 'open', label: 'Open', filter: [{ field, operator: 'equals', value: 'x' }] }] },
+    const tree = (field: string, control: Record<string, unknown> = { element: 'tabs' }, type = 'tree') => ({ type: 'list-view', properties: {
+        type, data: { provider: 'object', object: OBJECT }, columns: ['subject'],
+        userFilters: { ...control, tabs: [{ name: 'open', label: 'Open', filter: [{ field, operator: 'equals', value: 'x' }] }] },
     } });
     const linesForm = (relationshipField: string, form: Record<string, unknown>) => ({ type: 'object-master-detail-form', properties: {
         objectName: OBJECT, ...form, details: [{ childObject: OBJECT, relationshipField, columns: [{ name: 'subject' }] }],
@@ -5794,6 +5794,17 @@ describe('runtime authoring gate — a page block naming an unknown field (#4403
         expect(good).toMatchObject({ success: true });
         expect('advisories' in good, JSON.stringify(good.advisories)).toBe(false);
         expect(validated(block('subject'))).toEqual([]);
+    });
+
+    it.each<[string, string, Record<string, unknown>]>([
+        ['tree', 'dropdown', { element: 'dropdown' }], ['tree', 'left out', {}], ['map', 'left out', {}],
+    ])('saves a %s list whose tabs are not drawn (element %s), and returns the advisory', async (type, _label, control) => {
+        const { protocol, rows } = host();
+        const result = await savePage(protocol, tree('subjcet', control, type));
+        expect((result.advisories ?? []).map((a: any) => [a.rule, a.severity, a.path])).toEqual([
+            ['page-field-unknown', 'warning', `${AT}.userFilters.tabs[0].filter[0].field`],
+        ]);
+        expect(activePages(rows)).toHaveLength(1);
     });
 
     it('saves the same link on a form that creates, and returns the advisory', async () => {

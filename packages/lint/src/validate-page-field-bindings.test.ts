@@ -876,6 +876,17 @@ describe('validatePageFieldBindings — a page block naming a field its object l
     expect(link('account')).toEqual([]);
   });
 
+  // [#46174] The list draws its tabs only for `element: 'tabs'`; the default is a dropdown.
+  it.each(
+    ['kanban', 'calendar', 'gantt', 'timeline', 'gallery', 'map', 'timesheet', 'tree'].flatMap((type) => [
+      [type, 'tabs', 'error'], [type, 'dropdown', 'warning'], [type, 'toggle', 'warning'], [type, undefined, 'warning'],
+    ] as const),
+  )('grades a %s list\'s tab filter with element %s by whether its tabs are drawn', (type, element, severity) => {
+    const userFilters = { ...(element ? { element } : {}), tabs: [{ filter: RULES }] };
+    expect(run(['list-view', list({ type, userFilters }), '']).map((f) => [f.rule, f.severity, f.path]))
+      .toEqual([[PAGE_FIELD_UNKNOWN, severity, at('properties.userFilters.tabs[0].filter[0].field')]]);
+  });
+
   it('accepts a tree list whose tab filters by a field the object has', () => {
     const filter = [{ field: 'status', operator: 'equals', value: 'x' }];
     expect(run(['list-view', list({ type: 'tree', userFilters: { element: 'tabs', tabs: [{ filter }] } }), ''])).toEqual([]);
