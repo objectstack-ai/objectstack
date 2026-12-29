@@ -59,6 +59,11 @@ import { render, cleanup, act, screen, fireEvent, waitFor } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { MetadataClient } from '@object-ui/data-objectstack';
 import { toast } from 'sonner';
+// The source under test loads these on demand: pay it at collection, never
+// inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const { session } = vi.hoisted(() => ({ session: { userId: 'u1' } }));
 
