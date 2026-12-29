@@ -26,7 +26,7 @@ With discount 7:
 
 **More formulas pass.** `os validate` and the save and publish doors accept `record.a > 1 ? 1.5 - 1 : 0` and `1 + 1.5 == 2.5`, which they refused.
 
-**No formula loses its answer.** A few shapes answer only because the result counts as a whole number: `daysFromNow(1 + record.x)`, `[1 + record.x, 2]`, `'text'.substring(1 + record.x)`, `(10 - record.x) % record.a`. The engine reads such a formula a second time, the old way, on the records where the first reading fails. Two whole numbers are divided as before (`7 / 2` is 3), and `daysFromNow(record.x)` still needs `int(…)`. When both readings fail, the error is that of the first one, so its words can differ from before.
+**No formula loses its answer.** A few shapes answer only because the result counts as a whole number: `daysFromNow(1 + record.x)`, `[1 + record.x, 2]`, `'text'.substring(1 + record.x)`. The engine reads such a formula a second time, the old way, on the records where the first reading fails. Two whole numbers are divided as before (`7 / 2` is 3), and `daysFromNow(record.x)` still needs `int(…)`. When both readings fail, the error is that of the first one, so its words can differ from before.
 
 One limit: where a comparison is true now and the part behind it fails on a record, that record keeps the answer it had. `100 - record.discount == 93 ? record.bonus + 1 : 0` answers 0 while `bonus` is empty.
 

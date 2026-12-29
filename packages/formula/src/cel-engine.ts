@@ -151,9 +151,8 @@ let evaluationReading: EvaluationReading | undefined;
  * The first reading types that result by its value, so `(100 - record.n) * 2`
  * and `100 - record.n == 93` answer. But a few shapes answer only because
  * `1 + record.x` counts as a whole number: a day offset, a text or list
- * position, a list or a condition with a whole number beside it, a remainder by
- * a second field. They keep their answer here (pinned in
- * `numeric-coercions.test.ts`).
+ * position, a list or a condition with a whole number beside it. They keep their
+ * answer here (pinned in `numeric-coercions.test.ts`).
  */
 let secondReading: EvaluationReading | undefined;
 function leftOperandReading(): EvaluationReading {
