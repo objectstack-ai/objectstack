@@ -182,6 +182,7 @@ const SHARED = action('shared', {
 });
 const SHARED_REQUIRED = action('shared_required', { params: [{ field: 'reason', objectOverride: 'crm_team' }] });
 const FLOW_ACTION = action('start_flow', { type: 'flow', target: 'order_flow' });
+const RECORD_FLOW_ACTION = action('start_record_flow', { type: 'flow', target: 'record_flow' });
 
 const FLOW = {
     name: 'order_flow', type: 'autolaunched', nodes: [{ id: 'start', type: 'start' }],
@@ -189,6 +190,16 @@ const FLOW = {
         { name: 'rows', type: 'list', isInput: true },
         { name: 'payload', type: 'json', isInput: true },
         { name: 'title', type: 'text', isInput: true },
+    ],
+};
+/** Inputs the author declares a record id (`objectName`), under every data type one is written with. */
+const RECORD_INPUTS = { whole: 'record', thing: 'object', plain: 'text', linked: 'lookup', many: 'list', counted: 'number' };
+const RECORD_FLOW = {
+    name: 'record_flow', type: 'autolaunched', nodes: [{ id: 'start', type: 'start' }],
+    variables: [
+        ...Object.entries(RECORD_INPUTS).map(([name, type]) => ({ name, type, isInput: true, objectName: 'crm_team' })),
+        // The control: a whole record, declared the id of none.
+        { name: 'loose', type: 'record', isInput: true },
     ],
 };
 
@@ -205,7 +216,7 @@ const OBJECTS: Record<string, any> = {
             score: { name: 'score', type: 'number', label: 'Order score' },
             reason: { name: 'reason', type: 'text', required: true, label: 'Order reason' },
         },
-        actions: [DECLARED, BOUND, OVERRIDDEN, SHARED, SHARED_REQUIRED, FLOW_ACTION],
+        actions: [DECLARED, BOUND, OVERRIDDEN, SHARED, SHARED_REQUIRED, FLOW_ACTION, RECORD_FLOW_ACTION],
     },
     crm_team: {
         name: 'crm_team', label: 'Team',
@@ -243,7 +254,7 @@ function boot() {
         getObject: async (name: string) => OBJECTS[name],
     };
     const executeFlow = vi.fn(async (_flow: string, _context: any) => ({ success: true, output: {} }));
-    const automation = { execute: executeFlow, getFlow: async (name: string) => (name === FLOW.name ? FLOW : null) };
+    const automation = { execute: executeFlow, getFlow: async (name: string) => [FLOW, RECORD_FLOW].find((flow) => flow.name === name) ?? null };
     const services: Record<string, unknown> = { objectql: ql, data: ql, metadata, automation };
     const resolve = (name: string) => services[name] ?? null;
     const kernel: any = {
@@ -340,6 +351,44 @@ describe('[#46717] the full rows of list_actions, read by a member over MCP', ()
             { name: 'rows', type: 'array', required: false },
             { name: 'payload', type: 'object', required: false, description: 'JSON list or object: send the value itself, not its text' },
             { name: 'title', type: 'string', required: false },
+        ]);
+    });
+
+    it('a flow input that declares an `objectName` is listed as the record id it takes, whatever its type says', async () => {
+        const { params, text } = await listed();
+        expect(params('start_record_flow')).toEqual([
+            ...['whole', 'thing', 'plain', 'linked', 'many'].map((name) => ({ name, type: 'string', required: false, description: 'Record id' })),
+            { name: 'counted', type: 'number', required: false, description: 'Record id' },
+            { name: 'loose', type: 'object', required: false },
+        ]);
+        expect(text).not.toContain('crm_team');
+    });
+
+    it.each(Object.keys(RECORD_INPUTS))('and the run takes that id, and refuses a record or a list there: %s', async (name) => {
+        const run = (value: unknown) => {
+            const door = boot();
+            return door.tool('run_action', { actionName: 'start_record_flow', objectName: OBJECT, recordId: ID, params: { [name]: value } })
+                .then((answer) => ({ ...answer, started: door.executeFlow.mock.calls.length }));
+        };
+        const id = await run('team_1');
+        expect(id, id.text).toMatchObject({ isError: false, started: 1 });
+        for (const value of [{ id: 'team_1' }, ['team_1']]) {
+            const refused = await run(value);
+            expect(refused).toMatchObject({ isError: true, started: 0 });
+            expect(JSON.parse(refused.text).error).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+        }
+        // The control: undeclared, the same values reach the flow.
+        const loose = boot();
+        const answer = await loose.tool('run_action', { actionName: 'start_record_flow', objectName: OBJECT, recordId: ID, params: { loose: { id: 'team_1' } } });
+        expect(answer.isError, answer.text).toBe(false);
+        expect(loose.executeFlow.mock.calls[0][1].params).toMatchObject({ loose: { id: 'team_1' } });
+    });
+
+    it('a screen field that collects such an input gives its label, and the input still takes the id', () => {
+        const input = { name: 'p', type: 'record', isInput: true, objectName: 'crm_team' };
+        const screen = { id: 's', type: 'screen', config: { fields: [{ name: 'p', type: 'lookup', label: 'Team', reference: 'crm_team', required: true }] } };
+        expect(summarizeFlowInputParams({ variables: [input], nodes: [screen] })).toEqual([
+            { name: 'p', type: 'string', required: true, description: 'Team — Record id' },
         ]);
     });
 

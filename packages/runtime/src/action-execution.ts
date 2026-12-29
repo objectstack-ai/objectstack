@@ -3914,15 +3914,17 @@ export interface FlowInputParamSummary {
      * names no type, the variable's own type does, and there a `list` is
      * `'array'` and an `object` is `'object'`. What the list or the object
      * holds is not described: a flow variable does not declare it. A type
-     * neither reading knows is `'string'`.
+     * neither reading knows is `'string'`. An input that declares an
+     * `objectName` takes one record id, so it is `'string'` where either
+     * reading names a list, an object or a yes or no.
      */
     type: 'string' | 'number' | 'boolean' | 'array' | 'object';
     /** Whether the screen field that collects the variable requires it. */
     required: boolean;
     /**
      * The collecting screen field's label, then what `type` leaves unsaid of
-     * the value (a `json` input takes any JSON value); absent when there is
-     * neither.
+     * the value (a `json` input takes any JSON value, one with an `objectName`
+     * a record id); absent when there is neither.
      */
     description?: string;
     /**
@@ -3983,9 +3985,17 @@ export function summarizeFlowInputParams(flow: any): FlowInputParamSummary[] {
         const name: unknown = v?.name;
         if (v?.isInput !== true || typeof name !== 'string' || !name) continue;
         const field = screenFields.get(name);
-        const type = field?.type != null ? listedJsonType(field.type) : flowVariableJsonType(v?.type);
+        const word = field?.type != null ? listedJsonType(field.type) : flowVariableJsonType(v?.type);
+        // An input with an `objectName` is the id of one record of that object,
+        // whatever its data type says: every door that starts the flow by name
+        // refuses anything but a text or a number there
+        // ({@link refuseUnreadableFlowStartRecords}). ⛔ The object is not named,
+        // as in {@link listedValueNote}.
+        const isRecordId = typeof v.objectName === 'string' && v.objectName !== '';
+        const type = isRecordId && word !== 'number' ? 'string' : word;
         const label = typeof field?.label === 'string' ? field.label : undefined;
-        const description = [label, listedValueNote(field?.type ?? v?.type)].filter(Boolean).join(' — ') || undefined;
+        const note = isRecordId ? 'Record id' : listedValueNote(field?.type ?? v?.type);
+        const description = [label, note].filter(Boolean).join(' — ') || undefined;
         const enumVals = Array.isArray(field?.options)
             ? field.options
                   .map((o: any) => (typeof o === 'string' ? o : o?.value))

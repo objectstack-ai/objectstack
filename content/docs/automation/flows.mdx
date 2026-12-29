@@ -2283,9 +2283,11 @@ resume a parked run.
 The `params` of an action's full row in the MCP action listing (`list_actions`
 asked for it by name) come from its declared `params[]`. A `type: 'flow'` action
 rarely declares any — its input contract is the **target flow's `isInput`
-variables**, which is what the caller's `params` bag binds into. Those are published instead, in declaration order, carrying the
-`label`, `type`, `required` and select `options` of the screen field that
-collects each one. An action that declares its own `params[]` keeps them: the
+variables**, which is what the caller's `params` bag binds into. Those are
+published instead, in declaration order, carrying the `label`, `type`,
+`required` and select `options` of the screen field that collects each one. An
+input that declares an `objectName` is listed as the `Record id` it takes,
+whatever its data type. An action that declares its own `params[]` keeps them: the
 flow is read only when the action itself declares nothing.
 
 ### Parallel approvals — one aggregating node, not two pauses
