@@ -2606,6 +2606,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.settings.relatedListsColumnCount': '{count} 列',
   'engine.studio.settings.sharing': '谁能看到哪些记录',
   'engine.studio.settings.sharingHint': '记录可见范围的起点;岗位和共享规则在此基础上再放宽',
+  'engine.studio.settings.sharingRulesLink': '在设置中打开共享规则',
   'engine.studio.settings.sharingModel': '谁能看它的记录',
   'engine.studio.settings.sharingEdit': '谁能改',
   'engine.studio.settings.whoOwner': '只有负责人',

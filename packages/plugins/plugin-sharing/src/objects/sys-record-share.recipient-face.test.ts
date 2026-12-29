@@ -15,7 +15,8 @@ import { SysSharingRule } from './sys-sharing-rule.object.js';
  * The face (objectui#12613, at this repository's `.objectui-sha`) reads the
  * row's `recipient_type` from the field's declared siblings, names a `user` id
  * by an exact-id `sys_user` read, and draws the stored text when the row
- * carries no kind. It reads `object_name` only for the `field` recipient kind.
+ * carries no kind. It reads `object_name` and `recipient_expand_as` only for the
+ * `field` recipient kind.
  *
  * Pinned here:
  *  1. the declaration, read off the object, is the sibling object's widget;
@@ -42,13 +43,13 @@ function selectValues(field: FieldDef): string[] {
 /**
  * The siblings the `recipient-picker` face reads for an object whose
  * `recipient_type` offers `kinds`: the kind itself always, the shared object's
- * name only when the `field` kind can be stored, and the rule's option that
- * narrows a position to the record's company where the object has it (#46271).
+ * name and the width only when the `field` kind can be stored, and the rule's
+ * option that narrows a position to the record's company where the object has it (#46271).
  */
 function siblingsTheFaceReads(kinds: readonly string[], fields: Record<string, FieldDef>): string[] {
   return [
     'recipient_type',
-    ...(kinds.includes('field') ? ['object_name'] : []),
+    ...(kinds.includes('field') ? ['object_name', 'recipient_expand_as'] : []),
     ...('within_record_company' in fields ? ['within_record_company'] : []),
   ];
 }
@@ -68,7 +69,7 @@ describe('sys_record_share.recipient_id — drawn through the recipient-picker f
     }
   });
 
-  it('control: the same rule gives sys_sharing_rule its object_name sibling, because it stores the field kind', () => {
+  it('control: the same rule gives sys_sharing_rule its object_name and recipient_expand_as siblings, because it stores the field kind', () => {
     const kinds = selectValues(ruleFields.recipient_type);
     expect(kinds).toContain('field');
     expect(ruleFields.recipient_id.dependsOn).toEqual(siblingsTheFaceReads(kinds, ruleFields));

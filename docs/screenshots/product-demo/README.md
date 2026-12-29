@@ -20,16 +20,10 @@ node docs/screenshots/product-demo/render-product-demo.mjs --film shorts --voice
 node docs/screenshots/product-demo/render-product-demo.mjs --film shorts-en --voice <recordings> --hotcrm ../hotcrm --out /tmp/film
 ```
 
-The shorts are `access` (who sees what), `dashboard` (the figures on the home page), `views` (one set of deals as a
-board, a table and a calendar), `recycle-bin` (a deleted lead taken back), `excel-import` (a sheet of leads imported,
-corrected and undone), `lead-form` (a public form becomes a lead), `discount` (a discount that needs approval) and
-`add-field` (a field added in Studio). They share one boot and one walk; each language has its own
-sample data, storyboard and on-screen labels (`shorts.json`, `shorts-en.json`). `excel-import` uploads
-`trade-show-leads.xlsx` or `trade-show-leads-en.xlsx`, whose fourth line lacks its company on purpose.
-
-The films are not committed. `upload.mjs` keeps them in private storage instead: `upload.mjs film <film.mp4>` prints
-a link that plays one, and `upload.mjs dir <dir> <name>` keeps what a film was made from;
-`upload.mjs get <name> <dir>` brings that back.
+The films are not committed. `upload.mjs` keeps them in private storage instead, by product and film:
+`upload.mjs film hotcrm/hotcrm-overview <film.mp4>` prints a link that plays one, `upload.mjs dir` keeps what a film
+was made from, and `upload.mjs get` brings that back.
+`web-copy.mjs <film.mp4> <copy.mp4>` makes the 1080p copy that a website serves.
 
 ## What the command does
 
@@ -48,6 +42,15 @@ a link that plays one, and `upload.mjs dir <dir> <name>` keeps what a film was m
 Every pixel of product UI is one of those screenshots. If a screen, button or label in the story is
 missing, the run stops and names it. Nothing is drawn in its place. Source code, terminal output and the
 MCP calls are drawn as cards, from the file, this run's output and the bytes that were sent and received.
+
+## The shorts
+
+The shorts are `access` (who sees what), `dashboard` (the figures on the home page), `views` (one set of deals as a
+board, a table and a calendar), `recycle-bin` (a deleted lead taken back), `excel-import` (a sheet of leads imported,
+corrected and undone), `lead-form` (a public form becomes a lead), `discount` (a discount that needs approval) and
+`add-field` (a field added in Studio). They share one boot and one walk; each language has its own
+sample data, storyboard and on-screen labels (`shorts.json`, `shorts-en.json`). `excel-import` uploads
+`trade-show-leads.xlsx` or `trade-show-leads-en.xlsx`, whose fourth line lacks its company on purpose.
 
 ## Prerequisites
 

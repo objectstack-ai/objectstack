@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 
 import { copyDir } from './template-copy.js';
 import { syncObjectStackDeps } from './pkg-utils.js';
-import { readResolvedCliVersion, pinRuntimeImage } from './runtime-image.js';
+import { readResolvedCliVersion, pinRuntimeImage, unpinnedWarning } from './runtime-image.js';
 
 const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const blankTemplate = path.join(pkgRoot, 'src', 'templates', 'blank');
@@ -120,7 +120,8 @@ describe('scaffolded Dockerfile runtime image tag (#9017)', () => {
     it('stops instructing a manual pin the scaffolder just performed', () => {
       const dockerfile = fs.readFileSync(path.join(dir, 'Dockerfile'), 'utf8');
       expect(dockerfile).not.toMatch(/pin it to that version/i);
-      expect(dockerfile).not.toMatch(/could not be resolved for you/i);
+      expect(dockerfile).not.toMatch(/left the tag below unpinned/i);
+      expect(dockerfile).not.toMatch(/snapshot/i);
       expect(dockerfile).toMatch(/Pinned at scaffold time/);
     });
 
@@ -146,12 +147,16 @@ describe('scaffolded Dockerfile runtime image tag (#9017)', () => {
     });
 
     // Honest fallback: nothing was resolved, so nothing is pinned — and the
-    // comment's imperative is TRUE on this path, because the user really does
-    // have to pin by hand.
+    // comment stays, because the user really does have to pin by hand. It also
+    // stays after a failed install and for a snapshot, so it may not say WHY the
+    // tag is unpinned, and it must say a snapshot moves to a release first.
     it('keeps `latest` and keeps telling the reader to pin it', () => {
       expect(runtimeTag(dir)).toBe('latest');
       const dockerfile = fs.readFileSync(path.join(dir, 'Dockerfile'), 'utf8');
-      expect(dockerfile).toMatch(/pin it to\s+# that version/s);
+      expect(dockerfile).toMatch(/left the tag below unpinned/);
+      expect(dockerfile).toMatch(/pin it to that version/);
+      expect(dockerfile).toMatch(/snapshot \(X\.Y\.Z-next\.YYYYMMDD\.N\) has no image/);
+      expect(dockerfile).not.toMatch(/dependencies were not installed/i);
       expect(dockerfile).not.toMatch(/Pinned at scaffold time/);
     });
 
@@ -222,6 +227,11 @@ describe('scaffolded Dockerfile runtime image tag (#9017)', () => {
         'index.ts no longer pins the runtime image — the scaffolded Dockerfile ' +
           'would keep the floating `latest` tag (#9017)',
       ).toContain('pinRuntimeImage(targetDir, resolved)');
+      expect(
+        source,
+        'index.ts no longer prints unpinnedWarning — a snapshot would be told to ' +
+          'pin an image tag that does not exist',
+      ).toContain('printWarning(unpinnedWarning(result, resolved))');
     });
 
     it('pins only when the install actually succeeded', () => {
@@ -252,6 +262,49 @@ describe('scaffolded Dockerfile runtime image tag (#9017)', () => {
       const result = pinRuntimeImage(dir, readResolvedCliVersion(dir)!);
       expect(result.pinned).toBe(true);
       expect(runtimeTag(dir)).toBe(cliPin(dir));
+    });
+  });
+
+  // The daily `next` snapshot goes to npm alone, so its version is a valid tag
+  // that no registry holds. The dependencies still take it; the image must not.
+  describe('with a `next` snapshot scaffolder', () => {
+    const snapshot = '19.1.0-next.20261228.1';
+
+    it('pins the packages to the snapshot and leaves the Dockerfile as the template ships it', () => {
+      scaffold(dir, snapshot);
+      installCli(dir, snapshot);
+      const before = fs.readFileSync(path.join(dir, 'Dockerfile'), 'utf8');
+
+      const resolved = readResolvedCliVersion(dir)!;
+      expect(resolved).toBe(snapshot);
+      const result = pinRuntimeImage(dir, resolved);
+
+      expect(cliPin(dir)).toBe(snapshot);
+      expect(result).toMatchObject({ pinned: false, snapshot: true });
+      expect(runtimeTag(dir)).toBe('latest');
+      expect(fs.readFileSync(path.join(dir, 'Dockerfile'), 'utf8')).toBe(before);
+    });
+
+    it('does not tell the author to pin the snapshot, and still tells any other version to', () => {
+      const advice = (version: string) => `pin it to ${version}`;
+      expect(
+        unpinnedWarning({ pinned: false, snapshot: true, reason: 'no image' }, snapshot),
+      ).not.toContain(advice(snapshot));
+      expect(unpinnedWarning({ pinned: false, reason: 'no FROM line' }, '19.0.0')).toContain(
+        advice('19.0.0'),
+      );
+    });
+
+    // Only the dated form is a snapshot: everything the stable lane releases
+    // gets an image, a pre-mode `-next.N` included.
+    it.each(['19.1.0', '19.1.0-rc.0', '18.0.0-next.5'])('still pins %s', (version) => {
+      scaffold(dir, version);
+      installCli(dir, version);
+      expect(pinRuntimeImage(dir, readResolvedCliVersion(dir)!)).toEqual({
+        pinned: true,
+        tag: version,
+      });
+      expect(runtimeTag(dir)).toBe(version);
     });
   });
 
