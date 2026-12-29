@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/plugin-security': patch
 '@objectstack/rest': patch
 '@objectstack/client': patch
@@ -15,7 +15,7 @@
 fix(app-shell): the record page offers a pending approver the decision, and none of the controls the server refuses them
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 Skills-docs: none — no published skill teaches the record page read; `content/docs/api/data-api.mdx` carries the new part and is updated here
 
 A person whose only way to a record is an approval step waiting on them can read it and decide, and the server refuses them everything else on it. The page still drew the rest, and each control ended in a refusal.
