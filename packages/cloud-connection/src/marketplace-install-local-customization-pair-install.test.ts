@@ -115,8 +115,10 @@ interface MountOptions {
     ledgered?: Record<string, unknown>;
     /** [ADR-0168 D2] The object extensions the pair, or the organization customization package, already holds here. */
     heldExtensions?: Array<Record<string, unknown>>;
-    /** The organization customization package's published translations, as the list read answers them. */
-    heldTranslations?: unknown[];
+    /** The published translations of the package installed (the pair, or the organization customization package), as the list read answers them, or what that read fails with. */
+    heldTranslations?: unknown[] | Error;
+    /** [#46793] `deleteMetaItem`, per call. */
+    deleteItem?: (request: any) => Promise<any>;
     /** [#42515] What the save door's judge answers per item; every item is accepted when absent. */
     judge?: (request: any, earlier: any[]) => { error: unknown; missingGrantObjects?: string[]; missingGrantObjectsAlone?: boolean } | undefined;
     /** [#44074] What the undo of a failed pair install answers; nothing was written to put back when absent. */
@@ -173,6 +175,7 @@ async function mount(dir: string, opts: MountOptions = {}) {
         basePackageId: BASE, packageId: PAIR, namespace: 'showcase_custom', dependencyRange: '^0', created: true, writable: true,
     })));
     const saveMetaItem = vi.fn(opts.save ?? (async (request: any) => ({ success: true, type: request.type, name: request.name })));
+    const deleteMetaItem = vi.fn(opts.deleteItem ?? (async (_request: any) => ({ success: true })));
     const deletePackage = vi.fn(async () => ({ success: true, deletedCount: 2, failedCount: 0 }));
     const ensureOrganizationCustomizationPackage = vi.fn(opts.ensureOrg ?? (async () => ({
         packageId: ORG, namespace: ORG_NS, created: true, writable: true,
@@ -201,9 +204,12 @@ async function mount(dir: string, opts: MountOptions = {}) {
             },
         }, INSTALLER),
         protocol: opts.noDoors ? {} : {
-            ensureCustomizationPackage, ensureOrganizationCustomizationPackage, saveMetaItem, deletePackage,
-            ...(opts.heldTranslations ? { getMetaItems: async ({ type, packageId }: { type: string; packageId?: string }) =>
-                ({ type, items: type === 'translation' && packageId === ORG ? opts.heldTranslations : [] }) } : {}),
+            ensureCustomizationPackage, ensureOrganizationCustomizationPackage, saveMetaItem, deleteMetaItem, deletePackage,
+            // The override gate reads the base's items through this door too, so a file with an override has none here.
+            ...(opts.heldTranslations ? { getMetaItems: async ({ type, packageId }: { type: string; packageId?: string }) => {
+                if (opts.heldTranslations instanceof Error) throw opts.heldTranslations;
+                return { type, items: type === 'translation' && (packageId === ORG || packageId === PAIR) ? opts.heldTranslations : [] };
+            } } : {}),
             ...(opts.editsManifests ? {
                 updatePackage: async ({ packageId, patch }: { packageId: string; patch: Record<string, unknown> }) => {
                     packages[packageId] = { manifest: { ...packages[packageId].manifest, ...patch } };
@@ -244,6 +250,7 @@ async function mount(dir: string, opts: MountOptions = {}) {
         syncSchemas,
         ensureCustomizationPackage,
         saveMetaItem,
+        deleteMetaItem,
         deletePackage,
         undo,
         logger,
@@ -332,11 +339,11 @@ describe('install-local — a paired customization package is installed into the
 
 // [#43949] An administrator's translations of an installed app live in its
 // pair; the export carries them as `translations`, one bundle per item (a
-// bundle names no item), in the order the server merges them. The install
-// writes each language as one `translation` item of the target's pair, named
-// by its namespace. Over a store keyed as the save door keys a row (type,
-// name, package): installed twice, the texts are there once; two items of one
-// language lose no text.
+// bundle names no item), in the order the server merges them. [#46793] The
+// install writes one `translation` item for each thing and language, under the
+// name Studio gives a rename of it. Over a store keyed as the save door keys a
+// row (type, name, package): installed twice, the texts are there once; two
+// items of one language lose no text.
 describe('[#43949] install-local — a pair install writes the translations of its export', () => {
     /** What the pair's export carries for two Chinese items and one Japanese one. */
     const translations = [
@@ -345,36 +352,110 @@ describe('[#43949] install-local — a pair install writes the translations of i
         { 'ja-JP': { objects: { showcase_task: { label: 'タスク' } } } },
     ];
 
-    it('writes each language as one item of the pair, and a second install leaves the texts there once', async () => {
+    /** The pair's export with these translations and nothing else. */
+    const withWords = (bundles: unknown[]) => exportedPair({ dashboards: [], viewItems: [], translations: bundles });
+
+    it('writes one item for each thing and language, and a second install leaves the texts there once', async () => {
         const rows = new Map<string, Record<string, unknown>>();
         const h = await mount(dir, {
+            heldTranslations: [],
             save: async (request: any) => {
                 rows.set(`${request.type}/${request.name}@${request.packageId}`, request.item);
                 return { success: true, type: request.type, name: request.name };
             },
         });
-        const first = await h.install(exportedPair({ translations }));
+        const first = await h.install(withWords(translations));
         expect(first.status, JSON.stringify(first.payload)).toBe(200);
-        expect(first.payload.data.written).toContainEqual({ type: 'translation', name: 'showcase_custom_zh_cn' });
-        expect(first.payload.data.written).toContainEqual({ type: 'translation', name: 'showcase_custom_ja_jp' });
-        const second = await h.install(exportedPair({ translations }));
+        expect(first.payload.data.written.map(({ name }: any) => name)).toEqual([
+            'showcase_task_fields_zh_cn', 'showcase_chart_gallery_dashboard_zh_cn', 'showcase_task_fields_ja_jp',
+        ]);
+        const second = await h.install(withWords(translations));
         expect(second.status, JSON.stringify(second.payload)).toBe(200);
 
-        const held = [...rows].filter(([key]) => key.startsWith('translation/'));
-        expect(held.map(([key]) => key).sort()).toEqual([
-            `translation/showcase_custom_ja_jp@${PAIR}`,
-            `translation/showcase_custom_zh_cn@${PAIR}`,
-        ]);
-        // Both Chinese items' texts, once each.
-        expect(rows.get(`translation/showcase_custom_zh_cn@${PAIR}`)).toEqual({
-            name: 'showcase_custom_zh_cn',
-            locale: 'zh-CN',
-            objects: { showcase_task: { label: '改' } },
-            dashboards: { showcase_chart_gallery: { label: '图库' } },
+        expect(Object.fromEntries([...rows].filter(([key]) => key.startsWith('translation/')))).toEqual({
+            [`translation/showcase_task_fields_zh_cn@${PAIR}`]: {
+                name: 'showcase_task_fields_zh_cn', locale: 'zh-CN', objects: { showcase_task: { label: '改' } },
+            },
+            [`translation/showcase_chart_gallery_dashboard_zh_cn@${PAIR}`]: {
+                name: 'showcase_chart_gallery_dashboard_zh_cn', locale: 'zh-CN', dashboards: { showcase_chart_gallery: { label: '图库' } },
+            },
+            [`translation/showcase_task_fields_ja_jp@${PAIR}`]: {
+                name: 'showcase_task_fields_ja_jp', locale: 'ja-JP', objects: { showcase_task: { label: 'タスク' } },
+            },
         });
         expect(h.saveMetaItem.mock.calls.filter(([r]: any[]) => r.type === 'translation')
             .every(([r]: any[]) => r.mode === 'publish' && r.packageId === PAIR && r.actor === INSTALLER)).toBe(true);
+        expect(h.deleteMetaItem).not.toHaveBeenCalled();
         expectNoCodeInstall(h);
+    });
+
+    // [#46793] Until then an install wrote every text of a language into one
+    // item named after the package. The next one takes that item over.
+    describe('the item an earlier install named after the package', () => {
+        const EARLIER = 'showcase_custom_zh_cn';
+        const held = [
+            { name: EARLIER, locale: 'zh-CN', objects: { showcase_task: { label: '旧', fields: { title: { label: '标题' } } } } },
+            { name: 'showcase_task_fields_zh_cn', locale: 'zh-CN', objects: { showcase_task: { label: '后来改的', pluralLabel: '任务们' } } },
+            { name: 'zh_cn', locale: 'zh-CN', objects: { showcase_task: { label: '手写的' } } },
+        ];
+        const file = () => withWords([translations[0]]);
+        const saveAnswer = async (request: any) => ({ success: true, version: `v-${request.name}` });
+
+        it('is emptied after the file is written and then removed, as this install left it; what the file does not carry is named', async () => {
+            const h = await mount(dir, { heldTranslations: held, save: saveAnswer });
+            const res = await h.install(file());
+            expect(res.status, JSON.stringify(res.payload)).toBe(200);
+            expect(h.saveMetaItem.mock.calls.map(([request]: any[]) => request.item)).toEqual([
+                { name: 'showcase_task_fields_zh_cn', locale: 'zh-CN', objects: { showcase_task: { label: '改' } } },
+                { name: EARLIER, locale: 'zh-CN' },
+            ]);
+            expect(h.deleteMetaItem.mock.calls.map(([request]: any[]) => request)).toEqual([expect.objectContaining({
+                type: 'translation', name: EARLIER, packageId: PAIR, parentVersion: `v-${EARLIER}`, actor: INSTALLER,
+            })]);
+            expect(res.payload.data.replacedTexts).toEqual([
+                { type: 'translation', name: 'showcase_task_fields_zh_cn', locale: 'zh-CN', removed: [{ key: 'showcase_task.pluralLabel', held: '任务们' }] },
+                { type: 'translation', name: EARLIER, locale: 'zh-CN', removed: [{ key: 'showcase_task.fields.title.label', held: '标题' }] },
+            ]);
+            expect(h.logger.warn.mock.calls.filter(([m]: any[]) => String(m).includes(res.payload.data.replacedTextsNote))).toHaveLength(1);
+            // Gone, so it is no item this install wrote; the answer says so.
+            expect(res.payload.data.written).toEqual([{ type: 'translation', name: 'showcase_task_fields_zh_cn' }]);
+            expect(res.payload.data.writtenCount).toBe(1);
+            expect(res.payload.data.note).toContain(EARLIER);
+        });
+
+        it('stays, and is answered as written, when its removal fails: the install is complete', async () => {
+            const h = await mount(dir, {
+                heldTranslations: held, save: saveAnswer, deleteItem: async () => { throw new RefusedItem('Changed since.', 409, 'METADATA_CONFLICT'); },
+            });
+            const res = await h.install(file());
+            expect(res.status).toBe(200);
+            expect(res.payload.data.written).toContainEqual({ type: 'translation', name: EARLIER });
+            expect(res.payload.data.note).not.toContain(EARLIER);
+            expect(h.logger.warn.mock.calls.some(([m]: any[]) => String(m).includes(EARLIER) && String(m).includes('Changed since.'))).toBe(true);
+        });
+
+        it.each([
+            ['a write fails', { save: async (request: any) => { if (request.name === EARLIER) throw new RefusedItem('No.'); return { success: true }; } }, 1],
+            ['the check refuses the file', { judge: (request: any) => (request.name === EARLIER ? { error: new RefusedItem('Locked.') } : undefined) }, 0],
+        ])('is not removed when %s', async (_what, fails, undone) => {
+            const h = await mount(dir, { heldTranslations: held, ensure: async () => ({
+                basePackageId: BASE, packageId: PAIR, namespace: 'showcase_custom', created: false, writable: true,
+            }), ...fails } as MountOptions);
+            const res = await h.install(file());
+            expect(res.status).toBe(422);
+            expect(h.deleteMetaItem).not.toHaveBeenCalled();
+            expect(h.undo).toHaveBeenCalledTimes(undone);
+        });
+
+        it('a failed read of the held translations writes nothing, and a file without any asks for none', async () => {
+            const h = await mount(dir, { heldTranslations: new Error('the store is gone') });
+            const res = await h.install(file());
+            expect([res.status, res.payload.success]).toEqual([500, false]);
+            expect(res.payload.error.message).toContain('Nothing was installed or written.');
+            expect(h.ensureCustomizationPackage).not.toHaveBeenCalled();
+            expect(h.saveMetaItem).not.toHaveBeenCalled();
+            expect((await h.install(exportedPair({ dashboards: [], viewItems: [], positions: [{ name: 'showcase_custom_lead', label: 'Lead' }] }))).status).toBe(200);
+        });
     });
 });
 
@@ -1144,7 +1225,7 @@ describe('install-local — the organization customization package is installed 
         ];
         const file = (fields: Record<string, string>) => exportedOrg({ translations: [{ 'zh-CN': { objects: words(fields) } }] });
         const NOTE = "The install removes 1 translated text(s) '" + ORG + "' held here that its file does not carry: translation "
-            + "'sys_user_fields_zh_cn' (sys_user.fields.email.label '邮件'). The package's item is saved whole over the one held here, so "
+            + "'sys_user_fields_zh_cn' (sys_user.fields.email.label '邮件'). The file's translations take the place of the ones held here whole, so "
             + 'readers of the language see what another translation gives, or the text itself. Save a text again to have it back.';
 
         it('the text the file does not carry; not the one it words another way, nor an item it does not write', async () => {
