@@ -4913,6 +4913,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packageAsk.loadFailed': 'The package list could not be read: {error}',
   'engine.packageAsk.none': 'No package can hold it yet. Create a new package to continue.',
   'engine.packageAsk.listLabel': 'Your packages',
+  'engine.packageAsk.synced': '“{package}” is synced with files in a project, and items of the type “{type}” cannot be synced. While it holds one, os pull and os push stop. Choose or create another package.',
   'engine.packageAsk.createNew': 'New package…',
   'engine.packageAsk.cancel': 'Cancel',
   'engine.packageAsk.continue': 'Continue',

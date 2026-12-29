@@ -4391,6 +4391,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packageAsk.loadFailed': '读取软件包列表失败：{error}',
   'engine.packageAsk.none': '还没有能放它的软件包。新建一个软件包后继续。',
   'engine.packageAsk.listLabel': '你的软件包',
+  'engine.packageAsk.synced': '「{package}」和项目里的文件保持同步，但「{type}」不能同步。它里面只要有一个，os pull 和 os push 就会停下。请选择或新建另一个软件包。',
   'engine.packageAsk.createNew': '新建软件包…',
   'engine.packageAsk.cancel': '取消',
   'engine.packageAsk.continue': '继续',
