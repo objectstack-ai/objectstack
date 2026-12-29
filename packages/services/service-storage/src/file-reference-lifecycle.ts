@@ -623,7 +623,7 @@ export interface FileReferenceEngine {
   registerHook(
     event: string,
     handler: (ctx: any) => void | Promise<void>,
-    options?: { object?: string | string[]; packageId?: string; priority?: number },
+    options?: { object?: string | string[]; packageId?: string; priority?: number; settledRollUps?: boolean },
   ): void;
   getObject(name: string): any | undefined;
   /** The schema registry, for an object's packaged base ({@link translatedFieldLabels}). Optional: without it the catalog names every field. */
@@ -1358,7 +1358,8 @@ export function installFileReferenceHooks(
         actingOrganizationOf(ctx), caller, authorizeRead, mintedCopiesFor(ctx),
       );
     },
-    { packageId: PACKAGE_ID },
+    // [#46908] It acts on file fields alone, and a recompute of a roll-up writes none.
+    { packageId: PACKAGE_ID, settledRollUps: true },
   );
 
   // ── afterInsert: claim ────────────────────────────────────────────
@@ -1464,7 +1465,8 @@ export function installFileReferenceHooks(
         }
       }
     },
-    { packageId: PACKAGE_ID },
+    // [#46908] It acts on file fields alone, and a recompute of a roll-up writes none.
+    { packageId: PACKAGE_ID, settledRollUps: true },
   );
 
   // ── beforeDelete: collect the batch's ids for a predicate delete ──

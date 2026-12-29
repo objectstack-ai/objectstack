@@ -807,15 +807,18 @@ export class DeleteAndAggregateFacet {
                 // has read it and before the walk removes the first row.
                 const ownDelete = opCtx.ownDeleteAdmission;
                 if (ownDelete?.onlyBasis && (!bin || typeof driver.deleteMany !== 'function')) throw ownDelete.denied();
-                const onCollected = ownDelete && bin
-                  ? async (set: CascadeDeleteSet): Promise<void> => {
-                    await bin.onCollected(set);
-                    await judgeOwnDeleteSet(
-                      { planning: cascadePlanningHost.of(this.facade), chain: middlewareAndContextHost.of(this.facade), door: this },
-                      { object, id: hookContext.input.id as string | number }, set, bin, ownDelete, writeContext,
-                    );
-                  }
-                  : bin?.onCollected;
+                const onCollected = bin && (async (set: CascadeDeleteSet): Promise<void> => {
+                  // [#46908] The bin and the judge read the rows from the driver,
+                  // where a roll-up that is still pending has its old value. A row
+                  // the cascade takes may hold one although this object holds none.
+                  if (ownDelete || set.members.size > 1 || (set.members.get(object)?.size ?? 0) > 1) await this.facade['summaryBatchStore'].getStore()?.settle();
+                  await bin.onCollected(set);
+                  if (!ownDelete) return;
+                  await judgeOwnDeleteSet(
+                    { planning: cascadePlanningHost.of(this.facade), chain: middlewareAndContextHost.of(this.facade), door: this },
+                    { object, id: hookContext.input.id as string | number }, set, bin, ownDelete, writeContext,
+                  );
+                });
                 await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, onCollected, [hookContext.input.id as string | number])
                   .catch((e: unknown) => { throw cascadeStoppedRefusal(e, object); });
                 // [ADR-0131 D9] The entry's organization, when neither the record

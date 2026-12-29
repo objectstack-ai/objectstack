@@ -207,6 +207,11 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'asks whether the object is external before it holds the declared `required` of `id`, the key and never an injected column; it judges the row a create sends and reads no row',
   },
+  // [#46908] A roll-up over an external object is recomputed after every line of a hook's loop.
+  'summary-hook-scope.ts#mayRefuseToCompute :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'asks whether an object of the roll-up is external, and then does not defer it; it judges the declarations and reads no row',
+  },
   // [ruling 7035627429, option B] The organization delete removes its units.
   'engine-cascade-planning.ts#removeOrganizationUnits :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
