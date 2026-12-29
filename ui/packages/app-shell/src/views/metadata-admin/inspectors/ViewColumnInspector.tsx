@@ -46,6 +46,7 @@ import {
   spliceArray,
   moveArray,
 } from './_shared.js';
+import { readObjectBinding } from './viewObjectBinding.js';
 import { viewForm as specViewForm } from '@objectstack/spec/ui';
 import { SchemaForm } from '../SchemaForm.js';
 import type { FormFieldSpec, FormViewSpec } from '../SchemaForm.js';
@@ -206,15 +207,6 @@ function hasDetailProps(c: ViewColumn): boolean {
   return Object.keys(c).some((k) => !IDENTITY_KEYS.includes(k));
 }
 
-/** Resolve the object a variant is bound to (drives field loading). */
-function readVariantObject(v: Record<string, unknown> | undefined): string {
-  if (!v) return '';
-  const data = v.data as Record<string, unknown> | undefined;
-  if (data && typeof data.object === 'string') return data.object;
-  if (typeof v.object === 'string') return v.object;
-  return '';
-}
-
 export function ViewColumnInspector({
   selection,
   draft,
@@ -243,7 +235,7 @@ export function ViewColumnInspector({
 
   // Load the bound object's field catalog so the column's field key is a
   // proper picker (dropdown of real fields) instead of a free-text box.
-  const objectName = readVariantObject(variantSchema);
+  const objectName = readObjectBinding(variantSchema ?? {}, draft).value;
   const {
     fields: objectFields,
     loading: fieldsLoading,

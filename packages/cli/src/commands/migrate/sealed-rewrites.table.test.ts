@@ -23,6 +23,8 @@ const THROUGH_THE_SEAL: Record<string, readonly string[]> = {
     'files-to-references', 'option-codes', 'recompute-base-quantities', 'recompute-home-amounts', 'record-currency-codes',
     'stored-expressions', 'summary-nulls', 'text-scalars', 'unit-codes',
   ],
+  /** The same, for a walk that decides a record from other records first: `../../utils/sealed-owning-companies.ts`. */
+  fillWithSealedRecords: ['owning-companies'],
   /** Writes exactly its patch, through the driver. */
   cleanWithSealedObjects: ['blank-multi-values', 'blank-single-values'],
   /** Rewrites the audit ledger's own copies. */
@@ -59,11 +61,6 @@ const NEEDS_NONE: Record<string, string> = {
   'stored-references/index': NO_RECORD,
 };
 
-/** [#46314] Rewrites a sealed row with no amendment today. ⛔ Not a place for a new command: this list only gets shorter. */
-const OPEN_GAPS: Record<string, string> = {
-  'owning-companies': 'fills a company column that was sealed empty; a row sealed before the column existed is not affected',
-};
-
 const commands = readdirSync(HERE, { recursive: true, encoding: 'utf8' })
   .map((file) => file.split('\\').join('/'))
   .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.endsWith('.d.ts'))
@@ -71,9 +68,8 @@ const commands = readdirSync(HERE, { recursive: true, encoding: 'utf8' })
 
 describe('every os migrate command and a sealed row', () => {
   it('lists each command once: a new one is added here with its seam, or with why it needs none', () => {
-    const listed = [...Object.values(THROUGH_THE_SEAL).flat(), ...Object.keys(NEEDS_NONE), ...Object.keys(OPEN_GAPS)];
+    const listed = [...Object.values(THROUGH_THE_SEAL).flat(), ...Object.keys(NEEDS_NONE)];
     expect(listed.sort()).toEqual(commands.sort());
-    expect(Object.keys(OPEN_GAPS)).toEqual(['owning-companies']);
   });
 
   it.each(Object.entries(THROUGH_THE_SEAL).flatMap(([seam, names]) => names.map((name) => [name, seam])))(

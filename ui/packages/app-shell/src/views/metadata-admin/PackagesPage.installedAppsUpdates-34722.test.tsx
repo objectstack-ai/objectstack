@@ -377,7 +377,10 @@ describe('Setup → Installed Apps: update available (objectstack#34722)', () =>
     await settled();
 
     expect(catalogReads).toEqual([]);
-    expect(screen.getByTestId('pkg-updates-unavailable')).toBeInTheDocument();
+    // Not "right now": nothing here can be read later either (objectstack#46632).
+    expect(screen.getByTestId('pkg-updates-unavailable')).toHaveTextContent(
+      row('engine.packages.installedApps.updatesNoMarketplace'),
+    );
     expect(screen.queryByTestId(`pkg-update-${HOTCRM_ID}`)).toBeNull();
   });
 

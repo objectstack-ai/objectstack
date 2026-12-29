@@ -23,9 +23,10 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 });
 
 describe('RelatedList Add — nobody can say whether it was stored (#44545)', () => {
-  it('reads the list again and says to check it', async () => {
+  /** Pick one position to assign, on a server that answers the write with `err`. */
+  async function assign(err: unknown) {
     const ds: any = {
-      batchTransaction: vi.fn().mockRejectedValue(new SaveNotConfirmedError()),
+      batchTransaction: vi.fn().mockRejectedValue(err),
       getObjectSchema: vi.fn(async (api: string) => (api === 'sys_position'
         ? { name: api, fields: { name: { type: 'text', label: 'Name' } } }
         : { name: api, fields: { position: { type: 'lookup', label: 'Position', reference: 'sys_position' } } })),
@@ -53,9 +54,25 @@ describe('RelatedList Add — nobody can say whether it was stored (#44545)', ()
     const before = reads();
     const confirm = screen.queryByTestId('record-picker-confirm');
     if (confirm) fireEvent.click(confirm);
+    return { ds, reads, before };
+  }
+
+  it('reads the list again and says to check it', async () => {
+    const { ds, reads, before } = await assign(new SaveNotConfirmedError());
 
     expect(await screen.findByText(/Check the list before you try again/)).toBeTruthy();
     expect(ds.batchTransaction).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
+  it('a write the server crashed on reads the shared sentence, not the fixed phrase (objectstack#46557)', async () => {
+    await assign(Object.assign(new Error('Internal server error'), {
+      httpStatus: 500,
+      code: 'INTERNAL_ERROR',
+      details: { error: 'Internal server error', code: 'INTERNAL_ERROR' },
+    }));
+
+    expect(await screen.findByText(/because of an error on the server/)).toBeTruthy();
+    expect(screen.queryByText(/Internal server error/)).toBeNull();
   });
 });

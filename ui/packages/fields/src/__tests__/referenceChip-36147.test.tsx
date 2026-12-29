@@ -71,6 +71,9 @@ describe('a reference drawn as a chip (objectstack#36147 item 4)', () => {
     expect(name.className).toContain('break-words');
     // Not the link face: no primary-coloured text.
     expect(chip.className).not.toContain('text-primary');
+    // On a phone its tap area is 44 px high (objectstack#46632), where it is
+    // the only chip of its value: several wrap under each other.
+    expect(chip).toHaveClass('max-sm:only:after:absolute', 'max-sm:only:after:h-11');
 
     fireEvent.click(chip);
     expect(host.openRecord).toHaveBeenCalledWith('account', 'acc-1');

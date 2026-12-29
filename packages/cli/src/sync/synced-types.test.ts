@@ -141,7 +141,7 @@ async function push(folder: FolderFiles): Promise<readonly string[]> {
   const held = await server.package(ID);
   const served = held && await server.read(ID, held.manifest);
   const plan = planPush({ id: ID, source, state, served, replace: false });
-  const adopted = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
+  const { adopted } = await adoptDrafts(ID, server, plan, served?.drafts ?? []);
   await sendPush(plan, { id: ID, server, reader, source, folder, state, served, adopted, allowDataLoss: new Set(), record: (next) => { state = next; } });
   return plan.lines;
 }

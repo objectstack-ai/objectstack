@@ -147,6 +147,7 @@ import {
   useAdapter,
 } from '@object-ui/app-shell';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { errorCodeIs } from '@object-ui/types';
 import { resolveKeyedI18nLabel } from '../../utils';
 
 /**
@@ -382,7 +383,8 @@ export function AppManagementPage() {
 
   /** The page's own word for "the server told us nothing" — see `reason`. */
   const unknownError = t('appManagement.toast.unknownError', { defaultValue: 'unknown error' });
-
+  // An app its package keeps closed is refused in words for whoever calls the
+  // metadata door, with its address in them (objectstack#46632). This page says
   /**
    * One display name for an app, used by every label and toast below.
    *
@@ -396,6 +398,23 @@ export function AppManagementPage() {
   const appTitle = useCallback(
     (app: any): string => resolveKeyedI18nLabel(app?.label, t) || app?.name || '',
     [t],
+  );
+
+  /**
+   * Why a write of `app` failed. An app its package keeps closed is refused in
+   * words for whoever calls the metadata door, with its address in them
+   * (objectstack#46632). This page says it in its own and names the app, which
+   * is not always the one that was clicked; every other refusal stays the
+   * server's sentence.
+   */
+  const reasonOf = useCallback(
+    (e: unknown, app: any): string => (errorCodeIs(e, 'NOT_OVERRIDABLE')
+      ? t('appManagement.toast.fromPackage', {
+          defaultValue: '{{name}} comes with a package and can’t be changed here',
+          name: appTitle(app),
+        })
+      : reason(e, unknownError)),
+    [t, appTitle, unknownError],
   );
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -478,14 +497,14 @@ export function AppManagementPage() {
       // The frame is localized; `{{reason}}` is the server's own sentence, raw.
       toast.error(t('appManagement.toast.toggleFailed', {
         defaultValue: 'Failed to toggle app status: {{reason}}',
-        reason: reason(e, unknownError),
+        reason: reasonOf(e, app),
       }));
     } finally {
       // Re-read whatever the write answered: the row shows the served state.
       await refresh();
       setProcessing(false);
     }
-  }, [refresh, metaClient, readAuthored, t, appTitle, unknownError]);
+  }, [refresh, metaClient, readAuthored, t, appTitle, reasonOf]);
 
   const handleSetDefault = useCallback(async (app: any) => {
     const meta = metaClient();
@@ -497,6 +516,8 @@ export function AppManagementPage() {
     // The outgoing defaults whose demotion the server ACCEPTED, in order — the
     // ones a failure further on must put back (objectstack#34860).
     const demoted: any[] = [];
+    // The app whose write is under way: a refusal is about that one.
+    let writing = app;
     try {
       // `isDefault` ROUTES (`resolveLandingPath` rule 1 takes the FIRST match),
       // so it is single-valued in effect but not by construction: leaving the
@@ -511,9 +532,11 @@ export function AppManagementPage() {
       // Each app is saved in ITS OWN package's scope: the outgoing default and
       // the incoming one may belong to different packages, or to none.
       for (const prev of outgoing) {
+        writing = prev;
         await saveApp(meta, readAuthored, prev, { isDefault: false });
         demoted.push(prev);
       }
+      writing = app;
       await saveApp(meta, readAuthored, app, { isDefault: true });
       toast.success(t('appManagement.toast.setDefaultDone', {
         defaultValue: '{{name}} set as default',
@@ -531,18 +554,18 @@ export function AppManagementPage() {
       // undone, and the re-read below shows what the server holds.
       const toRestore = wroteNothing(e) ? demoted : [];
       const unrestored: any[] = [];
-      const restoreErrors: unknown[] = [];
+      const restoreReasons = new Set<string>();
       for (const prev of toRestore) {
         try {
           await saveApp(meta, readAuthored, prev, { isDefault: true });
         } catch (restoreFailure: unknown) {
           unrestored.push(prev);
-          restoreErrors.push(restoreFailure);
+          restoreReasons.add(reasonOf(restoreFailure, prev));
         }
       }
       toast.error(t('appManagement.toast.setDefaultFailed', {
         defaultValue: 'Failed to set default app: {{reason}}',
-        reason: reason(e, unknownError),
+        reason: reasonOf(e, writing),
       }));
       if (unrestored.length > 0) {
         // The restore failed too: the deployment is left without the default
@@ -551,7 +574,7 @@ export function AppManagementPage() {
         toast.error(t('appManagement.toast.restoreDefaultFailed', {
           defaultValue: 'Could not restore {{name}} as the default app, so it is no longer the default: {{reason}}',
           name: unrestored.map((a) => appTitle(a)).join(', '),
-          reason: [...new Set(restoreErrors.map((r) => reason(r, unknownError)))].join('; '),
+          reason: [...restoreReasons].join('; '),
         }));
       }
     } finally {
@@ -560,7 +583,7 @@ export function AppManagementPage() {
       await refresh();
       setProcessing(false);
     }
-  }, [apps, refresh, metaClient, readAuthored, t, appTitle, unknownError]);
+  }, [apps, refresh, metaClient, readAuthored, t, appTitle, reasonOf]);
 
   const handleDelete = useCallback(async (appToDelete: any) => {
     if (confirmDelete !== appKey(appToDelete)) {
@@ -598,7 +621,7 @@ export function AppManagementPage() {
     } catch (e: unknown) {
       toast.error(t('appManagement.toast.deleteFailed', {
         defaultValue: 'Failed to delete app: {{reason}}',
-        reason: reason(e, unknownError),
+        reason: reasonOf(e, appToDelete),
       }));
     } finally {
       // The list is re-read, never edited: a row leaves only when the server
@@ -606,7 +629,7 @@ export function AppManagementPage() {
       await refresh();
       setProcessing(false);
     }
-  }, [confirmDelete, refresh, metaClient, t, appTitle, unknownError]);
+  }, [confirmDelete, refresh, metaClient, t, appTitle, reasonOf]);
 
   const handleBulkToggle = useCallback(async (active: boolean) => {
     const meta = metaClient();
@@ -636,7 +659,7 @@ export function AppManagementPage() {
           failures.push(t('appManagement.toast.bulkFailureEntry', {
             defaultValue: '{{name}} ({{reason}})',
             name: appTitle(app),
-            reason: reason(e, unknownError),
+            reason: reasonOf(e, app),
           }));
         }
       }
@@ -667,7 +690,7 @@ export function AppManagementPage() {
       await refresh();
       setProcessing(false);
     }
-  }, [apps, selectedIds, refresh, metaClient, readAuthored, t, appTitle, unknownError]);
+  }, [apps, selectedIds, refresh, metaClient, readAuthored, t, appTitle, reasonOf, unknownError]);
 
   return (
     <div>
