@@ -445,6 +445,8 @@ const READS: Record<string, Way> = {
   file: (p, o) => each(async (key) => (await call(p, 'GET', `/storage/files/file_${ids[o][key]}`)).status === 302),
   'file preview': (p, o) => each(async (key) => /PREVIEW/.test((await call(p, 'GET', `/storage/files/file_${ids[o][key]}/preview`)).json?.error?.code ?? '')),
   'file preview url': (p, o) => each(async (key) => /PREVIEW/.test((await call(p, 'GET', `/storage/files/file_${ids[o][key]}/preview/url`)).json?.error?.code ?? '')),
+  // No provider marks files here: whoever may read the file is told so, and the rest are refused before that.
+  'file watermarked': (p, o) => each(async (key) => (await call(p, 'GET', `/storage/files/file_${ids[o][key]}/watermarked`)).json?.error?.code === 'WATERMARKED_COPY_NOT_OFFERED'),
   'a unit that is no company any more': among(['east', 'south'], async (p, o) => {
     const { json } = await call(p, 'POST', '/data/sys_business_unit/company-change/preview', { changes: ['rwc_east', 'rwc_south'].map((unitId) => ({ unitId, kind: 'division' })) });
     const counted = (json.groups as Row[]).filter((group) => (group.objects as Row[]).some((row) => row.object === o && row.count === 1));

@@ -595,7 +595,7 @@ function navigationCandidates(table: IntrospectedTable): NavigationCandidate[] {
  * `label` is derived by {@link labelOfRemote}, the one derivation the object's
  * own label uses, so a synced object's forms read as sentences.
  */
-type DraftField = { type: FieldType; label: string; reference?: string };
+type DraftField = { type: FieldType; label: string; reference?: string; required?: true };
 
 /** The most decimal places a field's `scale` admits. */
 const MAX_FIELD_SCALE = 100;
@@ -786,6 +786,22 @@ function storedColumnNames(object: ObjectLike, table: IntrospectedTable): Map<st
 
 /** The field a record is opened, edited and linked by. */
 const RECORD_KEY_FIELD = 'id';
+
+/**
+ * Whether a create in `table` must bring the key: nobody else makes a right
+ * one. A number the database does not fill is refused without one, and a text
+ * key with a name of its own (`order_no`) would be stored with an id of the
+ * platform's making, a wrong order number in the customer's table. A text
+ * column that is itself called `id`, and a uuid, take such a value as before.
+ *
+ * Read off what the SQL driver's introspection says (`newKeyMaker`), which the
+ * spec's `IntrospectedTable` does not declare. A driver that does not say it
+ * claims nothing, and nothing is required.
+ */
+function callerGivesKey(table: IntrospectedTable, key: IntrospectedColumn, fieldType: FieldType): boolean {
+  if ((table as unknown as { newKeyMaker?: unknown }).newKeyMaker !== 'none' || key.primaryKey !== true) return false;
+  return fieldType !== 'text' || toFieldName(key.name) !== RECORD_KEY_FIELD;
+}
 
 /** Which column of a drafted table is saved as {@link RECORD_KEY_FIELD}, and what the review says of it. */
 interface RecordKeyChoice {
@@ -1566,6 +1582,11 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       // a key saved as `id` is still an order number to its reader.
       const labelled = asRecordKey ? ownName : fieldName;
       fields[fieldName] = { type: fieldType, label: given === undefined ? labelOfRemote(col.name, labelled) : toLabel(fieldName) };
+      // An object imported before keeps what it says: a create its callers send today is not refused by a refresh.
+      const held = refreshed?.fields?.[RECORD_KEY_FIELD] as { required?: unknown } | undefined;
+      if (fieldName === RECORD_KEY_FIELD && isKey(col) && (held ? held.required === true : callerGivesKey(table, col, fieldType))) {
+        fields[fieldName]!.required = true;
+      }
       if (isKey(col)) primaryKeyFields.push(fieldName);
       if (fieldType === 'number') {
         const declared = numberDigits(col, dialect);
@@ -2253,7 +2274,8 @@ function renderObjectSource(
     const note = reviewByField.get(fieldName);
     const comment = note ? ` // REVIEW: ${commentTextTs(note)}` : '';
     const reference = f.reference ? `, reference: ${quoteTs(f.reference)}` : '';
-    return `    ${propertyKeyTs(fieldName)}: { type: ${quoteTs(f.type)}, label: ${quoteTs(f.label)}${reference} },${comment}`;
+    const required = f.required ? ', required: true' : '';
+    return `    ${propertyKeyTs(fieldName)}: { type: ${quoteTs(f.type)}, label: ${quoteTs(f.label)}${reference}${required} },${comment}`;
   });
   const unplacedLines = unplaced.map(
     (r) => `    // REVIEW: ${commentTextTs(`${r.column} (${r.remoteType}): ${r.note}`)}`,

@@ -257,6 +257,8 @@ export interface KanbanBoardProps {
    * having moved the card, and the board announces the move at once.
    */
   onCardMove?: (cardId: string, fromColumnId: string, toColumnId: string, newIndex: number) => void | Promise<KanbanCardMoveOutcome | void>
+  /** A card was picked up: the moment whose record a later `onCardMove` moves. */
+  onCardGrab?: (cardId: string) => void
   onCardClick?: (card: KanbanCard, event?: KanbanCardActivationEvent) => void
   className?: string
   quickAdd?: boolean
@@ -1472,7 +1474,7 @@ function moveOutcomeSentence(outcome: unknown, movedSentence: string): string | 
   return movedSentence
 }
 
-export default function KanbanBoard({ columns, onCardMove, onCardClick, className, quickAdd, onQuickAdd, coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneLevelText, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, cardsMovable = true, rowOpensRecord = true, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps) {
+export default function KanbanBoard({ columns, onCardMove, onCardGrab, onCardClick, className, quickAdd, onQuickAdd, coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneLevelText, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, cardsMovable = true, rowOpensRecord = true, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps) {
   const hasDnd = useHasDndProvider()
 
   if (hasDnd) {
@@ -1480,7 +1482,7 @@ export default function KanbanBoard({ columns, onCardMove, onCardClick, classNam
       <KanbanCardsMovable.Provider value={cardsMovable}>
       <KanbanCardsOpenRecord.Provider value={rowOpensRecord}>
         <DndBridge>
-          {(dnd) => <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={dnd} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneLevelText={swimlaneLevelText} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />}
+          {(dnd) => <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardGrab={onCardGrab} onCardClick={onCardClick} className={className} dnd={dnd} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneLevelText={swimlaneLevelText} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />}
         </DndBridge>
       </KanbanCardsOpenRecord.Provider>
       </KanbanCardsMovable.Provider>
@@ -1490,13 +1492,13 @@ export default function KanbanBoard({ columns, onCardMove, onCardClick, classNam
   return (
     <KanbanCardsMovable.Provider value={cardsMovable}>
       <KanbanCardsOpenRecord.Provider value={rowOpensRecord}>
-      <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardClick={onCardClick} className={className} dnd={null} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneLevelText={swimlaneLevelText} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />
+      <KanbanBoardInner columns={columns} onCardMove={onCardMove} onCardGrab={onCardGrab} onCardClick={onCardClick} className={className} dnd={null} quickAdd={quickAdd} onQuickAdd={onQuickAdd} coverImageField={coverImageField} conditionalFormatting={conditionalFormatting} objectFields={objectFields} swimlaneTargetDef={swimlaneTargetDef} swimlaneLevelText={swimlaneLevelText} swimlaneField={swimlaneField} countsAreWindowed={countsAreWindowed} laneCounts={laneCounts} swimlaneCounts={swimlaneCounts} canDropCard={canDropCard} dropBlockedReason={dropBlockedReason} onLaneRowsChange={onLaneRowsChange} />
     </KanbanCardsOpenRecord.Provider>
       </KanbanCardsMovable.Provider>
   )
 }
 
-function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, quickAdd, onQuickAdd, coverImageField: _coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneLevelText, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps & { dnd: ReturnType<typeof useDnd> | null }) {
+function KanbanBoardInner({ columns, onCardMove, onCardGrab, onCardClick, className, dnd, quickAdd, onQuickAdd, coverImageField: _coverImageField, conditionalFormatting, objectFields, swimlaneTargetDef, swimlaneLevelText, swimlaneField, countsAreWindowed, laneCounts, swimlaneCounts, canDropCard, dropBlockedReason, onLaneRowsChange }: KanbanBoardProps & { dnd: ReturnType<typeof useDnd> | null }) {
   const { t } = useKanbanT()
   // The prefix of each swimlane cell's drop-reason element id (#27099).
   const dropReasonIdBase = React.useId()
@@ -1737,6 +1739,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
     const card = findCard(active.id as string)
     setActiveCard(card)
     setDragFromColumnId(card ? findColumnByCardId(card.id)?.id ?? null : null)
+    if (card) onCardGrab?.(card.id)
 
     // Bridge to ObjectUI spec DnD system
     if (dnd && card) {
@@ -1811,10 +1814,15 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
       return
     }
 
+    // The lane the card was picked up from. A read during the drag may have
+    // moved the card to another one (`activeColumn`) since.
+    const fromColumnId = dragFromColumnId ?? activeColumn.id
+
     if (
       activeColumn.id !== overColumn.id &&
+      fromColumnId !== overColumn.id &&
       canDropCard != null &&
-      !canDropCard(String(activeColumn.id), String(overColumn.id))
+      !canDropCard(String(fromColumnId), String(overColumn.id))
     ) {
       // A lane the drop gate closed (#25933): refused here, before any
       // optimistic move or write — the card stays in its column, and the
@@ -1823,7 +1831,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
       return
     }
 
-    if (activeColumn.id === overColumn.id) {
+    if (activeColumn.id === overColumn.id || fromColumnId === overColumn.id) {
       // Same-column drop: the board does NOTHING, deliberately (objectui#8826).
       //
       // Card ORDER is persisted nowhere. This branch notifies nobody, the
@@ -1886,7 +1894,7 @@ function KanbanBoardInner({ columns, onCardMove, onCardClick, className, dnd, qu
         card: titledOr(movedCard?.title, t('kanban.dnd.untitledCard')),
         column: titledOr(overColumn.title, t('kanban.dnd.unnamedColumn')),
       })
-      const outcome = onCardMove ? onCardMove(activeId, activeColumn.id, overColumn.id, overIndex) : undefined
+      const outcome = onCardMove ? onCardMove(activeId, fromColumnId, overColumn.id, overIndex) : undefined
       announceMoveOutcome(outcome, movedSentence)
     }
 

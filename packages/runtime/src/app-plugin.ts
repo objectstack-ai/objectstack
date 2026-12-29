@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { isDeepStrictEqual } from 'node:util';
 import {
     Plugin,
     PluginContext,
@@ -754,7 +755,8 @@ export class AppPlugin implements Plugin {
         // `plugin-dev` pins it). `CodeDatasourceNames` says the rest.
         contributeCodeDatasourceNames(ctx, () => this.codeDefinedDatasourceOwners(ctx)
             .map(({ datasource }) => datasource?.name)
-            .filter((name): name is string => typeof name === 'string' && name.length > 0));
+            .filter((name): name is string => typeof name === 'string' && name.length > 0),
+            () => this.projectDatasources(ctx));
 
         // [#23649] The stack's `datasourceMapping` governs the engine from its
         // FIRST schema sync — see `honourDatasourceMappingBeforeSchemaSync`.
@@ -1190,6 +1192,7 @@ export class AppPlugin implements Plugin {
                       datasources: any[];
                       objects?: Array<{ name?: string; datasource?: string }>;
                       mappedObjects?: Record<string, string[]>;
+                      installed?: readonly any[];
                   }) => Promise<Array<{ name: string; status: string }>>;
               }
             | undefined;
@@ -1213,6 +1216,7 @@ export class AppPlugin implements Plugin {
                 datasources: routedTo,
                 objects: Array.isArray(declaredObjects) ? declaredObjects : [],
                 mappedObjects,
+                installed: this.installedDatasources(ctx, ql, routedTo),
             });
             // A connection opened here, before any `start()`, serves its name
             // for every package this boot composes that declares it too.
@@ -1318,6 +1322,48 @@ export class AppPlugin implements Plugin {
     }> {
         this.codeDatasourceOwners ??= this.resolveCodeDefinedDatasourceOwners(ctx);
         return this.codeDatasourceOwners;
+    }
+
+    /**
+     * The members of `declared` that an installed package of this composition
+     * declares, by the origin the engine's registry recorded for the package.
+     *
+     * The registry says `marketplace` only where the artifact's producer
+     * states that `source` on the package's entry. Every other member is the
+     * project's own, an entry that states no source and a package the registry
+     * does not hold included: a project's build composes its own packages and
+     * states nothing for them, and a package installed into a running server
+     * never comes this way (`connectPackageDatasources` with `installed`).
+     *
+     * A member is matched to its declaration by what it says, because a project
+     * and a package may declare one name. One the project declares is the
+     * project's; a name only a package declares is the package's.
+     */
+    private installedDatasources(ctx: PluginContext, ql: IObjectQLEngine | undefined, declared: readonly any[]): any[] {
+        const owned = this.codeDefinedDatasourceOwners(ctx).map(({ datasource, owner }) => ({
+            datasource,
+            installed: owner.packageId !== undefined
+                && (ql?.registry?.getPackage?.(owner.packageId) as { source?: unknown } | undefined)?.source === 'marketplace',
+        }));
+        return declared.filter((member) => {
+            const sameName = owned.filter(({ datasource }) => datasource?.name === member?.name);
+            const same = sameName.filter(({ datasource }) => isDeepStrictEqual(datasource, member));
+            const declarers = same.length > 0 ? same : sameName;
+            return same.length > 0 ? declarers.every((d) => d.installed) : declarers.some((d) => d.installed);
+        });
+    }
+
+    /** The datasources of this composition that the project declares, not an installed package. */
+    private projectDatasources(ctx: PluginContext): any[] {
+        let ql: IObjectQLEngine | undefined;
+        try {
+            ql = ctx.getService<IObjectQLEngine>('objectql');
+        } catch {
+            /* no engine: no registry says a package is installed */
+        }
+        const declared = this.codeDefinedDatasourceOwners(ctx).map(({ datasource }) => datasource);
+        const installed = new Set(this.installedDatasources(ctx, ql, declared));
+        return declared.filter((datasource) => typeof datasource?.name === 'string' && !installed.has(datasource));
     }
 
     /** The resolution {@link codeDefinedDatasourceOwners} memoizes. */
@@ -1661,6 +1707,7 @@ export class AppPlugin implements Plugin {
                     owned: () => this.codeDefinedDatasourceOwners(ctx),
                     objects,
                     mappedObjects: this.resolveMappedObjects(ql, objects),
+                    installedMembers: this.installedDatasources(ctx, ql, dsList),
                 });
             }
         }

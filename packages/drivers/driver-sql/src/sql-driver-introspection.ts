@@ -92,6 +92,7 @@ import type {
 import { postgresTableNameCollisionError, singleColumnUniqueColumns } from './sql-driver.js';
 import { mariadbJsonColumns } from './mariadb-json-column.js';
 import { dottedOwnName, postgresRelationSpellings, quoteSqliteIdentifier, tableIntrospectionError } from './sql-driver-introspection-table.js';
+import { newKeyMaker } from './sql-driver-federated-key.js';
 import { introspectOracleSchema } from './sql-driver-oracle-introspection.js';
 import {
   applyIndexKeyParts,
@@ -907,8 +908,13 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
 
     const ownName = ownNameByTable.get(tableName) ?? tableName;
     const ownSchema = schemaByTable.get(tableName) ?? mysqlSchema;
+    const keySchema = this.isMssql ? tableName.slice(0, tableName.length - ownName.length - 1) : ownSchema;
+    const maker = primaryKeys.length === 1
+      ? await newKeyMaker(this.knex, [...(keySchema ? [keySchema] : []), ownName], primaryKeys[0]!)
+      : undefined;
     tables[tableName] = {
       name: tableName, columns, foreignKeys, primaryKeys, ...dottedOwnName(ownName), ...(ownSchema ? { ownSchema } : {}),
+      ...(maker ? { newKeyMaker: maker } : {}),
     };
   }
 

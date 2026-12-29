@@ -24,6 +24,9 @@
  *   - A file no business record holds, any other platform object's file and a
  *     `public_read` file keep their own rules.
  *   - The restriction read failing opens nothing.
+ *   - [#46319] A watermarked copy goes to whoever may read the file, signed in,
+ *     where the organization offers it; the door itself is pinned in
+ *     `storage-routes.watermarked.test.ts`.
  *   - Copying a file one may only view onto another record is refused.
  *
  * Stand-ins: authentication (one `x-test-user` header), the security
@@ -404,6 +407,77 @@ describe('#46121 — view a file without the right to download it', () => {
       expect((await files.readRecordFileAs('contract', 'c1', { field: 'doc' }, admin, { maxBytes: 1 << 20 })).download).not.toBeNull();
       editable = new Set(['contract/c1']);
       expect((await read()).download).toMatchObject({ url: expect.any(String) });
+    });
+  });
+
+  describe('#46319 — the watermarked copy', () => {
+    const make = vi.fn(async (request: any) => {
+      const bytes = await request.read();
+      return { ok: true, bytes: Buffer.concat([Buffer.from('%PDF-marked '), bytes]), contentType: 'application/pdf', pageCount: 1 };
+    });
+    const offer = (isOffered: (query: unknown) => Promise<boolean> = async () => true) =>
+      services.set(FILE_DOWNLOAD_CONTROL_SERVICE, { isRestricted: async () => true, watermarkedCopy: { isOffered, make } });
+    const take = async (fileId: string, headers: Record<string, string> = { 'x-test-user': READER }) => {
+      const out: { status: number; body?: any; sent?: Buffer } = { status: 200 };
+      const res: any = {
+        json(data: any) { out.body = data; return res; },
+        send(data: any) { out.sent = data; return res; },
+        status(code: number) { out.status = code; return res; },
+        header() { return res; },
+      };
+      const path = `${FILES}/watermarked`;
+      await routes.get(`GET:${path}`)!({ params: { fileId }, query: {}, headers, method: 'GET', path } as any, res);
+      return { status: out.status, code: out.body?.error?.code as string | undefined, sent: out.sent?.toString() };
+    };
+    const NOT_OFFERED = { status: 404, code: 'WATERMARKED_COPY_NOT_OFFERED', sent: undefined };
+    beforeEach(() => { make.mockClear(); });
+
+    it('serves a person who may only view the file, naming them, and still refuses them the original', async () => {
+      offer();
+      expect(await take(F_FIELD)).toEqual({ status: 200, code: undefined, sent: `%PDF-marked bytes of ${F_FIELD}` });
+      const row = await engine.findOne('sys_file', { where: { id: F_FIELD }, context: SYS });
+      expect(make).toHaveBeenCalledWith({
+        ...(row?.organization_id ? { organizationId: row.organization_id } : {}),
+        userId: READER, fileId: F_FIELD, sizeBytes: 2048, read: expect.any(Function),
+      });
+      expect(await ask('/url', F_FIELD)).toEqual(REFUSED);
+      // A public file has no gate to name its caller, and is judged here all the same.
+      expect((await take(F_PUBLIC)).status).toBe(200);
+      expect(make).toHaveBeenLastCalledWith(expect.objectContaining({ userId: READER, fileId: F_PUBLIC }));
+    });
+
+    it('serves nobody who may not read the file, and nobody who is not signed in', async () => {
+      offer();
+      closed = new Set(['contract']);
+      expect(await take(F_FIELD)).toMatchObject({ status: 403, code: 'FILE_DOWNLOAD_DENIED', sent: undefined });
+      expect(await take(F_FIELD, {})).toMatchObject({ status: 401, code: 'AUTH_REQUIRED', sent: undefined });
+      expect(make).not.toHaveBeenCalled();
+    });
+
+    it('is offered by nobody without a provider, without the switch, and when the switch cannot be read', async () => {
+      restrict(async () => true);
+      expect(await take(F_FIELD)).toEqual(NOT_OFFERED);
+      services.delete(FILE_DOWNLOAD_CONTROL_SERVICE);
+      expect(await take(F_FIELD)).toEqual(NOT_OFFERED);
+      offer(async () => false);
+      expect(await take(F_FIELD)).toEqual(NOT_OFFERED);
+      offer(async () => { throw new Error('boom'); });
+      expect(await take(F_FIELD)).toEqual(NOT_OFFERED);
+      expect(make).not.toHaveBeenCalled();
+    });
+
+    it('tells the audit log which copy it was', async () => {
+      offer();
+      const recordFileDownload = vi.fn(async (_event: any) => undefined);
+      services.set('audit', { recordFileDownload });
+      await take(F_FIELD);
+      make.mockResolvedValueOnce({ ok: false, reason: 'failed' } as never);
+      await take(F_FIELD); // refused: no download
+      services.delete('audit');
+      expect(recordFileDownload).toHaveBeenCalledTimes(1);
+      expect(recordFileDownload.mock.calls[0]![0]).toMatchObject({
+        file: { id: F_FIELD }, record: { object: 'contract', id: 'c1', field: 'doc' }, via: 'session', rendition: 'watermarked',
+      });
     });
   });
 

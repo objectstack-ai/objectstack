@@ -277,6 +277,10 @@ const screenProgressSpecShape = () => z.object({
 const screenSpecShape = () => z.object({
   nodeId: z.string()
     .describe('The screen node\'s id (correlates the resume back to this pause point)'),
+  visitId: z.string().optional().describe(
+    'This one showing of the screen: two screens with the same `nodeId` differ in it. Send it back '
+    + 'as `screenVisitId` with the answer. Absent on a run paused before the engine made one',
+  ),
   title: z.string().optional(),
   description: z.string().optional(),
   fields: z.array(screenFieldSpecShape()),
@@ -1214,6 +1218,10 @@ export const ConnectorSourceTrialReportSchema = lazySchema(() => z.object({
     param: z.string().optional(),
     nextPath: z.string().optional().describe('Where the next cursor, the "more pages" marker or the link was found or looked for.'),
     sourceStatus: z.number().int().optional().describe('The HTTP status the source answered with, at `second_page_failed`.'),
+    startUnchecked: z.boolean().optional().describe(
+      '`true` at a `second_page_failed` where every page the test asked for beyond the first was read as a sync needs it, and only the call that checks where the source starts ended in a timeout, no answer, a rate limit or an error on the way. '
+      + 'The paging stands but for its start: where the source counts its pages from 0, a sync by it leaves out the first page. Absent, the pages themselves are not proven.',
+    ),
   }).describe('Whether every page can be read. Only `proven` and `complete` say so.'),
   watermark: z.object({
     state: z.enum(['kept', 'ignored', 'unproven']).describe(

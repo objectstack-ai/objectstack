@@ -332,6 +332,16 @@ describe('overrides of the base, as advice (ADR-0146 D2, as amended)', () => {
     expect(isEmptyPackageUpgradePlan(plan)).toBe(true);
   });
 
+  it('a `list` v2 adds takes the default from the overridden list on the package\'s own object only (#45030)', async () => {
+    const engine = await makeEngine([LEAD], {});
+    const withList = { ...view('Leads'), list: { type: 'grid', label: 'Everything', columns: ['name'] } };
+    const found = async (objects: unknown[]) => (await planPackageUpgrade(
+      engine, crm('1.0.0', [view('Leads')], { objects }), crm('2.0.0', [withList], { objects }), { listOverrides: reader([override('1.0.0')]) },
+    )).environment.overrides?.hidesChange.map((f) => `${f.name}:${f.change}`);
+    expect(await found([LEAD])).toEqual(['acme_lead.all:changed']);
+    expect(await found([])).toEqual([]);
+  });
+
   it('v2 leaves the overridden view as it was: no finding', async () => {
     const engine = await makeEngine([LEAD], {});
     const { environment } = await planPackageUpgrade(engine, crm('1.0.0', [view('Leads')]), crm('2.0.0', [view('Leads')]), {

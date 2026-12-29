@@ -27,6 +27,7 @@ import { SchemaRendererContext as _SchemaRendererContext } from '@object-ui/reac
 import { MetadataStoreCtx, type MetadataStore } from '@object-ui/react';
 import { useRelatedRecordActions } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
+import { recipientCaption } from './widgets/recipientKinds.js';
 import { withFieldCarrier } from './withFieldCarrier.js';
 import { recoverableLazy } from './recoverableLazy.js';
 // Pure formatting rule shared with `AddressField`'s readonly branch — no React,
@@ -1955,7 +1956,7 @@ export function EmailCellRenderer({ value }: CellRendererProps): React.ReactElem
     <span className="inline-flex max-w-full items-center gap-1 group/email">
       <Button
         variant="link"
-        className="block min-w-0 truncate p-0 h-auto font-normal text-blue-600 hover:text-blue-800"
+        className="block min-w-0 truncate p-0 h-auto font-normal text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
         asChild
       >
         <a
@@ -2014,7 +2015,7 @@ function UrlCellRenderer({ value }: CellRendererProps): React.ReactElement {
   return (
     <Button
       variant="link"
-      className="inline-block max-w-full truncate align-top p-0 h-auto font-normal text-blue-600 hover:text-blue-800"
+      className="inline-block max-w-full truncate align-top p-0 h-auto font-normal text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
       asChild
     >
       <a
@@ -2064,7 +2065,7 @@ export function PhoneCellRenderer({ value }: CellRendererProps): React.ReactElem
     <span className="inline-flex max-w-full items-center gap-1 group/phone">
       <a
         href={`tel:${safe}`}
-        className="inline-flex min-w-0 items-center gap-1 text-blue-600 hover:text-blue-800"
+        className="inline-flex min-w-0 items-center gap-1 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
         onClick={(e) => e.stopPropagation()}
       >
         <PhoneIcon className="h-3 w-3 shrink-0" />
@@ -3626,6 +3627,14 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
 const MARKDOWN_WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set(['notification-template-preview']);
 
 /**
+ * Widget hints whose read face draws an option column together with a sibling:
+ * promoted over `select` alone, the type they are declared on.
+ * `recipient-kind` is a sharing rule's recipient type, two of whose choices are
+ * told apart by the width stored beside it.
+ */
+const OPTION_WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set(['recipient-kind']);
+
+/**
  * Resolve the canonical cell-renderer key for a field. Accepts either a
  * raw type string (back-compat) or a field-metadata object so that
  * format hints (`format: 'phone'` etc.) can promote a plain `text`
@@ -3638,6 +3647,9 @@ export function resolveCellRendererType(fieldOrType: string | { type?: string; f
   const baseType = (fieldOrType.type || '').toLowerCase();
   const widget = fieldOrType.widget;
   if (typeof widget === 'string' && WIDGET_CELL_RENDERER_TYPES.has(widget) && TEXTUAL_BASE_TYPES.has(baseType)) {
+    return widget;
+  }
+  if (typeof widget === 'string' && OPTION_WIDGET_CELL_RENDERER_TYPES.has(widget) && baseType === 'select') {
     return widget;
   }
   if (typeof widget === 'string' && MARKDOWN_WIDGET_CELL_RENDERER_TYPES.has(widget) && baseType === 'markdown') {
@@ -4381,6 +4393,7 @@ registerFieldRenderer('object-ref', TextCellRenderer);
 // so its read face is the same one.
 registerFieldRenderer('shareable-object-ref', TextCellRenderer);
 registerFieldRenderer('recipient-picker', TextCellRenderer);
+registerFieldRenderer('recipient-kind', SelectCellRenderer);
 // A queue's machine name: the host's face names it by the queue's label.
 registerFieldRenderer('queue-ref', TextCellRenderer);
 // A sharing grant's rule (organization rule row id, or declared rule name): the
@@ -5301,6 +5314,7 @@ export function registerField(fieldType: string): void {
     // (objectui#3961). One spelling of the default, in one place — while the
     // exhaustive record above still forces every widget to declare.
     ...(labelling !== 'control' ? { labelling } : null),
+    ...(fieldType === 'recipient-picker' ? { captionFor: recipientCaption } : null),
   });
 }
 
@@ -5551,6 +5565,7 @@ export {
   FIELD_RECIPIENT_TYPE,
   QUEUE_RECIPIENT_TYPE,
   recipientCandidateLabel,
+  readsUnitFromRecord,
 } from './widgets/recipientKinds.js';
 // The one two-source queue list (ADR-0142 D1): the recipient picker, its read
 // face and the flow designer's approver picker all build it here.
@@ -5576,6 +5591,8 @@ export type { ImageCropperDialogProps } from './widgets/ImageCropperDialog.js';
 export { FilePreviewDialog } from './widgets/FilePreviewDialog.js';
 export { FilePreviewHostContext, isViewOnlyRefusal } from './widgets/filePreviewHost.js';
 export type { FilePreviewHost } from './widgets/filePreviewHost.js';
+export { fetchWatermarkedCopy, saveWatermarkedCopy, WatermarkedCopyRefusal } from './widgets/watermarkedCopy.js';
+export type { WatermarkedCopy } from './widgets/watermarkedCopy.js';
 export type { FileLinkPurpose, FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem, FilePreviewPanel } from './widgets/FilePreviewDialog.js';
 export { decodeSpreadsheetText, parseDelimited } from './widgets/delimitedText.js';
 export * from './widgets/LocationField.js';

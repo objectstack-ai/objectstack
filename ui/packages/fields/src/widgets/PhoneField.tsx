@@ -16,7 +16,7 @@ export function PhoneField({ value, onChange, field, readonly, error, inCell, on
     return (
       <a 
         href={`tel:${value}`}
-        className="text-sm text-blue-600 hover:text-blue-800 hover:underline"
+        className="text-sm text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300 hover:underline"
       >
         {value}
       </a>

@@ -388,11 +388,11 @@ describe("recallBy 'record_editors': whoever may edit the record takes the reque
       expect(notices()).toEqual([['approval.recalled', APPROVER]]);
     });
 
-    it('an administrator takes it back as one: nothing is asked by the door, and the submitter is not told', async () => {
+    it('an administrator takes it back as one: nothing is asked by the door, and the submitter is told', async () => {
       const request = await submit();
       await recall(request, asUser('u_root', { permissions: [ADMIN_FULL_ACCESS] }));
       expect(asked).toEqual([]);
-      expect(notices()).toEqual([['approval.recalled', APPROVER]]);
+      expect(notices()).toEqual([['approval.recalled', SUBMITTER], ['approval.recalled', APPROVER]]);
     });
 
     it('the setting is the one the request opened with', async () => {

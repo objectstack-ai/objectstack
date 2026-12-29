@@ -577,6 +577,13 @@ export interface RuntimePackageScope {
    * the side that holds the package registry; this module only reads the set.
    */
   dependencies: readonly string[];
+  /**
+   * [#46731] `true` for a package whose manifest the platform keeps fixed (the
+   * organization customization package): it can declare no dependency, so the
+   * target of a field it holds is not judged against the closure
+   * ({@link fieldTargetsOutsideClosure}). Every other reader ignores it.
+   */
+  dependenciesFixed?: boolean;
 }
 
 /** The empty limb-5 set: no object is reached through a dataset (#30005). */
@@ -717,25 +724,52 @@ export function datasetBoundObjectNames(
 }
 
 /**
- * [#46631] Whether the publish gate judges the TARGET of a field an
- * `object_extension` adds (a lookup's `reference`, a roll-up's
- * `summaryOperations.object`) against the written package's closure.
+ * [#46631, #46731] The objects a field of a write under `scope` may not point
+ * at (a lookup's or master-detail's `reference`, a roll-up's
+ * `summaryOperations.object`), each with the package that defines it: every
+ * object {@link narrowObjectsToPackageClosure} leaves out. One rule for the
+ * fields of a package's own object and for those an `object_extension` adds.
  *
- * It does not, for any package: `validateObjectReferences` asks only that such
- * a target EXISTS in the deployment (#46695), so an extension field pointing at
- * an object of a package nobody declared publishes. Only the EXTENDED object is
- * held to the closure, by the `object_extension` item gate.
+ * Empty with no closure in force, and for a package that can declare no
+ * dependency (`dependenciesFixed`): what it cannot declare is not asked of it.
  *
- * ⚠️ This mirrors what the gate does today. It is not a rule of its own and
- * decides nothing here. Two doors judge an extension, and each one's own test
- * holds its answer to this constant: these rules
- * (`runtime-gate.package-closure.test.ts`), and the item gate
- * (`objectExtensionItemRefusal` in `@objectstack/metadata-protocol`,
- * `protocol-object-extension-item.kernel-owner.test.ts`). Whoever makes either
- * judge these targets against the closure sets this to `true` in the same
- * change, and Studio's object picker, its one reader, narrows with it.
+ * ONE function for the publish gate and Studio's object picker, so the picker
+ * offers what the gate accepts. The `object_extension` item gate
+ * (`objectExtensionItemRefusal` in `@objectstack/metadata-protocol`) judges the
+ * EXTENDED object only, a draft's included, and leaves these targets to the
+ * publish.
  */
-export const EXTENSION_FIELD_TARGET_CLOSURE_JUDGED: boolean = false;
+export function fieldTargetsOutsideClosure(
+  objects: readonly unknown[],
+  scope: RuntimePackageScope | undefined,
+): ReadonlyMap<string, string> {
+  if (!packageScopeInForce(scope) || scope.dependenciesFixed === true) return new Map();
+  const inside = new Set(narrowObjectsToPackageClosure(objects, scope));
+  return new Map(objects.flatMap((entry): Array<[string, string]> => {
+    if (inside.has(entry)) return [];
+    // Left out means it carries both: a name and a real package's id.
+    const { name, [PACKAGE_PROVENANCE_KEY]: owner } = entry as AnyRec;
+    return typeof name === 'string' ? [[name, owner as string]] : [];
+  }));
+}
+
+/**
+ * [#46731] {@link fieldTargetsOutsideClosure} for a write that carries fields,
+ * less the objects the same install or copy writes: those come with it, so a
+ * copy also carries a field its source holds.
+ */
+function undeclaredFieldTargetsFor(args: {
+  type: string;
+  context?: RuntimeStackContext;
+  packageScope?: RuntimePackageScope;
+  plannedObjectNames?: readonly string[];
+}): { undeclaredFieldTargets?: ReadonlyMap<string, string> } {
+  if (args.type !== 'object' && args.type !== 'object_extension') return {};
+  const planned = new Set(args.plannedObjectNames);
+  const outside = [...fieldTargetsOutsideClosure(args.context?.objects ?? [], args.packageScope)]
+    .filter(([name]) => !planned.has(name));
+  return outside.length > 0 ? { undeclaredFieldTargets: new Map(outside) } : {};
+}
 
 /**
  * [#44031, #46695, #46730] `deploymentObjectNames` for a write that reads it,
@@ -1498,10 +1532,15 @@ export const SUBJECT_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateRefer
  * published extension (`liveObjectExtension`): the door hands the target
  * WITHOUT it, so without a stored pass every re-save of an extension under an
  * already ungrouped dataset read as the write that ungrouped it.
+ *
+ * [#45489] `validateSummaryReadableColumns` too: hiding a column puts the
+ * finding on the stored object whose roll-up reads it, so "Publish all" with
+ * only the child drafted said nothing where a save warns.
  */
 export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set([
   'validateDatasetRecordModeMeasures',
   'validateTransferCascades',
+  'validateSummaryReadableColumns',
 ]);
 
 /** [#32666] `context` with every judged-subject collection withheld. */
@@ -1659,6 +1698,12 @@ export function runRuntimeAuthoringRules(args: {
    * it skip the engine's judgement and answer as they did without it.
    */
   judgeFilter?: IObjectQLEngine['judgeFilter'];
+  /**
+   * [#45489] The host engine's `summaryReadRefusal`, bound to that engine and
+   * handed to the rules as `AuthoringRuleContext.summaryReadRefusal`. Omitted,
+   * a write says nothing about the roll-ups it stops.
+   */
+  summaryReadRefusal?: AuthoringRuleContext['summaryReadRefusal'];
   /**
    * [#20611] The positions in `item` at which the host's write path restores a
    * credential from the stored row before it persists the item — dotted and
@@ -1856,6 +1901,7 @@ export function runRuntimeAuthoringRules(args: {
     sduiManifest: args.sduiManifest,
     runtimeWriteType: args.type,
     judgeFilter: args.judgeFilter,
+    summaryReadRefusal: args.summaryReadRefusal,
     // [#24563] The closure the snapshots' `objects` were narrowed to, stated
     // exactly when the builder above narrowed them (the same predicate), so a
     // rule can tell an object outside the package's declared reach from one
@@ -1869,6 +1915,8 @@ export function runRuntimeAuthoringRules(args: {
     // the same value in every pass, so it moves no baseline. Names only: the
     // snapshot's `objects` stay the closure.
     ...deploymentObjectNamesFor(args),
+    // [#46731] …and, on both, the objects its fields may not point at.
+    ...undeclaredFieldTargetsFor(args),
     // [#46730] The object an object write replaces, so a field it already points
     // at the same object is not judged again: the live one, never the batch's
     // draft of it (`subjectObjects` is the fold without that draft).

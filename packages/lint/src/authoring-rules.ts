@@ -212,6 +212,7 @@ import {
   summaryRollupFindings,
   type OptionColorPicklist,
 } from './data-model-rules.js';
+import { validateSummaryReadableColumns, type SummaryReadJudge } from './validate-summary-readable-columns.js';
 import { objectExtensionsByTarget, objectsAsServed } from './object-graph.js';
 import { subjectCollection, subjectExtensions } from './subject-reads.js';
 
@@ -496,6 +497,14 @@ export interface AuthoringRuleContext {
    */
   judgeFilter?: IObjectQLEngine['judgeFilter'];
   /**
+   * [#45489] The engine's answer to why it does not compute a roll-up
+   * (`ObjectQL#summaryReadRefusal`), BOUND to its engine and supplied by the
+   * same doors as `judgeFilter`. Read by `validateSummaryReadableColumns`
+   * only. Absent, no roll-up is judged on the
+   * columns it reads, and ⛔ no rule models the engine's answer in its place.
+   */
+  summaryReadRefusal?: SummaryReadJudge;
+  /**
    * [#20611] The credential positions of the WRITTEN item that the write path
    * restores from the stored row before it persists the item — stack-relative,
    * in the rules' own finding-path spelling (`flows[0].nodes[1].config.secret`).
@@ -563,6 +572,15 @@ export interface AuthoringRuleContext {
    * #46730).
    */
   deploymentObjectNames?: ReadonlySet<string>;
+  /**
+   * [#46731] The objects a field of the written `object` or `object_extension`
+   * may not point at, each with the package that defines it: outside the
+   * written package's closure, which can be widened by declaring the package
+   * (`fieldTargetsOutsideClosure` in `runtime-gate.ts`). Set by the runtime
+   * publish gate on those two write types, and only when there is one. Read by
+   * `validateObjectReferences`.
+   */
+  undeclaredFieldTargets?: ReadonlyMap<string, string>;
   /**
    * [#46695] Set by the runtime gate on an `object_extension` write only: the
    * written package's own published extension of the target, which the write
@@ -3303,6 +3321,28 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       }));
     },
   },
+  // [#45489] A roll-up that names a column the platform never returns is not
+  // computed (`rollup/unreturned-column`): the engine's own verdict, an error
+  // on the CLI. The save of such a roll-up is refused by the save door, so at
+  // runtime what is left is another object, or an extension, that hides a
+  // column a stored roll-up reads: a legitimate write, told by a warning. An
+  // entry of its own, beside `lintSummaryRollups`, because it is judged
+  // against the written item's LIVE self (`LIVE_SELF_PASS_ENTRIES`), which
+  // would make "Publish all" refuse more under the other roll-up arms.
+  {
+    name: 'validateSummaryReadableColumns',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-summary-readable-columns.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['object', 'object_extension'],
+    run: (stack, ctx) => validateSummaryReadableColumns(stack, {
+      judge: ctx.summaryReadRefusal,
+      severity: ctx.runtimeWriteType === undefined ? 'error' : 'warning',
+      stored: ctx.storedObjectExtensions,
+    }),
+  },
   // [#35143] Two field shapes that parse and publish and then do not do what
   // the key or the name says (`lintFieldReferenceShapes`): `reference` on a
   // type that reads none (error — the engine links nothing, and the record
@@ -4366,6 +4406,7 @@ export function runAuthoringRules(command: AuthoringCommand, run: AuthoringRuleR
     sduiManifest: run.sduiManifest,
     loweredHookRefs: run.loweredHookRefs,
     judgeFilter: run.judgeFilter,
+    summaryReadRefusal: run.summaryReadRefusal,
   };
   for (const rule of authoringRulesFor(command)) {
     const stack = rule.input === 'normalized' ? run.normalized : (run.parsed ?? run.normalized);

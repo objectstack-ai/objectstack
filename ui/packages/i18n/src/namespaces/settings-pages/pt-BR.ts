@@ -260,6 +260,23 @@ const pt = {
     linkRemoved: "O vínculo com o Slack de {{person}} foi removido.",
     cancel: "Cancelar",
   },
+  aiModelStatus: {
+    summary: "Criar / Perguntar usa {{conversational}} ({{conversationalSource}}); estruturado usa {{structured}} ({{structuredSource}}).",
+    summaryRouting: "Política de roteamento: planos gratuitos → {{free}}, planos pagos → {{paid}}.",
+    modelUnknown: "desconhecido",
+    sourceUnknown: "não informado pelo adaptador",
+    rowConversational: "Modelo Build / Ask",
+    rowStructured: "Estruturado (blueprint / seed)",
+    rowReasoning: "Esforço de raciocínio",
+    readFailed: "Não foi possível ler o modelo de IA efetivo. Este sistema pode não executar um serviço de IA, ou você pode não ter a permissão ai:read.",
+    readFailedWithStatus: "Não foi possível ler o modelo de IA efetivo (HTTP {{status}}). Este sistema pode não executar um serviço de IA, ou você pode não ter a permissão ai:read.",
+    overridesInEffect: "Substituições em vigor: ",
+    noOverrides: "nenhuma — usando os padrões do código implantado.",
+    adapter: "Adaptador: ",
+    sourceCodeDefault: "padrão do código (sem substituição env)",
+    sourceInherits: "igual a build/ask",
+    sourcePinned: "fixado por {{source}}",
+  },
 };
 
 export default pt;

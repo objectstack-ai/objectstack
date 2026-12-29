@@ -24,7 +24,7 @@ import {
   type ShareLinkLabelI18n,
   type ShareLinkLabelProtocol,
 } from '@objectstack/types';
-import { SharingRulesNotRunningError, type ShareableObject } from './shareable-objects.js';
+import { SharingRulesNotRunningError, type ShareableObjects } from './shareable-objects.js';
 
 /**
  * The shareable-objects door: `GET /api/v1/sharing/shareable-objects`. It
@@ -70,11 +70,13 @@ import { SharingRulesNotRunningError, type ShareableObject } from './shareable-o
  *
  * ## What the door answers
  *
- *  - **Success:** `200` with `{ objects }` (`ShareableObject[]`), business
- *    objects first, each labelled in the request's language: the
+ *  - **Success:** `200` with `{ objects, recordUnits }` (`ShareableObjects`),
+ *    business objects first, each labelled in the request's language: the
  *    `Accept-Language` top tag, else the deployment's default locale
- *    (`shareable-objects.ts`, "The label"). It says so with
- *    `Vary: Accept-Language`.
+ *    (`shareable-objects.ts`, "The label"). Each object carries the fields a
+ *    rule may take the business unit from (`unitFields`), and `recordUnits`
+ *    says whether the deployment serves such rules, the reasons in the same
+ *    language. It says so with `Vary: Accept-Language`.
  *  - **Sharing rules not running on this kernel** (the rule subsystem did
  *    not start): `501` / `NOT_IMPLEMENTED`, the answer the
  *    REST sharing-rule routes give for the same state.
@@ -105,7 +107,7 @@ export interface ShareableObjectsRoutesDeps {
    * Throws `PERMISSION_DENIED: …` for a caller the sharing-rule surface refuses,
    * and {@link SharingRulesNotRunningError} when no rule service runs.
    */
-  listShareableObjects(context: ExecutionContext, request: ShareLinkAnswerLocale): ShareableObject[];
+  listShareableObjects(context: ExecutionContext, request: ShareLinkAnswerLocale): ShareableObjects;
 }
 
 /** Mount the door on `http`. Nothing on `deps` is called until a request arrives. */
@@ -164,10 +166,10 @@ async function handleShareableObjects(
   }
 
   // ⑤ The administrator, then the list.
-  let objects: ShareableObject[];
+  let answer: ShareableObjects;
   try {
     const acceptLanguage = req.headers?.['accept-language'];
-    objects = deps.listShareableObjects(context, {
+    answer = deps.listShareableObjects(context, {
       acceptLanguage: Array.isArray(acceptLanguage) ? acceptLanguage[0] : acceptLanguage,
       i18n: deps.getI18n(),
       protocol: deps.getProtocol(),
@@ -190,7 +192,7 @@ async function handleShareableObjects(
   }
   // The array form is the one hosts append, so other `Vary` tokens stay.
   res.header('Vary', [LOCALIZED_ANSWER_VARY]);
-  sendOk(res, { objects });
+  sendOk(res, answer);
 }
 
 /**

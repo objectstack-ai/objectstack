@@ -24,6 +24,7 @@ import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 // `os compile` — ⛔ the loop is not re-written here; see that module's header.
 import { artifactPackages, runPerPackageAuthoringRules } from '../utils/artifact-packages.js';
 import { stackFilterJudge } from '../utils/authoring-filter-judge.js';
+import { engineSummaryReadRefusal } from '../utils/authoring-summary-judge.js';
 import { runAuthoringRules, splitBySeverity, authoringRulesFor } from '@objectstack/lint';
 import { resolveJsxGateManifest, printJsxGateNotices } from '../utils/sdui-manifest.js';
 import {
@@ -840,6 +841,7 @@ export default class Validate extends Command {
         // door's hook write-set findings at the same `path` as the other two.
         loweredHookRefs: lowering.loweredHookRefs,
         judgeFilter,
+        summaryReadRefusal: engineSummaryReadRefusal,
       });
       const { errors: ruleErrors, advisories } = splitBySeverity(findings);
       // A view container that binds to no object is accepted and then dropped at
@@ -928,6 +930,7 @@ export default class Validate extends Command {
           // other two doors report it at.
           loweredHookRefs: lowering.loweredHookRefs,
           judgeFilter,
+          summaryReadRefusal: engineSummaryReadRefusal,
         });
         ruleAdvisories = [...ruleAdvisories, ...perPackage.advisories];
         if (perPackage.errors.length > 0) {
