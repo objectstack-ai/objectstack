@@ -9,7 +9,7 @@
  * the cards they have.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
 import { DrillNavigationProvider, SchemaRenderer, SchemaRendererProvider } from '@object-ui/react';
@@ -191,10 +191,22 @@ describe.each(DOORS)('the phone card of the list behind a number of %s (#46955)'
   });
 });
 
+describe('a column the reader hides (#46955)', () => {
+  it('leaves the cards too', async () => {
+    // Narrow enough for cards, wide enough for the list's Display menu.
+    window.innerWidth = 700;
+    await dashboardCard({ highlights: ['unit', 'moved_on', 'item', 'quantity'], scope: { quantity: { $null: false } } });
+    fireEvent.click(await screen.findByTestId('toolbar-display-trigger'));
+    fireEvent.click(within(await screen.findByTestId('options-columns-list-row-quantity')).getByRole('button', { name: /Quantity/ }));
+    await waitFor(() => expect(screen.getAllByTestId('grid-mobile-card')[0]).not.toHaveTextContent('Quantity'));
+    expect(partsOf(await firstCard())[0]).toBe('piece');
+  });
+});
+
 describe('ORDINARY_LIST (#46955)', () => {
   it('keeps the first columns of its own', async () => {
     const ds = sourceOf({ highlights: ['quantity'], scope: {} });
-    render(<Providers ds={ds}><SchemaRenderer schema={{ type: 'list-view', objectName: OBJECT, columns: COLUMNS } as never} /></Providers>);
+    render(<Providers ds={ds}><SchemaRenderer schema={{ type: 'list-view', dataSource: { object: OBJECT }, columns: COLUMNS } as never} /></Providers>);
     const card = await firstCard();
     expect(partsOf(card)[0]).toBe('piece');
     expect(card).not.toHaveTextContent('Quantity');
