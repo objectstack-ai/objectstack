@@ -259,7 +259,9 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
   const hidePendingPayload =
     state === 'approval-requested' && Boolean(tool.pendingActionId);
   // An action's own label, else the tool's pack title or its English one.
-  const friendlyTitle = toolTitle(tool.toolName);
+  // The object goes with the label in every state of the card, so the title
+  // does not change when the decision lands.
+  const { title: friendlyTitle, object: actionObject } = toolTitle(tool.toolName);
   const renderableResult = unwrapToolResult(tool.result);
   const showRawName =
     processVisibility === 'debug' &&
@@ -276,7 +278,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
   const isRunning = state === 'input-streaming' || state === 'input-available';
   const titleNode = (
     <span className="inline-flex min-w-0 items-center gap-2">
-      <span>{friendlyTitle || tool.toolName}</span>
+      <span>{[friendlyTitle || tool.toolName, actionObject].filter(Boolean).join(' · ')}</span>
       {showRawName ? (
         <code className="rounded bg-muted px-1 py-px text-[10px] font-mono text-muted-foreground">
           {tool.toolName}

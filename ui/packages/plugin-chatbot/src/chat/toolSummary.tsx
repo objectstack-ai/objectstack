@@ -18,7 +18,7 @@ import { MessageResponse } from '../elements/message';
 import { ToolOutput } from '../elements/tool';
 import { parseResultEnvelope } from '../toolResultParsers';
 import type { ChatbotEnhancedToolInvocation } from './types';
-import type { ToolTitle } from './actionTitles';
+import { stepTitlesOf, type ToolTitle } from './actionTitles';
 import { formatElapsed, useIsOffline } from './liveness';
 
 /**
@@ -177,9 +177,9 @@ function summarizeTools(
   tools: ChatbotEnhancedToolInvocation[],
   /**
    * objectui#7254 — the activity chips name the same tools the detailed cards
-   * do, so they take the same title.
+   * do, so they take the same title, by tool name.
    */
-  toolTitle: ToolTitle,
+  titles: ReadonlyMap<string, string>,
 ): ToolSummaryGroup[] {
   const groups = new Map<string, ToolSummaryGroup>();
 
@@ -194,7 +194,7 @@ function summarizeTools(
     }
     groups.set(key, {
       key,
-      title: toolTitle(tool.toolName) || tool.toolName,
+      title: titles.get(tool.toolName) ?? tool.toolName,
       rawName: tool.toolName,
       count: 1,
       state,
@@ -275,7 +275,7 @@ function isPlumbingTool(tool: ChatbotEnhancedToolInvocation): boolean {
 /** Fold a turn's tool calls into one step per tool, in first-call order. */
 function foldToolPhaseSteps(
   tools: ChatbotEnhancedToolInvocation[],
-  toolTitle: ToolTitle,
+  titles: ReadonlyMap<string, string>,
 ): ToolPhaseStep[] {
   const steps = new Map<string, ToolPhaseStep>();
   for (const tool of tools) {
@@ -284,7 +284,7 @@ function foldToolPhaseSteps(
     if (step) step.count += 1;
     else
       steps.set(tool.toolName, {
-        title: toolTitle(tool.toolName) || tool.toolName,
+        title: titles.get(tool.toolName) ?? tool.toolName,
         count: 1,
       });
   }
@@ -360,11 +360,13 @@ export function ToolPhaseSummary({
   // card is never named twice.
   // A plumbing call (objectui#13038) is no step of the user's: it leaves the
   // expanded rows as well as the line, so it is shown nowhere in the phase.
+  // The rows are among the line's steps, so both read one list of names.
+  const titles = stepTitlesOf(phaseTools.map((tool) => tool.toolName), toolTitle);
   const groups = summarizeTools(
     summaryTools.filter((tool) => !isPlumbingTool(tool)),
-    toolTitle,
+    titles,
   );
-  const steps = foldToolPhaseSteps(phaseTools, toolTitle);
+  const steps = foldToolPhaseSteps(phaseTools, titles);
   const has = (state: ToolSummaryState) => groups.some((g) => g.state === state);
   const lineState: ToolSummaryState = has('failed')
     ? 'failed'

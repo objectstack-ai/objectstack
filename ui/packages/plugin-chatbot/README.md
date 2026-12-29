@@ -472,7 +472,9 @@ the two agree after a press and on a restored conversation; once the tool part
 has an answer of its own, the card shows that. A tool made from an app action is
 titled with the action's label in the reader's language, from the app's
 translations or the object definition the host's adapter serves. Where neither
-names the action, the title is the tool name in words.
+names the action, the title is the tool name in words. The card adds the label
+of the object the action is on ("Close · Case"), so two actions of one name
+differ; the step line adds it only where two of its steps have one label.
 
 In every mode, an answer whose data tools returned a `source` block ends with
 one collapsed "How this was computed" block: per tool, the object, the filter,

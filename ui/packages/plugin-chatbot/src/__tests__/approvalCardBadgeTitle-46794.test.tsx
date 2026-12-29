@@ -16,7 +16,8 @@
  * - Once the tool part itself has an answer, the part is the later word: the
  *   badge follows it, and the earlier decision is not drawn beside it.
  * - The title of a tool made from an action is the action's own label, the one
- *   the AI Approvals inbox shows; with no label known it stays as it was.
+ *   the AI Approvals inbox shows, and the label of the object it is on, so two
+ *   "Close" cards differ; with no label known it stays as it was.
  *
  * The hook, the card and the inbox run through their real doors in Chinese.
  */
@@ -24,10 +25,10 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { actionToolName } from '@objectstack/spec/ai';
 import { I18nProvider, useObjectTranslation } from '@object-ui/i18n';
-import { AdapterCtx, type ContextAdapter } from '@object-ui/react';
+import { AdapterCtx, useActionTextLocalizer, type ContextAdapter } from '@object-ui/react';
 import { AiPendingActionsInbox } from '../AiPendingActionsInbox';
 import { ChatbotEnhanced, type ChatbotEnhancedMessage, type ToolDecisionState } from '../ChatbotEnhanced';
 import { uiMessagesToChatMessages } from '../mapMessages';
@@ -37,23 +38,19 @@ const RENAME = 'action_sys_organization__rename_organization';
 /** What the badge reads while nobody has decided. */
 const WAITING = '待确认';
 
-/** One assistant turn whose tool call waits for a person's confirmation. */
-const waitingCall = (toolName = RENAME, extra: Record<string, unknown> = {}) =>
-  uiMessagesToChatMessages([
-    {
-      id: 'a1',
-      role: 'assistant',
-      parts: [
-        {
-          type: `tool-${toolName}`,
-          toolCallId: 'c1',
-          state: 'output-available',
-          input: { name: 'ACME' },
-          output: { type: 'text', value: JSON.stringify({ status: 'pending_confirmation', pendingId: 'pa_1', ...extra }) },
-        },
-      ],
-    },
-  ]);
+/** A tool call that waits for a person's confirmation. */
+const waitingPart = (toolName: string, id = '1', extra: Record<string, unknown> = {}) => ({
+  type: `tool-${toolName}`,
+  toolCallId: `c${id}`,
+  state: 'output-available',
+  input: { name: 'ACME' },
+  output: { type: 'text', value: JSON.stringify({ status: 'pending_confirmation', pendingId: `pa_${id}`, ...extra }) },
+});
+
+/** One assistant turn with these tool parts. */
+const turnOf = (...parts: object[]) => uiMessagesToChatMessages([{ id: 'a1', role: 'assistant', parts }]);
+
+const waitingCall = (toolName = RENAME, extra: Record<string, unknown> = {}) => turnOf(waitingPart(toolName, '1', extra));
 
 /** The chat as the console wires it: the hook's decisions drive the card. */
 function Chat({ messages }: { messages: ChatbotEnhancedMessage[] }) {
@@ -85,10 +82,14 @@ function AppBundle({ bundle, children }: { bundle?: object; children: React.Reac
 
 function renderZh(
   ui: React.ReactElement,
-  { bundle, getObjectSchema }: { bundle?: object; getObjectSchema?: (name: string) => Promise<unknown> } = {},
+  {
+    bundle,
+    getObjectSchema,
+    language = 'zh-CN',
+  }: { bundle?: object; getObjectSchema?: (name: string) => Promise<unknown>; language?: string } = {},
 ) {
   return render(
-    <I18nProvider persistLanguage={false} config={{ defaultLanguage: 'zh-CN', detectBrowserLanguage: false }}>
+    <I18nProvider persistLanguage={false} config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
       <AdapterCtx.Provider value={(getObjectSchema ? { getObjectSchema } : null) as ContextAdapter | null}>
         <AppBundle bundle={bundle}>{ui}</AppBundle>
       </AdapterCtx.Provider>
@@ -118,6 +119,9 @@ const header = () => {
 };
 const badge = () => header().querySelector('.rounded-full')?.textContent;
 const title = () => header().querySelector('.font-medium')?.textContent;
+/** The titles of every card on the page, in order. */
+const titles = () =>
+  [...document.querySelectorAll('button[aria-expanded] > div > .font-medium')].map((node) => node.textContent);
 
 afterEach(() => {
   cleanup();
@@ -302,25 +306,31 @@ describe('the part’s own answer is later than the decision on it', () => {
 
 describe('the title of a tool made from an action is the action’s own label', () => {
   const BUNDLE = {
-    objects: { sys_organization: { _actions: { rename_organization: { label: '重命名组织' } } } },
+    objects: {
+      sys_organization: { label: '组织', _actions: { rename_organization: { label: '重命名组织' } } },
+      // The app translates this action and not the object it is on.
+      crm_quote: { _actions: { close: { label: '关闭' } } },
+    },
     globalActions: { rebuild_index: { label: '重建索引' } },
   };
+  type Label = string | Record<string, string>;
   /** The object definitions the server serves; asking for any other fails. */
-  const served = (defs: Record<string, Array<{ name: string; label: string }>>) =>
+  const served = (defs: Record<string, { label?: Label; actions: Array<{ name: string; label?: Label }> }>) =>
     vi.fn(async (name: string) => {
       if (!defs[name]) throw new Error(`no object ${name}`);
-      return { name, actions: defs[name] };
+      return { name, ...defs[name] };
     });
+  const closeOn = (label?: Label) => ({ label, actions: [{ name: 'close', label: '关闭' }] });
 
   it('is the bundle’s, with no definition read', () => {
     stubServer({});
     const getObjectSchema = served({});
     renderZh(<Chat messages={waitingCall()} />, { bundle: BUNDLE, getObjectSchema });
-    expect(title()).toBe('重命名组织');
+    expect(title()).toBe('重命名组织 · 组织');
     expect(getObjectSchema).not.toHaveBeenCalled();
   });
 
-  it('is the global action’s for an action on no object', () => {
+  it('is the global action’s alone for an action on no object', () => {
     stubServer({});
     renderZh(<Chat messages={waitingCall('action_rebuild_index')} />, { bundle: BUNDLE });
     expect(title()).toBe('重建索引');
@@ -330,9 +340,79 @@ describe('the title of a tool made from an action is the action’s own label', 
     stubServer({});
     renderZh(<Chat messages={waitingCall('action_crm_lead__convert_lead')} />, {
       bundle: BUNDLE,
-      getObjectSchema: served({ crm_lead: [{ name: 'convert_lead', label: '转为客户' }] }),
+      getObjectSchema: served({ crm_lead: { label: '线索', actions: [{ name: 'convert_lead', label: '转为客户' }] } }),
     });
-    await waitFor(() => expect(title()).toBe('转为客户'));
+    await waitFor(() => expect(title()).toBe('转为客户 · 线索'));
+  });
+
+  it('tells two waiting cards of one label apart by their objects', async () => {
+    stubServer({ row: { status: 'pending' } });
+    renderZh(
+      <Chat messages={turnOf(waitingPart('action_crm_case__close', '1'), waitingPart('action_crm_opportunity__close', '2'))} />,
+      { getObjectSchema: served({ crm_case: closeOn({ en: 'Case', 'zh-CN': '工单' }), crm_opportunity: closeOn('商机') }) },
+    );
+    await waitFor(() => expect(titles()).toEqual(['关闭 · 工单', '关闭 · 商机']));
+  });
+
+  it('names the object by its machine name where neither the app nor the server labels it', async () => {
+    stubServer({});
+    // Served with no label.
+    const { unmount } = renderZh(<Chat messages={waitingCall('action_crm_case__close')} />, {
+      getObjectSchema: served({ crm_case: closeOn() }),
+    });
+    await waitFor(() => expect(title()).toBe('关闭 · crm_case'));
+    unmount();
+
+    // The definition is refused: the action's label is the bundle's.
+    renderZh(<Chat messages={waitingCall('action_crm_quote__close')} />, { bundle: BUNDLE, getObjectSchema: served({}) });
+    await act(async () => {});
+    expect(title()).toBe('关闭 · crm_quote');
+  });
+
+  it('does not change when the decision lands', async () => {
+    stubServer({ decision: () => reply(200, { status: 'executed', result: { ok: true } }) });
+    const { unmount } = renderZh(<Chat messages={waitingCall()} />, { bundle: BUNDLE });
+    const waiting = title();
+    fireEvent.click(screen.getByText('APPROVE'));
+    await waitFor(() => expect(badge()).toBe('已执行'));
+    expect(title()).toBe(waiting);
+    unmount();
+
+    stubServer({ row: { status: 'failed' } });
+    renderZh(<Chat messages={waitingCall()} />, { bundle: BUNDLE });
+    await waitFor(() => expect(badge()).toBe('出错'));
+    expect(title()).toBe(waiting);
+  });
+
+  describe('a label written per language', () => {
+    /** What an action button on the object's page shows for this action. */
+    function ButtonLabel({ action }: { action: { name: string; label: Label } }) {
+      const localize = useActionTextLocalizer();
+      return <output>{localize('crm_case', action).label as string}</output>;
+    }
+
+    it.each([
+      ['zh-CN', { en: 'Close case', 'zh-CN': '关闭工单' }, '关闭工单'],
+      // A regional reader of a map that names only the base language, and the other way round.
+      ['pt-BR', { en: 'Close case', pt: 'Fechar caso' }, 'Fechar caso'],
+      ['zh', { en: 'Close case', 'zh-CN': '关闭工单' }, '关闭工单'],
+      // The reader's own script, whatever stands first.
+      ['zh-TW', { 'zh-CN': '关闭工单', 'zh-TW': '關閉工單' }, '關閉工單'],
+      // A language the map does not have.
+      ['fr', { 'zh-CN': '关闭工单', en: 'Close case' }, 'Close case'],
+    ] as Array<[string, Record<string, string>, string]>)('%s reads what an action button reads', async (language, label, expected) => {
+      stubServer({});
+      const action = { name: 'close', label };
+      renderZh(
+        <>
+          <ButtonLabel action={action} />
+          <Chat messages={waitingCall('action_crm_case__close')} />
+        </>,
+        { language, getObjectSchema: served({ crm_case: { label, actions: [action] } }) },
+      );
+      await waitFor(() => expect(title()).toBe(`${expected} · ${expected}`));
+      expect(screen.getByRole('status')).toHaveTextContent(expected);
+    });
   });
 
   it('names a shortened tool by the action whose tool it is', async () => {
@@ -342,23 +422,24 @@ describe('the title of a tool made from an action is the action’s own label', 
     const toolName = actionToolName({ name, objectName });
     expect(toolName).toHaveLength(64);
     renderZh(<Chat messages={waitingCall(toolName)} />, {
-      getObjectSchema: served({ [objectName]: [{ name: 'other', label: '别的' }, { name, label: '重新计算折扣' }] }),
+      getObjectSchema: served({
+        [objectName]: { label: '商机明细', actions: [{ name: 'other', label: '别的' }, { name, label: '重新计算折扣' }] },
+      }),
     });
-    await waitFor(() => expect(title()).toBe('重新计算折扣'));
+    await waitFor(() => expect(title()).toBe('重新计算折扣 · 商机明细'));
   });
 
   it('splits a name with two separators only where one object declares the action', async () => {
     stubServer({});
     const toolName = 'action_crm__lead__convert';
     const today = 'Action CRM lead convert';
-    const { unmount } = renderZh(<Chat messages={waitingCall(toolName)} />, {
-      getObjectSchema: served({ crm__lead: [{ name: 'convert', label: '转化' }] }),
-    });
-    await waitFor(() => expect(title()).toBe('转化'));
+    const lead = { label: '线索', actions: [{ name: 'convert', label: '转化' }] };
+    const { unmount } = renderZh(<Chat messages={waitingCall(toolName)} />, { getObjectSchema: served({ crm__lead: lead }) });
+    await waitFor(() => expect(title()).toBe('转化 · 线索'));
     unmount();
 
     // Both readings are declared: the name does not say which one ran.
-    const both = served({ crm__lead: [{ name: 'convert', label: '转化' }], crm: [{ name: 'lead__convert', label: '另一个' }] });
+    const both = served({ crm__lead: lead, crm: { label: '客户', actions: [{ name: 'lead__convert', label: '另一个' }] } });
     renderZh(<Chat messages={waitingCall(toolName)} />, { getObjectSchema: both });
     await waitFor(() => expect(both).toHaveBeenCalledTimes(2));
     await act(async () => {});
@@ -367,7 +448,10 @@ describe('the title of a tool made from an action is the action’s own label', 
 
   it('stays as it was where no label is known, and for a tool that is no action', async () => {
     stubServer({});
-    const { unmount } = renderZh(<Chat messages={waitingCall()} />, { getObjectSchema: served({}) });
+    // The object's label alone changes nothing: the title already names the object.
+    const { unmount } = renderZh(<Chat messages={waitingCall()} />, {
+      getObjectSchema: served({ sys_organization: { label: '组织', actions: [{ name: 'rename_organization' }] } }),
+    });
     await act(async () => {});
     expect(title()).toBe('Action sys organization rename organization');
     unmount();
@@ -376,13 +460,28 @@ describe('the title of a tool made from an action is the action’s own label', 
     expect(title()).toBe('查看对象的结构');
   });
 
-  it('names a finished step the same way', () => {
+  it('names a finished step the same way, with the object only where two steps have one label', async () => {
     stubServer({});
-    const messages = uiMessagesToChatMessages([
-      { id: 'a1', role: 'assistant', parts: [{ type: `tool-${RENAME}`, toolCallId: 'c1', state: 'output-available', output: { ok: true } }] },
-    ]);
-    renderZh(<Chat messages={messages} />, { bundle: BUNDLE });
-    expect(screen.getByTestId('tool-phase-steps')).toHaveTextContent('重命名组织');
+    const done = (toolName: string, id: string) => ({
+      type: `tool-${toolName}`, toolCallId: `c${id}`, state: 'output-available', output: { ok: true },
+    });
+    renderZh(
+      <Chat
+        messages={turnOf(
+          done(RENAME, '1'),
+          done('action_crm_case__close', '2'),
+          done('action_crm_opportunity__close', '3'),
+          done('action_crm_opportunity__close', '4'),
+        )}
+      />,
+      { bundle: BUNDLE, getObjectSchema: served({ crm_case: closeOn('工单'), crm_opportunity: closeOn('商机') }) },
+    );
+    const line = () => screen.getByTestId('tool-phase-steps').textContent;
+    await waitFor(() => expect(line()).toBe('重命名组织 · 关闭 (工单) · 关闭 (商机) ×2'));
+    // The rows behind the line carry the same names.
+    fireEvent.click(screen.getByTestId('tool-phase-toggle'));
+    const rows = screen.getByTestId('tool-phase-steps-expanded');
+    for (const name of ['重命名组织', '关闭 (工单)', '关闭 (商机)']) expect(within(rows).getByText(name)).toBeInTheDocument();
   });
 
   it('is the name the AI Approvals inbox shows for the same action', async () => {
@@ -395,17 +494,26 @@ describe('the title of a tool made from an action is the action’s own label', 
         inboxRow('p1', 'sys_organization', 'rename_organization'),
         inboxRow('p2', 'crm_lead', 'convert_lead'),
         inboxRow('p3', 'crm_lead', 'unnamed_action'),
+        inboxRow('p4', 'crm_lead', 'close'),
       ],
-      total: 3,
+      total: 4,
     })));
     renderZh(<AiPendingActionsInbox pollInterval={0} />, {
       bundle: BUNDLE,
-      getObjectSchema: served({ crm_lead: [{ name: 'convert_lead', label: '转为客户' }] }),
+      getObjectSchema: served({
+        crm_lead: {
+          actions: [
+            { name: 'convert_lead', label: '转为客户' },
+            { name: 'close', label: { en: 'Close lead', 'zh-CN': '关闭线索' } },
+          ],
+        },
+      }),
     });
     const card = async (id: string) => screen.findByTestId(`ai-inbox-card-${id}`);
     expect(await card('p1')).toHaveTextContent('重命名组织');
     await waitFor(async () => expect(await card('p2')).toHaveTextContent('转为客户'));
     expect(await card('p3')).toHaveTextContent('unnamed_action');
+    expect(await card('p4')).toHaveTextContent('关闭线索');
     // The drawer leads with it as well.
     fireEvent.click(screen.getByTestId('ai-inbox-card-view-p1'));
     expect(await screen.findByRole('heading', { name: '重命名组织' })).toBeInTheDocument();
