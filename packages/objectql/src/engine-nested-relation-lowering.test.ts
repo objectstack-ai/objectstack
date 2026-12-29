@@ -837,7 +837,6 @@ describe('an afterFind hook counts against the semi-join only where it would run
     engine.bindHooks([{ name, object: OWNER, events: ['afterFind'], handler: narrow(name), ...(condition === undefined ? {} : { condition }), ...over }], { packageId });
   };
   const outerWhere = () => normalized(rec.reads.filter((r) => r.object === OBJECT).at(-1)?.ast?.where);
-  const PLANNED = { owner: { $in: { SEMI_JOIN: OWNER, scope: { region: 'NA' } } } };
 
   /** `'planned'`, `'ids'`, or what the read was refused with; and it agrees with what the dispatch does on that read. */
   async function served(context?: any): Promise<string> {
