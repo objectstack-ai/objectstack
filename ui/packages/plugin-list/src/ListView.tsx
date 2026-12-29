@@ -4010,7 +4010,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * names the version too: a list that has one asks for it as well.
    */
   const rowsCarryConcurrencyToken =
-    inlineEditOffered || !!schema.kanban?.groupByField || !!schema.calendar?.startDateField;
+    inlineEditOffered || !!schema.calendar?.startDateField ||
+    ((!!schema.kanban || schema.viewType === 'kanban') && !!kanbanLaneFieldOf(schema, objectDef));
 
   // Normalize exportOptions: support both ObjectUI object format and spec string[] format.
   // An undeclared block is the default block, never "no export"

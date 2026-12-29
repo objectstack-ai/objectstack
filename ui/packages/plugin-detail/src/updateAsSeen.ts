@@ -52,6 +52,9 @@ export interface UpdateAsSeenArgs {
   lockedOver?: (current: Record<string, unknown>) => boolean;
 }
 
+/** The last write of each record that has not been answered, by source. */
+const unanswered = new WeakMap<object, Map<string, Promise<unknown>>>();
+
 /**
  * Write what a drag on a board, a calendar or a gantt changes, unless somebody
  * else has changed one of the same fields since the person saw it.
@@ -62,8 +65,27 @@ export interface UpdateAsSeenArgs {
  * field does not refuse the drag. Changed, the `409` is thrown and nothing is
  * written; it is also thrown when it carries no record to compare with, and
  * when the second write is stale too.
+ *
+ * The writes of one record go out one after the other, in the order the
+ * gestures were made: the last of several quick moves is the one that stays.
  */
-export async function updateAsSeen(args: UpdateAsSeenArgs): Promise<'written' | 'locked'> {
+export function updateAsSeen(args: UpdateAsSeenArgs): Promise<'written' | 'locked'> {
+  let writes = unanswered.get(args.dataSource);
+  if (!writes) unanswered.set(args.dataSource, (writes = new Map()));
+  const waiting = writes;
+  const key = JSON.stringify([args.objectName, args.recordId]);
+  const before = waiting.get(key);
+  const write = () => writeAsSeen(args);
+  const turn = before ? before.then(write, write) : write();
+  waiting.set(key, turn);
+  const answered = () => {
+    if (waiting.get(key) === turn) waiting.delete(key);
+  };
+  turn.then(answered, answered);
+  return turn;
+}
+
+async function writeAsSeen(args: UpdateAsSeenArgs): Promise<'written' | 'locked'> {
   const { dataSource, objectName, recordId, patch, seen, lockedOver } = args;
   const version = seen.updated_at;
   try {

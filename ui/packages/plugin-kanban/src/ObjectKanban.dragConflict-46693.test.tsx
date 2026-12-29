@@ -7,7 +7,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within, act, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, within, act, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { registerAllFields } from '@object-ui/fields';
 import { toast } from '@object-ui/components';
@@ -55,6 +55,8 @@ const objectDef = {
       uiReadonlyWhen: 'record.closed == true',
     },
     closed: { type: 'boolean', label: 'Closed' },
+    reason: { type: 'text', label: 'Reason', requiredWhen: 'has(record.status) && record.status == "in_progress" && record.asks == true' },
+    asks: { type: 'boolean', label: 'Asks' },
   },
 };
 
@@ -158,6 +160,38 @@ describe('ObjectKanban drag of a card somebody else changed', () => {
     s.theirs({ title: 'Renamed' });
     await drop('in_progress');
     expect(s.stored().status).toBe('in_progress');
+  });
+
+  it('stores the last of two quick moves', async () => {
+    const s = makeStore();
+    await mount(s.dataSource, [{ ...s.stored() }]);
+    s.theirs({ title: 'Renamed' });
+    await act(async () => {
+      dnd.onDragEnd!({ active: { id: 't1' }, over: { id: 'in_progress' } });
+    });
+    await act(async () => {
+      dnd.onDragEnd!({ active: { id: 't1' }, over: { id: 'backlog' } });
+    });
+    await waitFor(() => expect(s.stored()).toMatchObject({ status: 'backlog', title: 'Renamed' }));
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps a move they made while the required-fields dialog was open', async () => {
+    const s = makeStore();
+    s.theirs({ asks: true });
+    const board = () => <ObjectKanban schema={schema} dataSource={s.dataSource} data={[{ ...s.stored() }]} />;
+    const view = render(board());
+    await waitFor(() => expect(cardsIn('Backlog')).toEqual([CARD]));
+    await act(async () => { await Promise.resolve(); });
+    await drop('in_progress');
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Started' } });
+    s.theirs({ status: 'in_review' });
+    view.rerender(board());
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Move card' })); });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('This record was modified by someone else'));
+    expect(s.stored().status).toBe('in_review');
+    expect(s.stored().reason).toBeUndefined();
   });
 
   it('puts the card back where their change locked the lane field', async () => {

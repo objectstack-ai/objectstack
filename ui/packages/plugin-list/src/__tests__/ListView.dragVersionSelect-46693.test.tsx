@@ -18,9 +18,9 @@ const objectDef = {
   },
 };
 
-async function selectFor(extra: Record<string, unknown>): Promise<string[]> {
+async function selectFor(extra: Record<string, unknown>, def: unknown = objectDef): Promise<string[]> {
   const find = vi.fn(async (_object: string, _params?: { $select?: string[] }) => ({ data: [], total: 0 }));
-  const dataSource = { find, getObjectSchema: vi.fn(async () => objectDef) } as any;
+  const dataSource = { find, getObjectSchema: vi.fn(async () => def) } as any;
   const schema: any = {
     type: 'list-view', objectName: 'task', viewType: 'grid', columns: ['name'], userActions: { editInline: false }, ...extra,
   };
@@ -38,6 +38,10 @@ afterEach(cleanup);
 describe('ListView asks for updated_at where a drag writes', () => {
   it('with a board', async () => {
     expect(await selectFor({ kanban: { groupByField: 'status' } })).toContain('updated_at');
+  });
+  it('with a board on the lane field the object declares', async () => {
+    const def = { ...objectDef, stageField: 'status' };
+    expect(await selectFor({ viewType: 'kanban' }, def)).toContain('updated_at');
   });
   it('with a calendar', async () => {
     expect(await selectFor({ calendar: { startDateField: 'due', titleField: 'name' } })).toContain('updated_at');

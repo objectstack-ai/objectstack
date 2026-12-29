@@ -11,13 +11,15 @@ import { toast } from 'sonner';
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 
+const answers = vi.hoisted(() => [] as unknown[]);
+
 vi.mock('./GanttView', () => ({
   GanttView: ({ tasks, onTaskUpdate }: any) => (
     <div>
       {tasks.map((t: any) => (
         <div key={t.id}>
           <output data-testid="drawn">{`${t.data.start_date} ${t.data.end_date} ${t.progress}`}</output>
-          <button data-testid="move" onClick={() => onTaskUpdate(t, { start: new Date(2024, 0, 8), end: new Date(2024, 0, 12, 23, 59) })} />
+          <button data-testid="move" onClick={async () => { answers.push(await onTaskUpdate(t, { start: new Date(2024, 0, 8), end: new Date(2024, 0, 12, 23, 59) })); }} />
           <button data-testid="progress" onClick={() => onTaskUpdate(t, { progress: 60 })} />
         </div>
       ))}
@@ -67,6 +69,7 @@ const drawn = () => screen.getByTestId('drawn').textContent;
 describe('ObjectGantt edit of a bar somebody else changed', () => {
   beforeEach(() => {
     (toast.error as any).mockClear();
+    answers.length = 0;
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => vi.restoreAllMocks());
@@ -80,6 +83,8 @@ describe('ObjectGantt edit of a bar somebody else changed', () => {
     expect((toast.error as any).mock.calls[0][1]).toEqual({ description: 'This record was modified by someone else' });
     expect(s.stored()).toMatchObject({ start_date: '2024-02-01', end_date: '2024-02-05' });
     await waitFor(() => expect(drawn()).toBe('2024-02-01 2024-02-05 10'));
+    // The view keeps no Undo for a change that was not written.
+    expect(answers).toEqual([false]);
   });
 
   it('moves the bar when they changed another field', async () => {
@@ -88,6 +93,7 @@ describe('ObjectGantt edit of a bar somebody else changed', () => {
     s.theirs({ done: 40 });
     fireEvent.click(screen.getByTestId('move'));
     await waitFor(() => expect(s.stored()).toMatchObject({ start_date: '2024-01-08', end_date: '2024-01-12', done: 40 }));
+    await waitFor(() => expect(answers).toEqual([true]));
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -109,5 +115,6 @@ describe('ObjectGantt edit of a bar somebody else changed', () => {
     expect(s.update).toHaveBeenCalledTimes(1);
     expect(s.stored().start_date).toBe('2024-01-01');
     await waitFor(() => expect(drawn()).toBe('2024-01-01 2024-01-05 10'));
+    expect(answers).toEqual([false]);
   });
 });

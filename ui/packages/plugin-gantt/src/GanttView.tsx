@@ -482,6 +482,11 @@ function dateInputSeeds(task: GanttTask): { start: string; end: string } {
   };
 }
 
+/** What the inline editor's inputs open on. */
+function rowEditorSeeds(task: GanttTask): Record<string, string> {
+  return { title: task.title, ...dateInputSeeds(task), progress: String(task.progress) };
+}
+
 /**
  * The tier the toolbar's period label and its prev/next steppers work in.
  *
@@ -578,7 +583,7 @@ export interface GanttViewProps {
   /** Extra vertical marker lines rendered like the Today marker. */
   markers?: GanttMarker[]
   onTaskClick?: (task: GanttTask) => void
-  onTaskUpdate?: (task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => void
+  onTaskUpdate?: (task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => void | boolean | Promise<void | boolean>
   onTaskDelete?: (task: GanttTask) => void
   /** Notified when the user switches granularity from the toolbar. */
   onViewChange?: (view: GanttViewMode) => void
@@ -1039,7 +1044,7 @@ export function GanttView({
       const out = { ...changes };
       if (out.start instanceof Date) out.start = tzShift.from(out.start);
       if (out.end instanceof Date) out.end = tzShift.from(out.end);
-      onTaskUpdateProp(task, out);
+      return onTaskUpdateProp(task, out);
     };
   }, [effectiveReadOnly, onTaskUpdateProp, tzShift]);
   const onTaskDelete = effectiveReadOnly ? undefined : onTaskDeleteProp;
@@ -1157,7 +1162,13 @@ export function GanttView({
   // linearly at pxPerDay so they stay aligned with the calendar-width columns.
   const pxPerDay = columnWidth / NOMINAL_DAYS[viewMode];
   const showSEColumns = showStartEndColumns(taskListWidth);
-  const [editingTask, setEditingTask] = React.useState<string | number | null>(null);
+  // The task as it was when its row editor opened: what the person edits, even
+  // when the chart has read a newer one since.
+  const [editedTask, setEditedTask] = React.useState<GanttTask | null>(null);
+  const openRowEditor = (task: GanttTask) => {
+    setEditedTask(task);
+    setEditValues(rowEditorSeeds(task));
+  };
   const [editValues, setEditValues] = React.useState<Record<string, string>>({});
   // Hovered bar id — used to highlight its dependency links.
   const [hoveredTaskId, setHoveredTaskId] = React.useState<string | number | null>(null);
@@ -1256,6 +1267,7 @@ export function GanttView({
   type DragMode = 'move' | 'resize-left' | 'resize-right';
   const [dragState, setDragState] = React.useState<{
     taskId: string | number;
+    task: GanttTask;
     mode: DragMode;
     /** Summary-bar drag: shift the whole subtree by the same offset. */
     group: boolean;
@@ -1348,6 +1360,30 @@ export function GanttView({
   const redoStackRef = React.useRef<HistoryItem[][]>([]);
   const [historyVersion, setHistoryVersion] = React.useState(0);
 
+  // Hand one history step to the host. Answered `false`, it changed nothing:
+  // the record holds what somebody else wrote, or its old value. The step
+  // leaves the history, and so do the steps before it that wrote one of the same
+  // fields, or the next Undo would write over that value.
+  const sendStep = React.useCallback(
+    (item: HistoryItem, task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => {
+      if (!onTaskUpdate) return;
+      void Promise.resolve(onTaskUpdate(task, changes)).then((answer) => {
+        if (answer !== false) return;
+        const sameFields = (other: HistoryItem) =>
+          other.taskId === item.taskId && Object.keys(other.after).some((k) => k in item.after);
+        const without = (stack: HistoryItem[][], drops: (index: number) => boolean) =>
+          stack
+            .map((batch, i) => (drops(i) ? batch.filter((other) => !sameFields(other)) : batch))
+            .filter((batch) => batch.length > 0);
+        const at = undoStackRef.current.findIndex((batch) => batch.includes(item));
+        undoStackRef.current = without(undoStackRef.current, (i) => at < 0 || i <= at);
+        redoStackRef.current = without(redoStackRef.current, () => true);
+        setHistoryVersion((v) => v + 1);
+      });
+    },
+    [onTaskUpdate],
+  );
+
   const commitTaskUpdates = React.useCallback(
     (updates: Array<{ task: GanttTask; changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>> }>) => {
       if (!onTaskUpdate) return;
@@ -1389,12 +1425,15 @@ export function GanttView({
             (after as Record<string, unknown>)[k as string] = next;
             if (!same) dirty = true;
           }
-          onTaskUpdate(task, changes);
           // Undo never restores a placeholder: a record given its first dates
           // keeps them, and an edit that gave only those is not undoable.
           const restorable = withoutPlaceholders(task, before);
           if (dirty && Object.keys(restorable).length > 0) {
-            batch.push({ taskId: String(task.id), before: restorable, after });
+            const item: HistoryItem = { taskId: String(task.id), before: restorable, after };
+            batch.push(item);
+            sendStep(item, task, changes);
+          } else {
+            void onTaskUpdate(task, changes);
           }
         }
         if (batch.length) {
@@ -1404,7 +1443,7 @@ export function GanttView({
         }
       })();
     },
-    [onTaskUpdate, onBeforeTaskUpdate],
+    [onTaskUpdate, onBeforeTaskUpdate, sendStep],
   );
 
   // --- Drag conflict validation + auto-reschedule confirmation (Group 2) ---
@@ -1490,13 +1529,13 @@ export function GanttView({
       for (const item of batch) {
         const task = tasksRef.current.find((tk) => String(tk.id) === item.taskId);
         if (task) {
-          onTaskUpdate(task, (dir === 'undo' ? item.before : item.after) as Partial<
+          sendStep(item, task, (dir === 'undo' ? item.before : item.after) as Partial<
             Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>
           >);
         }
       }
     },
-    [onTaskUpdate],
+    [onTaskUpdate, sendStep],
   );
 
   const undo = React.useCallback(() => {
@@ -1548,8 +1587,9 @@ export function GanttView({
       const cur = dragStateRef.current;
       if (!cur) return;
       if (cur.unitDelta !== 0) {
-        const task = tasks.find(t => t.id === cur.taskId);
-        if (task && onTaskUpdate) {
+        // The bar as it was grabbed: the chart may have read a newer one since.
+        const task = cur.task;
+        if (onTaskUpdate) {
           const { start, end } = computeDragChanges(cur);
           if (cur.group) {
             // Move the summary and every descendant by the same move (see
@@ -1589,7 +1629,7 @@ export function GanttView({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [dragState, columnWidth, pxPerDay, viewMode, shiftSegments, tasks, onTaskUpdate, computeDragChanges, collectDescendants, commitTaskUpdates, maybeFlagConflict]);
+  }, [dragState, columnWidth, pxPerDay, viewMode, shiftSegments, onTaskUpdate, computeDragChanges, collectDescendants, commitTaskUpdates, maybeFlagConflict]);
 
   const beginDrag = React.useCallback((
     task: GanttTask,
@@ -1604,6 +1644,7 @@ export function GanttView({
     e.preventDefault();
     setDragState({
       taskId: task.id,
+      task,
       mode,
       group: opts?.group ?? false,
       // Summary bars pass their rollup range so the drag chip and snapping
@@ -1620,6 +1661,7 @@ export function GanttView({
   // 1:1 to percent of the bar width, committed via onTaskUpdate({progress}).
   const [progressDrag, setProgressDrag] = React.useState<{
     taskId: string | number;
+    task: GanttTask;
     originClientX: number;
     originProgress: number;
     barWidth: number;
@@ -1642,8 +1684,7 @@ export function GanttView({
       const cur = progressDragRef.current;
       if (!cur) return;
       if (cur.value !== cur.originProgress) {
-        const task = tasks.find((t) => t.id === cur.taskId);
-        if (task && onTaskUpdate) commitTaskUpdates([{ task, changes: { progress: cur.value } }]);
+        if (onTaskUpdate) commitTaskUpdates([{ task: cur.task, changes: { progress: cur.value } }]);
         suppressNextClickRef.current = true;
         window.setTimeout(() => { suppressNextClickRef.current = false; }, 0);
       }
@@ -1657,7 +1698,7 @@ export function GanttView({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [progressDrag, tasks, onTaskUpdate, commitTaskUpdates]);
+  }, [progressDrag, onTaskUpdate, commitTaskUpdates]);
 
   // --- Drag-to-create dependency -------------------------------------------
   // Dragging the connector dot on a bar draws a dashed rubber band; releasing
@@ -3964,7 +4005,7 @@ export function GanttView({
             )}
             {rows.slice(rowWindow.startIdx, rowWindow.endIdx).map((row) => {
               const task = row.task;
-              const isEditing = inlineEdit && editingTask === task.id;
+              const isEditing = inlineEdit && editedTask?.id === task.id;
               const isCollapsed = collapsedIds.has(String(task.id));
               const isSelected = selectedTaskId != null && String(selectedTaskId) === String(task.id);
               return (
@@ -4015,12 +4056,7 @@ export function GanttView({
                 onDoubleClick={() => {
                   if (isEditing) return;
                   if (inlineEdit && onTaskUpdate && !row.isSummary && !task.locked) {
-                    setEditingTask(task.id);
-                    setEditValues({
-                      title: task.title,
-                      ...dateInputSeeds(task),
-                      progress: String(task.progress),
-                    });
+                    openRowEditor(task);
                   } else {
                     onTaskClick?.(task);
                   }
@@ -4058,10 +4094,15 @@ export function GanttView({
                       onChange={(e) => setEditValues(prev => ({ ...prev, title: e.target.value }))}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') {
+                          // Only what was edited is written: a field left as
+                          // it was is not this person's change.
+                          const opened = editedTask ?? task;
+                          const seeds = rowEditorSeeds(opened);
+                          const edited = (key: string) => editValues[key] !== seeds[key];
                           commitTaskUpdates([{
-                            task,
+                            task: opened,
                             changes: {
-                              title: editValues.title,
+                              ...(edited('title') ? { title: editValues.title } : {}),
                               // The date inputs hold the LOCAL day they were
                               // seeded with; `toDisplayDate` reads it back at
                               // local midnight, where the engine's parse read
@@ -4069,14 +4110,14 @@ export function GanttView({
                               // day before west of UTC (objectui#10866). The
                               // end is the typed day's end (objectui#11141).
                               // An empty input writes no date.
-                              ...(editValues.start ? { start: toDisplayDate(editValues.start) } : {}),
-                              ...(editValues.end ? { end: endOfTypedDay(editValues.end, task) } : {}),
-                              progress: Number(editValues.progress) || 0,
+                              ...(edited('start') && editValues.start ? { start: toDisplayDate(editValues.start) } : {}),
+                              ...(edited('end') && editValues.end ? { end: endOfTypedDay(editValues.end, opened) } : {}),
+                              ...(edited('progress') ? { progress: Number(editValues.progress) || 0 } : {}),
                             },
-                          }]);
-                          setEditingTask(null);
+                          }].filter((u) => Object.keys(u.changes).length > 0));
+                          setEditedTask(null);
                         } else if (e.key === 'Escape') {
-                          setEditingTask(null);
+                          setEditedTask(null);
                         }
                       }}
                       onClick={(e) => e.stopPropagation()}
@@ -4879,6 +4920,7 @@ export function GanttView({
                               e.preventDefault();
                               setProgressDrag({
                                 taskId: task.id,
+                                task,
                                 originClientX: e.clientX,
                                 originProgress: task.progress,
                                 barWidth: liveStyle.width,
@@ -5269,12 +5311,7 @@ export function GanttView({
                 data-testid="gantt-context-menu-edit"
                 onClick={() => {
                   setCtxMenu(null);
-                  setEditingTask(task.id);
-                  setEditValues({
-                    title: task.title,
-                    ...dateInputSeeds(task),
-                    progress: String(task.progress),
-                  });
+                  openRowEditor(task);
                 }}
               >
                 {t('gantt.menu.edit')}

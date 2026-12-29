@@ -129,6 +129,23 @@ describe('ObjectCalendar move of an event somebody else changed', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('keeps a move they made while the event was being dragged', async () => {
+    const s = makeStore();
+    const events = () => <ObjectCalendar schema={schema} dataSource={s.dataSource as never} data={[{ ...s.stored() }]} />;
+    const view = render(events());
+    const pill = await screen.findByLabelText(TITLE);
+    await waitFor(() => expect(pill).toHaveAttribute('draggable', 'true'));
+    const held: Record<string, string> = {};
+    const dataTransfer = { setData: (k: string, v: string) => { held[k] = v; }, getData: (k: string) => held[k] ?? '' };
+    fireEvent.dragStart(pill, { dataTransfer });
+    s.theirs({ starts_at: THEIR_DAY.toISOString() });
+    view.rerender(events());
+    await waitFor(() => expect(within(monthCell(THEIR_DAY)).getByLabelText(TITLE)).toBeInTheDocument());
+    fireEvent.drop(monthCell(TARGET_DAY), { dataTransfer });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(s.stored().starts_at).toBe(THEIR_DAY.toISOString());
+  });
+
   it('puts the event back where their change locked the date', async () => {
     const s = makeStore();
     await mountAndMove(s, { locked: true });

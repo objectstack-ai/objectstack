@@ -1,0 +1,108 @@
+/**
+ * What the chart hands to its host is what the person edited, on the task as
+ * they saw it, and an edit the host did not write leaves no Undo behind
+ * (objectstack#46693).
+ */
+import React from 'react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { GanttView, type GanttTask } from './GanttView';
+
+beforeEach(() => {
+  Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+  window.localStorage.clear();
+});
+
+const seen: GanttTask = { id: 'a', title: 'Survey', start: new Date(2024, 5, 10), end: new Date(2024, 5, 15), progress: 10 };
+/** What a colleague saved, as a later read brings it. */
+const theirs: GanttTask = { ...seen, start: new Date(2024, 5, 12), progress: 40 };
+
+const chart = (task: GanttTask, onTaskUpdate: React.ComponentProps<typeof GanttView>['onTaskUpdate']) => (
+  <div style={{ width: 1280, height: 600 }}>
+    <GanttView tasks={[task]} startDate={new Date(2024, 5, 1)} endDate={new Date(2024, 5, 30)} inlineEdit onTaskUpdate={onTaskUpdate} />
+  </div>
+);
+const pointer = (type: string, clientX: number) =>
+  new PointerEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 100, pointerType: 'mouse', button: 0, isPrimary: true });
+const grab = () => act(() => { screen.getByTestId('gantt-task-bar-a').dispatchEvent(pointer('pointerdown', 500)); });
+const letGo = async () => {
+  act(() => { window.dispatchEvent(pointer('pointermove', 720)); });
+  await act(async () => { window.dispatchEvent(pointer('pointerup', 720)); });
+};
+const drag = async () => { grab(); await letGo(); };
+const openEditor = () => {
+  fireEvent.doubleClick(screen.getByTestId('gantt-task-row-a'));
+  return screen.getByTestId('gantt-task-row-a').querySelector('input') as HTMLInputElement;
+};
+const enter = (input: HTMLElement) => act(async () => { fireEvent.keyDown(input, { key: 'Enter' }); });
+const button = (name: 'undo' | 'redo') => screen.getByTestId(`gantt-${name}`) as HTMLButtonElement;
+const press = (name: 'undo' | 'redo') => act(async () => { fireEvent.click(button(name)); });
+
+describe('GanttView edits on what the person saw', () => {
+  it('the row editor hands on only the edited title, with the task it was opened from', async () => {
+    const update = vi.fn();
+    const view = render(chart(seen, update));
+    const input = openEditor();
+    view.rerender(chart(theirs, update));
+    fireEvent.change(input, { target: { value: 'Site survey' } });
+    await enter(input);
+    expect(update.mock.calls).toEqual([[seen, { title: 'Site survey' }]]);
+  });
+
+  it('the row editor writes nothing when nothing was edited', async () => {
+    const update = vi.fn();
+    const view = render(chart(seen, update));
+    const input = openEditor();
+    view.rerender(chart(theirs, update));
+    await enter(input);
+    expect(update).not.toHaveBeenCalled();
+    expect(button('undo')).toBeDisabled();
+  });
+
+  it('a drag hands on the bar as it was grabbed', async () => {
+    const update = vi.fn();
+    const view = render(chart(seen, update));
+    grab();
+    view.rerender(chart(theirs, update));
+    await letGo();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0]).toBe(seen);
+  });
+});
+
+describe('GanttView Undo of an edit that was not written', () => {
+  it.each([
+    ['answered nothing', undefined, true],
+    ['wrote it', true, true],
+    ['did not write it', false, false],
+  ])('when the host %s', async (_name, answer, offered) => {
+    render(chart(seen, vi.fn(async () => answer)));
+    await drag();
+    expect(button('undo').disabled).toBe(!offered);
+  });
+
+  it('also drops the earlier edits of the same dates, and keeps those of other fields', async () => {
+    const update = vi.fn(async (): Promise<boolean> => true);
+    render(chart(seen, update));
+    const input = openEditor();
+    fireEvent.change(input, { target: { value: 'Site survey' } });
+    await enter(input);
+    await drag();
+    update.mockResolvedValueOnce(false);
+    await drag();
+    update.mockClear();
+    await press('undo');
+    expect(update.mock.calls).toEqual([[seen, { title: 'Survey' }]]);
+    expect(button('undo')).toBeDisabled();
+  });
+
+  it('offers no Redo after an Undo that was not written', async () => {
+    const update = vi.fn(async (): Promise<boolean> => true);
+    render(chart(seen, update));
+    await drag();
+    update.mockResolvedValueOnce(false);
+    await press('undo');
+    expect(button('undo')).toBeDisabled();
+    expect(button('redo')).toBeDisabled();
+  });
+});

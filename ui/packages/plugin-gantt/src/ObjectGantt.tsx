@@ -2227,11 +2227,12 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
 
   // Persist a drag-driven reschedule back to the data source. Mirrors
   // ObjectCalendar.handleEventDropDefault: optimistic local patch, then
-  // dataSource.update; on failure we revert and log.
+  // dataSource.update; on failure we revert and log. Answers whether the change
+  // was written, so the view keeps no Undo for one that was not.
   const handleTaskUpdateDefault = useCallback(
-    async (task: GanttTask, changes: { start?: Date; end?: Date; title?: string; progress?: number }) => {
-      if (!ganttConfig) return;
-      if (!effectiveDataSource || typeof effectiveDataSource.update !== 'function') return;
+    async (task: GanttTask, changes: { start?: Date; end?: Date; title?: string; progress?: number }): Promise<boolean> => {
+      if (!ganttConfig) return false;
+      if (!effectiveDataSource || typeof effectiveDataSource.update !== 'function') return false;
 
       const { startDateField, endDateField, titleField, progressField } = ganttConfig;
       // A `date` field is written as the calendar day, a `datetime` as the
@@ -2247,7 +2248,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       }
       if (typeof changes.title === 'string' && titleField) patch[titleField] = changes.title;
       if (typeof changes.progress === 'number' && progressField) patch[progressField] = changes.progress;
-      if (Object.keys(patch).length === 0) return;
+      if (Object.keys(patch).length === 0) return false;
 
       // Every commit path lands here — drag, resize, progress, the in-place
       // editor, auto-schedule, the conflict reschedule, undo and redo — so the
@@ -2256,13 +2257,13 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       const verdict = ganttPatchByHand(patch, stored, objectSchema?.fields as GanttLockDefs, objectSchema, predicateScope);
       if (verdict.kind === 'refused') {
         refuseLockedWrite();
-        return;
+        return false;
       }
       for (const key of Object.keys(patch)) if (!(key in verdict.patch)) delete patch[key];
-      if (Object.keys(patch).length === 0) return;
+      if (Object.keys(patch).length === 0) return false;
 
       const recordId = (task as any).data?.id ?? (task as any).data?._id ?? task.id;
-      if (recordId == null) return;
+      if (recordId == null) return false;
 
       // Optimistic update — replace the matching record in local state.
       const prevSnapshot = data;
@@ -2291,6 +2292,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         // colors, recalculated durations) refresh — the optimistic patch
         // only knows what the client wrote (#2436 item 6).
         void reload({ silent: true });
+        return written === 'written';
       } catch (err) {
         console.error('[ObjectGantt] Failed to persist task update:', err);
         setData(prevSnapshot); // revert
@@ -2303,6 +2305,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
         } else {
           notifyWriteError(err);
         }
+        return false;
       }
     },
     [ganttConfig, chartZone, effectiveDataSource, resource, data, reload, notifyWriteError, objectSchema, predicateScope, refuseLockedWrite, sayOvertaken],

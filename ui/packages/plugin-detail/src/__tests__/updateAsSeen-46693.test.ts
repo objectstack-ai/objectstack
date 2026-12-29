@@ -103,3 +103,53 @@ describe('updateAsSeen', () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('quick moves of one record', () => {
+  /** One stored record; each write is answered only after a turn, as over a network. */
+  function stored(field: string) {
+    let row: Record<string, unknown> = { s: field, updated_at: 'v1' };
+    let version = 1;
+    const save = (patch: Record<string, unknown>) => {
+      version += 1;
+      row = { ...row, ...patch, updated_at: `v${version}` };
+    };
+    const update = vi.fn(async (_o: string, _id: string, patch: Record<string, unknown>, opts?: { ifMatch?: string }) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      if (opts?.ifMatch && opts.ifMatch !== row.updated_at) throw stale({ ...row }, row.updated_at);
+      save(patch);
+      return {};
+    });
+    return { update, theirs: save, now: () => row, dataSource: { update } as never };
+  }
+
+  it('stores the last one after somebody changed another field', async () => {
+    const s = stored('a');
+    s.theirs({ other: 'theirs' });
+    const wrong = updateAsSeen({ ...base, dataSource: s.dataSource, patch: { s: 'b' }, seen: { s: 'a', updated_at: 'v1' } });
+    const back = updateAsSeen({ ...base, dataSource: s.dataSource, patch: { s: 'a' }, seen: { s: 'b', updated_at: 'v1' } });
+    await Promise.all([wrong, back]);
+    expect(s.now()).toMatchObject({ s: 'a', other: 'theirs' });
+  });
+
+  it('stores the last one when the moves before it were not read back', async () => {
+    const s = stored('a');
+    const move = (from: string, to: string) =>
+      updateAsSeen({ ...base, dataSource: s.dataSource, patch: { s: to }, seen: { s: from, updated_at: 'v1' } });
+    await move('a', 'b');
+    await Promise.all([move('b', 'a'), move('a', 'b')]);
+    expect(s.now().s).toBe('b');
+  });
+
+  it('goes on after a refused one, and does not hold up another record', async () => {
+    const s = stored('a');
+    s.theirs({ s: 'c' });
+    const refused = updateAsSeen({ ...base, dataSource: s.dataSource, patch: { s: 'b' }, seen: { s: 'a', updated_at: 'v1' } });
+    const next = updateAsSeen({ ...base, dataSource: s.dataSource, patch: { t: 1 }, seen: { t: null, updated_at: 'v1' } });
+    void updateAsSeen({ ...base, recordId: 't2', dataSource: s.dataSource, patch: { u: 1 }, seen: {} });
+    expect(s.update.mock.calls.map((c) => c[1])).toEqual(['t1', 't2']);
+    await expect(refused).rejects.toThrow();
+    // The refused record has no `t` to compare, so this one is refused too, after its turn.
+    await expect(next).rejects.toThrow();
+    expect(s.now().s).toBe('c');
+  });
+});

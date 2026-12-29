@@ -2529,6 +2529,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       fromColumnId: string,
       toColumnId: string,
       extraValues?: Record<string, unknown>,
+      droppedRecord?: Record<string, unknown>,
     ): Promise<KanbanCardMoveOutcome> => {
       const groupBy = schema.groupBy;
       const objectName = schema.objectName;
@@ -2539,7 +2540,9 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
       // keeps the referenced record expanded, as a refetch would return it, so
       // the card goes on naming it (and the rollback restores what it held).
       const loaded: Array<Record<string, unknown>> = Array.isArray(boardData) ? boardData : [];
-      const prior = loaded.find((r) => String(r?.id ?? r?._id) === String(cardId));
+      // A move that waited behind the dialog brings the record it was dropped
+      // on: the board may have read a newer one since.
+      const prior = droppedRecord ?? loaded.find((r) => String(r?.id ?? r?._id) === String(cardId));
       const priorValue = prior?.[groupBy];
       const movedValue = laneValueOf(loaded, groupBy, toColumnId);
 
@@ -3107,6 +3110,7 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
                 move.fromColumnId,
                 move.toColumnId,
                 values,
+                move.record,
               );
             } finally {
               setPendingSubmitting(false);
