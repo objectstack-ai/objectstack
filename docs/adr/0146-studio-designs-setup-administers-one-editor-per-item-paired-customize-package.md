@@ -44,6 +44,7 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended by note** (2026-12-23, card [#43814](https://github.com/objectstack-ai/objectstack/issues/43814), on the answer of the objectstack seat on that card, [comment 7989867356](https://github.com/objectstack-ai/objectstack/issues/43814#issuecomment-7989867356), which is not a ruling of the maintainer): an install of the organization customization package over a permission set that kept a grant on an object gone since stays accepted, as a save of that set is. The case was run through the install: the set then has the access the file gives, the grant opens nothing while the object is absent, and it is in force when the App is installed again. The second note of this date under [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge) says what was measured and names the pin; it takes up one of the two questions the first note of this date leaves under "Still not decided". It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it.
 · **Amended in place** (2026-12-24, card [#42763](https://github.com/objectstack-ai/objectstack/issues/42763) of epic [#38172](https://github.com/objectstack-ai/objectstack/issues/38172), on four rulings the maintainer gave that day: by a tap at 00:01Z, as ruling record [`8013899317`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8013899317) on #42761 carries it, verbatim 「开始，存进组织定制」; by a tap at 03:13Z, as ruling record [`8018737222`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-8018737222) on #42783 carries it, verbatim 「同事都能看到」; and in words at 04:45Z, as ruling record [`8020921410`](https://github.com/objectstack-ai/objectstack/issues/42761#issuecomment-8020921410) on #42761 carries them and [D3](#d3) quotes them; and by a tap at 07:03Z, as ruling record [`8024397878`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-8024397878) on #42783 carries it, verbatim 「能，和应用对象一样」): the interface stage starts, as the platform's standard ability opened for the platform's own objects. The organization customization package is their customer's layer: it also takes a new shared view of a platform object and a new field on Users and Organizations, with the standard field types and standard permissions. No platform pair is created ([D3](#d3), "The interface stage"; [D10](#d10); merge questions 24 to 32). It declares: no code card starts before the PR cut from #42763 is approved.
 · **Amended by note** (2026-12-25, card [#45242](https://github.com/objectstack-ai/objectstack/issues/45242), on the maintainer's ruling of that day at 00:35:08Z, given by picking an option on a decision card in the project thread, verbatim as #45242 records it: 「都先存草稿」 on 「统一 Studio 里权限集和岗位的保存方式?」, the line under that option reading 「从哪里打开都是同一个页面,发布后才生效;改动中等,小修也要多点一次发布。」): in Studio, a person's Save on a package's permission set or position writes a draft, whether the item is opened from the menu's 访问 Access group or from 全部类型 All types, and the draft takes effect when the package is published. This is an exception to *One save model* in [D1](#d1)'s amendment of 2026-11-24, and one sentence of this date at the end of that bullet states it. The note carries a second exception, to *One address per item* in the same amendment, and one sentence of this date at the end of that bullet states it: a package's permission set or position opens on its address in the Access group, and its metadata address and the pillar address of a set redirect there and keep redirecting, so no bookmark is lost. [Merge question 13](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge) gains a pointer to it. The ruling does not name the address: the line under the option begins 「从哪里打开都是同一个页面」, which says one page and names no address. That page is the Access group's, as the card asks and the two code pull requests build. So this note decides which address is kept, and that part stands on the maintainer's approval of the pull request that carries it. An item that belongs to no package is not in the ruling: the card does not mention one, and this note changes nothing for it. It keeps its metadata address and its editor, its Save still takes effect at once, and its page says so before the save. Rolling back in History and deleting a position are not saves, and each still takes effect at once, after a question that says so. Setup saves as before: #45242 records that the decision card said none of its options changes how a permission set is saved there. Four passages of other records repeat the save rule without its exception and are read with it, and none of those records is edited here: [ADR-0084](./0084-application-builder-information-architecture.md)'s paragraph *What Pending counts*; the note of 2026-12-06 under D7 of [ADR-0086](./0086-authz-metadata-config-boundary-and-cross-package-composition.md), which says that the draft the package door writes for a permission set goes live by a person's Save; and the notes of 2026-11-24 in [ADR-0027](./0027-metadata-authoring-lifecycle.md) and [ADR-0037](./0037-live-canvas-draft-preview.md), which say that a person's Save in Studio's designers publishes the item. Three passages of other records give a permission set's page as its metadata address. They are read with the second exception, and none of them is edited here either: the same note under D7 of ADR-0086, which also has the old Access address with a `?surface=` link land on that page; the note of 2026-12-06 in the addendum of 2026-09-02 of [ADR-0130](./0130-release-artifact-as-co-ownership-boundary.md); and the note of 2026-12-06 in ObjectUI ADR-0056 (`ui/docs/adr/0056-permission-editing-studio.md`). In this record, the Status entry of 2026-11-24 for card #36891 has the permission set open its designer on its metadata address, and is read with that exception too. It is an add-only note: no sentence of this record is rewritten. The note describes what the two code pull requests of #45242 build: PR [#45564](https://github.com/objectstack-ai/objectstack/pull/45564) moves the item tools onto the Access group's pages, and the one that follows it opens an item from All types on those pages too, by the redirects above. In that second pull request a cross-package address (`/studio/~all/metadata/<type>/<name>`), which names no package, still opens an item that no package holds, in its editor. Where no such item has the name, it redirects to the Access address in the one package that holds the name, and asks which package where several do. Neither pull request is merged on this date, and the second waits for the approval of this note before it merges. Until it is merged, a Save from All types still takes effect at once, and the metadata address of a set or a position still opens a page of its own. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #45242.
+· **Amended by note** (2026-12-29, card [#46772](https://github.com/objectstack-ai/objectstack/issues/46772), on the maintainer's ruling of that day at 01:36Z, given by a tap, as ruling record [`8170649865`](https://github.com/objectstack-ai/objectstack/issues/46672#issuecomment-8170649865) on [#46672](https://github.com/objectstack-ai/objectstack/issues/46672) carries it, verbatim 「收翻译,只限这两个对象」 on 「要让“用户”和“组织”的改名对看中文的人也生效吗?」): the organization customization package of [D3](#d3) will take one more type, `translation`, and only an item whose keys name Users and Organizations and nothing else. For these two objects the ruling supersedes "a translation" in the list of what stays refused under "The interface stage" of [D3](#d3), and the sentence of merge question 31 that the translation of a patched label is not taken. The rest of that list stays refused, and so does a translation that names anything else. The note of this date under that list says what is taken, where it is judged and what Studio stores. Merge question 31 gains a note, and merge questions 18 and 29 each gain a pointer. It is an add-only note: no sentence of this record is rewritten. It declares; nothing of it is built when it merges. The code is the work of card #46672 and is to merge after this note. It lands by the hand-merge or authorized approval of the PR that carries it.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -867,6 +868,64 @@ merges.
   the related lists, the action layout and the default visibility of a platform object, which only an object's own
   pair declares ([D10](#d10)). A kernel package still has no pair: the pair ensure door refuses it, and Studio offers
   no Customize on a kernel object.
+
+  > **Note (2026-12-29, card [#46772](https://github.com/objectstack-ai/objectstack/issues/46772), ruling record
+  > [`8170649865`](https://github.com/objectstack-ai/objectstack/issues/46672#issuecomment-8170649865) on
+  > [#46672](https://github.com/objectstack-ai/objectstack/issues/46672)) — for Users and Organizations, "a translation"
+  > in the list above is superseded.** Add-only: no sentence of the bullet above is rewritten. It declares; nothing of
+  > it is built when it merges. The code is the work of card #46672 and is to merge after this note. Below, the present
+  > tense says what is true on `origin/main` today, and "will" says what that card builds.
+  >
+  > **Why.** Today the package takes no translation, so Studio stores a name that an administrator changes on Users or
+  > Organizations as the field's own text, whatever language it is typed in
+  > (`ui/packages/app-shell/src/views/studio-design/DataPillar.tsx`). Card #46672 measured it on a deployment whose
+  > source language is English. A field of Users was renamed in Chinese. Readers of Chinese still saw the platform's
+  > translation, and readers of English saw the Chinese text. On an App's object the same act works: the name is stored
+  > as the Chinese translation, in the App's pair.
+  >
+  > **The ruling.** The maintainer was asked 「要让“用户”和“组织”的改名对看中文的人也生效吗?」 and chose, by a tap on 2026-12-29 at 01:36Z,
+  > verbatim 「收翻译,只限这两个对象」. Its text as shown, verbatim: 「改名马上对看中文的人生效;这个包收的内容又多一类。」, with its cost
+  > 「三周内第三次放宽这个包,要改一条架构决定,中等工作量。」 The options not chosen were 「只在界面上提示」 and 「保持现状」. The record states what is ruled:
+  > "The organization customization package also takes a `translation` that names only Users and Organizations."
+  >
+  > **What is taken.** A `translation` item that names only Users and Organizations. In the keys of an item, the ruling
+  > means this. Under `objects` the item may hold `sys_user` and `sys_organization` only, with any key inside them.
+  > Beside `objects` it may hold only keys that translate nothing: those that describe the item itself (`locale`,
+  > `name`, `label` and `overrides`), and those that the platform stamps, which begin with `_`. Each of them stays
+  > under the rule that judges it in every package, so an `overrides` key will still be refused, as in every package
+  > that is not a pair (`packages/metadata-protocol/src/protocol-packaged-base-refusal.ts#judgeOverrideWrite`;
+  > [D2](#d2)).
+  >
+  > **Where it is judged.**
+  > `packages/spec/src/kernel/organization-customization-package.ts#ORGANIZATION_CUSTOMIZATION_METADATA_TYPES` will gain
+  > `translation`, and one new judge in the same module will read a translation's keys. The type gate
+  > (`packages/metadata-protocol/src/protocol-organization-customization-package.ts#organizationCustomizationTypeRefusal`;
+  > merge question 18) will ask that judge wherever it holds the item's body: at a save, whether the save names the
+  > package or inherits it; at the publish; at the move-in; at an install of the package's export; at a rollback of the
+  > item; and at a revert of a commit. An import from outside will come to the judge through the save. A door that holds
+  > no body will judge the type alone: the list of packages that a create may name is one. A refusal will name keys that
+  > are not taken, and nothing will be written.
+  >
+  > **What stays refused**, in the words of the ruling record: "everything else in D3's closed list. A report, a
+  > dataset, an import mapping, a form and a page stay refused, and so does a translation that names any other object."
+  > So a translation of an app, a page or a message stays refused: its key stands beside `objects`. So does a
+  > translation of the other things that the package holds: of a position, of a permission set, and of a view of any
+  > other platform object.
+  >
+  > **What an administrator meets.** Studio will treat a rename on Users or Organizations as it treats one on an App's
+  > object today. A field or an option renamed in a language that is not the deployment's source language will be stored
+  > as that language's translation, in this package. The save will name the package and raise no ask, as the save of an
+  > added field does. Renamed in the source language, the name stays the field's own text, in the extension's
+  > `fieldPatches`, as today. Every other language will keep what it had. Studio has no control that renames an
+  > installed object or a platform object, so the name of Users or of Organizations will reach the package through its
+  > other doors only. A translation will be exported and installed with the package (merge question 29), and a rollback
+  > or a revert will restore it through the gate.
+  >
+  > **What this note does not move.** The other types the package takes, and what each may hold. The rule that only an
+  > object's own pair declares an override ([D2](#d2)). The package is still offered first for a position or a
+  > permission set only (merge question 25). No stored name will be converted: one that is already stored as the
+  > field's own text stays there until an administrator changes it.
+
 - **What no longer holds above.** In the bullet "No kernel object is customizable in this version": "so no platform
   pair is created in this version" (none is, in any version); that the next version opens the whitelist for "`__c`
   fields, forms, views and page layouts" (a new field and a new shared view open, with the cards of this amendment;
@@ -1814,6 +1873,12 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     *(Amended 2026-12-24, card #42763: the gate still asks the type alone, with no body. It admits `view` and
     `object_extension` too; what an extension extends is judged by the extension gate, not here. The package is
     still offered first for a position or a permission set only: merge question 25.)*
+    (Pointer added 2026-12-29, card [#46772](https://github.com/objectstack-ai/objectstack/issues/46772): "the gate
+    still asks the type alone, with no body" will have one exception. By the note of that date under "What stays
+    refused" in [D3](#d3)'s "The interface stage", the package will take `translation` too, and the gate will judge that
+    type by the keys of its body as well, at every door that holds the body. A door that holds none will still judge the
+    type alone: the list of packages that a create may name is one. Until the code of card #46672 merges, the sentence
+    holds as written.)
 19. **Setup's create, and the creates beside it** ([D3](#d3), amended 2026-12-09). A position or a permission set
     created in Setup is saved and published as its type is today; only where it lands changes. Setup's copy of a
     permission set keeps the landing-package choice ruled on 2026-12-03 (ADR-0070 D1's note of that date), with
@@ -2041,6 +2106,12 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     adds, so the check that judges the whole body before the first write (the note of 2026-12-23 under merge question
     19) reads the body's fields too. A field that the target holds and the body leaves out stays, with its data
     (merge question 22). *Question for the merge: this order, and no column dropped by an install? Recommended: yes.*
+    (Pointer added 2026-12-29, card [#46772](https://github.com/objectstack-ai/objectstack/issues/46772): by the note of
+    that date under "What stays refused" in [D3](#d3)'s "The interface stage", the package will take translations of
+    Users and Organizations. So the package's export will carry them. An install will write them last, after the items
+    whose fields and views they may name
+    (`packages/cloud-connection/src/marketplace-install-local-organization-check.ts#inOrganizationWriteOrder`), and the
+    check of the whole body before the first write will judge them too.)
 30. **A field kind that the measurement finds unsafe is refused by the sign-up judge, for every package**
     ([D10](#d10), added 2026-12-24). A lookup with a cascading delete, a master-detail, a formula, a summary, and
     `unique` where people leave the value empty have not been run on a sign-in table. Card #44447 runs them first,
@@ -2069,6 +2140,18 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     「管理员给「用户」「组织」加的字段，能设必填和校验规则吗？」, verbatim 「能，和应用对象一样」 (ruling record
     [`8024397878`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-8024397878) on #42783); its text as shown, verbatim:
     「可以必填（要有默认值）、带校验、改自带字段的显示名；会让人注册不了的设置保存时拒绝，开发人员的包也一样。」*
+
+    > **Note (2026-12-29, card [#46772](https://github.com/objectstack-ai/objectstack/issues/46772), ruling record
+    > [`8170649865`](https://github.com/objectstack-ai/objectstack/issues/46672#issuecomment-8170649865) on
+    > [#46672](https://github.com/objectstack-ai/objectstack/issues/46672)) — for Users and Organizations, the sentence
+    > above on the translation of a patched label is superseded.** The sentence is "The translation of a patched label,
+    > which a pair holds, is not taken, because the package takes no `translation`". The maintainer's ruling of
+    > 2026-12-29, verbatim 「收翻译,只限这两个对象」, supersedes it for these two objects: the package will take a `translation`
+    > whose keys name them and nothing else. The note of this date under "What stays refused" in [D3](#d3)'s "The
+    > interface stage" says what such an item may hold, what stays refused and what card #46672 builds. Until the code
+    > of that card merges, the sentence still describes the code. Every other sentence of this answer stands. Add-only:
+    > no sentence of this record is rewritten.
+
 32. **In this package a customer's names end in `__c`, as in a `.custom` package** ([D10](#d10), added 2026-12-24).
     The maintainer's words on the suffix are 「扩展字段用 __c 后缀，只有 .custom 包能用。」, and this package's id does not end
     in `.custom`; no ruling speaks of the names it adds. The suffix names the customer's layer, and this package is
@@ -2190,6 +2273,15 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
   limits that merge question 31 replaces; ruling record
   [`8024397878`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-8024397878) on #42783 for that replacement; and [comment 8019814353](https://github.com/objectstack-ai/objectstack/issues/42771#issuecomment-8019814353) on
   #42771 for the measurement that a stored shared view of a platform object is served to a member.
+- Card [#46772](https://github.com/objectstack-ai/objectstack/issues/46772) (2026-12-29, the note under "What stays
+  refused" in [D3](#d3)'s "The interface stage", the note at merge question 31 and the pointers at merge questions 18
+  and 29): ruling record
+  [`8170649865`](https://github.com/objectstack-ai/objectstack/issues/46672#issuecomment-8170649865) on
+  [#46672](https://github.com/objectstack-ai/objectstack/issues/46672) for the maintainer's tap of that day, verbatim
+  「收翻译,只限这两个对象」. Card #46672 is the card of the code, which is to merge after this note. Its body has the measurement on
+  the showcase and the options. The measurement was taken on the branch of card
+  [#46634](https://github.com/objectstack-ai/objectstack/issues/46634), which landed as PR
+  [#46705](https://github.com/objectstack-ai/objectstack/pull/46705).
 - [#27356](https://github.com/objectstack-ai/objectstack/issues/27356) rows 12, 13, 14, 19, 20, 21 and their landed
   PRs #27376, #27927, #28076.
 - ADR-0005, ADR-0009, ADR-0010, ADR-0029, ADR-0048 (and its 2026-10-08 addendum), ADR-0070, ADR-0126, ADR-0131,
