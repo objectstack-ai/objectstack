@@ -31,7 +31,10 @@ const schema = (count: number, over: Record<string, unknown> = {}) => ({
   ...over,
 }) as any;
 
-const drawnRows = () => document.querySelectorAll('tbody > tr').length;
+const arriving = () => screen.queryByTestId('data-table-rows-arriving');
+/** The lines on the page, in order, without the row that says more are coming. */
+const drawnNames = () => [...document.querySelectorAll('tbody > tr:not([data-testid])')].map((row) => row.textContent);
+const drawnRows = () => drawnNames().length;
 /** One step: the timer that starts it, and React's work for it. */
 const step = () => act(async () => { await vi.advanceTimersToNextTimerAsync(); });
 
@@ -53,7 +56,46 @@ describe('a table on the page that grows by many rows at once', () => {
     const counts: number[] = [];
     while (drawnRows() < 450) { await step(); counts.push(drawnRows()); }
     expect(counts).toEqual([110, 210, 310, 410, 450]);
+    expect(arriving()).toBeNull();
     expect(screen.getByText('Line 450')).toBeInTheDocument();
+  });
+
+  it('says after the last drawn row that more are coming', async () => {
+    grow(10, 450);
+    await step();
+    expect(arriving()).toHaveTextContent('Loading…');
+    expect(document.querySelector('tbody')!.lastElementChild).toBe(arriving());
+  });
+
+  it('never mixes two sets of rows: a new order, fewer rows and more rows while the first still arrive', async () => {
+    const names = (count: number) => schema(count).data.map((row: { name: string }) => row.name) as string[];
+    const view = grow(10, 450);
+    await step();
+    const sorted = schema(450);
+    sorted.data.reverse();
+    view.rerender(<SchemaRenderer schema={sorted} />);
+    expect(drawnNames()).toEqual(names(450).reverse().slice(0, 110));
+    await step();
+    expect(drawnNames()).toEqual(names(450).reverse().slice(0, 210));
+
+    view.rerender(<SchemaRenderer schema={schema(40)} />);
+    expect(drawnNames()).toEqual(names(40));
+    expect(arriving()).toBeNull();
+
+    view.rerender(<SchemaRenderer schema={schema(450)} />);
+    await step();
+    view.rerender(<SchemaRenderer schema={schema(600)} />);
+    while (arriving()) await step();
+    expect(drawnNames()).toEqual(names(600));
+  });
+
+  it('keeps a row ticked while the others arrive', async () => {
+    grow(10, 450, { selectable: true });
+    await step();
+    fireEvent.click(screen.getAllByRole('checkbox')[3]!);
+    while (arriving()) await step();
+    const ticked = document.querySelectorAll('tbody > tr[data-state="selected"]');
+    expect([...ticked].map((row) => row.textContent)).toEqual(['Line 3']);
   });
 
   it('draws a row once: a step passes over the rows that are there', async () => {
@@ -97,7 +139,7 @@ describe('a table on the page that grows by many rows at once', () => {
     grow(10, 450, { selectable: true, onSelectionChange });
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
     expect(onSelectionChange.mock.lastCall![0]).toHaveLength(450);
-    while (drawnRows() < 450) await step();
+    while (arriving()) await step();
     expect(document.querySelectorAll('tbody > tr[data-state="selected"]')).toHaveLength(450);
   });
 

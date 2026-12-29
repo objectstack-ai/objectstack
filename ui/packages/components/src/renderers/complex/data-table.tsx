@@ -376,6 +376,7 @@ function safeObjectLabel(value: unknown): string {
 
 // Default English fallback translations for the data table
 const TABLE_DEFAULT_TRANSLATIONS: Record<string, string> = {
+  'common.loading': 'Loading…',
   'table.rowsPerPage': 'Rows per page',
   'table.pageInfo': 'Page {{current}} of {{total}}',
   // objectui#12124 — the pager's four icon buttons' accessible names.
@@ -5429,7 +5430,13 @@ const DataTableRenderer = ({ schema }: { schema: DataTableSchema }) => {
               </TableRow>
             ) : (
               <>
-                <RowsInSteps arrivingRef={rowsArrivingRef} rows={bodyItems.map((item) => {
+                <RowsInSteps arrivingRef={rowsArrivingRef} more={(
+                  <TableRow data-testid="data-table-rows-arriving">
+                    <TableCell colSpan={fullRowColSpan} className="h-9 px-3 py-1.5 text-sm text-muted-foreground">
+                      <span role="status">{t('common.loading')}</span>
+                    </TableCell>
+                  </TableRow>
+                )} rows={bodyItems.map((item) => {
                   if (item.kind === 'band') {
                     return (
                       <TableRow

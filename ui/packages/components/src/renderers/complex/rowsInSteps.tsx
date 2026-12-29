@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { startTransition, useEffect, useLayoutEffect, useState, type ReactElement, type RefObject } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 
 /** Up to this many new rows are drawn at once, as every row was before. */
@@ -28,9 +28,10 @@ export const ROWS_PER_STEP = 100;
  *
  * `arrivingRef` tells the table that rows are still to come. What it reads off all
  * of its rows (the column sizes) waits for the last one, or every step would
- * cost the whole table again.
+ * cost the whole table again. `more` stands after the drawn rows meanwhile, for
+ * the reader who gets to the end before the last row does.
  */
-export function RowsInSteps({ rows, arrivingRef }: { rows: ReactElement[]; arrivingRef: RefObject<boolean> }) {
+export function RowsInSteps({ rows, arrivingRef, more }: { rows: ReactElement[]; arrivingRef: RefObject<boolean>; more: ReactNode }) {
   const total = rows.length;
   const [state, setState] = useState({ drawn: total, total });
   let { drawn } = state;
@@ -64,5 +65,5 @@ export function RowsInSteps({ rows, arrivingRef }: { rows: ReactElement[]; arriv
     return () => window.removeEventListener('beforeprint', drawAll);
   }, [waiting]);
 
-  return <>{waiting ? rows.slice(0, drawn) : rows}</>;
+  return <>{waiting ? rows.slice(0, drawn) : rows}{waiting ? more : null}</>;
 }
