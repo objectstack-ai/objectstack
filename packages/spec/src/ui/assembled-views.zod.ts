@@ -63,6 +63,7 @@ import {
   VIEW_METADATA_MEMBERS,
   expandViewContainer,
   isAggregatedViewContainer,
+  type ExpandedViewItem,
   type ViewMetadataBranch,
 } from './view.zod';
 
@@ -218,9 +219,17 @@ export function isViewContainerShaped(item: unknown): boolean {
  *
  * Pure over its input: items are not mutated, and the caller owns any
  * provenance stripping (`_`-prefixed keys) before partitioning.
+ *
+ * `expand` is the import side's expansion of a container under a base name,
+ * {@link expandViewContainer} when absent. A producer whose importer expands
+ * some containers otherwise passes that expansion, so that the two sides agree
+ * on what is derivable: the source loaders take the default flag off a
+ * container that only adds lists to another package's object, which this module
+ * cannot see from the items.
  */
 export function partitionAssembledViewArtifacts(
   items: readonly Record<string, unknown>[],
+  expand: (base: string, container: Record<string, unknown>) => readonly ExpandedViewItem[] = expandViewContainer,
 ): AssembledViewPartition {
   const views: Record<string, unknown>[] = [];
   const rest: Record<string, unknown>[] = [];
@@ -230,14 +239,14 @@ export function partitionAssembledViewArtifacts(
   }
 
   // Expand each travelling container ONCE, exactly as the registration loop
-  // will on import (same helper, same base name), and index by expanded name.
+  // will on import (same expansion, same base name), and index by expanded name.
   const derivable = new Map<string, Record<string, unknown>>();
   for (const container of views) {
     const base = typeof container.name === 'string' && container.name
       ? container.name
       : typeof container.object === 'string' ? container.object : undefined;
     if (!base) continue;
-    for (const expanded of expandViewContainer(base, container)) {
+    for (const expanded of expand(base, container)) {
       derivable.set(expanded.name, comparable(expanded as unknown as Record<string, unknown>));
     }
   }

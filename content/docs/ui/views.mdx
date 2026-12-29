@@ -84,7 +84,11 @@ The container's `list` is the object's default list. On an object of the same pa
 container with no `list` makes its first `listViews` entry the default. On an object of
 another package, such as the platform's `sys_approval_request`, a container with only
 `listViews` adds its lists to the view switcher and names no default: the object still opens
-on its own first list. To make your list the default there, write it as `list`.
+on its own first list. An object that has no list of its own opens on the first added list.
+
+To make your list the default of another package's object, write it as `list` in your app's
+source. A container saved in a running environment never names the default of another
+package's object, with or without `list`.
 
 <Callout type="warn">
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All

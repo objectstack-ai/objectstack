@@ -84,8 +84,8 @@ describe('deriveRelatedLists — the first declared list view is the default (ob
   });
 
   it("a tenant's shared, non-default view item does not take over: the object's own first view still orders the tab", () => {
-    // Served view items merge BEFORE the object's inline views
-    // (`mergeViewsIntoObjects`), each stamped `isDefault`; this one is not the default.
+    // Served view items merge AFTER the object's inline views when none of them is
+    // the default (`mergeViewsIntoObjects`), each stamped `isDefault`.
     const shared = {
       name: 'sys_task.overdue_shared',
       object: 'sys_task',
@@ -94,7 +94,8 @@ describe('deriveRelatedLists — the first declared list view is the default (ob
       config: { type: 'grid', data: { provider: 'object', object: 'sys_task' }, sort: [{ field: 'created_at', order: 'desc' as const }] },
     };
     const [merged] = mergeViewsIntoObjects([sysTask()], [shared]);
-    expect(Object.keys(merged.listViews)[0]).toBe('sys_task.overdue_shared');
+    expect(Object.keys(merged.listViews)[0]).toBe('by_due_date');
+    expect(Object.keys(merged.listViews)).toContain('sys_task.overdue_shared');
     expect(merged.list).toBeUndefined();
     const parent = { ...project, relatedLists: ['sys_task'] };
     expect(deriveRelatedLists(parent, [parent, merged])[0].sort).toEqual([{ field: 'due_at', order: 'asc' }]);

@@ -21,6 +21,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { partitionAssembledViewArtifacts } from '@objectstack/spec';
+import { expandPackagedViewContainer } from '@objectstack/metadata/view-container';
 import { ObjectQL } from './engine';
 
 const PKG = 'com.acme.sales';
@@ -105,5 +106,29 @@ describe('export→import round trip through the declared channels (#5320/#8070)
     const round = (target.registry.listItems<any>('view') ?? []).find((v: any) => v?.name === 'account.hot');
     expect(round.viewKind).toBe('list');
     expect(round.config).toEqual(STANDALONE.config);
+  });
+
+  it('a list added to another package\'s object folds too, and is served once after the import (#45030)', () => {
+    const grid = { type: 'grid', columns: [{ field: 'name' }] };
+    const owner = { id: 'com.acme.platform', name: 'platform', objects: [{ name: 'acme_request', label: 'Request', fields: { name: { type: 'text' } } }] };
+    const container = { object: 'acme_request', listViews: { closed: { label: 'Closed', ...grid }, open: { label: 'Open', ...grid } } };
+    const boot = (app: object): ObjectQL => {
+      const engine = new ObjectQL();
+      engine.registerApp(structuredClone(owner) as any);
+      engine.registerApp({ id: PKG, name: 'sales', ...app } as any);
+      return engine;
+    };
+    const flags = (engine: ObjectQL) => (engine.registry.listItems<any>('view') ?? []).filter(Boolean).map((v: any) => [v.name, v.isDefault === true]).sort();
+    const source = boot({ views: [container] });
+    expect(flags(source)).toEqual([['acme_request', false], ['acme_request.closed', false], ['acme_request.open', false]]);
+
+    const stored = (source.registry.listItems<any>('view') ?? []).filter(Boolean).map(clean);
+    const { views, viewItems, folded } = partitionAssembledViewArtifacts(stored, (base, c) => expandPackagedViewContainer(base, c, false));
+    expect(viewItems).toEqual([]);
+    expect(folded.sort()).toEqual(['acme_request.closed', 'acme_request.open']);
+    expect(flags(boot({ views, viewItems }))).toEqual(flags(source));
+
+    // CONTROL: the spec's own expansion names a default the loader did not file.
+    expect(partitionAssembledViewArtifacts(stored).viewItems.map((v) => v.name)).toEqual(['acme_request.closed']);
   });
 });

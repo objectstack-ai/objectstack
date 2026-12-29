@@ -153,6 +153,8 @@ export function resolveNavObjectNames(
  * @param plugin - The plugin config object
  * @param parentId - The parent package ID (for ownership tracking)
  * @param parentNamespace - The parent package's namespace (for FQN resolution)
+ * @param packageBody - The parent package's body, read for the objects the
+ *   package declares. This plugin alone when the caller has none.
  */
 export function registerPlugin(
   this: Pick<PackageRegistrationHost, 'logger' | '_registry' | 'resolveNavObjectNames' | 'registerMetadataCollections'>,
@@ -160,6 +162,7 @@ export function registerPlugin(
   parentId: string,
   parentNamespace?: string,
   parentVersion?: string,
+  packageBody: unknown = plugin,
 ) {
     // `parentVersion` is the owning package's version, stamped like `parentId`.
     const pluginName = plugin.name || plugin.id || 'unnamed';
@@ -227,5 +230,5 @@ export function registerPlugin(
     // list is no longer copied here to be patched one name at a time; the
     // aggregated-view expansion, #7163, for why the loop BODY is no longer
     // copied here either).
-    this.registerMetadataCollections(plugin, ownerId, 'nested plugin', parentVersion);
+    this.registerMetadataCollections(plugin, ownerId, 'nested plugin', parentVersion, packageBody);
 }

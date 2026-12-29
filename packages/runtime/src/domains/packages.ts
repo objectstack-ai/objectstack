@@ -19,6 +19,9 @@ import { FIELD_FILE_SERVICE, type IFieldFileService } from '@objectstack/spec/co
 // ViewItems, flattened overlays, edited expanded items) travels under the
 // declared `viewItems:` channel the registration loop ingests.
 import { ASSEMBLED_VIEW_ITEMS_KEY, partitionAssembledViewArtifacts } from '@objectstack/spec/ui';
+// The rule the source loaders expand a package's containers by, so that the
+// export folds what an import of it will expand again (#45030).
+import { deriveViewContainerObject, expandPackagedViewContainer, packageBodyDeclaresObject } from '@objectstack/metadata/view-container';
 import {
     shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
 } from '@objectstack/core';
@@ -5800,7 +5803,12 @@ context: HttpProtocolContext,
         // loop's own expansion recreates them); the rest — standalone
         // ViewItems, overlays, edited expansions — go to `viewItems:`.
         if (plural === 'views') {
-            const { views, viewItems } = partitionAssembledViewArtifacts(items.map(clean));
+            // A container filed under another name than its object's comes from
+            // the runtime door, which names its lists itself: judged as before.
+            const ownsObject = (object: string): boolean => packageBodyDeclaresObject(pkg?.manifest, object)
+                || registry?.getObjectOwner?.(object)?.packageId === packageId;
+            const { views, viewItems } = partitionAssembledViewArtifacts(items.map(clean), (base, container) =>
+                expandPackagedViewContainer(base, container, deriveViewContainerObject(container) !== base || ownsObject(base)));
             if (views.length > 0) manifest[plural] = views;
             if (viewItems.length > 0) manifest[ASSEMBLED_VIEW_ITEMS_KEY] = viewItems;
             total += views.length + viewItems.length;

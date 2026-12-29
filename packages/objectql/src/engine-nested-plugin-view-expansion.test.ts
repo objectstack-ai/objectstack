@@ -324,4 +324,12 @@ describe('the default list a package names on an object (#45030)', () => {
     expect(defaults({ id: OWNER, name: 'platform', views: [lists()], plugins: [{ name: 'nested', objects: [structuredClone(request)] }] }))
       .toEqual(['acme_request.closed']);
   });
+
+  it('two nested plugins of one package, in either order', () => {
+    const objects = { name: 'objects', objects: [structuredClone(request)] };
+    const views = { name: 'views', views: [lists()] };
+    const nested = (...plugins: object[]) => ({ id: OWNER, name: 'platform', plugins });
+    expect(defaults(nested(objects, views))).toEqual(['acme_request.closed']);
+    expect(defaults(nested(structuredClone(views), structuredClone(objects)))).toEqual(['acme_request.closed']);
+  });
 });

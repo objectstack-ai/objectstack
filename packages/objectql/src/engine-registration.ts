@@ -540,7 +540,7 @@ export class RegistrationFacet {
               if (plugin && typeof plugin === 'object') {
                   const pluginName = plugin.name || plugin.id || 'unnamed-plugin';
                   this.logger.debug('Registering nested plugin', { pluginName, parentId: id });
-                  this.registerPlugin(plugin, id, namespace, version);
+                  this.registerPlugin(plugin, id, namespace, version, manifest);
               }
           }
       }
@@ -587,14 +587,14 @@ export class RegistrationFacet {
    * @param source   The manifest or nested-plugin config to read collections from.
    * @param ownerId  The owning package id — stamped as ADR-0010 provenance.
    * @param sourceLabel Human-readable source name for the `debug` line.
+   * @param packageBody The whole package body, when `source` is a nested plugin of it.
    */
-  static registerMetadataCollections(this: Pick<RegistrationHost, '_registry' | 'logger'>, source: any, ownerId: string, sourceLabel: string, ownerVersion?: string) {
+  static registerMetadataCollections(this: Pick<RegistrationHost, '_registry' | 'logger'>, source: any, ownerId: string, sourceLabel: string, ownerVersion?: string, packageBody: unknown = source) {
       // `ownerVersion` is the owning package's version, stamped like `ownerId`.
-      // The package's own object: this source declares it, or it already
-      // registered under this id (the parent's, for a nested plugin). Another
-      // package's object is not this one's whether or not it has loaded yet.
-      const ownsObject = (object: string): boolean => packageBodyDeclaresObject(source, object)
-          || this._registry.getObjectOwner(object)?.packageId === ownerId;
+      // The package's own object is one its whole body declares, read from the
+      // body and not from what has registered so far: the answer is the same in
+      // whatever order the packages, or the plugins of one, load.
+      const ownsObject = (object: string): boolean => packageBodyDeclaresObject(packageBody, object);
       for (const key of METADATA_ARRAY_KEYS) {
           const items = (source as any)?.[key];
           if (!Array.isArray(items) || items.length === 0) continue;
