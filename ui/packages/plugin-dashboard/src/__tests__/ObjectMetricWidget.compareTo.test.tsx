@@ -228,4 +228,17 @@ describe('ObjectMetricWidget — a window that is not written with date words', 
     expect(src.aggregate).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/vs previous/i)).not.toBeInTheDocument();
   });
+  // The server counts `> 2026-03-01` from the first moment of 1 March on a datetime, and from 2 March on a date.
+  it.each([
+    ['datetime', { $gt: '2026-02-01', $lte: '2026-02-28' }, 'vs previous month'],
+    ['date', { $gt: '2026-01-30', $lte: '2026-03-01' }, 'vs previous period'],
+  ])('$gt with a bare day on a %s field compares with the days just before (objectstack#46033)', async (type, expected, label) => {
+    const src = {
+      getObjectSchema: vi.fn(async () => ({ name: 'deal', fields: { amount: { type: 'number' }, close_date: { type } } })),
+      aggregate: vi.fn(async (_object: string, q: any) => [{ amount_sum: q.filter.close_date.$gt === '2026-03-01' ? 120 : 100 }]),
+    };
+    tile({ close_date: { $gt: '2026-03-01', $lte: '2026-03-31' } }, src);
+    expect(await screen.findByText(label)).toBeInTheDocument();
+    expect(src.aggregate.mock.calls.map((c: any[]) => c[1].filter.close_date)).toEqual([{ $gt: '2026-03-01', $lte: '2026-03-31' }, expected]);
+  });
 });

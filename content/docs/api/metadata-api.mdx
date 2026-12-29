@@ -86,14 +86,15 @@ package's row. Only the platform's own writes keep a named exemption: customizin
 item a kernel package ships, the external-datasource import, the stored-metadata
 migrations, and platform registration at boot.
 
-**The organization customization package takes positions, permission sets, views and object extensions only**.
+**The organization customization package takes positions, permission sets, views, object extensions and translations of Users and Organizations only**.
 `com.objectstack.organization-customization` is the deployment's one package for the
-positions and permission sets an administrator creates, and for shared views and added
-fields of the platform's own objects (its ensure door,
+positions and permission sets an administrator creates, for shared views and added
+fields of the platform's own objects, and for the translations of Users and Organizations (its ensure door,
 `POST /packages/ensure-organization-customization`, is under Package Management below). A
 save, draft save or publish of any other type into it is refused
 `422 WRITABLE_PACKAGE_REQUIRED`, and the sentence names the types it takes; nothing is
-written. The same refusal answers a move-in of another type
+written. A `translation` is taken when it names no object but `sys_user` and `sys_organization`, under
+`objects`: with any other object or group in it, it is refused the same way, and the sentence names those keys. The same refusal answers a move-in of another type
 (`POST /packages/:id/move-in`, which then moves nothing) and an item rollback
 (`POST /meta/:type/:name/rollback`) into it. A commit revert
 (`POST /packages/:id/commits/:commitId/revert`, and `POST /packages/:id/rollback`, which
@@ -245,7 +246,8 @@ reason once a start has refused it, and `DELETE /packages/:id` removes it.
 Ensure the deployment's organization customization package (SDK:
 `client.packages.ensureOrganizationCustomization()`): the one package per deployment,
 never one per organization, that holds the positions and permission sets an administrator
-creates, and shared views of the platform's own objects. Its id is `com.objectstack.organization-customization`, its namespace
+creates, shared views and added fields of the platform's own objects, and the
+translations of Users and Organizations. Its id is `com.objectstack.organization-customization`, its namespace
 `org_customization` and its name `Organization customization`, all fixed by the platform.
 The call answers the package, creating it when absent: `201` with `created: true` when this
 call created it, `200` with `created: false` when it was already installed, returned
@@ -260,7 +262,7 @@ may call it.
 
 Its row on `GET /packages` and `GET /packages/:id` serves `writable: true`,
 `disableable: false`, `uninstallable: false` and
-`admittedTypes: ["position", "permission", "view", "object_extension"]`, the types it takes;
+`admittedTypes: ["position", "permission", "view", "object_extension", "translation"]`, the types it takes;
 no other row carries `admittedTypes`. A [syncable package's](/docs/deployment/syncable-packages)
 row serves `syncedTypes`, the types `os pull` and `os push` carry; the server refuses no other
 type there, and both commands stop on one. Read those verdicts from the row, never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never

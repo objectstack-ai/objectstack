@@ -4321,15 +4321,15 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** Whether a read of `object` may plan its relation condition on `target` as a semi-join (`relation-semi-join.ts`). */
-  private relationSemiJoinServes(object: string, target: string): boolean {
+  private relationSemiJoinServes(object: string, target: string, plansFind?: boolean): boolean {
     const host: ThisParameterType<typeof relationSemiJoinServes> = {
       uncomposableReadableIdsParent: (...a) => this.uncomposableReadableIdsParent(...a),
-      hasHooksFor: (...a) => this.hasHooksFor(...a),
+      hasHooksFor: (...a) => this.hasHooksFor(...a), afterFindHooks: () => this.hooks.get('afterFind'),
       getDriver: (...a) => this.getDriver(...a),
       getObjectSchema: (name) => this._registry.getObject(name),
       resolveEnginePosture: () => this.resolveEnginePosture(),
     };
-    return relationSemiJoinServes.call(host, object, target);
+    return relationSemiJoinServes.call(host, object, target, plansFind);
   }
 
   private withResolvedWhere<T extends { where?: unknown; context?: ExecutionContext } | undefined>(

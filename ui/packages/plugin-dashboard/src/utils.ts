@@ -137,6 +137,7 @@ export {
   compareToTrendLabelKey,
   COMPARE_PERIOD_LABELS,
   type CompareToConfig,
+  type CompareToFields,
 } from '@object-ui/core';
 
 /**

@@ -336,6 +336,21 @@ describe('the crumbs fold from the left when the left group is too narrow (objec
     expect(crumbTexts()).toEqual(THREE);
   });
 
+  it('one segment: never a `⋯`, and the chip only where it has room beside it (objectstack#46632)', () => {
+    // The pill (120) + the chip (64) + the crumb (160) need 344.
+    groupWidth = 344;
+    render(<Harness labels={['Pipeline by Region']} />);
+    expect(screen.getByTestId('harness-pill').nextElementSibling).toBe(screen.getByTestId(BADGE));
+
+    resizeGroup(343);
+    expect(screen.queryByTestId(BADGE)).toBeNull();
+    expect(screen.queryByTestId(FOLD)).toBeNull();
+    expect(crumbTexts()).toEqual(['Pipeline by Region']);
+
+    resizeGroup(344);
+    expect(screen.getByTestId(BADGE)).toBeInTheDocument();
+  });
+
   it('a group not laid out yet (no width) keeps every crumb', () => {
     groupWidth = 0;
     render(<Harness labels={THREE} />);

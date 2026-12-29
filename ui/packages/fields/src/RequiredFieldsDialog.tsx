@@ -80,9 +80,10 @@ import {
   declaredUserMessage,
   extractFieldErrors,
   extractWriteErrorMessage,
+  serverFaultMessage,
   notExecutedSaveMessage,
 } from '@object-ui/react';
-import { useObjectTranslation } from '@object-ui/i18n';
+import { useObjectTranslation, type TranslateFn } from '@object-ui/i18n';
 import { isMissingForRequired, missingRequiredParts } from '@object-ui/core';
 import { FieldEditWidget } from './FieldEditWidget.js';
 import type { RequiredWhenPromptField } from './requiredWhenPrompt.js';
@@ -142,11 +143,11 @@ export interface RequiredFieldsDialogProps {
 }
 
 /** The reasons a rejected submit carries: per field, and the rest. */
-function refusalOf(err: unknown): { entries: Array<{ field: string; message: string }>; fallback: string | null } {
+function refusalOf(err: unknown, t: TranslateFn): { entries: Array<{ field: string; message: string }>; fallback: string | null } {
   const entries = (extractFieldErrors(err) ?? [])
     .filter((e) => typeof e.message === 'string' && e.message.length > 0)
     .map((e) => ({ field: e.field, message: e.message as string }));
-  return { entries, fallback: entries.length > 0 ? null : declaredUserMessage(err) ?? extractWriteErrorMessage(err) ?? null };
+  return { entries, fallback: entries.length > 0 ? null : declaredUserMessage(err) ?? serverFaultMessage(err, t) ?? extractWriteErrorMessage(err) ?? null };
 }
 
 /** The parts an address field requires; `undefined` on any other field. */
@@ -218,7 +219,7 @@ export function RequiredFieldsDialog({
     // (objectstack#43218): the values stay, and the foot says so as a warning.
     const starting = notExecutedSaveMessage(err, t, { button: submitLabel });
     setNotExecuted(starting !== null);
-    const { entries, fallback } = starting !== null ? { entries: [], fallback: starting } : refusalOf(err);
+    const { entries, fallback } = starting !== null ? { entries: [], fallback: starting } : refusalOf(err, t);
     const byField: Record<string, string> = {};
     const added: RequiredFieldsDialogField[] = [];
     const lines: string[] = [];

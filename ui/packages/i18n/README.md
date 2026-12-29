@@ -570,8 +570,11 @@ entry once it has landed.
 `connectorConnections.*` (Setup's Connector connections page),
 `publicFormsSetup.*` (Setup's Public forms page), `mobileApp.*` (the account
 app's Mobile App page), `notificationSettings.*` and `slackLink.*` (its
-Notification Settings page) and `slackSetup.*` (Setup's Slack page) are each read
-by one page. They live together in
+Notification Settings page), `slackSetup.*` (Setup's Slack page),
+`connectorCredentials.*` (Setup's Connector credentials page and the credential
+step after a marketplace install) and `recycleBin.page.*` (Setup's Recycle bin
+page) are each read by a page or two that no first load draws. They live together
+in
 [`src/namespaces/settings-pages/`](./src/namespaces/settings-pages/index.ts),
 reached through the `@object-ui/i18n/namespaces/settings-pages` subpath, shaped
 and gated like `organization`: `useSettingsPagesNamespace()`, with app-shell's

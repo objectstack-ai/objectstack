@@ -20,6 +20,8 @@
  * - `backfill` — reaches the protocol as sent, and a body the schema refuses
  *   is refused by the protocol's shape judgement `400 VALIDATION_ERROR`
  *   before anything is published (the real protocol, below);
+ * - `items` — the same: as sent, and judged by the protocol
+ *   (`packages-publish-drafts-items.integration.test.ts`);
  * - `actor` — never reaches `publishPackageDrafts`: the publisher is the
  *   authenticated caller. That is why the schema strips unknown keys instead
  *   of refusing them: the SDK's deprecated `opts.actor` keeps working.
@@ -123,6 +125,8 @@ describe('publish-drafts request body conforms to PublishPackageDraftsRequestSch
             { backfill: [{ object: 'crm_account', field: 'is_key' }] },
             { message: 'Add the key-account flag', backfill: [{ object: 'crm_account', field: 'is_key' }] },
             { message: '', backfill: [] },
+            { items: [{ type: 'view', name: 'notes_open' }] },
+            { message: 'n', items: [{ type: 'view', name: 'notes_open', draftVersion: 'sha256:aa11', parentVersion: null }] },
         ];
         for (const body of bodies) {
             const parsed = PublishPackageDraftsRequestSchema.parse(body);

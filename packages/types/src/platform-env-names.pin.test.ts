@@ -98,6 +98,12 @@ const VARIABLE_READS = /\benv(?:\?\.)?\[\s*([A-Za-z_]\w*)\s*\]/g;
 
 const read = (path: string) => readFileSync(join(REPO_ROOT, path), 'utf8');
 
+/**
+ * The limit of each case that calls `sources`. Every call greps the whole of `packages/`, which on
+ * a cold disk or a busy runner outlasts vitest's 5 s default: that default is a limit for a unit.
+ */
+const SCAN_TIMEOUT_MS = 60_000;
+
 /** The authored `.ts` sources that match `pattern`; test files, test packages and the example apps left out. */
 const sources = (pattern: string) => execFileSync(
   'git', ['grep', '--files-with-matches', '-z', '--untracked', '--text', '-E', '-e', pattern, '--', ':(glob)packages/**/*.ts'],
@@ -170,7 +176,7 @@ describe('the environment names the platform reads', () => {
     ).toEqual([...PLATFORM_ENV_OLDER_NAMES.filter((name) => !(name in READ_BY_A_LIBRARY)), ...Object.keys(LEFT_OPEN)].sort());
     expect(PLATFORM_ENV_OLDER_NAMES, 'read by a client library').toEqual(expect.arrayContaining(Object.keys(READ_BY_A_LIBRARY)));
     expect([...readBy.keys()].filter((name) => /^(?:OS|OBJECTSTACK)_/.test(name) && !isPlatformEnvName(name))).toEqual([]);
-  }, 60_000);
+  }, SCAN_TIMEOUT_MS);
 
   it('are found in each spelling a source reads them by', () => {
     const reads = (code: string, exported?: Exported) => namesRead({ code: maskComments(code), pkg: 'here' }, exported);
@@ -209,5 +215,5 @@ describe('a push credential\'s reference', () => {
     expect(naming('envPushCredentialResolver')).toEqual([]);
     expect(naming('PushServicePlugin')).toEqual(['packages/core/src/capability-providers.ts']);
     expect(naming('resolvePushCapabilityArg')).toEqual(['packages/core/src/capability-composition.ts']);
-  });
+  }, SCAN_TIMEOUT_MS);
 });
