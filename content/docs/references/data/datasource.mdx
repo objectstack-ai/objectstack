@@ -63,9 +63,9 @@ const result = DatasourceSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **enabled** | `boolean` | optional (default: `false`) | Enable SSL/TLS for database connection |
 | **rejectUnauthorized** | `boolean` | optional (default: `true`) | Reject connections with invalid/self-signed certificates |
-| **ca** | `string` | optional | CA certificate (PEM format or path to file) |
-| **cert** | `string` | optional | Client certificate (PEM format or path to file) |
-| **key** | `string` | optional | Client private key (PEM format or path to file) |
+| **ca** | `string` | optional | CA certificate, as PEM text (paste the content of the file; a file path is refused) |
+| **cert** | `string` | optional | Client certificate, as PEM text (paste the content of the file; a file path is refused) |
+| **key** | `string` | optional | Client private key, as PEM text (paste the content of the file; a file path is refused) |
 
 ### Nested Shape: `Datasource.external`
 

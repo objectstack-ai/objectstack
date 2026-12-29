@@ -4,8 +4,9 @@
  * SharingTranslations — i18n bundle owned by this plugin (ADR-0029 D8).
  *
  * Object label/field/view/action translations for the sys_* objects this
- * plugin owns, plus the `pages` entry of the record page it ships and the name
- * of the job it schedules (`./job-names.ts`). Loaded at runtime via the
+ * plugin owns, plus the `pages` entry of the record page it ships, the name of
+ * the job it schedules (`./job-names.ts`) and what the sharing-rule form says
+ * where a rule cannot take the unit from the record (`./record-unit-form.ts`). Loaded at runtime via the
  * plugin's `kernel:ready` hook (`i18n.loadTranslations`).
  * Regenerate the `objects` bundles with `os i18n extract` against
  * `scripts/i18n-extract.config.ts`; the `pages` entry is hand-authored in
@@ -35,8 +36,9 @@ import { ptBRGeneratedSourceHashes } from './pt-BR.source-hashes.generated.js';
 import { ruGeneratedSourceHashes } from './ru.source-hashes.generated.js';
 import { deGeneratedSourceHashes } from './de.source-hashes.generated.js';
 import { koGeneratedSourceHashes } from './ko.source-hashes.generated.js';
-import { sharingPageTranslations, sharingPageSourceHashes } from './pages.js';
+import { sharingPageTranslations, sharingPageSourceHashes, type SharingLocale } from './pages.js';
 import { sharingJobNames } from './job-names.js';
+import { recordUnitFormMessages } from './record-unit-form.js';
 
 /**
  * ## The provenance companions are READ here, not merely recorded
@@ -66,48 +68,50 @@ import { sharingJobNames } from './job-names.js';
  * superseded draft is the bug; `check:i18n-stale-fill`'s UNSERVED PROVENANCE
  * verdict fails the build if a committed companion stops being consulted here.
  */
-const enSource: TranslationData = { objects: enObjects, pages: sharingPageTranslations.en, messages: sharingJobNames.en };
+const messagesOf = (locale: SharingLocale) => ({ ...sharingJobNames[locale], ...recordUnitFormMessages[locale] });
+
+const enSource: TranslationData = { objects: enObjects, pages: sharingPageTranslations.en, messages: messagesOf('en') };
 
 export const SharingTranslations: TranslationBundle = {
   en: enSource,
   'zh-CN': withSourceFallback(
-    { objects: zhCNObjects, pages: sharingPageTranslations['zh-CN'], messages: sharingJobNames['zh-CN'] },
+    { objects: zhCNObjects, pages: sharingPageTranslations['zh-CN'], messages: messagesOf('zh-CN') },
     enSource, sharingPageSourceHashes['zh-CN'], zhCNGeneratedSourceHashes,
   ),
   'ja-JP': withSourceFallback(
-    { objects: jaJPObjects, pages: sharingPageTranslations['ja-JP'], messages: sharingJobNames['ja-JP'] },
+    { objects: jaJPObjects, pages: sharingPageTranslations['ja-JP'], messages: messagesOf('ja-JP') },
     enSource, sharingPageSourceHashes['ja-JP'], jaJPGeneratedSourceHashes,
   ),
   'es-ES': withSourceFallback(
-    { objects: esESObjects, pages: sharingPageTranslations['es-ES'], messages: sharingJobNames['es-ES'] },
+    { objects: esESObjects, pages: sharingPageTranslations['es-ES'], messages: messagesOf('es-ES') },
     enSource, sharingPageSourceHashes['es-ES'], esESGeneratedSourceHashes,
   ),
   'zh-Hant': withSourceFallback(
-    { objects: zhHantObjects, pages: sharingPageTranslations['zh-Hant'], messages: sharingJobNames['zh-Hant'] },
+    { objects: zhHantObjects, pages: sharingPageTranslations['zh-Hant'], messages: messagesOf('zh-Hant') },
     enSource, sharingPageSourceHashes['zh-Hant'], zhHantGeneratedSourceHashes,
   ),
   'ar': withSourceFallback(
-    { objects: arObjects, pages: sharingPageTranslations['ar'], messages: sharingJobNames['ar'] },
+    { objects: arObjects, pages: sharingPageTranslations['ar'], messages: messagesOf('ar') },
     enSource, sharingPageSourceHashes['ar'], arGeneratedSourceHashes,
   ),
   'fr': withSourceFallback(
-    { objects: frObjects, pages: sharingPageTranslations['fr'], messages: sharingJobNames['fr'] },
+    { objects: frObjects, pages: sharingPageTranslations['fr'], messages: messagesOf('fr') },
     enSource, sharingPageSourceHashes['fr'], frGeneratedSourceHashes,
   ),
   'pt-BR': withSourceFallback(
-    { objects: ptBRObjects, pages: sharingPageTranslations['pt-BR'], messages: sharingJobNames['pt-BR'] },
+    { objects: ptBRObjects, pages: sharingPageTranslations['pt-BR'], messages: messagesOf('pt-BR') },
     enSource, sharingPageSourceHashes['pt-BR'], ptBRGeneratedSourceHashes,
   ),
   'ru': withSourceFallback(
-    { objects: ruObjects, pages: sharingPageTranslations['ru'], messages: sharingJobNames['ru'] },
+    { objects: ruObjects, pages: sharingPageTranslations['ru'], messages: messagesOf('ru') },
     enSource, sharingPageSourceHashes['ru'], ruGeneratedSourceHashes,
   ),
   'de': withSourceFallback(
-    { objects: deObjects, pages: sharingPageTranslations['de'], messages: sharingJobNames['de'] },
+    { objects: deObjects, pages: sharingPageTranslations['de'], messages: messagesOf('de') },
     enSource, sharingPageSourceHashes['de'], deGeneratedSourceHashes,
   ),
   'ko': withSourceFallback(
-    { objects: koObjects, pages: sharingPageTranslations['ko'], messages: sharingJobNames['ko'] },
+    { objects: koObjects, pages: sharingPageTranslations['ko'], messages: messagesOf('ko') },
     enSource, sharingPageSourceHashes['ko'], koGeneratedSourceHashes,
   ),
 };

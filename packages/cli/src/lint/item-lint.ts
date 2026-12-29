@@ -91,6 +91,7 @@ import {
 } from '@objectstack/lint';
 import { lowerCallables } from '../utils/lower-callables.js';
 import { stackFilterJudge } from '../utils/authoring-filter-judge.js';
+import { engineSummaryReadRefusal } from '../utils/authoring-summary-judge.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -357,6 +358,7 @@ export function judgeItemAlone(item: AnyRec, type: string, stackKey: string): It
         reads.resolved.add('objects');
         return judge(...args);
       }) as AuthoringRuleContext['judgeFilter'],
+      summaryReadRefusal: engineSummaryReadRefusal,
     };
     return { findings: run(reads.stack, ctx), resolved: reads.resolved, walked: reads.walked };
   };
@@ -375,7 +377,11 @@ export function judgeItemAlone(item: AnyRec, type: string, stackKey: string): It
     }
     if (resolved.has(stackKey)) {
       const beside = besideOf(tier);
-      const besideFindings = run(beside, { loweredHookRefs, judgeFilter: stackFilterJudge(beside) });
+      const besideFindings = run(beside, {
+        loweredHookRefs,
+        judgeFilter: stackFilterJudge(beside),
+        summaryReadRefusal: engineSummaryReadRefusal,
+      });
       const item = (tier[stackKey] as AnyRec[])[0];
       if (!sameVerdictOnItem(unitFindings, besideFindings, item, stackKey)) {
         return { kind: 'not-judged', needs: { reads: [stackKey], otherItems: true } };

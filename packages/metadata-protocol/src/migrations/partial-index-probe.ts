@@ -309,6 +309,40 @@ function indexFailureText(error: unknown): string {
 }
 
 /**
+ * Was the statement refused because an index of that NAME already exists?
+ *
+ * Several processes that start at the same moment all build under one probe
+ * name, and the later ones meet the first one's index. `isUniqueViolationError`
+ * claims that refusal, because its wording says "duplicate key" as well, and
+ * the report then says that existing rows repeat when none do. Two forms:
+ *
+ * - MySQL and MariaDB, `Duplicate key name 'idx'` (ER_DUP_KEYNAME, 1061). A
+ *   repeated row is `Duplicate entry '…' for key '…'` (ER_DUP_ENTRY, 1062), and
+ *   its entry is a stored value that can hold any words, these included, so a
+ *   text with that opening is never read as a taken name.
+ * - PostgreSQL, where `CREATE INDEX IF NOT EXISTS` run twice at once collides
+ *   in the catalog's own unique index: `duplicate key value violates unique
+ *   constraint "pg_class_relname_nsp_index"` (23505, the code of a repeated
+ *   row). A repeated row names the index being built instead.
+ *
+ * Read down `cause` to the depth both arms of {@link classifyIndexFailure} read.
+ */
+function isIndexNameTaken(error: unknown, depth: number): boolean {
+    if (error === null || error === undefined || depth > MAX_CAUSE_DEPTH) return false;
+    if (typeof error !== 'object') return saysIndexNameTaken(String(error));
+    const err = error as { code?: unknown; errno?: unknown; message?: unknown; cause?: unknown };
+    if (err.code === 'ER_DUP_KEYNAME' || err.code === 1061 || err.errno === 1061) return true;
+    if (err.code === 'ER_DUP_ENTRY' || err.code === 1062 || err.errno === 1062) return false;
+    if (typeof err.message === 'string' && saysIndexNameTaken(err.message)) return true;
+    return isIndexNameTaken(err.cause, depth + 1);
+}
+
+function saysIndexNameTaken(text: string): boolean {
+    if (/duplicate entry/i.test(text)) return false;
+    return /duplicate key name '|unique constraint "pg_class_relname_nsp_index"/i.test(text);
+}
+
+/**
  * Classify a failed `CREATE UNIQUE INDEX`, from the thrown ERROR (#6699).
  *
  * ## The two arms, and why the order is load-bearing
@@ -323,6 +357,10 @@ function indexFailureText(error: unknown): string {
  * split: no partial indexes at all, and (before 8.0.13 / on MariaDB) no
  * functional key parts for `COALESCE` parts. Both leave the same outcome — the
  * previous index stays — so one verdict is enough.
+ *
+ * An index NAME that is already taken is neither ({@link isIndexNameTaken}): no
+ * row repeats, and the dialect can build the index. It is `failed`, whose report
+ * names no rows and carries the refusal.
  *
  * ## Why the first arm is not this module's own regex any more
  *
@@ -372,7 +410,7 @@ function indexFailureText(error: unknown): string {
  * dialect answer too when a wrapper holds the useless half.
  */
 export function classifyIndexFailure(error: unknown): PartialIndexStatus {
-    if (isUniqueViolationError(error)) {
+    if (isUniqueViolationError(error) && !isIndexNameTaken(error, 0)) {
         return 'conflict';
     }
     if (/partial|where clause|near "where"|near 'where'|functional|syntax/i.test(indexFailureText(error))) {

@@ -44,7 +44,8 @@
  * the timeout) is recorded and answered from the record on the next request,
  * so a file that always fails does not occupy the converter every time it is
  * opened. Only failures that are the document's own are recorded: a 400 or a
- * 500 from the converter, a non-PDF answer, and this side's own timeout under
+ * 500 from the converter, a non-PDF answer, bytes that are not an Office
+ * document (found before anything is sent), and this side's own timeout under
  * the conditions below. A converter that is busy (its 503) or unreachable is
  * NOT recorded: that is the converter's state at this moment, not the file's,
  * and recording it would leave a good file unpreviewable until the converter
@@ -98,6 +99,7 @@ import { deletePreviewCopy } from './file-byte-delete.js';
 import type { FileRecord, StorageMetadataStore } from './metadata-store.js';
 import {
   convertToPdf,
+  looksLikeOfficeFile,
   PREVIEWABLE_EXTENSIONS,
   previewableTypeOf,
   previewRecipe,
@@ -521,6 +523,11 @@ export function createPreviewDoor(deps: PreviewDoorDeps): PreviewDoor {
       if (source.length > c.maxSourceBytes) {
         outcome = 'refused: source too large';
         return await refuse('PREVIEW_SOURCE_TOO_LARGE', false);
+      }
+      // objectstack#46959 — the converter would print bytes it does not know as text.
+      if (!looksLikeOfficeFile(source, type)) {
+        outcome = 'failed: not an Office file, nothing sent';
+        return await refuse('PREVIEW_CONVERSION_FAILED', true);
       }
       // objectstack#42573 — an OOXML workbook (.xlsx, .xlsm, .xltx) goes to the converter cut to its first rows;
       // the original is sent whenever the cut does not apply or does not understand it.

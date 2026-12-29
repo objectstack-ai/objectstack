@@ -64,6 +64,7 @@
  */
 
 import type { GetRecordFieldAccessResponse } from '../api/protocol.zod.js';
+import type { RecordPageReadBasis } from '../api/record-page.zod.js';
 import type { FilterCondition } from '../data/filter.zod.js';
 import type { ExecutionContext } from '../kernel/execution-context.zod.js';
 import type { CompanyCoverageRequest } from '../security/company-coverage.zod.js';
@@ -1399,6 +1400,27 @@ export interface ISecurityService {
   ): Promise<GetRecordFieldAccessResponse | null | undefined>;
 
   /**
+   * [#46763] What lets `context` read a record it reads: `'own'` for a right of
+   * its own (ownership, a share, a rule, its position), whatever else lets it
+   * read the record too, and `'approval_step'` where only a pending approval
+   * step that waits on it does. The page of such a record offers no write.
+   *
+   * **The write doors' own read, ⛔ never a second evaluator.** The answer is
+   * the caller's by-id read asked on a write's behalf, where the pending
+   * approver's read stands down: the same read those doors refuse such a
+   * caller by, so the two cannot differ.
+   *
+   * **It answers how, not whether.** Ask it about a record the caller has just
+   * read. For any other record the answer says nothing: it is not evidence
+   * that the record exists. A store fault rejects.
+   *
+   * **OPTIONAL, and absence is a defined state.** A consumer feature-detects
+   * (`typeof svc.getRecordReadBasis === 'function'`) and, with no answer,
+   * withholds nothing: the doors refuse as before.
+   */
+  getRecordReadBasis?(object: string, recordId: string, context?: SecurityContext): Promise<RecordPageReadBasis>;
+
+  /**
    * The effective permission-set NAMES for `context` — positions expanded and
    * the additive baseline applied, i.e. the same set the middleware enforces
    * with. The primitive for evaluating a permission-set-gated audience without
@@ -1757,6 +1779,50 @@ export interface ISecurityService {
    * implementation legal without making its absence a hole.
    */
   canReadObject?(object: string, context?: SecurityContext, question?: { readonly byGrant?: boolean }): Promise<boolean>;
+
+  /**
+   * Whether `context` reads EVERY record of `object` that the organization wall
+   * leaves them: the question after {@link canReadObject}, for a door that acts
+   * on all records of an object on one person's word (a subscription that sends
+   * them, for example).
+   *
+   * {@link getReadFilter} cannot answer it. On a deployment with an
+   * organization wall its filter is never empty, and the filter does not say
+   * whether the wall wrote it or a rule that keeps records back.
+   * ⛔ Never read the answer off the shape of that filter.
+   *
+   * `true` only when all of these hold:
+   *   - the object-level read is granted ({@link canReadObject} asked `byGrant`);
+   *   - the organization wall does not deny the caller;
+   *   - no row rule narrows the read: no permission set's, and not the object's
+   *     own default row scope;
+   *   - record sharing narrows nothing;
+   *   - no middleware is registered for the object by name
+   *     (`IObjectQLEngine.hasObjectMiddleware`). Such an object narrows its
+   *     reads by a rule of its own, which this member cannot know, so it answers
+   *     `false`, also where the engine cannot say. The one exception is a
+   *     platform administrator, by the test that lets one cross the
+   *     organization wall. A `beforeFind` / `afterFind` hook that names the
+   *     object is not counted: the engine has no answer about hooks to give, so
+   *     an object whose records only such a hook keeps back is answered as if
+   *     nothing did;
+   *   - for a `controlled_by_parent` object, the same answer for its master, up
+   *     the chain. A chain that turns in a circle answers `false`.
+   *
+   * An on-behalf-of caller is asked for both principals. A system context
+   * answers `true`. It is an answer about the rules in force, never about the
+   * records that exist today, and it says nothing about FIELDS. For the fields
+   * the caller reads in full, ask {@link getQueryableFields}:
+   * {@link getReadableFields} also names a field the caller sees masked.
+   *
+   * **Fails CLOSED and never throws**: every unknown is `false`.
+   *
+   * **OPTIONAL, and absence is a defined state.** A security service that
+   * predates this method omits it, and a consumer feature-detects
+   * (`typeof svc.canReadEveryRecord === 'function'`). ⛔ Absence is "cannot be
+   * decided", never "yes".
+   */
+  canReadEveryRecord?(object: string, context?: SecurityContext): Promise<boolean>;
 
   /**
    * Whether `context` may CREATE (`'insert'`) or UPDATE (`'update'`) records

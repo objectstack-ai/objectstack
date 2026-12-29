@@ -218,6 +218,26 @@ describe('probe-first partial index replacement (#6418)', () => {
         ).toBe('conflict');
     });
 
+    // Each text and code as MySQL 8.0.46 and PostgreSQL 16.16 answered it to processes that built one probe index at once.
+    it.each([
+        ['MySQL, by code', Object.assign(new Error('refused'), { code: 'ER_DUP_KEYNAME', errno: 1061 })],
+        ['MySQL, by text alone', "Duplicate key name 'idx_t_k_probe'"],
+        ['MySQL, wrapped', Object.assign(new Error('the database refused to run a raw statement'), {
+            cause: Object.assign(new Error("CREATE UNIQUE INDEX … - Duplicate key name 'idx_t_k_probe'"), { code: 'ER_DUP_KEYNAME', errno: 1061 }),
+        })],
+        ['PostgreSQL', Object.assign(new Error('duplicate key value violates unique constraint "pg_class_relname_nsp_index"'), { code: '23505' })],
+    ])('an index name that is already taken is no conflict: %s', (_label, error) => {
+        expect(classifyIndexFailure(error)).toBe('failed');
+    });
+
+    it.each([
+        ['a stored value with those words, by code', Object.assign(new Error("Duplicate entry 'Duplicate key name 'x'' for key 't.u'"), { code: 'ER_DUP_ENTRY', errno: 1062 })],
+        ['a stored value with those words, by text alone', "Duplicate entry 'Duplicate key name 'x'' for key 't.u'"],
+        ['PostgreSQL, the index being built', Object.assign(new Error('could not create unique index "idx_t_k_probe"'), { code: '23505' })],
+    ])('CONTROL a repeated row is still a conflict: %s', (_label, error) => {
+        expect(classifyIndexFailure(error)).toBe('conflict');
+    });
+
     it('a dialect refusal carrying its own code is still `unsupported` (#6699)', () => {
         // Widening the input from `string` to the error object must not blind
         // the second arm: MySQL's parse error has `code` and `errno` too, and
@@ -892,6 +912,22 @@ describe('probe-first replacement, MySQL arm (#41873)', () => {
         expect(outcome.status).toBe('conflict');
         expect(db.indexes.get(REAL)).toEqual(SHADOW_CARRIED);
         expect(db.columns.has(SHADOW)).toBe(true);
+    });
+
+    it('a probe name another process took after the catalog was read is failed, not a conflict: no row repeats', async () => {
+        const db = mysqlDouble({ indexes: { [REAL]: SHADOW_CARRIED }, columns: { [SHADOW]: 'STORED GENERATED' } });
+        const theirs: IndexRow[] = [{ column_name: null, expression: 'theirs', non_unique: 0 }];
+        const exec: IndexExec = (sql) => {
+            if (sql.startsWith('CREATE UNIQUE INDEX')) db.indexes.set(PROBE, theirs);
+            return db.exec(sql);
+        };
+
+        const outcome = await probeThenReplaceIndex(exec, OPTS);
+
+        expect(outcome).toEqual({ status: 'failed', detail: `Duplicate key name '${PROBE}'`, failedAt: 'probe' });
+        // The other process goes on with its own probe, and the standing key was not touched.
+        expect(db.indexes.get(PROBE)).toEqual(theirs);
+        expect(db.indexes.get(REAL)).toEqual(SHADOW_CARRIED);
     });
 
     it('clears probe residue only when the catalog shows it', async () => {

@@ -129,6 +129,23 @@ export const QUEUE_RECIPIENT_TYPE = 'queue';
 export const FIELD_RECIPIENT_TYPE = 'field';
 
 /**
+ * Does a rule with these siblings take a BUSINESS UNIT from the record, and not a
+ * user? The kind is the same `field`; the width beside it says so (objectstack
+ * ADR-0172 D1). Any width counts, one this console does not know included: its
+ * field never holds a user.
+ */
+export function readsUnitFromRecord(record: Readonly<Record<string, unknown>> | null | undefined): boolean {
+  return record?.recipient_type === FIELD_RECIPIENT_TYPE && !!record.recipient_expand_as;
+}
+
+/** What the form calls the recipient of such a rule (`captionFor` of the registry). */
+export function recipientCaption(record: Readonly<Record<string, unknown>>): { label: string; description: string } | undefined {
+  return readsUnitFromRecord(record)
+    ? { label: 'fields.recipient.recordField', description: 'fields.recipient.recordFieldHelp' }
+    : undefined;
+}
+
+/**
  * The display label of one candidate: the first non-empty member of the
  * kind's `labelFields`, then the record id. The picker labels its options with
  * it and the read cell names a stored recipient with it, so a recipient reads

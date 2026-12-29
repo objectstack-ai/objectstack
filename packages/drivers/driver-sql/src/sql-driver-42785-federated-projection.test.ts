@@ -74,6 +74,8 @@ function federated(d: (typeof DIALECTS)[number]) {
   client.processResponse = (obj: any) => obj.response;
   client._query = async (_connection: unknown, obj: any) => {
     const sql = String(obj.sql);
+    // [#46598] Nor is the catalog read of the column types.
+    if (/dm_exec_describe_first_result_set|all_tab_columns/.test(sql)) return { ...obj, response: [] };
     statements.push(sql);
     const named = [...sql.matchAll(d.quoted)].map((m) => m[1]).filter((n) => n !== TABLE);
     const absent = named.filter((n) => !(n in ROW) && n !== 'count');

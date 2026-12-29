@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Input, EmptyValue, cn } from '@object-ui/components';
 import { FieldWidgetComponentProps } from './types.js';
 import { toDomProps } from './toDomProps.js';
@@ -63,6 +63,8 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
 
   // Before the readonly return: hooks are unconditional (objectui#6780).
   const { refusal, readBadInput } = useBadInputRefusal('1234.56');
+  // Whether the person typed since the box last lost focus.
+  const typed = useRef(false);
 
   // ONE channel for the symbol (objectui#4414). This used to be a hand-written
   // `currency === 'USD' ? '$' : currency` ternary, with a dead one-entry
@@ -199,10 +201,15 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
     // reproduction through the real renderer is
     // `__tests__/hostOnBlurDelivery-e2e.test.tsx`.
     readBadInput(e.target);
+    // The rounding is of what the person typed. A box they only passed through
+    // keeps its value and says nothing: a host that saves what it is told
+    // (inline edit) would send a field nobody changed (objectstack#46632).
     const val = parseFloat(e.target.value);
-    if (!isNaN(val)) {
-      onChange(currencyUnknown ? val : parseFloat(val.toFixed(fractionDigits)));
+    if (typed.current && !isNaN(val)) {
+      const rounded = currencyUnknown ? val : parseFloat(val.toFixed(fractionDigits));
+      if (rounded !== value) onChange(rounded);
     }
+    typed.current = false;
     // Last: the widget's own rounding emission lands before the host is told
     // the field was touched, so a blur-mode validator reads the parsed value
     // rather than the raw one.
@@ -221,6 +228,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
         leading={currency}
         value={value ?? ''}
         onChange={(e) => {
+          typed.current = true;
           readBadInput(e.target);
           const val = e.target.value === '' ? null : parseFloat(e.target.value);
           onChange(val as any);
@@ -252,6 +260,7 @@ export function CurrencyField({ value, onChange, field, readonly, error, classNa
           type="number"
           value={value ?? ''}
           onChange={(e) => {
+            typed.current = true;
             // Bare `parseFloat`, deliberately — see the measured note on
             // `handleBlur` above (objectui#6765). The empty string is the
             // browser's ONLY refusal channel on a number input, and it is also

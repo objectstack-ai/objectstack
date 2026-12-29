@@ -3499,6 +3499,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           desc: "降序"
         }
       },
+      hideSubtotals: {
+        label: "不显示小计",
+        helpText: "汇总报表有两个或更多分组时，每组只占一行，最后是合计，不再为外层分组显示标题和小计。适合后面的分组只是补充说明第一个分组的报表"
+      },
       hideZeroRows: {
         label: "不列全为 0 的行",
         helpText: "一行里所有数字都是 0 时不列出这一行，合计不变"
@@ -3549,6 +3553,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideSubtotals": {
+        label: "不显示小计",
+        helpText: "汇总分块有两个或更多分组时，每组只占一行，最后是合计，不再为外层分组显示标题和小计"
       },
       "blocks.hideZeroRows": {
         label: "不列全为 0 的行",

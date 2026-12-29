@@ -444,6 +444,8 @@ const en = {
       loadFailed: 'Failed to load line items',
       saveFailed: 'Failed to save line items',
       totalNotSaved: 'The lines were saved, but the total could not be updated',
+      noTotalSeveralCurrencies: 'No total is saved: the lines are in several currencies',
+      noTotalOtherCurrency: 'No total is saved: the lines are in {{lines}} and the total is in {{total}}',
       // The notice after a save that skipped lines Add started on their
       // defaults and nobody edited (objectstack#35940): the master-detail
       // form and the record page's edit state. `{{count}}` is how many.
@@ -640,6 +642,14 @@ const en = {
       viewOnlyCannotShow: 'This file cannot be shown here, and you do not have permission to download it. Ask someone who can edit this record.',
       viewOnlyBusy: 'The preview service is busy. Try again in a moment.',
       viewOnlyLimitReached: "This month's online previews are used up.",
+      downloadOriginal: 'Download original',
+      downloadWatermarked: 'Download watermarked copy',
+      watermarking: 'Adding the watermark…',
+      watermarkedFailed: 'The watermarked copy could not be downloaded. Try again in a moment.',
+      watermarkedPages: 'The watermarked copy holds only the first {{limit}} pages of this file.',
+      watermarkedSheets: 'The watermarked copy holds only the first {{limit}} rows of each sheet.',
+      dismiss: 'Dismiss',
+      viewOnlyTryWatermarked: 'This file cannot be shown here. You can download a watermarked copy of it.',
       viewOnlySheets: 'Showing the first {{limit}} rows of each sheet.',
       retry: 'Try again',
       print: 'Print',
@@ -806,6 +816,8 @@ const en = {
       selectField: 'Select a user field',
       noUserFields: 'No user fields on this object',
       fieldNotUserTyped: '{{name}} — not a user field',
+      recordField: 'Which field on the record',
+      recordFieldHelp: 'Only the fields of this object that hold a business unit are listed.',
     },
     filterCondition: {
       selectObjectFirst: 'Select an object first.',
@@ -6270,23 +6282,6 @@ const en = {
     rejectBody: 'The reason is shown back to the AI so it can adjust its next response.',
     rejectPlaceholder: "Optional reason (e.g. 'Wrong record id — please confirm with the user first.')",
   },
-  aiModelStatus: {
-    summary: 'Build / Ask uses {{conversational}} ({{conversationalSource}}); structured uses {{structured}} ({{structuredSource}}).',
-    summaryRouting: 'Routing policy: free plans → {{free}}, paid plans → {{paid}}.',
-    modelUnknown: 'unknown',
-    sourceUnknown: 'not reported by the adapter',
-    rowConversational: 'Build / Ask model',
-    rowStructured: 'Structured (blueprint / seed)',
-    rowReasoning: 'Reasoning effort',
-    readFailed: 'Couldn\'t read the effective AI model. This system may not run an AI service, or you may lack the ai:read permission.',
-    readFailedWithStatus: 'Couldn\'t read the effective AI model (HTTP {{status}}). This system may not run an AI service, or you may lack the ai:read permission.',
-    overridesInEffect: 'Overrides in effect: ',
-    noOverrides: 'none — running the deployed code defaults.',
-    adapter: 'Adapter: ',
-    sourceCodeDefault: 'code default (no env override)',
-    sourceInherits: 'same as build/ask',
-    sourcePinned: 'pinned by {{source}}',
-  },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
   // was translated:
@@ -7272,6 +7267,10 @@ const en = {
     noLongerWaiting: 'This step may already have been processed. Close this dialog and check the record before trying again.',
     // The run was restored and went on with the answers it already had (objectstack#45784).
     answerNotUsed: 'The flow went on, but what you entered here was not used.',
+    // Beside the run's own toast: a step that creates a list of records was
+    // refused some of them (objectstack#46716), then why.
+    recordsNotCreated: 'Records not created: {{refused}} of {{total}}',
+    firstRefusedRecord: 'The first one: {{reason}}',
     // An `object-form` step's record was saved, and the person cannot read it
     // (objectstack#43185): the run stays on this step, and Save is withdrawn.
     savedRecordHidden: "Your record was saved, but you don't have access to it, so this flow can't continue. Contact your administrator.",

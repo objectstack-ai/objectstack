@@ -95,6 +95,10 @@ function exportedPair(extra: Record<string, unknown> = {}): Record<string, unkno
 }
 
 interface MountOptions {
+    /** [#46731] The undo of what was written fails with this. */
+    undoFails?: Error;
+    /** [#46731] The protocol can edit a package's manifest. */
+    editsManifests?: boolean;
     /** `ensureCustomizationPackage`'s answer, or a throw. */
     ensure?: (request: any) => Promise<any>;
     /** `saveMetaItem`, per call. */
@@ -111,6 +115,8 @@ interface MountOptions {
     ledgered?: Record<string, unknown>;
     /** [ADR-0168 D2] The object extensions the pair, or the organization customization package, already holds here. */
     heldExtensions?: Array<Record<string, unknown>>;
+    /** The organization customization package's published translations, as the list read answers them. */
+    heldTranslations?: unknown[];
     /** [#42515] What the save door's judge answers per item; every item is accepted when absent. */
     judge?: (request: any, earlier: any[]) => { error: unknown; missingGrantObjects?: string[]; missingGrantObjectsAlone?: boolean } | undefined;
     /** [#44074] What the undo of a failed pair install answers; nothing was written to put back when absent. */
@@ -140,7 +146,10 @@ async function mount(dir: string, opts: MountOptions = {}) {
         const refused = opts.judge?.(request, earlier);
         return refused ? { accepted: false, missingGrantObjects: [], missingGrantObjectsAlone: false, ...refused } : { accepted: true };
     });
-    const undo = vi.fn(async (_trail: { actor?: string; message: string }) => ({ restored: [], removed: [], notUndone: [], leftBehind: [], ...opts.undo }));
+    const undo = vi.fn(async (_trail: { actor?: string; message: string }) => {
+        if (opts.undoFails) throw opts.undoFails;
+        return { restored: [], removed: [], notUndone: [], leftBehind: [], ...opts.undo };
+    });
     standInSaves({
         undo, keptItems: opts.keptItems ?? (async () => []), addedByOthers: opts.addedByOthers ?? (async () => []),
         afterPackageDeleted: async () => opts.afterPackageDeleted ?? [],
@@ -191,7 +200,16 @@ async function mount(dir: string, opts: MountOptions = {}) {
                     (type === 'permission' ? platformSets.find((set) => set.name === name) : undefined),
             },
         }, INSTALLER),
-        protocol: opts.noDoors ? {} : { ensureCustomizationPackage, ensureOrganizationCustomizationPackage, saveMetaItem, deletePackage },
+        protocol: opts.noDoors ? {} : {
+            ensureCustomizationPackage, ensureOrganizationCustomizationPackage, saveMetaItem, deletePackage,
+            ...(opts.heldTranslations ? { getMetaItems: async ({ type, packageId }: { type: string; packageId?: string }) =>
+                ({ type, items: type === 'translation' && packageId === ORG ? opts.heldTranslations : [] }) } : {}),
+            ...(opts.editsManifests ? {
+                updatePackage: async ({ packageId, patch }: { packageId: string; patch: Record<string, unknown> }) => {
+                    packages[packageId] = { manifest: { ...packages[packageId].manifest, ...patch } };
+                },
+            } : {}),
+        },
     };
     if (opts.platformSets) {
         // Beside the installer's own set, which the fixture's reader resolves.
@@ -229,6 +247,7 @@ async function mount(dir: string, opts: MountOptions = {}) {
         deletePackage,
         undo,
         logger,
+        packages,
         ledgerHas: (id: string) => new LocalManifestSource(dir).read(id).entry !== null,
     };
 }
@@ -768,6 +787,30 @@ describe('install-local — a pair item whose write fails after a clean check an
         expect(details.undone).toEqual({ restored: [], removed: [], notUndone: [], leftBehind: [expect.objectContaining({ name: 'showcase_task', what: 'columns' })] });
     });
 
+    it('[#46731] the dependencies a refused file declared are taken back, and nobody else\'s, also when the undo itself fails', async () => {
+        const OTHER = 'com.example.depots', THEIRS = 'com.example.yards';
+        const manifestOf = (id: string, more = {}) => ({ manifest: { id, version: '1.0.0', ...more } });
+        for (const failing of [{}, { undoFails: new Error('disk full') }]) {
+            const packages: Record<string, { manifest: Record<string, unknown> }> = {
+                [PAIR]: manifestOf(PAIR, { dependencies: { [BASE]: '^0' } }), [OTHER]: manifestOf(OTHER), [THEIRS]: manifestOf(THEIRS),
+            };
+            const seen: unknown[] = [];
+            const h: Awaited<ReturnType<typeof mount>> = await mount(dir, {
+                ensure: existingPair, editsManifests: true, packages, ...failing,
+                save: async (request: any) => {
+                    seen.push(h.packages[PAIR].manifest.dependencies);
+                    // Somebody declares a package of their own while the file is written.
+                    h.packages[PAIR].manifest.dependencies = { [BASE]: '^0', [OTHER]: '^1', [THEIRS]: '^1' };
+                    return failAtDashboard(request);
+                },
+            });
+            const answer = await h.install({ ...exportedPair(), dependencies: { [BASE]: '^0', [OTHER]: '^1' } }).catch((error: unknown) => error);
+            expect(seen[0]).toEqual({ [BASE]: '^0', [OTHER]: '^1' });
+            expect(h.packages[PAIR].manifest.dependencies).toEqual({ [BASE]: '^0', [THEIRS]: '^1' });
+            expect(answer instanceof Error).toBe('undoFails' in failing);
+        }
+    });
+
     describe('[#44074] an item somebody else added to the package this install created', () => {
         const THEIRS = { type: 'dashboard', name: 'showcase_theirs' };
 
@@ -1064,12 +1107,108 @@ describe('install-local — the organization customization package is installed 
         }));
         expect(res.status).toBe(422);
         expect(res.payload.error.code).toBe('VALIDATION_ERROR');
-        expect(res.payload.error.message).toMatch(/takes positions, permission sets, views and object extensions only/);
+        expect(res.payload.error.message).toMatch(/takes positions, permission sets, views, object extensions and translations of Users and Organizations only/);
         expect(res.payload.error.message).toContain("dashboard 'rep_board'");
         expect(res.payload.error.details.problems).toHaveLength(2);
         expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
         expect(h.saveMetaItem).not.toHaveBeenCalled();
         expectNoOrgCodeInstall(h);
+    });
+
+    it('[ADR-0146 D3, 2026-12-29] its translations are written last, one item per object and language under the name Studio gives a rename', async () => {
+        const h = await mount(dir, { heldTranslations: [] });
+        const res = await h.install(exportedOrg({
+            translations: [
+                { 'zh-CN': { objects: { sys_user: { fields: { name: { label: '旧名' }, email: { label: '邮件' } } } } } },
+                { 'zh-CN': { objects: { sys_user: { fields: { name: { label: '姓名甲' } } }, sys_organization: { label: '公司' } } } },
+            ],
+        }));
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(h.saveMetaItem.mock.calls.map(([request]: any[]) => `${request.type}/${request.name}`)).toEqual([
+            'permission/sales_read', 'position/sales_rep',
+            'translation/sys_user_fields_zh_cn', 'translation/sys_organization_fields_zh_cn',
+        ]);
+        expect(h.saveMetaItem.mock.calls.slice(2).map(([request]: any[]) => request.item)).toEqual([
+            { name: 'sys_user_fields_zh_cn', locale: 'zh-CN', objects: { sys_user: { fields: { name: { label: '姓名甲' }, email: { label: '邮件' } } } } },
+            { name: 'sys_organization_fields_zh_cn', locale: 'zh-CN', objects: { sys_organization: { label: '公司' } } },
+        ]);
+        expectNoOrgCodeInstall(h);
+    });
+
+    describe('a held translation the file writes over: what is lost is named', () => {
+        const words = (fields: Record<string, string>) =>
+            ({ sys_user: { fields: Object.fromEntries(Object.entries(fields).map(([field, label]) => [field, { label }])) } });
+        const heldWords = [
+            { name: 'sys_user_fields_zh_cn', locale: 'zh-CN', objects: words({ name: '名字', email: '邮件' }) },
+            { name: 'sys_organization_fields_zh_cn', locale: 'zh-CN', objects: { sys_organization: { label: '公司' } } },
+        ];
+        const file = (fields: Record<string, string>) => exportedOrg({ translations: [{ 'zh-CN': { objects: words(fields) } }] });
+        const NOTE = "The install removes 1 translated text(s) '" + ORG + "' held here that its file does not carry: translation "
+            + "'sys_user_fields_zh_cn' (sys_user.fields.email.label '邮件'). The package's item is saved whole over the one held here, so "
+            + 'readers of the language see what another translation gives, or the text itself. Save a text again to have it back.';
+
+        it('the text the file does not carry; not the one it words another way, nor an item it does not write', async () => {
+            const h = await mount(dir, { heldTranslations: heldWords });
+            const res = await h.install(file({ name: '姓名' }));
+            expect(res.status, JSON.stringify(res.payload)).toBe(200);
+            expect(res.payload.data.replacedTexts).toEqual([{
+                type: 'translation', name: 'sys_user_fields_zh_cn', locale: 'zh-CN', removed: [{ key: 'sys_user.fields.email.label', held: '邮件' }],
+            }]);
+            expect(res.payload.data.replacedTextsNote).toBe(NOTE);
+            expect(h.logger.warn.mock.calls.filter(([m]: any[]) => String(m).includes(NOTE))).toHaveLength(1);
+        });
+
+        it('CONTROL: a file that carries every held text adds no key and logs no line', async () => {
+            const h = await mount(dir, { heldTranslations: heldWords });
+            const res = await h.install(file({ name: '姓名', email: '电邮', phone: '电话' }));
+            expect(res.status).toBe(200);
+            expect(res.payload.data).not.toHaveProperty('replacedTexts');
+            expect(res.payload.data).not.toHaveProperty('replacedTextsNote');
+            expect(h.logger.warn.mock.calls.filter(([m]: any[]) => String(m).includes('translated text(s)'))).toEqual([]);
+        });
+
+        it('an item held under that name for another language loses every text, the same key too', async () => {
+            const h = await mount(dir, { heldTranslations: [{ name: 'sys_user_fields_zh_cn', locale: 'ja-JP', objects: words({ name: '氏名' }) }] });
+            const res = await h.install(file({ name: '姓名' }));
+            expect(res.payload.data.replacedTexts).toEqual([{
+                type: 'translation', name: 'sys_user_fields_zh_cn', locale: 'ja-JP', removed: [{ key: 'sys_user.fields.name.label', held: '氏名' }],
+            }]);
+        });
+
+        it('a write that fails after it names it too; one that fails before it does not', async () => {
+            const failAt = (name: string) => async (request: any) => {
+                if (request.name === name) throw new RefusedItem('No.');
+                return { success: true };
+            };
+            const both = exportedOrg({ translations: [{ 'zh-CN': { objects: { ...words({ name: '姓名' }), sys_organization: { label: '公司' } } } }] });
+            const after = await mount(dir, { heldTranslations: heldWords, save: failAt('sys_organization_fields_zh_cn') });
+            expect((await after.install(both)).payload.error.details).toMatchObject({
+                replacedTexts: [{ name: 'sys_user_fields_zh_cn' }], replacedTextsNote: NOTE,
+            });
+            expect(after.logger.error.mock.calls.some(([m]: any[]) => String(m).includes(NOTE))).toBe(true);
+            const before = await mount(dir, { heldTranslations: heldWords, save: failAt('sys_user_fields_zh_cn') });
+            expect((await before.install(both)).payload.error.details).not.toHaveProperty('replacedTexts');
+        });
+    });
+
+    it.each([
+        ['beside its objects', { objects: { sys_user: { label: '同事' } } }, ['sys_user_fields_zh_cn']],
+        ['beside no object', { objects: {} }, ['org_customization_zh_cn']],
+    ])('an `overrides` of a hand-edited file %s reaches the save door, which refuses one here', async (_what, data, names) => {
+        const h = await mount(dir, { heldTranslations: [] });
+        await h.install(exportedOrg({ translations: [{ 'zh-CN': { ...data, overrides: { package: BASE } } }] }));
+        const asked = judge.mock.calls.map(([, request]: any[]) => request).filter((request: any) => request.type === 'translation');
+        expect(asked.map((request: any) => request.name)).toEqual(names);
+        for (const request of asked) expect(request.item.overrides).toEqual({ package: BASE });
+    });
+
+    it('[ADR-0146 D3, 2026-12-29] a translation naming anything else refuses the body whole; nothing ensured or written', async () => {
+        const h = await mount(dir);
+        const res = await h.install(exportedOrg({ translations: [{ 'zh-CN': { objects: { sys_user: { label: '同事' }, crm_lead: { label: '线索' } } } }] }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.details.problems).toEqual([expect.stringMatching(/^`translations\.zh-CN`: Cannot install translation .*`objects\.crm_lead`/)]);
+        expect(h.ensureOrganizationCustomizationPackage).not.toHaveBeenCalled();
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
     });
 
     it('a manifest its ensure door would not write is refused 400, naming what differs; nothing written', async () => {
@@ -1248,7 +1387,7 @@ describe('install-local — the organization customization package is installed 
             const h = await mount(dir, { judge: refuseGrants });
             const res = await h.install(threeSets());
             expect(res.status).toBe(422);
-            expect(res.payload.error.message).toContain('No object extension, permission set, position or view was written.');
+            expect(res.payload.error.message).toContain('No object extension, permission set, position, view or translation was written.');
             expect(res.payload.error.message).toContain('it was created and is empty');
             expect(res.payload.error.message).not.toContain('Nothing was installed or written');
             expect(h.deletePackage).not.toHaveBeenCalled();

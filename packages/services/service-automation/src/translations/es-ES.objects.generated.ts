@@ -526,6 +526,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Tiene la posición de lectura",
         help: "Sí en una sola ejecución por mapeo (aplicación y nombre) y organización: la siguiente sincronización empieza en su posición guardada. La limpieza de entradas antiguas nunca la elimina."
       },
+      degraded_reason: {
+        label: "Motivo del estado degradado",
+        help: "Por qué la sincronización terminó en `degraded`: cuántas filas rechazó, cuántas filas rechazadas siguen sin escribirse o el `paging.nextPath` en el que la respuesta de la fuente no contenía nada. Vacío en cualquier otro estado y en las ejecuciones registradas antes de que existiera este campo."
+      },
       failure_reason: {
         label: "Motivo del fallo",
         help: "Por qué terminó una ejecución fallida: el código del rechazo si la sincronización se rechazó, `interrupted` si el servidor se detuvo mientras se ejecutaba y, en los demás casos, `failed`."

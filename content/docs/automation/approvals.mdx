@@ -1102,6 +1102,9 @@ escalation's own submitter notice (`approval.sla_breached`, which names the
 action taken), so `notifySubmitter: false` still means the submitter hears
 nothing about it.
 
+A recall is not a decision. A submitter whose request an administrator or [a
+colleague](#recall-by) recalls gets `approval.recalled`, which names that person.
+
 A flow that ends with its own `notify` node to the submitter tells them twice.
 Remove that node if it says nothing more than the platform's notice. If it says
 more, keep it and set `outcomeNotice`, below.
@@ -1162,10 +1165,10 @@ What to know before you set it:
   a `notify` node, or one that a condition skips, leaves the submitter with no
   notice.
 - **A recall takes the `reject` edge.** Without the condition above, a submitter
-  who withdraws their own request is told that it was rejected. Where
-  [a colleague may recall it](#recall-by), the submitter is told twice, and the
-  second notice is wrong: the platform says who recalled the request, and the
-  flow says that it was rejected.
+  who withdraws their own request is told that it was rejected. When an
+  administrator or [a colleague](#recall-by) recalls it, the submitter is told
+  twice, and the second notice is wrong: the platform says who recalled the
+  request, and the flow says that it was rejected.
 - **Name the submitter from the record.** After a decision the flow runs as the
   person who decided, so `current_user` is the approver there. The platform's
   notice goes to the person who submitted; if your record names someone else,
@@ -1233,8 +1236,9 @@ What to know before you set it:
   change themselves.
 - **The submitter is told.** They get `approval.recalled`, which names the person
   who recalled the request. `outcomeNotice` does not change that: it is about a
-  decision. An administrator's recall of somebody else's request tells the
-  submitter nothing.
+  decision. An administrator's recall tells them the same way, whatever
+  `recallBy` says. A recall by server-side code that names no person tells them
+  nothing.
 - **After the recall the colleague sees the whole request**, as everyone who
   acted on a request does.
 - **An approver who may edit the record can recall it too**, in place of
@@ -1976,7 +1980,7 @@ in-flight request, `reassign` hands one slot to another user directly.
 | `FORBIDDEN` | 403 | Actor can read the request but may not take this action (not a pending approver, or not the submitter for a submitter-only verb) |
 | `REQUEST_NOT_FOUND` | 404 | No such request — or one the caller may not read: every door that reads or acts on a request gives both the same answer |
 | `DUPLICATE_REQUEST` | 409 | A pending request already exists for this record |
-| `INVALID_STATE` | 409 | The request is no longer pending, or its flow run does not wait on it. In the second case nothing is recorded and reloading does not help: recall the request to release the record. A send-back or a recall that meets a flow that cannot be read right now gets it too: nothing is recorded and it can be sent again |
+| `INVALID_STATE` | 409 | The message says which case it is.<br />**The request is no longer pending:** reload it.<br />**Its flow run does not wait on it:** nothing is recorded and reloading does not help. Recall the request to release the record.<br />**Other actions on the request were recorded first, each time the platform tried yours:** nothing of yours is recorded. Reload the request, which may still be pending, and send the action again.<br />**Something could not be read right now**, such as the flow behind a send-back or a recall, or the directory that a user, department, team or position picked in a decision is checked against: nothing is recorded. Send it again |
 | `THROTTLED` | 429 | Rate limited |
 
 ### A request that ended while its flow run stayed paused [#ended-request-paused-run]

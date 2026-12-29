@@ -10,6 +10,7 @@ import {
   computeDrillFilter,
   resolveDrillTitle,
   isDrillEnabled,
+  measuredFieldsOf,
 } from '../drill-down.js';
 
 describe('drill-down helpers', () => {
@@ -193,6 +194,24 @@ describe('drill-down helpers', () => {
 
     it('returns generic fallback when nothing useful', () => {
       expect(resolveDrillTitle(undefined, {}, 'X')).toBe('X');
+    });
+  });
+
+  describe('measuredFieldsOf', () => {
+    it('names the field of a measure with no filter of its own', () => {
+      expect(measuredFieldsOf({ amount: { $null: false } })).toEqual(['amount']);
+      expect(measuredFieldsOf({})).toEqual([]);
+      expect(measuredFieldsOf(undefined)).toEqual([]);
+    });
+
+    it('names it beside the measure\'s own filter, at any depth of `$and` (objectstack#46781)', () => {
+      expect(measuredFieldsOf({ $and: [{ reason: { $in: ['sale'] } }, { quantity: { $null: false } }] })).toEqual(['quantity']);
+      expect(measuredFieldsOf({ $and: [{ $and: [{ kind: 'x' }, { a: { $null: false } }] }, { b: { $null: false } }] })).toEqual(['a', 'b']);
+    });
+
+    it('does not name a field that only a branch, or more than "has a value", speaks of', () => {
+      expect(measuredFieldsOf({ $or: [{ a: { $null: false } }, { b: 1 }] })).toEqual([]);
+      expect(measuredFieldsOf({ a: { $null: true }, b: { $null: false, $gt: 1 }, c: null })).toEqual([]);
     });
   });
 });
