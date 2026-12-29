@@ -38,6 +38,11 @@
   [ADR-0111](./0111-record-share-management-authority-and-verb-boundary.md) D1 下各有一条同日的注记，指到这里和 ADR-0168。
   注记里立规则的每一句是三种之一（D6 下同日的注记）：裁决记录的内容、**读法**、**提议**。提议不是裁定；三种都要等带这些注记的 PR 得到批准。
   这些规则都还没有落地，各在哪个阶段、由哪张卡落地见「落地状态」下同日的注记。
+- **修订**（2026-12-29，[#46240](https://github.com/objectstack-ai/objectstack/issues/46240)）: 2026-12-27 各条注记里的**读法**和**提议**已随带它们的 [#46192](https://github.com/objectstack-ai/objectstack/pull/46192) 批准。它的正文写明
+  「Approving this pull request approves all three」，并把新建和转公司时的公司限制列为第 7、8 条提议；os-zhuang 于 2026-12-27 17:05Z 把它放进合并队列，17:30Z 合并
+  （评论 [`8150634657`](https://github.com/objectstack-ai/objectstack/pull/46393#issuecomment-8150634657)、[`8126280793`](https://github.com/objectstack-ai/objectstack/issues/46272#issuecomment-8126280793) 照此读）。这是随 PR 的批准，不是维护者用文字作的裁定。
+  所以 D2、D4 下同日注记和「落地状态」表里的「还没有答复」，D6 下标**提议**的各段，和各处「批准带这条注记的 PR 才算批准」，都读作已批准。
+  照旧没有答复的：回款计划和开票申请要不要也不跟随客户（D7 下，hotcrm#3069）。本次只加注记：D2 下一句，「落地状态」下写哪些规则已经落地；原文和此前的注记不改。
 - **关联**: ADR-0057（BU 树与深度档位）、ADR-0090（岗位与任职锚点）、ADR-0091（授权时效）、
   ADR-0103（`managedBy` 写策略）、ADR-0105（租户姿态与 org 作用域）
 - **动因**: 集团管控场景需要"记录属于哪个部门/法人"成为结构事实，而不是从所有者推导
@@ -263,6 +268,10 @@
 > - 为对接配置的公司、种子数据自己的值和系统写入不受这一条限制。
 > - 这一条只管点名的公司，不代替今天的规则：新建时把负责人写成别人，照旧要移交权限
 >   （`packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts`）。这样建的记录没有点名公司时，公司照规则 2 定，这一条不管。
+
+> **注记（2026-12-29，[#46240](https://github.com/objectstack-ai/objectstack/issues/46240)）。** 上一条注记已批准并落地（文首同日的修订，[#46513](https://github.com/objectstack-ai/objectstack/pull/46513)）。它的第三点按落地的代码读：
+> 自己没有公司、但在这个对象上有岗位够得到几家公司的人，界面请他选一家；自己没有公司、也没有这样的岗位的人，界面照那一点不要求选
+> （`packages/rest/src/move-company-routes.ts#formHintsOf`、`ui/packages/plugin-form/src/formCompanyField.tsx#needsChoice`）。不点名公司的新建照旧由平台按规则 2 定。
 
 ### D3 不变量：`org_id` 由 BU 链推导
 
@@ -762,6 +771,13 @@ unit 档用户眼前抹掉。因此：
 > 第一阶段做完只够试用，集团还不能上线：审批和按岗位共享的规则照旧跨公司，HotCRM 的单据还跟随客户。
 > 这一轮不做的：「谁能跨公司」的清单（[#44105](https://github.com/objectstack-ai/objectstack/issues/44105)）；从一家公司变成几家的新功能（D8）；导出、移交、还原和回收站管理按公司算
 > （[#46191](https://github.com/objectstack-ai/objectstack/issues/46191)）。没有写公司的记录的清单是专题阶段 1 的卡（[#44089](https://github.com/objectstack-ai/objectstack/issues/44089)），不变。
+
+> **注记（2026-12-29，[#46240](https://github.com/objectstack-ai/objectstack/issues/46240)）。** 上一条注记说同日的规则「都还没有落地」，现在已经落地的有：
+> 每个岗位管到哪几家公司（[#44093](https://github.com/objectstack-ai/objectstack/issues/44093)）；权限集的 `company` 范围（[#44094](https://github.com/objectstack-ai/objectstack/issues/44094)）；
+> 对象默认里的「本公司」（[#46270](https://github.com/objectstack-ai/objectstack/issues/46270)，由 [#46495](https://github.com/objectstack-ai/objectstack/pull/46495)、[#46670](https://github.com/objectstack-ai/objectstack/pull/46670)、[#46719](https://github.com/objectstack-ai/objectstack/pull/46719)）；
+> 按岗位找审批人（[#44096](https://github.com/objectstack-ai/objectstack/issues/44096)，由 [#46393](https://github.com/objectstack-ai/objectstack/pull/46393)）；新建和转公司时的公司限制（[#46272](https://github.com/objectstack-ai/objectstack/issues/46272)，由 [#46513](https://github.com/objectstack-ai/objectstack/pull/46513)）；
+> 按岗位共享的规则的选项，服务端一半（[#46271](https://github.com/objectstack-ai/objectstack/issues/46271) 的第一部分，由 [#46395](https://github.com/objectstack-ai/objectstack/pull/46395)），它在「设置」里的表单还没有落地。
+> 表里其余各行不在这条注记里。表里「**提议**，维护者看过，还没有答复」一格照文首同日的修订读。
 
 ## 未决问题
 
