@@ -277,6 +277,10 @@ describe('the cold frame: the mark and the progress bar (objectstack#39928)', ()
     expect(shapes(drawn)).toHaveLength(4);
     expect(shapes(drawn)).toEqual(shapes(react));
     expect(drawn.getAttribute('viewBox')).toBe(react.getAttribute('viewBox'));
+    // The face's color, per theme: the frame's from its stylesheet, React's from its classes.
+    expect(react.getAttribute('class')).toMatch(/(^| )text-\[#1C1C22\] dark:text-white( |$)/);
+    expect(INDEX_HTML).toMatch(/\n {6}#boot-splash \.bs-mark \{[^}]*\bcolor: #1c1c22;/);
+    expect(INDEX_HTML).toMatch(/:root\[data-boot-theme='dark'\] #boot-splash \.bs-mark \{\s*color: #fff;/);
   });
 
   it("draws the deployment's cached logo on the first frame", () => {

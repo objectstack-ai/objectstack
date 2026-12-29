@@ -9,6 +9,22 @@
         nonces or hashes instead of 'unsafe-inline'.
     -->
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" id="favicon" />
+    <!--
+      The deployment's own icon from the last load, kept under
+      `os:boot:favicon-url` by the branding script below: it stands on the tab
+      before `runtime/config` answers, and when that read fails.
+    -->
+    <script>
+      (function applyKeptFavicon() {
+        try {
+          var kept = localStorage.getItem('os:boot:favicon-url');
+          if (!kept) return;
+          var link = document.getElementById('favicon');
+          link.href = kept;
+          link.type = kept.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+        } catch (_) { /* storage blocked: the ObjectOS icon stands until the answer */ }
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -102,7 +118,9 @@
 
       It also keeps `branding.logoUrl` under `os:boot:logo-url` for the boot
       frame below (objectstack#39928), so the next load's first frame draws the
-      deployment's logo instead of waiting for this request.
+      deployment's logo instead of waiting for this request, and
+      `branding.faviconUrl` under `os:boot:favicon-url` for the script beside the
+      icon link above (objectstack#46787).
     -->
     <script>
       (async function applyEarlyBranding() {
@@ -136,7 +154,10 @@
             const logoUrl = typeof body?.branding?.logoUrl === 'string' ? body.branding.logoUrl.trim() : '';
             if (logoUrl) localStorage.setItem('os:boot:logo-url', logoUrl);
             else localStorage.removeItem('os:boot:logo-url');
-          } catch (_) { /* storage blocked: the next first frame draws the ObjectOS mark */ }
+            const faviconUrl = typeof body?.branding?.faviconUrl === 'string' ? body.branding.faviconUrl.trim() : '';
+            if (faviconUrl) localStorage.setItem('os:boot:favicon-url', faviconUrl);
+            else localStorage.removeItem('os:boot:favicon-url');
+          } catch (_) { /* storage blocked: the next load starts with the ObjectOS mark and icon */ }
           if (body?.branding) {
             if (body.branding.productName) {
               document.title = body.branding.productName;

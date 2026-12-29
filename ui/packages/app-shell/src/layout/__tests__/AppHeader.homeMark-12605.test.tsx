@@ -405,7 +405,7 @@ describe('what the mark draws (objectstack#46787)', () => {
 
   it('the product’s own mark on no tile, and the deployment’s logo alone where it set one', async () => {
     mount('/apps/crm/lead');
-    expect(mark().querySelector('[data-objectos-mark="small"]')).not.toBeNull();
+    expect(mark().querySelector('[data-objectos-mark="small"]')).toHaveClass('size-6');
     expect(mark().innerHTML).not.toContain('bg-primary');
     cleanup();
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ branding: { logoUrl: '/acme.svg' } }) })));

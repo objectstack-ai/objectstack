@@ -50,6 +50,7 @@ describe('the product mark (objectstack#46787)', () => {
     const { container } = render(<ObjectOsMark variant="full" />);
     const svg = container.querySelector('svg')!;
     expect(svg.outerHTML).not.toMatch(/primary/);
+    expect(svg).toHaveClass('text-[#1C1C22]', 'dark:text-white');
     expect([...svg.querySelectorAll('path')].map((path) => path.getAttribute('fill') ?? path.getAttribute('stroke'))).toEqual([
       '#FF6B4A',
       '#FFB627',
