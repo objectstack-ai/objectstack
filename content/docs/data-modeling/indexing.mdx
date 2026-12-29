@@ -147,9 +147,10 @@ and an error line at start says so.
 platform never looks a record up by it alone:
 
 - a reference cell of an import does not try the field;
-- an import or a batch `upsert` whose match key is only this field, or only this
-  index, is refused with a `400`. In an import, add `owning_company_id` to the key
-  and to each row, or match on a field that is unique in the organization.
+- an import whose match key is only this field, or only this index, looks for the
+  record [in the company of the row](/docs/data-modeling/import-mappings#a-key-that-is-unique-inside-a-company);
+- a batch `upsert` with such a key is refused with a `400`. Match on a field that
+  is unique in the organization.
 
 **A record that changes company takes its number along.** Where the new company
 already has that number, that one record is refused and the others move. The

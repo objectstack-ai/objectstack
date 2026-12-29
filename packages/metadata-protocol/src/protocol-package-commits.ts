@@ -25,6 +25,7 @@
  * not move.
  */
 
+import { carriedFieldTargets } from './carried-field-targets.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { ImportUnmanagedPackageRequestSchema } from '@objectstack/spec/api';
@@ -575,6 +576,11 @@ export class ProtocolPackageCommitsFacet {
             planFlowSources.set(rename.copyName(String(r.type), r.name), r.name);
         }
         const copyPlanFlowNames = [...planFlowSources.keys()];
+        // [#46730] Every object this copy plans to write, under its copy name:
+        // two that point at each other are copied in either order.
+        const plannedObjectNames = rows
+            .filter((r) => (PLURAL_TO_SINGULAR[String(r?.type)] ?? String(r?.type)) === 'object' && typeof r?.name === 'string')
+            .map((r) => rename.copyName(String(r.type), r.name));
         // [#44489] The same plan for the permission sets this copy renames:
         // a copied position, allowlist or book audience names the planned
         // set, so it is taken back too when that set is not written.
@@ -838,6 +844,11 @@ export class ProtocolPackageCommitsFacet {
                     // plan is the gate's word only until the loop ends: the
                     // close below withdraws a caller whose callee failed.
                     ...(singular === 'flow' ? { copyPlanFlowNames } : {}),
+                    // [#46730] …and every object it plans to write. A field whose
+                    // target is gone is copied as the source holds it.
+                    ...(singular === 'object' || singular === 'object_extension'
+                        ? { plannedObjectNames: [...plannedObjectNames, ...carriedFieldTargets(rewritten)] }
+                        : {}),
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
                 if (calls.length > 0) {
@@ -1280,6 +1291,12 @@ export class ProtocolPackageCommitsFacet {
             const copyPlanFlowNames = prepared
                 .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'flow')
                 .map((p) => p.name);
+            // [#46730] …and every object, for the fields that point at one
+            // written after them. The import is all-or-nothing, so each name is
+            // an object once it ends.
+            const plannedObjectNames = prepared
+                .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'object')
+                .map((p) => p.name);
             // [#45379] The items are saved as one batch of audit rows, and each
             // object's table is asked for once (`unmanaged-import-saves.ts`).
             const storage = new ImportedObjectStorage(host.engine);
@@ -1298,6 +1315,7 @@ export class ProtocolPackageCommitsFacet {
                             // package is the request's body, not a stored row, so its
                             // permission sets are new writes and every grant is judged.
                             ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
+                            plannedObjectNames,
                             ...(actor ? { actor } : {}),
                         });
                         copied.push({ type: item.type, name: item.name });

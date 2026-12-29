@@ -737,6 +737,37 @@ export function datasetBoundObjectNames(
  */
 export const EXTENSION_FIELD_TARGET_CLOSURE_JUDGED: boolean = false;
 
+/**
+ * [#44031, #46695, #46730] `deploymentObjectNames` for a write that reads it,
+ * with the objects the same install or copy writes. A host that supplied no
+ * object at all states an empty set, planned names or not: nothing is judged.
+ */
+function deploymentObjectNamesFor(args: {
+  type: string;
+  context?: RuntimeStackContext;
+  packageScope?: RuntimePackageScope;
+  plannedObjectNames?: readonly string[];
+}): { deploymentObjectNames?: ReadonlySet<string> } {
+  const carriesFields = args.type === 'object' || args.type === 'object_extension';
+  const planned = carriesFields ? args.plannedObjectNames ?? [] : [];
+  const stated = args.type === 'object'
+    || ((args.type === 'page' || carriesFields) && packageScopeInForce(args.packageScope))
+    || planned.length > 0;
+  if (!stated) return {};
+  const held = objectNamesOf(args.context?.objects);
+  return { deploymentObjectNames: held.size === 0 ? held : new Set([...held, ...planned]) };
+}
+
+/** [#46730] The written object's name, with its live self where `objects` holds one. */
+function writtenObjectOf(
+  item: unknown,
+  objects: readonly unknown[] | undefined,
+): { name: string; live?: { fields?: unknown } } {
+  const name = String((item as AnyRec).name);
+  const live = objects?.find((entry) => !!entry && typeof entry === 'object' && (entry as AnyRec).name === name);
+  return { name, ...(live !== undefined ? { live: live as { fields?: unknown } } : {}) };
+}
+
 /** Every name in an object collection, narrowed or not. */
 function objectNamesOf(objects: readonly unknown[] | undefined): ReadonlySet<string> {
   const names = (objects ?? []).map((entry) => (entry as AnyRec | null | undefined)?.name);
@@ -1774,6 +1805,13 @@ export function runRuntimeAuthoringRules(args: {
    */
   toolRecordReach?: AiToolRecordDoorReach;
   /**
+   * [#46730] On an `object` or `object_extension` write: the names of objects
+   * the same install or copy also writes, which are not in `context` yet. A
+   * field may point at one of them. Names only, and only added: a name can let
+   * a field through, never refuse one. Ignored on every other write type.
+   */
+  plannedObjectNames?: readonly string[];
+  /**
    * [ADR-0164 D1, point 1] On an `agent` write: every skill the deployment
    * holds as the host read them, `complete` when it could list. Handed to the
    * rules as `AuthoringRuleContext.agentSkills`, the same value in every pass,
@@ -1826,12 +1864,15 @@ export function runRuntimeAuthoringRules(args: {
     // nowhere in this deployment; only the CLI, whose stack is one app, still
     // cannot decide that.
     ...(packageScopeInForce(args.packageScope) ? { packageScope: args.packageScope } : {}),
-    // [#44031, #46695] On a page or extension write under a closure, the names of the WHOLE
-    // collection the builder above narrowed; the same value in every pass, so
-    // it moves no baseline. Names only: the snapshot's `objects` stay the closure.
-    ...((args.type === 'page' || args.type === 'object_extension') && packageScopeInForce(args.packageScope)
-      ? { deploymentObjectNames: objectNamesOf(args.context?.objects) }
-      : {}),
+    // [#44031, #46695, #46730] On a page or extension write under a closure, and on an
+    // object write, the names of the WHOLE collection the builder above narrowed;
+    // the same value in every pass, so it moves no baseline. Names only: the
+    // snapshot's `objects` stay the closure.
+    ...deploymentObjectNamesFor(args),
+    // [#46730] The object an object write replaces, so a field it already points
+    // at the same object is not judged again: the live one, never the batch's
+    // draft of it (`subjectObjects` is the fold without that draft).
+    ...(args.type === 'object' ? { writtenObject: writtenObjectOf(args.item, args.subjectObjects ?? args.context?.objects) } : {}),
     // [#20611] Spelled against the CANDIDATE, the one snapshot that holds the
     // written item. The baseline pass shares the set and cannot match it: the
     // item is not in the baseline, and every other entry sits at an index the

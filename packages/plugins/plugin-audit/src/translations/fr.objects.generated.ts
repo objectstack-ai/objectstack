@@ -50,7 +50,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           restore: "Restauration",
           identity_linked: "Identité associée",
           identity_unlinked: "Identité dissociée",
-          purge: "Suppression définitive de la corbeille"
+          purge: "Suppression définitive de la corbeille",
+          download: "Téléchargement"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "Enregistrement",
         help: "Identifiant de l’enregistrement concerné"
+      },
+      file_name: {
+        label: "Fichier",
+        help: "Nom du fichier téléchargé"
       },
       old_value: {
         label: "Ancienne valeur",
@@ -114,6 +119,13 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "Aucune consultation d’enregistrement journalisée",
           message: "L’audit des consultations est activé objet par objet. Des lignes apparaissent ici dès qu’un objet est ajouté à la liste readAudit.objects du plugin d’audit et que quelqu’un ouvre l’un de ses enregistrements."
+        }
+      },
+      downloads: {
+        label: "Téléchargements",
+        emptyState: {
+          title: "Aucun téléchargement pour le moment",
+          message: "Une ligne apparaît ici chaque fois que quelqu'un télécharge un fichier. Ouvrir un fichier pour le consulter n'en ajoute aucune."
         }
       },
       config_changes: {

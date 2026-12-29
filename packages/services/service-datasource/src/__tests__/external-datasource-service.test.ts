@@ -110,9 +110,11 @@ describe('generateObjectDraft', () => {
      * load-bearing here: it is what makes the assertion fail on an EXTRA key.
      *
      * Where the key went instead is pinned in
-     * `external-object-draft-primary-key.test.ts`.
+     * `external-object-draft-primary-key.test.ts`, and why its field is `id`
+     * (#46593) in `external-object-draft-key-as-id-46593.test.ts`.
      */
-    expect(fields.order_id).toEqual({ type: 'text', label: 'Order Id' });
+    expect(fields.order_id).toBeUndefined();
+    expect(fields.id).toEqual({ type: 'text', label: 'Order Id' });
     expect(fields.amount.type).toBe('number');
     expect(fields.ordered_at.type).toBe('datetime');
     expect(fields.metadata.type).toBe('json');
@@ -126,9 +128,9 @@ describe('generateObjectDraft', () => {
     expect(draft.source).toContain('REVIEW:');
     // Same flip, source side: the rendered field line no longer carries the
     // key, and the introspected key survives as the comment ruling D requires.
-    expect(draft.source).toContain("order_id: { type: 'text', label: 'Order Id' },");
+    expect(draft.source).toContain("id: { type: 'text', label: 'Order Id' },");
     expect(draft.source).not.toContain('primaryKey: true');
-    expect(draft.source).toContain('// Remote primary key: order_id');
+    expect(draft.source).toContain('// Remote primary key: id');
   });
 
   it('honours include/exclude/rename/primaryKey options', async () => {
@@ -139,11 +141,11 @@ describe('generateObjectDraft', () => {
       primaryKey: ['order_id'],
     });
     const fields = draft.definition.fields as Record<string, unknown>;
-    expect(Object.keys(fields)).toEqual(['order_id', 'total']);
+    expect(Object.keys(fields)).toEqual(['id', 'total']);
     // `opts.primaryKey` still HAS an effect after ruling D — it moved from the
     // definition to the comment. An implementation that dropped the option
     // entirely would pass every other assertion in this file.
-    expect(draft.source).toContain('// Remote primary key: order_id');
+    expect(draft.source).toContain('// Remote primary key: id');
   });
 
   it('throws when the remote table is missing', async () => {
@@ -203,7 +205,7 @@ describe('importObject', () => {
       rename: { amount: 'total' },
     });
     const def = persisted[0].def as { fields: Record<string, unknown> };
-    expect(Object.keys(def.fields)).toEqual(['order_id', 'total']);
+    expect(Object.keys(def.fields)).toEqual(['id', 'total']);
   });
 
   it('throws when no writable metadata store is wired', async () => {
