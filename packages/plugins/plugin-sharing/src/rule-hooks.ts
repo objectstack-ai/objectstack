@@ -19,6 +19,7 @@ import {
 import { awaitsCommit, repeatAfterCommit, reportError } from './after-commit-repeat.js';
 import { followsRecordUnits } from './record-unit-hooks.js';
 import { checkRecordGrantsAfterCommit } from './record-pass-after-commit.js';
+import { ruleHooksOnOtherObjects, RuleHooksOnOtherObjects, takeRuleWrite } from './rule-hooks-other-objects.js';
 import { RULE_PASSES_REMEDY } from './rule-pass-second-reading.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -80,6 +81,8 @@ export const RULE_REFERENCE_GUARD_PACKAGE = 'plugin-sharing:rule-reference-guard
  */
 
 interface MinimalEngine {
+  /** The registered objects by name. */
+  getConfigs?(): Record<string, unknown> | undefined;
   registerHook(event: string, handler: (ctx: any) => any | Promise<any>, options?: {
     object?: string | string[];
     priority?: number;
@@ -137,10 +140,15 @@ export const ruleRegrantQueue = new RuleRegrantQueue();
 /**
  * The objects the rule hooks are bound on now, per engine: what
  * {@link bindRuleHooks} last bound, emptied by {@link unbindAllRuleHooks}.
- * The restore middleware reads it, so a restore re-evaluates exactly the
- * objects an insert would.
+ * The restore middleware reads it, and leaves the rest to the hooks on every
+ * other object, so a restore re-evaluates exactly the objects an insert would.
  */
 const boundRuleObjects = new WeakMap<object, ReadonlySet<string>>();
+
+/** Are the rule hooks bound by name on `object`? */
+export function hasRuleHooksByName(engine: object, object: string): boolean {
+  return boundRuleObjects.get(engine)?.has(object) === true;
+}
 
 /** The engines {@link bindRuleRestoreRecompute} has registered its middleware on. */
 const restoreWatchedEngines = new WeakSet<object>();
@@ -187,6 +195,9 @@ function restoredRowsOf(result: unknown): Array<{ object: string; id: string }> 
  * Not by a hook pair on the restore: that would build a context for every row of
  * every restore, and a restore over two datasources has no transaction to run it in.
  *
+ * A row on an object not bound by name is settled as a write of it is
+ * (`rule-hooks-other-objects.ts`).
+ *
  * Registered once per engine: the engine has no per-middleware unregister, so
  * the object set it acts on is read live from the last {@link bindRuleHooks}.
  */
@@ -201,9 +212,13 @@ export function bindRuleRestoreRecompute(
     const bound = boundRuleObjects.get(engine);
     // [ADR-0172 D2] One restore is one call, whose records together have one bound on the wait for a lock.
     const call = { dispatch: { scope: {} } };
+    const others = new Map<string, string[]>();
     for (const row of restoredRowsOf(result)) {
       if (followsRecordUnits(engine, row.object)) await service.recordUnitWrites?.follow(row.object, [row.id], call);
-      if (!bound?.has(row.object)) continue;
+      if (!bound?.has(row.object)) {
+        others.set(row.object, [...others.get(row.object) ?? [], row.id]);
+        continue;
+      }
       try {
         await service.evaluateAllForRecord(row.object, row.id, SYSTEM_CTX as any);
       } catch (err: any) {
@@ -211,6 +226,8 @@ export function bindRuleRestoreRecompute(
           'next edit or the next restart', { object: row.object, recordId: row.id, error: err?.message });
       }
     }
+    // One question for each object of the restore, as for one write.
+    for (const [object, ids] of others) await ruleHooksOnOtherObjects(engine)?.follow(object, ids, call);
   };
   engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
     if (opCtx?.operation !== RESTORE_OPERATION) return next();
@@ -224,6 +241,113 @@ export function bindRuleRestoreRecompute(
   });
   restoreWatchedEngines.add(engine);
   return true;
+}
+
+/** What a write to `objectName` does to its rule grants beside the pass over each record it wrote. */
+function ruleGrantFollowUps(engine: MinimalEngine, service: SharingRuleService, objectName: string, logger?: MinimalLogger) {
+  /** What a follow-up after the commit could not do: no write is left to fail, so it is said at `error`. */
+  const reportFollowUpFailure = (what: string, err: any): void => reportError(
+    logger,
+    `[sharing-rule] a write to '${objectName}' committed, and ${what} failed, so rule grants on its records may ` +
+      `not match the rules until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
+    { object: objectName, error: err?.message },
+  );
+
+  /**
+   * The unbounded branch: revoke now, re-grant later. Ordered so that the
+   * process can die between the two and still be safe — the grants are
+   * already gone, and the rules are recorded as owed a pass
+   * (`rule-pass-progress.ts`), which the next start runs: a stored rule's
+   * before it listens, a declared rule's grants after.
+   *
+   * Inside a transaction both halves run after its commit, on the committed
+   * state: the revoke once more, and then the re-grant. The mark commits with
+   * the first revoke, so it stands before either of them runs.
+   *
+   * A revoke that fails does not stop the pass: each rule's whole pass
+   * withdraws what the rule no longer gives, so it is the repair too. The
+   * failure is said at `error`, by the run after the commit when there is one.
+   */
+  const revokeThenQueueRegrant = async (ctx: any, reason: string): Promise<void> => {
+    const open = awaitsCommit(engine);
+    let withdrawn = true;
+    try {
+      await service.revokeRuleGrantsForObject(objectName);
+    } catch (err: any) {
+      withdrawn = false;
+      if (open) {
+        logger?.warn?.(
+          '[sharing-rule] withdrawing the rule grants on an object failed inside a transaction — it is done again after the commit',
+          { object: objectName, error: err?.message },
+        );
+      } else {
+        reportFollowUpFailure('withdrawing its rule grants', err);
+      }
+    }
+    if (open) {
+      await repeatAfterCommit(engine, ctx, `rule-hooks:revoke:${objectName}`, [], async () => {
+        let again = true;
+        try {
+          await service.revokeRuleGrantsForObject(objectName);
+        } catch (err: any) {
+          again = false;
+          reportFollowUpFailure('withdrawing its rule grants again', err);
+        }
+        queueRegrant(reason, again);
+      });
+      return;
+    }
+    queueRegrant(reason, withdrawn);
+  };
+
+  const queueRegrant = (reason: string, withdrawn: boolean): void => {
+    logger?.warn?.(
+      '[sharing-rule] a bulk write touched more rows than can be recomputed inline — ' + (withdrawn
+        ? 'every rule grant on this object was revoked and is being re-granted in the background; recipients may ' +
+          'briefly lose access to records they still qualify for (a restart re-runs the same reconcile)'
+        : 'its rule grants are being recomputed in the background, which also withdraws what the rules no longer ' +
+          'give (a restart re-runs the same reconcile)'),
+      { object: objectName, reason, cap: RULE_RECOMPUTE_ROW_CAP },
+    );
+    ruleRegrantQueue.enqueue(
+      () => service.evaluateAllRulesForObject(objectName, { withdrawalFailed: !withdrawn }).then(() => undefined),
+      (err: any) => {
+        if (!withdrawn) {
+          reportFollowUpFailure('recomputing its rule grants after they could not be withdrawn', err);
+          return;
+        }
+        logger?.warn?.(
+          '[sharing-rule] background re-grant failed — grants stay revoked until the next reconcile ' +
+            '(any sharing-rule write, or a restart)',
+          { object: objectName, error: err?.message },
+        );
+      },
+    );
+  };
+
+  return { reportFollowUpFailure, revokeThenQueueRegrant };
+}
+
+/**
+ * The hooks on every object that {@link bindRuleHooks} has not bound by name, which settle a
+ * write as those do where the object turns out to have a rule (`rule-hooks-other-objects.ts`).
+ * `rebind` binds by name again.
+ */
+export function ruleHooksForOtherObjects(
+  engine: MinimalEngine,
+  service: SharingRuleService,
+  sharing: Pick<SharingService, 'sharingRuleObjectRefusal'>,
+  rebind: () => Promise<void>,
+  logger?: MinimalLogger,
+): RuleHooksOnOtherObjects {
+  return new RuleHooksOnOtherObjects({
+    engine,
+    rules: service,
+    sharing,
+    withdraw: (object, write, reason) => ruleGrantFollowUps(engine, service, object, logger).revokeThenQueueRegrant(write, reason),
+    rebind,
+    logger,
+  });
 }
 
 /**
@@ -310,85 +434,7 @@ export function bindRuleHooks(
       await service.evaluateAllForRecord(objectName, id, SYSTEM_CTX as any, { write: ctx, ...(owed ? { owed } : {}) });
     };
 
-    /** What a follow-up after the commit could not do: no write is left to fail, so it is said at `error`. */
-    const reportFollowUpFailure = (what: string, err: any): void => reportError(
-      logger,
-      `[sharing-rule] a write to '${objectName}' committed, and ${what} failed, so rule grants on its records may ` +
-        `not match the rules until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
-      { object: objectName, error: err?.message },
-    );
-
-    /**
-     * The unbounded branch: revoke now, re-grant later. Ordered so that the
-     * process can die between the two and still be safe — the grants are
-     * already gone, and the rules are recorded as owed a pass
-     * (`rule-pass-progress.ts`), which the next start runs: a stored rule's
-     * before it listens, a declared rule's grants after.
-     *
-     * Inside a transaction both halves run after its commit, on the committed
-     * state: the revoke once more, and then the re-grant. The mark commits with
-     * the first revoke, so it stands before either of them runs.
-     *
-     * A revoke that fails does not stop the pass: each rule's whole pass
-     * withdraws what the rule no longer gives, so it is the repair too. The
-     * failure is said at `error`, by the run after the commit when there is one.
-     */
-    const revokeThenQueueRegrant = async (ctx: any, reason: string): Promise<void> => {
-      const open = awaitsCommit(engine);
-      let withdrawn = true;
-      try {
-        await service.revokeRuleGrantsForObject(objectName);
-      } catch (err: any) {
-        withdrawn = false;
-        if (open) {
-          logger?.warn?.(
-            '[sharing-rule] withdrawing the rule grants on an object failed inside a transaction — it is done again after the commit',
-            { object: objectName, error: err?.message },
-          );
-        } else {
-          reportFollowUpFailure('withdrawing its rule grants', err);
-        }
-      }
-      if (open) {
-        await repeatAfterCommit(engine, ctx, `rule-hooks:revoke:${objectName}`, [], async () => {
-          let again = true;
-          try {
-            await service.revokeRuleGrantsForObject(objectName);
-          } catch (err: any) {
-            again = false;
-            reportFollowUpFailure('withdrawing its rule grants again', err);
-          }
-          queueRegrant(reason, again);
-        });
-        return;
-      }
-      queueRegrant(reason, withdrawn);
-    };
-
-    const queueRegrant = (reason: string, withdrawn: boolean): void => {
-      logger?.warn?.(
-        '[sharing-rule] a bulk write touched more rows than can be recomputed inline — ' + (withdrawn
-          ? 'every rule grant on this object was revoked and is being re-granted in the background; recipients may ' +
-            'briefly lose access to records they still qualify for (a restart re-runs the same reconcile)'
-          : 'its rule grants are being recomputed in the background, which also withdraws what the rules no longer ' +
-            'give (a restart re-runs the same reconcile)'),
-        { object: objectName, reason, cap: RULE_RECOMPUTE_ROW_CAP },
-      );
-      ruleRegrantQueue.enqueue(
-        () => service.evaluateAllRulesForObject(objectName, { withdrawalFailed: !withdrawn }).then(() => undefined),
-        (err: any) => {
-          if (!withdrawn) {
-            reportFollowUpFailure('recomputing its rule grants after they could not be withdrawn', err);
-            return;
-          }
-          logger?.warn?.(
-            '[sharing-rule] background re-grant failed — grants stay revoked until the next reconcile ' +
-              '(any sharing-rule write, or a restart)',
-            { object: objectName, error: err?.message },
-          );
-        },
-      );
-    };
+    const { reportFollowUpFailure, revokeThenQueueRegrant } = ruleGrantFollowUps(engine, service, objectName, logger);
 
     /**
      * [#5103] Delegates to the shared stash: the record-delete cascade binds
@@ -429,6 +475,7 @@ export function bindRuleHooks(
       ctx?.dispatch?.mode === 'per-row' && ctx.dispatch.index !== 0;
 
     engine.registerHook('afterInsert', async (ctx: any) => {
+      takeRuleWrite(ctx);
       try {
         // The record as stored, whatever an app's hook answered.
         const data = storedHookRow(ctx).result ?? ctx?.input?.data ?? {};
@@ -446,6 +493,7 @@ export function bindRuleHooks(
     engine.registerHook('beforeDelete', stashAffectedRows, opts);
 
     engine.registerHook('afterUpdate', async (ctx: any) => {
+      takeRuleWrite(ctx);
       // [#13533] An `isSystem` update INTO a rule's criteria owes grants the
       // same way an insert does — that update IS the approval write-back — and
       // `evaluateRule` is diff-based, so one out of the criteria revokes just

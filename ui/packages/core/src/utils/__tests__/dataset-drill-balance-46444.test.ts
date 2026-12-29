@@ -28,6 +28,12 @@ describe('sharedBalanceRanges', () => {
     expect(sharedBalanceRanges([ROW], 0, ['opening'], true)).toEqual(ROW.opening__compare);
     expect(sharedBalanceRanges([ROW], 0, ['closing'], true)).toBeUndefined();
   });
+
+  it('a row with no range for a balance other rows have one for opens nothing (objectstack#46472)', () => {
+    expect(sharedBalanceRanges([ROW, {}], 1, ['closing'])).toBeUndefined();
+    expect(sharedBalanceRanges([ROW, {}], 1, ['moved'])).toBeNull();
+    expect(sharedBalanceRanges([{}], 0, ['closing'])).toBeNull();
+  });
 });
 
 describe('balanceDrillPeriod', () => {

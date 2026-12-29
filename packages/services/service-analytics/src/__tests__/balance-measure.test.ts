@@ -253,8 +253,7 @@ for (const { label, config } of CELLS) {
       });
 
       it.each<[string, Record<string, unknown>]>([
-        ['its own date among the dimensions', { dimensions: ['posted'], ...march }],
-        ['its own date bucketed', { timeDimensions: [{ dimension: 'posted', granularity: 'month', dateRange: ['2026-03-01', '2026-03-31'] }] }],
+        ['its own date among the dimensions, with no bucket size', { dimensions: ['posted'], ...march }],
         ['a period under $or', where({ $or: [{ posted: { $gte: '2026-03-01' } }, { item: 'nut' }] })],
         ['one single date', where({ posted: '2026-03-01' })],
         ['$ne', where({ posted: { $ne: '2026-03-01' } })],

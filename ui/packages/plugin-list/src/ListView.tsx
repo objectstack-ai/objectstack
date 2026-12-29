@@ -3599,10 +3599,15 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     datasetChartOnScreen && currentFilters.conditions && currentFilters.conditions.length > 0
       ? WITHHELD_FILTER_GROUP
       : currentFilters;
+  // objectstack#46980 — what the preset tab and the chips add is resolved as the
+  // view's own filter is (`authoredFilter`), so a tab may name `{record_id}` or
+  // `{current_user_id}` too. The held `userFilterConditions` stay as written:
+  // a save keeps them (`onToolbarFiltersChange`), and a relative bound stays relative.
+  const resolvedUserFilterConditions = useResolvedFilter(userFilterConditions, filterScope);
   const appliedUserFilterConditions =
-    datasetChartOnScreen && userFilterConditions.length > 0
+    datasetChartOnScreen && resolvedUserFilterConditions.length > 0
       ? WITHHELD_USER_FILTER_CONDITIONS
-      : userFilterConditions;
+      : resolvedUserFilterConditions;
 
   // The "In a queue" toggle (objectstack ADR-0142 D3). Offered only on an
   // object the server serves with its injected `queue` column, AND only when

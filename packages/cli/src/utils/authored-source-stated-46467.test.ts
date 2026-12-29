@@ -127,3 +127,26 @@ it('a stated change is written or refused by itself, and never replaces a commen
   expect(refused).toEqual(['stated-1 layout', 'stated-2 computed']);
   expect(after).toBe(text.replace("'A'", "'B'"));
 });
+
+describe('a text of several lines', () => {
+  const script = "const label = `\\n${ctx.input.name}`;\n\tctx.log.info('$5', label);\r\nreturn 1;";
+  const spelled = "`const label = \\`\\\\n\\${ctx.input.name}\\`;\n\tctx.log.info('$5', label);\\r\nreturn 1;`";
+
+  it('is written with its lines as lines, and reads back as the same text', async () => {
+    const { after, refused } = await write(source("  body: { source: 'return 1;' },\n"), { body: { source: 'return 1;' } },
+      [{ op: 'set', path: ['body', 'source'], before: 'return 1;', after: script }]);
+    expect(refused).toEqual([]);
+    expect(after).toBe(source(`  body: { source: ${spelled} },\n`));
+    expect((0, eval)(spelled)).toBe(script);
+  });
+
+  it('stays a template literal when it was one, a value of another kind does not', async () => {
+    const text = source('  source: `return 1;`,\n  key: `a`,\n');
+    const { after, refused } = await write(text, { source: 'return 1;', key: 'a' }, [
+      { op: 'set', path: ['source'], before: 'return 1;', after: 'return `$`;' },
+      { op: 'set', path: ['key'], before: 'a', after: { 'a-b': 'c' } },
+    ]);
+    expect(refused).toEqual([]);
+    expect(after).toBe(source("  source: `return \\`$\\`;`,\n  key: { 'a-b': 'c' },\n"));
+  });
+});

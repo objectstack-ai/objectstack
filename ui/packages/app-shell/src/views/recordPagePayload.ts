@@ -644,16 +644,21 @@ export function useRecordRouteFirstPaint(args: {
   // keyed, joined read, so a render React repeats or discards asks nothing
   // twice. A connected adapter's ask changes no state a component listens
   // to; an adapter still connecting announces its connection state, so its
-  // ask waits for a microtask, after this render. Asked once per open: the
-  // last ask is forgotten once the route holds no record.
-  const asked = useRef<{ dataSource: unknown; key: string } | null>(null);
-  if (!objectName || !recordId) {
-    asked.current = null;
-  } else if (request) {
-    const key = JSON.stringify([objectName, recordId, request]);
-    const last = asked.current;
-    if (!last || last.dataSource !== dataSource || last.key !== key) {
-      asked.current = { dataSource, key };
+  // ask waits for a microtask, after this render.
+  // objectstack#46990 — asked once per open. An ask is forgotten once another
+  // route is on screen, in an effect and never in a render: the way out of a
+  // record renders in a transition while the record stays on screen, and an
+  // update meanwhile renders the record's route again. Asked once more there,
+  // the answer has no page to take it, and the record's next open would draw it.
+  const asked = useRef(new Map<string, { opened: string; dataSource: unknown }>());
+  const opened = objectName && recordId ? JSON.stringify([objectName, recordId]) : '';
+  useEffect(() => {
+    for (const [key, ask] of asked.current) if (ask.opened !== opened) asked.current.delete(key);
+  }, [opened]);
+  if (objectName && recordId && request) {
+    const key = JSON.stringify([opened, request]);
+    if (asked.current.get(key)?.dataSource !== dataSource) {
+      asked.current.set(key, { opened, dataSource });
       const host = dataSource as RecordPagePrefetchHost & { getConnectionState?: () => string };
       const ask = () => host.prefetchRecordPage(objectName, recordId, request);
       if (host.getConnectionState?.() === 'connected') ask();

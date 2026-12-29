@@ -16,12 +16,17 @@ import type { AppDocsBackTo } from './useAppDocsBackTo';
  * menu, so every docs page inside an app carries this link: the reader in
  * its docs column, every other page (the app's docs index, a book with no
  * articles, a book or doc not found) at the top, through `DocShell`.
+ *
+ * It says where the reader comes from (`cameFromAppDocs`): the root of an app
+ * that opens on a document then draws the app's menu, not that document again
+ * (`AppRootLanding`, objectstack#46632). Any other app opens as it always does.
  */
 export function AppDocsBackLink({ backTo }: { backTo: AppDocsBackTo }) {
   const { t } = useObjectTranslation();
   return (
     <Link
       to={backTo.to}
+      state={{ cameFromAppDocs: true }}
       data-testid="docs-nav-back"
       className="inline-flex items-center gap-1.5 self-start rounded px-2 py-1 text-sm font-medium text-primary hover:bg-muted/50"
     >

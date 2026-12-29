@@ -10,7 +10,7 @@
  */
 
 import { useCallback, useEffect, useRef } from 'react';
-import { useHref, useLocation, useNavigate } from 'react-router-dom';
+import { useHref, useLocation, useNavigate, useNavigationType, type Location, type NavigationType } from 'react-router-dom';
 import { useAuth } from '@object-ui/auth';
 import { useAdapter } from '@object-ui/react';
 import { useOrganizationScope } from '../context/UserStateAdapters.js';
@@ -47,19 +47,51 @@ function refusesRecord(error: unknown): boolean {
   return code === 403 || code === 404;
 }
 
+/** The page of an address inside its app, whichever of the app's addresses it is written with; empty at the app's root. */
+const pageInApp = (pathname: string) => pathname.replace(/^\/apps\/[^/]+/, '').replace(/\/+$/, '');
+
+/**
+ * Whether the app moved the address itself (objectstack#46890): the redirect
+ * of its root to its landing page, or the page open now writing its own
+ * address again (its search, the app's other address). Both replace the
+ * history entry. A link, Back and Forward do not; a link to the very address
+ * that is open does, and is the person's.
+ */
+function movedByApp(from: Location, to: Location, type: NavigationType): boolean {
+  if (type !== 'REPLACE') return false;
+  if (from.pathname === to.pathname && from.search === to.search && from.hash === to.hash) return false;
+  const page = pageInApp(from.pathname);
+  return page === '' || page === pageInApp(to.pathname);
+}
+
+/**
+ * The history entry as `BrowserRouter` writes it, at once, while it may draw
+ * the page only later. A link, Back and Forward change `idx`, a replaced
+ * address keeps it; every one of them has a `key` of its own.
+ */
+const writtenEntry = () => (window.history.state ?? {}) as { idx?: unknown; key?: unknown };
+
 export function useAreaNavigation(): AreaNavigation {
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const rootHref = useHref('/');
   const adapter = useAdapter();
   const { userId, orgId } = useAreaPageScope();
   // The location when an answer arrives, not when it was asked for.
   const locationRef = useRef(location);
-  useEffect(() => {
-    locationRef.current = location;
-  }, [location]);
-  // The newest press wins: an answer for an earlier one opens nothing.
+  // The newest press wins: an answer for an earlier one opens nothing. A page the person went to counts as one.
   const press = useRef(0);
+  // The address written when an area was pressed, or when the app's own move was drawn: drawing it later
+  // is no newer press. An app's root can write its redirect more than once.
+  const writtenKey = useRef<unknown>(undefined);
+  useEffect(() => {
+    const from = locationRef.current;
+    locationRef.current = location;
+    if (from.key === location.key || location.key === writtenKey.current) return;
+    if (movedByApp(from, location, navigationType)) writtenKey.current = writtenEntry().key;
+    else press.current += 1;
+  }, [location, navigationType]);
   // Unmounted, this hears of no other page any more, so a late answer must not open one.
   useEffect(
     () => () => {
@@ -114,13 +146,14 @@ export function useAreaNavigation(): AreaNavigation {
           return undefined;
         }
         // A record can be gone, or closed to this person, while its list is not.
-        const from = locationRef.current.key;
+        const { idx, key } = writtenEntry();
+        writtenKey.current = key;
         let answered = false;
         const openIfStillHere = (path: string) => {
           if (answered) return;
           answered = true;
           clearTimeout(limit);
-          if (press.current === mine && locationRef.current.key === from) go(path);
+          if (press.current === mine && writtenEntry().idx === idx) go(path);
         };
         const limit = setTimeout(() => openIfStillHere(target), RECORD_CHECK_LIMIT_MS);
         return adapter.findOne(record.object, record.id).then(
