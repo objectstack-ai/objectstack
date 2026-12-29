@@ -32,7 +32,7 @@ import { useLauncherApps } from '../hooks/useLauncherApps.js';
 import { useServedAppLabel } from '../hooks/useServedAppLabel.js';
 import { matchAppBySegment } from '../utils/index.js';
 import { appIdentityKey, isSameApp } from '../utils/appRoute.js';
-import { appSwitcherOrder } from '../console/workbenchApp.js';
+import { appSwitcherOrder, isSwitchedOn } from '../console/workbenchApp.js';
 import { AppMark } from './AppMark.js';
 import { AppAreaGrid, MenuAppAreas, useAreaLabel, type AreasOf } from './MenuAppAreas.js';
 import type { OpenAppAreas } from './appAreas.js';
@@ -99,7 +99,7 @@ function PhoneAppRows({
   const areaLabel = useAreaLabel();
 
   const current = activeAppName
-    ? matchAppBySegment(apps.filter((a: any) => a.active !== false), activeAppName)
+    ? matchAppBySegment(apps.filter(isSwitchedOn), activeAppName)
     : undefined;
   const needle = query.trim().toLocaleLowerCase();
   const matches = (text: string) => text.toLocaleLowerCase().includes(needle);

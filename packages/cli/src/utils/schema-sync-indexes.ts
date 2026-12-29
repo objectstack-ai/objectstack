@@ -47,6 +47,9 @@
  * - Not on a server that can never build it ([#43078]: MySQL before 8.0.13, or
  *   MariaDB before 10.3). The step says so and is no work, or every run would
  *   list it and ask for confirmation again.
+ * - [#46588] Not while a schema-sync pass holds it back: `sys_setting`'s and
+ *   `sys_notification_preference`'s, over an organization column that still takes
+ *   NULL, in a database without the ownership marker. A boot that goes on builds it.
  * - [#43181] On MariaDB 10.3 and later, what is built for `sys_setting` and
  *   `sys_notification_preference` is another index, beside the declared one:
  *   the step carries that index's name, key and row scope.
@@ -114,6 +117,8 @@ interface SchemaSyncIndexOwner {
   standing: (mp: MetadataProtocol, seam: IndexSeam) => Promise<IndexStandingAnswer>;
   /** [#43078] Why this server can never build it, when it cannot. */
   obstacle?: (mp: MetadataProtocol, seam: IndexSeam) => Promise<string | undefined>;
+  /** [#46588] Whether apply's schema-sync pass leaves it to a boot that goes on. */
+  heldBack?: (mp: MetadataProtocol, engine: unknown, seam: IndexSeam) => Promise<boolean>;
   /** [#43181] The index this server gets instead of the described one, when it is another. */
   form?: (mp: MetadataProtocol, seam: IndexSeam) => Promise<Pick<SchemaSyncIndexStep, 'index' | 'keyParts' | 'rowScope'> | undefined>;
   /** [#42938] Whether `apply` builds it when it has nothing else to do (module doc). */
@@ -145,12 +150,16 @@ function standsByStatement(
 }
 
 /** [#42938] One of those `createRuntimeIndexesAtSchemaSync` builds, asked through its own read. */
-function runtimeIndexOn(table: string): Pick<SchemaSyncIndexOwner, 'seam' | 'standing' | 'obstacle' | 'form' | 'isWork'> {
+function runtimeIndexOn(table: string): Pick<SchemaSyncIndexOwner, 'seam' | 'standing' | 'obstacle' | 'heldBack' | 'form' | 'isWork'> {
   return {
     seam: (mp, engine) => mp.resolveIndexSeamForTable(engine, table),
     standing: (mp, { exec, client }) => mp.readRuntimeIndexStanding(exec, table, client),
     obstacle: (mp, { exec, client }) => mp.readRuntimeIndexObstacle(exec, table, client),
-    form: (mp, { exec, client }) => mp.readRuntimeIndexForm(exec, table, client),
+    heldBack: (mp, engine, { exec, client }) => mp.isRuntimeIndexHeldBack(engine, exec, table, client),
+    form: async (mp, { exec, client }) => {
+      const form = await mp.readRuntimeIndexForm(exec, table, client);
+      return form && { index: form.index, keyParts: form.keyParts, rowScope: form.rowScope };
+    },
     isWork: true,
   };
 }
@@ -285,6 +294,7 @@ async function readSteps(
     // because it reads the catalog alone.
     const standing = await owner.standing(mp, seam);
     if (standing.verdict === 'stands' || standing.verdict === 'table-absent') continue;
+    if (await owner.heldBack?.(mp, engine, seam)) continue;
     const step = await stepOnServer(mp, seam, owner, described);
     const obstacle = await owner.obstacle?.(mp, seam);
     if (obstacle !== undefined) {
@@ -339,8 +349,15 @@ async function stepOnServer<T extends Pick<SchemaSyncIndexStep, 'index' | 'keyPa
   owner: SchemaSyncIndexOwner,
   described: T,
 ): Promise<Omit<T, 'replacesDeclared'> & Pick<SchemaSyncIndexStep, 'replacesDeclared'>> {
-  const form = await owner.form?.(mp, seam);
+  let form: Awaited<ReturnType<NonNullable<SchemaSyncIndexOwner['form']>>>;
+  try {
+    form = await owner.form?.(mp, seam);
+  } catch {
+    // The preflight asks the same and reports the failure as the step's detail.
+    return described;
+  }
   if (form === undefined) return described;
+  if (form.index === described.index) return { ...described, ...form };
   const { replacesDeclared: _replaced, ...rest } = described;
   return { ...rest, ...form };
 }

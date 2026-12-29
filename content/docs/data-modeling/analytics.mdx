@@ -41,7 +41,7 @@ export const SalesDataset = defineDataset({
   label: 'Sales',
   object: 'opportunity',
 
-  // Relationships to include BY NAME (lookup / master_detail field names).
+  // Relationships to include BY NAME (lookup, master_detail, user or tree field names).
   // Joins are COMPILED from these — you never write an ON clause.
   include: ['account'],
 
@@ -301,6 +301,26 @@ measures: [
   `400 DATASET_INVALID` naming the measure.
 - Only a dataset query computes it. A query of the cube
   (`POST /analytics/query`) that names a balance measure is refused with
+  `400 INVALID_FIELD`.
+
+### A sum with the opposite sign
+
+A stock ledger holds what goes out as a quantity below zero, and a report shows
+it above zero, under *Sold*. `reverseSign: true` turns the sign of a `sum`:
+
+```ts
+{ name: 'sold_qty', aggregate: 'sum', field: 'quantity', filter: { reason: 'sale' }, reverseSign: true },
+```
+
+- Records that add up to -9 are answered as 9, and records that add up to 9 as
+  -9.
+- Totals, order, a `compareTo` column and a `derived` measure all go by the number
+  shown. It works together with a measure `filter` and with `balance`.
+- A click opens the records of the sum. The list shows the stored values, so 9
+  opens records of -4 and -5. A `derived` measure that turns the sign opens none,
+  because a derived measure has no records of its own.
+- Only a `sum` takes it. Only a dataset query computes it: a query of the cube
+  (`POST /analytics/query`) that names such a measure is refused with
   `400 INVALID_FIELD`.
 
 ### Totals over different units or currencies

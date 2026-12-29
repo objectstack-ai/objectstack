@@ -133,6 +133,11 @@ import { operationGrantsMemo, resolveDelegatorForEnforcement } from './app-autom
 import { applyAppAutomationOrganizationWall, RunCallerFactsMemo } from './app-automation-organization-wall.js';
 import { delegatedUnitReadScope, isUnreadableAddressedRowRefusal } from './delegated-admin-gate.js';
 import { assertRecordsHoldable } from './record-hold-gate.js';
+import {
+  assertActionCreatesInReachedCompanies,
+  assertCreatedInReachedCompanies,
+  assertMovedBetweenReachedCompanies,
+} from './company-naming-gate.js';
 import { isRowWriteProbe, logGateRefusal, type AuthzMiddlewareFn } from './record-row-write-probe.js';
 import { jsonColumnCheckRefusalCarriedBy, storedFormCheckJudge } from './rls-check-stored-form.js';
 import { compiledPolicyNameOf, policyDeclaresClause } from './rls-compiler.js';
@@ -328,6 +333,8 @@ type UserFacingDenialKey =
   | 'record_queue_change_denied'
   | 'record_queue_assign_denied'
   | 'record_company_change_denied'
+  | 'record_company_assign_denied'
+  | 'record_company_unreached'
   | 'field_edit_denied'
   | 'field_edit_denied_opaque'
   | 'master_record_edit_denied'
@@ -530,6 +537,30 @@ export function fieldWriteRefusal(
       denialLocalesOf(context),
     ),
   );
+}
+
+/**
+ * [#46272, ADR-0117 D2, D4] The refusal of a company the caller does not reach
+ * (`company-naming-gate.ts`), on a create and on a move. It names no company.
+ */
+export function companyNamingRefusal(
+  ctx: PluginContext,
+  write: { object: string; operation: string; context?: any },
+  messageKey: 'record_company_assign_denied' | 'record_company_unreached',
+): PermissionDeniedError & { userMessage?: string; field: string } {
+  const { object, operation, context } = write;
+  const reached = "a caller reaches the companies of the business units they are a member of and those of a position " +
+    "whose write scope on the object is 'company', and every company with the write scope 'org' or modifyAllRecords";
+  // `field` names the cell in an import's report, as a finding of the engine's does.
+  return Object.assign(withUserMessage(
+    new PermissionDeniedError(
+      `[Security] Access denied: 'owning_company_id' on '${object}' — ` + (messageKey === 'record_company_assign_denied'
+        ? `a create may name only a company its caller reaches: ${reached}. Leave it out to let the platform fill it in`
+        : `a move needs both companies in reach, the one the record is in and the one it goes to: ${reached}`),
+      { operation, object, positions: context?.positions ?? [], permissionSets: context?.permissions ?? [] },
+    ),
+    userFacingDenialMessage(ctx, messageKey, denialLocalesOf(context)),
+  ), { field: SystemFieldName.OWNING_COMPANY_ID });
 }
 
 /**
@@ -990,6 +1021,8 @@ export function registerAuthzMiddleware(
       if (fields?.has('owner_id') && ownerIsStampable(ql?.getSchema?.(opCtx.object))) {
         stampActionBodyInsertOwners(opCtx.data, opCtx.context, isGuestEnvelope(opCtx.context), fields.has(QUEUE_FIELD));
       }
+      // [#46272] A company it names is judged as the person who started it.
+      await assertActionCreatesInReachedCompanies(this, ctx, opCtx);
     }
 
     // System operations bypass security
@@ -2399,10 +2432,12 @@ export function registerAuthzMiddleware(
     //
     //   • COMPANY — [#44086, ADR-0117] an update that asks to move the record to
     //     another company (`MOVE_OWNING_COMPANY`) needs the same transfer
-    //     grant, and a guest is refused it. The company itself is no anchor:
-    //     the record scope `company`, a default visibility that says "own
-    //     company" and a condition that names the column decide access by it,
-    //     and this gate asks for none of them. An update that names the column and
+    //     grant, and a guest is refused it. [#46272] Both companies have to be
+    //     ones the caller reaches, and so has one an insert names
+    //     (`company-naming-gate.ts`). The record scope `company`, a default
+    //     visibility that says "own company", a sharing rule within the record's
+    //     company, and a condition that names the column decide who reaches the
+    //     record; a default opens no move to a colleague (step 2.7b). An update that names the column and
     //     does not ask loses it in the engine's read-only strip.
     //
     // System/boot writes carry `isSystem` and short-circuited the whole
@@ -2471,6 +2506,16 @@ export function registerAuthzMiddleware(
         );
         throw guest ? refusal
           : withUserMessage(refusal, userFacingDenialMessage(ctx, 'record_company_change_denied', denialLocalesOf(opCtx.context)));
+      }
+      // [#46272, ADR-0117 D2, D4] …and the companies themselves: see `company-naming-gate.ts`.
+      const naming = {
+        object: opCtx.object, operation: opCtx.operation, context: opCtx.context,
+        permissionSets, delegatorSets, delegatorContext, isPrivate: secMeta.isPrivate,
+      };
+      if (isInsert) await assertCreatedInReachedCompanies(this, ctx, naming, rows);
+      if (movesCompany) {
+        const id = this.extractSingleId(opCtx);
+        await assertMovedBetweenReachedCompanies(this, ctx, naming, rows[0]!, id, () => this.getCallerPreImage(opCtx, id));
       }
       if (isInsert || rows.some(writesOwner) || rows.some(writesQueue)) {
         const fields = await this.getObjectFieldNames(metadata, opCtx.object, ql);

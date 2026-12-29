@@ -142,6 +142,28 @@ for (const { label, config, live } of CELLS) {
         return { row, notAdded: total.notAdded };
       };
 
+      it('[#46445] a sum with the opposite sign is empty in the same totals, and the others keep their sign', async () => {
+        const opposite = DatasetSchema.parse({
+          ...DATASET,
+          name: 'line_opposite',
+          measures: [
+            { name: 'gone', aggregate: 'sum', field: 'qty', reverseSign: true },
+            { name: 'used_up', aggregate: 'sum', field: 'qty', filter: { kind: 'use' }, reverseSign: true },
+            { name: 'worth_gone', aggregate: 'sum', field: 'worth', reverseSign: true },
+          ],
+        });
+        const ask = (measures: string[]) => services[path].queryDataset(
+          opposite as any, { measures, dimensions: ['item', 'unit'], totals: { groupings: [[], ['unit']] }, ...MARCH } as any,
+        );
+        const all = await ask(['gone', 'used_up', 'worth_gone']);
+        expect(all.rows.map((r) => Number(r.gone)).sort((a, b) => a - b)).toEqual([-10, -10, -5]);
+        const [grand, byUnit] = all.totals!;
+        expect(grand).toMatchObject({ rows: [{ gone: null, used_up: null, worth_gone: -6 }], notAdded: { gone: 'unit', used_up: 'unit' } });
+        expect(byUnit.rows.map((r) => [r.unit, Number(r.gone)]).sort()).toEqual([['kilogram', -15], ['pound', -10]]);
+        // Nothing left to ask for: one line all the same.
+        expect((await ask(['gone'])).totals![0]).toMatchObject({ rows: [{ gone: null }], notAdded: { gone: 'unit' } });
+      });
+
       it('the grand total keeps the measures that can be added up', async () => {
         const { row, notAdded } = await grand({ dimensions: ['item', 'unit'], measures: ['worth', 'pieces', 'lines'] });
         expect(row).toEqual({ worth: 10, pieces: null, lines: 4 });

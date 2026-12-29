@@ -149,6 +149,7 @@ import { assertDatasetDateBucketsTemporal, assertDatasetGroupTargetsStored } fro
 // [#25778] The one lookup of a dataset duration measure by name.
 import { durationMeasureIn } from './duration-measure-sql.js';
 import { assertBalanceApplied, type BalanceReadRequest } from './balance-measure.js';
+import { assertReverseSignApplied } from './reverse-sign-measure.js';
 import { scopedMeasureFilter, scopedMeasureKey } from './scoped-measure-key.js';
 // [#5918] The measure mint refuses a dotted member through the SAME constructor
 // the strategies' member-level refusals use — `INVALID_FIELD` / 400, naming the
@@ -3390,9 +3391,10 @@ export class AnalyticsService implements IAnalyticsService {
    */
   private async queryIn(
     scope: CubeScope,
-    queryInput: AnalyticsQuery,
+    askedQuery: AnalyticsQuery,
     context?: ExecutionContext,
   ): Promise<AnalyticsResult> {
+    const queryInput = inContextZone(askedQuery, context);
     // A query that names no cube — `cube` absent or the empty string — is
     // refused before any other gate, as the typed `VALIDATION_FAILED` / 400
     // the HTTP doors answer for the same body; a plain Error here read as a
@@ -3444,6 +3446,7 @@ export class AnalyticsService implements IAnalyticsService {
     // After `ensureCube` so a non-existent cube/object still answers 404 first.
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
     assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
+    assertReverseSignApplied(query, scope.getCompiledDataset(query.cube!)?.reversedSigns);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     let skip: Set<AnalyticsStrategy> | undefined;
     for (;;) {
@@ -4981,7 +4984,8 @@ export class AnalyticsService implements IAnalyticsService {
   }
 
   /** The body of {@link generateSql}; the public method judges a withheld field's refusal sentence. */
-  private async generateSqlIn(queryInput: AnalyticsQuery, context?: ExecutionContext): Promise<{ sql: string; params: unknown[] }> {
+  private async generateSqlIn(askedQuery: AnalyticsQuery, context?: ExecutionContext): Promise<{ sql: string; params: unknown[] }> {
+    const queryInput = inContextZone(askedQuery, context);
     // Same refusal as `queryIn`: no cube named, no statement compiled.
     if (!queryInput.cube) {
       throw cubeNameRequiredError(queryInput.cube);
@@ -5018,6 +5022,7 @@ export class AnalyticsService implements IAnalyticsService {
     this.ensureCube(query, scope);
     this.assertCallerMembersResolvable(query, authorCube, context, scope);
     assertBalanceApplied(query, scope.getCompiledDataset(query.cube!)?.balances);
+    assertReverseSignApplied(query, scope.getCompiledDataset(query.cube!)?.reversedSigns);
     const ctx = await this.callCtx(query, context, tokenCtx, scope, admitted);
     const strategy = this.resolveStrategy(query, ctx);
     this.assertDurationMeasuresServed(query, scope, strategy);
@@ -6477,6 +6482,19 @@ function mintableMeasureKey(member: string, cubeName: string): string {
       `only dot a measure may carry is the '${cubeName}.' qualifier.`,
     { member, param: 'measures', cube: cubeName },
   );
+}
+
+/**
+ * [#46609] `query` in the zone it names, else its caller's: the default
+ * `DatasetExecutor` gives a dataset's selection. Filled in once, before a
+ * strategy sees the query, because the strategies read `query.timezone` for
+ * the bucket labels, the preset windows and the printed statement, and the
+ * filter's days are already the context's. With neither, the zone stays
+ * absent and every reader is on UTC.
+ */
+function inContextZone(query: AnalyticsQuery, context: ExecutionContext | undefined): AnalyticsQuery {
+  const timezone = query.timezone || context?.timezone;
+  return timezone && timezone !== query.timezone ? { ...query, timezone } : query;
 }
 
 /**

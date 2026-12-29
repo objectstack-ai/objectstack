@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -165,7 +165,7 @@ describe('ApprovalsInboxPage — the past-30-days date follows the display local
     const calls = await recordLocaleArgumentsAsync(async () => {
       await queueCell('de-CH', OLD);
     });
-    const dates = calls.filter((c) => c.api === 'Date.prototype.toLocaleDateString');
+    const dates = calls.filter((c) => c.api === 'Intl.DateTimeFormat' || c.api.startsWith('Date.prototype.'));
     expect(dates.length, `saw: ${JSON.stringify(calls).slice(0, 2000)}`).toBeGreaterThan(0);
     expect(dates.every((c) => c.locale === 'de-CH'), `saw: ${JSON.stringify(dates)}`).toBe(true);
     expect(calls.filter(isMachineLocale), 'these call sites formatted in the machine locale').toEqual([]);

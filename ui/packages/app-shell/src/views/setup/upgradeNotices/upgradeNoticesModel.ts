@@ -13,9 +13,11 @@
  *
  * Decided here, as presentation:
  *
- *  - the page order: the two fail-open classes (`requiresAcknowledgement`) of
- *    every app first, under 「需要处理」; then the rest, grouped by app, each
- *    group in the server's order;
+ *  - the page order: under 「需要处理」 first, of every app, the two fail-open
+ *    classes (`requiresAcknowledgement`) and an unreadable adjustment, which
+ *    closes everything it adjusts ({@link needsAttention}, as the server's own
+ *    notice counts it); then the rest, grouped by app, each group in the
+ *    server's order;
  *  - what each notice offers ({@link noticeActionsOf}): 「采用应用默认」 on a
  *    value in force that differs from the app's, 「清理」 on one that no
  *    longer does anything (equal to the app's, or an orphan), 「迁到新名字」 on
@@ -163,7 +165,7 @@ export function findingKey(f: UpgradeFinding): string {
   return [f.package, f.type, f.name, f.cell ?? '', f.set ?? '', f.class].join('|');
 }
 
-/** One group of the page: the fail-open notices of every app, or one app's other notices. */
+/** One group of the page: the notices of every app that need attention, or one app's other notices. */
 export interface UpgradeNoticeGroup {
   kind: 'attention' | 'app';
   /** The app package, for an `app` group. */
@@ -172,14 +174,24 @@ export interface UpgradeNoticeGroup {
 }
 
 /**
- * The page's order: the fail-open findings of every app first (one group,
- * in the server's order), then one group per app for the rest, apps in the
+ * Whether the notice stands under 「需要处理」: a fail-open finding, or an
+ * adjustment that cannot be applied. That one fails closed, and closes all of
+ * it (ADR-0168 D4.7): the set grants nothing, the position distributes no set,
+ * the object is served owner-only, for everyone, until somebody acts.
+ */
+export function needsAttention(f: UpgradeFinding): boolean {
+  return f.requiresAcknowledgement || f.class === 'unreadable';
+}
+
+/**
+ * The page's order: the findings of every app that need attention first (one
+ * group, in the server's order), then one group per app for the rest, apps in the
  * order the server lists them (by package id), each in the server's order.
  */
 export function groupNotices(answer: UpgradeFindingsAnswer): UpgradeNoticeGroup[] {
   const open = openNotices(answer);
-  const attention = open.filter((f) => f.requiresAcknowledgement);
-  const rest = open.filter((f) => !f.requiresAcknowledgement);
+  const attention = open.filter(needsAttention);
+  const rest = open.filter((f) => !needsAttention(f));
   const order = [...new Set([...answer.apps.map((a) => a.package), ...rest.map((f) => f.package)])];
   const groups: UpgradeNoticeGroup[] = [];
   if (attention.length > 0) groups.push({ kind: 'attention', findings: sortByClass(attention) });

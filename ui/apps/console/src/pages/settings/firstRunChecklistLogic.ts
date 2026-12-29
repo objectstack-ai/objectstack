@@ -56,7 +56,9 @@
  * Language, country and currency are all read from the browser's first
  * language (`browserLanguage`), so the three cannot contradict each other: the
  * country is that language's region and the currency is that region's. The
- * zone is the browser's own zone.
+ * zone is the browser's own zone. Where the organization already stores a
+ * language and no currency, the currency follows the stored language instead
+ * ({@link currencySuggestion}, objectstack#46460).
  *
  * Kept apart from `FirstRunChecklist.tsx` so that module exports a component
  * only, and so every condition below is a pure function a test can drive
@@ -629,8 +631,8 @@ export function browserLanguage(): string | undefined {
  *
  * `currencyForLocale` from `@objectstack/spec/shared` decides: the tag's
  * region, or for a bare language the likely one (`zh` → `CN`), through the
- * CLDR table plugin-auth seeds a new organization's currency from. No guess is
- * made beyond that table.
+ * CLDR table. No guess is made beyond that table, and the server stores none
+ * (objectstack#46460): the table only fills a field somebody then confirms.
  */
 export function browserCurrency(language: string | undefined = browserLanguage()): string | undefined {
   return currencyForLocale(language);
@@ -808,6 +810,77 @@ function browserOfferFor(spec: Specifier, browser: BrowserAnswers): string | und
 }
 
 /**
+ * Languages whose bare tag (no region) still says one currency: each is the
+ * language of one country, so the likely region `currencyForLocale` reads for
+ * it is not a guess. `en`, `es`, `de`, `fr`, `pt`, `ar`, `ru` and the like are
+ * left out on purpose: they are spoken where several currencies are used.
+ * `zh` is here for its likely region, as `currencyForLocale` reads it.
+ */
+const ONE_COUNTRY_LANGUAGES: ReadonlySet<string> = new Set(['ja', 'ko', 'zh', 'th', 'vi', 'tr', 'pl', 'he', 'id', 'uk', 'cs', 'hu']);
+
+/** A tag's language and its country, when it names one (`es-419` and a bare `en` name none). */
+function witnessOf(tag: string | undefined): { language: string; country: boolean } | undefined {
+  if (typeof tag !== 'string' || tag.trim() === '') return undefined;
+  try {
+    const locale = new Intl.Locale(tag.trim());
+    return { language: locale.language, country: typeof locale.region === 'string' && /^[A-Z]{2}$/.test(locale.region) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The currency to suggest while none is chosen (objectstack#46460), read
+ * through `currencyForLocale`, or `undefined` rather than a wrong one.
+ *
+ * - The organization's stored language decides first: a hosted environment is
+ *   built with its creator's language stored and no currency, and a stored
+ *   value is a better witness than whichever browser opens the page.
+ * - A language says a currency only with its country (`en-GB`, `de-CH`). When
+ *   the stored language names none and the browser speaks the same language
+ *   with a country, the browser's decides.
+ * - With no country on either side, a suggestion is made only for a language
+ *   of one country ({@link ONE_COUNTRY_LANGUAGES}): a bare `en` or `es`
+ *   suggests nothing.
+ * - With no language stored, the browser's is read the same way.
+ *
+ * It is a suggestion only. The server stores no guessed currency, and nothing
+ * here writes one: the administrator confirms it or chooses another.
+ */
+export function currencySuggestion(
+  values: Record<string, ResolvedSettingValue>,
+  browser: BrowserAnswers,
+): string | undefined {
+  const resolved = values[LOCALE_KEY];
+  const storedTag = isKeySet(LOCALE_KEY, resolved) && typeof resolved?.value === 'string' ? resolved.value : undefined;
+  const stored = witnessOf(storedTag);
+  const browsers = witnessOf(browser.language);
+  const says = (tag: string | undefined, witness: { language: string; country: boolean } | undefined) =>
+    witness && (witness.country || ONE_COUNTRY_LANGUAGES.has(witness.language)) ? currencyForLocale(tag) : undefined;
+  if (!stored) return says(browser.language, browsers);
+  if (stored.country) return currencyForLocale(storedTag);
+  if (browsers?.country && browsers.language === stored.language) return currencyForLocale(browser.language);
+  return says(storedTag, stored);
+}
+
+/**
+ * The suggestion the Localization page shows in an empty default currency, or
+ * `undefined`: the key is declared and resolved, holds no value, is not pinned
+ * by the environment, and the write door would take the suggested code.
+ */
+export function unsetCurrencySuggestion(
+  manifest: SettingsManifest,
+  values: Record<string, ResolvedSettingValue>,
+  browser: BrowserAnswers,
+): string | undefined {
+  const spec = manifest.specifiers.find((s) => s.key === CURRENCY_KEY);
+  const resolved = values[CURRENCY_KEY];
+  if (!spec || !resolved || resolved.locked || isKeySet(CURRENCY_KEY, resolved)) return undefined;
+  const candidate = currencySuggestion(values, browser);
+  return candidate && isAdmissibleValue(spec, candidate) ? candidate : undefined;
+}
+
+/**
  * The organization's basics: one form, one row, one save (objectstack#36739).
  * Its name (written through the organization, not the settings) and the
  * localization keys of {@link BASICS_SETTING_KEYS}.
@@ -842,7 +915,11 @@ export function organizationBasics(
     const resolved = values[key];
     if (!spec || !resolved) continue;
     const set = isKeySet(key, resolved);
-    const candidate = set ? undefined : browserOfferFor(spec, browser);
+    const candidate = set
+      ? undefined
+      : key === CURRENCY_KEY
+        ? currencySuggestion(values, browser)
+        : browserOfferFor(spec, browser);
     const offer = candidate && isAdmissibleValue(spec, candidate) ? candidate : undefined;
     fields.push({ key, spec, resolved, set, ...(offer ? { offer } : {}) });
   }

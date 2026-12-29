@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { HookContext } from '@objectstack/spec/data';
 import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
-import { isRunCallerGuest, omitInternalFieldsFromWriteResponse, runCallerOf, storedHookRow } from '@objectstack/core';
+import { carryAdmittedSession, isRunCallerGuest, omitInternalFieldsFromWriteResponse, runCallerOf, storedHookRow } from '@objectstack/core';
 
 import { decoupleFromEngineState } from './decouple-flow-record.js';
 
@@ -117,7 +117,7 @@ export interface RecordChangeDataEngine {
      * member of that name, `unit-detach.ts`). Typed structurally; an engine
      * without it runs the flow where the hook fires, inside the unit.
      */
-    runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
+    runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>, dispatch?: HookContext): Promise<void>;
 }
 
 /** What {@link RecordChangeTrigger} reads of an engine operation. */
@@ -413,7 +413,9 @@ export class RecordChangeTrigger implements FlowTrigger {
                 // The roots above are read at the dispatch, as they were. A
                 // before-event flow must run before the row is stored.
                 if (ctx.event?.startsWith('after') && typeof this.engine.runAwaitedAfterOpenUnitsCommit === 'function') {
-                    await this.engine.runAwaitedAfterOpenUnitsCommit(run);
+                    // [#46621] `ctx` places the run: of one bulk write's rows, the next
+                    // flow goes on while this one waits for an outside service.
+                    await this.engine.runAwaitedAfterOpenUnitsCommit(run, ctx);
                 } else {
                     await run();
                 }
@@ -797,7 +799,7 @@ export class RecordChangeTrigger implements FlowTrigger {
         omitInternalFieldsFromWriteResponse(definition, isolatedRecord);
         omitInternalFieldsFromWriteResponse(definition, isolatedPrevious);
 
-        return {
+        return carryAdmittedSession(ctx.session, {
             record: isolatedRecord,
             previous: isolatedPrevious,
             object,
@@ -865,7 +867,9 @@ export class RecordChangeTrigger implements FlowTrigger {
             // second snapshot, and making it one here would be an observable
             // change on top of the aliasing fix).
             params: isolatedRecord,
-        };
+            // The session that admitted the writer is carried beside these, for the
+            // hooks of the run's own writes (`admitted-session.ts`, `@objectstack/core`).
+        });
     }
 
     /**

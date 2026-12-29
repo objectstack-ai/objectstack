@@ -23,6 +23,7 @@
  */
 
 import type { MigrationPlanProvider, Plugin, PluginContext } from '@objectstack/core';
+import { armBootReadMemo } from '@objectstack/core';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import {
     SysMetadataObject,
@@ -40,6 +41,7 @@ import { createConnectorConnectionGuardAtSchemaSync } from './migrations/connect
 import { createRecordedBySentinelPlan } from './migrations/recorded-by-sentinel.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import type { MetadataAuthoringChannel } from './protocol.js';
+import { ACTIVE_ROWS_BOOT_MEMO } from './protocol-stored-overlay-reads.js';
 
 export interface MetadataProtocolPluginOptions {
     /**
@@ -194,6 +196,8 @@ export function assembleMetadataProtocol(
     environmentId?: string,
     options: AssembleMetadataProtocolOptions = {},
 ): ObjectStackProtocolImplementation {
+            // [#46671] A boot lists the stored rows of some fifteen types: one read answers them all.
+            armBootReadMemo(ctx, ql, { name: ACTIVE_ROWS_BOOT_MEMO, objects: ['sys_metadata'] });
             // Metadata-storage platform objects (sys_metadata + its history,
             // commit and audit siblings). Same `environmentId === undefined`
             // gate as the historical assembly: platform / standalone kernels own
@@ -348,8 +352,10 @@ export function assembleMetadataProtocol(
                     // `sys_metadata_activation`: a repair beside the schema-sync
                     // build above, for a boot whose schema sync ran no pass.
                     // Never throws, and a refusal it already reported this boot
-                    // is not reported again.
-                    await ensureRuntimeIndexes();
+                    // is not reported again. [#46588] And the first moment the
+                    // two that replace an index may be built on a database the
+                    // ownership guard could still have refused.
+                    await ensureRuntimeIndexes({ bootWentOn: true });
                     // #8686 rides the same gate, with one difference worth
                     // stating: the repair above builds INDEXES, while this one
                     // moves stored ROWS. That is why it is

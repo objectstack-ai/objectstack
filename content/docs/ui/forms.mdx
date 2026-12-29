@@ -330,6 +330,14 @@ The action opens `/_console/forms/lead.quick_create`. The renderer:
 - Pulls the object schema via `GET /api/v1/meta/object/lead`
 - Submits to `POST /api/v1/data/lead` carrying the auth cookie
 
+Opened with `?recordId=ID`, the same form edits that record: it reads it from
+`GET /api/v1/data/lead/ID` and saves with `PATCH`, sending only the fields that
+changed, with the `updated_at` it read as `If-Match`. When somebody else saved the
+record meanwhile, nothing is written and the "Save conflict" dialog asks: **Keep
+editing** leaves the form as it is, **Overwrite** saves the changed fields over the
+newer version. A submit with nothing changed writes nothing: it opens the page a
+save would open, and where there is none the form stays and says so.
+
 Permissions are enforced server-side just like every other authed write — no `guest_portal` profile required.
 
 Inside an app the same form opens at `/_console/apps/:appName/forms/:name`, with that app's
@@ -563,7 +571,8 @@ parent as it stands in the form; a create form has no parent record to read.
 An edit `MasterDetailForm` reads each collection's lines in their stored order:
 ascending by the child's sort field (the field its grid stamps with each line's
 position), the record id breaking ties, so lines that share a position, or have
-none, open in the same order every time. Its save sends a line only when one of
+none, open in the same order every time. The lines of a child without a sort field
+open in the order they were created in. Its save sends a line only when one of
 its values differs from that read: editing a cell sends that line alone, and
 moving a line sends only the lines whose position changed.
 

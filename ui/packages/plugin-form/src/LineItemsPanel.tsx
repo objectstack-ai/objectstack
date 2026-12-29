@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -41,7 +41,7 @@ import { useRepeatableSave } from './useRepeatableSave';
 import { fieldWriteGate, lineFieldAccess } from './fieldWriteGate';
 import { settleRows } from './computedRowCells';
 import { useCreateDefaultsFacts } from './useComputedDefaultsSource';
-import { sameRelatedRows, useRelatedReader } from '@object-ui/react';
+import { sameRelatedRows, useListedObject, useRelatedReader } from '@object-ui/react';
 import { servedAmountField, servedColumns } from './servedColumns';
 import { totalsToCorrect } from './storedTotals';
 import { hydrateColumns, lockColumnsByParentHandLock, offGridAmountColumns, offGridDependentColumns, parentHandLockHolds } from './deriveMasterDetail';
@@ -53,12 +53,15 @@ import {
   filterRefusalSubject,
   toFilterNodeSafely,
   convertSortToQueryParams,
+  defaultListViewSort,
+  documentLineOrder,
   relatedCreateVisible,
   resolveAffordance,
   readWithheldFieldNames,
   refersToWithheldField,
   omitFilterFieldsNamed,
   withheldNamesLeftOut,
+  type ObjectWithListViews,
   type SchemaLike,
 } from '@object-ui/core';
 import { WithheldFieldsNotice } from '@object-ui/components';
@@ -183,7 +186,9 @@ export interface LineItemsPanelSchema {
   filter?: any[] | Record<string, any>;
   /**
    * Load order for the child rows — the spec's `SortConfig[]`. Without one the
-   * rows arrive in storage order. The legacy `"line_no desc"` clause is RETIRED
+   * rows come in the order of a document's lines (`documentLineOrder`): the
+   * child's default list view's sort, else their position field, else the order
+   * they were created in. The legacy `"line_no desc"` clause is RETIRED
    * (objectui#8221): `convertSortToQueryParams` refuses it out loud.
    */
   sort?: Array<{ field?: string; order?: 'asc' | 'desc' }>;
@@ -509,7 +514,21 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
   const filterScope = useFilterScope();
   const scopeFilter = useResolvedFilter(schema.filter, filterScope);
   const filterKey = JSON.stringify(scopeFilter ?? null);
-  const sortKey = JSON.stringify(schema.sort ?? null);
+  // objectstack#46624 — a panel with no usable `sort` reads the lines in the order
+  // every surface reads a document's lines in. The page lists the child with its
+  // list views, which the schema loaded above leaves out.
+  const { object: listedChild, pending: listedChildPending } = useListedObject<ObjectWithListViews>(schema.childObject);
+  const ownOrder = convertSortToQueryParams(schema.sort);
+  // While the registry that may list the child is on the wire, the FIRST read
+  // waits for it: read before, the lines would change their order when it lands.
+  // Settled once per child, so a later load of the registry holds no re-read.
+  const [orderSettledFor, setOrderSettledFor] = useState<string | undefined>(undefined);
+  if (schemaLoadedFor === schema.childObject && orderSettledFor !== schemaLoadedFor && (ownOrder || !listedChildPending)) {
+    setOrderSettledFor(schemaLoadedFor);
+  }
+  const order = ownOrder
+    ?? convertSortToQueryParams(documentLineOrder(childSchema ?? listedChild, defaultListViewSort(listedChild ?? childSchema)));
+  const sortKey = JSON.stringify(order);
   const listFilterResult = useMemo(
     () => toFilterNodeSafely(scopeFilter),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on CONTENT, see above
@@ -535,7 +554,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     [withheld, scopeFilter],
   );
   const orderBy = useMemo(
-    () => convertSortToQueryParams(schema.sort),
+    () => order,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on CONTENT, see above
     [sortKey],
   );
@@ -642,7 +661,8 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     // object has settled, so a withheld relationship field or filter clause is
     // known before the read. Stay in the loading state meanwhile (not the
     // empty grid), and re-run when it settles.
-    if (schema.childObject && schemaLoadedFor !== schema.childObject) {
+    // objectstack#46624 — and until the lines' order is known, the same way.
+    if (schema.childObject && (schemaLoadedFor !== schema.childObject || orderSettledFor !== schema.childObject)) {
       // This wait issued no read, so it is NOT a run: restore the last run's
       // shape, or the next load (once the schema settles) would read a child
       // object change as "same rows as the last run" and HOLD a dirty reload
@@ -789,6 +809,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
     schema.limit,
     filterRefusal,
     schemaLoadedFor,
+    orderSettledFor,
     relationshipFieldWithheld,
     withheldKey,
     listFilterNode,
@@ -1346,6 +1367,7 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               key={lineSet}
               value={rows}
               storedRows={original}
+              linesOf={{ parentObject, childObject: schema.childObject, relationshipField: schema.relationshipField }}
               onChange={onChange}
               field={gridField}
               // The child fields' declared `lookupAutofill` pairs, from the
@@ -1356,6 +1378,9 @@ export const LineItemsPanel: React.FC<{ schema: LineItemsPanelSchema }> = ({ sch
               columnFields={lineCurrencyFields}
               columnHelp={lineColumnHelp}
               offGridColumns={offGridColumns}
+              // The header, when it is this page's record: what a column's
+              // rules read as `parent`.
+              contextRecord={pickerHeader?.record}
               fieldAccess={fieldAccess}
               newRowValues={newRowValues}
               readonly={schema.readonly}

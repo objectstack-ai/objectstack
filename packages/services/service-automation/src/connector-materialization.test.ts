@@ -335,16 +335,16 @@ describe('ADR-0097 — declarative connector materialization', () => {
 
     it('falls back to environment variables for credentialRef (open tier)', async () => {
         const { factory, calls } = makeFakeProvider();
-        process.env.OS_TEST_ADR96_TOKEN = 'from-env';
+        process.env.TEST_ADR96_TOKEN = 'from-env';
         try {
             const kernel = await boot(
-                [providerConnector('billing', { auth: { type: 'bearer', credentialRef: 'OS_TEST_ADR96_TOKEN' } })],
+                [providerConnector('billing', { auth: { type: 'bearer', credentialRef: 'TEST_ADR96_TOKEN' } })],
                 { providerFactory: factory },
             );
             expect(calls[0]?.auth).toEqual({ type: 'bearer', token: 'from-env' });
             await kernel.shutdown();
         } finally {
-            delete process.env.OS_TEST_ADR96_TOKEN;
+            delete process.env.TEST_ADR96_TOKEN;
         }
     });
 
@@ -463,7 +463,7 @@ describe('ADR-0150 D3 — a declared connector name resolves by (package, name) 
     });
 
     describe('[#31699 review M1] the credential listing reads each declaring entry\'s own instance', () => {
-        const REF = 'OS_TEST_31699_LISTING_REF';
+        const REF = 'TEST_31699_LISTING_REF';
         const auth = { type: 'bearer', credentialRef: REF } as ConnectorInstanceAuth;
         afterEach(() => { delete process.env[REF]; });
         /** A's instance reaches its upstream; B's cannot (degraded). */

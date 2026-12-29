@@ -247,6 +247,20 @@ export async function backfillOwningCompanies(
   logger: OwningCompanyBackfillLogger,
   options: OwningCompanyBackfillOptions = {},
 ): Promise<OwningCompanyBackfillReport> {
+  return backfillOwningCompaniesInBatchesOf(BATCH, engine, logger, options);
+}
+
+/**
+ * {@link backfillOwningCompanies} with a batch of the caller's size, so that a
+ * test crosses the border between two batches with a few records. Not exported
+ * by the package.
+ */
+export async function backfillOwningCompaniesInBatchesOf(
+  batch: number,
+  engine: OwningCompanyBackfillEngine,
+  logger: OwningCompanyBackfillLogger,
+  options: OwningCompanyBackfillOptions,
+): Promise<OwningCompanyBackfillReport> {
   const report: OwningCompanyBackfillReport = {
     applied: options.apply === true,
     notes: [OWNING_COMPANY_BACKFILL_NOTE, ...(options.apply === true ? [] : [OWNING_COMPANY_BACKFILL_DRY_RUN_NOTE])],
@@ -254,10 +268,10 @@ export async function backfillOwningCompanies(
   };
   if (!holdsUnits(engine)) return report;
   const order = owningCompanyFillOrder(engine);
-  const organizations = await organizationIds(engine, options.retry);
+  const organizations = await organizationIds(engine, options.retry, batch);
   for (const organizationId of [...organizations, null]) {
     const only = organizations.length === 1 ? organizations[0]! : null;
-    const pass = new OrganizationPass(engine, logger, options, report, organizationId, organizationId === only);
+    const pass = new OrganizationPass(engine, logger, options, report, organizationId, organizationId === only, batch);
     const entry = await pass.run(order);
     // Units with no organization are the exception: said only where there are any.
     if (organizationId !== null || entry.companies > 0) report.organizations.push(entry);
@@ -265,11 +279,11 @@ export async function backfillOwningCompanies(
   return report;
 }
 
-async function organizationIds(engine: OwningCompanyBackfillEngine, retry: RetryOptions | undefined): Promise<string[]> {
+async function organizationIds(engine: OwningCompanyBackfillEngine, retry: RetryOptions | undefined, batch: number): Promise<string[]> {
   if (!engine.getObject('sys_organization')) return [];
   const walk = keysetWalk<Row>((query: KeysetPageQuery) => withTransientRetry(
     () => engine.find('sys_organization', { ...query, fields: ['id'], context: { isSystem: true } }), retry ?? {},
-  ), { pageSize: BATCH });
+  ), { pageSize: batch });
   const ids: string[] = [];
   for await (const page of walk.pages()) ids.push(...page.map((row) => String(row.id)));
   return ids;
@@ -314,6 +328,7 @@ class OrganizationPass {
     private readonly organizationId: string | null,
     /** Whether the objects that store no organization are this pass's. */
     private readonly ownsUnscoped: boolean,
+    private readonly batch: number,
   ) {
     this.context = {
       isSystem: true, positions: [], permissions: [], ...(organizationId !== null ? { tenantId: organizationId } : {}),
@@ -375,7 +390,7 @@ class OrganizationPass {
       (query: KeysetPageQuery) => (scoped || this.ownsUnscoped
         ? this.find(object, { ...query, fields: [...columns], context: this.context })
         : Promise.resolve([])),
-      { where, pageSize: BATCH },
+      { where, pageSize: this.batch },
     ).pages();
   }
 
@@ -425,7 +440,7 @@ class OrganizationPass {
     let ready = [...open.values()];
     while (open.size > 0) {
       const next: OpenRecord[] = [];
-      for (const [object, records] of batches(ready)) {
+      for (const [object, records] of batches(ready, this.batch)) {
         const sources = sourceLookupsOf(this.engine, object);
         // Ask only the lines before the first open source: a record waits for it only if they have no answer.
         const blocked = records.map(({ row }) => {
@@ -450,7 +465,7 @@ class OrganizationPass {
 
       // Only rings, and records waiting for one, are left. What does each say without its open sources?
       const alone = new Map<string, string>();
-      for (const [object, records] of batches([...open.values()])) {
+      for (const [object, records] of batches([...open.values()], this.batch)) {
         const sources = sourceLookupsOf(this.engine, object);
         const answers = await this.companiesOf(object, records.map(({ row }) => without(row, sources
           .filter(({ field, target }) => openSource(row, field, target) !== undefined).map(({ field }) => field))));
@@ -461,10 +476,10 @@ class OrganizationPass {
       let first = ringsOf(open.keys(), waitsFor).flatMap(oldest);
       if (first.length === 0) first = oldest(open.keys());
       if (first.length === 0) {
-        for (const [object, records] of batches([...open.values()])) await close(object, records, records.map(() => undefined));
+        for (const [object, records] of batches([...open.values()], this.batch)) await close(object, records, records.map(() => undefined));
         return;
       }
-      for (const [object, records] of batches(first.map((key) => open.get(key)!))) {
+      for (const [object, records] of batches(first.map((key) => open.get(key)!), this.batch)) {
         ready.push(...await close(object, records, records.map(({ row }) => alone.get(keyOf(object, row.id)))));
       }
     }
@@ -634,15 +649,15 @@ function without(row: Row, fields: readonly string[]): Row {
   return { ...row, ...Object.fromEntries(fields.map((field) => [field, null])) };
 }
 
-/** The records object by object, at most {@link BATCH} at a time. */
-function* batches(records: readonly OpenRecord[]): Generator<[string, OpenRecord[]]> {
+/** The records object by object, at most `batch` at a time. */
+function* batches(records: readonly OpenRecord[], batch: number): Generator<[string, OpenRecord[]]> {
   const byObject = new Map<string, OpenRecord[]>();
   for (const record of records) {
     const list = byObject.get(record.object);
     if (list) list.push(record); else byObject.set(record.object, [record]);
   }
   for (const [object, list] of byObject) {
-    for (let i = 0; i < list.length; i += BATCH) yield [object, list.slice(i, i + BATCH)];
+    for (let i = 0; i < list.length; i += batch) yield [object, list.slice(i, i + batch)];
   }
 }
 

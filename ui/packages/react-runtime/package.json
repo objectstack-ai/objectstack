@@ -3,7 +3,7 @@
   "version": "19.0.0",
   "type": "module",
   "sideEffects": false,
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "Trusted runtime React execution for kind:'react' pages — vendored react-runner (Sucrase transpile + scope-eval, no sandbox). Enterprise/private-deploy tier.",
   "repository": {
     "type": "git",
@@ -21,7 +21,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE-MIT"
   ],
   "scripts": {
     "build": "tsc && node ../../scripts/check-dist-completeness.mjs",

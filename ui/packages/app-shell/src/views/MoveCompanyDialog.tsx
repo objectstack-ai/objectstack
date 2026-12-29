@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -25,11 +25,15 @@
  * the move stays on offer, and moves the others. The other company's record is
  * never named.
  *
- * Moving a record changes who reaches it for those who hold the record scope
- * `company`, and for nobody else; the dialog says so ({@link CompanyAccessNote}).
+ * A record in a company the person does not reach stays (objectstack#46272): the
+ * preview says so in the server's sentence, and it is not counted among those that move.
+ *
+ * Moving a record changes who reaches it by its company: the record scope
+ * `company`, a default visibility that says own company, and a condition that
+ * names the column. The dialog says so of the scope ({@link CompanyAccessNote}).
  */
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Button,
   Checkbox,
@@ -154,10 +158,33 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
   const options = (preview?.companies ?? [])
     .filter((company) => company.id !== only)
     .map((company) => ({ value: company.id, label: company.name }));
-  const plan = preview && companyId ? moveCompanyPlan(preview, companyId, ticks) : null;
+  const plan = preview && companyId ? moveCompanyPlan(forecast?.answer ?? preview, companyId, ticks) : null;
   const done = run.phase === 'done';
   const running = run.phase === 'running';
   const canSubmit = !!plan && plan.total > 0 && !running && !done;
+
+  // A record page takes the dialog down while it reads its record again, and what
+  // could not move, and why, would be gone unread. So after a move that did not all
+  // go, the pages are told when the dialog goes, whoever takes it down.
+  const untold = useRef<(() => void) | null>(null);
+  const shown = useRef(false);
+  const tell = () => {
+    const say = untold.current;
+    untold.current = null;
+    say?.();
+  };
+  useEffect(() => {
+    shown.current = open;
+    return () => { shown.current = false; tell(); };
+  }, [open]);
+  const sayChanged = (report: MoveCompanyReport) => {
+    notifyDataChanged({ objectName, ...(ids.length === 1 ? { recordId: ids[0]! } : {}) });
+    for (const outcome of report.details ?? []) notifyDataChanged({ objectName: outcome.object });
+  };
+  const close = () => {
+    onOpenChange(false);
+    tell();
+  };
 
   const submit = async () => {
     if (!adapter || !plan || !canSubmit) return;
@@ -166,14 +193,15 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
     try {
       const data = adapter.getClient().data;
       const report = await moveInFull((object, some, request) => data.moveToCompany(object, some, request), objectName, ids, companyId, along);
-      notifyDataChanged({ objectName, ...(ids.length === 1 ? { recordId: ids[0]! } : {}) });
-      for (const outcome of report.details ?? []) notifyDataChanged({ objectName: outcome.object });
       const incomplete = report.stopped !== undefined || report.failed > 0
         || report.details?.some((outcome) => outcome.failed > 0 || outcome.remaining > 0 || outcome.readFailure);
       if (incomplete) {
+        untold.current = () => sayChanged(report);
+        if (!shown.current) tell();
         setRun({ phase: 'done', report });
         return;
       }
+      sayChanged(report);
       toast.success(t('console.moveCompany.changed', { company: companyName(companyId) }));
       onOpenChange(false);
     } catch (err) {
@@ -182,7 +210,7 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!running) onOpenChange(next); }}>
+    <Dialog open={open} onOpenChange={(next) => { if (next) onOpenChange(next); else if (!running) close(); }}>
       <DialogContent className="sm:max-w-md" data-testid="move-company-dialog">
         <DialogHeader>
           <DialogTitle>{t('console.moveCompany.title')}</DialogTitle>
@@ -235,6 +263,16 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
               <p className="text-sm text-muted-foreground" data-testid="move-company-unavailable">
                 {t('console.moveCompany.unavailable', { count: preview.unavailable })}
               </p>
+            )}
+            {preview.unreached && (
+              <div className="grid gap-1 text-sm" role="status" data-testid="move-company-unreached">
+                <p>{preview.unreached.message}</p>
+                {ids.length > 1 && (
+                  <ul className="grid max-h-32 gap-1 overflow-y-auto text-xs font-medium">
+                    {preview.unreached.ids.map((id) => <li key={id} className="break-words">{recordName(id)}</li>)}
+                  </ul>
+                )}
+              </div>
             )}
             {plan && ids.length > 1 && (
               <Section title={t('console.moveCompany.changes')}>
@@ -317,6 +355,7 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
                         {detail.movable > 0 && unchecked > 0 && (
                           <p className="text-xs text-muted-foreground">{t('console.moveCompany.detailUnchecked', { count: unchecked })}</p>
                         )}
+                        {detail.unreached && !preview.unreached && <p className="text-xs">{detail.unreached.message}</p>}
                         {detail.other > 0 && (
                           <p className="text-xs text-muted-foreground">{t('console.moveCompany.detailOther', { count: detail.other })}</p>
                         )}
@@ -343,7 +382,7 @@ export function MoveCompanyDialog({ open, onOpenChange, objectDef, records }: Mo
 
         <DialogFooter>
           {done ? (
-            <Button type="button" onClick={() => onOpenChange(false)} data-testid="move-company-close">
+            <Button type="button" onClick={close} data-testid="move-company-close">
               {t('console.moveCompany.close')}
             </Button>
           ) : (

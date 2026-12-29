@@ -19,6 +19,7 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest';
+import { isAskedByAWrite } from '@objectstack/core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ObjectQL } from './engine.js';
 
@@ -73,6 +74,8 @@ describe('[#46524] how often a reference check reads the referenced row', () => 
   /** The reads of a referenced object, `door` or `elevated`, with what the door was asked for. */
   let reads: string[];
   let projections: unknown[];
+  /** Whether each question to the caller's door was asked on the write's behalf. */
+  let onTheWritesBehalf: boolean[];
   /** What the caller's door does to a row it serves: field-level security's place. */
   let door: (row: Row) => Row | undefined;
 
@@ -86,6 +89,7 @@ describe('[#46524] how often a reference check reads the referenced row', () => 
     stores = new Map();
     reads = [];
     projections = [];
+    onTheWritesBehalf = [];
     door = (row) => row;
     engine = new ObjectQL();
     engine.setTenancyPostureProvider(() => posture);
@@ -124,6 +128,7 @@ describe('[#46524] how often a reference check reads the referenced row', () => 
       reads.push(elevated ? 'elevated' : 'door');
       if (elevated) return next();
       projections.push(op.ast?.fields);
+      onTheWritesBehalf.push(isAskedByAWrite());
       wide = true;
       try { await next(); } finally { wide = false; }
       if (Array.isArray(op.result)) op.result = op.result.map((row: Row) => door({ ...row })).filter(Boolean);
@@ -224,5 +229,12 @@ describe('[#46524] how often a reference check reads the referenced row', () => 
     await expect(create({ party: 'own' })).rejects.toMatchObject(refused);
     store(PARTY).delete('own');
     await expect(create({ party: 'own' })).rejects.toMatchObject(refused);
+  });
+
+  it('the caller\'s door is asked on the write\'s behalf, with one read and with two', async () => {
+    await create({ party: 'own' });
+    await create({ country: 'fr' });
+    expect(reads).toEqual(['door', 'door', 'elevated']);
+    expect(onTheWritesBehalf).toEqual([true, true]);
   });
 });

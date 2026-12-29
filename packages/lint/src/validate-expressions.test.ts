@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 // the root the rule never saw.
 import { SCOPE_ROOTS, buildScope, ExpressionEngine, validateExpression } from '@objectstack/formula';
 import { EVALUATED_EXPRESSION_SOURCE_REQUIRED, ExpressionInputSchema, ObjectStackSchema } from '@objectstack/spec';
-import { FieldSchema, ObjectFieldGroupSchema, ObjectSchema, SelectOptionSchema } from '@objectstack/spec/data';
+import { FieldSchema, InlineGridColumnSchema, ObjectFieldGroupSchema, ObjectSchema, SelectOptionSchema } from '@objectstack/spec/data';
 import { EvalUserSchema } from '@objectstack/spec/identity';
 import { SharingRuleSchema } from '@objectstack/spec/security';
 import { AppLandingEntrySchema, AppSchema, BulkActionDefSchema } from '@objectstack/spec/ui';
@@ -4328,7 +4328,10 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // [#36167] `multiple` joined: with `type`, it says whether the field's
     // value is a list (`isMultiValueField`), handed to the validator as
     // `ExprSchemaHint.multiValueFields`.
-    expected: ['defaultValue', 'multiple', 'options', 'reference', 'required', 'summaryOperations', 'type'],
+    // `referenceNameVisible` joined: the advisory for a reference into a
+    // table whose name its own read alone serves reads the key where it is
+    // declared (`ownReadNameVisibleReferencesOf`).
+    expected: ['defaultValue', 'multiple', 'options', 'reference', 'referenceNameVisible', 'required', 'summaryOperations', 'type'],
     declaredBy: 'FieldSchema',
     keys: () => Object.keys(FieldSchema.shape),
   },
@@ -4425,9 +4428,18 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     // [#26646] One `fieldGroups[]` entry: its section predicate, and its
     // `key` for the location.
     receiver: 'fieldGroup',
-    expected: ['key', 'visibleWhen'],
+    // [#46538] `formColumns`: each line grid column's own predicate.
+    expected: ['formColumns', 'key', 'visibleWhen'],
     declaredBy: 'ObjectFieldGroupSchema',
     keys: () => shapeKeysOf(ObjectFieldGroupSchema),
+  },
+  {
+    // [#46538] One `formColumns[]` entry: whether the column is in the grid,
+    // and its `name` for the location.
+    receiver: 'gridColumn',
+    expected: ['name', 'visibleWhen'],
+    declaredBy: 'InlineGridColumnSchema',
+    keys: () => shapeKeysOf(InlineGridColumnSchema),
   },
   {
     // [#22228] A field's cell formatting rule — the list view's own rule

@@ -42,6 +42,8 @@
  * from this module.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import type { ServedOrganizations } from '@objectstack/core';
 import type { ExecutionStatus, FlowNodeParsed, FlowParsed, FlowRegionParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, IAutomationService, Logger, RunListResult } from '@objectstack/spec/contracts';
@@ -104,6 +106,43 @@ import type { ExtensionsModule } from './engine-extensions.js';
 import type { EnablementModule } from './engine-enablement.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
 
+/**
+ * [#46621] One run in the calls the current one descends from, for the
+ * re-entrancy guard. `key` is set while the run is going past its start
+ * condition, and taken away when it ends or pauses: work it left behind (a
+ * timer, a hook nobody awaits) still carries the frame, and is no loop of a run
+ * that is over. `outer` is the nearest run around it that was going when it was
+ * called.
+ */
+interface RecordFlowFrame {
+    /** Stands for the engine. Not the engine itself, which work that outlives it would keep. */
+    readonly owner: symbol;
+    key?: string;
+    readonly outer?: RecordFlowFrame;
+}
+
+/**
+ * The run the current calls are made in, and through it the runs that one
+ * descends from. One for the process, as a storage of each engine would stay
+ * with the process after its engine is gone; `owner` keeps the engines apart.
+ */
+const recordFlowFrames = new AsyncLocalStorage<RecordFlowFrame>();
+
+/** The nearest of `frame` and the runs around it that is still going. */
+function runningFrame(frame: RecordFlowFrame | undefined): RecordFlowFrame | undefined {
+    let at = frame;
+    while (at && at.key === undefined) at = at.outer;
+    return at;
+}
+
+/** Does a run going for `key` in `frame`'s engine stand at `frame` or around it? */
+function descendsFrom(frame: RecordFlowFrame, key: string): boolean {
+    for (let at: RecordFlowFrame | undefined = frame; at; at = at.outer) {
+        if (at.key === key && at.owner === frame.owner) return true;
+    }
+    return false;
+}
+
 /** Running a flow, and the run log of one `AutomationEngine`. */
 export class RunModule {
     /**
@@ -135,8 +174,23 @@ export class RunModule {
      * while an execution is still on the stack is broken. Different flows or
      * different records are unaffected, so legitimate cross-record fan-out and
      * distinct-flow chains still run.
+     *
+     * [#46621] "On the stack" is read off the calls the new run descends from
+     * ({@link RecordFlowFrame}), never off the whole process: a run that another
+     * request, or a run for a sibling record, has going for this record at the
+     * same time is no loop, and the write that starts this one is owed its run.
+     *
+     * What a run cannot see is a loop whose calls leave the process and come
+     * back (a flow that calls this server over HTTP): such a run descends from
+     * nothing here. This counts the runs going for each key, however they
+     * started, and one more than the record-change chain limit allows is
+     * skipped too. From then on the key is `full` until none of its runs is
+     * going: a loop whose run writes twice would otherwise start a new branch
+     * in every place an ended run leaves, and grow in place of ending.
      */
-    private readonly activeRecordFlows = new Set<string>();
+    private readonly activeRecordFlows = new Map<string, { going: number; full: boolean }>();
+    /** This engine in a {@link RecordFlowFrame}. */
+    private readonly frameOwner = Symbol('RunModule');
     /**
      * The body checksum each in-memory run entry's record carried — see
      * {@link RunModule.getRunFlowChecksum}. Beside the entry, never on it: the entry is
@@ -308,7 +362,15 @@ export class RunModule {
      * [#31696] {@link RunModule.execute} for the flow filed under the slot key
      * `flowName`, already resolved. Every record of the run is keyed by it.
      */
-    async executeKey(flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
+    executeKey(flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
+        const frame: RecordFlowFrame = { owner: this.frameOwner, outer: runningFrame(recordFlowFrames.getStore()) };
+        return recordFlowFrames.run(frame, () => this.executeInFrame(flowName, context, startTime, frame));
+    }
+
+    /** The body of {@link RunModule.executeKey}, run inside `frame`. */
+    private async executeInFrame(
+        flowName: string, context: AutomationContext | undefined, startTime: number, frame: RecordFlowFrame,
+    ): Promise<AutomationResult> {
         const flow = this.flows.get(flowName);
         // [#31696] Read with the flow, before any await: the slot's key can
         // move while the run is in flight, its package cannot.
@@ -518,7 +580,9 @@ export class RunModule {
             // the same skip envelope. What changed is that reaching it now MEANS
             // something — the condition was evaluated and returned true — which is
             // why the message can state that as fact.
-            if (reentryKey && this.activeRecordFlows.has(reentryKey)) {
+            const looped = reentryKey !== undefined && descendsFrom(frame, reentryKey);
+            const active = reentryKey === undefined ? undefined : this.activeRecordFlows.get(reentryKey);
+            if (looped) {
                 // #6654 — the record id is CALLER data (nothing schema-constrains
                 // it against newlines), so it rides the logger's structured slot,
                 // never the message; see `forgetSuspendedRun`'s catch for the full
@@ -534,8 +598,24 @@ export class RunModule {
                 );
                 return { success: true, output: { skipped: true, reason: 'reentrancy_loop_guard' }, flowLabel: flow.label };
             }
+            if (active && (active.full || active.going >= this.collaborators.maxRecordChangeChainDepth)) {
+                active.full = true;
+                // [#46621] No run it descends from is in this process, so either a
+                // loop leaves the process and comes back, or that many writes of
+                // one record are under way at once. The first would never end.
+                this.logger.warn(
+                    `[automation] flow '${flowName}' had ${this.collaborators.maxRecordChangeChainDepth} runs going for the same record, ` +
+                        `and no more are started until all of them have ended — this run is skipped; the triggering record's id is in this record's ` +
+                        `meta. If a step of the flow calls this server over HTTP and that call writes the record again, ` +
+                        `give the flow a start condition that is false once its work is done.`,
+                    { recordId: String(guardRecordId) },
+                );
+                return { success: true, output: { skipped: true, reason: 'reentrancy_loop_guard' }, flowLabel: flow.label };
+            }
             if (reentryKey) {
-                this.activeRecordFlows.add(reentryKey);
+                if (active) active.going++;
+                else this.activeRecordFlows.set(reentryKey, { going: 1, full: false });
+                frame.key = reentryKey;
                 reentryHeld = true;
             }
             // [ADR-0162 Execution item 8] Past both gates the run is dispatched
@@ -1017,7 +1097,11 @@ export class RunModule {
             // try WITHOUT owning the key — the re-entrant dispatch that tripped the
             // breaker, and a condition-not-met skip. Deleting then would release
             // the OUTER run's key and disarm the breaker mid-cascade.
-            if (reentryHeld && reentryKey) this.activeRecordFlows.delete(reentryKey);
+            if (reentryHeld && reentryKey) {
+                frame.key = undefined;
+                const active = this.activeRecordFlows.get(reentryKey);
+                if (active && --active.going === 0) this.activeRecordFlows.delete(reentryKey);
+            }
             await firstRunEnded;
         }
     }
@@ -1636,14 +1720,18 @@ export class RunModule {
      * No `T | PromiseLike<T>` widening here (unlike the kernel and
      * health-monitor helpers, whose hooks may be synchronous):
      * `NodeExecutor.execute` is declared `Promise`-returning.
+     *
+     * [#46621] In a bulk write the run may have to stand in line before the
+     * node goes on. That time is not charged to the node (`withTimeLimit`,
+     * `@objectstack/core`).
      */
     executeWithTimeout(
-        promise: Promise<NodeExecutionResult>,
+        execute: () => Promise<NodeExecutionResult>,
         timeoutMs: number,
         nodeId: string,
     ): Promise<NodeExecutionResult> {
         // The body lives in ./dag-traversal.ts (#25222).
-        return executeWithTimeout(promise, timeoutMs, nodeId);
+        return executeWithTimeout(execute, timeoutMs, nodeId);
     }
 
     /**

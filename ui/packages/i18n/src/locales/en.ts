@@ -2519,6 +2519,15 @@ const en = {
         targetLabel: 'Target',
         secondLayerTableOnly: 'This chart draws the first grouping; the second is in the computed values.',
       },
+      // objectstack#46552 — what the report builder lets a reader filter by.
+      readerFilters: {
+        label: 'Reader filters',
+        add: 'Add a filter',
+        remove: 'Remove this filter',
+        hint: 'What people can filter this report by when they read it. Only groupings that point to records are listed. If the records have a Tree field, a choice includes everything below it. Nothing they choose is saved.',
+        none: 'This data source has no grouping that points to records, so there is nothing to filter by.',
+        cleared: 'The reader filters were removed, because they belonged to the previous data source.',
+      },
       missing: {
         source: 'Choose a data source',
         noMeasures: 'This data source has no measures',
@@ -3116,6 +3125,13 @@ const en = {
       // row: the page's live-status banner, first on the page, says the rest.
       inUseLockBadge: 'Locked while in use',
       inUseLockNote: 'The notice at the top of this page says what uses this value and when it can change again.',
+      // objectstack#46460 — under a default currency that can still change: the
+      // suggestion is not saved, and when the currency becomes fixed. Unset, the
+      // first save can be final at once, so both unset lines say so.
+      currencySuggestedNote: '{{currency}} is a suggestion from your language and is not saved yet. After you save the default currency, it cannot be changed once an exchange rate, or a record with converted amounts, has been entered. If one has been entered already, it cannot be changed from the moment you save.',
+      currencyUnsetNote: 'After you save the default currency, it cannot be changed once an exchange rate, or a record with converted amounts, has been entered. If one has been entered already, it cannot be changed from the moment you save.',
+      currencyChangeableNote: 'The default currency can be changed until an exchange rate, or a record with converted amounts, is entered. After that it cannot be changed.',
+      currencySuggestedConfirm: 'Confirm {{currency}}',
       // The clear under a pinned row that has a value stored beneath the pin
       // (objectstack#30665): it clears the saved value, never "deletes" it, and
       // says the environment value stays in force. `clearSaved` is the button and
@@ -3192,7 +3208,7 @@ const en = {
     // that is done shows its value alone, so it has no `done` line here.
     firstRunChecklist: {
       title: 'Get your system ready',
-      description: 'What to set up before your colleagues start. Every item can be changed later in Setup.',
+      description: 'What to set up before your colleagues start. Every item except the default currency can be changed later in Setup.',
       progress: '{{done}} of {{total}} done',
       dismiss: 'Hide checklist',
       // objectstack#36739 — the popover's own action: hides the pill and Home's card here; its X only closes.
@@ -3217,7 +3233,7 @@ const en = {
         nameRequired: 'Enter a name for your organization.',
         // objectstack#39043: the line under the name while the organization carries the platform's name.
         defaultNameNote: "The organization still has the platform's default name “{{name}}”. Enter your organization's own name.",
-        prefilled: 'Values not set yet are suggested from your browser. Nothing is saved until you press Save.',
+        prefilled: 'Values not set yet are suggested from your language and browser. Nothing is saved until you press Save.',
         save: 'Save',
         saved: 'Organization basics saved',
       },
@@ -5126,6 +5142,8 @@ const en = {
       allApps: 'All apps',
       empty: 'No apps have been set up for you yet',
     },
+    // objectstack#46560 — the home menu's way to its page and menu in Studio.
+    customizeHome: 'Customize home',
     // objectstack#39874 — the start wizard in the workbench's 「Add app」 slot.
     startWizard: {
       title: 'What do you want to do first?',
@@ -5371,6 +5389,7 @@ const en = {
       productHome: '{{product}} home',
       addApp: 'Add app',
       areasOf: 'Areas of {{app}}',
+      lastPage: 'Last at “{{page}}”',
     },
     systemNav: {
       systemSettings: 'System Settings',

@@ -19,6 +19,7 @@ import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { kernelPackageScope, kernelPackageScopeIn } from './protocol-customization-package.js';
 import { installedManifestsOf } from '@objectstack/metadata-core';
+import { EXTENSION_FIELD_TARGET_CLOSURE_JUDGED, narrowObjectsToPackageClosure } from '@objectstack/lint';
 
 const APP = 'com.example.todo';
 const PAIR = `${APP}.custom`;
@@ -347,6 +348,41 @@ describe('objectExtensionItemRefusal — an extension of a kernel object is refu
     it('CONTROL: an owner whose manifest the registry does not hold is not judged (fail-open)', () => {
         const { getPackage: _pkg, ...noManifests } = registry;
         expect(ask(PAIR, 'sys_user', noManifests)).toBeUndefined();
+    });
+});
+
+/**
+ * [#46631] `EXTENSION_FIELD_TARGET_CLOSURE_JUDGED` (`@objectstack/lint`) tells
+ * Studio's object picker whether the server judges the object a field of an
+ * extension points at against the package's closure. The lint rules hold it to
+ * their answer in their own test; this gate is the other door, so its answer
+ * is held here. If you made this gate judge the target (#46695), set the
+ * constant in the same change: the picker follows it.
+ */
+describe('the target of a field an extension adds, under the package\'s closure (#46631)', () => {
+    const scope = { packageId: ORG, dependencies: [] };
+    const askTarget = (field: Record<string, unknown>, target = 'sys_user', binding = ORG): Refusal =>
+        objectExtensionItemRefusal('object_extension', {
+            item: { extend: target, fields: { added__c: { label: 'Added', ...field } } },
+            name: target,
+            binding,
+            registry: registry as never,
+            scope: { ...scope, packageId: binding },
+        }) as Refusal;
+
+    it.each([
+        ['a lookup', { type: 'lookup', reference: 'todo_task' }],
+        ['a master-detail', { type: 'master_detail', reference: 'todo_task' }],
+        ['a roll-up', { type: 'summary', summaryOperations: { object: 'todo_task', function: 'count' } }],
+    ])('%s to an installed app\'s object is refused exactly when the constant says so', (_kind, field) => {
+        expect(narrowObjectsToPackageClosure([registry.getObject('todo_task')], scope)).toEqual([]);
+        expect(askTarget(field) !== undefined).toBe(EXTENSION_FIELD_TARGET_CLOSURE_JUDGED);
+    });
+
+    it('CONTROL: under such a closure the EXTENDED object is judged, so the closure is in force', () => {
+        const refused = askTarget({ type: 'text' }, 'todo_task', 'com.example.other');
+        expect(refused?.issues?.map((i) => i.path)).toEqual(['extend']);
+        expect(refused?.message).toContain("outside the package's dependency closure");
     });
 });
 

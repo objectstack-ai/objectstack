@@ -1,6 +1,6 @@
 /**
  * ObjectUI
- * Copyright (c) 2026 ObjectStack. Licensed under the MIT license.
+ * Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
  *
  * `AssignedUsersSection` reads a `find()` answer as `QueryResult` DECLARES it
  * — and rejects the two spellings it does not (objectui#5945).

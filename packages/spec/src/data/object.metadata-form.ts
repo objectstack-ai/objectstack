@@ -148,7 +148,7 @@ export const objectForm = defineMetadataForm({
             // `subset` row. `name` alone is the entry the key's contract
             // recommends (the renderer completes it from the child field: type,
             // options, lookup target, rules, computed expression), plus the
-            // three keys that apply to a column of any type. `type` is left out
+            // four keys that apply to a column of any type. `type` is left out
             // because declaring it opts the column out of that hydration; the
             // keys that apply to one cell type only are left out because a
             // column takes its type from the child field at render, which no
@@ -165,6 +165,7 @@ export const objectForm = defineMetadataForm({
                 { field: 'label', label: 'Label', type: 'text', helpText: 'Column header. Unset: the field\'s own label.' },
                 { field: 'width', label: 'Width', type: 'number', helpText: 'Fixed column width in pixels. Unset: sized by the cell type.' },
                 { field: 'defaultHidden', label: 'Default Hidden', type: 'boolean', helpText: 'Start the column in the grid\'s column chooser instead of on screen; the user can show it. A column whose field is required is always shown.' },
+                { field: 'visibleWhen', label: 'Visible When', type: 'code', language: 'expression', helpText: 'CEL predicate over the parent record (e.g. parent.has_shelves == true). The grid has the column only while it is TRUE, or while a line holds a value in it. Unset: always there.' },
               ],
             },
             { field: 'inlineEdit', label: 'Inline Edit', type: 'select', helpText: 'How the parent\'s forms edit the child: an editable grid, or a list whose rows open the child\'s full form. Unset: the grid. Only allowed with Related List.', options: [
