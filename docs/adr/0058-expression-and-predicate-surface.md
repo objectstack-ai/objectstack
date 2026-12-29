@@ -943,10 +943,10 @@ Compile the RLS **`check`** clause (defaulting to `using` when omitted) with the
 > - **The holder is the one who acts for someone else.** Unchanged: their own half keeps the stand-in.
 > - **What stays the person's own act.** The OAuth ceilings carry neither `allowTransfer` nor
 >   `modifyAllRecords`. So an assistant updates a row above and may not give it to another owner, queue or
->   company, and a row without an owner that only `modifyAllRecords` opens stays refused to it.
->   `content/docs/ai/agents.mdx` lists every subtraction.
+>   company. `content/docs/ai/agents.mdx` ("What an assistant may write") lists the subtractions.
 >
 > By id and by filter alike. Code:
+> `packages/plugins/plugin-security/src/by-id-write-composition.ts#composeByIdWrite`,
 > `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#delegatorOwnWriteFloorOptions`,
 > `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts#resolveModifyAllRecordAccessBasis`.
 > Unchanged: a declared `check`, the holder's and the acting principal's, still bounds every row written.

@@ -44,8 +44,8 @@ An opt-in on the detail asks *read* on it instead:
   deletes the detail under its own object permissions, RLS and FLS (re-points and
   each opted-in chain hop too; on-behalf-of, both users must read the master). A
   predicate (`multi: true`) update or delete writes the rows a by-id write of each would,
-  all matched rows or none. On-behalf-of updates and deletes are bounded by that person's
-  own rights, not by who created the row. Refused beside `ownerMayEdit: true`, which it
+  all matched rows or none. On-behalf-of updates and deletes need both users' own rights;
+  the person's ignore who created the row. Refused beside `ownerMayEdit: true`, which it
   covers. Lint `security-controlled-by-parent-owner-policy-without-opt-in` is silent here.
 
 The detail's own row policies AND in under both. Each is refused at parse under any
