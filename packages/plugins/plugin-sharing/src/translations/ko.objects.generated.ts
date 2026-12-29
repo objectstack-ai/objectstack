@@ -161,7 +161,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "사업부 범위",
-        help: "각 레코드를 해당 레코드의 필드에 지정된 사업부와 공유하는 규칙에서 하위 사업부를 포함할지 여부입니다. 아직 사용할 수 없습니다."
+        help: "각 레코드를 해당 레코드의 필드에 지정된 사업부와 공유하는 규칙에서 하위 사업부를 포함할지 여부입니다."
       },
       access_level: {
         label: "접근 수준",

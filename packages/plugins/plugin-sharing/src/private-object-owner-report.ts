@@ -50,8 +50,8 @@ export function reportPrivateObjectsWithoutReadableOwner(
     log?.warn?.(
       'SharingServicePlugin: loaded as stored although a save or publish refuses it ' +
         `(security-private-no-readable-owner): ${quoted(objects)}. A private object needs an owner the platform can ` +
-        "read, and a record of these has none (the owning unit of a record, ownership: 'business_unit', is not one " +
-        `yet). ${fixes.map(({ fix, names }) => (fixes.length > 1 ? `For ${quoted(names)}: ${fix}.` : `${fix}.`)).join(' ')} ` +
+        "read, and a record of these has none (a unit is not one, and ownership: 'business_unit' is retired" +
+        `). ${fixes.map(({ fix, names }) => (fixes.length > 1 ? `For ${quoted(names)}: ${fix}.` : `${fix}.`)).join(' ')} ` +
         'The next publish is refused until then.',
       { objects },
     );

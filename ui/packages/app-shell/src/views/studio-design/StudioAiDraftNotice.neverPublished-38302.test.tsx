@@ -26,6 +26,10 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { z } from 'zod';
@@ -427,7 +431,7 @@ describe('the sharing overview: a never-published object with a dirty row', () =
     );
     const row = await screen.findByTestId('owd-row-crm_account', undefined, { timeout: 8000 });
     expect(within(row).getByTestId('studio-ai-draft-discard')).toHaveAttribute('title', en(DELETE_TITLE));
-    await pickOwd('owd-internal-crm_account', en('engine.studio.settings.sharingPublicRead'));
+    await pickOwd('owd-internal-crm_account', en('engine.studio.settings.whoEveryone'));
     fireEvent.click(within(screen.getByTestId('owd-row-crm_account')).getByTestId('studio-ai-draft-discard'));
     expect(confirmSpy).toHaveBeenCalledWith(en('engine.studio.owd.aiDraftDiscardConfirmUnsavedUnpublished'));
     expect(confirmSpy).not.toHaveBeenCalledWith(en(DELETE_CONFIRM));

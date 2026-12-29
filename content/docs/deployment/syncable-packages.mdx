@@ -110,6 +110,16 @@ package cannot extend or change another package's object.
 Both commands read these files without running them. They check them before they
 change anything, and print the file and line of each thing that cannot be synced.
 
+### Everything else goes in another package
+
+An item of any other type, such as a page, a flow or a permission set, is accepted
+by Studio and by the server, and both commands stop while the package holds one.
+Studio says so on the pages of those types. Make the item in a package of its own.
+
+That is also how the app gets its access rights. Create a second package in Studio,
+for example `com.acme.leave-access`, make the permission set there, and give it the
+rights on the objects of `com.acme.leave`. The first package stays synced.
+
 ## Push the files to a server
 
 ```bash
@@ -153,7 +163,20 @@ rest of the file stays as you wrote it. A new item becomes a new file with its
 export line. An item deleted on the server takes its file with it, unless you
 edited that file since the last sync; then the file stays and is named.
 
+A file that only looks different since the last sync, after a formatter or with
+other line ends, stays the way it is now and takes the one change.
+
 Review the result with `git diff` and commit it as any other change.
+
+### What a pull lists as not on the server
+
+After it has written the server's changes, a pull lists where your files still say
+something else than the server. These are the changes that your next push sends.
+
+If you did not make them, the files are an older version: you switched to another
+git branch, or took a file back from an earlier commit, after the last sync. A push
+would then undo what the server has. Bring the newer files back from git, or take
+the server's side with `os pull --replace`.
 
 A draft that nobody published yet is not pulled. The command names it. Whether
 a list view's tab is pinned, and who sees it, stays on the server and is not
@@ -173,8 +196,12 @@ and the command exits `1`:
 >>>>>>> the server
 ```
 
-Keep one side and delete the three marker lines, then push. Until then neither
-command goes on.
+Under the file's name the command lists what each side changed, one line for each
+value. Put the two versions together, so that the file says what both sides
+changed, delete the marker lines, then push. Taking one side whole is right only
+when the other side's change is not wanted: a block between the marks can hold
+several changes, for example when somebody moved the fields in Studio while you
+renamed one of them. Until the marks are gone, neither command goes on.
 
 ### A package that was made in Studio
 
@@ -184,8 +211,16 @@ server. Anything else it holds is named, and nothing is written.
 
 ### Whose key
 
+You make a key on the server itself: open the **Account** app, then **Developer**,
+**API Keys** and **Create Key**. Pass it with `--token` or in `OS_RUNTIME_TOKEN`, or
+let [`os environments use-runtime`](/docs/deployment/cli#deploy-to-a-self-hosted-runtime)
+remember it.
+
 Both commands need an API key of a person who may change metadata
-(`manage_metadata`), and who may see everything in the package. An app, a
+(`manage_metadata`), and who may see everything in the package. With any other key
+they stop before they write anything: the server serves such a person a menu
+without the entries they may not open, and a pull would take those out of your
+files. An app, a
 dashboard or a list view with `requiredPermissions` is shown only to a person who
 holds all of them. When the server holds something it does not show to that
 person, the commands stop and say so, rather than take it for deleted.

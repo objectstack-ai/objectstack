@@ -554,7 +554,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "레코드 소유권 모델입니다. 없으면 user로 해석됩니다.",
         options: {
           user: "사용자 — 재할당 가능한 owner_id와 owning_company_id",
-          business_unit: "사업 단위 — owner_id 없음",
           org: "조직",
           none: "없음 — 레코드별 소유자 없음, 두 기준 모두 없음"
         }
@@ -572,7 +571,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "내부 사용자에 대한 조직 전체 기본 레코드 가시성입니다. 이를 생략한 사용자 지정 객체는 런타임에 private로 해석됩니다(ADR-0090 D1).",
         options: {
           private: "비공개 — 소유자만",
+          company_read: "소속 회사 읽기 — 소속 회사 읽기, 소유자만 쓰기",
+          company_read_write: "소속 회사 읽기/쓰기 — 소속 회사 읽기 및 쓰기",
           public_read: "공개 읽기 — 모두 읽기, 소유자만 쓰기",
+          public_read_company_write: "공개 읽기, 소속 회사 쓰기 — 모두 읽기, 소속 회사 쓰기",
           public_read_write: "공개 읽기/쓰기 — 모두 읽고 쓰기",
           controlled_by_parent: "상위 항목이 제어 — 마스터 레코드에서 파생"
         }

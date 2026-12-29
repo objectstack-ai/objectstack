@@ -25,6 +25,10 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -184,7 +188,7 @@ describe('StudioDesignSurface — every load site takes the served draft as-is, 
     const internal = await screen.findByTestId('owd-internal-select', undefined, { timeout: 8000 });
     // Red on base: the spread over `effective` showed `private` from the published row.
     expect(internal).toHaveTextContent(t('engine.studio.settings.sharingUnset', 'en-US'));
-    expect(internal).not.toHaveTextContent(t('engine.studio.settings.sharingPrivate', 'en-US'));
+    expect(internal).not.toHaveTextContent(t('engine.studio.settings.whoOwner', 'en-US'));
   });
 
   it('Automations pillar: the flow draft is the served draft, and the enable switch saves exactly that draft — no published key comes back', async () => {

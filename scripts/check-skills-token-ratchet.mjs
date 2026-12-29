@@ -1282,7 +1282,10 @@ export const CEILINGS = new Map([
   // type name beside the envelope, six asides that state no rule, one tightened clause in trap
   // 2 and the tail of trap 1's flow example. 9256 -> 9254 bytes (9236 -> 9234 priced).
   //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9234 / 4)
-  ['skills/objectstack-formula/SKILL.md', 2309], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088), then +9 (was 2243), then +57 (was 2252)
+  // 2309 -> 2302 (#46674): `owning_business_unit_id` leaves trap 1's list of injected
+  // fields, since the platform no longer adds it. 9254 -> 9227 bytes (9207 priced).
+  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9207 / 4)
+  ['skills/objectstack-formula/SKILL.md', 2302], //     -7 (was 2309), earlier:     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088), then +9 (was 2243), then +57 (was 2252)
   // 6333 -> 6315: the top-level group list gains `packages` (`name` / `description` by
   // `manifest.id`, the `os lint` warning `i18n/missing-package` and what clears it), and the
   // `_relatedLists` row's remedy names both routes under a `.custom` arrangement (the owner's
@@ -1872,7 +1875,19 @@ export const CEILINGS = new Map([
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(42350 / 4)
   ['skills/objectstack-data/references/data-hooks.md', 10588],
   // 911 -> 908: the walled-posture bullet names one posture; re-locked at the measurement.
-  ['skills/objectstack-data/rules/datasources.md', 908],
+  // 908 -> 1052 (#46674): one paragraph says what a database the operator names (the two
+  // flags, the three variables, `os dev --fresh`) does to a stack that declares its own: it
+  // replaces the datasource of the `default: true` rule only, records already there are not
+  // moved, objects placed by name stay, the command stops when every object is placed by
+  // name, and the two ways back (name the datasource's own database, which a production
+  // `os serve` with its own plugins needs; or name no database). The skill said none of it,
+  // so a model told an owner their records were in the declared datasource. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST: the numbered auto-connect list folded into one sentence, the `schemaMode`
+  // table folded into three lines, and the `field.columnName` bullet cut to one line (the
+  // rule stays). 3631 -> 4206 bytes (+575), the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/datasources.md) / 4) == ceil(4206 / 4)
+  ['skills/objectstack-data/rules/datasources.md', 1052],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
   // (the two `tree` rows) and PR #16369 (the ASCII decision tree deleted)
   // both merged. Lowering to the landed count is the ratchet's ordinary
@@ -2979,7 +2994,20 @@ export const CEILINGS = new Map([
   // 1232 bytes and the cuts remove 1005: 25091 -> 25318 bytes, the measured remainder,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25318 / 4)
-  ['skills/objectstack-ui/rules/dashboards.md', 6330],
+  // 6330 -> 6314 (the report answers for a stock summary): opening, movement and closing as
+  // three measures (`balance`), a sum with the opposite sign (`reverseSign`), and the total
+  // that is left empty over units or currencies (`notAdded`); `balance` also enters the
+  // Level A table. PAID IN FULL BY DELETIONS, each a restatement or what the schema or the
+  // output says itself: the sentence before the Level A table and the iron rule's first
+  // clause (both restate the table), two of three header actions in the KPI example (their
+  // `actionType` spellings stay as a comment), the
+  // third `compareTo` widget (after the dataset example) and the bullet on its buckets, the
+  // widget `options` example (the table's `limit` row says it), the bucket-label table
+  // folded into one line, the cube section's opening sentence, and the list of keys the
+  // closed widget schema refuses by name. The text adds 1419 bytes and the cuts remove
+  // 1481: 25318 -> 25256 bytes, so the row follows the measurement down.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/dashboards.md) / 4) == ceil(25256 / 4)
+  ['skills/objectstack-ui/rules/dashboards.md', 6314],
   // 3011 -> 3141 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +132 tokens,
   // of which the row's 2 tokens of headroom absorb 2; the CEILING moves 130.
@@ -3812,7 +3840,24 @@ export const CEILINGS = new Map([
   // the sum of ceilings does not rise). The skill's two authored files are 305 bytes smaller
   // together (29479 -> 29174).
   //   ceil($(wc -c < skills/objectstack-upgrade/references/examples-upgrade.md) / 4) == ceil(20174 / 4)
-  ['skills/objectstack-upgrade/references/examples-upgrade.md', 5044],
+  // 5044 -> 5039 (stored rows that name a withdrawn field): the section `### A withdrawn
+  // field` says what the stored pass lists, that no run rewrites it, the order and whose
+  // decision each place is. PAID IN FULL BY DELETIONS: the three bullets on what
+  // `os migrate meta` prints (the run prints them; the one that feeds Layer 2 stays as a
+  // sentence), the stored pass's command block (entry trap 3 has the commands; `--type`
+  // stays as a sentence), the note on keeping `.upgrade/`, and the paragraph on a project
+  // several majors late (the paragraph above it says every later step replays, Failure
+  // modes has the floor). 20176 -> 20154 bytes. The entry file pays for its own pointer
+  // (the `--yes` parenthetical, which the refusal says, and half a sentence of rationale):
+  // 8994 -> 8996 bytes, its row unchanged at 2244 with headroom 0.
+  // 5039 -> 5034 (#46674): § A withdrawn field names the two ways to edit a listed row
+  // (Studio; the metadata `PUT`, with `?mode=draft` for a draft). PAID IN FULL inside the file: "(a removed package left the
+  // row)", which no run says; "the review of who can do what" after the matrix diff; and the
+  // sentence that the scaffold's `'^18'` names no minor, which source 2 says; and "Measured against the
+  // published file list" in 2.1, which states no rule. 20154 -> 20136 bytes; the row is
+  // AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-upgrade/references/examples-upgrade.md) / 4) == ceil(20136 / 4)
+  ['skills/objectstack-upgrade/references/examples-upgrade.md', 5034],
   // NEW FILE, pinned AT the measurement: the context pack (`ai_context`, ADR-0160)
   // is a metadata kind no published skill taught beyond its key name. Card #37177
   // (the `Skills-docs: follow-up` of the PR that admitted the kind) asks for the

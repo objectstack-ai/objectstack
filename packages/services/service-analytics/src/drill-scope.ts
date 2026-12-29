@@ -10,7 +10,7 @@
  *
  * A dataset number is computed under three filters at once (`DatasetExecutor`):
  * the dataset's own `filter`, the measure's own `filter` (one supplementary
- * query per filtered measure), and the selection's `runtimeFilter`. A host that
+ * query per distinct filter), and the selection's `runtimeFilter`. A host that
  * drills a clicked number holds only the last one: it has no read of the
  * dataset definition, and ADR-0021 D2 keeps it that way (the server answers the
  * drill bounds, the client never restates dataset semantics). So a drill built
@@ -54,11 +54,9 @@
  * and the paths it leaves alone (under `$not`, compared with a `$field`, past
  * the hop limit, a join onto another object than the field declares) are
  * `strategies/cross-object-where.ts`'s, the ones the engine-aggregate strategy
- * runs the query by. `nestRelationshipPaths` there also leaves alone a path that
- * the native strategy's join reads differently: one under `$or` beside a branch
- * that does not need the same related record, and one through a relationship
- * that holds several records. A path still dotted after it, a dotted `$field`
- * reference included, leaves the measure out.
+ * runs the query by; the native strategy's join selects the same records. A path
+ * still dotted after it, a dotted `$field` reference included, leaves the
+ * measure out.
  *
  * The scope is a deep copy: the filters are the dataset definition's own
  * objects, which outlive the request, and an answer is handed to callers that

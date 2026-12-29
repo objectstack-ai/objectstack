@@ -9592,7 +9592,7 @@ export class SqlDriver implements IDataDriver {
       get insertReturnsStoredRows() { return driver.insertReturnsStoredRows; },
       get isMssql() { return driver.isMssql; },
       get isOracle() { return driver.isOracle; },
-      get isSqlite() { return driver.isSqlite; },
+      get isSqlite() { return driver.isSqlite; }, isJsonColumn: (...a) => driver.isJsonColumn(...a), // [#46607]
       get knex() { return driver.knex; },
       mapSortField: (...a) => driver.mapSortField(...a),
       oracleUuidBinding: (...a) => driver.oracleUuidBinding(...a),
@@ -9632,7 +9632,7 @@ export class SqlDriver implements IDataDriver {
       get knex() { return driver.knex; },
       get logger() { return driver.logger; },
       mediaColumnIsJson: (...a) => driver.mediaColumnIsJson(...a),
-      get openedEmptyInMemory() { return driver.openedEmptyInMemory; },
+      get openedEmptyInMemory() { return driver.openedEmptyInMemory; }, get schemaMode() { return driver.schemaMode; },
       sqliteFilename: (...a) => driver.sqliteFilename(...a),
       get tenantKeyCertified() { return driver.tenantKeyCertified; },
       set tenantKeyCertified(v) { driver.tenantKeyCertified = v; },

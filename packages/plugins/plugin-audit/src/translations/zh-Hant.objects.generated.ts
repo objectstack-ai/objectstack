@@ -50,7 +50,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           restore: "還原",
           identity_linked: "身分已綁定",
           identity_unlinked: "身分已解除綁定",
-          purge: "從回收站永久刪除"
+          purge: "從回收站永久刪除",
+          download: "下載"
         }
       },
       user_id: {
@@ -68,6 +69,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       record_id: {
         label: "記錄",
         help: "受影響記錄的 ID"
+      },
+      file_name: {
+        label: "檔案",
+        help: "被下載檔案的名稱"
       },
       old_value: {
         label: "舊值",
@@ -114,6 +119,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "尚無記錄檢視紀錄",
           message: "記錄檢視稽核需依物件啟用。將物件加入稽核外掛程式的 readAudit.objects 清單後，有人開啟其記錄時便會顯示在這裡。"
+        }
+      },
+      downloads: {
+        label: "下載記錄",
+        emptyState: {
+          title: "尚無下載記錄",
+          message: "每當有人下載檔案，這裡就會多一列。只是開啟檔案檢視不會新增。"
         }
       },
       config_changes: {

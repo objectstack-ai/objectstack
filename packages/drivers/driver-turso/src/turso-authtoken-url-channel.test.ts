@@ -288,7 +288,7 @@ describe('[#8860] `?authToken=` as a credential channel in an authored URL', () 
       // The endpoint rejects anything but the exact bearer value, so success is
       // proof the query-string token authenticated.
       expect(probe.ok).toBe(true);
-      expect(probe.seen).toHaveLength(1);
+      expect(probe.seen).toHaveLength(2); // connect()'s own question, then the probe
       expect(probe.seen[0]!.authorization).toBe(`Bearer ${URL_TOKEN}`);
     }, 30_000);
 

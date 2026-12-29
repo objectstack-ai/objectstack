@@ -13,7 +13,8 @@ import type {
 } from './channel.js';
 import { RecipientResolver, isOrganizationAudience } from './recipient-resolver.js';
 import { PreferenceResolver, type EffectivePreferences, type PreferenceTarget } from './preference-resolver.js';
-import type { INotificationOutbox } from './outbox.js';
+import type { EnqueueDeliveryInput, INotificationOutbox } from './outbox.js';
+import type { NewDeliveryOutbox } from './sql-outbox.js';
 import type {
     EnqueueHttpInput,
     HttpDelivery,
@@ -1816,6 +1817,19 @@ export class MessagingService {
         // [#25194] Which recipients are a user's id, read once per emit: the
         // row's `recipient_user_id`, which titles it by the person.
         const users = await this.userRecipients(targets.map((t) => t.recipient));
+        // [#46524] `emit` wrote this event a moment ago under an id of its own (a
+        // dedup hit returned before here), so no delivery of it is stored yet:
+        // the first one to each `(recipient, channel)` needs no look before its
+        // insert. A repeated pair is looked up as always, because not every
+        // driver enforces the unique index behind it.
+        const written = new Set<string>();
+        const enqueue = (delivery: EnqueueDeliveryInput): Promise<string> => {
+            const pair = JSON.stringify([delivery.recipientId, delivery.channel]);
+            const first = !written.has(pair);
+            written.add(pair);
+            const direct = outbox as INotificationOutbox & Partial<NewDeliveryOutbox>;
+            return first && direct.enqueueNew ? direct.enqueueNew(delivery) : outbox.enqueue(delivery);
+        };
         const isMounted = (id: string): boolean => {
             let answer = mounted.get(id);
             if (answer === undefined) {
@@ -1837,7 +1851,7 @@ export class MessagingService {
                     continue;
                 }
                 try {
-                    const id = await outbox.enqueue({
+                    const id = await enqueue({
                         notificationId,
                         recipientId: recipient,
                         recipientUserId: users.has(recipient) ? recipient : undefined,

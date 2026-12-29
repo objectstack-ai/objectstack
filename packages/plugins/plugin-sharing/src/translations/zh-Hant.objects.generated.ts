@@ -161,7 +161,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "業務單位範圍",
-        help: "用於依記錄某個欄位所填的業務單位來共用的規則：是否包含該單位的下級單位。目前尚無法使用。"
+        help: "用於依記錄某個欄位所填的業務單位來共用的規則：是否包含該單位的下級單位。"
       },
       access_level: {
         label: "存取層級",

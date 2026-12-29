@@ -27,6 +27,10 @@
  *    it and offers it where the list puts it, as before. The package is
  *    offered only once it exists (merge question 19): the ask never creates
  *    it, and the type alone never adds it (Setup's own creates ensure it).
+ *  - objectstack#46783 (ADR-0171 D2) — a package that serves `syncedTypes` (one
+ *    `os pull` and `os push` keep in step with a project's files) stays on
+ *    offer for a type outside them, and the ask says what happens before it is
+ *    answered ({@link SyncedPackageAskNote}): the server refuses nothing.
  *  - The heuristic pick a caller has (the current app's package, the package
  *    owning the most rows of the type) is pre-selected, never taken as the
  *    answer: the person confirms it.
@@ -53,7 +57,7 @@ import {
 import type { PkgEntry } from '../studio-design/packages-io.js';
 import { fetchPackageSummaries } from '../studio-design/packageSummaryRead.js';
 import { CreatePackageDialog } from './PackagesPage.js';
-import { t, tFormat, useMetadataLocale } from './i18n.js';
+import { t, tFormat, translateMetadataType, useMetadataLocale } from './i18n.js';
 
 /**
  * The location-state key a list's package repair writes beside the
@@ -72,7 +76,8 @@ export interface PackageAskRequest {
   /**
    * objectstack#40333 — the metadata type being created or moved, singular
    * (`position`, `view`): what a package's served `admittedTypes` is judged
-   * against. Absent, no package is judged by type.
+   * against, and its `syncedTypes` (objectstack#46783). Absent, no package is
+   * judged by type.
    */
   type?: string;
   /**
@@ -107,6 +112,25 @@ export function packageAskOptions(entries: readonly PkgEntry[], type?: string): 
   if (!isOrganizationCustomizationNamedFirst(type)) return offered;
   const restricted = (p: PkgEntry) => p.admittedTypes !== undefined;
   return [...offered.filter(restricted), ...offered.filter((p) => !restricted(p))];
+}
+
+/**
+ * objectstack#46783 — said below a package pick, when the package picked is
+ * synced with files and cannot sync `type`. Nothing without a pick or a type,
+ * nor for a package that serves no `syncedTypes`.
+ */
+export function SyncedPackageAskNote({ picked, type }: { picked: PkgEntry | undefined; type: string | undefined }) {
+  const locale = useMetadataLocale();
+  if (!type || !picked?.syncedTypes || picked.syncedTypes.includes(type)) return null;
+  return (
+    <p
+      role="status"
+      className="rounded-md bg-warning-subtle px-3 py-2 text-xs text-warning-subtle-foreground"
+      data-testid="package-ask-synced-note"
+    >
+      {tFormat('engine.packageAsk.synced', locale, { package: picked.name, type: translateMetadataType(type, locale) })}
+    </p>
+  );
 }
 
 type ListState = { status: 'loading' } | { status: 'read'; options: PkgEntry[] } | { status: 'failed'; error: string };
@@ -220,6 +244,7 @@ export function PackageCreateAskDialog({
                   </label>
                 ))}
               </RadioGroup>
+              <SyncedPackageAskNote picked={options.find((p) => p.id === chosen)} type={type} />
             </div>
           )}
           <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-between">

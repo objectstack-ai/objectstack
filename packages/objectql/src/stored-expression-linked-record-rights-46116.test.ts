@@ -512,9 +512,13 @@ describe('#46116: a stored computed field reads its one hop with the platform\'s
   describe('a link the save itself sets counts only when the writer may read the linked record', () => {
     /** Every read of the product object a caller that is not the system made: its fields and its filter. */
     let ownProductReads: Array<{ fields: string[] | undefined; where: string }>;
-    /** The reads of the product that asked for a value: every read but the ones for `id` alone. */
+    /**
+     * The reads of the product that asked for a value: every read but the ones for `id` alone, or
+     * for `id` and the row's organization, as the reference check asks its door (#46524).
+     */
     const valueReadsOf = (id: string) => d.calls.filter((c) => c.object === PRODUCT
-      && JSON.stringify(c.ast?.where ?? null).includes(`"${id}"`) && !(c.ast?.fields?.length === 1 && c.ast.fields[0] === 'id'));
+      && JSON.stringify(c.ast?.where ?? null).includes(`"${id}"`)
+      && !['id', 'id,organization_id'].includes(String(c.ast?.fields)));
     const answerOf = async (named: string, save: () => Promise<unknown>): Promise<unknown> => {
       const answer = await save().then((landed) => ({ landed }), (err: any) => ({ message: err?.message, fields: err?.fields }));
       return JSON.parse(JSON.stringify(answer).split(named).join('NAMED'));
@@ -560,15 +564,16 @@ describe('#46116: a stored computed field reads its one hop with the platform\'s
       expect(bySystem?.fields?.map((f: Rec) => `${f.field}:${f.code}`)).toEqual(['amount:max_value']);
     });
 
-    it('the writer\'s own read is asked once for a record the save names, by `id` alone, however many times the save computes', async () => {
+    it('the writer\'s own read is asked once for a record the save names, for no value of it, however many times the save computes', async () => {
       await engine.insert(LINE, { id: 'l_new', name: 'new', quantity: 4, product: 'p_open' }, { context: { ...WRITER } });
       expect(stored('l_new')).toMatchObject({ amount: 8, product_name: 'Open' });
       // The writer's own reads of the product: one for the computed fields, over the two passes of
-      // a create, and the reference check's own, each for `id` alone. The one other read is the
-      // formula's, computed for the answer of the save.
+      // a create, for `id` alone, and the reference check's own, which asks for the row's
+      // organization too (#46524). The one other read is the formula's, computed for the answer
+      // of the save.
       const asked = ownProductReads.filter((r) => r.where.includes('p_open'));
-      expect(asked.map((r) => r.fields)).toEqual([['id'], ['id'], ['id', 'cost']]);
-      // A save that names no record asks nothing by `id` alone: only the formula's read is left.
+      expect(asked.map((r) => r.fields)).toEqual([['id'], ['id', 'organization_id'], ['id', 'cost']]);
+      // A save that names no record asks no such thing: only the formula's read is left.
       ownProductReads.length = 0;
       await engine.update(LINE, { name: 'renamed' }, { where: { id: 'l1' }, context: { ...WRITER } });
       expect(stored('l1')).toMatchObject({ name: 'renamed', amount: 21 });

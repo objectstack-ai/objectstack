@@ -162,6 +162,14 @@ if (!ctx.input.currency) {
 
 It is read together with `ctx.timezone`, for the same organization: a job reads its `organization`'s. It is `undefined`, never a guess, when no currency is set, for an anonymous request, and in a hook that fires on a read of a platform table (`sys_*`) made by the system. It can also be `undefined` although a currency is set: for a short time, 30 seconds by default, after the settings could not be read. A body cannot tell the two apart, so take `undefined` as "not known now", and refuse the record, as above, rather than write a currency of your own. An action `handler` registered in code has no `ctx.currency`.
 
+The first exchange rate, or the first record of an object that stores a [home amount](/docs/data-modeling/currency#the-home-currency), records the currency in the database, for the organization it belongs to or, when it belongs to none, for the deployment. From then on the record is what a body reads, also after `OS_LOCALIZATION_CURRENCY` is removed. **A job that names no `organization`** reads, in this order:
+
+1. the currency recorded for the deployment;
+2. the currency recorded for the only organization, when there is exactly one and organizations are not isolated from each other;
+3. the settings: `OS_LOCALIZATION_CURRENCY`, else the setting of that only organization, else the deployment's.
+
+With several organizations it is never told the recorded currency or the setting of one of them, so when nothing is recorded or set for the deployment itself `ctx.currency` is `undefined`. Declare the job's [`organization`](/docs/automation/jobs#the-organization-a-job-runs-as) to read that organization's.
+
 ### Refuse a unit of measure by its name
 
 A body holds the code of a unit, such as `H87`; every screen shows its name, "piece". Throw the code, and let the declared sentence print the name:
@@ -663,7 +671,7 @@ The top level of such a file runs again in every run of the script, so a value k
 - A function that no file in `logic/` exports: one written in place, a member of an object, or what a call returned.
 - A name the sandbox does not have, and everything under [What the sandbox forbids](#what-the-sandbox-forbids).
 - A use of `ctx` that needs a capability the list does not name. The build follows `ctx` through helper functions and says which call needs it. What it cannot follow, such as a method name that is computed, the sandbox refuses when the script runs.
-- A bundle over 32 KB for a hook, or 128 KB for an action or a job. A hook over 8 KB is allowed, and the commands say so in a remark, because its text is read for every record it fires for. The remark is advisory: `lint --strict` and `validate --strict` do not fail on it.
+- A bundle over 32 KB for a hook, or 192 KB for an action or a job. A hook over 8 KB is allowed, and the commands say so in a remark, because its text is read for every record it fires for. The remark is advisory: `lint --strict` and `validate --strict` do not fail on it.
 
 **Types.** `objectstack build` and `validate` also check the types of the files in a bundle, with the options of your `tsconfig.json`, so they say what `tsc` says about them. A type error stops the build, in code as in the slot: a function that expects another object, another event, or a context the definition does not have is refused with its line. `// @ts-expect-error` works as in `tsc`, and a `.js` file is checked only under `checkJs`. Object and field names are checked when the app holds the file that `os generate types` writes ([above](#checking-names-with-typescript)); the build says so when it does not. `lint`, `dev --no-compile` and `serve` do not check types.
 

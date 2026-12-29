@@ -47,7 +47,10 @@ import { textColumnBytes } from './text-column.js';
 
 const LEDGER_OBJECT = 'sys_audit_log';
 
-/** The ledger's unbounded JSON text columns: the object's `seal.valueFields`. */
+/**
+ * The ledger's unbounded JSON text columns: the object's `seal.valueFields` but
+ * `file_name`, which its declared `maxLength` and its writer bound.
+ */
 export const LEDGER_ENTRY_COLUMNS = ['old_value', 'new_value', 'metadata'] as const;
 
 /** The key a cut mark stands under. */

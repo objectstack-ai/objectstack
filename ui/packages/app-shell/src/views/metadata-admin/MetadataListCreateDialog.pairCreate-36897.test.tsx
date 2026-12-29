@@ -126,7 +126,7 @@ describe('list 「新建」 lands in the paired .custom package on a read-only b
     rememberAppReturnPage({ path: '/apps/hr_service/object/employee', app: 'hr_service', label: 'HR Service' });
     const onCreated = open('object', 'com.vendor.hr', true);
     fireEvent.keyDown(screen.getByTestId('create-object-owd'), { key: 'ArrowDown' });
-    fireEvent.click(await screen.findByRole('option', { name: t('engine.studio.settings.sharingPublicRead', L) }));
+    fireEvent.click(await screen.findByRole('option', { name: t('engine.studio.settings.whoEveryone', L) }));
     fill('engine.studio.data.nameLabel', 'engine.studio.data.idLabel', 'Leave request', 'leave_request');
     await waitFor(() => expect(onCreated).toHaveBeenCalled());
     expect(ensure).toHaveBeenCalledWith('com.vendor.hr');

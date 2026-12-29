@@ -30,6 +30,7 @@ import {
 } from './preview-door.js';
 import {
   PREVIEW_CONVERTER_URL_ENV,
+  PREVIEWABLE_EXTENSIONS,
   previewableTypeOf,
   previewRecipe,
   resolvePreviewConverter,
@@ -464,6 +465,20 @@ describe('the preview doors with a converter', () => {
       expect(answer.body.error.userMessage).toBe('此类型的文件无法预览，请下载后查看。');
     }
     expect(fake.requests).toEqual([]);
+  });
+
+  it('a WPS spreadsheet and slide deck go to the converter under names it accepts (objectstack#42588)', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const et = await seedFile(adapter, store, { mime_type: 'application/octet-stream', name: '台账.et' });
+    const dps = await seedFile(adapter, store, { mime_type: '', name: '汇报.dps' });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    for (const file of [et, dps]) expect((await settle(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    const [sheet, deck] = fake.conversions().map((c) => c.body);
+    expect(sheet).toContain('filename="source.xls"');
+    expect(sheet).toContain('name="singlePage"');
+    expect(deck).toContain('filename="source.ppt"');
+    expect(deck).not.toContain('name="singlePage"');
   });
 
   for (const c of RECORDED_FAILURES) {
@@ -1053,9 +1068,47 @@ describe('the preview converter configuration', () => {
   it('the type is decided by the recorded MIME type, the extension only for an unspecific one', () => {
     expect(previewableTypeOf({ mime_type: DOCX, name: 'a.bin' })?.ext).toBe('docx');
     expect(previewableTypeOf({ mime_type: 'application/octet-stream', name: 'A.PPTX' })?.ext).toBe('pptx');
-    expect(previewableTypeOf({ mime_type: 'application/vnd.ms-excel', name: 'x' })).toEqual({ ext: 'xls', spreadsheet: true });
+    expect(previewableTypeOf({ mime_type: 'application/vnd.ms-excel', name: 'x' })).toMatchObject({ ext: 'xls', spreadsheet: true });
     expect(previewableTypeOf({ mime_type: 'text/html', name: 'evil.docx' })).toBeNull();
     expect(previewableTypeOf({ mime_type: 'application/octet-stream', name: 'page.html' })).toBeNull();
+  });
+
+  // objectstack#42588 — [extension, the MIME types it is recorded under, the name it is sent under, spreadsheet, rows cut]
+  const MS = 'application/vnd.ms-';
+  const OOXML = 'application/vnd.openxmlformats-officedocument.';
+  const ODF = 'application/vnd.oasis.opendocument.';
+  const MORE_TYPES: Array<[string, string[], string, boolean, boolean]> = [
+    ['odt', [`${ODF}text`], 'odt', false, false],
+    ['ods', [`${ODF}spreadsheet`], 'ods', true, false],
+    ['odp', [`${ODF}presentation`], 'odp', false, false],
+    ['rtf', ['application/rtf', 'text/rtf', 'application/x-rtf'], 'rtf', false, false],
+    ['pps', [], 'pps', false, false],
+    ['ppsx', [`${OOXML}presentationml.slideshow`], 'ppsx', false, false],
+    ['docm', [`${MS}word.document.macroEnabled.12`], 'docm', false, false],
+    ['xlsm', [`${MS}excel.sheet.macroEnabled.12`], 'xlsm', true, true],
+    ['pptm', [`${MS}powerpoint.presentation.macroEnabled.12`], 'pptm', false, false],
+    ['dotx', [`${OOXML}wordprocessingml.template`], 'dotx', false, false],
+    ['xltx', [`${OOXML}spreadsheetml.template`], 'xltx', true, true],
+    ['potx', [`${OOXML}presentationml.template`], 'potx', false, false],
+    // The common MIME tables give every .wps file the Microsoft Works type.
+    ['wps', ['application/wps-office.wps', 'application/kswps', 'application/vnd.ms-works'], 'wps', false, false],
+    // The converter refuses the names .et and .dps, so they go as the Microsoft format they share.
+    ['et', ['application/wps-office.et', 'application/kset'], 'xls', true, false],
+    ['dps', ['application/wps-office.dps', 'application/ksdps'], 'ppt', false, false],
+  ];
+  it.each(MORE_TYPES)('.%s is previewable by each type it is recorded under, and by its name', (ext, mimes, sendAs, spreadsheet, cutRows) => {
+    const type = { ext, sendAs, spreadsheet, cutRows };
+    for (const mime_type of mimes) expect(previewableTypeOf({ mime_type, name: `a.${ext}` }), mime_type).toEqual(type);
+    for (const mime_type of ['', null, 'application/octet-stream']) {
+      expect(previewableTypeOf({ mime_type, name: `A.${ext.toUpperCase()}` }), String(mime_type)).toEqual(type);
+    }
+    expect(previewableTypeOf({ mime_type: 'text/html', name: `evil.${ext}` })).toBeNull();
+    expect(PREVIEWABLE_EXTENSIONS).toContain(ext);
+  });
+
+  it('a .pps recorded as PowerPoint is previewable, and a Works type without a .wps name is not', () => {
+    expect(previewableTypeOf({ mime_type: `${MS}powerpoint`, name: 'show.pps' })?.sendAs).toBe('ppt');
+    expect(previewableTypeOf({ mime_type: `${MS}works`, name: 'old.wks' })).toBeNull();
   });
 });
 
@@ -1095,6 +1148,20 @@ describe('an .xlsx preview is converted from its first rows (objectstack#42573)'
     expect(again.body.data.truncation).toEqual({ maxSheetRows: 1000, maxWorkbookRows: 10_000 });
     expect((await settle(routes, REDIRECT_ROUTE, { params: { fileId: file.id } })).status).toBe(302);
     expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it.each([
+    ['xlsm', 'application/vnd.ms-excel.sheet.macroEnabled.12'],
+    ['xltx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.template'],
+  ])('a long .%s is the same kind of workbook and is cut the same way', async (ext, mime_type) => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedWorkbook(adapter, store, workbook([sheetXml(30_000)]), { name: `big.${ext}`, mime_type });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answer = await settle(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.body.data.truncation).toEqual({ maxSheetRows: 1000, maxWorkbookRows: 10_000 });
+    expect(fake.conversions()[0].body).toContain(`filename="source.${ext}"`);
+    expect(fake.conversions()[0].body.length).toBeLessThan(Number(file.size) / 10);
   });
 
   it("the host's row limits are the ones applied and reported", async () => {

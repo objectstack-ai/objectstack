@@ -58,6 +58,7 @@ import { ORACLE_UUID_TEXT_MATCH, ORACLE_UUID_TEXT_PATTERN, isOracleUuidText } fr
 import { DIALECT_CELLS, ORACLE_CELL, PG_CELL, currentLiveSchema, declareDialectCell, type DialectCell, type FederationDialectCell } from './live-dialect-matrix.testkit.js';
 import { RELATION_GROUP_JOINS, type RelationGroupJoin } from './sql-driver-aggregation.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { forRecords } from './fixed-read-leaf-compile.js';
 import type { DriverQuery } from '@objectstack/spec/contracts';
 
 const set = SHARED_RECORD_IDS_CASE_SET;
@@ -1285,9 +1286,9 @@ class CompileProbe extends SqlDriver {
     }
     await primeFixedReadLeafKeyTypes({ getBuilder: (o) => this.getBuilder(o) }, DOC, where);
   }
-  compileWhere(where: FilterCondition): { sql: string; bindings: readonly unknown[] } {
+  compileWhere(where: FilterCondition, options?: DriverOptions): { sql: string; bindings: readonly unknown[] } {
     const builder: Knex.QueryBuilder = this.getKnex()(DOC);
-    this.applyFilters(builder, where);
+    this.applyFilters(builder, where, options);
     const native = builder.toSQL().toNative();
     return { sql: native.sql, bindings: native.bindings };
   }
@@ -1316,8 +1317,8 @@ const COMPILED: Record<string, { read: string; write: string }> = {
     write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "recipient_id" = $3 and "access_level" in ($4, $5) and "record_id" is not null and NULLIF("record_id", $6) = "record_id")',
   },
   mysql: {
-    read: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `record_id` is not null and `record_id` <> ?)',
-    write: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
+    read: 'select * from `srid_doc` where `id` in (select `record_id` from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `record_id` is not null and `record_id` <> ?) as `granted`)',
+    write: 'select * from `srid_doc` where `id` in (select `record_id` from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `recipient_id` = ? and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?) as `granted`)',
   },
   mssql: {
     read: 'select * from [srid_doc] where [id] in (select [record_id] from [sys_record_share] where [object_name] = @p0 and [recipient_type] = @p1 and [recipient_id] = @p2 and [record_id] is not null and [record_id] <> @p3)',
@@ -1342,8 +1343,8 @@ const UNIT_COMPILED: Record<string, { read: string; write: string }> = {
     write: 'select * from "srid_doc" where "id" in (select "record_id" from "sys_record_share" where "object_name" = $1 and "recipient_type" = $2 and "source" = $3 and "organization_id" = $4 and "recipient_id" in ($5, $6) and "access_level" in ($7, $8) and "record_id" is not null and NULLIF("record_id", $9) = "record_id")',
   },
   mysql: {
-    read: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
-    write: 'select * from `srid_doc` where `id` in (select `record_id` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?)',
+    read: 'select * from `srid_doc` where `id` in (select `record_id` from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `record_id` is not null and `record_id` <> ?) as `granted`)',
+    write: 'select * from `srid_doc` where `id` in (select `record_id` from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from `sys_record_share` where `object_name` = ? and `recipient_type` = ? and `source` = ? and `organization_id` = ? and `recipient_id` in (?, ?) and `access_level` in (?, ?) and `record_id` is not null and `record_id` <> ?) as `granted`)',
   },
   mssql: {
     read: 'select * from [srid_doc] where [id] in (select [record_id] from [sys_record_share] where [object_name] = @p0 and [recipient_type] = @p1 and [source] = @p2 and [organization_id] = @p3 and [recipient_id] in (@p4, @p5) and [record_id] is not null and [record_id] <> @p6)',
@@ -1385,6 +1386,20 @@ describe('[ADR-0155 step 3] the compiled fixed inner read, per dialect (no serve
       expect(write.bindings).toEqual([...inner, 'lvl_edit', 'lvl_full', ...guard]);
     });
   }
+
+  it('mysql: a statement that answers records reads the grants as they stand, at every depth; one that says nothing reads each id once (#46742)', () => {
+    const probe = new CompileProbe(COMPILE_CONFIGS.mysql);
+    const leaf = { id: { $in: SharedRecordIds.read(DOC, 'u1') } } as unknown as FilterCondition;
+    const nested = { parent: { $in: ReadableIds.compose(ReadableIds.of(DOC), leaf as never) } } as unknown as FilterCondition;
+    const once = 'from (select distinct `record_id`, CAST(`record_id` AS BINARY) AS `spelling` from';
+    for (const where of [leaf, nested]) {
+      const counted = probe.compileWhere(where);
+      const listed = probe.compileWhere(where, forRecords(undefined));
+      expect(counted.sql.split(once)).toHaveLength(2);
+      expect(listed.sql).toBe(counted.sql.split(once).join('from').split(') as `granted`)').join(')'));
+      expect(listed.bindings).toEqual(counted.bindings);
+    }
+  });
 
   it('pg: a leaf compared with a table the catalog has not answered for is refused (INTERNAL_ERROR / 500), never compiled uncast', () => {
     const probe = new CompileProbe(COMPILE_CONFIGS.pg);
