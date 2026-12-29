@@ -844,6 +844,11 @@ function lengthOf(v: unknown): number {
 }
 
 /**
+ * What the type check says of a mixed result, see {@link registerNumericCoercions}.
+ */
+export type MixedNumberReading = 'by-value' | 'by-left-operand';
+
+/**
  * Register mixed `double <op> int` / `int <op> double` arithmetic overloads.
  *
  * cel-js types a record field number as `double` and a bare integer literal as
@@ -859,7 +864,7 @@ function lengthOf(v: unknown): number {
  * (`7 / 2 == 3`) keeps its semantics — these overloads only fire when the two
  * operands are genuinely a `double` and an `int`.
  */
-export function registerNumericCoercions(env: Environment): Environment {
+export function registerNumericCoercions(env: Environment, reading: MixedNumberReading = 'by-value'): Environment {
   const ops: Record<string, (a: number, b: number) => number> = {
     '+': (a, b) => a + b,
     '-': (a, b) => a - b,
@@ -867,10 +872,12 @@ export function registerNumericCoercions(env: Environment): Environment {
     '/': (a, b) => a / b,
     '%': (a, b) => a % b,
   };
+  // With no declared result, cel-js takes the type of the left operand.
+  const result = reading === 'by-value' ? ': dyn' : '';
   for (const [op, fn] of Object.entries(ops)) {
     const impl = (a: unknown, b: unknown) => fn(Number(a), Number(b));
-    env.registerOperator(`double ${op} int`, impl);
-    env.registerOperator(`int ${op} double`, impl);
+    env.registerOperator(`double ${op} int${result}`, impl);
+    env.registerOperator(`int ${op} double${result}`, impl);
   }
   return env;
 }
