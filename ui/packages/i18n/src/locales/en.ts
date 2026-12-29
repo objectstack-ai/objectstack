@@ -6278,23 +6278,6 @@ const en = {
     rejectBody: 'The reason is shown back to the AI so it can adjust its next response.',
     rejectPlaceholder: "Optional reason (e.g. 'Wrong record id — please confirm with the user first.')",
   },
-  aiModelStatus: {
-    summary: 'Build / Ask uses {{conversational}} ({{conversationalSource}}); structured uses {{structured}} ({{structuredSource}}).',
-    summaryRouting: 'Routing policy: free plans → {{free}}, paid plans → {{paid}}.',
-    modelUnknown: 'unknown',
-    sourceUnknown: 'not reported by the adapter',
-    rowConversational: 'Build / Ask model',
-    rowStructured: 'Structured (blueprint / seed)',
-    rowReasoning: 'Reasoning effort',
-    readFailed: 'Couldn\'t read the effective AI model. This system may not run an AI service, or you may lack the ai:read permission.',
-    readFailedWithStatus: 'Couldn\'t read the effective AI model (HTTP {{status}}). This system may not run an AI service, or you may lack the ai:read permission.',
-    overridesInEffect: 'Overrides in effect: ',
-    noOverrides: 'none — running the deployed code defaults.',
-    adapter: 'Adapter: ',
-    sourceCodeDefault: 'code default (no env override)',
-    sourceInherits: 'same as build/ask',
-    sourcePinned: 'pinned by {{source}}',
-  },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
   // was translated:

@@ -5342,23 +5342,6 @@ const fr = {
     rejectBody: "Le motif est renvoyé à l'IA pour qu'elle ajuste sa prochaine réponse.",
     rejectPlaceholder: "Motif facultatif (par ex. « Identifiant d'enregistrement erroné — merci de confirmer d'abord avec l'utilisateur. »)",
   },
-  aiModelStatus: {
-    summary: "Créer / Demander utilise {{conversational}} ({{conversationalSource}}) ; structuré utilise {{structured}} ({{structuredSource}}).",
-    summaryRouting: "Politique de routage : offres gratuites → {{free}}, offres payantes → {{paid}}.",
-    modelUnknown: "inconnu",
-    sourceUnknown: "non communiqué par l'adaptateur",
-    rowConversational: "Modèle Build / Ask",
-    rowStructured: "Structuré (blueprint / seed)",
-    rowReasoning: "Effort de raisonnement",
-    readFailed: "Impossible de lire le modèle d'IA effectif. Ce système n'exécute peut-être pas de service d'IA, ou vous n'avez pas la permission ai:read.",
-    readFailedWithStatus: "Impossible de lire le modèle d'IA effectif (HTTP {{status}}). Ce système n'exécute peut-être pas de service d'IA, ou vous n'avez pas la permission ai:read.",
-    overridesInEffect: "Surcharges actives : ",
-    noOverrides: "aucune — les valeurs par défaut du code déployé s'appliquent.",
-    adapter: "Adaptateur : ",
-    sourceCodeDefault: "valeur par défaut du code (aucune surcharge env)",
-    sourceInherits: "identique à build/ask",
-    sourcePinned: "figé par {{source}}",
-  },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
   // was translated:

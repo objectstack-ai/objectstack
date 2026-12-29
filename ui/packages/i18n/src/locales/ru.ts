@@ -5477,23 +5477,6 @@ const ru = {
     rejectBody: "Причина возвращается ИИ, чтобы он скорректировал следующий ответ.",
     rejectPlaceholder: "Причина (необязательно), например: «Неверный идентификатор записи — сначала уточните у пользователя.»",
   },
-  aiModelStatus: {
-    summary: "Сборка / вопросы используют {{conversational}} ({{conversationalSource}}); структурированный вывод — {{structured}} ({{structuredSource}}).",
-    summaryRouting: "Политика маршрутизации: бесплатные тарифы → {{free}}, платные тарифы → {{paid}}.",
-    modelUnknown: "неизвестно",
-    sourceUnknown: "адаптер не сообщил",
-    rowConversational: "Модель Build / Ask",
-    rowStructured: "Структурированный (blueprint / seed)",
-    rowReasoning: "Интенсивность рассуждений",
-    readFailed: "Не удалось прочитать действующую модель ИИ. В этой системе может не быть запущен сервис ИИ, либо у вас нет разрешения ai:read.",
-    readFailedWithStatus: "Не удалось прочитать действующую модель ИИ (HTTP {{status}}). В этой системе может не быть запущен сервис ИИ, либо у вас нет разрешения ai:read.",
-    overridesInEffect: "Действующие переопределения: ",
-    noOverrides: "нет — используются значения по умолчанию развёрнутого кода.",
-    adapter: "Адаптер: ",
-    sourceCodeDefault: "значение по умолчанию в коде (без env-переопределения)",
-    sourceInherits: "как у build/ask",
-    sourcePinned: "закреплено через {{source}}",
-  },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
   // was translated:

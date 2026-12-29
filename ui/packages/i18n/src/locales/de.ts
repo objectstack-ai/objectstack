@@ -5224,23 +5224,6 @@ const de = {
     rejectBody: "Der Grund wird an die KI zurückgemeldet, damit sie ihre nächste Antwort anpassen kann.",
     rejectPlaceholder: "Optionaler Grund (z. B. „Falsche Datensatz-ID — bitte zuerst mit der Nutzerin oder dem Nutzer klären.“)",
   },
-  aiModelStatus: {
-    summary: "Erstellen / Fragen nutzt {{conversational}} ({{conversationalSource}}); strukturiert nutzt {{structured}} ({{structuredSource}}).",
-    summaryRouting: "Routing-Richtlinie: kostenlose Tarife → {{free}}, kostenpflichtige Tarife → {{paid}}.",
-    modelUnknown: "unbekannt",
-    sourceUnknown: "vom Adapter nicht gemeldet",
-    rowConversational: "Build-/Ask-Modell",
-    rowStructured: "Strukturiert (Blueprint / Seed)",
-    rowReasoning: "Reasoning-Aufwand",
-    readFailed: "Das effektive KI-Modell konnte nicht gelesen werden. In diesem System läuft möglicherweise kein KI-Dienst, oder Ihnen fehlt die Berechtigung ai:read.",
-    readFailedWithStatus: "Das effektive KI-Modell konnte nicht gelesen werden (HTTP {{status}}). In diesem System läuft möglicherweise kein KI-Dienst, oder Ihnen fehlt die Berechtigung ai:read.",
-    overridesInEffect: "Aktive Overrides: ",
-    noOverrides: "keine — es gelten die Standardwerte des bereitgestellten Codes.",
-    adapter: "Adapter: ",
-    sourceCodeDefault: "Code-Standard (kein env-Override)",
-    sourceInherits: "wie build/ask",
-    sourcePinned: "festgelegt durch {{source}}",
-  },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
   // was translated:

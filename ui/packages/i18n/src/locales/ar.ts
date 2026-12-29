@@ -5710,23 +5710,6 @@ const ar = {
     rejectBody: "يُعاد السبب إلى الذكاء الاصطناعي ليعدّل ردّه التالي.",
     rejectPlaceholder: "سبب اختياري (مثال: «معرّف السجل غير صحيح — يرجى التأكيد مع المستخدم أولاً.»)",
   },
-  aiModelStatus: {
-    summary: "يستخدم الإنشاء / السؤال {{conversational}} ({{conversationalSource}})؛ ويستخدم الإخراج المهيكل {{structured}} ({{structuredSource}}).",
-    summaryRouting: "سياسة التوجيه: الخطط المجانية ← {{free}}، الخطط المدفوعة ← {{paid}}.",
-    modelUnknown: "غير معروف",
-    sourceUnknown: "لم يبلّغ عنه المحوّل",
-    rowConversational: "نموذج Build / Ask",
-    rowStructured: "مُهيكل (blueprint / seed)",
-    rowReasoning: "مستوى الاستدلال",
-    readFailed: "تعذّرت قراءة نموذج الذكاء الاصطناعي الفعّال. قد لا يُشغّل هذا النظام خدمة ذكاء اصطناعي، أو قد لا تملك صلاحية ai:read.",
-    readFailedWithStatus: "تعذّرت قراءة نموذج الذكاء الاصطناعي الفعّال (HTTP {{status}}). قد لا يُشغّل هذا النظام خدمة ذكاء اصطناعي، أو قد لا تملك صلاحية ai:read.",
-    overridesInEffect: "التجاوزات السارية: ",
-    noOverrides: "لا شيء — يجري تشغيل القيم الافتراضية للكود المنشور.",
-    adapter: "المحوّل: ",
-    sourceCodeDefault: "القيمة الافتراضية في الكود (بدون تجاوز env)",
-    sourceInherits: "مثل build/ask",
-    sourcePinned: "مثبّت بواسطة {{source}}",
-  },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
   // was translated:

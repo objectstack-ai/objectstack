@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/service-storage': patch
 '@objectstack/plugin-auth': patch
 '@objectstack/plugin-audit': patch
@@ -13,7 +13,7 @@
 feat(storage): a person who may only view a file can download a copy marked with their name
 
 Clause-②: yes
-Metadata-protocol: none
+Metadata-protocol: added
 
 An organization can offer everyone who reads a file a copy marked with their name, their account and the time, whether or not it lets them have the original. Marking is done by a provider the host registers. The open edition registers none, so nothing changes there.
 

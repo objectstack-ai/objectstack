@@ -5497,23 +5497,6 @@ const zh = {
     rejectBody: '该原因会回传给 AI，便于它调整下一步回复。',
     rejectPlaceholder: '可选原因（例如：“记录 ID 有误 — 请先与用户确认。”）',
   },
-  aiModelStatus: {
-    summary: '构建 / 提问使用 {{conversational}}（{{conversationalSource}}）；结构化使用 {{structured}}（{{structuredSource}}）。',
-    summaryRouting: '路由策略：免费方案 → {{free}}，付费方案 → {{paid}}。',
-    modelUnknown: '未知',
-    sourceUnknown: '适配器未上报',
-    rowConversational: 'Build / Ask 模型',
-    rowStructured: '结构化（蓝图 / 种子）',
-    rowReasoning: '推理强度',
-    readFailed: '无法读取有效 AI 模型。本系统可能未运行 AI 服务，或你没有 ai:read 权限。',
-    readFailedWithStatus: '无法读取有效 AI 模型（HTTP {{status}}）。本系统可能未运行 AI 服务，或你没有 ai:read 权限。',
-    overridesInEffect: '生效的 env 覆盖：',
-    noOverrides: '无 —— 跑的是部署代码的默认值。',
-    adapter: '适配器：',
-    sourceCodeDefault: '代码默认（无 env 覆盖）',
-    sourceInherits: '与 build/ask 相同',
-    sourcePinned: '被 {{source}} 钉住',
-  },
   // objectui#7254 — the AI copilot's tool cards. Three families, all of them
   // English-only until this landed while every other string on the same screen
   // was translated:
