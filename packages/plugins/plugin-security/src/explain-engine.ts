@@ -4269,11 +4269,12 @@ async function explainRecordOnPass(
     attributeThePrincipalsRead(layers, read, operation, readsForItself);
     // [ADR-0117 D7] Which ways to write cover the record is another question
     // than the read the write stops at, so the write's own story is taken, on
-    // layers of its own: the report's keep the read's.
+    // layers of its own: the report's keep the read's. A story that cannot be
+    // told leaves the companies out, and never fails the report.
     if (deps.explainCompanies) {
-      const { story } = await applyRecordAttribution({ ...attribution, deps, layers: layers.map((layer) => ({ ...layer })) });
+      const write = await applyRecordAttribution({ ...attribution, deps, layers: layers.map((layer) => ({ ...layer })) }).catch(() => undefined);
       const refusedByRow = principalCannotRead && read.companies?.reason?.kind === 'none';
-      companies = await companiesOf(story, refusedByRow ? 'row' : 'other');
+      companies = await companiesOf(write?.story, refusedByRow ? 'row' : 'other');
     }
     // A read story that reaches no refusal names no decider: the door's
     // answer stands, `visible: false`, and no layer is credited with it.
