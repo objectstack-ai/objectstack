@@ -92,7 +92,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_connector_credential: {
     label: "Connector Credential",
     pluralLabel: "Connector Credentials",
-    description: "Write-only store of declarative connector credentials, one encrypted row per `credentialRef` an administrator set. Read second in the resolver chain: an environment variable of the same name wins.",
+    description: "Write-only store of declarative connector credentials, one encrypted row per `credentialRef` an administrator set. Read second in the resolver chain: an environment variable of the same name wins when the operator lists it.",
     fields: {
       ref: {
         label: "Credential Reference",

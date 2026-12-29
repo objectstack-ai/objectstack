@@ -824,6 +824,31 @@ mapping's read position; how the sweep keeps it is open for the engine child.
 - **Studio shows** the run history on the synced object and on its source's page (the datasource or the connector):
   last run, status, counts, committed watermark, failure.
 
+> **Amendment note (2026-12-29, card [#45768](https://github.com/objectstack-ai/objectstack/issues/45768); built by PR
+> [#43905](https://github.com/objectstack-ai/objectstack/pull/43905) for
+> [#42795](https://github.com/objectstack-ai/objectstack/issues/42795), merge `1f1b2db5c6`) — the run record also names
+> the rows a pull refused.** This section lists what a `sys_sync_run` row holds: the counts, the two watermarks and the
+> failure. It names no single row of the source.
+> [D2](#d2--paging-every-page-is-read-the-watermark-advances-only-when-committed) says a refused row below every
+> written row "stays in the refused count (`degraded`) until a full pull". On `main` the record names those rows, and
+> such a row can leave before a full pull. No decision changes, and both passages are left as written.
+>
+> - **`refused_rows`**: the first 50 rows the run refused, each with its key in the source, the reason code and the
+>   field. `refused_count` stays the exact total.
+> - **`open_refused_rows`, with `open_refused_count`**: the rows refused by this run or an earlier one and not written
+>   since, up to 200. The list sits on the one run that holds the mapping's read position and is stored in the write
+>   that stores the position. Retention never removes that run, so it never removes the list.
+> - **A row leaves the open list** when a pull writes it, or when a full pull whose read was complete ends without
+>   refusing it. While rows are open, every run of the mapping that does not fail ends `degraded`, one that refused
+>   nothing itself included.
+> - **Who reads the two lists.** A key can be personal data, so the two lists are readable only with `setup.access`,
+>   a gate on each field (`packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun`). The counts
+>   and the status stay readable to every reader of the run. An entry holds a code and a field name, never the
+>   refusal's sentence.
+>
+> Code: `packages/services/service-automation/src/refused-rows.ts#RefusedRows`. The customer's words are in
+> `content/docs/automation/jobs.mdx`, "Which rows were refused, and how to clear them".
+
 ### D8 — Execution identity and organization
 
 - **Identity.** A pull runs as the system (`{ isSystem: true, tenantId }`), as it does today: ADR-0073's

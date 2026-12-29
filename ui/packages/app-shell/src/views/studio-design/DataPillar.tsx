@@ -143,6 +143,7 @@ import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { aiDraftDiscardConfirmUnsaved, aiDraftDiscardTitle } from './StudioAiDraftNotice.js';
 import { InspectorShellHostProvider } from '../metadata-admin/inspectors/_shared.js';
+import { FieldTargetPackageContext } from '../metadata-admin/inspectors/objectPickerClosure.js';
 import type { DestructiveChangeIssue } from '@objectstack/spec/api';
 import {
   readFields,
@@ -1268,7 +1269,7 @@ export function DataPillar({
         // The published row moved and the author kept editing: read as the draft conflict's "not saved".
         const refusal = isPublishConflictKeptEditing(live.error)
           ? objectSaveRefusal(live.error, body, locale)
-          : publishRefusal(failure, 'object', body, locale);
+          : publishRefusal(failure, 'object', body, locale, to);
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
@@ -1420,7 +1421,7 @@ export function DataPillar({
         // The published row moved and the author kept editing: read as the draft conflict's "not saved".
         const refusal = isPublishConflictKeptEditing(live.error)
           ? plainRefusal(live.error)
-          : publishRefusal(failure, OBJECT_EXTENSION_TYPE, sent, locale);
+          : publishRefusal(failure, OBJECT_EXTENSION_TYPE, sent, locale, pair);
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
@@ -2765,6 +2766,8 @@ export function DataPillar({
                   <BaseFieldDisplayPatchContext.Provider value={selectedBaseField}>
                     <FieldDisplayTranslationContext.Provider value={fieldTranslations.sink}>
                     <InspectorShellHostProvider value={{ onSelectionChange: setFieldSel, headerActionsTarget: fieldHeaderSlot }}>
+                    {/* objectstack#46731 — an added field's target is judged by the pair's dependencies. */}
+                    <FieldTargetPackageContext.Provider value={extendsBase ? (customization.pairId ?? pairIdOf(customization.base)) : null}>
                     {React.createElement(inspector, {
                       type: 'object',
                       name: current.name,
@@ -2778,6 +2781,7 @@ export function DataPillar({
                       readOnly: fieldRailReadOnly,
                       locale,
                     })}
+                    </FieldTargetPackageContext.Provider>
                     </InspectorShellHostProvider>
                     </FieldDisplayTranslationContext.Provider>
                   </BaseFieldDisplayPatchContext.Provider>
