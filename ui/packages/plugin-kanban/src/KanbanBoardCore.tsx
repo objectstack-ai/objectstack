@@ -51,6 +51,7 @@ export interface KanbanBoardCoreProps {
   swimlaneLevelText?: KanbanBoardProps['swimlaneLevelText'];
   /** Forwarded unchanged — see `KanbanRendererProps.onCardMove`. */
   onCardMove?: KanbanRendererProps['onCardMove'];
+  onCardGrab?: KanbanRendererProps['onCardGrab'];
   /**
    * Whether the cards may be dragged at all (default `true`). A PROP, never a
    * schema key: `ObjectKanban` passes `false` when its `kanbanCardMove` row of
@@ -151,6 +152,7 @@ export const KanbanBoardCore: React.FC<KanbanBoardCoreProps> = ({
   swimlaneTargetDef,
   swimlaneLevelText,
   onCardMove,
+  onCardGrab,
   cardsMovable,
   rowOpensRecord,
   canDropCard,
@@ -182,6 +184,7 @@ export const KanbanBoardCore: React.FC<KanbanBoardCoreProps> = ({
       <LazyKanban
         columns={processedColumns}
         onCardMove={onCardMove}
+        onCardGrab={onCardGrab}
         cardsMovable={cardsMovable}
         rowOpensRecord={rowOpensRecord}
         canDropCard={canDropCard}

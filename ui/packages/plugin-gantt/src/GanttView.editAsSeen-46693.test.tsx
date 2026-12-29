@@ -68,6 +68,23 @@ describe('GanttView edits on what the person saw', () => {
     expect(update).toHaveBeenCalledTimes(1);
     expect(update.mock.calls[0][0]).toBe(seen);
   });
+
+  it('a progress drag hands on the bar as it was grabbed', async () => {
+    const update = vi.fn();
+    const view = render(chart(seen, update));
+    act(() => { screen.getByTestId('gantt-progress-handle-a').dispatchEvent(pointer('pointerdown', 500)); });
+    view.rerender(chart(theirs, update));
+    await letGo();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0][0]).toBe(seen);
+    expect(Object.keys(update.mock.calls[0][1])).toEqual(['progress']);
+  });
+
+  it('takes a host that answers its saved record', () => {
+    const save = async (id: string | number) => ({ id });
+    render(chart(seen, (task) => save(task.id)));
+    expect(screen.getByTestId('gantt-task-bar-a')).toBeTruthy();
+  });
 });
 
 describe('GanttView Undo of an edit that was not written', () => {

@@ -457,8 +457,8 @@ function endDayOf(start: Date, end: Date): Date {
 
 /**
  * The inline editor's typed END day → the end it commits: the exact inverse of
- * {@link endDayOf} for the task being edited, so Enter on an untouched row
- * commits the end it was seeded from (objectui#11141). A task that spans time
+ * {@link endDayOf} for the task being edited, so typing the day the input
+ * opened on names the end the task has (objectui#11141). A task that spans time
  * commits the end of the typed day (`toDisplayEndDate`), the instant a stored
  * date-only end of that day is read as; a zero-length one commits the typed
  * day's local midnight (`toDisplayDate`), as every end did before.
@@ -583,7 +583,7 @@ export interface GanttViewProps {
   /** Extra vertical marker lines rendered like the Today marker. */
   markers?: GanttMarker[]
   onTaskClick?: (task: GanttTask) => void
-  onTaskUpdate?: (task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => void | boolean | Promise<void | boolean>
+  onTaskUpdate?: (task: GanttTask, changes: Partial<Pick<GanttTask, 'title' | 'start' | 'end' | 'progress'>>) => unknown
   onTaskDelete?: (task: GanttTask) => void
   /** Notified when the user switches granularity from the toolbar. */
   onViewChange?: (view: GanttViewMode) => void
@@ -1360,6 +1360,13 @@ export function GanttView({
   const redoStackRef = React.useRef<HistoryItem[][]>([]);
   const [historyVersion, setHistoryVersion] = React.useState(0);
 
+  // The reschedule a drag asks to confirm: each task to push as it was when the
+  // dialog opened, and the edits that caused it.
+  const [pendingConflict, setPendingConflict] = React.useState<{
+    updates: Array<{ task: GanttTask; changes: { start: Date; end: Date } }>;
+    applied: Array<{ task: GanttTask; changes: { start?: Date; end?: Date } }>;
+  } | null>(null);
+
   // Hand one history step to the host. Answered `false`, it changed nothing:
   // the record holds what somebody else wrote, or its old value. The step
   // leaves the history, and so do the steps before it that wrote one of the same
@@ -1369,6 +1376,8 @@ export function GanttView({
       if (!onTaskUpdate) return;
       void Promise.resolve(onTaskUpdate(task, changes)).then((answer) => {
         if (answer !== false) return;
+        // A bar that did not move leaves no conflict to resolve.
+        setPendingConflict((open) => (open?.applied.some((u) => u.task === task) ? null : open));
         const sameFields = (other: HistoryItem) =>
           other.taskId === item.taskId && Object.keys(other.after).some((k) => k in item.after);
         const without = (stack: HistoryItem[][], drops: (index: number) => boolean) =>
@@ -1452,8 +1461,6 @@ export function GanttView({
   // after the dragged task starts, or a successor now overlaps the dragged
   // task), computeProjectReschedule returns a non-empty change set that differs
   // from what the drag itself applied — that delta is the conflict we surface.
-  const [pendingConflict, setPendingConflict] = React.useState<RescheduleChange[] | null>(null);
-
   // Snap a rescheduled start onto the next shift-band boundary so
   // a pushed task never starts mid-band — the reschedule twin of the drag
   // snapping. Only meaningful when shift segments are configured.
@@ -1506,19 +1513,30 @@ export function GanttView({
         const o = overrides.get(c.id);
         return !o || c.start.getTime() !== o.start.getTime() || c.end.getTime() !== o.end.getTime();
       });
-      if (conflict.length) setPendingConflict(conflict);
+      const updates = conflict.flatMap((c) => {
+        const task = tasksRef.current.find((tk) => String(tk.id) === c.id);
+        return task ? [{ task, changes: { start: c.start, end: c.end } }] : [];
+      });
+      if (updates.length) setPendingConflict({ updates, applied });
     },
     [rescheduleOnConflict, workingCalendar, reschedOpts],
   );
 
   const applyReschedule = React.useCallback(() => {
     if (!pendingConflict) return;
-    const updates = pendingConflict
-      .map((c) => {
-        const task = tasksRef.current.find((tk) => String(tk.id) === c.id);
-        return task ? { task, changes: { start: c.start, end: c.end } } : null;
-      })
-      .filter(Boolean) as Array<{ task: GanttTask; changes: { start: Date; end: Date } }>;
+    // Written on what the person saw, also where the chart has read a newer
+    // task behind the dialog. A bar the drag itself moved was seen where the
+    // drag put it: the task read since stands for that while it is still there.
+    const updates = pendingConflict.updates.flatMap(({ task, changes }) => {
+      const now = tasksRef.current.find((tk) => String(tk.id) === String(task.id));
+      if (!now) return [];
+      const moved = pendingConflict.applied.find((u) => u.task.id === task.id);
+      if (!moved) return [{ task, changes }];
+      const stillThere =
+        now.start.getTime() === (moved.changes.start ?? moved.task.start).getTime() &&
+        now.end.getTime() === (moved.changes.end ?? moved.task.end).getTime();
+      return [{ task: stillThere ? now : moved.task, changes }];
+    });
     if (updates.length) commitTaskUpdates(updates);
     setPendingConflict(null);
   }, [pendingConflict, commitTaskUpdates]);
@@ -3319,7 +3337,8 @@ export function GanttView({
   // tasks? (M locked skipped)" → apply only on confirm. A clean graph gets a
   // transient "nothing to reschedule" notice instead of a silent no-op.
   const [pendingAutoSchedule, setPendingAutoSchedule] = React.useState<{
-    changes: RescheduleChange[];
+    /** Each task to push, as it was when the dialog opened. */
+    updates: Array<{ task: GanttTask; changes: { start: Date; end: Date } }>;
     skipped: number;
   } | null>(null);
   const [autoScheduleClean, setAutoScheduleClean] = React.useState(false);
@@ -3336,16 +3355,16 @@ export function GanttView({
       setAutoScheduleClean(true);
       return;
     }
-    setPendingAutoSchedule({ changes, skipped: skippedLocked.length });
+    const updates = changes.flatMap((c) => {
+      const task = tasks.find((tk) => String(tk.id) === c.id);
+      return task ? [{ task, changes: { start: c.start, end: c.end } }] : [];
+    });
+    setPendingAutoSchedule({ updates, skipped: skippedLocked.length });
   }, [tasks, onTaskUpdate, workingCalendar, reschedOpts]);
 
   const applyAutoSchedule = React.useCallback(() => {
     if (!pendingAutoSchedule) return;
-    const updates: Array<{ task: GanttTask; changes: Partial<Pick<GanttTask, 'start' | 'end'>> }> = [];
-    for (const c of pendingAutoSchedule.changes) {
-      const task = tasks.find((tk) => String(tk.id) === c.id);
-      if (task) updates.push({ task, changes: { start: c.start, end: c.end } });
-    }
+    const updates = pendingAutoSchedule.updates.filter(({ task }) => tasks.some((tk) => String(tk.id) === String(task.id)));
     if (updates.length) commitTaskUpdates(updates);
     setPendingAutoSchedule(null);
   }, [pendingAutoSchedule, tasks, commitTaskUpdates]);
@@ -5526,7 +5545,7 @@ export function GanttView({
               {t('gantt.autoScheduleDlg.title')}
             </div>
             <div className="text-sm text-muted-foreground mb-3">
-              {t('gantt.autoScheduleDlg.body', { count: pendingAutoSchedule.changes.length })}
+              {t('gantt.autoScheduleDlg.body', { count: pendingAutoSchedule.updates.length })}
               {pendingAutoSchedule.skipped > 0 && (
                 <>
                   {' '}
@@ -5591,7 +5610,7 @@ export function GanttView({
               {t('gantt.conflict.title')}
             </div>
             <div className="text-sm text-muted-foreground mb-3">
-              {t('gantt.conflict.body', { count: pendingConflict.length })}
+              {t('gantt.conflict.body', { count: pendingConflict.updates.length })}
             </div>
             <div className="flex justify-end gap-2">
               <button

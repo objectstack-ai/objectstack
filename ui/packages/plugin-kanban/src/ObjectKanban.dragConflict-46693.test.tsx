@@ -23,6 +23,7 @@ import './KanbanImpl';
 // box. A plain `const` would still be in its TDZ when `@dnd-kit/core` is first
 // requested by `KanbanImpl`.
 const dnd = vi.hoisted(() => ({
+  onDragStart: undefined as undefined | ((event: unknown) => void),
   onDragEnd: undefined as undefined | ((event: unknown) => void),
 }));
 
@@ -32,6 +33,7 @@ vi.mock('@dnd-kit/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@dnd-kit/core')>();
   const ReactMod = await import('react');
   const CapturingDndContext = (props: Record<string, unknown>) => {
+    dnd.onDragStart = props.onDragStart as (event: unknown) => void;
     dnd.onDragEnd = props.onDragEnd as (event: unknown) => void;
     return ReactMod.createElement(actual.DndContext, props as never);
   };
@@ -160,6 +162,25 @@ describe('ObjectKanban drag of a card somebody else changed', () => {
     s.theirs({ title: 'Renamed' });
     await drop('in_progress');
     expect(s.stored().status).toBe('in_progress');
+  });
+
+  it.each([
+    ['another lane', 'in_progress', 1],
+    ['the lane it came from', 'backlog', 0],
+    ['the lane they moved it to', 'in_review', 0],
+  ])('keeps a move they made while the card was held, dropped on %s', async (_name, lane, said) => {
+    const s = makeStore();
+    const board = () => <ObjectKanban schema={schema} dataSource={s.dataSource} data={[{ ...s.stored() }]} />;
+    const view = render(board());
+    await waitFor(() => expect(cardsIn('Backlog')).toEqual([CARD]));
+    act(() => { dnd.onDragStart!({ active: { id: 't1' } }); });
+    s.theirs({ status: 'in_review' });
+    view.rerender(board());
+    await waitFor(() => expect(cardsIn('In Review')).toEqual([CARD]));
+    await drop(lane);
+    expect(s.stored().status).toBe('in_review');
+    expect(toast.error).toHaveBeenCalledTimes(said);
+    await waitFor(() => expect(cardsIn('In Review')).toEqual([CARD]));
   });
 
   it('keeps a move they made while the required-fields dialog was open', async () => {

@@ -144,12 +144,11 @@ describe('quick moves of one record', () => {
     const s = stored('a');
     s.theirs({ s: 'c' });
     const refused = updateAsSeen({ ...base, dataSource: s.dataSource, patch: { s: 'b' }, seen: { s: 'a', updated_at: 'v1' } });
-    const next = updateAsSeen({ ...base, dataSource: s.dataSource, patch: { t: 1 }, seen: { t: null, updated_at: 'v1' } });
+    const next = updateAsSeen({ ...base, dataSource: s.dataSource, patch: { s: 'd' }, seen: { s: 'c', updated_at: 'v1' } });
     void updateAsSeen({ ...base, recordId: 't2', dataSource: s.dataSource, patch: { u: 1 }, seen: {} });
     expect(s.update.mock.calls.map((c) => c[1])).toEqual(['t1', 't2']);
     await expect(refused).rejects.toThrow();
-    // The refused record has no `t` to compare, so this one is refused too, after its turn.
-    await expect(next).rejects.toThrow();
-    expect(s.now().s).toBe('c');
+    await expect(next).resolves.toBe('written');
+    expect(s.now().s).toBe('d');
   });
 });
