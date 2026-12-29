@@ -687,7 +687,7 @@ export const ERROR_CODE_LEDGER = {
     'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
     'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, or unrecorded, judged before a byte is read; judged again on the bytes read
-    'PREVIEW_TYPE_UNSUPPORTED',      // 415: not docx, xlsx, pptx, doc, xls or ppt; nothing is sent to the converter
+    'PREVIEW_TYPE_UNSUPPORTED',      // 415: not on the door's list of Office, OpenDocument, RTF and WPS types (`preview-converter.ts`); nothing is sent to the converter
     // [#32734] 409 from `create_upload_link` for a file field of a record a
     // pending approval locks (`record-file-access.ts`, asked of
     // `IApprovalService.getRecordLock` before a link is minted), so no link is
@@ -698,6 +698,14 @@ export const ERROR_CODE_LEDGER = {
     'RECORD_LOCKED',
     'UPLOAD_SESSION_EXPIRED',     // chunk/complete against a session past its own expires_at (#7667)
     'UPLOAD_SESSION_NOT_FOUND',
+    // objectstack#46319 — `GET /storage/files/:fileId/watermarked`. None of them hands out the original.
+    'WATERMARKED_COPY_BUSY',               // 503: marking cannot take the file now, or the PDF copy of an Office file cannot be made now; carries Retry-After
+    'WATERMARKED_COPY_FAILED',             // 422: the file is damaged, or could not be marked (or converted) within its bounds
+    'WATERMARKED_COPY_LIMIT_REACHED',      // 403: the environment's watermarked copies for the month are used up. Not the standard QUOTA_EXCEEDED, for the reason PREVIEW_LIMIT_REACHED gives
+    'WATERMARKED_COPY_NOT_OFFERED',        // 404: this deployment makes no watermarked copy, or the organization has not turned it on
+    'WATERMARKED_COPY_PASSWORD_PROTECTED', // 422: a password is needed to open the file
+    'WATERMARKED_COPY_TOO_LARGE',          // 413: over the size limit of a watermarked copy, or of the preview converter for an Office file
+    'WATERMARKED_COPY_TYPE_UNSUPPORTED',   // 415: neither a PDF, a JPEG, PNG or WebP picture, nor a type the online preview converts
   ],
   '@objectstack/service-i18n': [
     'INTERNAL',

@@ -18,8 +18,8 @@ export const FLOW_CREDENTIAL_LITERAL_EXPLANATION: RuleExplanation = {
       'of them is readable by all of those members. Every node is judged, including one nested in a ' +
       '`try_catch`, `loop` or `parallel` region, because the read path serves it the same way.',
     'The supported home for an outbound credential is a declarative connector, whose ' +
-      '`auth.credentialRef` names a secrets-layer reference resolved at boot (an environment ' +
-      'variable in the open tier) and never stored in metadata (ADR-0097 §3), called from a ' +
+      '`auth.credentialRef` names a secrets-layer reference resolved at boot (a server environment ' +
+      'variable the operator lists, or a stored connector credential) and never stored in metadata (ADR-0097 §3), called from a ' +
       '`connector_action` node. The fix line routes by shape, to a variant the connector auth schema ' +
       'really has: a header credential to `bearer` or a header `api-key`, a query-string key to ' +
       '`api-key` with `paramName`. The schema\'s other kinds also take their secret only as a ' +

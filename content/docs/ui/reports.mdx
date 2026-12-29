@@ -104,13 +104,15 @@ panels over one domain — "open / completed", "new / qualified / closed" — wh
 is a different slice rather than a different subject.
 
 A block is a sub-report, so it takes the same `dataset` / `rows` / `columns` / `values` /
-`runtimeFilter` / `order` / `hideZeroRows` vocabulary, and each block is drawn as a table. Three keys are
+`runtimeFilter` / `order` / `hideSubtotals` / `hideZeroRows` vocabulary, and each block is drawn as a
+table. Three keys are
 **container-level only** and are rejected on a block: nested `blocks` (no recursion — a
 block's `type` enum excludes `joined`), `drilldown` and `protection`.
 
 The container selects nothing itself, so a `joined` report refuses every top-level key that
 selects or orders data and points it onto `blocks[]`: `dataset`, a non-empty `rows`,
-`columns`, `values` or `order`, and `hideZeroRows: true`. The container keys a `joined` report does read are
+`columns`, `values` or `order`, `hideSubtotals: true` and `hideZeroRows: true`. The container keys a
+`joined` report does read are
 `runtimeFilter` (ANDed into every block's own) and `drilldown`.
 
 **A `joined` report draws no chart.** `chart` on the container is refused with *a `joined`
@@ -169,6 +171,34 @@ Ordering is optional: a selected date dimension already comes back chronological
 `order` is for — sorting by a measure, reversing a time axis, ordering a non-time
 dimension — and how it is applied server-side over the whole grid is covered in
 [Analytics & Datasets](/docs/data-modeling/analytics), which this page does not repeat.
+
+## Leaving out subtotals
+
+A `summary` report with two or more `rows` draws a heading and a subtotal for each outer level.
+That is right for customer and month. It is not right when the further `rows` only describe the
+first one, such as the code of an item and the unit its quantity is counted in: every item then
+takes several lines with the same numbers. `hideSubtotals: true` draws one line for each group,
+with every dimension on it, and the total under all of them.
+
+{/* os:check */}
+```typescript
+import { defineReport } from '@objectstack/spec/ui';
+
+export const EffortListReport = defineReport({
+  name: 'showcase_effort_list',
+  label: 'Effort List',
+  type: 'summary',
+  dataset: 'showcase_task_metrics',
+  rows: ['status', 'priority'],
+  values: ['est_hours'],
+  hideSubtotals: true,       // one line per status and priority, then the total
+});
+```
+
+The report asks the server for the total alone, so a long report also answers sooner. The export
+and the phone draw the same lines. Only a `summary` report with two or more `rows` reads the
+switch: a `tabular` report has no totals, and a `matrix` keeps the totals of its rows and columns.
+On a `joined` report set it per block; the container refuses it.
 
 ## Leaving out zero rows
 

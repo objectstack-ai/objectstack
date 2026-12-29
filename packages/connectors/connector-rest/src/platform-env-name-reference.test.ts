@@ -27,6 +27,7 @@ describe('a reference in metadata names a credential of the app, never a setting
 
     beforeEach(async () => {
         received = [];
+        vi.stubEnv('OS_CONNECTOR_ENV_CREDENTIALS', `${PLATFORM_NAME},${APP_NAME}`);
         receiver = createServer((req, res) => {
             received.push(req.headers.authorization);
             res.setHeader('content-type', 'application/json');

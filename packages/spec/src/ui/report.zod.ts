@@ -522,6 +522,11 @@ export const JoinedReportBlockSchema = lazySchema(() => strictObject({
   runtimeFilter: analyticsCarrierFilter().describe('Render-time scope filter (dataset-bound)').meta({ title: 'Runtime Filter' }),
   /** Result ordering for this block, most significant key first (framework#3916). */
   order: z.array(ReportSortSchema).optional().describe('Result ordering, most significant key first').meta({ title: 'Sort Order' }),
+  /** Leave out this block's headings and subtotals — a report's `hideSubtotals`, per block. */
+  hideSubtotals: z.boolean().optional().describe(
+    'Leave out the heading and the subtotal that a `summary` block with two or more `rows` draws for each outer level: '
+    + 'one line per group, and the grand total; omitted = off',
+  ).meta({ title: 'Hide Subtotals' }),
   /** Leave out this block's rows whose every number is 0 — a report's `hideZeroRows`, per block. */
   hideZeroRows: z.boolean().optional().describe(
     'Leave out the rows of this block whose every number is 0 or empty; totals are unchanged; omitted = off',
@@ -697,6 +702,24 @@ export const ReportSchema = lazySchema(() => strictObject({
    * A `joined` report orders per block — see `blocks[].order`.
    */
   order: z.array(ReportSortSchema).optional().describe('Result ordering, most significant key first'),
+  /**
+   * Leave out the heading and the subtotal that a `summary` report with two or
+   * more `rows` draws for each outer level.
+   *
+   * It is for further `rows` that only say more about the first one: the
+   * code of an item, and the unit its quantity is counted in. Each group is
+   * then one line with every dimension on it, and the grand total stands under
+   * them. The renderer asks for no subtotal, so the server computes none.
+   *
+   * Read on a `summary` with two or more `rows` alone: no other report draws a
+   * subtotal of this kind (a `matrix` keeps its row and column totals). A
+   * `joined` report sets it per block — see `blocks[].hideSubtotals`.
+   */
+  hideSubtotals: z.boolean().optional().describe(
+    'Leave out the heading and the subtotal that a `summary` report with two or more `rows` draws for each outer level: '
+    + 'one line per group, every dimension on it, and the grand total; for further `rows` that only describe the first '
+    + 'one; not read by the other types; refused on a joined report, which sets it per block; omitted = off',
+  ),
   /**
    * Leave out the rows whose every number is 0: an item whose receipts and
    * issues cancel out is not listed in a stock report.
@@ -956,6 +979,13 @@ export const ReportSchema = lazySchema(() => strictObject({
       });
     }
     // `false` is what the container does anyway, so only `true` is refused.
+    if (r.hideSubtotals === true) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a `joined` report leaves out subtotals per block — move `hideSubtotals` onto `blocks[]`.',
+        path: ['hideSubtotals'],
+      });
+    }
     if (r.hideZeroRows === true) {
       ctx.addIssue({
         code: 'custom',

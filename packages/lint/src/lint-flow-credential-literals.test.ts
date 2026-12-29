@@ -499,7 +499,7 @@ describe('[#22161] one-line fixes — flow-credential-literal', () => {
   it('`os explain` carries what the `fix:` line no longer says', () => {
     const text = explainRule(FLOW_CREDENTIAL_LITERAL)!.paragraphs.join('\n');
     for (const fact of [
-      'resolved at boot (an environment variable in the open tier)',
+      'resolved at boot (a server environment variable the operator lists, or a stored connector credential)',
       "names a `provider` ('rest' for a plain HTTP API)",
       "`auth: { type: 'basic', username, credentialRef }`",
       'A `{variable}` template is not a literal and draws nothing',
