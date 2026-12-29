@@ -15,10 +15,10 @@
  */
 import type { PWAIcon } from '@object-ui/mobile';
 
-/** The Console's default icon, used when no branding favicon is configured. */
-export const DEFAULT_ICON_PATH = './favicon.svg';
+/** The Console's default app icon, used when no branding favicon is configured. */
+export const DEFAULT_ICON_PATH = './app-icon.svg';
 
-/** The Console's default raster icons, rendered from `public/favicon.svg`. */
+/** The Console's default raster icons, rendered from `public/app-icon.svg`. */
 export const DEFAULT_RASTER_ICONS: ReadonlyArray<{ path: string; size: number }> = [
   { path: './icon-192.png', size: 192 },
   { path: './icon-512.png', size: 512 },

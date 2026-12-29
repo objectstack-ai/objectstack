@@ -103,7 +103,7 @@ class Server {
       const old = this.versions.find((v) => v.versionNumber === Number(restore[1]))!;
       return ok({ attachmentId: 'a1', fileId: old.fileId, versionNumber: this.add({ ...old, uploadedBy: 'u1', note: body.note }) });
     }
-    const file = /^\/storage\/files\/([^/]+)\/url$/.exec(path)?.[1];
+    const file = /^\/storage\/files\/([^/]+)\/url\?purpose=(?:view|download)$/.exec(path)?.[1];
     if (file) {
       return this.servedFiles === 'all' || this.servedFiles.includes(file) ? ok({ url: `https://bucket.test/${file}` }) : no(403, 'FILE_DOWNLOAD_NOT_PERMITTED');
     }

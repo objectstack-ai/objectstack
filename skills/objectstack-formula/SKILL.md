@@ -77,7 +77,7 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    true, and the guard is `!= null` or `!isBlank()`.
    The build refuses a validation, `requiredWhen`, hook or record-triggered flow predicate with an
    ordering or arithmetic operator on a nullable field (no `required`, no default, or injected
-   `organization_id`, `owner_id`, `created_by`, `updated_by`, `owning_business_unit_id`, `queue`),
+   `organization_id`, `owner_id`, `created_by`, `updated_by`, `queue`),
    in validation the referenced record's too (`record.invoice.amount`), and no such test in the same
    branch. An optional `invoice` needs a `conditional` (**objectstack-data** `rules/validation.md`).
    In a flow condition a bare `budget` is `record.budget` unless a flow variable or node id holds

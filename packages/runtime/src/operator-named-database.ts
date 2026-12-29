@@ -23,7 +23,7 @@
  * Only a default rule yields. An object bound to a datasource by its own
  * `datasource`, or by a rule on its namespace, package or name pattern, was
  * placed there by name and stays. When that leaves the named database NONE of
- * the objects (`objectPattern: '*'`), the boot is refused before it writes:
+ * the objects (`objectPattern: '*'`), the boot is refused before it makes a table:
  * it would report one database and change another.
  */
 
@@ -181,7 +181,7 @@ export function namedDatabaseRefusal(
     return (
         `The database named on this run (${redactUrlCredentials(named.url)}) would hold none of this project's objects: `
         + `its datasourceMapping rules place every one of them, by name, in ${names}. The run would report the first and `
-        + `change the second, so it stopped before it wrote anything. To work on ${names}, name its own address, or name `
+        + `change the second, so it stopped, with no table made. To work on ${names}, name its own address, or name `
         + `no database (by ${NAMING_SOURCES}); or change the rules. If both are one database, spell its `
         + 'address the same way in both places.'
     );

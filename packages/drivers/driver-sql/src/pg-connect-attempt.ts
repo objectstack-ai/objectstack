@@ -11,12 +11,21 @@
  *    settings, the URL and its parameters, `PG*` variables, and the defaults.
  *    A unix socket path carries no port to judge.
  *
- * Both rules sit on the client `knex` builds for each connection, so they hold
+ * A setting given as `null` is one the caller answers with "none"
+ * ({@link NONE_AS_NULL}).
+ *
+ * All of it sits on the client `knex` builds for each connection, so it holds
  * whatever the connection settings say. The socket, TLS and every other part of
  * the attempt are `pg`'s own.
  */
 
 import type { Knex } from 'knex';
+
+/**
+ * Settings `pg` reads from the environment when they are absent or empty.
+ * Given as `null` there is none: `pg`'s own (empty) default stands.
+ */
+const NONE_AS_NULL = ['options', 'application_name', 'client_encoding', 'replication', 'binary'] as const;
 
 /** The parts of `pg`'s `Client` read here. The native client has no `connection`. */
 interface PgClient {
@@ -94,8 +103,16 @@ export function withReportedConnectFailure(db: Knex, postgresFamily: boolean): K
   const { client } = db;
   if (!postgresFamily || !client.driver?.Client) return db;
 
+  const { defaults } = client.driver as { defaults: Record<string, unknown> };
   const Base = client.driver.Client as new (...args: any[]) => PgClient;
   class Client extends Base {
+    constructor(config?: Record<string, unknown>) {
+      super(config);
+      for (const name of NONE_AS_NULL) {
+        if (config?.[name] === null && !config.connectionString) this.connectionParameters[name] = defaults[name];
+      }
+    }
+
     override async connect(): Promise<unknown> {
       // A client already in use: `pg` refuses the call, and what is open stays open.
       if (this._connecting || this._connected) return super.connect();

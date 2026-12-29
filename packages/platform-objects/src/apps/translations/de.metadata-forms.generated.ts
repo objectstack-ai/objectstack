@@ -554,7 +554,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Modell der Datensatz-Eigentümerschaft. Fehlt es, gilt user.",
         options: {
           user: "Benutzer — neu zuweisbarer owner_id plus owning_company_id",
-          business_unit: "Geschäftseinheit — kein owner_id",
           org: "Organisation",
           none: "Keine — kein Besitzer pro Datensatz, keiner der beiden Anker"
         }
@@ -3500,6 +3499,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           desc: "Absteigend"
         }
       },
+      hideSubtotals: {
+        label: "Zwischensummen ausblenden",
+        helpText: "In einem Zusammenfassungsbericht mit zwei oder mehr Gruppierungen eine Zeile je Gruppe und die Gesamtsumme zeigen, ohne Überschrift und Zwischensumme für jede äußere Gruppierung. Nützlich, wenn die weiteren Gruppierungen die erste nur beschreiben."
+      },
       hideZeroRows: {
         label: "Nullzeilen ausblenden",
         helpText: "Zeilen auslassen, in denen jede Zahl 0 ist. Die Summen bleiben gleich."
@@ -3550,6 +3553,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "blocks.order": {
         label: "Reihenfolge"
+      },
+      "blocks.hideSubtotals": {
+        label: "Zwischensummen ausblenden",
+        helpText: "In einem Zusammenfassungsblock mit zwei oder mehr Gruppierungen eine Zeile je Gruppe und die Gesamtsumme zeigen, ohne Überschrift und Zwischensumme für jede äußere Gruppierung."
       },
       "blocks.hideZeroRows": {
         label: "Nullzeilen ausblenden",
@@ -5320,7 +5327,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "auth.credentialRef": {
         label: "Name des Geheimnisses",
-        helpText: "Der Name, unter dem Token, Schlüssel oder Passwort gespeichert ist, nie das Geheimnis selbst. Den Wert legen Sie im Setup unter „Konnektor-Anmeldedaten“ oder als gleichnamige Umgebungsvariable fest."
+        helpText: "Der Name, unter dem Token, Schlüssel oder Passwort gespeichert ist, nie das Geheimnis selbst. Den Wert legen Sie im Setup unter „Konnektor-Anmeldedaten“ oder als gleichnamige Umgebungsvariable des Servers fest, die der Betreiber freigegeben hat."
       },
       "auth.vendorPublicKeyRef": {
         label: "Name des öffentlichen Alipay-Schlüssels",

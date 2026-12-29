@@ -27,9 +27,9 @@ const BASE = 'com.dogfood.syncwizardbase';
 const SHAPES = {
   customers: {
     draft: {
-      primaryKey: ['customer_id'], external: { remoteName: 'Customers', columnMap: { CustomerId: 'customer_id', FullName: 'full_name', UpdatedAt: 'updated_at' } },
-      fields: { customer_id: { type: 'number', label: 'Customer Id' }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
-      digits: { customer_id: { scale: 0 } },
+      primaryKey: ['id'], external: { remoteName: 'Customers', columnMap: { CustomerId: 'id', FullName: 'full_name', UpdatedAt: 'updated_at' } },
+      fields: { id: { type: 'number', label: 'Customer Id' }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } },
+      digits: { id: { scale: 0 } },
     },
     items: [
       { name: 'syncwiz_customers_source', label: 'Customers (ERP)', datasource: 'erp', external: { remoteName: 'Customers', columnMap: { CustomerId: 'id', FullName: 'full_name', UpdatedAt: 'updated_at' } }, sharingModel: 'private', fields: { id: { type: 'number', label: 'Customer Id', precision: 15, scale: 0 }, full_name: { type: 'text', label: 'Full Name' }, updated_at: { type: 'datetime', label: 'Updated At' } } },
@@ -182,7 +182,7 @@ async function sync(shape: keyof typeof SHAPES): Promise<{ run: any; rows: any[]
 }
 
 describe('a table the sync wizard is pointed at', () => {
-  it('whose columns are not field names comes in under the names the draft gave them', async () => {
+  it('whose columns are not field names comes in under its own names, its key too, which the draft saves as `id`', async () => {
     const { run, rows } = await sync('customers');
     expect(run).toMatchObject({ status: 'completed', created_count: 2 });
     expect(rows.map((r) => [r.customer_id, r.full_name]).sort()).toEqual([[1, 'a'], [2, 'b']]);

@@ -63,7 +63,8 @@
  *   - TEXT FAMILY, keyed and bounded → `varchar(keyableTextLength(field))`.
  *     ⭐ The L7b axis. Three widths, so a gate that returns a CONSTANT is
  *     caught as surely as one that returns `null`.
- *   - TEXT FAMILY, unkeyed → unbounded TEXT, `maxLength` or not.
+ *   - TEXT FAMILY, unkeyed → unbounded TEXT, `maxLength` or not (LONGTEXT on
+ *     MySQL past what its TEXT holds).
  *   - STRING FAMILY → `declaredVarcharLength`: the declaration verbatim, knex's
  *     255 for no usable one, TEXT past `MAX_VARCHAR_CHARS` (LONGTEXT on MySQL).
  *   - CATCH-ALL → a bare `table.string(name)`, which never reads `maxLength`.
@@ -108,6 +109,8 @@ const widthObject = () => ({
     // ── TEXT family, UNKEYED: unbounded, declaration or not ───────────────
     unkeyed_text_100: { type: 'text', maxLength: 100 },
     unkeyed_text_plain: { type: 'text' },
+    // Past what MySQL's TEXT holds, on this family's own arm (`huge_url` is the string family's).
+    unkeyed_textarea_huge: { type: 'textarea', maxLength: 20000 },
     // ── STRING family: `declaredVarcharLength`, all three outcomes ────────
     wide_url: { type: 'url', maxLength: 1024 },
     narrow_phone: { type: 'phone', maxLength: 20 },
@@ -199,6 +202,7 @@ describe('character column widths — the SQLite baseline the CLI pin reads (#16
     // UNKEYED text family — unbounded either way.
     expect(shapes.unkeyed_text_100).toBe('text');
     expect(shapes.unkeyed_text_plain).toBe('text');
+    expect(shapes.unkeyed_textarea_huge).toBe('text');
     // STRING family — declaration verbatim, knex's 255, TEXT past the ceiling.
     expect(shapes.wide_url).toBe('varchar(1024)');
     expect(shapes.narrow_phone).toBe('varchar(20)');
@@ -243,9 +247,9 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
         const actual = await shapesOn(live);
         const expected = expectedOn(c.id, baseline);
 
-        // The exception is exactly one column on MySQL and none elsewhere.
+        // The exception is one column of each family on MySQL and none elsewhere.
         expect(PROBE_COLUMNS.filter((column) => expected[column] !== baseline[column]))
-          .toEqual(c.id === 'mysql' ? ['huge_url'] : []);
+          .toEqual(c.id === 'mysql' ? ['unkeyed_textarea_huge', 'huge_url'] : []);
 
         // ⭐ THE ASSERTION. Not a transcribed width table — the SAME object,
         // through the SAME chain, on two servers. A dialect gate anywhere on

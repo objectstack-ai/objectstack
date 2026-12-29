@@ -326,6 +326,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       order: { label: '排序', helpText: '排序依据，最重要的在前（某个分组或指标）。时间分组默认按时间先后排列。' },
       'order.by': { label: '排序依据' },
       'order.direction': { label: '排序方向', options: { asc: '升序', desc: '降序' } },
+      hideSubtotals: { label: '不显示小计', helpText: '汇总报表有两个或更多分组时，每组只占一行，最后是合计，不再为外层分组显示标题和小计。适合后面的分组只是补充说明第一个分组的报表' },
       hideZeroRows: { label: '不列全为 0 的行', helpText: '一行里所有数字都是 0 时不列出这一行，合计不变' },
       drilldown: { label: '下钻', helpText: '点击汇总后的行或单元格，打开其中的记录' },
       // ⟨36373⟩ blocks.*
@@ -340,6 +341,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'blocks.values': { label: '指标' },
       'blocks.runtimeFilter': { label: '运行时筛选', helpText: '在数据来源之上进一步缩小此分块显示的行。' },
       'blocks.order': { label: '排序' },
+      'blocks.hideSubtotals': { label: '不显示小计', helpText: '汇总分块有两个或更多分组时，每组只占一行，最后是合计，不再为外层分组显示标题和小计' },
       'blocks.hideZeroRows': { label: '不列全为 0 的行', helpText: '此分块的一行里所有数字都是 0 时不列出这一行，合计不变' },
       // ⟨36373⟩ follows the English (objectstack#36838); the platform's zh-CN row is
       // the ledger-pinned rendering of the older render-time / AND sentence.

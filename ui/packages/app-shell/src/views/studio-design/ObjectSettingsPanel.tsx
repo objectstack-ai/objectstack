@@ -54,6 +54,7 @@
  */
 
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { Code2, Settings2, ShieldCheck, Sparkles, ToggleRight } from 'lucide-react';
 import {
   Select,
@@ -65,6 +66,8 @@ import {
 import { useRegisteredMetadataDefaultInspector } from '../metadata-admin/default-inspector-registry.js';
 import { readFields, type FieldEntry } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
+import { holdsSetupAccess } from '../setup/accessDirectoryRef.js';
+import { ORGANIZATION_SHARING_RULE_OBJECT } from '../metadata-admin/sharing-rule-catalog.js';
 import { audiencesFor } from '../defaultVisibilityChoices.js';
 import {
   CBP_REFUSAL_KEYS,
@@ -76,6 +79,7 @@ import {
   requireCbpMasterDetails,
   type CbpMasterRefusal,
 } from './owd-sharing.js';
+import { useStudioEntryPermissions } from './studioEntryPermissions.js';
 import { HighlightFieldsEditor } from './HighlightFieldsEditor.js';
 import { RelatedListsEditor } from './RelatedListsEditor.js';
 
@@ -248,6 +252,7 @@ export function ObjectSettingsPanel({
   // Observed (objectui#11939): an object inspector registered after this panel
   // mounted replaces the "not registered" note below without a remount.
   const DefaultInspector = useRegisteredMetadataDefaultInspector('object');
+  const canOpenSetup = holdsSetupAccess(useStudioEntryPermissions());
   const idBase = React.useId();
   const controlId = (key: string) => `${idBase}-${key}`;
 
@@ -421,6 +426,18 @@ export function ObjectSettingsPanel({
             <p data-testid="owd-cbp-refusal" role="alert" className="text-[11px] text-destructive">
               {cbpRefusal}
             </p>
+          )}
+          {/* An organization's sharing rules are records Setup writes; Studio links there and writes none. */}
+          {canOpenSetup && (
+            <Link
+              to={`/apps/setup/${ORGANIZATION_SHARING_RULE_OBJECT}`}
+              target="_blank"
+              rel="noreferrer"
+              data-testid="object-sharing-rules-link"
+              className="w-fit text-xs font-medium text-primary underline-offset-4 hover:underline"
+            >
+              {t('engine.studio.settings.sharingRulesLink', locale)}
+            </Link>
           )}
         </div>
       </section>

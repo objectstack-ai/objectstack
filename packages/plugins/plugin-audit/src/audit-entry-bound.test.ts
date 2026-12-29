@@ -76,8 +76,10 @@ describe('the bounded form of an audit entry', () => {
     }
   });
 
-  it('covers every value column the ledger is sealed over', () => {
-    expect([...LEDGER_ENTRY_COLUMNS].sort()).toEqual([...(SysAuditLog.lifecycle?.seal?.valueFields ?? [])].sort());
+  it('covers every value column the ledger is sealed over that no declared width bounds', () => {
+    const fields = SysAuditLog.fields as Record<string, { maxLength?: number }>;
+    const unbounded = (SysAuditLog.lifecycle?.seal?.valueFields ?? []).filter((name) => fields[name]?.maxLength === undefined);
+    expect([...LEDGER_ENTRY_COLUMNS].sort()).toEqual([...unbounded].sort());
   });
 });
 

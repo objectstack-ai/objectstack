@@ -225,7 +225,7 @@ export function ApprovalActionTimeline({ actions, loading = false, stepText }: A
     const win = window.open('', '_blank', 'noopener');
     try {
       const base = String((import.meta as any).env?.VITE_SERVER_URL || '').replace(/\/$/, '');
-      const res = await authFetch(`${base}/api/v1/storage/files/${encodeURIComponent(att.id)}/url`);
+      const res = await authFetch(`${base}/api/v1/storage/files/${encodeURIComponent(att.id)}/url?purpose=open`);
       if (!res.ok) {
         const refusal = await res.json().catch(() => null);
         if (pageHref && isViewOnlyRefusal(refusal?.error ?? refusal)) {

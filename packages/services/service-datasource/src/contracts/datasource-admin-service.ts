@@ -84,11 +84,13 @@ export interface DatasourceSummary {
   origin: DatasourceOrigin;
   active: boolean;
   /**
-   * Current availability, taken from the last connect attempt (framework#3827):
+   * Current availability, taken from the last connect attempt (framework#3827)
+   * and, for a connected datasource, from the last Test of it (#46597):
    *
    *  - `ok`          — a live driver is registered and routable.
    *  - `error`       — a connect was attempted and failed (unreachable, bad
-   *                    credential, unsupported driver). See {@link statusReason}.
+   *                    credential, unsupported driver), or the last Test of the
+   *                    connected datasource failed. See {@link statusReason}.
    *  - `blocked`     — the host's connect policy refused it. A decision, not a
    *                    fault; it will not clear on its own.
    *  - `unvalidated` — no connect attempted. Includes a `managed` datasource

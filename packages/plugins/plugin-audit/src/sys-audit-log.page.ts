@@ -154,7 +154,7 @@ export const SysAuditLogDetailPage: Page = {
                   de: 'Zieldatensatz', fr: 'Enregistrement cible', 'es-ES': 'Registro de destino',
                   'pt-BR': 'Registro de destino', ru: 'Целевая запись', ar: 'السجل المستهدف',
                 },
-                fields: ['object_name', 'record_id'],
+                fields: ['object_name', 'record_id', 'file_name'],
               },
               {
                 label: {

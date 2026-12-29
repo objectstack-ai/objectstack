@@ -773,7 +773,10 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // `params` sub-row `checkAsCaller`, on a param that carries a record id. An
     // in-list and two comparisons with `null`, so it does not reach the
     // literal-comparison census below.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(127);
+    // It is 128 today, an ADDITION of ONE: #46774 offered the report form's
+    // `hideSubtotals` row, shown for `data.type == 'summary'`. It reaches the
+    // literal-comparison census below.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(128);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
@@ -923,7 +926,8 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 97 today: the connector form's sixteen `auth` rows (#44830).
     // It is 103 today: the view form's `data.object`, `data.items` and
     // `kanban.summary.field` rows carry one, one and four (#45707).
-    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(103);
+    // It is 104 today: the report form's `hideSubtotals` row (#46774).
+    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(104);
 
     const rhsFindings = validatePredicatePathRefs(corrupted)
       .filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);

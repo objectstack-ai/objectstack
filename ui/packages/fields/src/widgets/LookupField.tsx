@@ -292,6 +292,39 @@ function recordValue(record: Record<string, unknown>, idField: string): unknown 
 }
 
 /**
+ * The one candidate an Enter pressed before the answer may take, or `undefined`
+ * where the user has to look (objectstack#46778).
+ *
+ * That is the only record the answer holds, or the only one that has the typed
+ * text as its whole name or code, whatever its case. A code is a field the
+ * target declares `unique`, or its autonumber. An answer that says there are
+ * more records than it holds settles neither, since a second fit can be on the
+ * next page: there only a code spelled exactly as typed takes a record, and not
+ * one that is unique within a company only. Where the target's definition could
+ * not be read, its codes are unknown, so only a single record is taken.
+ */
+function soleFit(
+  text: string,
+  options: LookupOption[],
+  rowOf: (option: LookupOption) => Record<string, unknown> | undefined,
+  fields: Record<string, { type?: string; unique?: unknown }> | undefined,
+  wholeAnswer: boolean,
+): LookupOption | undefined {
+  if (wholeAnswer && options.length === 1) return options[0];
+  if (!fields) return undefined;
+  const typed = text.trim();
+  const codes = Object.entries(fields)
+    .filter(([, f]) => (f?.type === 'autonumber' ? f.unique !== false : !!f?.unique))
+    .map(([name]) => name);
+  const reads = (v: unknown) => v != null && String(v).trim().toLowerCase() === typed.toLowerCase();
+  const fits = options.filter((o) => reads(o.label) || codes.some((c) => reads(rowOf(o)?.[c])));
+  if (fits.length !== 1 || wholeAnswer) return fits.length === 1 ? fits[0] : undefined;
+  return codes.some((c) => fields[c]?.unique !== 'company' && String(rowOf(fits[0])?.[c] ?? '') === typed)
+    ? fits[0]
+    : undefined;
+}
+
+/**
  * `rows` merged into `prev` by the value each stands for (`recordValue`): a
  * later row for a value replaces the earlier one. Both row caches — the
  * hydrated rows and the picked rows — merge this way, so each holds one row
@@ -982,11 +1015,19 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     );
   }, [hasDataSource, allOptions, searchQuery]);
 
+  // An Enter was pressed on the text in the box before its answer landed
+  // (objectstack#46778, see `soleFit`). Anything the user does next drops it:
+  // another text, another key, leaving the box, closing the list.
+  const earlyEnter = useRef(false);
+
   // Reset the keyboard cursor when the popover closes. Fetch state (records,
   // search, error, total) is owned by `popoverQuery` and resets automatically
   // when it becomes disabled (via `enabled`), including its debounced search.
   useEffect(() => {
-    if (!isOpen) setActiveIndex(-1);
+    if (!isOpen) {
+      setActiveIndex(-1);
+      earlyEnter.current = false;
+    }
   }, [isOpen]);
 
   // objectui#12966 — no type-ahead on a target whose search resolves to no
@@ -1001,6 +1042,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
   // (objectui#13162, see `defaultActiveIndex`).
   const handleSearchChange = useCallback(
     (query: string) => {
+      earlyEnter.current = false;
       setActiveIndex(-1);
       popoverQuery.setSearch(query);
     },
@@ -1789,6 +1831,38 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     setActiveIndex(defaultActiveIndex);
   }, [visibleValuesKey, defaultActiveIndex]);
 
+  // objectstack#46778 — a scanner sends its Enter a few milliseconds after the
+  // last letter, ahead of the answer. The answer to that very text takes the one
+  // record that fits it; in every other case the list stays open for the user.
+  // It is dropped where a choice by hand has become impossible: the field takes
+  // no value any more, or its search was switched off and cleared. It waits for
+  // the target's definition, which names the codes.
+  useEffect(() => {
+    if (!earlyEnter.current) return;
+    if (readonly || props.disabled || !searchQuery) {
+      earlyEnter.current = false;
+      return;
+    }
+    if (!searchAnswered || !refSchemaSettled) return;
+    earlyEnter.current = false;
+    const fit = soleFit(
+      searchQuery,
+      visibleOptions,
+      (o) => previewRows.get(String(o.value)),
+      refObjectSchema?.fields,
+      totalCount <= popoverQuery.records.length && popoverQuery.records.length < LOOKUP_PAGE_SIZE,
+    );
+    if (!fit) return;
+    if (multiple) {
+      // The list stays open, and Enter on a held record takes it out. So no row
+      // is left active for a second Enter pressed out of habit, and a record
+      // the field already holds is not chosen again.
+      setActiveIndex(-1);
+      if (Array.isArray(value) && value.map(normalizeId).includes(fit.value)) return;
+    }
+    handleSelectCandidate(fit);
+  }, [readonly, props.disabled, refSchemaSettled, searchAnswered, searchQuery, visibleOptions, previewRows, refObjectSchema, totalCount, popoverQuery.records, multiple, value, normalizeId, handleSelectCandidate]);
+
   const [creating, setCreating] = useState(false);
   // Open the referenced object's create form through the ActionProvider's modal
   // handler (when a form host wired one). Safe outside a provider — useAction
@@ -2032,6 +2106,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       // The input method owns a key pressed while it composes: Enter picks a
       // candidate there, and the arrows move between candidates, not rows.
       if (isImeKey(e)) return;
+      earlyEnter.current = false;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         setActiveIndex(prev =>
@@ -2047,10 +2122,15 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
           // with the value it held before this pick (objectstack#35688).
           if (inCell) e.stopPropagation();
           handleSelectCandidate(visibleOptions[activeIndex]);
+        } else if (searchQuery.trim() && !searchAnswered) {
+          // Kept for the answer. A list cell would otherwise commit its old
+          // value and close on this key.
+          if (inCell) e.stopPropagation();
+          earlyEnter.current = true;
         }
       }
     },
-    [visibleOptions, activeIndex, handleSelectCandidate, inCell],
+    [visibleOptions, activeIndex, handleSelectCandidate, inCell, searchQuery, searchAnswered],
   );
 
   // Scroll active item into view
@@ -2388,6 +2468,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
                   value={searchQuery}
                   onChange={(e) => handleSearchChange(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
+                  onBlur={() => { earlyEnter.current = false; }}
                   className={cn('w-full ps-9 h-8 text-sm', PHONE_TOUCH_HEIGHT)}
                   role="combobox"
                   aria-autocomplete="list"

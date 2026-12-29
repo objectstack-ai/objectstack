@@ -94,6 +94,8 @@
     "FlowNodeSchema": "automation/FlowNode",
     "FlowRecordFieldValue": "automation/FlowRecordFieldValue",
     "FlowRecordFieldValueSchema": "automation/FlowRecordFieldValue",
+    "FlowRefusedWrites": "automation/FlowRefusedWrites",
+    "FlowRefusedWritesSchema": "automation/FlowRefusedWrites",
     "FlowRegion": "automation/FlowRegion",
     "FlowRegionSchema": "automation/FlowRegion",
     "FlowRunGateSummary": "automation/FlowRunGateSummary",

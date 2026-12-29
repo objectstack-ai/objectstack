@@ -554,7 +554,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "記錄歸屬模型。留空依 user 處理。",
         options: {
           user: "使用者 — 可改派的 owner_id 加 owning_company_id",
-          business_unit: "業務單位 — 無 owner_id",
           org: "組織",
           none: "無 — 無逐筆記錄擁有者，兩個錨點都沒有"
         }
@@ -3500,6 +3499,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           desc: "降序"
         }
       },
+      hideSubtotals: {
+        label: "不顯示小計",
+        helpText: "彙總報表有兩個或更多分組時，每組只佔一行，最後是合計，不再為外層分組顯示標題和小計。適合後面的分組只是補充說明第一個分組的報表"
+      },
       hideZeroRows: {
         label: "不列全為 0 的行",
         helpText: "一行裡所有數字都是 0 時不列出這一行，合計不變"
@@ -3550,6 +3553,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "blocks.order": {
         label: "排序"
+      },
+      "blocks.hideSubtotals": {
+        label: "不顯示小計",
+        helpText: "彙總分塊有兩個或更多分組時，每組只佔一行，最後是合計，不再為外層分組顯示標題和小計"
       },
       "blocks.hideZeroRows": {
         label: "不列全為 0 的行",
@@ -5320,7 +5327,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "auth.credentialRef": {
         label: "金鑰名稱",
-        helpText: "權杖、金鑰或密碼儲存時使用的名稱，不要填寫金鑰本身。它的值在「系統設定」的「連接器憑證」中填寫，也可以用同名的環境變數提供。"
+        helpText: "權杖、金鑰或密碼儲存時使用的名稱，不要填寫金鑰本身。它的值在「系統設定」的「連接器憑證」中填寫，也可以用維運人員列入名單的同名伺服器環境變數提供。"
       },
       "auth.vendorPublicKeyRef": {
         label: "支付寶公鑰名稱",

@@ -95,6 +95,7 @@ export const SCHEMA_REGISTRY_METHOD_KINDS: Readonly<Record<SchemaRegistryMethodN
   objectRegistrationRefusal: 'read',
   registerObject: 'write',
   resolveObject: 'read',
+  resolveObjectWithLayers: 'read',
   getStorageObject: 'read',
   getAllStorageObjects: 'read',
   findUnboundActionTargets: 'read',

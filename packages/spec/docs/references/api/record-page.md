@@ -64,8 +64,8 @@ no part discloses a record the caller could not open.
 ## TypeScript Usage
 
 ```typescript
-import { RecordPageActivityRequestSchema, RecordPageApprovalsSchema, RecordPageAttachmentsRequestSchema, RecordPageDiscussionSchema, RecordPageDiscussionReactionsSchema, RecordPageExplainAnswerSchema, RecordPageExplainFormSchema, RecordPageExplainOperationSchema, RecordPageExplainVerdictSchema, RecordPagePartErrorSchema, RecordPagePartRefusalSchema, RecordPageRelatedAnswerSchema, RecordPageRelatedRefusalSchema, RecordPageRelatedRequestSchema, RecordPageRelatedRowsSchema, RecordPageRequestSchema, RecordPageResponseSchema, RecordPageStreamRefusalSchema, RecordPageStreamRowsSchema, RecordPageTimelineCountSchema, RecordPageTimelineRequestSchema } from '@objectstack/spec/api';
-import type { RecordPageActivityRequest, RecordPageApprovals, RecordPageAttachmentsRequest, RecordPageDiscussion, RecordPageDiscussionReactions, RecordPageExplainAnswer, RecordPageExplainForm, RecordPageExplainOperation, RecordPageExplainVerdict, RecordPagePartError, RecordPagePartRefusal, RecordPageRelatedAnswer, RecordPageRelatedRefusal, RecordPageRelatedRequest, RecordPageRelatedRows, RecordPageRequest, RecordPageResponse, RecordPageStreamRefusal, RecordPageStreamRows, RecordPageTimelineCount, RecordPageTimelineRequest } from '@objectstack/spec/api';
+import { RecordPageActivityRequestSchema, RecordPageApprovalsSchema, RecordPageAttachmentsRequestSchema, RecordPageDiscussionSchema, RecordPageDiscussionReactionsSchema, RecordPageExplainAnswerSchema, RecordPageExplainFormSchema, RecordPageExplainOperationSchema, RecordPageExplainVerdictSchema, RecordPagePartErrorSchema, RecordPagePartRefusalSchema, RecordPageReadBasisSchema, RecordPageRelatedAnswerSchema, RecordPageRelatedRefusalSchema, RecordPageRelatedRequestSchema, RecordPageRelatedRowsSchema, RecordPageRequestSchema, RecordPageResponseSchema, RecordPageStreamRefusalSchema, RecordPageStreamRowsSchema, RecordPageTimelineCountSchema, RecordPageTimelineRequestSchema } from '@objectstack/spec/api';
+import type { RecordPageActivityRequest, RecordPageApprovals, RecordPageAttachmentsRequest, RecordPageDiscussion, RecordPageDiscussionReactions, RecordPageExplainAnswer, RecordPageExplainForm, RecordPageExplainOperation, RecordPageExplainVerdict, RecordPagePartError, RecordPagePartRefusal, RecordPageReadBasis, RecordPageRelatedAnswer, RecordPageRelatedRefusal, RecordPageRelatedRequest, RecordPageRelatedRows, RecordPageRequest, RecordPageResponse, RecordPageStreamRefusal, RecordPageStreamRows, RecordPageTimelineCount, RecordPageTimelineRequest } from '@objectstack/spec/api';
 
 // Validate data
 const result = RecordPageActivityRequestSchema.parse(data);
@@ -195,6 +195,7 @@ This schema accepts one of the following structures:
 | **readFilter** | `any` | optional | The composed row filter the caller would be served with — the machine artifact behind the prose (null = unrestricted). Two shapes mean zero rows — `{ id: "__deny_all__" }` and the fail-closed RLS denial (`__rls_deny__` plus a colon and a UUID-shaped suffix, which can also ride inside an $and composite) — so a consumer pattern-matching this payload alone must match both; the decision itself is allowed plus the rls layer verdict. |
 | **record** | `{ recordId: string; visible: boolean; decidedBy?: Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …> }` | optional | Row-level verdict for the specific record; set only for singular record-grained requests. An id the asker (the caller of explain) cannot read answers as missing, like a filtered, deleted or never-existed id: visible false, decidedBy omitted. Explaining another principal, the asker cannot read an id its own by-id read finds no row for or refuses; a principal explaining itself cannot read an id its own read finds no row for. A principal explaining itself whose own read of the object is refused gets the same explanation for every id, stored or missing: visible false, decidedBy the layer that refused the read, omitted when no read layer names the refusal. The engine export explainAccess(deps, input), handed no asker, keeps its own read question for a refused read. |
 | **records** | `{ recordId: string; visible: boolean; decidedBy?: Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …> }[]` | optional | Per-record verdicts for a batch request — records[i] answers recordIds[i]; set only when the request carried recordIds. |
+| **companies** | `{ record: object \| null; counted: object[]; reason?: object }` | optional | The companies behind the record's answer: the record's company, the companies that count for the person and why, and the reason. Set only for a singular record request that explains another person, in an organization with at least two companies, where the asker reads the record and its company. Never set when a person explains themselves, for a record of another organization than the person's posts apply in, for an agent that acts for a person, or where the posts, units or memberships could not be read. |
 
 ### Nested Shape: `RecordPageExplainAnswer[option 1].principal`
 
@@ -236,6 +237,14 @@ This schema accepts one of the following structures:
 | **recordId** | `string` | ✅ | The concrete record id this verdict is about (echoes the request recordId or recordIds[i]). |
 | **visible** | `boolean` | ✅ | Whether the operation is permitted on this specific record after all layers. |
 | **decidedBy** | `Enum<'tenant_isolation' \| 'principal' \| 'required_permissions' \| 'object_crud' \| …>` | optional | The pipeline layer that decided the record-level outcome (excluded it, or last admitted it); omitted for a missing record. For a principal explaining itself whose own read of the object is refused, the layer that refused that read, for every record id alike; omitted for every id when no read layer names the refusal. |
+
+### Nested Shape: `RecordPageExplainAnswer[option 1].companies`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **record** | `{ id: string; name: string \| null } \| null` | ✅ | The company the record is marked with (owning_company_id). A mark that names a group is every company of that group. Null: the record names no company. |
+| **counted** | `{ through: Enum<'membership' \| 'scope'>; permissionSets?: string[]; position?: string; companies: object[]; … }[]` | ✅ | The ways a company counts for the person: one entry for membership, then one for each post with the record scope 'company'. |
+| **reason** | `{ kind: Enum<'owner' \| 'default_everyone' \| 'default_own_company' \| 'scope' \| 'view_all' \| …>; permissionSets?: string[]; oneOf?: true; scope?: Enum<'company' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>; … }` | optional | Why the record's ownership, default visibility, record scopes and shares, or the record it follows, let the person do it or refuse it. record.decidedBy names the layer the answer stopped at, which can be 'rls' beside a reason: the ownership floor of a write stands there. Absent where something else decided: a row-level security rule of the app, the wall between organizations, an object right, or a check that failed. |
 
 ---
 
@@ -358,6 +367,16 @@ This schema accepts one of the following structures:
 
 ---
 
+## RecordPageReadBasis
+
+### Allowed Values
+
+* `own`
+* `approval_step`
+
+
+---
+
 ## RecordPageRelatedAnswer
 
 ### Union Options
@@ -471,6 +490,7 @@ This schema accepts one of the following structures:
 | **fieldAccess** | `boolean` | optional | Return the caller's field projection of the record, as `GET /data/{object}/{id}/field-access` does. |
 | **approvals** | `boolean` | optional | Return the record's approval requests and its approval lock. |
 | **dataLock** | `boolean` | optional | Return the record's data lock, as `GET /data/{object}/{id}/lock` answers it (`RecordLockSchema`): whether a closed state or an approval locks the record for this caller, and which. |
+| **readBasis** | `boolean` | optional | Return what lets the caller read the record (`RecordPageReadBasisSchema`): a right of their own, or only a pending approval step that waits on them. |
 | **discussion** | `boolean` | optional | Return the record's discussion: its comment thread and those comments' reactions (`RecordPageDiscussionSchema`). |
 | **activity** | `{ top: integer }` | optional | Return the record's newest activity rows and their count (`RecordPageStreamRowsSchema`). |
 | **attachments** | `{ top: integer }` | optional | Return the record's newest attachments and their count (`RecordPageStreamRowsSchema`). |
@@ -524,6 +544,7 @@ This schema accepts one of the following structures:
 | **explain** | `{ update?: object \| object \| object; delete?: object \| object \| object; transfer?: object \| object \| object }` | optional | One access decision per requested operation, keyed by operation, when the request asked for any: the whole decision, or its verdict when the request asked `explainForm: 'verdict'`. |
 | **approvals** | `{ requests: Record<string, any>[]; lock: object \| null } \| { error: object }` | optional | The approval part, when the request asked for it. |
 | **dataLock** | `{ locked: true; lockSource: Enum<'record' \| 'master'>; lockReason: Enum<'closed_state' \| 'approval'> } \| { locked: false } \| { error: object }` | optional | The data lock part, when the request asked for it: the record's lock exactly as `GET /data/{object}/{id}/lock` answers this caller (`locked`, and on a locked record `lockSource` and `lockReason`), or the refusal of that read. The approval part's own `lock` is a different read and is unchanged. |
+| **readBasis** | `Enum<'own' \| 'approval_step'> \| { error: object }` | optional | What lets the caller read the record, when the request asked for it: `own`, or `approval_step` where only a pending approval step that waits on the caller does, so every write on the record is refused; or the refusal of that read. |
 | **discussion** | `{ comments: Record<string, any>[]; reactions: object \| object } \| { error: object }` | optional | The discussion part, when the request asked for it: the thread and its reactions, or the refusal of the comment read. |
 | **activity** | `{ total: integer; records: Record<string, any>[] } \| { error: object }` | optional | The activity part, when the request asked for it: the newest rows and their count, or the refusal of their read. |
 | **attachments** | `{ total: integer; records: Record<string, any>[] } \| { error: object }` | optional | The attachments part, when the request asked for it: the newest rows and their count, or the refusal of their read. |
@@ -590,6 +611,12 @@ This schema accepts one of the following structures:
 | **locked** | `false` | ✅ | No lock refuses a caller's write of the record. |
 
 ### Nested Shape: `RecordPageResponse.dataLock[option 2]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **error** | `{ code: string; status: integer; message: string }` | ✅ | The refusal the replaced read answers, in place of this part's answer. |
+
+### Nested Shape: `RecordPageResponse.readBasis`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |

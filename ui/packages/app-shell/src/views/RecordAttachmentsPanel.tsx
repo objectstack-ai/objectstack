@@ -30,6 +30,7 @@ import {
   Plus,
   Trash2,
   Download,
+  Droplet,
   Loader2,
   Lock,
   AlertTriangle,
@@ -43,14 +44,14 @@ import {
   History,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { usePreviewMode } from '@object-ui/react';
+import { usePreviewMode, useRecordWritesWithheld } from '@object-ui/react';
 import { completeAttachmentVersion, createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useMetadata, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import type { UploadOptions } from '@object-ui/types';
-import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
+import { FilePreviewDialog, fetchWatermarkedCopy, saveWatermarkedCopy, type FileLinkPurpose, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
 import { useRecordCounts } from '@object-ui/plugin-detail/core';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
 import {
@@ -395,7 +396,10 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   // Nor in the app's Design mode, where nothing on the page is saved (objectstack#46438).
   const inDesignMode = useDesignModeActive();
   const previewing = usePreviewMode() || inDesignMode;
-  const canUpload = !previewing && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
+  // Nor to a reader who may only read the record: the server refuses each of
+  // these writes, their own upload's included (objectstack#46763).
+  const readOnly = useRecordWritesWithheld() || previewing;
+  const canUpload = !readOnly && resolveAffordance('attachmentUpload', { objectName: 'sys_attachment', perms }).allowed;
   const canDelete = resolveAffordance('attachmentDelete', { objectName: 'sys_attachment', perms }).allowed;
   /**
    * Rename follows the rename door's two limbs. The door renames the caller's
@@ -413,8 +417,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const isOwnUpload = (row: AttachmentRow): boolean => !!callerId && uploaderIdOf(row) === callerId;
   /** Whether the caller uploaded the file `row` names: past the first version the row's uploader does not say. */
   const isOwnFile = (row: AttachmentRow): boolean => isOwnUpload(row) && versionOfRow(row) === 1;
-  const canDeleteRow = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canDelete);
-  const canRename = (row: AttachmentRow): boolean => !previewing && (isOwnUpload(row) || canEditAttachments);
+  const canDeleteRow = (row: AttachmentRow): boolean => !readOnly && (isOwnUpload(row) || canDelete);
+  const canRename = (row: AttachmentRow): boolean => !readOnly && (isOwnUpload(row) || canEditAttachments);
 
   // Same base-URL convention as RecordDetailView's raw API fetches: the
   // Vite dev console proxies same-origin `/api` unless VITE_SERVER_URL
@@ -828,7 +832,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * preview go through. Throws the server's code on a refusal.
    */
   const doorAnswerFor = React.useCallback(
-    async (row: Pick<AttachmentFile, 'file_id'>, door: '/url' | '/preview/url'): Promise<any> => {
+    async (row: Pick<AttachmentFile, 'file_id'>, door: `/url?purpose=${FileLinkPurpose}` | '/preview/url'): Promise<any> => {
       // The stable `/files/:fileId` endpoint now requires an authenticated
       // session for attachments-scope files (objectstack-ai/objectstack#2970) — an <a href> can't
       // carry the Bearer token. Fetch a short-lived signed URL with auth,
@@ -879,7 +883,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [baseUrl],
   );
   const signedUrlFor = React.useCallback(
-    async (row: Pick<AttachmentFile, 'file_id'>): Promise<string> => linkIn(await doorAnswerFor(row, '/url')).url,
+    // `purpose` is what the audit log hears: only a download leaves a row there.
+    async (row: Pick<AttachmentFile, 'file_id'>, purpose: FileLinkPurpose): Promise<string> =>
+      linkIn(await doorAnswerFor(row, `/url?purpose=${purpose}`)).url,
     [doorAnswerFor, linkIn],
   );
 
@@ -899,7 +905,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   React.useEffect(() => {
     if (!askedRow) return;
     let live = true;
-    void signedUrlFor(askedRow).then(
+    void signedUrlFor(askedRow, 'view').then(
       () => live && setServedFileId(askedRow.file_id),
       () => live && setServedFileId(null),
     );
@@ -913,7 +919,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
 
   const downloadFile = React.useCallback(
     async (file: AttachmentFile) => {
-      const target = await signedUrlFor(file);
+      const target = await signedUrlFor(file, 'download');
       if (await openInNativeShell(target, file)) return;
       window.open(target, '_blank', 'noopener,noreferrer');
     },
@@ -929,6 +935,56 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       }
     },
     [downloadFile, friendlyError],
+  );
+
+  // The watermarked copy (objectstack#46319), offered to everyone who reads the
+  // files, whether they may have the originals or not. Its door answers the
+  // bytes and, on a refusal, the sentence to show.
+  const offersWatermarked = perms.watermarkedCopiesOffered === true;
+  const watermarkedCopyOf = React.useCallback(
+    (fileId: string, signal?: AbortSignal) =>
+      fetchWatermarkedCopy(`${baseUrl}/api/v1/storage/files/${encodeURIComponent(fileId)}/watermarked`, authFetch as typeof fetch, signal),
+    [authFetch, baseUrl],
+  );
+  const [marking, setMarking] = React.useState(false);
+  const handleWatermarkedDownload = React.useCallback(
+    async (row: AttachmentFile) => {
+      setError(null);
+      setMarking(true);
+      const working = toast.loading(t('fields.filePreview.watermarking', { defaultValue: 'Adding the watermark…' }));
+      try {
+        const copy = await watermarkedCopyOf(row.file_id);
+        await saveWatermarkedCopy(copy, row.file_name || row.file_id);
+        const { pages, sheetRows } = copy.incomplete ?? {};
+        if (pages) {
+          toast.warning(
+            t('fields.filePreview.watermarkedPages', {
+              defaultValue: 'The watermarked copy holds only the first {{limit}} pages of this file.',
+              limit: pages,
+            }),
+          );
+        }
+        if (sheetRows) {
+          toast.warning(
+            t('fields.filePreview.watermarkedSheets', {
+              defaultValue: 'The watermarked copy holds only the first {{limit}} rows of each sheet.',
+              limit: sheetRows,
+            }),
+          );
+        }
+      } catch (err) {
+        setError(
+          (err instanceof Error && err.message) ||
+            t('fields.filePreview.watermarkedFailed', {
+              defaultValue: 'The watermarked copy could not be downloaded. Try again in a moment.',
+            }),
+        );
+      } finally {
+        toast.dismiss(working);
+        setMarking(false);
+      }
+    },
+    [watermarkedCopyOf, t],
   );
 
   const loadVersions = React.useCallback(
@@ -976,7 +1032,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     const own = (version: AttachmentVersion) =>
       !!callerId && oldestFirst.find((v) => v.fileId === version.fileId)?.uploadedBy === callerId;
     const other = versions.find((version) => !own(version));
-    const served = !!other && (await signedUrlFor({ file_id: other.fileId }).then(() => true, () => false));
+    const served = !!other && (await signedUrlFor({ file_id: other.fileId }, 'view').then(() => true, () => false));
     return (version: AttachmentVersion) => served || own(version);
   };
 
@@ -1014,9 +1070,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     attachments: false,
   });
   const previewSignedUrl = React.useCallback(
-    async (file: FilePreviewItem): Promise<string> => {
+    async (file: FilePreviewItem, _index: number, purpose: FileLinkPurpose = 'view'): Promise<string> => {
       try {
-        return await signedUrlFor({ file_id: file.id! });
+        return await signedUrlFor({ file_id: file.id! }, purpose);
       } catch (err) {
         // The download's own copy for the download's own refusal.
         throw Object.assign(new Error(friendlyError(err)), { cause: err });
@@ -1389,7 +1445,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 {t('detail.attachmentsChooseFile', { defaultValue: 'choose a file' })}
               </button>
             </>
-          ) : previewing ? (
+          ) : readOnly ? (
             t('detail.attachmentCount', { count: 0, defaultValue: '{{count}} attachment' })
           ) : (
             t('detail.noAttachments', { defaultValue: 'No attachments yet. Upload a file to get started.' })
@@ -1500,7 +1556,19 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                     {mayDownload && (
                       <DropdownMenuItem onSelect={() => void handleDownload(row)}>
                         <Download className="me-2 h-4 w-4" />
-                        {t('detail.downloadAttachment', { defaultValue: 'Download' })}
+                        {offersWatermarked
+                          ? t('fields.filePreview.downloadOriginal', { defaultValue: 'Download original' })
+                          : t('detail.downloadAttachment', { defaultValue: 'Download' })}
+                      </DropdownMenuItem>
+                    )}
+                    {offersWatermarked && (
+                      <DropdownMenuItem
+                        disabled={marking}
+                        onSelect={() => void handleWatermarkedDownload(row)}
+                        data-attachment-watermarked=""
+                      >
+                        {mayDownload ? <Droplet className="me-2 h-4 w-4" /> : <Download className="me-2 h-4 w-4" />}
+                        {t('fields.filePreview.downloadWatermarked', { defaultValue: 'Download watermarked copy' })}
                       </DropdownMenuItem>
                     )}
                     {canRename(row) && (
@@ -1597,6 +1665,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           }
           resolveUrl={previewSignedUrl}
           resolvePreviewUrl={previewCopyUrl}
+          resolveWatermarkedCopy={(file, signal) => watermarkedCopyOf(file.id!, signal)}
           onDownload={(file) =>
             void handleDownload({ file_id: file.id!, file_name: file.name, mime_type: file.mimeType ?? null, size: file.size ?? null })
           }

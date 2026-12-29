@@ -367,6 +367,46 @@ describe('[#44074] a refused install of an app\'s customization package changes 
       expect((await call('DELETE', `/packages/${PAIR}`)).status).toBe(200);
     }, CASE);
 
+    it('[#46731] a new package that stays keeps none of the dependencies the refused file declared, and what somebody else declared', async () => {
+      const OTHER = 'com.example.depots46731';
+      const THEIRS = 'com.example.yards46731';
+      for (const [id, namespace] of [[OTHER, 'dep'], [THEIRS, 'yrd']]) {
+        expect((await call('POST', '/packages', { manifest: { id, name: id, version: '1.0.0', type: 'app', namespace } })).status).toBe(201);
+      }
+      const dependencies = (): Record<string, string> => ql.registry.getPackage(PAIR).manifest.dependencies;
+      const installDeclaring = (items: Record<string, Item[]>) =>
+        call('POST', '/marketplace/install-local', { manifest: { ...file(items), dependencies: { [SHOWCASE]: '^0', [OTHER]: '^1' } } });
+      const removePair = async () => expect((await call('DELETE', `/packages/${PAIR}`)).status).toBe(200);
+
+      // Refused at a write.
+      const pages = [recordPage('showcase_custom_p1', true), recordPage('showcase_custom_p2', true)];
+      const atWrite = await whileSaving('showcase_custom_p2', async (save) => {
+        await addTheirs(save);
+        expect(Object.keys(dependencies())).toEqual([SHOWCASE, OTHER]);
+        expect((await call('PATCH', `/packages/${PAIR}`, { dependencies: { ...dependencies(), [THEIRS]: '^1' } })).status).toBe(200);
+      }, () => installDeclaring({ pages }));
+      expect(atWrite.status).toBe(422);
+      expect(atWrite.body.error.details.addedMeanwhile).toEqual([{ type: 'dashboard', name: ADDED }]);
+      expect(Object.keys(dependencies())).toEqual([SHOWCASE, THEIRS]);
+      await removePair();
+
+      // Refused by the check, during which somebody adds their item.
+      const judged = protocol.unknownGrantObjectSaveRefusal;
+      const save = protocol.saveMetaItem.bind(protocol);
+      let once = true;
+      protocol.unknownGrantObjectSaveRefusal = async (...args: unknown[]) => {
+        if (once && args[0] === 'permission') { once = false; await addTheirs(save); }
+        return judged.apply(protocol, args);
+      };
+      let atCheck: Answer;
+      try { atCheck = await installDeclaring({ permissions: [refusedSet] }); } finally { delete protocol.unknownGrantObjectSaveRefusal; }
+      expect(atCheck.status).toBe(422);
+      expect(atCheck.body.error.details.addedMeanwhile).toEqual([{ type: 'dashboard', name: ADDED }]);
+      expect(Object.keys(dependencies())).toEqual([SHOWCASE]);
+      await removePair();
+      for (const id of [OTHER, THEIRS]) expect((await call('DELETE', `/packages/${id}`)).status).toBe(200);
+    }, CASE);
+
     it('the table of a new object goes with a package that is removed whole', async () => {
       const res = await install({ objects: [HUT], pages: [recordPage('showcase_custom_p1', true), recordPage('showcase_custom_p2', true)] });
       expect(res.body.error.message).toContain('removed again');
@@ -444,6 +484,61 @@ describe('[#44074] a refused install of an app\'s customization package changes 
       expect(problems(res)).toEqual(['object_extension/showcase_account']);
       expect(res.body.error.details.refused[0].issues[0]).toMatchObject({ rule: 'object-reference-unknown' });
       expect(await stored()).toEqual(before);
+    }, CASE);
+
+    it('[#46730] two objects of the file that point at each other install, and one that points at no object is refused by name', async () => {
+      const object = (name: string, label: string, reference: string) => ({
+        name, label, sharingModel: 'public_read_write',
+        fields: { name: { type: 'text', label: 'Name' }, ref: { type: 'lookup', label: 'Ref', reference } },
+      });
+      const ringA = object('showcase_custom_ring_a', 'Ring A', 'showcase_custom_ring_b');
+      const before = await stored();
+      const refused = await install({ objects: [ringA, object('showcase_custom_ring_b', 'Ring B', 'no_such_object')] });
+      expect(refused.status).toBe(422);
+      expect(problems(refused)).toEqual(['object/showcase_custom_ring_b']);
+      expect(refused.body.error.details.refused[0].issues[0]).toMatchObject({ rule: 'object-reference-unknown' });
+      expect(await stored()).toEqual(before);
+
+      const res = await install({ objects: [ringA, object('showcase_custom_ring_b', 'Ring B', 'showcase_custom_ring_a')] });
+      expect(res.status, JSON.stringify(res.body?.error)).toBe(200);
+      expect((await served('object', 'showcase_custom_ring_a')).item?.fields?.ref?.reference).toBe('showcase_custom_ring_b');
+      expect((await served('object', 'showcase_custom_ring_b')).item?.fields?.ref?.reference).toBe('showcase_custom_ring_a');
+    }, CASE);
+
+    it('[#46731] a field may point at an object of another app when the file declares that app, and a refused install takes the declaration back', async () => {
+      const OTHER = 'com.example.sites46731';
+      expect((await call('POST', '/packages', { manifest: { id: OTHER, name: 'Sites', version: '1.0.0', type: 'app', namespace: 'sit' } })).status).toBe(201);
+      const plain = (name: string, fields: Item = {}): Item => ({ name, label: name, sharingModel: 'private', fields: { name: { type: 'text', label: 'Name' }, ...fields } });
+      expect((await call('PUT', `/meta/object/sit_site?package=${OTHER}`, plain('sit_site'))).status).toBe(200);
+      const site = { site_x__c: { type: 'lookup', label: 'Site', reference: 'sit_site' } };
+      const items = { objects: [plain('showcase_custom_tour', { site: site.site_x__c })], objectExtensions: [{ extend: 'showcase_account', fields: site }] };
+      const declaring = (more: Record<string, Item[]> = {}) => ({ ...file({ ...items, ...more }), dependencies: { [SHOWCASE]: '^0', [OTHER]: '^1' } });
+      const installFile = (manifest: Item) => call('POST', '/marketplace/install-local', { manifest });
+      const declared = () => Object.keys(ql.registry.getPackage(PAIR).manifest.dependencies);
+      const before = { stored: await stored(), declared: declared() };
+
+      const undeclared = await installFile(file(items));
+      expect(undeclared.status).toBe(422);
+      expect(problems(undeclared)).toEqual(['object/showcase_custom_tour', 'object_extension/showcase_account']);
+      for (const refused of undeclared.body.error.details.refused) {
+        expect(refused.issues.map((issue: Item) => issue.rule)).toEqual(['field-target-outside-closure']);
+        expect(refused.issues[0].message).toContain(`"sit_site" is an object of package "${OTHER}"`);
+      }
+      // Refused by the check, then at a write: the declaration goes with the items.
+      expect((await installFile(declaring({ reports: [refusedReport] }))).status).toBe(422);
+      expect({ stored: await stored(), declared: declared() }).toEqual(before);
+      const atWrite = await installFile(declaring({ pages: [recordPage('showcase_custom_p1', true), recordPage('showcase_custom_p2', true)] }));
+      expect(atWrite.body.error.code).toBe('DEFAULT_RECORD_PAGE_CONFLICT');
+      expect({ stored: await stored(), declared: declared() }).toEqual(before);
+
+      const res = await installFile(declaring());
+      expect(res.status, JSON.stringify(res.body?.error)).toBe(200);
+      expect(res.body.data.addedDependencies).toEqual([OTHER]);
+      expect(declared()).toEqual([...before.declared, OTHER]);
+      expect((await served('object', 'showcase_custom_tour')).item?.fields?.site?.reference).toBe('sit_site');
+      const again = await installFile(declaring());
+      expect(again.status, JSON.stringify(again.body?.error)).toBe(200);
+      expect(again.body.data).not.toHaveProperty('addedDependencies');
     }, CASE);
 
     it('two default record pages for one object fail at the write, and everything reads as it did', async () => {

@@ -98,6 +98,7 @@
     "ShareRecipientType": "security/ShareRecipientType",
     "SharingLevel": "security/SharingLevel",
     "SharingRule": "security/SharingRule",
+    "SharingRuleExpandAs": "security/SharingRuleExpandAs",
     "SharingRuleSchema": "security/SharingRule",
     "SharingRuleType": "security/SharingRuleType",
     "TenancyPosture": "security/TenancyPosture",

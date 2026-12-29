@@ -665,7 +665,8 @@ export const ManifestSchema = strictObject({
    * `os build`) refuses a stack or a `packages[]` entry whose manifest
    * declares `syncable: true` (D3).
    *
-   * A server stores the key and serves it back, and decides nothing by it:
+   * A server stores the key and serves it back with the types the two commands
+   * carry (`syncedTypes` on the package's row), and refuses nothing by it:
    * `POST /api/v1/packages` takes it at create and `PATCH /api/v1/packages/:id`
    * on a package that already exists. Optional with no parse-time default, so
    * no stored manifest changes by a byte; absent and `false` mean the same.

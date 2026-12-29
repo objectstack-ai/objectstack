@@ -86,7 +86,7 @@ import {
   saysNotAnInstant,
 } from './sql-driver-instant-order-federated.js';
 import { MSSQL_MAX_REQUEST_PARAMETERS } from './sql-driver-in-list-ceiling.js';
-import { orderByDeclaredOption } from './sql-driver-option-order.js';
+import { orderByKey } from './sql-driver-option-order.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /** One ORDER BY key: the declared field, its physical column, its direction. */
@@ -96,6 +96,8 @@ export interface InstantOrderKey {
   readonly direction: 'asc' | 'desc';
   /** [#43735] The declared codes to order by, in place of the stored value (`sql-driver-option-order.ts`). */
   readonly codes?: readonly string[];
+  /** [#46607] Whether the column is JSON-stored: PostgreSQL orders it by its text (`sql-driver-option-order.ts`). */
+  readonly storedJson?: boolean;
 }
 
 /** A column stored finer than a read presents it: the SQL of its presented millisecond, each `??` the column. */
@@ -231,11 +233,10 @@ export function orderAtPresentedInstant(
   options?: DriverOptions,
 ): Knex.QueryBuilder {
   const order = (builder: Knex.QueryBuilder, by: readonly InstantOrderKey[]): Knex.QueryBuilder => {
-    for (const { codes, column, direction } of by) {
-      const instant = instants.get(column);
-      if (instant !== undefined) builder.orderByRaw(overColumn(knex, instant.sql, column, ` ${direction}`));
-      else if (codes !== undefined) orderByDeclaredOption(builder, column, codes, direction);
-      else builder.orderBy(column, direction);
+    for (const key of by) {
+      const instant = instants.get(key.column);
+      if (instant !== undefined) builder.orderByRaw(overColumn(knex, instant.sql, key.column, ` ${key.direction}`));
+      else orderByKey(builder, key);
     }
     return builder;
   };

@@ -70,6 +70,9 @@ interface FieldDef {
  * people. A copy without one would reach further than its source, and nothing on
  * the form would say so.
  *
+ * A sharing rule's `recipient_expand_as` says what its recipient is: without it,
+ * a rule for the business unit on the record would become one for a user.
+ *
  * Named one by one: a field's definition does not tell a setting from what the
  * system or a person recorded about this one record (`certified_by` of
  * `sys_user_position`), which a copy must not claim. An entry goes only when
@@ -78,7 +81,7 @@ interface FieldDef {
  * `@object-ui/core`), so a field shown that way stays here.
  */
 const NARROWING_SETTINGS: Readonly<Record<string, readonly string[]>> = {
-  sys_sharing_rule: ['within_record_company'],
+  sys_sharing_rule: ['within_record_company', 'recipient_expand_as'],
   sys_webhook: ['record_company_id'],
 };
 
