@@ -56,8 +56,8 @@ afterEach(async () => {
 });
 
 /**
- * The default factory. The turso driver is an optional package this one does
- * not install, so its local engine, SQLite on the path after `file:`, stands in.
+ * The default factory, with the turso driver's local engine, SQLite on the path
+ * after `file:`, in place of the driver: no case needs its native client.
  */
 function driverFactory(): IDatasourceDriverFactory {
   const real = createDefaultDatasourceDriverFactory({});
