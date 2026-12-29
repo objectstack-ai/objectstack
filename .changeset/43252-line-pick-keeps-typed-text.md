@@ -29,4 +29,4 @@ product: Field.lookup('product', {
 }),
 ```
 
-A master-detail collection that sets `relationshipField` and gives every column its `type` keeps its columns as written, so it does not see the pair. Leave the `type` off one of its columns, and it does.
+A master-detail collection that gives every column its `type` follows the pair too.

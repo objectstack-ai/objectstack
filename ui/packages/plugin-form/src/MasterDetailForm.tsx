@@ -490,8 +490,9 @@ interface DetailEntry {
    * The child fields' declared `lookupAutofill` pairs, by lookup field name,
    * read from the schema the resolve effect loaded and handed to the line grid
    * (`GridField`'s `lookupAutofill`): a grid column carries no field
-   * definition. Absent when no schema was loaded for this entry (a fully
-   * configured entry skips the fetch). Internal state, never authored.
+   * definition. A fully configured entry takes them too (objectstack#46433):
+   * no column key states them. Absent when no schema was loaded for this
+   * entry. Internal state, never authored.
    */
   lookupAutofill?: LookupAutofillByField;
   /**
@@ -1688,8 +1689,8 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
   // as bare `{ name, label }` (no `type`): those need their widget type
   // hydrated from the child schema, else every cell falls back to a text input.
   // A detail configured in full keeps its columns as authored, and still reads
-  // the child for the lines' position field and order, which no key states
-  // (objectstack#46750). A data source with no `getObjectSchema` cannot answer
+  // the child for the lines' position field and order (objectstack#46750) and
+  // its lookups' declared pairs (objectstack#46433), which no key states. A data source with no `getObjectSchema` cannot answer
   // that, and leaves such a detail as it is.
   const needsDerive = rawDetails.some((d) => !isFullyConfigured(d));
   const readsChildren = needsDerive
@@ -1790,13 +1791,22 @@ const MasterDetailDocument: React.FC<MasterDetailFormProps & { readAgain: () => 
         baseEntries.map(async (entry): Promise<DetailEntry> => {
           const d = entry.config;
           // Fully configured (FK + every column typed): the columns stay as
-          // authored. Only the position field and the order of the lines are
-          // read off the child (objectstack#46750); a child that cannot be read
-          // leaves the entry without them.
+          // authored. Only what no column key states is read off the child: the
+          // position field and the order of the lines (objectstack#46750), and
+          // the lookups' declared pairs (objectstack#46433). A child that
+          // cannot be read leaves the entry without them.
           if (isFullyConfigured(d)) {
             try {
               const child = d.childObject ? await dataSource.getObjectSchema(d.childObject) : undefined;
-              if (child) return { ...entry, status: 'ready', sortField: deriveInlineGridSortField(child), lineOrder: documentLineOrder(child) };
+              if (child) {
+                return {
+                  ...entry,
+                  status: 'ready',
+                  sortField: deriveInlineGridSortField(child),
+                  lineOrder: documentLineOrder(child),
+                  lookupAutofill: lookupAutofillByField(child.fields as Record<string, unknown> | undefined),
+                };
+              }
             } catch { /* The entry stands without them. */ }
             return { ...entry, status: 'ready' };
           }
