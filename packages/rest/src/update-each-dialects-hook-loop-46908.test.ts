@@ -265,6 +265,29 @@ for (const cell of CELLS) {
       // Only a refused total is left wrong, and the same one in both runs.
       expect(after.wrong).toEqual(before.wrong);
     });
+
+    // A fault no one can tell in advance. It comes when the hook ends, so a `catch` around a line's write does not see it.
+    it.each([
+      ['the hook only writes', loop()],
+      ['the hook catches what each write throws', async (ctx, { say }) => { for (const id of IDS) await cancel(ctx, id).catch(() => say(`caught ${id}`)); }],
+    ] as Array<[string, Body]>)('the database fails while the total is stored, %s: the save is refused and nothing is stored', async (_title, body) => {
+      const update = driver.update;
+      let faults = 0;
+      driver.update = function (this: Any, object: string, ...rest: Any[]) {
+        if (object !== CUSTOMER) return update.call(this, object, ...rest);
+        faults += 1;
+        return Promise.reject(new Error('the disk is full'));
+      };
+      let after: Any;
+      try { after = await run({ title: '', hooks: [onDoc(body)] }, false); } finally { driver.update = update; }
+      expect(faults).toBeGreaterThan(0);
+      expect(after.answer).toMatchObject({ code: 'INTERNAL_ERROR', message: expect.stringContaining('its afterUpdate hook "hook_0" stopped') });
+      expect(after.trace.filter(([what]: [string]) => what === 'read')).toEqual([]);
+      expect(after.stored[DOC].map((d: Any) => d.status)).toEqual(['open', 'open']);
+      expect(after.stored[LINE].map((l: Any) => l.status)).toEqual(Array(8).fill('open'));
+      expect([...after.stored[CUSTOMER], ...after.stored[GRP]].map((row: Any) => Number(row.total))).toEqual([50, 35, 85]);
+      expect(after.wrong).toEqual([]);
+    });
   });
 }
 
