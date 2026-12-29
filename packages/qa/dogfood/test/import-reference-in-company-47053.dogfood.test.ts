@@ -342,6 +342,18 @@ describe('[#47053] a reference cell by a number that is unique inside a company'
       expect((await ql.find(ORDER, { where: { ref: 'N-8' }, ...SYS }))[0].replaces).toBe(both.results[0].id);
     });
 
+    it('a row that names an earlier row of its file by its title, where a stored order has that title as its number', async () => {
+      await put(ORDER, [{ id: 'ot1', ref: 'T-1', [CO]: 'irc_east' }]);
+      const rows = (n: number, title: string) => [{ title, ref: `TA-${n}` }, { title: `Follows ${n}`, ref: `TB-${n}`, replaces: 'T-1' }];
+      const replaced = async (n: number) => (await ql.find(ORDER, { where: { ref: `TB-${n}` }, ...SYS }))[0].replaces;
+      // No row has the title: the number finds the stored order.
+      expect(said(await load('zhang', ORDER, rows(1, 'Another')))).toEqual(['created', 'created']);
+      expect(await replaced(1)).toBe('ot1');
+      const done = await load('zhang', ORDER, rows(2, 'T-1'));
+      expect(said(done), JSON.stringify(done.results)).toEqual(['created', 'created']);
+      expect(await replaced(2)).toBe(done.results[0].id);
+    });
+
     it('a line of its own file is of the company of the invoice it names', async () => {
       await clear(LINE, INVOICE);
       await put(INVOICE, [{ id: 'i7', no: 'I-7', doc: 'DOC-7', [CO]: 'irc_south' }]);

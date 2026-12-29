@@ -812,7 +812,8 @@ identifying fields found nothing. The first line that applies says which company
   put the row into another company, the cell fails.
 - **The title or display field of the target is asked first**, also where it is such a number itself.
   If the person can read exactly one record by it, that record is taken whatever its company, even
-  where the row names another one.
+  where the row names another one. A record that an earlier row of the file wrote counts too: a row
+  that names it by its title gets it, also where that title is the number of a stored record.
 - **What is not certain fails**, with `reference_not_found`, and nothing of the row is written: a
   company that cannot be told, or one that does not have the number. The sentence says that each
   company can have its own number. Name the right company in `owning_company_id`, or put the record
@@ -821,8 +822,10 @@ identifying fields found nothing. The first line that applies says which company
   record with the number, the cell answers what it answers for a number nobody has.
 - **An organization with no company, or with one,** has nothing to tell apart: the number finds its
   record as one that is unique in the organization does.
-- **A dry run** gives the same answer, except for a number of a record that an earlier row of the
-  file creates: a dry run creates nothing, so it finds none, as for any other name.
+- **A dry run** gives the same answer, except for a record that an earlier row of the file creates.
+  A dry run creates nothing, so it does not find that record, as for any other name. If a stored
+  record has the value as its number, the dry run finds the stored one and reports no problem; the
+  import itself then links the record of the earlier row.
 - **A hook** that chooses the company of a new record runs later and is not known here.
 
 ---

@@ -36,6 +36,8 @@ const metaMap = new Map<string, ExportFieldMeta>([
   ['orders', { name: 'orders', type: 'lookup', label: 'Orders', reference: 'cr_order', multiple: true }],
   // A number looked for within the account the row names.
   ['of', { name: 'of', type: 'lookup', label: 'Of', reference: 'cr_order', dependsOn: [{ field: 'account', param: 'account' }] }],
+  // One that shows its order by another field than the title.
+  ['shown', { name: 'shown', type: 'lookup', label: 'Shown', reference: 'cr_order', displayField: 'account' }],
   // And one whose scope is the number itself.
   ['by', { name: 'by', type: 'lookup', label: 'By', reference: 'cr_order', dependsOn: [{ field: 'no', param: 'ref' }] }],
   ['account', { name: 'account', type: 'lookup', label: 'Account', reference: 'cr_account' }],
@@ -67,10 +69,10 @@ function world({ rows = {}, person = 'c1', sources = [], refuses, hidden = [], m
     sys_business_unit: [unit('c1'), unit('c2')], cr_payment: [], ...rows,
   };
   let made = 0;
+  const matches = (r: Row, where: Row): boolean => Object.entries(where).every(([f, v]: [string, any]) => (f === '$or' ? v.some((one: Row) => matches(r, one)) : v !== null && typeof v === 'object'
+        ? ('$in' in v ? v.$in.includes(r[f]) : '$ne' in v ? r[f] !== v.$ne : true) : (r[f] ?? null) === v));
   const findData = vi.fn(async ({ object, query, context }: any) => (stored[object] ?? [])
-    .filter((r) => (context?.isSystem || !hidden.includes(r.id))
-      && Object.entries(query?.where ?? {}).every(([f, v]: [string, any]) => (v !== null && typeof v === 'object'
-        ? ('$in' in v ? v.$in.includes(r[f]) : '$ne' in v ? r[f] !== v.$ne : true) : (r[f] ?? null) === v)))
+    .filter((r) => (context?.isSystem || !hidden.includes(r.id)) && matches(r, query?.where ?? {}))
     .slice(0, query?.limit ?? Infinity));
   const owningCompaniesOf = vi.fn(async ({ records }: { records: Row[] }) => records.map((record) => {
     if (refuses?.(record)) throw new Error('not told');
@@ -242,6 +244,96 @@ describe('[#47053] the company a number is looked up in', () => {
   });
 });
 
+describe('[#47053] a wider name wins in the row\'s own turn, over a number the value was before', () => {
+  /** `s` holds N-1 as its number; the file brings a record whose title it is. */
+  const S = { id: 's', no: 'S', ref: 'N-1', [CO]: 'c1' };
+  const FILE = [{ no: 'N-0', before: 'N-1' }, { no: 'N-1' }, { no: 'N-2', before: 'N-1' }, { no: 'N-3', before: 'N-1' }];
+  const before = ({ createData }: ReturnType<typeof world>) => createData.mock.calls.map(([a]) => a.data.before);
+  /** Creates go in batches; `sizes` says of how many rows each. */
+  const batched = (w: ReturnType<typeof world>) => {
+    const sizes: number[] = [];
+    w.p.createManyData = async ({ object, records }) => {
+      sizes.push(records.length);
+      return { records: await Promise.all(records.map((data) => w.createData({ object, data }))) };
+    };
+    return Object.assign(w, { sizes });
+  };
+  const idOf = (w: ReturnType<typeof world>, no: string) => w.stored.cr_payment!.find((r) => r.no === no)!.id;
+
+  it('a row that names an earlier row of its file by its title, written one by one or held back for a batch', async () => {
+    for (const w of [world({ rows: { cr_payment: [S] } }), batched(world({ rows: { cr_payment: [S] } }))]) {
+      expect((await run(w, FILE)).ok).toBe(4);
+      expect(before(w)).toEqual(['s', undefined, idOf(w, 'N-1'), idOf(w, 'N-1')]);
+      if ('sizes' in w) expect(w.sizes).toEqual([2, 2]);
+    }
+  });
+
+  it('a dry run writes no such row, so it finds the number', async () => {
+    const asked: Row[] = [];
+    const w = world({ rows: { cr_payment: [S] }, more: { validateData: async ({ data }: any) => { asked.push(...data); return { results: data.map(() => ({ valid: true, errors: [], warnings: [] })) } as any; } } });
+    expect((await run(w, FILE, { dryRun: true })).ok).toBe(4);
+    expect(asked.map((r) => r.before)).toEqual(['s', undefined, 's', 's']);
+  });
+
+  it('the title that an update gave a stored record, and that of a record of another object a hook wrote', async () => {
+    const w = world({ rows: { cr_payment: [S, { id: 'p1', no: 'old', ref: 'R-1', [CO]: 'c1' }] } });
+    w.updateData.mockImplementation(async ({ id, data }: any) => Object.assign(w.stored.cr_payment!.find((r) => r.id === id)!, data));
+    expect((await run(w, [{ ref: 'R-1', no: 'N-1' }, { ref: 'R-2', before: 'N-1' }], upsert(['ref']))).ok).toBe(2);
+    expect(before(w)).toEqual(['p1']);
+
+    const hooked = world();
+    const create = hooked.createData.getMockImplementation()!;
+    hooked.createData.mockImplementation(async (a: any) => { if (a.data.no === 'N-1') hooked.stored.cr_order!.push(order('h', 'c2', 'other', { title: 'X-1' })); return create(a); });
+    expect((await run(hooked, [{ no: 'N-1', order: 'X-1' }, { no: 'N-2', order: 'X-1' }])).ok).toBe(2);
+    expect(linked(hooked)).toEqual(['o1', 'h']);
+    // The one read for all names is refused: they are asked one by one.
+    const read = hooked.findData.getMockImplementation()!;
+    const refusing = async (a: any) => { if (a.query.where.$or) throw new Error('a field of them cannot be read'); return read(a); };
+    hooked.stored.cr_order!.pop();
+    hooked.findData.mockImplementation(refusing);
+    hooked.createData.mockClear();
+    await run(hooked, [{ no: 'N-1', order: 'X-1' }, { no: 'N-2', order: 'X-1' }]);
+    expect(linked(hooked)).toEqual(['o1', 'h']);
+  });
+
+  it('a cell that shows its record by a field of its own is asked by it, also where another cell found the value as a number', async () => {
+    const w = world({ rows: { cr_order: [order('o1', 'c1', 'X-1'), order('o9', 'c2', 'other', { account: 'X-1' })] } });
+    expect((await run(w, [{ order: 'X-1', shown: 'X-1' }])).ok).toBe(1);
+    expect(w.createData.mock.calls.map(([a]) => [a.data.order, a.data.shown])).toEqual([['o1', 'o9']]);
+  });
+
+  it('two records of that title by now are ambiguous, as for any name', async () => {
+    const w = world({ rows: { cr_payment: [S] } });
+    expect((await run(w, [{ no: 'N-1' }, { no: 'N-1' }, { no: 'N-2', before: 'N-1' }])).results[2]).toMatchObject({ ok: false, code: 'reference_ambiguous' });
+  });
+
+  it('that record then says the company of the row, for its other numbers and for its key', async () => {
+    const sources: World['sources'] = [['before', 'cr_payment']];
+    const w = batched(world({ sources, rows: { cr_payment: [S] } }));
+    const done = await run(w, [{ no: 'N-1', [CO]: 'Unit c2' }, { no: 'N-2', before: 'N-1', order: 'X-1' }]);
+    expect(done.results.map((r) => r.error)).toEqual([undefined, undefined]);
+    expect(linked(w)).toEqual([undefined, 'o2']);
+
+    const keyed = world({ sources, rows: { cr_payment: [S, { id: 'k1', no: 'K1', ref: 'R-1', [CO]: 'c1' }, { id: 'k2', no: 'K2', ref: 'R-1', [CO]: 'c2' }] } });
+    const upserted = await run(keyed, [{ ref: 'R-0', no: 'N-1', [CO]: 'Unit c2' }, { ref: 'R-1', before: 'N-1' }], upsert(['ref']));
+    expect(upserted.results.map((r) => r.id)).toEqual(['new1', 'k2']);
+  });
+
+  it('and is a part of its key: rows that shared one only while it was a number are told apart', async () => {
+    const w = world({ rows: { cr_payment: [S] } });
+    const done = await run(w, [{ no: 'N-1' }, { no: 'N-2', before: 'N-1' }, { no: 'N-3', before: 's' }], { ...upsert(['before']), blankKeyFields: ['before'] });
+    expect(done.results.map((r) => r.code ?? r.action)).toEqual(['created', 'created', 'created']);
+    expect(before(w)).toEqual([undefined, 'new1', 's']);
+    const codes = async (rows: Row[], key: string) => (await run(world({ sources: [['before', 'cr_payment']], rows: { cr_payment: [S] } }), rows, upsert([key]))).results.map((r) => r.code ?? r.action);
+    const TWICE = 'DUPLICATE_MATCH_KEY';
+    // The others that share the key still do, and so do two rows whose key is another cell.
+    expect(await codes([{ no: 'N-1' }, { before: 'N-1' }, { before: 's' }, { before: 's' }], 'before')).toEqual(['created', 'created', TWICE, TWICE]);
+    expect(await codes([{ no: 'N-1' }, { no: 'N-2', before: 'N-1' }, { no: 'N-2', before: 'N-1' }], 'no')).toEqual(['created', TWICE, TWICE]);
+    // A key that is unique inside a company has the company as a part of it.
+    expect(await codes([{ ref: 'R-0', no: 'N-1', [CO]: 'Unit c2' }, { ref: 'R-1', before: 'N-1' }, { ref: 'R-1', [CO]: 'Unit c1' }], 'ref')).toEqual(['created', 'created', 'created']);
+  });
+});
+
 describe('[#47053] what is not certain is refused, and nothing is written', () => {
   const nothing = async (w: ReturnType<typeof world>, row: Row, error: string, more: Partial<RunImportOptions> = {}) => {
     for (const dryRun of [true, false]) expect((await run(w, [row], { ...more, dryRun })).results).toEqual(refused(error));
@@ -288,6 +380,19 @@ describe('[#47053] what is not certain is refused, and nothing is written', () =
     const done = await run(w, [{ account: 'Acme', of: 'X-1' }, { account: 'Globex', of: 'X-1' }, { no: 'X-1', by: 'X-2' }]);
     expect(done.results.map((r) => r.ok)).toEqual([true, false, false]);
     expect(done.results[1]!.code).toMatch(/^reference_/);
+  });
+
+  it('a scope is why the cell missed: another company\'s record outside it does not make that a matter of companies', async () => {
+    const rows = {
+      cr_account: [{ id: 'a1', name: 'Acme', [CO]: 'c1' }],
+      cr_order: [order('o2', 'c2', 'X-1', { account: 'a2' }), order('o3', 'c1', 'X-2', { account: 'a2' }), order('o4', 'c2', 'X-3', { account: 'a1' })],
+    };
+    const done = await run(world({ rows }), [{ account: 'Acme', of: 'X-1' }, { account: 'Acme', of: 'X-2' }, { account: 'Acme', of: 'X-3' }]);
+    expect(done.results.map((r) => [r.code, r.error])).toEqual([
+      ['reference_not_found', PLAIN('X-1', 'Of')], // adr0112-ok: D6 field-level code, not the error catalog
+      ['reference_out_of_scope', 'Of: no record matches "X-2" (Account = "Acme")'],
+      ['reference_not_found', PER_COMPANY('X-3', 'Of')], // adr0112-ok: D6 field-level code, not the error catalog
+    ]);
   });
 
   it('a holder whose company the caller is not told', async () => {
@@ -361,6 +466,39 @@ describe('[#47053] how often an import asks', () => {
     expect(w.findData.mock.calls.filter(([a]) => a.query.where.ref === 'X-1')).toHaveLength(1);
   });
 
+  it('a number again after a write and not for each row; held-back rows of the target are written before', async () => {
+    const batches: number[] = [];
+    const world_ = () => {
+      const w = world({ rows: { cr_payment: [{ id: 's', no: 'S', ref: 'S-1', [CO]: 'c1' }] } });
+      w.p.createManyData = async ({ object, records }) => { batches.push(records.length); return { records: await Promise.all(records.map((data) => w.createData({ object, data }))) }; };
+      return w;
+    };
+    const other = world_();
+    await run(other, Array.from({ length: N }, () => ({ order: 'X-1' })));
+    expect(batches.splice(0)).toEqual([200, 200, 200, 200, 200]);
+    const asked = (w: ReturnType<typeof world>, value: string) => w.findData.mock.calls.map(([a]) => a.query.where).filter((where) => where.ref === value || where.$or);
+    // The number itself once, then after each batch one read by the names the target declares.
+    expect(asked(other, 'X-1')).toEqual([{ ref: 'X-1' }, ...Array.from({ length: 4 }, () => ({ $or: [{ id: 'X-1' }, { title: 'X-1' }] }))]);
+
+    const own = world_();
+    await run(own, Array.from({ length: 20 }, () => ({ before: 'S-1' })));
+    expect(batches).toEqual(Array.from({ length: 20 }, () => 1));
+    expect(asked(own, 'S-1')).toHaveLength(1 + 19);
+  });
+
+  it('a title that two companies hold does not have the held-back rows written one by one', async () => {
+    const batches: number[] = [];
+    const w = world({ rows: { cr_account: [{ id: 'a1', name: 'Acme', [CO]: 'c1' }, { id: 'a2', name: 'Acme', [CO]: 'c2' }] } });
+    w.p.createManyData = async ({ object, records }) => { batches.push(records.length); return { records: await Promise.all(records.map((data) => w.createData({ object, data }))) }; };
+    expect((await run(w, Array.from({ length: 20 }, () => ({ account: 'Acme' })), { objectName: 'cr_account' })).ok).toBe(20);
+    expect(batches).toEqual([20]);
+    // Nor is it asked again after each write.
+    delete (w.p as any).createManyData;
+    w.findData.mockClear();
+    await run(w, Array.from({ length: 20 }, () => ({ account: 'Acme' })), { objectName: 'cr_account', metaMap: new Map([['account', metaMap.get('account')!]]) });
+    expect(w.findData.mock.calls.filter(([a]) => a.object === 'cr_account').length).toBeLessThan(5);
+  });
+
   it('nothing for a file with no such cell filled, nor for a number that nobody holds', async () => {
     const w = world();
     await run(w, Array.from({ length: N }, (_, i) => ({ no: `N-${i}`, order: '' })), { dryRun: true });
@@ -376,11 +514,11 @@ describe('[#47053] a document and its lines', () => {
     ['item', { name: 'item', type: 'lookup', label: 'Item', reference: 'cr_order' }],
     [CO, { name: CO, type: 'lookup', label: 'Company', reference: 'sys_business_unit' }],
   ]);
-  const documents = (w: ReturnType<typeof world>, rows: Row[], lines: Row[], declaration: Row = {}, matchFields = ['no']) => {
+  const documents = (w: ReturnType<typeof world>, rows: Row[], lines: Row[], declaration: Row = {}, matchFields = ['no'], dryRun = true) => {
     const stored = w.p.getMetaItem!;
     w.p.getMetaItem = vi.fn(async (a: any) => (a.name === 'cr_line' ? { item: { name: 'cr_line', fields: { invoice: { type: 'master_detail' } }, ...declaration } } : stored(a))) as any;
     return runDocumentImport({
-      p: w.p, context: { tenantId: 'org' }, objectName: 'cr_payment', metaMap, writeMode: 'upsert', matchFields, dryRun: true,
+      p: w.p, context: { tenantId: 'org' }, objectName: 'cr_payment', metaMap, writeMode: 'upsert', matchFields, dryRun,
       runAutomations: false, trimWhitespace: true, createMissingOptions: false, skipBlankMatchKey: false, rows,
       filled: rows.map(() => true), documentLabel: 'Payment', unit: async (ctx: any, write: (c: any) => Promise<unknown>) => write(ctx),
       lines: { objectName: 'cr_line', metaMap: lineMeta, relationshipField: 'invoice', rows: lines, filled: lines.map((l) => Object.keys(l).length > 0), requiredFields: new Set() },
@@ -422,6 +560,19 @@ describe('[#47053] a document and its lines', () => {
   it('a key that two companies have is two documents, each with the number of its own', async () => {
     const done = await documents(world(), [{ ref: 'R-1', order: 'X-1', [CO]: 'Unit c1' }, { ref: 'R-1', order: 'X-1', [CO]: 'Unit c2' }], [{}, {}], {}, ['ref']);
     expect([says(done), done.documents.total]).toEqual([[undefined, undefined], 2]);
+  });
+
+  it('a document and a line name an earlier document of the file by its title, not the stored one with that number', async () => {
+    lineMeta.set('paid', { name: 'paid', type: 'lookup', label: 'Paid', reference: 'cr_payment' });
+    const w = world({ sources: [['before', 'cr_payment']], rows: { cr_payment: [
+      { id: 's', no: 'S', ref: 'N-1', [CO]: 'c1' }, { id: 'k1', no: 'K1', ref: 'R-1', [CO]: 'c1' }, { id: 'k2', no: 'K2', ref: 'R-1', [CO]: 'c2' },
+    ] } });
+    const done = await documents(w, [{ ref: 'R-0', no: 'N-1', [CO]: 'Unit c2' }, { ref: 'R-1', before: 'N-1', order: 'X-1' }], [{}, { paid: 'N-1' }], {}, ['ref'], false);
+    expect(says(done)).toEqual([undefined, undefined]);
+    const first = done.results[0]!.id;
+    expect(done.results[1]!.id).toBe('k2');
+    expect(w.updateData.mock.calls.map(([a]) => [a.data.before, a.data.order])).toEqual([[first, 'o2']]);
+    expect(w.createData.mock.calls.filter(([a]) => a.object === 'cr_line').map(([a]) => a.data.paid)).toEqual([first]);
   });
 
   it('a document that is refused has no company, so a number in its lines is not looked up in the person\'s', async () => {

@@ -425,6 +425,8 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
     let head: ReadRow | undefined;
     try {
       const open = await references.open(rows[first]!);
+      // A cell names a record of an earlier document now: the company the file was grouped by is out of date.
+      if (open.overtaken.size > 0) doc.company = undefined;
       const early = open.waiting.size === 0 || writeMode === 'insert' ? undefined : await references.matchBeforeNumbers(open, {
         sets: keySets, blankKeyFields, isCompanyKey: async () => (await matchTarget()).isCompanyKey,
       }, (data) => find({ ...open.read, data }, undefined));
@@ -709,10 +711,10 @@ export async function runDocumentImport(opts: RunDocumentImportOptions): Promise
         return;
       }
       const action = prepared.existing ? 'updated' : 'created';
+      if (!dryRun) cells.numbers.noteWrite();
       const { id, deleted, drops, warnings } = dryRun ? await preview(doc, prepared)
         : { ...await (prepared.existing ? withoutUndo(() => store(doc, prepared)) : store(doc, prepared)), warnings: undefined };
       if (undo && !prepared.existing && id) undo.created.push(id);
-      if (!dryRun) cells.numbers.noteWrite();
       if (doc.names) for (const name of id ? [...doc.names, id] : doc.names) writtenBy.set(name, doc.rows[0]!);
       lineCounts.created += prepared.lines.length;
       lineCounts.deleted += deleted;
