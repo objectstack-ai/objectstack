@@ -15,6 +15,7 @@ import {
   hasFieldEditWidget,
   isInlineExcludedFieldType,
   mapFieldTypeToFormType,
+  resolveCellRendererType,
 } from './index';
 
 /**
@@ -34,6 +35,13 @@ function isRenderableFormType(t: string): boolean {
   // already covered by the first clause and no real type is missed here.
   return FORM_FIELD_TYPES.includes(t) || mapFieldTypeToFormType(t) !== 'field:text';
 }
+
+/**
+ * Widgets the console registers, not this package, whose key reaches the inline
+ * editor all the same: `resolveCellRendererType` answers it for the field. Each
+ * must really be answered, so a retired one cannot stay here.
+ */
+const HOST_WIDGETS: Readonly<Record<string, string>> = { 'recipient-kind': 'select' };
 
 /**
  * Drift-guard: the inline cell editor reuses the form's field widgets, but the
@@ -56,8 +64,11 @@ describe('inline editor ↔ form widget parity', () => {
   });
 
   it('the exclusion set lists only real form types (no stale entries)', () => {
-    const stale = [...INLINE_EXCLUDED_FIELD_TYPES].filter((t) => !isRenderableFormType(t));
+    const stale = [...INLINE_EXCLUDED_FIELD_TYPES].filter((t) => !isRenderableFormType(t) && !(t in HOST_WIDGETS));
     expect(stale).toEqual([]);
+    for (const [widget, type] of Object.entries(HOST_WIDGETS)) {
+      expect(resolveCellRendererType({ type, widget })).toBe(widget);
+    }
   });
 
   it('credential types are never inline-editable', () => {
