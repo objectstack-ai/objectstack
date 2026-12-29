@@ -1356,8 +1356,9 @@ export async function bootSchemaStack(
      * `unit-codes`, `recompute-base-quantities`, `recompute-home-amounts` and
      * the others whose call site sets it; `./installed-packages-reading.ts`).
      * With {@link composeDeclaredDatasources}, and not
-     * with {@link composeInstalledPlugins}, the datasources these packages
-     * declare are connected as the compiled ones are.
+     * with {@link composeInstalledPlugins} unless {@link connectInstalledDatasources}
+     * asks for it, the datasources these packages declare are connected as the
+     * compiled ones are.
      */
     composeInstalledPackages?: boolean;
     /**
@@ -1369,6 +1370,12 @@ export async function bootSchemaStack(
      * composes `oneShotCrypto` too is stopped there by most refusals.) See `buildSchemaMigrationPlugins`'s `installedPlugins`.
      */
     composeInstalledPlugins?: boolean;
+    /**
+     * Connect the datasources the installed packages declare although this boot
+     * composes the installed plugins too: the caller walks every object, not the
+     * sealed ones alone (`os migrate owning-companies` over a sealed record).
+     */
+    connectInstalledDatasources?: boolean;
     /**
      * [#24120] Connect the deployment's declared MANAGED datasources as `os
      * serve` connects them — through the `datasource-connection` service,
@@ -1558,8 +1565,10 @@ export async function bootSchemaStack(
           ? {
               installedPackages: true,
               // ⛔ Not for the caller that composes the installed plugins too (`os audit verify`), so
-              // it does not connect a datasource that only an installed app declares.
-              connectInstalledDatasources: opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true,
+              // it does not connect a datasource that only an installed app declares. Unless it asks:
+              // `os migrate owning-companies` walks every object on such a boot.
+              connectInstalledDatasources: opts.connectInstalledDatasources
+                ?? (opts.composeDeclaredDatasources === true && opts.composeInstalledPlugins !== true),
               // [#46124] The boot that plans tables (`plan`, `apply`, `unmapped-columns`) asks for the
               // declared datasources AND what `os serve` mounts around the stack. It does not cover a
               // deployment of installs alone; `os audit verify` and the data commands do.
