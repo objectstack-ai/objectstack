@@ -52,14 +52,13 @@ import { hookStoppedRefusal } from './summary-errors.js';
 import { putDownStoredWriteRefusal } from './stored-write-refusal.js';
 import { startSummaryRefreshOnEnable } from './summary-enable-refresh.js';
 import { HookTargetRebindError } from './hook-target-rebind-errors.js';
-import { declaredHookCondition } from './hook-wrappers.js';
 import { CoreServiceName } from '@objectstack/spec/system';
 import type { InsertHookHost } from './batch-hooks.js';
 import { bindHookNotice } from './hook-notice.js';
 import { keepStoredHookRow } from './hook-stored-row.js';
 import { bindHooksToEngine } from './hook-binder.js';
 import type { BindHooksOptions } from './hook-binder.js';
-import { isWithheldNow } from './hook-package-switch.js';
+import { isWithheldNow, lacksItsWriteUnit, needsWriteUnit } from './hook-package-switch.js';
 import {
   DISPATCHABLE_HOOK_EVENTS, assertDispatchableHookEvent, assertHookScopeNotSelfCancelling,
   assertValidHookExcludeObjects, assertValidHookObject, assertValidUnscopedMultiWriteFlag, hookMatchesObject,
@@ -426,7 +425,7 @@ export class HooksAndFunctionsFacet {
   }
 
   /** The body of `ObjectQL#triggerHooks`; the method's docblock there is its contract. */
-  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>, event: string, context: HookContext, only?: readonly HookEntry[]): Promise<void> {
+  static async triggerHooks(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'logger' | 'txStore'>, event: string, context: HookContext, only?: readonly HookEntry[]): Promise<void> {
     const entries = only ?? (this.hooks.get(event) || []);
     // [#28251] `ctx.notice` — the write's own `onNotice` listener, bound here
     // so every insert / update dispatch site carries it (see hook-notice.ts).
@@ -460,6 +459,10 @@ export class HooksAndFunctionsFacet {
         this.logger.debug('Skipping metadata-bound hook (skipAutomations)', { event, hook: entry.hookName });
         continue;
       }
+      if (lacksItsWriteUnit(this, entry, event, context)) {
+        this.logger.debug('Skipping hook of a package enabled during this write', { event, hook: entry.hookName, packageId: entry.packageId });
+        continue;
+      }
       // [#44439] The row as stored, before any handler can change what it is
       // handed: `storedHookRow` answers it to a platform reader.
       if (!rowKept) keepStoredHookRow(event, context);
@@ -477,7 +480,7 @@ export class HooksAndFunctionsFacet {
   }
 
   /** [#46004] What `batch-hooks.ts` dispatches the hooks of one insert through. */
-  static insertHooks(this: Pick<HooksAndFunctionsHost, 'facade' | 'hooks' | 'logger' | 'txStore'>): InsertHookHost {
+  static insertHooks(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'logger' | 'txStore'>): InsertHookHost {
     return {
       hooksOn: (event) => this.hooks.get(event) ?? [],
       trigger: (event, context, only) => HooksAndFunctionsFacet.triggerHooks.call(this, event, context, only),
@@ -559,6 +562,11 @@ export class HooksAndFunctionsFacet {
    * where a metadata `beforeUpdate` hook could add one (with none open, that
    * hook has the write in a unit already), and where the unit is not the
    * ambient one: a hook that leaves its work for after the commit cannot there.
+   *
+   * [#47013, #45495] A metadata hook of a switched-off package is not counted,
+   * in any of these answers: the dispatch withholds it ({@link isWithheldNow}).
+   * Its package switched on before the dispatch, the hook starts with the next
+   * write where it would run in no unit here (`lacksItsWriteUnit`).
    */
   static opensAfterAbortUnit(this: Pick<HooksAndFunctionsHost, 'defaultDriver' | 'drivers' | 'facade' | 'getDriver' | 'hooks' | 'isClosedUnitHandle' | 'transactionCoversDriverFor' | 'txStore'>, event: 'afterInsert' | 'afterUpdate' | 'afterDelete', object: string, context: ExecutionContext | undefined, payloads?: readonly unknown[]): OwnWriteUnit {
     const threaded = context?.transaction;
@@ -566,7 +574,7 @@ export class HooksAndFunctionsFacet {
     const open = threaded !== undefined && !this.isClosedUnitHandle(threaded) ? threaded : ambient;
     const automated = !(context as { skipAutomations?: unknown } | undefined)?.skipAutomations;
     const sideWriting = automated && (this.hooks.get(BEFORE_EVENT_OF[event]) ?? []).some((entry) =>
-      entry.meta && hookMatchesObject(entry, object));
+      entry.meta && hookMatchesObject(entry, object) && !isWithheldNow(entry));
     const required = asksForUnit(this, [BEFORE_EVENT_OF[event], event], object, payloads, open !== undefined && (sideWriting || open !== ambient || inSeparateTransaction(this)));
     if (required) refuseUncoveredWrite(this, object, open);
     if (required === 'savepoint') {
@@ -578,8 +586,7 @@ export class HooksAndFunctionsFacet {
     if (required) return 'required';
     if (!automated) return false;
     const aborting = (this.hooks.get(event) ?? []).some((entry) =>
-      entry.meta && hookMatchesObject(entry, object)
-      && ((!entry.meta.async && (entry.meta.onError ?? 'abort') === 'abort') || declaredHookCondition(entry.meta) !== undefined));
+      hookMatchesObject(entry, object) && needsWriteUnit(entry, event) && !isWithheldNow(entry));
     if (!aborting && !sideWriting) return false;
     return canOpenUnitFor(this, object) && 'abort'; // the write itself reports an unroutable object
   }

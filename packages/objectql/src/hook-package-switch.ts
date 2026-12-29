@@ -22,16 +22,21 @@
  *
  * [#39769] The engine asks about its hooks ahead of the dispatch too.
  * {@link isWithheldNow} is the dispatch's own answer, for `hasHooksFor` (a bulk
- * write's rows and ceiling, a read planned around `afterFind`, a restore) and
- * for the import preview: a hook counted there and withheld here would refuse
- * something after all. An asker that reads the hook list itself still counts it.
+ * write's rows and ceiling, a read planned around `afterFind`, a restore), for
+ * the import preview, and for the write door, which opens a transaction for a
+ * hook that needs one (`opensAfterAbortUnit`, #47013): a hook counted there and
+ * withheld here would refuse something after all. An asker that reads the hook
+ * list itself still counts it.
  */
 
 import type { Hook, HookContext } from '@objectstack/spec/data';
 import { appAutomationOwnerOf } from '@objectstack/core';
 import { handlerOwnerPackageId } from './bare-name-one-holder.js';
+import { batchHookRows } from './batch-hooks.js';
 import type { HookEntry, HookHandler } from './engine.js';
-import type { HookDiagnosticsLogger } from './hook-wrappers.js';
+import type { ObjectQL } from './engine.js';
+import { declaredHookCondition, type HookDiagnosticsLogger } from './hook-wrappers.js';
+import { canOpenUnitFor } from './hook-write-unit.js';
 
 /** The provenance sentinel of a rehydrated row no package holds. */
 const NO_PACKAGE_SENTINEL = 'sys_metadata';
@@ -94,7 +99,8 @@ const withheld = new WeakMap<HookHandler, () => boolean>();
  * and the dispatch of the same read or write drops no hook that was to run:
  * switched OFF, the dispatch withholds the hook itself, and the asker did more
  * than it needed; switched ON, the operation began while the package was off, and
- * an enable holds from the next one on ({@link isWholeBulkWrite}). ⛔ After the
+ * a hook it made no room for starts with the next one ({@link isWholeBulkWrite},
+ * {@link lacksItsWriteUnit}). ⛔ After the
  * dispatch it does not say what ran: a step that checks on the hooks asks on both
  * sides, as an `increment` does (`engine-update.ts`).
  */
@@ -112,6 +118,47 @@ function isWholeBulkWrite(context: HookContext): boolean {
   // The event first: the context of a `batch: true` insert hook throws where `dispatch` is read.
   return (context.event === 'afterUpdate' || context.event === 'afterDelete')
     && context.dispatch?.mode === 'per-row' && context.previous === undefined && (context.input as { id?: unknown }).id === undefined;
+}
+
+/**
+ * Does a metadata hook on `event` need the write it runs in to have a
+ * transaction? Every `before*` hook does: it may write before a later refusal
+ * (#34412). An `after*` hook does when it can abort: blocking with `onError`
+ * `abort`, or with a `condition`, which aborts when it cannot be evaluated,
+ * whatever `onError` and `async` say (#22782, #22856). The write door asks this
+ * to open one (`opensAfterAbortUnit`), and {@link lacksItsWriteUnit} at the dispatch.
+ */
+export function needsWriteUnit(entry: Pick<HookEntry, 'meta'>, event: string): boolean {
+  const { meta } = entry;
+  if (!meta) return false;
+  if (event === 'beforeInsert' || event === 'beforeUpdate' || event === 'beforeDelete') return true;
+  if (event !== 'afterInsert' && event !== 'afterUpdate' && event !== 'afterDelete') return false;
+  return (!meta.async && (meta.onError ?? 'abort') === 'abort') || declaredHookCondition(meta) !== undefined;
+}
+
+/**
+ * [#47013] Was this hook's package switched on after its write had begun without
+ * a transaction? The door had not counted the hook, so where the hook needs a
+ * transaction ({@link needsWriteUnit}) and the engine could have opened one, none
+ * being open says so. Run now, a refusal by the hook would leave the record and
+ * the hook's own writes stored. It starts with the next write instead.
+ *
+ * A write that has a transaction for another reason runs the hook in that one.
+ * Only the engine's own dispatches are asked about: a caller of `triggerHooks`
+ * went through no door, and its context names no `dispatch`.
+ */
+export function lacksItsWriteUnit(
+  host: Parameters<typeof canOpenUnitFor>[0] & { isClosedUnitHandle: ObjectQL['isClosedUnitHandle']; readonly txStore: ObjectQL['txStore'] },
+  entry: HookEntry,
+  event: string,
+  context: HookContext,
+): boolean {
+  if (!withheld.has(entry.handler) || !needsWriteUnit(entry, event)) return false;
+  // The batch question first: the context of a `batch: true` hook throws where `dispatch` is read.
+  if (batchHookRows(context) === undefined && context.dispatch === undefined) return false;
+  const named = context.transaction;
+  if ((named !== undefined && !host.isClosedUnitHandle(named)) || host.txStore.getStore()?.transaction !== undefined) return false;
+  return canOpenUnitFor(host, context.object);
 }
 
 /** `run`, the bound handler of `hook`, but for the time its package is switched off. */
