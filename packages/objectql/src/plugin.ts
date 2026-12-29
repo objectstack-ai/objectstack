@@ -28,11 +28,11 @@ import { unclaimedTopLevel, type UnclaimedTopLevel } from '@objectstack/metadata
 // [ADR-0130 D4] The residual-picklist refusal: which lists, and the words —
 // one judgement with `os validate` / `os build`. See `unreferencedResidualPicklistRefusal`.
 import { unreferencedResidualPicklists } from '@objectstack/metadata/picklist-references';
-import { applyConversionsToStoredItem, expandViewContainer, isAggregatedViewContainer, isViewContainerShaped } from '@objectstack/spec';
+import { applyConversionsToStoredItem, isAggregatedViewContainer, isViewContainerShaped } from '@objectstack/spec';
 // [ADR-0017] The one object derivation of a view container and the one
 // divergent-`name` judge, called by the residual's view registration as by a
 // body's (see `registerUnclaimedTopLevelItems`).
-import { deriveViewContainerObject } from '@objectstack/metadata/view-container';
+import { deriveViewContainerObject, expandPackagedViewContainer } from '@objectstack/metadata/view-container';
 import { viewContainerNameRefusal } from './view-container-name-refusal.js';
 // [ADR-0150 D2, #31720] The residual as one holder of the stack's namespace,
 // for the namespace name rule (see the residual registration below).
@@ -4047,8 +4047,10 @@ export class ObjectQLPlugin implements Plugin {
       if (refusal) throw refusal;
     };
     const run = new Set<string>();
+    // Every body and the residual's own objects registered before this runs.
+    const ownsObject = (object: string): boolean => ownerId !== undefined && ql.registry.getObjectOwner(object)?.packageId === ownerId;
     // Two residual containers of one object: the body seam's line, at its place.
-    warnSameObjectViewContainers(ctx.logger, ownerId, residual.items.filter(({ type }) => type === 'view').map(({ index, item }) => [index, item] as const));
+    warnSameObjectViewContainers(ctx.logger, ownerId, residual.items.filter(({ type }) => type === 'view').map(({ index, item }) => [index, item] as const), ownsObject);
     for (const { type, item } of residual.items) {
       if (type === 'view' && isAggregatedViewContainer(item)) {
         const nameRefusal = viewContainerNameRefusal(item, 'manifest', ownerId);
@@ -4058,7 +4060,7 @@ export class ObjectQLPlugin implements Plugin {
         refuseOwnerStamp(item, type, object);
         const container = stamp({ ...item, name: object });
         ql.registry.registerItem('view', container, 'name' as any, ownerId);
-        for (const view of expandViewContainer(object, container)) {
+        for (const view of expandPackagedViewContainer(object, container, ownsObject(object))) {
           for (const w of view._diagnostics?.warnings ?? []) {
             ctx.logger.warn(`View expansion warning for '${view.name}': ${w.message}`, { from: ownerId });
           }

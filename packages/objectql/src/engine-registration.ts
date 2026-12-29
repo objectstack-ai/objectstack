@@ -43,7 +43,7 @@ import type { DatasourceUnavailableInfo, DatasourceUnavailableKind } from './dri
 import { ExternalWriteForbiddenError, pluralToSingular } from '@objectstack/spec/shared';
 import type { ArtifactInstallScope } from './registry.js';
 import { StorageFacet } from './registry-storage.js';
-import { ASSEMBLED_VIEW_ITEMS_KEY, AssembledViewArtifactSchema, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec';
+import { ASSEMBLED_VIEW_ITEMS_KEY, AssembledViewArtifactSchema, isAggregatedViewContainer } from '@objectstack/spec';
 import { createExternalDriverFloor, isExternalDriverFloor, needsExternalDriverFloor, unwrapExternalDriverFloor } from './external-driver-floor.js';
 import {
   METADATA_ARRAY_KEYS, assembledViewItemRefusal, noteRegistrationStamp, packageBodyCollectionRefusal,
@@ -51,6 +51,7 @@ import {
   registersManifestAsApp, resolveMetadataItemName, stampObjectPackage, stampPackage,
 } from './engine-top-level.js';
 import type { DatasourceDef } from './engine-top-level.js';
+import { expandPackagedViewContainer, packageBodyDeclaresObject } from '@objectstack/metadata/view-container';
 import { warnSameObjectViewContainers } from './view-container-same-object.js';
 import { unboundViewContainer } from './view-container-unbound.js';
 import type { ObjectQL } from './engine.js';
@@ -589,6 +590,11 @@ export class RegistrationFacet {
    */
   static registerMetadataCollections(this: Pick<RegistrationHost, '_registry' | 'logger'>, source: any, ownerId: string, sourceLabel: string, ownerVersion?: string) {
       // `ownerVersion` is the owning package's version, stamped like `ownerId`.
+      // The package's own object: this source declares it, or it already
+      // registered under this id (the parent's, for a nested plugin). Another
+      // package's object is not this one's whether or not it has loaded yet.
+      const ownsObject = (object: string): boolean => packageBodyDeclaresObject(source, object)
+          || this._registry.getObjectOwner(object)?.packageId === ownerId;
       for (const key of METADATA_ARRAY_KEYS) {
           const items = (source as any)?.[key];
           if (!Array.isArray(items) || items.length === 0) continue;
@@ -602,7 +608,7 @@ export class RegistrationFacet {
           }
           // Two containers of one object: the later one takes the earlier one's
           // slots below. Said once per object; the registration is unchanged.
-          if (key === 'views') warnSameObjectViewContainers(this.logger, ownerId, items.entries());
+          if (key === 'views') warnSameObjectViewContainers(this.logger, ownerId, items.entries(), ownsObject);
           for (const [index, item] of items.entries()) {
               const itemName = resolveMetadataItemName(key, item);
               if (!itemName) {
@@ -635,7 +641,7 @@ export class RegistrationFacet {
               // `getViewsByObject()` / `GET /meta/view?object=` surface the
               // per-view `package` layer the switcher + Studio consume.
               if (key === 'views' && isAggregatedViewContainer(toRegister)) {
-                  for (const vi of expandViewContainer(itemName, toRegister)) {
+                  for (const vi of expandPackagedViewContainer(itemName, toRegister, ownsObject(itemName))) {
                       for (const w of vi._diagnostics?.warnings ?? []) {
                           this.logger.warn(`View expansion warning for '${vi.name}': ${w.message}`, { from: ownerId });
                       }

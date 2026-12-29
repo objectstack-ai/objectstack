@@ -45,4 +45,52 @@
  * part it was made for: none of the manager, the loaders or their filesystem
  * dependencies.
  */
+import { expandViewContainer, type ExpandedViewItem } from '@objectstack/spec';
+
 export { deriveViewContainerObject } from '@objectstack/spec';
+
+/**
+ * Whether a package body declares `object` itself: in its `objects` (a list,
+ * or a map keyed by name), or in those of a nested plugin, whose objects
+ * register under the body's own id. An `objectExtensions` entry adds to
+ * another package's object and declares none.
+ *
+ * Read from the body, never from what has registered so far: a package may
+ * load before the one that owns the object, and the answer must not depend on
+ * which came first.
+ */
+export function packageBodyDeclaresObject(body: unknown, object: string): boolean {
+  if (!body || typeof body !== 'object') return false;
+  const { objects, plugins } = body as { objects?: unknown; plugins?: unknown };
+  const declared = Array.isArray(objects)
+    ? objects.some((o) => (o as { name?: unknown } | null | undefined)?.name === object)
+    : !!objects && typeof objects === 'object' && Object.hasOwn(objects, object);
+  return declared || (Array.isArray(plugins) && plugins.some((plugin) => packageBodyDeclaresObject(plugin, object)));
+}
+
+/**
+ * Expand a view container a package ships, the way every source loader files
+ * it: the spec's `expandViewContainer`, less the default list the package did
+ * not declare.
+ *
+ * With no `list`, the spec flags the container's first named list as the
+ * object's default. That reads the author's intent only on the package's own
+ * object. On another package's object the container adds lists and names no
+ * default, so no list carries `isDefault` and the object keeps its own. A
+ * `list` names a default wherever it is written, and is left as expanded.
+ *
+ * The runtime door (`expandRuntimeViewContainer` in
+ * `@objectstack/metadata-protocol`) drops the flag from a stored container on
+ * another package's object with or without a `list`; the two differ on `list`
+ * on purpose.
+ */
+export function expandPackagedViewContainer(
+  object: string,
+  container: { list?: unknown },
+  ownsObject: boolean,
+): ExpandedViewItem[] {
+  const items = expandViewContainer(object, container);
+  if (ownsObject || (container.list && typeof container.list === 'object')) return items;
+  for (const item of items) if (item.viewKind === 'list') delete item.isDefault;
+  return items;
+}
