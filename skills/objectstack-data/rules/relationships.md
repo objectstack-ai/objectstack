@@ -13,7 +13,7 @@
 |:-|:-|:-|:-|:-|
 | `lookup` | Independent | Optional by default | Independent | Via `summary` |
 | `master_detail` | Coupled | Forced only under `controlled_by_parent`, unless the optional master (below); else lint-warned | Inherits parent; read-on-master opt-ins (below) | Via `summary` |
-| `tree` | Self-reference | Optional — and so is `reference`, which when written must name this object itself; any other object is refused at parse, not lint-warned | N/A | Not available |
+| `tree` | Self-reference | Optional — and so is `reference`: naming any object but this one is refused at parse, not lint-warned | N/A | Not available |
 
 ## Patterns
 
@@ -54,7 +54,7 @@ other `sharingModel` and one level up (`sharing.KEY`).
 #### Optional master
 
 "A rep sees the contacts of the accounts they own; a contact need not have an
-account": the detail's **only** `master_detail` declared `required: false`, never
+account": the detail's `master_detail` declared `required: false`, never
 an owner field copied by hooks:
 `account: { type: 'master_detail', reference: 'account', required: false }`.
 
@@ -116,7 +116,7 @@ A record with no source document declares none.
 ## Delete Behaviors
 
 Configure `deleteBehavior` on `master_detail` — `cascade` (delete all child
-records) or `restrict` (prevent parent deletion if children exist) **only**;
+records) or `restrict` **only**;
 an authored `set_null` is refused at publish.
 
 The walk also reads `lookup` and `tree` (`set_null` by default — the field is
@@ -226,7 +226,7 @@ fieldTabs: [{ key: 'lines', groups: ['lines'] }],  // when asked
 - `initialRows` (a whole number, when asked; grid only): the New form alone opens
   with that many blank lines on child defaults; untouched ones are not saved.
 - The table keeps its tab unless `relatedLists` omits it or a field tab names
-  the group and draws it there.
+  the group.
 
 Name only true line items (invoice lines, order items), and only when asked;
 leave associations (comments, attachments) as tabs.
@@ -277,7 +277,7 @@ unit_price: Field.currency(),
 amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 ```
 
-- **Computed column** — a *stored* `currency`/`number` field with an `expression`
+- **Computed column** — a `currency`/`number` field with an `expression`
   renders read-only and recomputes live in the grid. Keep it
   stored (NOT a `formula`) so the parent `summary` can roll it up; the
   engine computes it from the row the write stores, so a client-sent value
@@ -296,8 +296,10 @@ amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
   untouched default or an earlier pick's fill. Typed values stay, as do a
   saved line's. Clearing the lookup empties no cell; the next pick still replaces
   fills. Currency, `overwrite: true`: field-types.md → `lookupAutofill`.
-- **Sort field** — the grid hides a `number` field named `position` / `sort_order` /
-  `sequence` and renumbers it 0, 1, 2 … on add, remove and drag.
+- **Sort field** — the grid hides the child's first `number` field named `position`,
+  `sort_order`, `sequence`, `line_no`, `line_number` or `sort` unless `formColumns` lists
+  it, and renumbers it 0, 1, 2 … on add, remove and drag, listed or not. A number kept
+  by hand needs another name.
 
 ### Detail-page related lists (the read-side mirror)
 
@@ -317,7 +319,7 @@ audit_ref: { type: 'master_detail', reference: 'project', relatedList: false },
 - A tab's **Add** (pick existing records, where offered) and bulk delete are
   `/api/v1/batch` writes too: a child declaring `enable.apiMethods` without
   `'bulk'` gets neither (row delete stays).
-- The parent's `relatedLists` is the tab list (objectstack-ui Record Page): declared,
+- The parent's `relatedLists` is the tab list: declared,
   only the named lists show, in order, built-ins by name
   (`sys_attachment`, `sys_approval_request`, `sys_activity`); a bare `'*'`, once,
   is every list no entry names, as if undeclared. An entry is the child,

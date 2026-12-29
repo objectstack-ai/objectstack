@@ -14,6 +14,6 @@ An agent that builds an app reads the skills, and none of them showed these uses
 - **A row or a value that opens another record.** `recordLink: { recordId }` on a related list (`objectstack-data`, `rules/relationships.md`; `objectstack-ui`, `rules/pages.md`) and `recordLink: { object, recordId }` on a field or a table column of an action's `resultDialog` (`objectstack-ui`, `rules/actions.md`), with how the two shapes differ.
 - **A word for an empty number** (`objectstack-data`, `rules/field-types.md`; the key map of `objectstack-i18n`). `nullLabel` on `number`, `currency`, `percent`, `formula` and `summary` fields, drawn in place of a dash.
 
-Two sentences are corrected. The line grid hides a `number` field named `position`, `sort_order` or `sequence` and renumbers it 0, 1, 2 … on add, remove and drag, so numbers kept there by hand (10, 20, 30) are lost. The field types with no `Field.*` factory are listed in full, and `vector` is not one of them.
+Two sentences are corrected. The line grid renumbers a line's first `number` field named `position`, `sort_order`, `sequence`, `line_no`, `line_number` or `sort` 0, 1, 2 … on add, remove and drag, and hides it unless `formColumns` lists it, so numbers kept there by hand (10, 20, 30) are lost. The field types with no `Field.*` factory are listed in full, and `vector` is not one of them.
 
-Text that repeated another passage is cut to make room. Nothing an author can write changes.
+Text that repeated another passage is cut first. Three token ceilings then rise by the measured remainder, 420 tokens in all (`relationships.md` 4466 to 4728, `actions.md` 4563 to 4601, `dashboards.md` 6314 to 6434), on the standing ruling recorded as 6513306068. Nothing an author can write changes.

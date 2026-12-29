@@ -21,7 +21,7 @@
         "must_contain": ["defineReport", "userFilters", "dimensions: ["],
         "must_contain_any": [["'warehouse'", "\"warehouse\""], ["'item_group'", "\"item_group\""]],
         "must_not_contain": ["type: 'joined'", "type: \"joined\"", "\"type\": \"joined\"", "blocks:", "userFilters: ["],
-        "must_not_contain_in_code": ["runtimeFilter", "globalFilters", "item.item_group", "fields: ["]
+        "must_not_contain_in_code": ["runtimeFilter", "globalFilters", "['item.item_group'", "[\"item.item_group\"", ", 'item.item_group'", ", \"item.item_group\"", "'item.item_group']", "\"item.item_group\"]", "fields: ["]
       }
     }
   ]

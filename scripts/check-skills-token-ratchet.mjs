@@ -2210,10 +2210,10 @@ export const CEILINGS = new Map([
   // `relatedLists` entry's `recordLink`. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
   // record 6513306068, letter B). PAID DOWN FIRST, same file: the type table's "Use Case" column
   // (`rules/field-types.md` § Relational and the entry's § Relationship Patterns say it), "so the record
-  // page keeps details | tabs", "as the inline save above", "never a body table" beside the rule id that
-  // says it, and line breaks of three examples. 17862 -> 18912 bytes, the measured remainder, pinned
+  // page keeps details | tabs", "as the inline save above", and "never a body table" beside the rule id
+  // that says it. 17862 -> 18909 bytes, the measured remainder, pinned
   // AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(18912 / 4)
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(18909 / 4)
   ['skills/objectstack-data/rules/relationships.md', 4728],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
