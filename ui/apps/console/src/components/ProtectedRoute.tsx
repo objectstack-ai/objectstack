@@ -10,7 +10,7 @@
  * and nothing about the behaviour changed.
  */
 
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useHref, useLocation } from 'react-router-dom';
 import { AuthGuard, useAuth } from '@object-ui/auth';
 import {
@@ -69,7 +69,9 @@ function useAddressInRouter(): Pick<ReturnType<typeof useLocation>, 'pathname' |
  * file's name and type from it (objectstack#46121).
  */
 export function LoginRedirect() {
-  const location = useAddressInRouter();
+  // Read once: the redirect moves the address to `/login` while this page may
+  // stay, and a later render would name the sign-in page as the one to return to.
+  const [location] = useState(useAddressInRouter());
   const { sessionEndedBySignOut } = useAuth();
   if (sessionEndedBySignOut) return <RedirectWithSplash to="/login" replace />;
   const params = new URLSearchParams(location.search);

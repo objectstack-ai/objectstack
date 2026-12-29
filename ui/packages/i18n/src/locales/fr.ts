@@ -6577,7 +6577,7 @@ const fr = {
       deleteFailed: "Échec de la suppression de l'application : {{reason}}",
       nothingToDelete: "Rien à supprimer pour {{name}} : {{reason}}",
       alreadyAtDefault: "elle est déjà à la valeur par défaut de son package",
-      fromPackage: "cette application est fournie par un package et ne peut pas être modifiée ici",
+      fromPackage: "l'application {{name}} est fournie par un package et ne peut pas être modifiée ici",
       bulkEnabled: "{{n}} applications activées",
       bulkDisabled: "{{n}} applications désactivées",
       bulkFailed: "Échec pour {{n}} : {{details}}",

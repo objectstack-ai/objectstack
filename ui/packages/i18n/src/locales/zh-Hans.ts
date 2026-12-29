@@ -6432,7 +6432,7 @@ const zh = {
       deleteFailed: '删除应用失败：{{reason}}',
       nothingToDelete: '{{name}}无可删除：{{reason}}',
       alreadyAtDefault: '它已是其软件包的默认状态',
-      fromPackage: '这个应用来自软件包，不能在这里修改',
+      fromPackage: '{{name}} 来自软件包，不能在这里修改',
       bulkEnabled: '已启用 {{n}} 个应用',
       bulkDisabled: '已停用 {{n}} 个应用',
       bulkFailed: '{{n}} 个失败：{{details}}',

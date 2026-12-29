@@ -57,19 +57,22 @@ function SignIn() {
   return <div data-testid="sign-in">{new URLSearchParams(useLocation().search).get('redirect')}</div>;
 }
 
-function mountAt(address: string, basename: string) {
+function mountAt(address: string, basename: string, signIn: ReactNode = <SignIn />) {
   window.history.replaceState(null, '', address);
-  return render(
-    <AuthProvider authUrl="/api/v1/auth" client={client()}>
+  const auth = client();
+  const tree = () => (
+    <AuthProvider authUrl="/api/v1/auth" client={auth}>
       <BrowserRouter basename={basename}>
         <Routes>
-          <Route path="/login" element={<SignIn />} />
+          <Route path="/login" element={signIn} />
           <Route path="/apps/crm/account" element={<ProtectedRoute><ListPage /></ProtectedRoute>} />
           <Route path="/apps/crm/dashboard/:name" element={<ProtectedRoute><OnItsWay /></ProtectedRoute>} />
         </Routes>
       </BrowserRouter>
-    </AuthProvider>,
+    </AuthProvider>
   );
+  const { rerender } = render(tree());
+  return { renderAgain: () => rerender(tree()) };
 }
 
 beforeEach(() => {
@@ -103,6 +106,21 @@ describe('a session found expired returns to the page asked for (objectstack#466
     const recheck = await screen.findByRole('button', { name: 'Re-check session' });
     signedIn = false;
     await act(async () => { fireEvent.click(recheck); });
+    await waitFor(() => expect(screen.getByTestId('sign-in')).toHaveTextContent(/^\/apps\/crm\/account\?tab=open$/));
+  });
+
+  it('keeps the return link when the page is drawn again while the sign-in page loads', async () => {
+    // Made here: a lazy page that is loaded once draws at once in the next case.
+    let arrive: (page: { default: typeof SignIn }) => void = () => {};
+    const LazySignIn = lazy(() => new Promise<{ default: typeof SignIn }>((resolve) => { arrive = resolve; }));
+    const { renderAgain } = mountAt('/_console/apps/crm/account?tab=open', '/_console', <LazySignIn />);
+    const recheck = await screen.findByRole('button', { name: 'Re-check session' });
+    signedIn = false;
+    await act(async () => { fireEvent.click(recheck); });
+    await waitFor(() => expect(window.location.pathname).toBe('/_console/login'));
+
+    await act(async () => { renderAgain(); });
+    await act(async () => { arrive({ default: SignIn }); });
     await waitFor(() => expect(screen.getByTestId('sign-in')).toHaveTextContent(/^\/apps\/crm\/account\?tab=open$/));
   });
 });
