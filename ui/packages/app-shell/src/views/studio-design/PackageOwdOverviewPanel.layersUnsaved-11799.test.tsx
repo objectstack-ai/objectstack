@@ -27,6 +27,8 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MetadataClient } from '@object-ui/data-objectstack';
 
@@ -41,8 +43,8 @@ const en = (key: string) => t(key, 'en-US');
 /** What each dial lists an OWD value under; the dials are the shared Select (objectui#11865). */
 const OWD_LABEL: Record<string, string> = {
   '': en('engine.studio.settings.sharingUnset'),
-  private: en('engine.studio.settings.sharingPrivate'),
-  public_read: en('engine.studio.settings.sharingPublicRead'),
+  private: en('engine.studio.settings.whoOwner'),
+  public_read: en('engine.studio.settings.whoEveryone'),
 };
 
 /** Pick a dial's option by its label, through the trigger, as a user does. */

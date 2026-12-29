@@ -2,7 +2,7 @@
   "name": "@object-ui/plugin-list",
   "version": "19.0.0",
   "type": "module",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "description": "ListView plugin for ObjectUI - unified view component with view type switching",
   "homepage": "https://objectstack.ai/docs/frontend/plugins/plugin-list",
   "repository": {
@@ -96,6 +96,7 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "LICENSE-MIT"
   ]
 }

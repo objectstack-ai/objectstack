@@ -1873,6 +1873,12 @@ describe('[#32256] validateFieldConsumers — an inline grid reads its line-posi
     expect(reported(stack({ ...LOOKUP, inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] }, {}, swapped))).toEqual(['position']);
   });
 
+  it('[#46726] a sort-named field that is no number is not read for its name: the number after it is', () => {
+    // Hidden, so that no row form draws it and only its name could count it.
+    const typed = { name: { type: 'text' }, qty: { type: 'number' }, sort_order: { type: 'text', hidden: true }, position: { type: 'number' } };
+    expect(reported(stack({ ...LOOKUP, inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] }, {}, typed))).toEqual(['sort_order']);
+  });
+
   it('⛔ a child field the grid does not derive stays reported, and so does the parent\'s own sort-named field', () => {
     const s = stack({ ...LOOKUP, inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] });
     (s.objects as AnyRec[])[0].fields = { name: { type: 'text' }, position: { type: 'number' } };

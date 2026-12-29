@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -65,7 +65,17 @@ import {
 import { useRegisteredMetadataDefaultInspector } from '../metadata-admin/default-inspector-registry.js';
 import { readFields, type FieldEntry } from '../metadata-admin/previews/object-fields-io.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
-import { CBP_REFUSAL_KEYS, cbpMasterRefusal, requireCbpMasterDetails, type CbpMasterRefusal } from './owd-sharing.js';
+import { audiencesFor } from '../defaultVisibilityChoices.js';
+import {
+  CBP_REFUSAL_KEYS,
+  OWD_DESC_KEYS,
+  cbpMasterRefusal,
+  isOwdModel,
+  owdEditOptions,
+  owdSeeOptions,
+  requireCbpMasterDetails,
+  type CbpMasterRefusal,
+} from './owd-sharing.js';
 import { HighlightFieldsEditor } from './HighlightFieldsEditor.js';
 import { RelatedListsEditor } from './RelatedListsEditor.js';
 
@@ -258,23 +268,11 @@ export function ObjectSettingsPanel({
   // rejects the legacy `read`/`read_write`/`full` aliases at authoring time,
   // and an unset value defaults to `private` (ADR-0090 D1).
   const sharingModel = typeof draft.sharingModel === 'string' ? draft.sharingModel : '';
-  const sharingDescKey =
-    sharingModel === 'private'
-      ? 'engine.studio.settings.sharingDescPrivate'
-      : sharingModel === 'public_read'
-        ? 'engine.studio.settings.sharingDescPublicRead'
-        : sharingModel === 'public_read_write'
-          ? 'engine.studio.settings.sharingDescPublicReadWrite'
-          : sharingModel === 'controlled_by_parent'
-            ? 'engine.studio.settings.sharingDescControlledByParent'
-            : 'engine.studio.settings.sharingDescUnset';
-  const owdOptions = [
-    { value: '', label: t('engine.studio.settings.sharingUnset', locale) },
-    { value: 'private', label: t('engine.studio.settings.sharingPrivate', locale) },
-    { value: 'public_read', label: t('engine.studio.settings.sharingPublicRead', locale) },
-    { value: 'public_read_write', label: t('engine.studio.settings.sharingPublicReadWrite', locale) },
-    { value: 'controlled_by_parent', label: t('engine.studio.settings.sharingControlledByParent', locale) },
-  ];
+  const sharingDescKey = isOwdModel(sharingModel) ? OWD_DESC_KEYS[sharingModel] : 'engine.studio.settings.sharingDescUnset';
+  const audiences = audiencesFor(draft, sharingModel);
+  const say = (key: string) => t(key, locale);
+  const seeOptions = owdSeeOptions(sharingModel, audiences, say, { unset: true, parent: true });
+  const editOptions = owdEditOptions(sharingModel, audiences, say);
   // objectui#12326 — choosing `controlled_by_parent` sets `required: true` on
   // each `master_detail` field that writes no `required`, in the same patch:
   // the save door would read the omission as an optional master. An explicit
@@ -379,9 +377,27 @@ export function ObjectSettingsPanel({
               disabled={disabled}
               onPick={pickSharingModel}
               className={PICKER_FULL}
-              options={owdOptions}
+              options={seeOptions}
             />
           </div>
+          {editOptions.length > 0 && (
+            <div>
+              <SettingHeading
+                title={t('engine.studio.settings.sharingEdit', locale)}
+                settingKey="sharingModel"
+                htmlFor={controlId('sharingEdit')}
+              />
+              <SettingsPicker
+                id={controlId('sharingEdit')}
+                testId="owd-edit-select"
+                value={sharingModel}
+                disabled={disabled || editOptions.length === 1}
+                onPick={pickSharingModel}
+                className={PICKER_FULL}
+                options={editOptions}
+              />
+            </div>
+          )}
           {/* An UNSET internal OWD is not a neutral state — the publish door
               refuses it (`security-owd-unset`). Styled as the problem it is:
               "this authoring choice will be rejected at publish" — reading it
@@ -396,6 +412,11 @@ export function ObjectSettingsPanel({
           >
             {t(sharingDescKey, locale)}
           </p>
+          {editOptions.length > 0 && audiences.includes('company') && (
+            <p data-testid="owd-company-note" className="text-2xs text-muted-foreground">
+              {t('engine.studio.settings.whoCompanyNote', locale)}
+            </p>
+          )}
           {cbpRefusal && (
             <p data-testid="owd-cbp-refusal" role="alert" className="text-[11px] text-destructive">
               {cbpRefusal}

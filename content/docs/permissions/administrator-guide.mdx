@@ -223,6 +223,11 @@ that names it as its owning unit. The refusal says what stands in the way. With
 **Active** off, the unit keeps its place in the tree and the records keep the
 unit they belong to.
 
+After a reorganization, access follows the new tree: a record that is shared with
+[the business unit it names](/docs/permissions/sharing-rules#share-each-record-with-its-own-business-unit)
+is seen by the people who are in that unit, and in the units below it where the
+rule says so, as the tree is now.
+
 Keep the tree shallow and honest to your real structure; you'll revisit it
 only on reorgs. Why the tree matters:
 [access depth](/docs/permissions/permission-sets#access-depth--readscope--writescope-adr-0057-d1).
@@ -280,7 +285,7 @@ person's primary unit.
 |:--|:--|
 | Queues, approvers of a request opened from then on, delegated administration | At once: each reads the dates when it is asked |
 | Depth-based visibility (who a person sees through their unit, the units below it or their reports) | Within about a minute |
-| The records a sharing rule shares with the unit, where [the unit gets one grant](/docs/permissions/sharing-rules#a-business-unit-gets-one-grant) (PostgreSQL and SQLite) | At once |
+| The records a sharing rule shares with the unit, where [the unit gets one grant](/docs/permissions/sharing-rules#a-business-unit-gets-one-grant) (PostgreSQL, MySQL 8.0.1 or later, and SQLite) | At once |
 | Those records on another database, and the person's primary unit | A background pass follows the date within about five minutes. While the server is down nothing passes; the first pass after a start catches up |
 
 Changing a date yourself, for example to one in the past, does not wait for that
@@ -497,20 +502,27 @@ customization package does are in
 
 ## Change who sees an app's records by default
 
-Every object an installed app ships declares who sees its records by default:
-only the owner (`private`), everyone reads and the owner edits
-(`public_read`), or everyone reads and edits (`public_read_write`). You can set
-that default tighter or wider than the app's for your deployment, without
-copying the object and without editing the app.
+Every object an installed app ships answers two questions for its records by
+default: who can see them, and who can edit them. Each answer is the owner,
+the record's own company, or everyone. You can set that default tighter or wider
+than the app's for your deployment, without copying the object and without
+editing the app.
 
 **Setup → Access & Sharing → Access Overview.** The **Who sees records by
 default** column shows each object's value, and **Change** on a row opens the
-three choices with the current one and the app's marked. Saving takes the
-`manage_metadata` capability; without it the page shows the values and offers
-no change, and a [delegated admin](/docs/permissions/delegated-administration)
+two questions side by side, with the current answers and the app's marked. Who
+can edit is never wider than who can see: the wider answers are switched off.
+Saving takes the `manage_metadata` capability; without it the page shows the
+values and offers no change, and a [delegated admin](/docs/permissions/delegated-administration)
 does not operate it. Record access follows the saved value at once, and your
 value stays in force whatever a later version of the app declares.
 
+- **"Own company" is for a group.** It is the people of the company a record
+  belongs to: everyone who is a member of one of that company's business
+  units. With one company you can leave it alone, because it then means
+  everyone. With several, sharing, a view-all grant or a wider record access
+  in someone's permission set still adds to it, as it adds to "owner". It is
+  not offered on an object whose records name no company.
 - **A widening is confirmed.** The dialog says what the change does to who
   sees and edits the records, and a widening saves only after you tick the
   confirmation.
@@ -580,7 +592,7 @@ a different one. The key itself is described under
 
 To tell people something in the app (a maintenance window, a policy change),
 open **Setup → Notifications → Notification Events** and choose **Send In-App
-Message**. The message lands in each recipient's notifications, the bell,
+Message**. The message lands in each recipient's notifications,
 like any other notification.
 
 - **Who can send:** whoever holds the `setup.write` capability in their

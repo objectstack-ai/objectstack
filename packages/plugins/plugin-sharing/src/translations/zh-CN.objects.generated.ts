@@ -161,7 +161,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       recipient_expand_as: {
         label: "业务单元范围",
-        help: "用于按记录某个字段所填的业务单元来共享的规则：是否包含该单元的下级单元。暂不可用。"
+        help: "用于按记录某个字段所填的业务单元来共享的规则：是否包含该单元的下级单元。"
       },
       access_level: {
         label: "访问级别",

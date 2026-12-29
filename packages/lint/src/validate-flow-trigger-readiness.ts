@@ -421,8 +421,9 @@ export const FLOW_API_TRIGGER_SIGNATURE_UNUSABLE = 'flow-api-trigger-signature-u
  */
 export const FLOW_TRIGGER_OBJECT_MISSING = 'flow-trigger-object-missing';
 /**
- * #35143 — a record-change start condition that compares a select field of
- * the trigger object with an option's LABEL (`record.stage == 'Closed Lost'`)
+ * #35143 — a start condition that compares a select field of the object whose
+ * row it reads (a record-change flow's trigger object, or [#46678] the object
+ * a time-relative flow sweeps) with an option's LABEL (`record.stage == 'Closed Lost'`)
  * where the field stores the option's VALUE (`closed_lost`). The row holds
  * the value, so the comparison is always false (or always true for `!=`) and
  * the condition never tells one record from another.
@@ -1083,6 +1084,27 @@ export function validateFlowTriggerReadiness(
     // there either.
     const isAutoTriggered = resolveFlowTriggerKind(flow) !== undefined;
 
+    // 1-iii. #35143 — the start condition compares a select field of the row it
+    //     reads with an option's label, where the row holds the option's value.
+    const startConditionLabels = (objectName: string, reads: FieldReads = TRIGGER_RECORD_READS): void => {
+      const src = conditionSourceOf(config.condition);
+      if (!start || !src) return;
+      const options = (selectOptions ??= indexSelectOptions(stack)).get(objectName);
+      if (!options) return;
+      for (const hit of optionLabelComparisons(src, options, reads)) {
+        findings.push({
+          severity: 'error',
+          rule: FLOW_CONDITION_OPTION_LABEL,
+          where: `flow "${flowName}" › start node`,
+          path: `flows[${flowIndex}].nodes[${start.index}].config.condition`,
+          message:
+            `compares '${objectName}.${hit.field}' with '${hit.label}', which is that option's label; the ` +
+            `field stores the value '${hit.value}', so the comparison never matches a record`,
+          hint: `Compare with the option's value: write '${hit.value}' in place of '${hit.label}'`,
+        });
+      }
+    };
+
     // 1. Record-triggered flow targeting an object this stack does not define.
     if (isRecordTriggered && start) {
       const objectName = typeof config.objectName === 'string' ? config.objectName : undefined;
@@ -1126,25 +1148,19 @@ export function validateFlowTriggerReadiness(
           hint: `Set config.objectName to the object whose records should start this flow`,
         });
       } else {
-        // 1-iii. #35143 — the start condition compares a select field with an
-        //     option's label where the row holds the option's value.
-        selectOptions ??= indexSelectOptions(stack);
-        const options = selectOptions.get(objectName);
-        const src = conditionSourceOf(config.condition);
-        if (options && src) {
-          for (const hit of optionLabelComparisons(src, options)) {
-            findings.push({
-              severity: 'error',
-              rule: FLOW_CONDITION_OPTION_LABEL,
-              where: `flow "${flowName}" › start node`,
-              path: `flows[${flowIndex}].nodes[${start.index}].config.condition`,
-              message:
-                `compares '${objectName}.${hit.field}' with '${hit.label}', which is that option's label; the ` +
-                `field stores the value '${hit.value}', so the comparison never matches a record`,
-              hint: `Compare with the option's value: write '${hit.value}' in place of '${hit.label}'`,
-            });
-          }
-        }
+        startConditionLabels(objectName);
+      }
+    }
+
+    // 1-iii-b. [#46678] The same mistake in a time-relative flow's start
+    //     condition, against the swept object: each run's record is one of its
+    //     rows. Only for a flow the engine binds to the sweep (1b-iii's test).
+    //     At the start only the declared variables are bound, so they alone
+    //     take a bare name from the field.
+    if (start && !isArrayRecordTriggered && resolveFlowTriggerKind(flow) === 'time_relative') {
+      const sweptObject = literalObjectName((config.timeRelative as AnyRec).object);
+      if (sweptObject) {
+        startConditionLabels(sweptObject, { ...TRIGGER_RECORD_READS, shadowed: collectFlowVariableNames(flow, []) });
       }
     }
 

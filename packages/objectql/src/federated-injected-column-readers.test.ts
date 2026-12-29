@@ -192,6 +192,16 @@ const READERS: Record<string, Row> = {
     disposition: 'exempt',
     why: 'a purge refuses a federated object, so none is named for it, and its rows are never counted by the provenance columns its remote table does not have',
   },
+  // [#46524] The reference check's second look, left out where the caller's read
+  // door shows the referenced row in the caller's own organization.
+  'engine-references-and-master-detail.ts#organizationTheDoorMustShow :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a federated reference target keeps the second look, so its tenant column is never asked for and never judged',
+  },
+  'engine-references-and-master-detail.ts#organizationTheDoorMustShow :: resolveTenantFieldName()': {
+    disposition: 'exempt',
+    why: 'asked only after the federated target has been let through to the second look; the column it names is projected, never filtered on',
+  },
   // [ruling 7035627429, option B] The organization delete removes its units.
   'engine-cascade-planning.ts#removeOrganizationUnits :: resolveTenantFieldName()': {
     disposition: 'not-a-read',
@@ -576,6 +586,14 @@ const READERS: Record<string, Row> = {
     disposition: 'not-a-read',
     why: 'scopes the read of `sys_business_unit`, a platform object, to the organization of the write; never a federated object',
   },
+  'owning-company-of-new-rows.ts#owningCompaniesOfNewRows :: organization_id': {
+    disposition: 'row-value',
+    why: 'the organization on the previewed row in hand; asked only where `carriesOwningCompany` answers, so never for a federated object',
+  },
+  'owning-company-of-new-rows.ts#owningCompaniesOfNewRows :: owning_company_id': {
+    disposition: 'row-value',
+    why: 'the company `stampOwningCompanies` put on a preview row in hand; the row is never stored',
+  },
   'owning-company-stamp.ts#<module> :: owning_company_id': {
     disposition: 'writer',
     why: 'stamps the company onto a record the caller writes, only where `carriesOwningCompany` answers; a source, a master or the record an automation runs for is read for its mark on the same condition, so a federated one is not',
@@ -649,6 +667,10 @@ const READERS: Record<string, Row> = {
     disposition: 'skips',
     via: 'resolveRun',
     why: 'keeps the stamp of a row it writes only when resolveRun put the column in the read',
+  },
+  'held-unique-indexes.ts#<module> :: organization_id': {
+    disposition: 'not-a-read',
+    why: "names the column in a statement over the database's own catalog, about tables this boot's schema sync alters; a federated object is never in that sync, and no row is read",
   },
   'home-amount-projection.ts#namedAmountOf :: isFederatedUnprovisionedInjectedColumn()': {
     disposition: 'skips',

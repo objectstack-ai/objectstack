@@ -215,7 +215,7 @@ describe('an include whose joined object is closed to the API is refused, whatev
       await engine.init();
       const name = { type: 'text' };
       const fields = (target: string) => Object.fromEntries(
-        ['lookup', 'tree'].map((type) => [`by_${type}`, { type, reference: target }]),
+        ['lookup', 'master_detail', 'tree'].map((type) => [`by_${type}`, { type, reference: target }]),
       );
       const register = (object: Record<string, unknown>) => engine.registry.registerObject({ label: 'X', ...object } as never);
       register({ name: CLOSED, enable: { apiEnabled: false }, fields: { name } });
@@ -256,7 +256,7 @@ describe('an include whose joined object is closed to the API is refused, whatev
     const disabled = { code: 'OBJECT_API_DISABLED', status: 404 };
     const noAggregate = { code: 'OBJECT_API_METHOD_NOT_ALLOWED', status: 405 };
     it.each([
-      ...['by_lookup', 'by_tree'].flatMap((via) => [
+      ...['by_lookup', 'by_master_detail', 'by_tree'].flatMap((via) => [
         { object: OPEN, via, refusal: { ...disabled, object: CLOSED } },
         { object: `${OPEN}_2`, via, refusal: { ...noAggregate, object: NO_AGGREGATE } },
       ]),

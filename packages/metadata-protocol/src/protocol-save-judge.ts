@@ -80,7 +80,7 @@ import { FORM_ADDRESS_TAKEN } from './protocol-form-writes.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
 import { ProtocolSaveFacet } from './protocol-save.js';
 import { externalBindingDatasourceDefinition, externalBindingSaveRefusal, objectsBoundExternallyTo } from './protocol-save-door-refusals.js';
-import { CLOSURE_CONTEXT_KEY_BY_TYPE, type RuntimePendingDeclarations } from './runtime-authoring-gate.js';
+import { CLOSURE_CONTEXT_KEY_BY_TYPE, type RuntimePendingDeclarations, type RuntimePendingDrafts } from './runtime-authoring-gate.js';
 
 /** The request the save door takes, item included. */
 export type JudgedMetaItemSave = Parameters<ObjectStackProtocolImplementation['saveMetaItem']>[0];
@@ -187,8 +187,8 @@ function objectsAsWritten(host: Pick<ProtocolHost, 'engine'>, ofType: EarlierOfT
 
 /** The earlier items as the authoring gate takes a batch's ({@link RuntimePendingDeclarations}). */
 function pendingOf(host: Pick<ProtocolHost, 'engine'>, ofType: EarlierOfType): RuntimePendingDeclarations {
-    const pending: { [K in keyof RuntimePendingDeclarations]?: unknown[] } = {};
-    for (const [type, key] of Object.entries(CLOSURE_CONTEXT_KEY_BY_TYPE) as Array<[string, keyof RuntimePendingDeclarations]>) {
+    const pending: { [K in keyof RuntimePendingDrafts]?: unknown[] } = {};
+    for (const [type, key] of Object.entries(CLOSURE_CONTEXT_KEY_BY_TYPE) as Array<[string, keyof RuntimePendingDrafts]>) {
         const items = ofType(type).map((entry) => (type === 'object_extension' ? foldableExtension(host, entry.item) : entry.item));
         // A pending object takes the served one's place, so the fields other
         // extensions add to it are stated beside it, under the file's own.
@@ -259,7 +259,10 @@ function earlierOverrides(
         : protocolHost(Object.create(protocol, { engine: { value: engineWithoutWritten(host.engine, written) } }) as ObjectStackProtocolImplementation);
     const asks = <K extends keyof ProtocolHost>(value: ProtocolHost[K]): PropertyDescriptor => ({ value });
     return {
-        assertRuntimeAuthoringRules: asks<'assertRuntimeAuthoringRules'>((evt) => gate.assertRuntimeAuthoringRules({ ...evt, pending })),
+        assertRuntimeAuthoringRules: asks<'assertRuntimeAuthoringRules'>((evt) => gate.assertRuntimeAuthoringRules({
+            // [#46730] The objects the request writes later, by name, stay stated beside the earlier items.
+            ...evt, pending: { ...pending, ...(evt.pending?.objectNames !== undefined ? { objectNames: evt.pending.objectNames } : {}) },
+        })),
         unknownDatasourceSaveRefusal: asks<'unknownDatasourceSaveRefusal'>((type, item, name, _pending, face) =>
             host.unknownDatasourceSaveRefusal(type, item, name, datasources, face)),
         unknownGrantObjectSaveRefusal: asks<'unknownGrantObjectSaveRefusal'>((type, item, name, _pending, ...rest) =>

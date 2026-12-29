@@ -76,6 +76,11 @@
  *    writer (`read`, `login`, `import`, `restore`, `export`,
  *    `action_invocation`, …) writes no snapshot, so the judgement changes
  *    nothing it serves.
+ *  - A `download` row (`file-download-audit.ts`) carries the downloaded file's
+ *    name in `file_name`. When a field of the parent holds that file, the name
+ *    is that field's value, so a reader not served the field loses the name and
+ *    keeps the row. An attachment's name is no field's value: the row is
+ *    already judged by the record it names.
  *  - `metadata` is not narrowed: the mirror records only attribution there —
  *    the delegated-write pair and the impersonating administrator.
  *
@@ -114,6 +119,7 @@ import {
   type FieldVisibilitySource,
 } from './served-fields.js';
 import type { ActivityMiddlewareEngine } from './activity-read-visibility.js';
+import { FILE_DOWNLOAD_AUDIT_ACTION } from './file-download-audit.js';
 import { AUDIT_LOG_SETTINGS_STORE_OBJECTS } from './objects/sys-audit-log.object.js';
 
 const LEDGER_OBJECT = 'sys_audit_log';
@@ -166,6 +172,10 @@ const SNAPSHOT_COLUMNS = ['old_value', 'new_value'] as const;
 /** What a snapshot is judged by: its parent object, and its row's action. */
 const JUDGED_BY = ['object_name', 'action'] as const;
 
+/** A `download` row's file name, and what it is judged by: `metadata` says which field holds the file. */
+const FILE_NAME_COLUMN = 'file_name';
+const FILE_NAME_JUDGED_BY = [...JUDGED_BY, 'metadata'] as const;
+
 /** Object machine-name shape (`ObjectSchema.name` in packages/spec). */
 const OBJECT_NAME_RE = /^[a-z_][a-z0-9_]*$/;
 
@@ -191,6 +201,36 @@ function stripSnapshots(row: Record<string, unknown>): void {
   for (const col of SNAPSHOT_COLUMNS) delete row[col];
 }
 
+/** The parent field that holds a `download` row's file; `null`: none does; `undefined`: the row cannot say. */
+function fieldHoldingFile(row: Record<string, unknown>): string | null | undefined {
+  let metadata: unknown = row.metadata;
+  if (typeof metadata === 'string') {
+    try {
+      metadata = JSON.parse(metadata);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!isRecord(metadata)) return undefined;
+  return typeof metadata.field === 'string' ? metadata.field : null;
+}
+
+/** Drop the file name of a row whose reader is not served the field that holds the file. */
+async function redactFileName(
+  row: Record<string, unknown>,
+  servedFor: ReturnType<typeof servedFieldsPerRead>,
+): Promise<void> {
+  const object = row.object_name;
+  const field = row.action === FILE_DOWNLOAD_AUDIT_ACTION ? fieldHoldingFile(row) : undefined;
+  if (field === null) return;
+  if (field !== undefined && typeof object === 'string' && OBJECT_NAME_RE.test(object)) {
+    const answer = await servedFor(object);
+    if (answer.kind === 'unnarrowed') return;
+    if (answer.kind !== 'withheld' && answer.fields.map(String).includes(field)) return;
+  }
+  delete row[FILE_NAME_COLUMN];
+}
+
 /**
  * Redact the snapshot columns of the ledger rows one read is about to hand
  * back, as `context`. Mutates the rows in place (they are the read's own
@@ -209,6 +249,7 @@ export async function redactAuditLogRows(
   for (const item of list) {
     if (!isRecord(item)) continue;
     const row = item;
+    if (row[FILE_NAME_COLUMN] !== undefined && row[FILE_NAME_COLUMN] !== null) await redactFileName(row, servedFor);
     if (!SNAPSHOT_COLUMNS.some((col) => row[col] !== undefined && row[col] !== null)) continue;
 
     const action = row.action;
@@ -293,7 +334,10 @@ export function installAuditLogFieldRedaction(
       if ((ctx.operation !== 'find' && ctx.operation !== 'findOne') || !ctx.context || ctx.context.isSystem) {
         return next();
       }
-      const added = ensureJudgedColumnsProjected(ctx.ast, SNAPSHOT_COLUMNS, JUDGED_BY);
+      const added = [
+        ...ensureJudgedColumnsProjected(ctx.ast, SNAPSHOT_COLUMNS, JUDGED_BY),
+        ...ensureJudgedColumnsProjected(ctx.ast, [FILE_NAME_COLUMN], FILE_NAME_JUDGED_BY),
+      ];
       await next();
       const list = (Array.isArray(ctx.result) ? ctx.result : ctx.result ? [ctx.result] : []) as unknown[];
       try {
@@ -301,10 +345,14 @@ export function installAuditLogFieldRedaction(
       } catch (err) {
         // A redaction failure must never fall open into a leak.
         logger.warn(
-          `[audit] ${SEAM} failed — serving the rows without their before/after snapshots ` +
+          `[audit] ${SEAM} failed — serving the rows without their before/after snapshots and file names ` +
             `(${(err as Error)?.message ?? err})`,
         );
-        for (const row of list) if (isRecord(row)) stripSnapshots(row);
+        for (const row of list) {
+          if (!isRecord(row)) continue;
+          stripSnapshots(row);
+          delete row[FILE_NAME_COLUMN];
+        }
       }
       if (added.length) for (const row of list) if (isRecord(row)) for (const col of added) delete row[col];
     },

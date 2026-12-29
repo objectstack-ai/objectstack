@@ -20,6 +20,7 @@ Pick the layer that matches the requirement:
 | Can see / edit a specific field | Field-level security (FLS) | permission-set `fields`, or field `requiredPermissions` |
 | Can no longer edit a field once a record reaches a stage, for some positions only | Row-conditioned FLS | permission-set `fields` entry with `when` ([recipe](#data-lock-fields-for-a-position-once-a-record-reaches-a-stage)) |
 | Which *rows* a user sees | Row-level security (RLS) | permission-set `rowLevelSecurity` (CEL `using` / depth `readScope`) |
+| The business unit a record belongs to, and the units below it, see the record | Sharing rule | `sharedWith: { type: 'field', …, expandAs }` ([recipe](#data-let-the-business-unit-a-record-belongs-to-see-it)) |
 | A functional capability (export, approve, manage) | Capability | `systemPermissions` ↔ resource `requiredPermissions` |
 | Can open an app / nav entry / page | Surface access | `App.requiredPermissions`, `tabPermissions`, nav gating |
 | Can run / configure an automation | Capability + run-identity | `manage_metadata` to edit ([administrators only](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator)); flow `runAs` to execute |
@@ -90,6 +91,18 @@ On a row the condition matches, the entry votes as declared (no edit). On every 
 - **It locks, it does not grant.** Grants merge most-permissively: if the same user holds another set that grants the edit, that grant still wins and the field stays editable. Grant the edit only in the sets that should keep it. A subtractive deny layer is [not yet implemented](/docs/permissions/authorization#combination-semantics-the-fixed-order).
 
 Full semantics, including how a write with no judgeable row is treated: [Row-conditioned edit locks](/docs/permissions/field-level-security#row-conditioned-edit-locks-when).
+
+### Data: let the business unit a record belongs to see it
+
+> Each order belongs to a business unit. The people of that unit, and of the units below it, should see it, whoever created it.
+
+Declare a lookup to `sys_business_unit` on the object, and write **one** sharing rule that names the field:
+
+```ts
+sharedWith: { type: 'field', value: 'owning_unit', expandAs: 'unit_and_subordinates' },
+```
+
+Do not write a rule for each unit: this one follows the record, and covers a unit that is added later. Whoever may write the field chooses who sees the record, so protect the field with field-level security. The whole example, with a table of who sees what: [Share each record with its own business unit](/docs/permissions/sharing-rules#share-each-record-with-its-own-business-unit).
 
 ### Automation: the run-identity is the safety decision
 

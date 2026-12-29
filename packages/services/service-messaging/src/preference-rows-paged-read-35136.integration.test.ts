@@ -9,7 +9,7 @@
  * recipient's opt-out did not exist.
  *
  * Two layers:
- *  - a double that applies the query (equality, `$and`, `$gt`, `orderBy`,
+ *  - a double that applies the query (equality, `$and`, `$or`, `$gt`, `orderBy`,
  *    `limit`) the way a driver does, to show the page sequence and the loud
  *    refusal of a walk that cannot advance;
  *  - a real `ObjectQL` / `SqlDriver` (better-sqlite3) file database, so the
@@ -35,7 +35,7 @@ import { PreferenceResolver, PREFERENCE_PAGE_SIZE, setPreferencePageSizeForTests
 type Row = Record<string, unknown>;
 
 /**
- * The WHERE shapes the walk sends — equality, `$and`, and `{ $gt }` — and
+ * The WHERE shapes the walk sends — equality, `$and`, `$or`, and `{ $gt }` — and
  * nothing else: any other combinator or operator is REFUSED, never read as a
  * field name.
  */
@@ -43,6 +43,7 @@ function matches(row: Row, where: unknown): boolean {
     if (where == null) return true;
     return Object.entries(where as Row).every(([key, cond]) => {
         if (key === '$and') return (cond as unknown[]).every((w) => matches(row, w));
+        if (key === '$or') return (cond as unknown[]).some((w) => matches(row, w));
         if (key.startsWith('$')) throw new Error(`pagedData: unsupported combinator ${key}`);
         if (cond !== null && typeof cond === 'object') {
             const ops = Object.keys(cond as Row);
@@ -130,9 +131,13 @@ describe('PreferenceResolver.filter reads every page of the preference rows', ()
         });
         expect(first.map((row: Row) => row.id)).not.toContain('p09');
         // Page by page, seeking past the last id: 2 + 2 + 2 rows, then the
-        // short (empty) page ends the walk; the `*` topic is one empty page.
+        // short (empty) page ends the walk. The `*` topic is read by the same
+        // pages (#46524): no read asks for it alone.
         expect(topicReads.map((q) => q.limit)).toEqual([2, 2, 2, 2]);
-        expect(topicReads[1].where).toEqual({ $and: [{ organization_id: 'org_a', topic: 'task.assigned' }, { id: { $gt: 'p02' } }] });
+        expect(topicReads[1].where).toEqual({
+            $and: [{ organization_id: 'org_a', $or: [{ topic: 'task.assigned' }, { topic: '*' }] }, { id: { $gt: 'p02' } }],
+        });
+        expect(topicReads).toHaveLength(data.queries.length - 1);
         expect(data.queries.every((q) => JSON.stringify(q.orderBy) === JSON.stringify([{ field: 'id', order: 'asc' }]))).toBe(true);
     });
 
@@ -140,7 +145,7 @@ describe('PreferenceResolver.filter reads every page of the preference rows', ()
         const data = pagedData([]);
         const r = new PreferenceResolver({ getData: () => data.engine, logger: recordingLogger().logger });
         await r.filter(['u1'], ['inbox'], { topic: 'task.assigned', organizationId: 'org_a' });
-        expect(data.queries.map((q) => q.limit)).toEqual([PREFERENCE_PAGE_SIZE, PREFERENCE_PAGE_SIZE]);
+        expect(data.queries.map((q) => q.limit)).toEqual([PREFERENCE_PAGE_SIZE]);
     });
 
     it('a walk that cannot advance is refused, and filter fails open loudly instead of filtering on a partial set', async () => {

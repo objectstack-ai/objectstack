@@ -2,7 +2,7 @@
  * ObjectUI
  * Copyright (c) 2024-present ObjectStack Inc.
  *
- * This source code is licensed under the MIT license found in the
+ * This source code is licensed under the Apache License 2.0 found in the
  * LICENSE file in the root directory of this source tree.
  */
 
@@ -179,6 +179,40 @@ describe('buildRecordDuplicate', () => {
     expect(values).toHaveProperty('name');
   });
 
+  // objectstack#46271: the form does not list the option, and a copy without it shares with more people.
+  it('carries the option of a sharing rule that keeps it within the record\'s company, and only when it is on', () => {
+    const fields = {
+      label: { type: 'text' },
+      recipient_type: { type: 'select', options: [{ value: 'position' }] },
+      within_record_company: { type: 'boolean', hidden: true, defaultValue: false },
+      other_switch: { type: 'boolean', hidden: true },
+    };
+    const source = { id: 's1', label: 'Deals', recipient_type: 'position', within_record_company: true, other_switch: true };
+    const rule = { object: { name: 'sys_sharing_rule', fields }, source };
+    expect(build(rule).values).toEqual({ label: 'Deals', recipient_type: 'position', within_record_company: true });
+    expect(build({ ...rule, source: { ...source, within_record_company: false } }).values)
+      .toEqual({ label: 'Deals', recipient_type: 'position' });
+    // Any other object keeps the rule: what the form does not list is not copied.
+    expect(build({ ...rule, object: { name: 'repair_order', fields } }).values).not.toHaveProperty('within_record_company');
+  });
+
+  // The same loss on a webhook: a copy without its company sends the changes of every record.
+  it('carries the company a webhook is limited to, whether or not the form lists it', () => {
+    // `packages/plugins/plugin-webhooks/src/sys-webhook.object.ts` serves it hidden; the Console shows it from the second company on.
+    const shown = (hidden: boolean): DuplicableObject => ({
+      name: 'sys_webhook',
+      fields: { label: { type: 'text' }, record_company_id: { type: 'lookup', reference: 'sys_business_unit', hidden } },
+    });
+    const source = { id: 'w1', label: 'Orders', record_company_id: 'bu_east' };
+    for (const hidden of [true, false]) {
+      expect(build({ object: shown(hidden), source }).values).toMatchObject({ label: 'Orders', record_company_id: 'bu_east' });
+      // A read that expands the lookup, and a webhook for every company.
+      expect(build({ object: shown(hidden), source: { ...source, record_company_id: { id: 'bu_east', name: 'East' } } }).values)
+        .toHaveProperty('record_company_id', 'bu_east');
+      expect(build({ object: shown(hidden), source: { ...source, record_company_id: null } }).values).not.toHaveProperty('record_company_id');
+    }
+  });
+
   it('reads fields served as an array', () => {
     const fields = Object.entries(ORDER.fields as Record<string, object>).map(([name, def]) => ({ name, ...def }));
     expect(build({ object: { ...ORDER, fields } })).toEqual(build());
@@ -195,11 +229,11 @@ describe('parity with the server copy (cloneData)', () => {
     ...(/CLONE_STRIP_FIELDS[^=]*= \[([^\]]*)\]/.exec(read('protocol-write-constants.ts'))?.[1] ?? '').matchAll(/'(\w+)'/g),
   ].map((m) => m[1]);
 
-  /** A plain value every type can hold for the question 「is it carried」. */
-  const carries = (name: string, def: object) =>
+  /** A plain value every type can hold for the question 「is it carried」, or the one given. */
+  const carries = (name: string, def: object, value: unknown = 'value_1') =>
     name in buildRecordDuplicate({
       object: { name: 'o', fields: { [name]: def } },
-      source: { id: 's1', [name]: 'value_1' },
+      source: { id: 's1', [name]: value },
       perms: null,
     }).values;
 
@@ -207,7 +241,35 @@ describe('parity with the server copy (cloneData)', () => {
     expect(strippedTypes).toEqual(expect.arrayContaining(['autonumber', 'formula', 'summary']));
     expect(strippedColumns).toEqual(expect.arrayContaining(['id', 'created_at', 'updated_by']));
     expect(body).toContain('.system === true');
-    expect(body).toContain('.readonly && data[name] == null');
+    // Every column the source left empty is left out: `null`, or a blank the
+    // write door stores as `null` (its blank-as-null rule, read per column).
+    expect(body).toContain('const blanks = blankAsNullColumns(schema)');
+    expect(body).toContain('if ((blankStorageForm(data[name], blanks.get(name)) ?? null) === null) delete data[name];');
+  });
+
+  it('leaves out the empties the server copy leaves out, and carries 0 and false', () => {
+    // Each of these is `null` after the server's blank-as-null rule.
+    expect(carries('f', { type: 'text' }, null)).toBe(false);
+    expect(carries('f', { type: 'number' }, '')).toBe(false);
+    expect(carries('f', { type: 'date' }, '')).toBe(false);
+    expect(carries('f', { type: 'select', options: [{ value: 'a' }] }, '')).toBe(false);
+    expect(carries('f', { type: 'lookup', reference: 'customer' }, '')).toBe(false);
+    expect(carries('f', { type: 'multiselect', options: [{ value: 'a' }] }, [])).toBe(false);
+    expect(carries('f', { type: 'lookup', reference: 'sys_user', multiple: true }, [])).toBe(false);
+    // Values on both sides.
+    expect(carries('f', { type: 'number' }, 0)).toBe(true);
+    expect(carries('f', { type: 'boolean' }, false)).toBe(true);
+  });
+
+  it('differs from the server copy on a text \'\' it carries, and on a blank number it leaves out', () => {
+    // The form leaves a text `''` out by its documented rule, so the form's
+    // default fills it, while the server copy keeps a plain optional text
+    // column's `''` as written (its write door stores it so).
+    expect(carries('f', { type: 'text' }, '')).toBe(false);
+    // And the server reads a whitespace-only value of a non-text column as a
+    // blank and leaves it out; the form carries it, and the write door then
+    // stores it as `null`, the same row.
+    expect(carries('f', { type: 'number' }, '  ')).toBe(true);
   });
 
   it('leaves out every column and type the server copy leaves out', () => {

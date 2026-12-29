@@ -1,36 +1,15 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The Data pillar's helpers: the create dialog's OWD option keys, the added-field
- * names, the system field names, the CEL panel stamps and the form preview
+ * The Data pillar's helpers: the added-field names, the system field names, the CEL panel stamps and the form preview
  * source, moved out of `StudioDesignSurface.tsx` unchanged by objectstack#29988
  * (slice 4 of the move-only split).
  */
 
-import type { OwdCreateModel } from './owd-sharing.js';
 import { readFields, toFieldNameLoose } from '../metadata-admin/previews/object-fields-io.js';
 import { romanizeHan } from '../metadata-admin/romanizeHan.js';
 import { isStudioHiddenSystemField } from './studioHiddenSystemField.js';
 import { extensionFieldName, type ObjectExtensionBody } from './StudioCustomizeControls.js';
-
-/**
- * The create dialog's OWD options reuse the SETTINGS tab's own label and gloss
- * strings verbatim (`7a90afdf9`). The complaint it answered was that the Settings
- * page "is excellent — four options, each with a plain-language gloss" and that
- * nothing routes the author there; copying the wording rather than writing a
- * second, shorter one is what keeps the two surfaces from drifting into two
- * descriptions of one security baseline.
- */
-export const OWD_OPTION_LABEL_KEY: Record<OwdCreateModel, string> = {
-  private: 'engine.studio.settings.sharingPrivate',
-  public_read: 'engine.studio.settings.sharingPublicRead',
-  public_read_write: 'engine.studio.settings.sharingPublicReadWrite',
-};
-export const OWD_OPTION_DESC_KEY: Record<OwdCreateModel, string> = {
-  private: 'engine.studio.settings.sharingDescPrivate',
-  public_read: 'engine.studio.settings.sharingDescPublicRead',
-  public_read_write: 'engine.studio.settings.sharingDescPublicReadWrite',
-};
 
 /** Next unused `field_N` name for a freshly-added field. */
 function nextFieldName(existing: string[]): string {

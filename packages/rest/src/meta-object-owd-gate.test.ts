@@ -337,12 +337,11 @@ describe('[#8310] the 422 lint door through PUT /api/v1/meta/object/:name', () =
 
 describe('[ADR-0117 D1] a private object without a readable owner, at the object door', () => {
     const RULE = 'security-private-no-readable-owner';
-    const unitOwned = { sharingModel: 'private', ownership: 'business_unit' };
+    const unowned = { sharingModel: 'private', ownership: 'org' };
 
     it.each([
-        { door: 'the active path (bare PUT)', over: unitOwned, query: {} as Record<string, unknown> },
-        { door: 'package authoring (`?package=demo_pkg`)', over: unitOwned, query: { package: 'demo_pkg' } as Record<string, unknown> },
-        { door: 'package authoring, ownership org', over: { sharingModel: 'private', ownership: 'org' }, query: { package: 'demo_pkg' } },
+        { door: 'the active path (bare PUT)', over: unowned, query: {} as Record<string, unknown> },
+        { door: 'package authoring, ownership org', over: unowned, query: { package: 'demo_pkg' } },
         { door: 'package authoring, ownership none', over: { sharingModel: 'private', ownership: 'none' }, query: { package: 'demo_pkg' } },
     ])('is refused 422 with the choices, and nothing is stored, on $door', async ({ over, query }) => {
         const { put, storedRows } = await boot();
@@ -360,7 +359,7 @@ describe('[ADR-0117 D1] a private object without a readable owner, at the object
     it('saves as a draft, and its promotion is refused 422', async () => {
         const { put, protocol } = await boot();
 
-        const res = await put('qa_probe', probeObject(unitOwned), { mode: 'draft', package: 'demo_pkg' });
+        const res = await put('qa_probe', probeObject(unowned), { mode: 'draft', package: 'demo_pkg' });
         expect(res._status, `draft save must pass ungated: ${JSON.stringify(res._json)}`).toBe(200);
 
         const err = await (protocol as any).publishMetaItem({ type: 'object', name: 'qa_probe' })
@@ -372,7 +371,6 @@ describe('[ADR-0117 D1] a private object without a readable owner, at the object
     }, 60_000);
 
     it.each([
-        { pair: 'public_read, owned by a unit', over: { sharingModel: 'public_read', ownership: 'business_unit' } },
         { pair: 'private, owned by a user', over: { sharingModel: 'private', ownership: 'user' } },
         { pair: 'public_read, ownership org', over: { sharingModel: 'public_read', ownership: 'org' } },
         { pair: 'public_read_write, ownership none', over: { sharingModel: 'public_read_write', ownership: 'none' } },
@@ -383,6 +381,24 @@ describe('[ADR-0117 D1] a private object without a readable owner, at the object
 
         expect(res._status, `unexpected refusal: ${JSON.stringify(res._json)}`).toBe(200);
         expect(await storedRows('qa_probe')).toHaveLength(1);
+    }, 60_000);
+
+    // The retired value: no door stores it, whatever the sharing model, a draft included.
+    it.each([
+        { door: 'the active path (bare PUT)', sharingModel: 'private', query: {} as Record<string, unknown> },
+        { door: 'package authoring', sharingModel: 'private', query: { package: 'demo_pkg' } },
+        { door: 'package authoring, as a draft', sharingModel: 'private', query: { mode: 'draft', package: 'demo_pkg' } },
+        { door: 'package authoring, public_read', sharingModel: 'public_read', query: { package: 'demo_pkg' } },
+    ])("refuses ownership 'business_unit' 422 with what to write instead, and nothing is stored, on $door", async ({ sharingModel, query }) => {
+        const { put, storedRows } = await boot();
+
+        const res = await put('qa_probe', probeObject({ sharingModel, ownership: 'business_unit' }), query);
+
+        expect(res._status).toBe(422);
+        expect(res._json?.code).toBe('INVALID_METADATA');
+        expect((res._json?.issues ?? []).map((i: any) => i.path)).toEqual(['ownership']);
+        expect(res._json.issues[0].message).toContain("`object.ownership: 'business_unit'` was removed");
+        expect(await storedRows('qa_probe')).toEqual([]);
     }, 60_000);
 });
 

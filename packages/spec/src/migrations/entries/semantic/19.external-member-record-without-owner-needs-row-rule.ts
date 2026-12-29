@@ -9,7 +9,7 @@ export const entry: SemanticMigration = {
   id: 'external-member-record-without-owner-needs-row-rule',
   surface:
     'a permission set held by external members (organization role `external`: portal customers, partners) that grants '
-    + "read or edit on a business object whose records have no owner: ownership: 'org', 'none' or 'business_unit', "
+    + "read or edit on a business object whose records have no owner: ownership: 'org' or 'none', "
     + "managedBy: 'synced' or another managed value, or systemFields: false, with no owner_id field of its own. Every "
     + 'sharingModel but controlled_by_parent, which follows its master. A platform object (a name that starts with '
     + '`sys_`, or `isSystem: true`) is not one of them.',
