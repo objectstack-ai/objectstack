@@ -39,7 +39,7 @@ import type {
 // [#22175] Whether a door's scoped by-id write can reach the row it names —
 // the store's own answer, asked before the write. [#22332] And the chunk
 // door's conditional progress write.
-import { organizationOutOfWriteReach, releasingRecordOf, updateSessionProgressIfUnchanged } from './metadata-store.js';
+import { StorageMetadataStoreError, organizationOutOfWriteReach, releasingRecordOf, updateSessionProgressIfUnchanged } from './metadata-store.js';
 import type { LocalStorageAdapter } from './local-storage-adapter.js';
 // The ONE refusal `verifyToken` throws, recognised by its brand — never by
 // reading the message, which once let a genuine fault whose text said
@@ -397,6 +397,23 @@ async function readDoorBytes(
   if (Buffer.isBuffer(req.body)) return { bytes: req.body };
   if (opts.arrayBufferBody && req.body instanceof ArrayBuffer) return { bytes: Buffer.from(req.body) };
   return null;
+}
+
+/**
+ * The answer a `/files/:fileId` read gives a throw. [#46607] An id the database
+ * cannot compare (a NUL character, on PostgreSQL) is the driver's declared
+ * `400 INVALID_FILTER`, answered as the `/data` doors answer it. Anything else
+ * is a genuine fault and stays `500 INTERNAL`.
+ */
+function sendFileReadFailure(res: IHttpResponse, err: unknown): void {
+  // The metadata store wraps what its engine threw; the declaration is on the cause.
+  const thrown = err instanceof StorageMetadataStoreError ? err.cause : err;
+  const { code, status, message } = (thrown ?? {}) as { code?: unknown; status?: unknown; message?: unknown };
+  if (code === 'INVALID_FILTER' && status === 400) {
+    sendError(res, 400, 'INVALID_FILTER', String(message ?? 'Invalid file id'));
+    return;
+  }
+  sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
 }
 
 /**
@@ -2094,7 +2111,7 @@ export function registerStorageFamily(
       sendOk(res, { url });
       await recordServedFile?.(req, file, { door: 'json', purpose });
     } catch (err: any) {
-      sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
+      sendFileReadFailure(res, err);
     }
   });
 
@@ -2147,7 +2164,7 @@ export function registerStorageFamily(
       res.status(302).header('Location', url).send('');
       await recordServedFile?.(req, file, { door: 'redirect', purpose });
     } catch (err: any) {
-      sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
+      sendFileReadFailure(res, err);
     }
   });
 
@@ -2270,7 +2287,7 @@ export function registerStorageFamily(
       }
       sendOk(res, preview);
     } catch (err: any) {
-      sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
+      sendFileReadFailure(res, err);
     }
   });
 
@@ -2285,7 +2302,7 @@ export function registerStorageFamily(
       }
       res.status(302).header('Location', preview.url).send('');
     } catch (err: any) {
-      sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
+      sendFileReadFailure(res, err);
     }
   });
 

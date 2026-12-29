@@ -75,6 +75,7 @@ import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectst
 import type { SecurityPlugin } from './security-plugin.js';
 import { absentUnderCallerRead, readUnlessRefused, requiredCapsForOperation, unreadableUnderCallerRead } from './security-plugin.js';
 import { ExplainUserNotFoundError, PermissionDeniedError } from './errors.js';
+import { explainCompanies } from './explain-company.js';
 import type { UnitShareAnswer, UnitShareRow } from './explain-unit-shares.js';
 import { withEngineTimezone } from './engine-context-timezone.js';
 import {
@@ -530,6 +531,9 @@ async function explainForCallerSettledOnce(
   // is `UNIT_GRANTS_SERVICE` in plugin-sharing, which registers it.
   let unitGrants: { read(request: { object: string; userId?: string; rows: readonly UnitShareRow[]; askedBy: unknown }): Promise<Array<UnitShareAnswer | null>> } | undefined;
 
+  /** The record as the asker reads it, kept from the one read `asker.cannotRead` makes. */
+  let askerRow: Record<string, unknown> | null | undefined;
+
   /**
    * [#29112] The engine's deps for one explanation: of the record `rid`, or
    * object-level when `rid` is `undefined`. Only the record-grained members
@@ -687,6 +691,11 @@ async function explainForCallerSettledOnce(
       ...(this.resolveKernelService
         ? { hierarchyResolverMounted: () => this.resolveKernelService?.('hierarchy-scope-resolver') != null }
         : {}),
+      // [ADR-0117 D7] The companies behind the answer: for a person who explains
+      // ANOTHER person about one record, from the row that person reads.
+      ...(rid && explainsAnotherUser && !recordIds
+        ? { explainCompanies: (story) => explainCompanies({ ql: this.ql, permissionEvaluator: this.permissionEvaluator, companyDepth: this.companyDepth, askerContext: callerContext, askerRow }, story) }
+        : {}),
       // [ADR-0090 Addendum] How a hierarchy depth is applied: asked of the
       // service that applies it, never read off the resolver a second time here.
       hierarchyDepthSupport: () => (this.resolveKernelService?.('sharing') as
@@ -784,7 +793,7 @@ async function explainForCallerSettledOnce(
   // above to carry the resolver's split.
   const asker = {
     context: callerContext,
-    cannotRead: (o: string, rid: string) => unreadableUnderCallerRead(() => this.readRowById(o, rid, callerContext)),
+    cannotRead: (o: string, rid: string) => unreadableUnderCallerRead(async () => (askerRow = await this.readRowById(o, rid, callerContext))),
     ...(explainsAnotherUser
       ? {}
       : {
