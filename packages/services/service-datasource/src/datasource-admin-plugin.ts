@@ -17,6 +17,7 @@ import {
 } from './datasource-admin-service.js';
 import {
   DatasourceConnectionService,
+  type ConnectableDatasource,
   type ConnectionEngineLike,
 } from './datasource-connection-service.js';
 import { datasourceConnectivityChanged } from './datasource-connectivity-change.js';
@@ -400,6 +401,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
       connectorCredentials,
       policy: this.options.connectPolicy,
       dataDirectory: this.options.dataDirectory,
+      projectDatasources: () => codeDatasourceNamesOf(ctx)?.projectDatasources?.() ?? [],
       refusalLogger: this.options.logger ?? ctx.logger,
       logger: this.options.logger,
     });
@@ -1104,10 +1106,17 @@ function safeGetService<T>(ctx: PluginContext, name: string): T | undefined {
  */
 const CODE_DATASOURCE_NAMES_SERVICE = 'code-datasource-names';
 
+/** What this package reads of that set. */
+interface CodeDatasourceSet {
+  has(name: string): boolean;
+  /** The datasources the project declares, no installed package's among them. */
+  projectDatasources?(): Iterable<ConnectableDatasource>;
+}
+
 /** The host's code-datasource set, or `undefined` when no producer registered one. */
-function codeDatasourceNamesOf(ctx: PluginContext): { has(name: string): boolean } | undefined {
+function codeDatasourceNamesOf(ctx: PluginContext): CodeDatasourceSet | undefined {
   const names = safeGetService<{ has?: unknown }>(ctx, CODE_DATASOURCE_NAMES_SERVICE);
-  return typeof names?.has === 'function' ? (names as { has(name: string): boolean }) : undefined;
+  return typeof names?.has === 'function' ? (names as CodeDatasourceSet) : undefined;
 }
 
 /**

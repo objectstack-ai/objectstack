@@ -81,7 +81,7 @@ import {
   TELEMETRY_DATASOURCE,
 } from './telemetry-datasource.js';
 import { platformDataDirectory } from './platform-data-directory.js';
-import { oneShotEnvCredentials } from './one-shot-env-credentials.js';
+import { CODE_DATASOURCE_NAMES_SERVICE, oneShotEnvCredentials } from './one-shot-env-credentials.js';
 
 export type { PendingSchemaWork };
 
@@ -795,6 +795,9 @@ export class DeclaredDatasourceConnectionPlugin {
       },
       policy: MANAGED_DATASOURCES_ONLY,
       dataDirectory: this.options.dataDirectory,
+      projectDatasources: () => {
+        try { return ctx.getService(CODE_DATASOURCE_NAMES_SERVICE)?.projectDatasources?.() ?? []; } catch { return []; }
+      },
       logger: ctx.logger,
       ...(envCredentials ? { envCredentials } : {}),
     }));

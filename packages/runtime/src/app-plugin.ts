@@ -755,7 +755,8 @@ export class AppPlugin implements Plugin {
         // `plugin-dev` pins it). `CodeDatasourceNames` says the rest.
         contributeCodeDatasourceNames(ctx, () => this.codeDefinedDatasourceOwners(ctx)
             .map(({ datasource }) => datasource?.name)
-            .filter((name): name is string => typeof name === 'string' && name.length > 0));
+            .filter((name): name is string => typeof name === 'string' && name.length > 0),
+            () => this.projectDatasources(ctx));
 
         // [#23649] The stack's `datasourceMapping` governs the engine from its
         // FIRST schema sync — see `honourDatasourceMappingBeforeSchemaSync`.
@@ -1338,11 +1339,11 @@ export class AppPlugin implements Plugin {
      * and a package may declare one name. One the project declares is the
      * project's; a name only a package declares is the package's.
      */
-    private installedDatasources(ctx: PluginContext, ql: IObjectQLEngine, declared: readonly any[]): any[] {
+    private installedDatasources(ctx: PluginContext, ql: IObjectQLEngine | undefined, declared: readonly any[]): any[] {
         const owned = this.codeDefinedDatasourceOwners(ctx).map(({ datasource, owner }) => ({
             datasource,
             installed: owner.packageId !== undefined
-                && (ql.registry?.getPackage?.(owner.packageId) as { source?: unknown } | undefined)?.source === 'marketplace',
+                && (ql?.registry?.getPackage?.(owner.packageId) as { source?: unknown } | undefined)?.source === 'marketplace',
         }));
         return declared.filter((member) => {
             const sameName = owned.filter(({ datasource }) => datasource?.name === member?.name);
@@ -1350,6 +1351,19 @@ export class AppPlugin implements Plugin {
             const declarers = same.length > 0 ? same : sameName;
             return same.length > 0 ? declarers.every((d) => d.installed) : declarers.some((d) => d.installed);
         });
+    }
+
+    /** The datasources of this composition that the project declares, not an installed package. */
+    private projectDatasources(ctx: PluginContext): any[] {
+        let ql: IObjectQLEngine | undefined;
+        try {
+            ql = ctx.getService<IObjectQLEngine>('objectql');
+        } catch {
+            /* no engine: no registry says a package is installed */
+        }
+        const declared = this.codeDefinedDatasourceOwners(ctx).map(({ datasource }) => datasource);
+        const installed = new Set(this.installedDatasources(ctx, ql, declared));
+        return declared.filter((datasource) => typeof datasource?.name === 'string' && !installed.has(datasource));
     }
 
     /** The resolution {@link codeDefinedDatasourceOwners} memoizes. */

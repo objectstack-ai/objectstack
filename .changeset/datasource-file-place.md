@@ -9,7 +9,7 @@ fix(service-datasource)!: a datasource never opens the platform's own database o
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: none (no published skill names a file for a stored or an installed datasource)
+Skills-docs: none — no published skill names a file for a stored or an installed datasource
 
 <!-- adr-0087: registered datasource-file-place-refused -->
 

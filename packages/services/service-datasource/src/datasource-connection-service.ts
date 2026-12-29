@@ -190,6 +190,13 @@ export interface DatasourceConnectionServiceConfig {
    */
   dataDirectory?: string;
   /**
+   * The datasources the project declares, connected or not, read at each
+   * judgement: no other datasource opens their files, not even one connected
+   * before them. {@link DatasourceConnectionService.connectDeclared} adds the
+   * ones it is given.
+   */
+  projectDatasources?: () => Iterable<ConnectableDatasource>;
+  /**
    * Where a datasource left out for the file it names is reported; `logger`
    * when unset. A plugin whose host gave it no logger passes the kernel's, so
    * the line never goes missing from a start.
@@ -381,8 +388,8 @@ export class DatasourceConnectionService {
 
   /** The lenders whose `onLent` this service subscribed to, one subscription each, with their unsubscribes. */
   private readonly lendSubscriptions = new Map<IConnectorCredentialSource, () => void>();
-  /** The files of each datasource of the host this service was asked to connect, which no other datasource opens. */
-  private readonly hostFiles = new Map<string, readonly string[]>();
+  /** The files of every datasource of the host this service was given, connected or not, which no other datasource opens. */
+  private readonly hostFiles = new Set<string>();
   /** The connected datasources that are not the host's: stored ones and installed packages'. */
   private readonly guests = new Set<string>();
   /**
@@ -434,14 +441,19 @@ export class DatasourceConnectionService {
      * The members of `datasources` (the very objects, not their names: a
      * project and a package may declare one name) that an INSTALLED package
      * declares, as the caller knows it from the install; every other one is the
-     * host project's own. ⛔ Never read from a record. An installed package's datasource names
-     * its file inside the platform's data directory (`datasource-file-place.ts`).
+     * host project's own. ⛔ Never read from a record. An installed package's
+     * datasource names its file inside the platform's data directory (`datasource-file-place.ts`).
      */
     installed?: readonly ConnectableDatasource[];
   }): Promise<ConnectResult[]> {
     const objects = input.objects ?? [];
     const mappedObjects = input.mappedObjects ?? {};
     this.assertDeclaredPoolsAreHonoured(input.datasources);
+    // Before the first connect and before the gate below: a package listed
+    // ahead of the project, and a datasource left unconnected, count too.
+    for (const ds of input.datasources) {
+      if (ds?.name && !input.installed?.includes(ds)) this.keepHostFiles(ds);
+    }
     const results: ConnectResult[] = [];
     const fatal: Error[] = [];
     for (const ds of input.datasources) {
@@ -574,7 +586,7 @@ export class DatasourceConnectionService {
     const provenance: DatasourceProvenance = opts.installed
       ? 'package'
       : opts.asDefault || opts.context?.trigger === 'declared-auto' ? 'host' : 'stored';
-    if (provenance === 'host') this.hostFiles.set(record.name, hostDatabaseFiles(record));
+    if (provenance === 'host') this.keepHostFiles(record);
     try {
       const result = await this.attemptConnect(record, opts, provenance);
       if (result.status === 'connected' && provenance !== 'host') this.guests.add(record.name);
@@ -654,6 +666,10 @@ export class DatasourceConnectionService {
     }
   }
 
+  private keepHostFiles(ds: ConnectableDatasource): void {
+    for (const file of hostDatabaseFiles(ds)) this.hostFiles.add(file);
+  }
+
   /**
    * Why `ds` may not open the file its config names, or `undefined` when it
    * may (`datasource-file-place.ts`). The admin service asks it at Test and at
@@ -674,7 +690,11 @@ export class DatasourceConnectionService {
     ];
     return datasourceFileRefusal(ds, provenance, {
       dataDirectories: [PROJECT_DATA_DIRECTORY, ...(this.cfg.dataDirectory ? [this.cfg.dataDirectory] : [])],
-      storeFiles: [...own.flatMap(openDatabaseFiles), ...[...this.hostFiles.values()].flat()],
+      storeFiles: [
+        ...own.flatMap(openDatabaseFiles),
+        ...this.hostFiles,
+        ...[...(this.cfg.projectDatasources?.() ?? [])].flatMap(hostDatabaseFiles),
+      ],
     });
   }
 

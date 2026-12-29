@@ -7,7 +7,7 @@ import type { DatasourceEnvCredentialSource } from '@objectstack/service-datasou
  * (`code-datasource-names.ts`) and read structurally, as
  * `DatasourceAdminServicePlugin` reads it. Keep the spellings equal.
  */
-const CODE_DATASOURCE_NAMES_SERVICE = 'code-datasource-names';
+export const CODE_DATASOURCE_NAMES_SERVICE = 'code-datasource-names';
 
 /**
  * The env-credential slot (`OS_DATASOURCE_<NAME>_PASSWORD`) for the declared

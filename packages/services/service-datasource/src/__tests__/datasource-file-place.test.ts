@@ -347,6 +347,28 @@ describe('a memory datasource and a file that exists', () => {
   });
 });
 
+describe('every database the project declares is kept, connected or not', () => {
+  const at = (name: string, file: string, more = {}) => ({ name, driver: 'sqlite', autoConnect: true, config: { filename: file }, ...more });
+
+  it('from a package listed before it', async () => {
+    const { connection } = await boot([], { store: ':memory:' });
+    const packaged = at('packaged', join(DATA, 'crm.db'));
+    const results = await connection.connectDeclared({ datasources: [packaged, at('crm', join(DATA, 'crm.db'))], installed: [packaged] });
+    expect(results).toMatchObject([
+      { name: 'packaged', status: 'skipped-policy', reason: expect.stringMatching(KEPT) },
+      { name: 'crm', status: 'connected' },
+    ]);
+  });
+
+  it.each([['switched off', { active: false }], ['not connected by the start', { autoConnect: false }]])('when it is %s', async (_what, more) => {
+    const file = join(elsewhere, 'crm.db');
+    const { admin, connection } = await boot([], { store: ':memory:' });
+    expect(await connection.connectDeclared({ datasources: [at('crm', file, more)] })).toEqual([]);
+    expect(await admin.testConnection({ name: 'draft', driver: 'sqlite', config: { filename: file } }))
+      .toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
+  });
+});
+
 describe('two datasources of one name', () => {
   it('each is judged by who declares it', async () => {
     const { connection } = await boot([], { store: ':memory:' });
@@ -360,12 +382,12 @@ describe('two datasources of one name', () => {
 
 describe('a file is named by its path', () => {
   it.each([
-    ['sqlite', { filename: 'file:x.db' }],
-    ['sqlite', { filename: 'FILE:x.db' }],
-    ['sqlite-wasm', { filename: 'file:x.db' }],
-    ['turso', { url: 'file:file:x.db' }],
-    ['turso', { url: 'file:file%3Ax.db' }],
-  ])('%s: a second scheme or a URI is refused (%j)', async (driver, config) => {
+    ['sqlite', 'form 1', { filename: 'file:x.db' }],
+    ['sqlite', 'form 2', { filename: 'FILE:x.db' }],
+    ['sqlite-wasm', 'form 1', { filename: 'file:x.db' }],
+    ['turso', 'form 1', { url: 'file:file:x.db' }],
+    ['turso', 'form 2', { url: 'file:file%3Ax.db' }],
+  ])('%s: a second scheme or a URI is refused, %s', async (driver, _form, config) => {
     const { admin, connection } = await boot([{ name: 'stored', driver, config }]);
     expect(await admin.testConnection({ name: 'draft', driver, config }))
       .toMatchObject({ ok: false, error: expect.stringMatching(/write the path itself/) });
@@ -391,7 +413,7 @@ describe('a default database of another engine', () => {
   it('over a `file:` url: the file it leads to is kept', async () => {
     const file = join(elsewhere, 'main.db');
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
-    (driver as unknown as { config: { connection: unknown } }).config.connection = { filename: `//${file}` };
+    (driver as unknown as { config: { connection: unknown } }).config.connection = { filename: `file:${file}` };
     const { admin } = await boot([], { hostDriver: driver });
     expect(await admin.testConnection(draft(file))).toMatchObject({ ok: false, error: expect.stringMatching(KEPT) });
   });

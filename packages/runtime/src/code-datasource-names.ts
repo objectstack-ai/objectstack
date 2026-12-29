@@ -39,7 +39,8 @@
  *  - `@objectstack/metadata-protocol`'s `isDeclaredCodeDatasource`: a name in
  *    this set is a code-defined datasource for the `/meta` door.
  *
- * Both read the service by name and use only `has(name)`. Neither package
+ * Both read the service by name and use only `has(name)`; the connection
+ * service of the first reads `projectDatasources()` too. Neither package
  * depends on this one, and `metadata-protocol` depends on neither of the
  * others, so the kernel's service registry — the map both already resolve —
  * is the seam. That is the shape `seed-summary` (`recordSeedOutcome`,
@@ -64,6 +65,9 @@
  * live, beside this set.
  */
 
+/** A datasource declaration, as far as this set reads it. */
+export type DeclaredDatasource = { name: string; driver: string; config?: unknown };
+
 /** The kernel service the host's code-datasource set is registered under. */
 export const CODE_DATASOURCE_NAMES_SERVICE = 'code-datasource-names';
 
@@ -75,7 +79,8 @@ export const CODE_DATASOURCE_NAMES_SERVICE = 'code-datasource-names';
 export type CodeDatasourceContribution = Iterable<string> | (() => Iterable<string>);
 
 /**
- * The set itself. Readers use `has(name)` only, structurally.
+ * The set itself. Readers use `has(name)` and `projectDatasources()`,
+ * structurally.
  *
  * ## Why a contribution can be a function
  *
@@ -97,6 +102,7 @@ export type CodeDatasourceContribution = Iterable<string> | (() => Iterable<stri
 export class CodeDatasourceNames {
     private readonly names = new Set<string>();
     private readonly pending: Array<() => Iterable<string>> = [];
+    private readonly projects: Array<() => Iterable<DeclaredDatasource>> = [];
 
     add(contribution: CodeDatasourceContribution): void {
         if (typeof contribution === 'function') this.pending.push(contribution);
@@ -112,6 +118,20 @@ export class CodeDatasourceNames {
     delete(names: Iterable<string>): void {
         this.settle();
         for (const name of names) this.names.delete(name);
+    }
+
+    /** Add the datasources the project itself declares, resolved at each read. */
+    addProjectDatasources(contribution: () => Iterable<DeclaredDatasource>): void {
+        this.projects.push(contribution);
+    }
+
+    /**
+     * The datasources the project itself declares, connected or not, and none
+     * an installed package declares: the connection service keeps their files
+     * from every other datasource, from before the first one connects.
+     */
+    projectDatasources(): DeclaredDatasource[] {
+        return this.projects.flatMap((contribution) => [...contribution()]);
     }
 
     /** Every name in the set, sorted — for diagnostics and pins. */
@@ -156,6 +176,7 @@ interface ServiceRegistryContext {
 export function contributeCodeDatasourceNames(
     ctx: ServiceRegistryContext,
     contribution: CodeDatasourceContribution,
+    projectDatasources?: () => Iterable<DeclaredDatasource>,
 ): void {
     let set: unknown;
     try {
@@ -168,6 +189,7 @@ export function contributeCodeDatasourceNames(
         ctx.registerService(CODE_DATASOURCE_NAMES_SERVICE, set);
     }
     (set as CodeDatasourceNames).add(contribution);
+    if (projectDatasources) (set as CodeDatasourceNames).addProjectDatasources(projectDatasources);
 }
 
 /**
