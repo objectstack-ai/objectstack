@@ -27,7 +27,7 @@ Also: a datasource with a URL and no bound secret now creates its database when 
 For hosts that compose their own boot:
 
 - `DatasourceConnectionSpec.serverAddress` (`@objectstack/service-datasource`) says that a connection is the server's own address. A host that calls the driver factory itself for such an address sets it; without it the connection is an authored datasource's.
-- `DefaultDatasourcePlugin` takes `declared`, and `createStandaloneStack` takes `databaseUrlDeclared`: the name of the declared datasource a URL was resolved from. A host that sets neither boots as before.
+- `DefaultDatasourcePlugin` takes `declared`, and `createStandaloneStack` takes `databaseUrlDeclared`: the name of the declared datasource a URL was resolved from. `databaseUrlFromProject: true` without a name counts as declared too. A host that sets none of them boots as before.
 - `@objectstack/verify` opens the test database a caller names (`BootOptions.databaseUrl`) as before.
 - In `SqlDriver`'s `connection` for `pg`, `options`, `application_name`, `client_encoding`, `replication` and `binary` given as `null` mean none, in a `connection` without a `connectionString`. Left out, they are read as before.
 

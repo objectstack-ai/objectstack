@@ -54,10 +54,13 @@ import {
   type DatasourceEnvCredentialSource,
 } from './datasource-env-credential.js';
 import { urlCredentialKeys } from './datasource-credential-migration.js';
+import { resolveDriverId } from '@objectstack/spec/data';
 
-/** Does this config bring a password itself, in a URL or beside it? */
-function bringsItsOwnPassword(config: Record<string, unknown> | undefined): boolean {
-  return Boolean(config?.password) || urlCredentialKeys(config).length > 0;
+/** Does this connection take a credential that its config does not bring itself? */
+function lacksCredential({ driver, config }: ConnectableDatasource): boolean {
+  const id = resolveDriverId(driver);
+  if (id === 'sqlite' || id === 'sqlite-wasm' || id === 'memory') return false;
+  return !config?.password && !config?.authToken && urlCredentialKeys(config).length === 0;
 }
 
 /** A datasource definition this service can connect (code- or runtime-origin). */
@@ -984,10 +987,10 @@ export class DatasourceConnectionService {
         reason += ` (note: datasource '${slotName}' is defined in code and reads its credential from `
           + `${datasourceEnvCredentialVar(slotName)} at connect only while ${DATASOURCE_ENV_CREDENTIALS_SWITCH} `
           + "is 'on', which it is not on this host)";
-      } else if (opts.asDefault && opts.declared && slotName === undefined && !bringsItsOwnPassword(record.config)) {
+      } else if (opts.asDefault && opts.declared && slotName === undefined && lacksCredential(record)) {
         // The secret store lives in the database this connect opens, so what
         // the declaration refers to can never be read for it. A declaration
-        // that brings its password in the URL needs none of this.
+        // that brings its own, or a driver that takes none, needs none of this.
         reason += ` (note: this database is the datasource '${opts.declared}' the project declares, and it was `
           + 'opened without a credential. An `external.credentialsRef` or `external.connector` is not read for the '
           + `database a server starts on: leave it out and set ${datasourceEnvCredentialVar(opts.declared)} with `

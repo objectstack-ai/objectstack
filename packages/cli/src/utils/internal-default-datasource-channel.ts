@@ -54,9 +54,13 @@ export function readDefaultDatasourceChannel(env: NodeJS.ProcessEnv): string | u
   return name?.startsWith('-') ? undefined : name;
 }
 
-/** The declared datasource `OS_DATABASE_URL` was resolved from, whether or not its password has a variable to read. */
+/**
+ * The declared datasource `OS_DATABASE_URL` was resolved from, whether or not
+ * its password has a variable to read. The empty string when a parent resolved
+ * the URL from the project and no name came with it.
+ */
 export function readDefaultDatasourceDeclared(env: NodeJS.ProcessEnv): string | undefined {
-  return readChannel(env)?.replace(/^-/, '');
+  return readChannel(env)?.replace(/^-/, '') ?? (readProjectDatabaseChannel(env) ? '' : undefined);
 }
 
 /** The name as the channel carries it. */

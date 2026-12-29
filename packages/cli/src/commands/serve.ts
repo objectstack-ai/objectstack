@@ -3710,7 +3710,6 @@ export default class Serve extends Command {
              const credentialDatasource = resolution.config.authToken === undefined
                ? readDefaultDatasourceChannel(process.env)
                : undefined;
-             const fromProject = readProjectDatabaseChannel(process.env);
              await kernel.use(new DefaultDatasourcePlugin(
                { driver: resolution.driverId, config: resolution.config },
                {
@@ -3718,8 +3717,8 @@ export default class Serve extends Command {
                  ...(hostFactory ? { factory: hostFactory } : {}),
                  ...(credentialDatasource ? { credentialDatasource } : {}),
                  // [#46604] An operator's URL wins over the stack's declared default.
-                 ...(databaseUrl && !fromProject ? { operatorNamedUrl: databaseUrl } : {}),
-                 declared: readDefaultDatasourceDeclared(process.env) ?? (fromProject ? '' : undefined),
+                 ...(databaseUrl && !readProjectDatabaseChannel(process.env) ? { operatorNamedUrl: databaseUrl } : {}),
+                 declared: readDefaultDatasourceDeclared(process.env),
                },
              ));
              trackPlugin(resolution.trackName);

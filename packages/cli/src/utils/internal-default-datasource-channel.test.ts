@@ -53,6 +53,29 @@ describe('the default-datasource channel to the serve child', () => {
     expect(readDefaultDatasourceChannel(env)).toBe('crm_primary');
   });
 
+  it('a URL the project resolved without a name is declared, unnamed; an operator\'s is not', () => {
+    const env: NodeJS.ProcessEnv = { OS_DATABASE_URL: URL };
+    expect(readDefaultDatasourceDeclared(env)).toBeUndefined();
+    writeDefaultDatasourceChannel(env, { url: URL, datasourceName: '' });
+    writeProjectDatabaseChannel(env, { url: URL, source: 'config-datasource' });
+    expect(readDefaultDatasourceDeclared(env)).toBe('');
+    expect(readDefaultDatasourceChannel(env)).toBeUndefined();
+  });
+
+  it('a parameter that reads hide and no login needs: whole beside a name with a variable, redacted without one', () => {
+    const url = 'mysql://app@db:3306/crm?password2=second-factor';
+    const env: NodeJS.ProcessEnv = { OS_DATABASE_URL: url };
+    writeDefaultDatasourceChannel(env, { url, datasourceName: 'crm_primary', credentialDatasource: 'crm_primary' });
+    expect(env[INTERNAL_DEFAULT_DATASOURCE_ENV]).toBe(`crm_primary ${url}`);
+    expect(readDefaultDatasourceChannel(env)).toBe('crm_primary');
+
+    writeDefaultDatasourceChannel(env, { url, datasourceName: 'crm_primary' });
+    expect(env[INTERNAL_DEFAULT_DATASOURCE_ENV]).toMatch(/^-crm_primary /);
+    expect(env[INTERNAL_DEFAULT_DATASOURCE_ENV]).not.toContain('second-factor');
+    expect(readDefaultDatasourceDeclared(env)).toBe('crm_primary');
+    expect(readDefaultDatasourceChannel(env)).toBeUndefined();
+  });
+
   it('the parent owns it: an inherited copy is deleted when the URL is an operator\'s', () => {
     const env: NodeJS.ProcessEnv = { OS_DATABASE_URL: URL, [INTERNAL_DEFAULT_DATASOURCE_ENV]: `crm_primary ${URL}` };
     writeDefaultDatasourceChannel(env, { url: URL });

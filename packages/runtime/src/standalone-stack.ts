@@ -215,6 +215,9 @@ export const StandaloneStackConfigSchema = z.object({
      * datasource the project declares: every object a `{ default: true }`
      * `datasourceMapping` rule covers is kept in the named database. Ignored
      * when this boot resolves the project's database itself.
+     *
+     * It decides who answers for a PostgreSQL connection too: an operator's
+     * URL reads the `PG*` variables of the process, the project's does not.
      */
     databaseUrlFromProject: z.boolean().optional(),
     /**

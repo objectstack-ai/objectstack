@@ -270,12 +270,12 @@ describe('a server that asks for a password', () => {
     });
 
     it('the note is for a start without a credential: not when one was there and the host is down', async () => {
-      const start = (config: Record<string, unknown>, opts: Record<string, unknown> = {}, read?: string) => new DatasourceConnectionService({
+      const start = (config: Record<string, unknown>, opts: Record<string, unknown> = {}, read?: string, driver = 'postgres') => new DatasourceConnectionService({
         factory: () => ({ supports: () => true, create: async () => { throw new Error('connect ECONNREFUSED'); } }),
         engine: () => engine() as never,
         ...(read ? { envCredentials: { isCodeDatasource: () => true, read: () => read } } : {}),
       }).connect(
-        { name: 'default', driver: 'postgres', config },
+        { name: 'default', driver, config },
         { asDefault: true, declared: 'crm_primary', context: { origin: 'code', trigger: 'declared-auto' }, ...opts },
       );
       const url = 'postgresql://app@db.internal/app';
@@ -284,6 +284,8 @@ describe('a server that asks for a password', () => {
         await start({ url: 'postgresql://app:own@db.internal/app' }),
         await start({ url }, { credentialDatasource: 'crm_primary' }, 'bound'),
         await start({ url }, { declared: '' }),
+        await start({ filename: '/data/app.db' }, {}, undefined, 'sqlite'),
+        await start({ url: 'libsql://app.turso.io', authToken: 'own' }, {}, undefined, 'turso'),
       ]) {
         expect(reason).toContain('connect ECONNREFUSED');
         expect(reason).not.toMatch(/note:/);
