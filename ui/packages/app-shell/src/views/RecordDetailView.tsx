@@ -3430,7 +3430,9 @@ export function RecordDetailView({ dataSource: hostDataSource, objects, onEdit, 
 
     dataSource
       .find('sys_audit_log', {
-        $filter: { record_id: pureRecordId, object_name: objectDef.name },
+        // A download changes nothing on the record: who took its files is read in the
+        // audit log's Downloads list, not in this history.
+        $filter: { record_id: pureRecordId, object_name: objectDef.name, action: { $ne: 'download' } },
         $orderby: { created_at: 'desc' },
         $top: 50,
         $select: ['id', 'created_at', 'action', 'user_id', ...(hasActorColumn ? ['actor'] : []), 'old_value', 'new_value', 'metadata'],

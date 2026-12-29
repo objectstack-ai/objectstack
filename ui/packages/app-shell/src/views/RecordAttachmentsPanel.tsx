@@ -50,7 +50,7 @@ import { useDisplayLocale } from '@object-ui/i18n';
 import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged, sameRelatedRows, useMetadata, useRelatedReader } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import type { UploadOptions } from '@object-ui/types';
-import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
+import { FilePreviewDialog, type FileLinkPurpose, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
 import { useRecordCounts } from '@object-ui/plugin-detail/core';
 import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
 import {
@@ -828,7 +828,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * preview go through. Throws the server's code on a refusal.
    */
   const doorAnswerFor = React.useCallback(
-    async (row: Pick<AttachmentFile, 'file_id'>, door: '/url' | '/preview/url'): Promise<any> => {
+    async (row: Pick<AttachmentFile, 'file_id'>, door: `/url?purpose=${FileLinkPurpose}` | '/preview/url'): Promise<any> => {
       // The stable `/files/:fileId` endpoint now requires an authenticated
       // session for attachments-scope files (objectstack-ai/objectstack#2970) — an <a href> can't
       // carry the Bearer token. Fetch a short-lived signed URL with auth,
@@ -879,7 +879,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     [baseUrl],
   );
   const signedUrlFor = React.useCallback(
-    async (row: Pick<AttachmentFile, 'file_id'>): Promise<string> => linkIn(await doorAnswerFor(row, '/url')).url,
+    // `purpose` is what the audit log hears: only a download leaves a row there.
+    async (row: Pick<AttachmentFile, 'file_id'>, purpose: FileLinkPurpose): Promise<string> =>
+      linkIn(await doorAnswerFor(row, `/url?purpose=${purpose}`)).url,
     [doorAnswerFor, linkIn],
   );
 
@@ -899,7 +901,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   React.useEffect(() => {
     if (!askedRow) return;
     let live = true;
-    void signedUrlFor(askedRow).then(
+    void signedUrlFor(askedRow, 'view').then(
       () => live && setServedFileId(askedRow.file_id),
       () => live && setServedFileId(null),
     );
@@ -913,7 +915,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
 
   const downloadFile = React.useCallback(
     async (file: AttachmentFile) => {
-      const target = await signedUrlFor(file);
+      const target = await signedUrlFor(file, 'download');
       if (await openInNativeShell(target, file)) return;
       window.open(target, '_blank', 'noopener,noreferrer');
     },
@@ -1014,9 +1016,9 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     attachments: false,
   });
   const previewSignedUrl = React.useCallback(
-    async (file: FilePreviewItem): Promise<string> => {
+    async (file: FilePreviewItem, _index: number, purpose: FileLinkPurpose = 'view'): Promise<string> => {
       try {
-        return await signedUrlFor({ file_id: file.id! });
+        return await signedUrlFor({ file_id: file.id! }, purpose);
       } catch (err) {
         // The download's own copy for the download's own refusal.
         throw Object.assign(new Error(friendlyError(err)), { cause: err });

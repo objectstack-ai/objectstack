@@ -85,6 +85,8 @@ import { uploadLinkCopy, uploadLinkRefusalText, type UploadLinkCopy } from './up
 import { describeConverterUrl, resolvePreviewConverter, type StoragePreviewOptions } from './preview-converter.js';
 import { createPreviewDoor, previewRefusal, type PreviewGenerating, type PreviewRefusal, type PreviewTruncation } from './preview-door.js';
 import { previewRefusalText } from './preview-copy.js';
+// Which served link is a download, and the ledger row it leaves.
+import { declaredPurpose, DOWNLOAD_PURPOSES, type DownloadPurpose, type ServedFileRecorder } from './file-download-record.js';
 
 /** Who the preview caller gate admitted: a signed-in session (or open mode), or a request carrying only an API key. */
 type PreviewCaller = 'session' | 'key';
@@ -761,6 +763,7 @@ export function registerStorageFamily(
   attachUpload: StorageUploadAttacher | undefined = undefined,
   getUploadLinkDoor?: () => UploadLinkDoor | undefined,
   uploadLinkWorkspaceLocale?: UploadLinkWorkspaceLocale,
+  recordServedFile?: ServedFileRecorder,
 ): void {
   const basePath = opts.basePath ?? '/api/v1/storage';
   const downloadTtl = opts.downloadTtl ?? DEFAULT_DOWNLOAD_TTL;
@@ -2009,11 +2012,25 @@ export function registerStorageFamily(
     }
   });
 
+  // The download doors' `purpose`: is this link taken away, or only shown
+  // (`file-download-record.ts`)? `false`: the 400 was already sent.
+  const purposeOf = (req: IHttpRequest, res: IHttpResponse): DownloadPurpose | undefined | false => {
+    const purpose = declaredPurpose(req.query);
+    if (purpose !== null) return purpose;
+    sendError(res, 400, 'VALIDATION_ERROR', `purpose is one of ${DOWNLOAD_PURPOSES.map((p) => `'${p}'`).join(', ')}.`);
+    return false;
+  };
+
   // ---------------------------------------------------------------------------
   // GET /storage/files/:fileId/url
+  //
+  // The link is the same whatever `purpose` says; a download also leaves a
+  // `download` row in the audit log, written after the answer.
   // ---------------------------------------------------------------------------
   mountFamilyRoute('get', `${basePath}/files/:fileId/url`, async (req: IHttpRequest, res: IHttpResponse) => {
     try {
+      const purpose = purposeOf(req, res);
+      if (purpose === false) return;
       const { fileId } = req.params;
       const file = await store.getFile(fileId);
       if (!file || !(await isServableForDownload(file))) {
@@ -2041,6 +2058,7 @@ export function registerStorageFamily(
       // answer a bare `{ url }`, the one success body on the surface that
       // carried no envelope at all.
       sendOk(res, { url });
+      await recordServedFile?.(req, file, { door: 'json', purpose });
     } catch (err: any) {
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }
@@ -2062,6 +2080,8 @@ export function registerStorageFamily(
   // ---------------------------------------------------------------------------
   mountFamilyRoute('get', `${basePath}/files/:fileId`, async (req: IHttpRequest, res: IHttpResponse) => {
     try {
+      const purpose = purposeOf(req, res);
+      if (purpose === false) return;
       const { fileId } = req.params;
       const file = await store.getFile(fileId);
       if (!file || !(await isServableForDownload(file))) {
@@ -2091,6 +2111,7 @@ export function registerStorageFamily(
       }
 
       res.status(302).header('Location', url).send('');
+      await recordServedFile?.(req, file, { door: 'redirect', purpose });
     } catch (err: any) {
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }
@@ -2199,6 +2220,8 @@ export function registerStorageFamily(
       sendError(res, 501, 'NOT_IMPLEMENTED', 'This storage adapter cannot issue download URLs');
       return null;
     }
+    // An API key has no screen, so the PDF copy it is handed is a copy taken.
+    if (caller === 'key') await recordServedFile?.(req, file, { door: 'preview', rendition: 'pdf' });
     return { status: 'ready', url, ...(answer.truncation ? { truncation: answer.truncation } : {}) };
   };
 
