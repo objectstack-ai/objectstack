@@ -99,6 +99,7 @@
  */
 
 import * as React from 'react';
+import { flushSync } from 'react-dom';
 import { Loader2, AlertTriangle, Table2, ShieldAlert, ChevronDown, ChevronRight } from 'lucide-react';
 import {
   ComponentRegistry,
@@ -1265,6 +1266,39 @@ function NoRows() {
 
 const DRILL_CLASS = 'cursor-pointer hover:bg-accent/40';
 
+/** The lines a long table draws first: more than a tall screen shows of it. */
+const FIRST_LINES = 100;
+
+/**
+ * Whether every line of an answer is to be drawn (objectstack#46776). A table
+ * of 10,000 lines takes the browser more than a second to lay out, and until
+ * then the page shows none of them. So a long answer is first drawn up to
+ * {@link FIRST_LINES}, and the other lines follow once those are on the screen.
+ * All of them end up in the page: scrolling, the browser's own search and the
+ * printed page need nothing of their own. A print asked for in between draws
+ * the rest first. An answer once drawn whole stays so.
+ */
+function useFirstLinesThenRest(answer: readonly Row[]): boolean {
+  const [whole, setWhole] = React.useState<readonly Row[] | null>(null);
+  const complete = answer.length <= FIRST_LINES || whole === answer;
+  React.useEffect(() => {
+    if (complete) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The frame that shows the first lines, then a turn of its own.
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => React.startTransition(() => setWhole(answer)));
+    });
+    const print = () => flushSync(() => setWhole(answer));
+    window.addEventListener('beforeprint', print);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      window.removeEventListener('beforeprint', print);
+    };
+  }, [answer, complete]);
+  return complete;
+}
+
 /**
  * One dataset-bound table: fetch via `queryDataset`, render `rows` + `values`.
  *
@@ -1349,6 +1383,8 @@ function DatasetReportTable({
   const sourceHeaders = useSourceFieldHeaders(dataset, state.fields, [...rows, ...values], React.useContext(ReportPackageContext));
   // objectstack#44687 — on a phone the same rows are drawn as lines.
   const phone = useIsViewportBelow(REPORT_PHONE_WIDTH);
+  // objectstack#46776 — a long table draws its first lines, then the others.
+  const complete = useFirstLinesThenRest(state.rows);
 
   if (values.length === 0) return <EmptyMeasures />;
   if (state.status === 'loading' || state.status === 'idle') return <FetchStates status={state.status} />;
@@ -1445,7 +1481,8 @@ function DatasetReportTable({
       (i, dim) => buckets.rows[i][dim],
     ) ?? displayRows.map((_, i) => i);
   // Server-supplied grand total (`dimensions: []`); absent → no totals row.
-  const grandTotal = withTotals
+  // It comes with the last lines, so it never stands under some of them.
+  const grandTotal = withTotals && complete
     ? state.totals?.find((t) => Array.isArray(t.dimensions) && t.dimensions.length === 0)?.rows?.[0]
     : undefined;
   const totalText = tt('report.total', 'Total');
@@ -1462,9 +1499,10 @@ function DatasetReportTable({
   // The grouped face only when EVERY prefix grouping was answered; otherwise
   // (an older server) the plain table, the matrix's degrade rule.
   const grouped = subtotalPrefixes.length > 0 && subtotalMaps.every((m) => m !== null);
-  const lines: SummaryLine[] = grouped
+  const allLines: SummaryLine[] = grouped
     ? nestSummaryLines(layout, buckets.rows, rows)
     : layout.map((index) => ({ kind: 'detail' as const, index }));
+  const lines = complete ? allLines : allLines.slice(0, FIRST_LINES);
   const subtotalOf = (level: number, index: number): Row | undefined =>
     subtotalMaps[level]?.get(bucketId(subtotalPrefixes[level], buckets.rows[index]));
   const subtotalText = tt('report.subtotal', 'Subtotal');
@@ -1506,8 +1544,8 @@ function DatasetReportTable({
   };
   const table = (
     <div className="overflow-auto max-h-[70vh] rounded-md border">
-      <PublishReportTableSnapshot snapshot={snapshot} />
-      <table className="w-full text-xs">
+      {complete && <PublishReportTableSnapshot snapshot={snapshot} />}
+      <table className="w-full text-xs" aria-busy={!complete || undefined}>
         <thead className="bg-muted/40">
           <tr>
             {columns.map((c) => (
@@ -1619,7 +1657,7 @@ function DatasetReportTable({
     return () => drill(state.rows[line.index], line.index, dims, members, measure === undefined ? values : [measure]);
   };
   return (
-    <ReportPhoneFrame table={table}>
+    <ReportPhoneFrame table={complete ? table : null}>
       <ReportPhoneLines snapshot={snapshot} dimensions={rows.length} lines={lines} drillOf={phoneDrill} />
     </ReportPhoneFrame>
   );
