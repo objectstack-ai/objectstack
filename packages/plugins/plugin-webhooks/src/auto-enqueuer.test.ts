@@ -28,6 +28,7 @@ import type {
 } from '@objectstack/spec/contracts';
 import type { EnqueueHttpInput } from '@objectstack/service-messaging';
 import { AutoEnqueuer, WEBHOOK_DEDUP_DIGEST_PREFIX, type HttpEnqueueFn } from './auto-enqueuer.js';
+import { currentRecordChangeChain, runInRecordChangeChain } from '@objectstack/core';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 
 // ---------------------------------------------------------------------------
@@ -1236,22 +1237,23 @@ describe('AutoEnqueuer — organization dimension (#13566)', () => {
         });
 
         describe('the row an unattributed bulk event leaves in the organization of a webhook it is not sent to', () => {
-            const HOUR = 60 * 60_000;
-            let passed = 0;
-            let now: ReturnType<typeof vi.spyOn>;
             beforeEach(() => {
-                passed = 0;
-                const start = performance.now();
-                now = vi.spyOn(performance, 'now').mockImplementation(() => start + passed);
+                // Only the clock: `flush()` needs the real timers.
+                vi.useFakeTimers({ toFake: ['Date'] });
+                vi.setSystemTime(new Date('2026-05-24T10:20:00.000Z'));
             });
-            afterEach(() => now.mockRestore());
+            afterEach(() => { vi.useRealTimers(); });
 
             async function started(webhooks: any[], enqueueWith?: HttpEnqueueFn) {
                 const engine = new FakeEngine({ sys_webhook: webhooks });
                 const realtime = new FakeRealtime();
                 const { enqueue, calls } = makeRecorder();
                 const error = vi.fn();
-                const ae = new AutoEnqueuer(engine, realtime, enqueueWith ?? enqueue, {
+                const chains: unknown[] = []; // what the outbox would store beside the row
+                const ae = new AutoEnqueuer(engine, realtime, (input) => {
+                    chains.push(currentRecordChangeChain());
+                    return (enqueueWith ?? enqueue)(input);
+                }, {
                     refreshIntervalMs: 0,
                     logger: { warn: vi.fn(), error },
                 });
@@ -1260,16 +1262,16 @@ describe('AutoEnqueuer — organization dimension (#13566)', () => {
                     for (const e of events) await realtime.publish(e);
                     await flush();
                 };
-                return { ae, engine, calls, error, publish };
+                return { ae, engine, calls, chains, error, publish };
             }
 
-            it('says that a change was not sent, and nothing of how many records, by whom, or which event', async () => {
-                const { ae, calls, publish } = await started([
+            it('says that a change was not sent, and nothing of how many records, by whom, which event, or after which flows', async () => {
+                const { ae, calls, chains, publish } = await started([
                     webhook({ name: 'crm', triggers: 'bulk_update', organization_id: 'org_a' }),
                 ]);
                 const sweep = bulkEvent('updated', 'contact', 40);
                 (sweep.payload as any).userId = 'usr_other';
-                await publish(sweep);
+                await runInRecordChangeChain({ depth: 1, flows: ['nightly_cleanup'], at: Date.now() }, () => publish(sweep));
 
                 expect(calls).toHaveLength(1);
                 const [row] = calls;
@@ -1277,35 +1279,67 @@ describe('AutoEnqueuer — organization dimension (#13566)', () => {
                     source: 'webhook', refId: 'wh-1', webhookId: 'wh-1', organizationId: 'org_a', label: 'data.records.updated',
                 });
                 expect(row.payload).toEqual({ object: 'contact', action: 'updated', timestamp: sweep.timestamp });
+                expect(row.dedupKey).toBe('bulk-without-organization:org_a:contact:2026-05-24T10');
+                expect(JSON.stringify(row)).not.toContain((sweep.payload as any).id);
+                expect(chains).toEqual([undefined]);
                 expect(row.headers).toBeUndefined();
                 expect(row.signingSecret).toBeUndefined();
                 expect(row.undeliverableReason).toBe(
                     "Not sent: a bulk change of 'contact' did not say which organization it belongs to, and webhook 'crm' "
-                        + "belongs to one. Such a change is not sent, because its records may be another organization's. This "
-                        + 'row cannot be redelivered. More changes of this kind within the hour are not listed. If the '
+                        + "belongs to one. Other webhooks of this organization on 'contact' did not get it either. Such a "
+                        + "change is not sent, because its records may be another organization's. This "
+                        + 'row cannot be redelivered. More changes of this kind within the same hour are not listed. If the '
                         + "receiver has to stay in step with 'contact', let it read the records again. The bulk changes of a "
                         + 'scheduled flow are sent when the flow names its organization.',
                 );
                 await ae.stop();
             });
 
-            it('at most one an hour for one webhook and one object, updates and deletes together', async () => {
+            it('at most one in a clock hour for one organization and one object, however many webhooks, updates and deletes together', async () => {
                 const { ae, calls, publish } = await started([
                     webhook({ id: 'wh-a', object_name: '', triggers: 'bulk_update,bulk_delete', organization_id: 'org_a' }),
+                    webhook({ id: 'wh-a2', triggers: 'bulk_update', organization_id: 'org_a' }),
                     webhook({ id: 'wh-b', triggers: 'bulk_update', organization_id: 'org_b' }),
                 ]);
-                const rowsOf = () => calls.map((c) => `${c.refId}:${(c.payload as any).object}`).sort();
+                const rowsOf = () => calls.map((c) => `${c.organizationId}:${(c.payload as any).object}`).sort();
 
                 await publish(bulkEvent('updated', 'contact', 1), bulkEvent('deleted', 'contact', 1), bulkEvent('updated', 'account', 1));
-                expect(rowsOf()).toEqual(['wh-a:account', 'wh-a:contact', 'wh-b:contact']);
+                expect(rowsOf()).toEqual(['org_a:account', 'org_a:contact', 'org_b:contact']);
 
-                passed = HOUR - 1;
+                vi.setSystemTime(new Date('2026-05-24T10:59:59.999Z'));
                 await publish(bulkEvent('updated', 'contact', 1));
                 expect(calls).toHaveLength(3);
 
-                passed = HOUR;
+                vi.setSystemTime(new Date('2026-05-24T11:00:00.000Z'));
                 await publish(bulkEvent('updated', 'contact', 1));
-                expect(calls).toHaveLength(5);
+                expect(rowsOf()).toEqual(['org_a:account', 'org_a:contact', 'org_a:contact', 'org_b:contact', 'org_b:contact']);
+                await ae.stop();
+            });
+
+            it('two organizations each get their own row, and the rows share the object, the action and the time only', async () => {
+                const { ae, calls, publish } = await started([
+                    webhook({ id: 'wh-a', name: 'a', url: 'https://a.example/wh', triggers: 'bulk_update', organization_id: 'org_a' }),
+                    webhook({ id: 'wh-b', name: 'b', url: 'https://b.example/wh', triggers: 'bulk_update', organization_id: 'org_b' }),
+                ]);
+                await publish(bulkEvent('updated', 'contact', 1));
+                const [a, b] = calls as any[];
+                expect([a.organizationId, b.organizationId]).toEqual(['org_a', 'org_b']);
+                const shared = Object.keys(a).filter((k) => a[k] !== undefined && JSON.stringify(a[k]) === JSON.stringify(b[k]));
+                expect(shared.sort()).toEqual(['label', 'method', 'payload', 'source']);
+                expect(Object.keys(a.payload).sort()).toEqual(['action', 'object', 'timestamp']);
+                await ae.stop();
+            });
+
+            it('switching the webhook off and on starts no new hour, and a new webhook does not either', async () => {
+                const row = webhook({ triggers: 'bulk_update', organization_id: 'org_a' });
+                const { ae, engine, calls, publish } = await started([row]);
+                await publish(bulkEvent('updated', 'contact', 1));
+                for (const rows of [[{ ...row, active: false }], [row], [row, { ...row, id: 'wh-new', name: 'new' }]]) {
+                    engine.rows.sys_webhook = rows;
+                    await ae.refresh();
+                    await publish(bulkEvent('updated', 'contact', 1));
+                }
+                expect(calls).toHaveLength(1);
                 await ae.stop();
             });
 
@@ -1324,23 +1358,6 @@ describe('AutoEnqueuer — organization dimension (#13566)', () => {
                 expect(error).toHaveBeenCalledTimes(1);
                 await publish(bulkEvent('updated', 'contact', 1), bulkEvent('updated', 'contact', 1));
                 expect(calls).toHaveLength(1);
-                await ae.stop();
-            });
-
-            it('a refresh keeps the hour of a webhook that is still there, and forgets one that is gone', async () => {
-                const row = webhook({ triggers: 'bulk_update', organization_id: 'org_a' });
-                const { ae, engine, calls, publish } = await started([row]);
-                await publish(bulkEvent('updated', 'contact', 1));
-                await ae.refresh();
-                await publish(bulkEvent('updated', 'contact', 1));
-                expect(calls).toHaveLength(1);
-
-                engine.rows.sys_webhook = [];
-                await ae.refresh();
-                engine.rows.sys_webhook = [row];
-                await ae.refresh();
-                await publish(bulkEvent('updated', 'contact', 1));
-                expect(calls).toHaveLength(2);
                 await ae.stop();
             });
 

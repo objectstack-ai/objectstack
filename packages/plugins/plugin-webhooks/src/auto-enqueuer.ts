@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { IDataEngine, IRealtimeService, RealtimeEventPayload } from '@objectstack/spec/contracts';
 import type { WebhookTriggerType } from '@objectstack/spec/automation';
 import { HttpDelivery, type EnqueueHttpInput } from '@objectstack/service-messaging';
-import { METADATA_ACTIVATION_TABLE, omitInternalFieldsFromWriteResponse } from '@objectstack/core';
+import { METADATA_ACTIVATION_TABLE, omitInternalFieldsFromWriteResponse, runInRecordChangeChain } from '@objectstack/core';
 import {
     WEBHOOK_SECRET_FIELD,
     WEBHOOK_SECRET_REFUSAL_CODE,
@@ -173,15 +173,13 @@ function retiredMethodParkReason(name: string, method: string): string | undefin
     );
 }
 
-/** The shortest time between two rows of {@link AutoEnqueuer.recordUnattributed} for one webhook and one object. */
-const UNATTRIBUTED_ROW_EVERY_MS = 60 * 60_000;
-
-/** The reason on the row of a bulk change that names no organization, for a webhook that belongs to one. */
+/** The reason on the row of a bulk change that names no organization, on the webhook that met it first. */
 function unattributedReason(webhook: string, object: string): string {
     return (
         `Not sent: a bulk change of '${object}' did not say which organization it belongs to, and webhook '${webhook}' `
-        + "belongs to one. Such a change is not sent, because its records may be another organization's. This row cannot "
-        + 'be redelivered. More changes of this kind within the hour are not listed. If the receiver has to stay in step '
+        + `belongs to one. Other webhooks of this organization on '${object}' did not get it either. Such a change is not `
+        + "sent, because its records may be another organization's. This row cannot be redelivered. "
+        + 'More changes of this kind within the same hour are not listed. If the receiver has to stay in step '
         + `with '${object}', let it read the records again. The bulk changes of a scheduled flow are sent when the flow `
         + 'names its organization.'
     );
@@ -407,8 +405,8 @@ export class AutoEnqueuer {
     private subIdSelfHeal: string | undefined;
     private refreshTimer: ReturnType<typeof setInterval> | undefined;
     private running = false;
-    /** When each webhook last got a row of {@link recordUnattributed}, per object. Monotonic; gone on a restart. */
-    private readonly unattributedAt = new Map<string, Map<string, number>>();
+    /** The rows of {@link recordUnattributed} this process asked for in one clock hour, by dedup key: it saves the repeat. */
+    private unattributed: { hour: string; keys: Set<string> } = { hour: '', keys: new Set() };
     private refreshing: Promise<void> | undefined;
     /** The one read that follows the running one, see {@link refreshAfterChange}. */
     private refreshingNext: Promise<void> | undefined;
@@ -748,17 +746,13 @@ export class AutoEnqueuer {
         // a webhook turned off while broken and later turned back on still
         // broken would have its first report suppressed as a repeat.
         if (
-            this.unattributedAt.size > 0
-            || this.droppedForSecret.size > 0
+            this.droppedForSecret.size > 0
             || this.organizationRefusalReported.size > 0
             || this.retiredMethodReported.size > 0
             || this.undeliveredReported.size > 0
         ) {
             const live = new Set(rows.map((r) => String(r?.id)));
             for (const sub of declared.subscriptions) live.add(sub.id);
-            for (const id of this.unattributedAt.keys()) {
-                if (!live.has(id)) this.unattributedAt.delete(id);
-            }
             for (const id of this.droppedForSecret) {
                 if (!live.has(id)) this.droppedForSecret.delete(id);
             }
@@ -1828,7 +1822,7 @@ export class AutoEnqueuer {
             // [#13566] See the per-record path — decided before the parked
             // branch for the same reason.
             if (!this.admitsOrganization(sub, organization.organizationId, event)) {
-                if (organization.organizationId === undefined) this.recordUnattributed(sub, event, action, eventId);
+                if (organization.organizationId === undefined) this.recordUnattributed(sub, event, action);
                 continue;
             }
             // [#44090] A bulk event names no company (`CachedSubscription.companyId`).
@@ -1876,30 +1870,31 @@ export class AutoEnqueuer {
      * webhook. Leave a `dead` row in that webhook's organization, so that its
      * administrator can see that something was held back.
      *
-     * The change may be another organization's, so the row says only that one
-     * took place: the object, the action and the time. ⛔ Never how many records,
-     * never who, no other key of the event. And at most one row in
-     * {@link UNATTRIBUTED_ROW_EVERY_MS} for one webhook and one object: a row for
-     * each change would show the rhythm of that work, and a sweep that runs
-     * every minute would bury the failures an administrator has to act on.
+     * The row holds the object, the action and the time. ⛔ No count, no user, no
+     * id of the event and no flow run ({@link runInRecordChangeChain}): the
+     * change may be another organization's.
+     *
+     * At most one row in a clock hour (UTC) for one organization and one object,
+     * on the webhook that met the change first. The dedup key is made of those
+     * three, so the store's unique index holds the limit for every process.
      *
      * A webhook of one company takes no bulk change at all, so it gets no row.
      */
-    private recordUnattributed(sub: CachedSubscription, event: RealtimeEventPayload, action: string, eventId: string): void {
+    private recordUnattributed(sub: CachedSubscription, event: RealtimeEventPayload, action: string): void {
         if (sub.companyId !== undefined) return;
         const object = event.object!;
-        const recorded: Map<string, number> = this.unattributedAt.get(sub.id) ?? new Map();
-        const now = performance.now();
-        const last = recorded.get(object);
-        if (last !== undefined && now - last < UNATTRIBUTED_ROW_EVERY_MS) return;
-        recorded.set(object, now);
-        this.unattributedAt.set(sub.id, recorded);
+        const hour = new Date().toISOString().slice(0, 'YYYY-MM-DDTHH'.length);
+        const dedupKey = webhookDedupKey('bulk-without-organization', `${sub.organizationId}:${object}:${hour}`);
+        if (this.unattributed.hour !== hour) this.unattributed = { hour, keys: new Set() };
+        const asked: Set<string> = this.unattributed.keys;
+        if (asked.has(dedupKey)) return;
+        asked.add(dedupKey);
 
         const input: EnqueueHttpInput = {
             source: 'webhook',
             refId: sub.id,
             webhookId: sub.webhookId,
-            dedupKey: webhookDedupKey(sub.id, eventId),
+            dedupKey,
             label: event.type,
             url: sub.url,
             method: sub.method,
@@ -1909,12 +1904,13 @@ export class AutoEnqueuer {
             payload: { object, action, timestamp: event.timestamp },
         };
         this.inOrder(undefined, () => {
-            this.write(this.enqueue(input).then(
+            // The row stores no flow run. Nothing is sent, so nothing can loop.
+            this.write(runInRecordChangeChain(undefined, () => this.enqueue(input)).then(
                 () => this.recordedWrite(sub),
                 (err) => {
                     // No row was left, so the next change may leave one.
-                    if (recorded.get(object) === now) recorded.delete(object);
-                    this.reportWriteFailure(sub, eventId, err, 'recording a bulk change that was not sent');
+                    asked.delete(dedupKey);
+                    this.reportWriteFailure(sub, dedupKey, err, 'recording a bulk change that was not sent');
                 },
             ));
         });
@@ -2038,7 +2034,7 @@ export class AutoEnqueuer {
               "subscription receives only events attributable to its own organization. Said once per " +
               'subscription.' +
               (event.type.startsWith('data.records.') && sub.companyId === undefined
-                  ? ' A dead row in sys_http_delivery, at most one an hour for each object, records that such a batch was not sent.'
+                  ? ' A dead row in sys_http_delivery, at most one in a clock hour for each object, records that such a batch was not sent.'
                   : '');
         this.logger?.warn?.(message, meta);
         return false;

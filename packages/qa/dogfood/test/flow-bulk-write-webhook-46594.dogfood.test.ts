@@ -10,6 +10,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
+import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
 import { MessagingServicePlugin } from '@objectstack/service-messaging';
 import { WebhookOutboxPlugin } from '@objectstack/plugin-webhooks';
 import { defineStack } from '@objectstack/spec';
@@ -21,6 +22,11 @@ const Task = ObjectSchema.create({
   name: 'fbw_task', sharingModel: 'public_read_write', label: 'Task', pluralLabel: 'Tasks',
   fields: { name: Field.text({ label: 'Name', required: true }), stage: Field.text({ label: 'Stage' }) },
 });
+/** Only the last isolated case writes these two: a record of the first starts a flow that updates the second in bulk. */
+const [Signal, Item] = [['fbw_signal', 'Signal'], ['fbw_item', 'Item']].map(([name, label]) => ObjectSchema.create({
+  name, label, pluralLabel: `${label}s`, sharingModel: 'public_read_write',
+  fields: { name: Field.text({ label: 'Name' }), stage: Field.text({ label: 'Stage' }) },
+} as never));
 const declaredHook = defineWebhook({
   name: 'fbw_declared', label: 'Declared', object: 'fbw_task', triggers: ['bulk_update', 'bulk_delete'],
   url: 'https://hooks.example/declared', isActive: true,
@@ -36,10 +42,19 @@ const flow = (name: string, node: Record<string, unknown>) => ({
 });
 const stackDef = defineStack({
   manifest: { id: 'com.dogfood.fbw', namespace: 'fbw', version: '0.0.0', type: 'app', name: 'Flow bulk write', description: 'x' },
-  objects: [Task], webhooks: [declaredHook],
+  objects: [Task, Signal, Item], webhooks: [declaredHook],
   flows: [
     flow('fbw_bulk_update', { type: 'update_record', config: { objectName: 'fbw_task', filter: { stage: 'open' }, multi: true, fields: { stage: 'done' } } }),
     flow('fbw_bulk_delete', { type: 'delete_record', config: { objectName: 'fbw_task', filter: { stage: 'done' }, multi: true } }),
+    {
+      name: 'fbw_on_signal', label: 'On signal', type: 'record_change', status: 'active', runAs: 'system',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start', config: { objectName: 'fbw_signal', triggerType: 'record-after-create' } },
+        { id: 'write', type: 'update_record', label: 'Write', config: { objectName: 'fbw_item', filter: { stage: 'open' }, multi: true, fields: { stage: 'done' } } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'write' }, { id: 'e2', source: 'write', target: 'end' }],
+    },
   ],
 } as never, { strict: false });
 
@@ -73,9 +88,9 @@ for (const posture of ['isolated', 'single'] as const) {
     const userId = async (email: string) => String((await ql.find('sys_user', { where: { email }, limit: 1, context: SYS }))[0]?.id);
     const allTasks = async (): Promise<Row[]> => ql.find('fbw_task', { limit: 500, context: SYS });
     const deliveries = async (): Promise<Row[]> => ql.find('sys_http_delivery', { limit: 500, context: SYS });
-    const storeWebhook = (name: string, organization: string) =>
+    const storeWebhook = (name: string, organization: string, object = 'fbw_task') =>
       ql.insert('sys_webhook', {
-        name, object_name: 'fbw_task', triggers: ['bulk_update', 'bulk_delete'], url: 'https://hooks.example/stored',
+        name, object_name: object, triggers: ['bulk_update', 'bulk_delete'], url: 'https://hooks.example/stored',
         method: 'post', active: true, organization_id: organization,
       }, { context: { ...SYS, tenantId: organization } });
 
@@ -84,7 +99,7 @@ for (const posture of ['isolated', 'single'] as const) {
       stack = await bootStack(stackDef as never, {
         automation: true,
         ...(posture === 'isolated' ? { multiTenant: 'posture-only' as const } : { orgContext: true }),
-        extraPlugins: [rt.plugin, new MessagingServicePlugin(), new WebhookOutboxPlugin()],
+        extraPlugins: [rt.plugin, new RecordChangeTriggerPlugin(), new MessagingServicePlugin(), new WebhookOutboxPlugin()],
       });
       ql = await stack.kernel.getServiceAsync('objectql');
       token.operator = await stack.signIn();
@@ -219,6 +234,45 @@ for (const posture of ['isolated', 'single'] as const) {
         expect(seen.events).toHaveLength(1);
         expect(seen.events[0]).not.toHaveProperty('organizationId');
         expect(seen.delivered).toEqual([]);
+      });
+
+      it('the row an administrator reads for a change made by a record-change flow: what it holds, and one in the hour for the organization and the object', async () => {
+        await storeWebhook('fbw_item_a', orgA, 'fbw_item');
+        await settle();
+        ql.registerHook('beforeUpdate', (ctx: any) => { ctx.input.data.organization_id = orgA; }, { object: 'fbw_item' });
+        const inB = { context: { ...SYS, tenantId: orgB } };
+        const signal = async () => {
+          await ql.insert('fbw_item', { name: 'i', stage: 'open' }, inB);
+          await ql.insert('fbw_signal', { name: 's' }, inB);
+          await settle();
+          expect(await ql.find('fbw_item', { where: { stage: 'open' }, context: SYS }), 'the flow ran').toEqual([]);
+        };
+        const listed = async () => {
+          const res = await stack.apiAs(token.admin, 'GET', '/data/sys_http_delivery?limit=500');
+          expect(res.status).toBe(200);
+          const body = (await res.json()) as { records: Row[] };
+          return body.records.filter((r) => r.url === 'https://hooks.example/stored' && String(r.error ?? '').includes("'fbw_item'"));
+        };
+
+        await signal();
+        const [row, ...more] = await listed();
+        expect(more).toEqual([]);
+        expect(row).toMatchObject({ status: 'dead', attempts: 0, organization_id: orgA });
+        expect(row.record_change_chain ?? null).toBeNull();
+        expect(JSON.stringify(row)).not.toContain('fbw_on_signal');
+
+        const hook = (await ql.find('sys_webhook', { where: { name: 'fbw_item_a' }, context: SYS }))[0];
+        for (const active of [false, true]) {
+          const res = await stack.apiAs(token.admin, 'PATCH', `/data/sys_webhook/${hook.id}`, { active });
+          expect(res.status, await res.text()).toBe(200);
+          await settle();
+        }
+        await storeWebhook('fbw_item_a2', orgA, 'fbw_item');
+        await settle();
+        // The clock may have passed the hour since; then one more row is right.
+        const hours = new Set([String(row.created_at).slice(0, 13), new Date().toISOString().slice(0, 13)]).size;
+        await signal();
+        expect((await listed()).length).toBeLessThanOrEqual(hours);
       });
     } else {
       it('a second organization in the install: the event names none, and an organization\'s webhook does not receive it', async () => {

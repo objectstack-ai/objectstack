@@ -606,8 +606,9 @@ Three properties worth knowing:
   that belongs to an organization receives only the events that name its
   organization. When it is subscribed to a bulk change that names none, the
   change is not sent, and a `dead` row in `sys_http_delivery` (shown as **Given
-  up**) says so: the object, the kind of change and the time, at most one row an
-  hour for one webhook and one object. Such a row cannot be redelivered. If the
+  up**) says so: the object, the kind of change and the time, at most one row in
+  a clock hour (UTC) for one organization and one object, on the webhook that
+  met the change first. Such a row cannot be redelivered. If the
   receiver has to stay in step with the object, let it read the records again;
   if a scheduled flow makes the change, name its `organization` in the flow.
 - **No event when nothing matched.** A predicate that affected zero rows
