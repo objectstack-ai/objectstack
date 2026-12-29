@@ -19,9 +19,9 @@ The descriptions said a file path works, and it never did: nothing reads the fil
 - In `ca` with `rejectUnauthorized: true` the server's certificate could not be verified. The same.
 - In `ca` with `rejectUnauthorized: false` the database client ignored the value and the connection **opened**. After the upgrade it is refused. Paste the certificate's content into `ca`, or delete `ca`: without it the connection opens as it did before.
 
-The refusal comes when the server connects. A datasource declared in code that objects are bound to stops the server from starting until the key is corrected; `OS_ALLOW_DRIVER_CONNECT_FAILURE=1` starts it without that datasource. One created in Setup fails alone, with a warning, and the server runs.
+The refusal comes when the server connects. A datasource declared in code stops the server from starting until the key is corrected when objects are bound to it, a `datasourceMapping` rule routes objects to it, it has `validation.onMismatch: 'fail'`, or it is the primary one; `OS_ALLOW_DRIVER_CONNECT_FAILURE=1` starts the server without that datasource. One created in Setup fails alone, with a warning, and the server runs.
 
-A PostgreSQL `config.url` that sets TLS itself (`?sslmode=`, `?ssl=`) replaces the `ssl` block, as before. The keys beside it are not used and not judged, and the connection is unchanged.
+A PostgreSQL `config.url` that sets TLS itself (`?sslmode=`, `?ssl=`, `?sslrootcert=`, `?sslnegotiation=direct`) replaces the `ssl` block, as before. The keys beside it are not used and not judged, and the connection is unchanged. A url whose own setting cannot be read, such as an `sslrootcert` that names no file, did not connect before either; there the keys are judged first.
 
 An object stored in `config.ssl`, which a save has long refused, is judged the same way when it connects. With `ssl.enabled: false` the three keys are not read and not judged. Saving a datasource is not refused.
 

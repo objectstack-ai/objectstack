@@ -472,9 +472,10 @@ function postgresDsnFields(url: string, datasource?: string): Record<string, unk
 
 /**
  * Whether a postgres url sets TLS itself (`?sslmode=`, `?ssl=`, `?sslrootcert=` and
- * its siblings), by `pg`'s own parser. `pg` then takes the url's setting whole and
- * never sees the datasource's. A url the parser rejects sets nothing here: it is
- * refused, or fails, where it is read for the connection.
+ * its siblings, `?sslnegotiation=direct`), by `pg`'s own parser. The url's setting
+ * then replaces the datasource's whole. A url the parser rejects sets nothing here:
+ * the datasource's block is judged first, and a block that passes leaves the url to
+ * be refused, or to fail, where it is read for the connection.
  */
 function postgresUrlSetsTls(url: string): boolean {
   try {

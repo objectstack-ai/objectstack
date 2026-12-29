@@ -135,6 +135,7 @@ describe('through the driver factory, a certificate is judged where the client i
     ['sslmode=no-verify', { rejectUnauthorized: false }],
     ['sslmode=disable', false],
     ['ssl=true', true],
+    ['sslnegotiation=direct', expect.anything()],
   ])('leaves a path alone beside a postgres url with ?%s, which replaces the block', async (parameter, ssl) => {
     const connection = await connectionOf({ driver: 'postgres', config: { url: `${url}?${parameter}` } });
     expect(connection.ssl).toEqual(ssl);

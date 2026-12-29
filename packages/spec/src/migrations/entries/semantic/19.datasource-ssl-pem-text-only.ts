@@ -21,10 +21,12 @@ export const entry: SemanticMigration = {
     + 'false` the connection opened as if no `ca` were set. A PostgreSQL, MySQL or SQL Server connection with TLS '
     + 'on is now refused while one of the three keys holds a text that is not PEM, and the message names the key. '
     + 'So a datasource with a path in `ca` and `rejectUnauthorized: false`, which connected before, stops '
-    + 'connecting until the key is corrected or taken out. If it is declared in code and objects are bound to it, the '
-    + 'server stops starting (`OS_ALLOW_DRIVER_CONNECT_FAILURE=1` starts it without that datasource); one created in '
-    + 'Setup fails alone, with a warning. Where a PostgreSQL `config.url` sets TLS itself (`?sslmode=`, `?ssl=`), the '
-    + 'url replaces the `ssl` block, and the keys beside it are neither used nor judged. Saving one is not refused.',
+    + 'connecting until the key is corrected or taken out. If it is declared in code and objects are bound to it, '
+    + 'a `datasourceMapping` rule routes objects to it, it has `validation.onMismatch: \'fail\'`, or it is the primary '
+    + 'one, the server stops starting (`OS_ALLOW_DRIVER_CONNECT_FAILURE=1` starts it without that datasource); one '
+    + 'created in Setup fails alone, with a warning. Where a PostgreSQL `config.url` sets TLS itself (`?sslmode=`, '
+    + '`?ssl=`, `?sslrootcert=`, `?sslnegotiation=direct`) and `pg` can read it, the url replaces the `ssl` block, and '
+    + 'the keys beside it are neither used nor judged. Saving a datasource is not refused.',
   acceptanceCriteria:
     'No datasource holds a file path in `ssl.ca`, `ssl.cert` or `ssl.key`, and each one with TLS on still connects.',
 };
