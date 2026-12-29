@@ -397,24 +397,19 @@ describe("ADR-0055 §3 — a controlled_by_parent detail is written only under m
   });
 
   describe('a write whose rows all sit under masters the caller may edit lands as it did', () => {
-    const WRITES: Record<Caller, 'own' | 'all'> = {
-      // The master gate judged every master the write reaches, so the member's
-      // own write hands the platform ownership floor to it (ADR-0055 §3 as
-      // amended 2026-11-22, ruling record 7073030861). A delegated write keeps
-      // both principals' floors.
-      'a member': 'all',
-      'an agent acting for a member': 'own',
-      'an org admin': 'all',
-    };
+    // The master gate judged every master the write reaches, so the member's
+    // own write hands the platform ownership floor to it (ADR-0055 §3 as
+    // amended 2026-11-22, ruling record 7073030861), and so does the member's
+    // half of an agent's write (#46791).
     for (const caller of Object.keys(CALLERS) as Caller[]) {
-      it(`${caller}: the update and the delete land, and write ${WRITES[caller] === 'own' ? 'only the rows it created' : 'every row'}`, async () => {
+      it(`${caller}: the update and the delete land, and write every row`, async () => {
         const { user, onBehalf } = CALLERS[caller];
         const context = await rig.contextOf(user, onBehalf);
         const updated = await rig.seed(D.rls, EDITABLE_MASTER, user);
         const update = await rig.selectUpdate(D.rls, { note: updated.tag }, context);
         const deleted = await rig.seed(D.rls, EDITABLE_MASTER, user);
         const del = await rig.selectDelete(D.rls, { note: deleted.tag }, context);
-        const reached = (rows: { own: string[]; all: string[] }) => (WRITES[caller] === 'own' ? rows.own : rows.all);
+        const reached = (rows: { own: string[]; all: string[] }) => rows.all;
 
         expect(update).toEqual({ kind: 'landed', value: reached(updated).length });
         expect(del).toEqual({ kind: 'landed', value: reached(deleted).length });

@@ -14,21 +14,22 @@
  * - a `controlled_by_parent` detail's write, judged through its master.
  *
  * [#35917, ruled A] On an ordinary object the delegator's own composition now
- * keeps the floor beside an authored policy, so it narrows nothing the
- * floor-standing delegator filter does not. It still narrows on a
- * `controlled_by_parent` object, where the delegator's direct write lets the
- * floor yield to the master gate: the `d_note_held`, `g_under_mid_held` and
- * detail store cells pin that, one per gate (the by-id pre-image, the master
- * gate on a middle master, the stored row).
+ * keeps the floor beside an authored policy. On a `controlled_by_parent`
+ * object the delegator's direct write lets the floor yield to the master gate:
+ * the `d_note_held`, `g_under_mid_held` and detail store cells pin that, one
+ * per gate (the by-id pre-image, the master gate on a middle master, the
+ * stored row).
  *
  * Every refusal stands beside the delegator's own request as its control, and
  * every row-level verdict beside explain's record verdict for the same caller,
  * under a walled (`isolated`) and a wall-less (`single`) posture.
  *
- * The bound only narrows. Two shapes the delegator's own write admits stay
- * refused on its behalf, exactly as they were: making the delegated write
- * match the delegator's own there would WIDEN it, which is not what this rule
- * says, so those rows pin the refusal as unchanged.
+ * [#46791, ruling of record 5578140650] And it falls short of that bound only
+ * by what is written down: the delegator's half IS the delegator's own
+ * composition, so every row here the delegator's own write admits is admitted
+ * on its behalf. `delegated-write-follows-person-46791.test.ts` compares the
+ * two over the whole table of scopes and shares. Explain still answers the
+ * narrower composition for those rows (`explains`).
  *
  * Real stack: `ObjectQL` over better-sqlite3, the real `SecurityPlugin`, the
  * real sharing service and middleware, and contexts assembled by
@@ -222,7 +223,7 @@ async function boot(posture: TenancyPosture) {
     { ...row('held_del_agent', 'held', OTHER, OTHER), owner_id: null },
     // [ruling of record 7288570890 (C)] A held row the delegator OWNS and did
     // not create: ownership admits the delegator's own delete beside the
-    // authored policy; the delegated delete keeps both floors and is refused.
+    // authored policy, and so the delete on its behalf.
     row('held_owned_del_direct', 'held', BOUNDED, OTHER),
     row('held_owned_del_agent', 'held', BOUNDED, OTHER),
     // [ruling of record 7403226966 (B)] A held row the delegator OWNS and did
@@ -377,6 +378,11 @@ interface Cell {
   shape: string;
   direct: Outcome;
   agent: Outcome;
+  /**
+   * Explain's verdict for the write on its behalf, where it is not the door's: a measured divergence, reported and
+   * not fixed here (`explain-enforce-parity.test.ts`, `EXPLAIN_KEEPS_FLOOR`).
+   */
+  explains?: boolean;
 }
 
 const CELLS: Cell[] = [
@@ -432,12 +438,9 @@ const CELLS: Cell[] = [
     delegator: BOUNDED, verb: 'delete', object: 'DETAIL', rows: { direct: 'd_under_held_created_del_direct', agent: 'd_under_held_created_del_agent' },
     shape: 'a detail under a held master the delegator created, delete', direct: ADMITTED, agent: ADMITTED,
   },
-  // [#24792] Where the delegator's own composition still narrows: on a
-  // `controlled_by_parent` object the delegator's direct write lets the floor
-  // yield to the master gate, so its authored detail policy decides alone,
-  // while every floor-standing filter on the delegated path admits a row the
-  // delegator created. Only the delegator's own composition, ANDed beside
-  // them, refuses on its behalf.
+  // [#24792] On a `controlled_by_parent` object the delegator's direct write
+  // lets the floor yield to the master gate, so its authored detail policy
+  // decides alone, and refuses on its behalf as it refuses the delegator.
   {
     delegator: BOUNDED, verb: 'update', object: 'DETAIL', rows: { direct: 'd_note_held', agent: 'd_note_held' },
     shape: 'a detail the delegator created that its own detail policy refuses (the step 2.7 bound)', direct: DENIED, agent: DENIED,
@@ -446,23 +449,23 @@ const CELLS: Cell[] = [
     delegator: BOUNDED, verb: 'update', object: 'GRAND', rows: { direct: 'g_under_mid_held', agent: 'g_under_mid_held' },
     shape: 'a detail under a middle master the delegator created that its own middle-master policy refuses (the master-gate bound)', direct: DENIED, agent: DENIED,
   },
-  // The bound only narrows: rows the delegator's own write admits and the
-  // delegated write has always refused stay refused.
+  // [#46791] Rows the delegator did not create and its own write admits, by
+  // ownership or by its write depth.
   {
     delegator: BOUNDED, verb: 'delete', object: 'OBJ', rows: { direct: 'held_owned_del_direct', agent: 'held_owned_del_agent' },
-    shape: 'unchanged on its behalf: a held row the delegator owns and did not create (ownership admits its own delete)', direct: ADMITTED, agent: DENIED,
+    shape: 'a held row the delegator owns and did not create (ownership admits its own delete)', direct: ADMITTED, agent: ADMITTED, explains: false,
   },
   {
     delegator: BOUNDED, verb: 'update', object: 'OBJ', rows: { direct: 'held_owned_upd', agent: 'held_owned_upd' },
-    shape: 'a held row the delegator owns and did not create (its update allow admits its own update)', direct: ADMITTED, agent: DENIED,
+    shape: 'a held row the delegator owns and did not create (its update allow admits its own update)', direct: ADMITTED, agent: ADMITTED, explains: false,
   },
   {
     delegator: PLAIN, verb: 'update', object: 'OBJ', rows: { direct: 'plain_1', agent: 'plain_1' },
-    shape: 'unchanged: a row the delegator\'s own update admits and the delegated update refuses', direct: ADMITTED, agent: DENIED,
+    shape: 'a row of someone else within the delegator\'s write depth', direct: ADMITTED, agent: ADMITTED, explains: false,
   },
   {
     delegator: PLAIN, verb: 'update', object: 'OBJ', rows: { direct: 'plain_2', agent: 'plain_2' },
-    shape: 'unchanged: a second row the delegator\'s own update admits and the delegated update refuses', direct: ADMITTED, agent: DENIED,
+    shape: 'a row the delegator owns and did not create', direct: ADMITTED, agent: ADMITTED, explains: false,
   },
 ];
 
@@ -480,9 +483,9 @@ describe('an on-behalf-of by-id write never admits a row its delegator\'s own by
         const agent = await ask(true, c.rows.agent);
         expect(direct, 'the delegator\'s own write').toStrictEqual(c.direct);
         expect(agent, 'the write on its behalf').toStrictEqual(c.agent);
-        // Explain's record verdict is the door's, for both callers.
+        // Explain's record verdict is the door's, for both callers, but where the cell says otherwise.
         expect(explainedDirect, 'explain, the delegator\'s own write').toBe(c.direct.kind === 'admitted');
-        expect(explainedAgent, 'explain, the write on its behalf').toBe(c.agent.kind === 'admitted');
+        expect(explainedAgent, 'explain, the write on its behalf').toBe(c.explains ?? c.agent.kind === 'admitted');
       }, 60_000);
     }
 

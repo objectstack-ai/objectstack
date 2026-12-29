@@ -420,7 +420,7 @@ describe('[#23093] pin 3 — the middle master is not editable: its lines are no
   });
 });
 
-describe('[#23093] pin 4 — a DELEGATED write keeps both floors at the middle master', () => {
+describe('[#23093] pin 4 — a DELEGATED write at the middle master: the caller\'s own floor stays, the delegator is asked as for its own write', () => {
   it('the agent\'s floor: a member acting for an unbound delegator is refused the line write, as its delegated quote PATCH is', async () => {
     // The agent created the root and the line, so every floor but the middle
     // master's passes for it; the delegator is bound by no floor at all. Only
@@ -435,14 +435,16 @@ describe('[#23093] pin 4 — a DELEGATED write keeps both floors at the middle m
     expect(await updateLine(chain, MANAGER_CALLER)).toEqual({ kind: 'admitted' });
   });
 
-  it('the delegator\'s floor: an unbound agent acting for a member delegator is refused the line write, as its delegated quote PATCH is', async () => {
+  // [#46791, ruling of record 5578140650] The delegator may edit the root and so
+  // the quote, though REP created it: its own quote and line writes land, and so
+  // do those on its behalf. They used to be refused by the delegator's floor.
+  it('the delegator\'s half: an unbound agent acting for a member delegator writes the lines the delegator writes itself', async () => {
     const chain = await seedChain({ accountCreatedBy: DELEGATOR_MEMBER, lineCreatedBy: DELEGATOR_MEMBER });
     const delegated = onBehalfOf(AGENT_UNBOUND_CALLER, DELEGATOR_MEMBER);
-    expect(await updateQuote(chain, delegated), 'the delegated quote PATCH').toMatchObject({ kind: 'refused', status: 403 });
-    expectMasterGateRefusal(await updateLine(chain, delegated), 'update', QUOTE);
-    expectMasterGateRefusal(await insertLine(chain, delegated), 'insert', QUOTE);
-    expect((await stored(LINE, chain.line))?.name).toBe('as seeded');
-    // Control — delegation is the only variable: the same agent, acting for itself.
-    expect(await updateLine(chain, AGENT_UNBOUND_CALLER)).toEqual({ kind: 'admitted' });
+    expect(await updateQuote(chain, delegated), 'the delegated quote PATCH').toEqual({ kind: 'admitted' });
+    expect(await updateLine(chain, delegated), 'line update').toEqual({ kind: 'admitted' });
+    expect(await insertLine(chain, delegated), 'line insert').toEqual({ kind: 'admitted' });
+    expect((await stored(LINE, chain.line))?.name).toBe('line edited');
+    expect(await deleteLine(chain, delegated), 'line delete').toEqual({ kind: 'admitted' });
   });
 });
