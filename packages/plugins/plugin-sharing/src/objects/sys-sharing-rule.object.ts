@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { P } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 /**
@@ -235,21 +236,26 @@ export const SysSharingRule = ObjectSchema.create({
       // a renderer that ever scoped it — which is what this key asks for —
       // would drop the object name and degrade `field` mode to a plain text
       // input in silence.
+      //
+      // `within_record_company` is the read cell's: a list that shows whom a rule
+      // shares with also says that it reaches them only within the record's company.
       widget: 'recipient-picker',
-      dependsOn: ['recipient_type', 'object_name'],
+      dependsOn: ['recipient_type', 'object_name', 'within_record_company'],
       description: 'The specific user, team, business unit, position or queue that receives access — or, for the "Field" recipient type, the name of the record field that holds the user or users to share with.',
       group: 'Recipient',
     }),
 
-    // [ADR-0117 D6] The declared rule's `sharedWith.withinRecordCompany`. Hidden:
-    // the rule editor offers it, and only where there is a second company for it
-    // to mean something. The save doors refuse it beside any recipient but a
-    // position. `sharing-rule-service.ts` (`recipientsByCompany`) enforces it.
+    // [ADR-0117 D6] The declared rule's `sharedWith.withinRecordCompany`. Served
+    // hidden: the Console shows it from the second company on, where it starts to
+    // mean something (`COMPANY_CHOICES` in `@object-ui/core`), and only beside a
+    // position, as `visibleWhen` says. The save doors refuse it beside any other
+    // recipient, so the form clears it when the recipient type changes. `sharing-rule-service.ts` (`recipientsByCompany`) enforces it.
     within_record_company: Field.boolean({
       label: "Only within the record's company",
       required: false,
       defaultValue: false,
       hidden: true,
+      visibleWhen: P`record.recipient_type == 'position'`,
       description:
         "Only for the \"Position\" recipient type. Shares each record only with the holders of the position whose post covers the record's company: a post in that company, or above it. Records without a company go to the holders at the top of the group. Changes nothing while there are fewer than two companies.",
       group: 'Recipient',
