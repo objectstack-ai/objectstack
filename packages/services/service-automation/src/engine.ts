@@ -68,13 +68,10 @@ import type {
     ConnectorActionHandler,
     ConnectorHold,
     FlowFunctionRegistration,
-    FlowFunctionResolver,
-    FlowObjectSchemaResolver,
+    FlowFunctionResolver, FlowObjectSchemaResolver,
     FlowUserGrantsResolver,
     FlowTenantCurrencyResolver, FlowTimezoneResolver,
-    FlowOrganizationLocaleResolver,
-    FlowRecordExpander,
-    FlowItemRecordReader,
+    FlowOrganizationLocaleResolver, FlowRecordExpander, FlowItemRecordReader,
 } from './engine-extension-contracts.js';
 export {
     type FlowTriggerBinding,
@@ -86,14 +83,11 @@ export {
     type FlowFunctionContext,
     type FlowFunctionHandler,
     type FlowFunctionRegistration,
-    type FlowFunctionResolver,
-    type FlowObjectSchemaResolver,
+    type FlowFunctionResolver, type FlowObjectSchemaResolver,
     type FlowUserGrants,
     type FlowUserGrantsResolver,
     type FlowTenantCurrencyResolver, type FlowTimezoneResolver,
-    type FlowOrganizationLocaleResolver,
-    type FlowRecordExpander,
-    type FlowItemRecordReader,
+    type FlowOrganizationLocaleResolver, type FlowRecordExpander, type FlowItemRecordReader,
 } from './engine-extension-contracts.js';
 import {
     type UnknownNodeTypeAuditEntry,
@@ -213,7 +207,6 @@ import { RunModule } from './engine-run.js';
 // [#38905 item 5] Suspensions and resume own their state; the engine delegates to them.
 import { SuspensionModule } from './engine-suspension.js';
 import { EngineCollaborators } from './engine-collaborators.js';
-import type { MapItemRecords } from './map-item-records.js';
 import { FlowEvaluation } from './engine-evaluation.js';
 // [#38905 item 7] Enablement and the activation ledger own their state; the engine delegates to them.
 import { EnablementModule } from './engine-enablement.js';
@@ -1244,9 +1237,8 @@ export class AutomationEngine implements IAutomationService {
 
     /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
     childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
-
     /** The rows of a `map` step's items; contract: `./map-item-records.ts`. */
-    mapItemRecords(step: string, object: string, context: AutomationContext | undefined): MapItemRecords | undefined { return this.run.mapItemRecords(step, object, context); }
+    mapItemRecords(step: string, object: string, context: AutomationContext | undefined): ReturnType<RunModule['mapItemRecords']> { return this.run.mapItemRecords(step, object, context); }
 
     /**
      * @param armedFrom [ADR-0150 D3, epic #31527 child E5] Where `definition`

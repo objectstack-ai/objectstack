@@ -83,6 +83,7 @@ const SETTLE = flow('mir_settle', [
 const FLOWS = [
   REVIEW, SETTLE,
   flow('mir_start', [each('items')]),
+  flow('mir_undeclared', [each('items', { itemObject: undefined })]),
   flow('mir_settle_each', [each('items', { flowName: 'mir_settle', input: {} })], { runAs: 'system' }),
   flow('mir_wait', [
     { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'signal', signalName: 'go' } }, each('items'),
@@ -169,6 +170,17 @@ describe('the items of a map step that name records', () => {
     const small = await claim('ann', 10);
     expect((await start('ann', 'mir_start', { items: [item(small, { amount: 9999 })] })).status).toBe(200);
     expect(await requestsOn(small)).toEqual([]);
+  });
+
+  it('are data where only the request or the item names their object', async () => {
+    const own = await claim('ann');
+    for (const body of [
+      { objectName: CLAIM, params: { items: [item(own)] } },
+      { params: { items: [item(own, { object_name: CLAIM })] } },
+    ]) {
+      expect((await stack.apiAs(token.ann!, 'POST', '/automation/mir_undeclared/trigger', body)).status).toBe(400);
+    }
+    expect(await requestsOn(own)).toEqual([]);
   });
 
   it('are read as the starter in flows that run as the system', async () => {

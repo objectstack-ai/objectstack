@@ -27,6 +27,7 @@
  *
  * A failed step that carries `RECORD_NOT_FOUND`. It names no id and no number
  * of rows, and says the same for a row that is hidden and one that is absent.
+ * A read that itself fails is a failed step without that code.
  */
 
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
@@ -48,7 +49,7 @@ const NOT_KNOWN =
 const NOT_READ = 'the records its items name could not be read. Run the step again once the data can be read.';
 
 /** Why a step's items start no flow. */
-export interface MapItemRefusal { success: false; error: string; innerRefusal: FlowInnerRefusal }
+export interface MapItemRefusal { success: false; error: string; innerRefusal?: FlowInnerRefusal }
 
 /** The rows of a step's items, for one entry of the step. */
 export interface MapItemRecords {
@@ -82,9 +83,10 @@ export function mapItemRecords(
 ): MapItemRecords | undefined {
     if (runTakesItemsAsTheyAre(context)) return undefined;
     const suppliers = runValueSuppliers(context).filter((supplier) => supplier.kind !== 'system');
-    const refuse = (message: string, code: FlowInnerRefusal['code'] = 'RECORD_NOT_FOUND') => ({
-        refused: { success: false as const, error: `${step}: ${message}`, innerRefusal: { code, message } },
+    const refuse = (message: string) => ({
+        refused: { success: false as const, error: `${step}: ${message}`, innerRefusal: { code: 'RECORD_NOT_FOUND' as const, message } },
     });
+    const notRead = { refused: { success: false as const, error: `${step}: ${NOT_READ}` } };
     /** Whom the rows are read for, resolved once for the entry: `null` for a supplier who reads nothing. */
     let readers: Promise<Array<RunDataContext | null>> | undefined;
 
@@ -95,7 +97,7 @@ export function mapItemRecords(
             if (wanted.length === 0) return { rows };
             if (suppliers.some((supplier) => supplier.kind === 'unknown')) return refuse(NOT_KNOWN);
             const reader = host.itemRecordReader;
-            if (!reader) return refuse(NOT_READ);
+            if (!reader) return notRead;
             try {
                 readers ??= Promise.all(suppliers.map((supplier) => scopeOf(host, supplier)));
                 const scopes = await readers;
@@ -119,7 +121,7 @@ export function mapItemRecords(
                         + `The failure is in this record's meta.`,
                     describeThrownForLog(err),
                 );
-                return refuse(NOT_READ);
+                return notRead;
             }
         },
     };

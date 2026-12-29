@@ -7,12 +7,19 @@
  * `map-item-records.test.ts`' subject in `@objectstack/service-automation`.
  */
 
-import type { AutomationEngine } from '@objectstack/service-automation';
-
 type Rows = Array<Record<string, unknown>>;
 
+/** What is wired, of the automation engine. */
+interface BatchItemReads {
+  setUserGrantsResolver(resolver: () => Promise<{ positions: string[]; permissions: string[] }>): void;
+  setItemRecordReader(reader: {
+    read(object: string, ids: readonly string[]): Promise<Rows>;
+    accountIsOpen(userId: string): Promise<boolean>;
+  }): void;
+}
+
 /** `rowsOf` answers the stored rows of the ids; without it each row is just its id. */
-export function readsBatchItems(automation: AutomationEngine, rowsOf?: (object: string, id: string) => Promise<Rows>): void {
+export function readsBatchItems(automation: BatchItemReads, rowsOf?: (object: string, id: string) => Promise<Rows>): void {
   automation.setUserGrantsResolver(async () => ({ positions: [], permissions: [] }));
   automation.setItemRecordReader({
     read: async (object, ids) => (rowsOf ? (await Promise.all(ids.map((id) => rowsOf(object, id)))).flat() : ids.map((id) => ({ id }))),
