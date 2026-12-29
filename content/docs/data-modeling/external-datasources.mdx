@@ -177,7 +177,9 @@ A `rename` of your own wins. An OData datasource needs no such mapping, because
 
 When you create a record in such a table, send its key as `id`. Without one, a text key such as
 `order_no` is stored with a value the platform makes, which is no order number of yours. A number key
-that the database does not generate has to be sent: without it the create does not succeed.
+that the database does not generate has to be sent too: on PostgreSQL and MySQL the create does not
+succeed without it. SQLite takes text in any key column but an `INTEGER PRIMARY KEY`, so there a
+`bigint`, `numeric` or `date` key is stored with the platform's text as well.
 
 Nothing is mapped by guess. In these cases the `review` names the table, the reason and what to do:
 

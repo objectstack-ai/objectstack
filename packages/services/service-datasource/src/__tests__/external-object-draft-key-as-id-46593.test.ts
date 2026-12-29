@@ -9,6 +9,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
+// The service can load this driver inside a case: the first load is paid here, outside a case's time limit.
+import '@objectstack/driver-sql';
 import type { GenerateDraftOpts, ImportObjectOpts, IntrospectedColumn, IntrospectedSchema } from '@objectstack/spec/contracts';
 import { ObjectSchema } from '@objectstack/spec/data';
 import { ExternalDatasourceService } from '../external-datasource-service.js';
