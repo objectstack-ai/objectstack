@@ -109,9 +109,8 @@ written.
    plugin builds no action link, and no message it sends carries one.
    - **No notification carries a link or a raw token**, since PR
      [#24620](https://github.com/objectstack-ai/objectstack/pull/24620)
-     (merge `65a8eeb7d4`). Messaging keeps the payload it is handed, and
-     the storage row of the TL;DR table has the database hold no usable
-     link
+     (merge `65a8eeb7d4`). Messaging keeps the payload it is handed, so
+     by the storage row of the TL;DR table a payload carries neither
      (`packages/plugins/plugin-approvals/src/approval-service/notice.ts#ApprovalNotificationPayload`).
      So `remind()` issues no token. "Wired into `remind()`" and "one-tap
      links remain `remind()`-only" in the Issue bullet, "One-tap links

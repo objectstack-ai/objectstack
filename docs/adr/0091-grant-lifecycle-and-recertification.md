@@ -102,7 +102,7 @@ do). Existing rows carry nulls — zero migration.
 >   This holds at every door that reaches the engine as a non-system writer: the data door,
 >   `POST /batch`, an MCP tool, and a flow that runs as its user
 >   (`packages/plugins/plugin-security/src/grant-exception-terms.ts#registerGrantExceptionTermsHook`).
-> - **What is not.** A stored row that has no end date or no reason keeps its meaning and keeps taking
+> - **What is not.** A stored row that has no end date or no reason is read as before and keeps taking
 >   other edits. A write in a system context stores the window it was given, open-ended included. The
 >   set a new account starts with is written without the two by Create User and by Add SSO users, under
 >   a mark the server sets for that one user
