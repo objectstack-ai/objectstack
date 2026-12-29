@@ -38,7 +38,7 @@ ObjectSchema.create({
 
 A record is opened, edited and linked by `id`: map a remote key of another
 name to it, declare the field `id`, not `cust_no`, and send the key as `id` on
-create.
+create, unless the database generates it.
 
 - ❌ `field.columnName` does not exist on any object: a parse error.
 - **Walled posture (`OS_TENANCY_POSTURE=isolated`): every external
