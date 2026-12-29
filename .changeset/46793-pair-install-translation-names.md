@@ -6,6 +6,7 @@ fix(cloud-connection): after an app's customization is installed elsewhere, a na
 
 Clause-②: yes (widening)
 Metadata-protocol: none
+Skills-docs: none — no published skill says how an install names the items of a package it stores
 
 An export of an app's customization package (`ID.custom`) carries the names an administrator gave in one language without the names of their items. `POST /api/v1/marketplace/install-local` stored all of them in one item named after the package and the language (`crm_custom_zh_cn`), while Studio stores a rename under what is renamed (`crm_account_fields_zh_cn`). Translations of one language merge in the order of their item names, so whether readers saw the file's name or the renamed one hung on the alphabet, and a rename could be saved and never shown.
 
