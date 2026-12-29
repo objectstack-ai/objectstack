@@ -1,0 +1,254 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What declared sharing rules and queues give follows what is declared, while
+ * the server runs.
+ *
+ * ## When it runs
+ *
+ * On `metadata:reloaded`, which every door that changes what is served announces,
+ * and waits for, after its change and before its answer. What was declared at the
+ * last look is compared with what is declared now, so it does not matter which
+ * door it was. The first look is taken before the start's own passes, and nothing
+ * is compared before those have ended: until then packages may still be loading,
+ * and the start judges every rule itself.
+ *
+ * ## What a difference does
+ *
+ * Before the answer, for each rule:
+ *
+ * - **No longer declared**, or by two packages at once and so served to nobody:
+ *   its recorded version goes (`declared-rule-backfill.ts`), and every grant made
+ *   in its name, a set at a time.
+ * - **New, or another version**: its recorded version goes, and the grants it does
+ *   not give now. One that names another object or other recipients gives none of
+ *   them: they all go, a set at a time. What it gives beyond them follows in the background, and its
+ *   version is recorded when that pass is complete, so a process that stops before
+ *   leaves the next start the work.
+ *
+ * Then, for each queue whose declaration came, went or changed, the rules that
+ * share with it, stored ones included, are judged again as after a write of the
+ * queue's members (`queue-hooks.ts`): withdrawn now, granted in the background.
+ *
+ * In the background each rule is judged by what is declared at that moment, so a
+ * pass that was running meanwhile has the last word on nothing.
+ *
+ * ## What it does not touch
+ *
+ * A stored rule's grants carry the id of its row, never a name, and a name that is
+ * still served as it was is no difference.
+ *
+ * ## A failure
+ *
+ * The change of what is declared stands, so a failure here never fails it. It is
+ * reported at `error`, naming the rule or the queues, and the difference stays one:
+ * the next look tries again, and so does the next start.
+ */
+
+import { reportError } from './after-commit-repeat.js';
+import {
+  canonicalHash,
+  recordDeclaredRuleVersion,
+  versionToRecord,
+  withdrawDeclaredRuleVersions,
+  type DeclaredRuleBackfillEngine,
+} from './declared-rule-backfill.js';
+import type { DeclaredSharingRule } from './declared-sharing-rules.js';
+import type { OptionalSharingLogger } from './logger-shapes.js';
+import { declaredPackageIdOf } from './package-scoped-declarations.js';
+import { recomputeQueueRecipientRules } from './queue-hooks.js';
+import { ruleRegrantQueue } from './rule-hooks.js';
+import { RULE_PASS_REMEDY, RULE_PASSES_REMEDY, RulePassUnconfirmedError } from './rule-pass-second-reading.js';
+import type { SharingRuleService } from './sharing-rule-service.js';
+
+export interface DeclaredSourceFollowDeps {
+  engine: DeclaredRuleBackfillEngine & { registry?: { listItems?(type: string): readonly unknown[] | undefined } };
+  rules: SharingRuleService;
+  /** Settles when the declared-rule backfill of this start has ended; never rejects. */
+  backfillEnded: () => Promise<unknown>;
+  logger?: OptionalSharingLogger;
+  /** Asked between rules and pages: a stopped pass leaves its versions unrecorded. */
+  shouldStop?: () => boolean;
+}
+
+interface Declared {
+  readonly rule: DeclaredSharingRule;
+  readonly version: string;
+}
+
+interface Look {
+  readonly rules: Map<string, Declared>;
+  /** Each declared queue's name, with a hash of who declares it and its members. */
+  readonly queues: Map<string, string>;
+}
+
+/** Does `after` share the records of the same object with the same recipients? Only what it matches or allows then differs. */
+const sharesWithTheSame = (before: DeclaredSharingRule, after: DeclaredSharingRule): boolean =>
+  before.object === after.object && before.recipientType === after.recipientType
+  && before.recipientId === after.recipientId && before.expandAs === after.expandAs;
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+export class DeclaredSourceFollow {
+  private seen: Look | null = null;
+  private started = false;
+  private running: Promise<void> = Promise.resolve();
+  private readonly due = new Map<string, Declared>();
+  private queued = false;
+  private settling: Promise<void> = Promise.resolve();
+
+  constructor(private readonly deps: DeclaredSourceFollowDeps) {}
+
+  /** The first look, before the start judges the rules. */
+  async begin(): Promise<void> {
+    this.seen = await this.look();
+  }
+
+  /** The start's own passes have ended: from here on a difference is this module's. */
+  async start(): Promise<void> {
+    this.started = true;
+    await this.follow();
+  }
+
+  /** Wait for what is running. */
+  async stop(): Promise<void> {
+    await this.running;
+    await this.settling;
+  }
+
+  /** Compare, and withdraw what is no longer given. One at a time. Never rejects. */
+  follow(): Promise<void> {
+    if (!this.started) return Promise.resolve();
+    this.running = this.running.then(() => this.compare()).catch((err: unknown) => {
+      reportError(
+        this.deps.logger,
+        '[sharing-rule] what is declared changed, and the declared sharing rules could not be read, so grants of a rule that is ' +
+          `no longer declared may stand until the next change or the next start. Remedy: ${RULE_PASSES_REMEDY}.`,
+        { error: messageOf(err) },
+      );
+    });
+    return this.running;
+  }
+
+  /** `null`: nothing here reads declarations, which is no answer about any of them. */
+  private async look(): Promise<Look | null> {
+    const { rules, engine } = this.deps;
+    const declared = await rules.listDeclaredRules();
+    if (declared === null) return null;
+    const holders = new Map<string, unknown[]>();
+    for (const item of engine.registry?.listItems?.('queue') ?? []) {
+      const { name, members } = item as { name?: unknown; members?: unknown };
+      if (typeof name !== 'string' || !name) continue;
+      holders.set(name, [...(holders.get(name) ?? []), { package: declaredPackageIdOf(item), members }]);
+    }
+    return {
+      rules: new Map(declared.map((rule) => [rule.name, { rule, version: versionToRecord(rules, rule) }])),
+      queues: new Map([...holders].map(([name, held]) => [name, canonicalHash(held)])),
+    };
+  }
+
+  private async compare(): Promise<void> {
+    const now = await this.look();
+    if (!now || this.deps.shouldStop?.()) return;
+    const seen = this.seen ??= { rules: new Map(), queues: new Map() };
+
+    for (const name of new Set([...seen.rules.keys(), ...now.rules.keys()])) {
+      const before = seen.rules.get(name);
+      const after = now.rules.get(name);
+      if (before?.version === after?.version) continue;
+      try {
+        await this.withdraw(before, after);
+        if (after) seen.rules.set(name, after);
+        else seen.rules.delete(name);
+      } catch (err) {
+        this.reportFailure(name, after !== undefined, err);
+      }
+      this.due.set(name, (after ?? before)!);
+    }
+    if (this.due.size > 0) this.settleLater();
+
+    const moved = new Set([...seen.queues.keys(), ...now.queues.keys()].filter((name) => seen.queues.get(name) !== now.queues.get(name)));
+    if (moved.size === 0) return;
+    try {
+      await recomputeQueueRecipientRules(
+        this.deps.rules, moved, this.deps.logger, { object: 'queue', event: 'metadata:reloaded' }, { committed: true },
+      );
+      seen.queues.clear();
+      for (const [name, hash] of now.queues) seen.queues.set(name, hash);
+    } catch (err) {
+      reportError(
+        this.deps.logger,
+        '[sharing-rule] a declared queue came, went or changed, and the sharing rules naming it could not be recomputed, so their ' +
+          `grants may not match them until a pass confirms them. Remedy: ${RULE_PASSES_REMEDY}.`,
+        { queues: [...moved], error: messageOf(err) },
+      );
+    }
+  }
+
+  /** The recorded version of a rule, and the grants made for `before` that `after` does not give. */
+  private async withdraw(before: Declared | undefined, after: Declared | undefined): Promise<void> {
+    const { engine, rules, shouldStop } = this.deps;
+    const { name } = (after ?? before)!.rule;
+    // ⛔ A version that could not be removed does not keep the grants: they go, and then the failure is told.
+    const failure = await withdrawDeclaredRuleVersions(engine, new Set([name])).then(() => null, (error: unknown) => ({ error }));
+    if (before && !(after && sharesWithTheSame(before.rule, after.rule))) {
+      await rules.withdrawDeclaredRule(before.rule, (now) => versionToRecord(rules, now) === before.version);
+    } else if ((await rules.declaredRulesHoldingGrants([name]))?.has(name) !== false) {
+      // Without a grant there is nothing to withdraw, and the half that withdraws may be the whole pass (`declared-rule-backfill.ts`).
+      await rules.reconcileDeclaredRule(name, { half: 'revoke', shouldStop });
+    }
+    if (failure) throw failure.error;
+  }
+
+  private settleLater(): void {
+    if (this.queued) return;
+    this.queued = true;
+    const start = () => ruleRegrantQueue.enqueue(() => {
+      this.queued = false;
+      const due = [...this.due.values()];
+      this.due.clear();
+      this.settling = this.settle(due);
+      return this.settling;
+    });
+    void this.deps.backfillEnded().then(start, start);
+  }
+
+  /** The whole pass of each rule of `due`, by what is declared now. Never rejects. */
+  private async settle(due: readonly Declared[]): Promise<void> {
+    const { engine, rules, logger, shouldStop } = this.deps;
+    for (const was of due) {
+      if (shouldStop?.()) return;
+      const { name } = was.rule;
+      let declared = true;
+      try {
+        const rule = (await rules.listDeclaredRules())?.find((each) => each.name === name);
+        declared = rule !== undefined;
+        if (!rule) {
+          // What a pass that was running recorded or wrote after the withdrawal.
+          await this.withdraw(was, undefined);
+          continue;
+        }
+        const pass = await rules.reconcileDeclaredRule(name, { half: 'both', shouldStop });
+        // Served nowhere, or records changed under the pass: no version, so the next start looks again.
+        if (pass && pass.changedDuringPass === 0) await recordDeclaredRuleVersion(engine, name, versionToRecord(rules, rule));
+      } catch (err) {
+        if (shouldStop?.()) return;
+        if (err instanceof RulePassUnconfirmedError) continue; // already reported, naming the rule and the remedy
+        this.reportFailure(name, declared, err);
+      }
+    }
+    logger?.info?.('[sharing-rule] what is declared changed — judged its sharing rules again', { rules: due.map(({ rule }) => rule.name) });
+  }
+
+  private reportFailure(rule: string, declared: boolean, err: unknown): void {
+    reportError(
+      this.deps.logger,
+      declared
+        ? `[sharing-rule] declared sharing rule '${rule}' came or changed, and its grants could not all be recomputed, so they may ` +
+          `not match it until the next start. Remedy: ${RULE_PASS_REMEDY}.`
+        : `[sharing-rule] sharing rule '${rule}' is no longer declared, and withdrawing its grants failed, so they may still give ` +
+          'access. Remedy: restart the server, which withdraws them.',
+      { rule, error: messageOf(err) },
+    );
+  }
+}

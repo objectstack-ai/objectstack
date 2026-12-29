@@ -646,6 +646,7 @@ be an explicit act, and it happens at **seven** moments:
 Deleting a rule withdraws its grants too, whether you delete it through
 `DELETE {basePath}/sharing/rules/:idOrName` (by id **or** by name) or through
 the plain data API in Setup.
+A sharing rule stops with the package that declares it.
 
 The practical guarantee: **an over-granting rule is always recoverable from the
 API surface.** Switch it off or delete it, and the access it materialized is

@@ -136,6 +136,7 @@ import {
 } from './passed-date-recompute.js';
 import { bindRecordShareCascade } from './record-share-cascade.js';
 import { createDeclaredSharingRuleSource } from './declared-sharing-rules.js';
+import { DeclaredSourceFollow, type DeclaredSourceFollowDeps } from './declared-source-follow.js';
 import { normalizeTenancyPosture, postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { inProcessSessionReadInput } from '@objectstack/types';
 import type { ShareLinkLabelI18n, ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstack/types';
@@ -572,6 +573,8 @@ export class SharingServicePlugin implements Plugin {
   private otherObjectsRuleHooks?: RuleHooksOnOtherObjects;
   private mutationsUnheard?: () => void;
   private followDeclaredRules?: () => Promise<void>;
+  /** What declared rules and queues give, kept in step with what is declared. */
+  private declaredSource?: DeclaredSourceFollow;
   /** The declared-rule backfill has ended, or this start had none to run. */
   private declaredRuleBackfillDone = false;
   /** Where each rule's whole-rule recompute stands, across restarts. */
@@ -1090,6 +1093,7 @@ export class SharingServicePlugin implements Plugin {
     this.stopping = true;
     // The pass after a time zone change likewise.
     await this.zoneChanges?.stop();
+    await this.declaredSource?.stop();
     this.mutationsUnheard?.();
     this.otherObjectsRuleHooks?.stop();
     // The pass over passed dates likewise: it ends before its next person, and
@@ -1196,7 +1200,13 @@ export class SharingServicePlugin implements Plugin {
     catch { /* not up yet: `kernel:ready` below installs the hierarchy, or says there is no engine */ }
     if (startedEngine) this.installHierarchyOnce(ctx, startedEngine);
     // [ADR-0172 D2] After the engine has taken the reloaded objects in, on the same hook.
-    ctx.hook('metadata:reloaded', () => this.followRegistry());
+    ctx.hook('metadata:reloaded', async () => {
+      try {
+        await this.followRegistry();
+      } finally {
+        await this.declaredSource?.follow();
+      }
+    });
     ctx.hook('kernel:ready', async () => {
       // The engine SEEN WHOLE (`registerHook` / `unregisterHooksByPackage` /
       // `registerMiddleware` are all bound below), which is the `objectql`
@@ -1938,6 +1948,21 @@ export class SharingServicePlugin implements Plugin {
 
       const ruleService = this.ruleService;
       if (!ruleService) return;
+      // Looked at before the passes below read the declarations: one that changes under them is a difference after them.
+      if (this.engine) {
+        this.declaredSource = new DeclaredSourceFollow({
+          engine: this.engine as unknown as DeclaredSourceFollowDeps['engine'],
+          rules: ruleService,
+          backfillEnded: () => this.declaredRuleBackfill,
+          logger: ctx.logger as any,
+          shouldStop: () => this.stopping,
+        });
+        try {
+          await this.declaredSource.begin();
+        } catch (err: any) {
+          ctx.logger.warn('SharingServicePlugin: the declared sharing rules could not be read before the start judged them', { error: err?.message });
+        }
+      }
       // The seeds and the late plugins have registered their objects by now.
       this.otherObjectsRuleHooks?.bind();
       // [ADR-0170 D3, D7] Where grants name a unit: the rules that share nothing
@@ -2030,6 +2055,7 @@ export class SharingServicePlugin implements Plugin {
       // Withdrawal is now complete for this boot; runtime rule writes own it
       // from here (see bindRuleRebindTriggers).
       this.ruleGrantsBootReconciled = true;
+      await this.declaredSource?.start();
     });
 
     // The declared-rule backfill's grant half: after the server listens, and

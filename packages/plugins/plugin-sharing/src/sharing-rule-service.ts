@@ -1928,6 +1928,26 @@ export class SharingRuleService implements ISharingRuleService {
   }
 
 
+  /**
+   * The declared rule `was` is served no more as it was: withdraw every grant made in its name,
+   * a set at a time, in every organization. The rule it was says whether its rows name a unit,
+   * which takes the locks a save of one of its records waits for. `standsAgain` is asked with
+   * those held: a rule declared again meanwhile, as it was, keeps its grants.
+   */
+  async withdrawDeclaredRule(was: DeclaredSharingRule, standsAgain: (now: DeclaredSharingRule) => boolean): Promise<void> {
+    const { name } = was;
+    const stands = async () => ((await this.declaredSource?.list()) ?? []).some((rule) => rule.name === name && standsAgain(rule));
+    const rule = projectDeclaredRule(was, DEPLOYMENT_WIDE_SCOPE);
+    if (this.unitRules?.covers(rule)) {
+      if ((await this.unitRules.followSwitch(rule, stands)) === 'on') return;
+    } else {
+      const holder = await this.rulePasses?.holder(name);
+      if (await stands()) return;
+      if (holder !== undefined) await this.rulePasses?.release(name, holder);
+    }
+    await deleteInParts(this.engine, 'sys_record_share', { source: 'rule', source_id: name });
+  }
+
   async getRule(idOrName: string, context: ExecutionContext): Promise<SharingRuleRow | null> {
     this.assertCanManageRules(context); // [ADR-0111 D6]
     if (!idOrName) return null;
