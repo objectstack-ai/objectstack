@@ -11,8 +11,9 @@ export { MASK_CHAR, maskFieldValue };
 
 /**
  * What one computed field's value is computed from — a field declaring an
- * `expression`: a `formula`, computed on read, or a stored computed field,
- * computed on write.
+ * `expression` (a `formula`, computed on read, or a stored computed field,
+ * computed on write), or a field the engine stores a conversion in: a home
+ * amount or a base quantity ({@link readComputedFieldInputs}).
  *
  * - `reads`: the fields of its own record it reads — as a value, or as the
  *   reference it reads through. `null` when they cannot be named
@@ -118,6 +119,76 @@ export function readComputedFieldExpression(def: unknown): ComputedFieldInput | 
   // those are judged like any other (the engine loads exactly those).
   if (roots > named) return { reads: null, hops };
   return { reads, hops };
+}
+
+const isName = (value: unknown): value is string => typeof value === 'string' && value !== '';
+const hasOwn = (map: object, key: string): boolean => Object.prototype.hasOwnProperty.call(map, key);
+
+/**
+ * [ADR-0144 D5, ADR-0158 U7 R2] The field a declaring field's converted value
+ * is stored in, or `undefined`: `currencyConfig.homeAmount.field` of a
+ * `record`-mode `currency` amount, `unitConfig.baseQuantity.field` of a
+ * `record`-mode `number` quantity. The engine converts under `record` mode
+ * alone (`planHomeAmounts`, `planBaseQuantities` in `@objectstack/objectql`),
+ * so a declaration under any other mode names no stored result. The other
+ * pointers of the declaration are not read: the rate and the factor stored
+ * beside the result are numbers of their own, served by their own permission.
+ */
+function convertedResultFieldOf(def: unknown): string | undefined {
+  if (!def || typeof def !== 'object') return undefined;
+  const { type, currencyConfig, unitConfig } = def as { type?: unknown; currencyConfig?: unknown; unitConfig?: unknown };
+  const pointerOf = (config: unknown, mode: string, key: string): string | undefined => {
+    if (!config || typeof config !== 'object' || (config as Record<string, unknown>)[mode] !== 'record') return undefined;
+    const declared = (config as Record<string, unknown>)[key];
+    const field = declared && typeof declared === 'object' ? (declared as { field?: unknown }).field : undefined;
+    return isName(field) ? field : undefined;
+  };
+  if (type === 'currency') return pointerOf(currencyConfig, 'currencyMode', 'homeAmount');
+  if (type === 'number') return pointerOf(unitConfig, 'unitMode', 'baseQuantity');
+  return undefined;
+}
+
+/**
+ * What every computed field of ONE object is computed from, read off the
+ * object's whole field map (the record `packages/spec` declares, or a list of
+ * named entries). The one reader of that question: the posture and the
+ * withheld-field projection both take their map from here.
+ *
+ * Two kinds of field are computed:
+ *
+ * - a field declaring an `expression` ({@link readComputedFieldExpression});
+ * - [ADR-0144 D5, ADR-0158 U7 R2, maintainer ruling of 2026-12-29] a stored
+ *   home amount and a stored base quantity. Each is the engine's conversion of
+ *   the amount or quantity that declares it, so it reads that field, and
+ *   follows its field-level security as any computed field follows its
+ *   inputs. The declaration stands on the SOURCE, which is why this takes the
+ *   map and not one definition. A result named by two sources reads both, and
+ *   one that also declares an `expression` reads what that reads as well.
+ *
+ * A result pointer that names no field of the map adds nothing: there is no
+ * field to withhold.
+ */
+export function readComputedFieldInputs(fields: unknown): Record<string, ComputedFieldInput> {
+  const entries: Array<[string, unknown]> = Array.isArray(fields)
+    ? fields.flatMap((f): Array<[string, unknown]> =>
+      (f && typeof f === 'object' && (f as { name?: unknown }).name ? [[String((f as { name: unknown }).name), f]] : []))
+    : fields && typeof fields === 'object' ? Object.entries(fields as Record<string, unknown>) : [];
+  const out: Record<string, ComputedFieldInput> = {};
+  const declared = new Set<string>();
+  for (const [name, def] of entries) {
+    declared.add(name);
+    const input = readComputedFieldExpression(def);
+    if (input !== undefined) out[name] = input;
+  }
+  for (const [source, def] of entries) {
+    const result = convertedResultFieldOf(def);
+    if (result === undefined || result === source || !declared.has(result)) continue;
+    const own = hasOwn(out, result) ? out[result] : undefined;
+    // Reads that cannot be named already cover the source.
+    if (own?.reads === null) continue;
+    out[result] = { reads: new Set([...(own?.reads ?? []), source]), hops: own?.hops ?? NO_HOPS };
+  }
+  return out;
 }
 
 /** The computed fields that read a field of another record, through a reference. */
