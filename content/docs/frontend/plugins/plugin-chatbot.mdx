@@ -523,6 +523,13 @@ Each step is named by the locale pack's `chatbot.tool.<tool_name>` entry, a
 short sentence in the user's language ("List the existing objects"). A tool
 the pack has no entry for falls back to its name, title-cased.
 
+A tool made from an app action is named by the action's label in the user's
+language, from the app's translations or the object definition the host's
+adapter serves. Its card adds the label of the object the action is on
+("Close · Case"); the step line adds it, in brackets, only where two of its
+steps have one label. An approval card's badge reads the same decision as the
+line under it.
+
 Use `surface="plain"` for full-page chat workspaces where the surrounding app
 already provides navigation chrome. The default `surface="card"` remains a
 better fit for embedded dashboards, side panels, and floating chat windows.
