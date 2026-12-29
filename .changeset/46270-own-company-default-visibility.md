@@ -27,7 +27,7 @@ Metadata-protocol: added
 
 **Nothing changes for an object that does not use the values,** and none of its requests reads anything more.
 
-**Where it is set.** In an object's own source, and for an installed app's object through `PUT /api/v1/security/object-default-visibility/OBJECT`. The Setup and Studio pages do not offer the values yet, and name an object that has one as "private"; that follows in a later change of this version. The preview of who a change affects compares the values. A value is refused, where the object is declared and where it is saved, on an object whose records name no company: one without a user owner, a detail that follows its master, a table the platform does not store.
+**Where it is set.** In an object's own source, and for an installed app's object through `PUT /api/v1/security/object-default-visibility/OBJECT`. The preview of who a change affects compares the values. A value is refused, where the object is declared and where it is saved, on an object whose records name no company: one without a user owner, a detail that follows its master, a table the platform does not store.
 
 **"Wider" is judged for reading and for editing apart.** A value that lets more people edit asks for the confirmation and the note, also where fewer people read. From `public_read` to `company_read_write` is such a change.
 

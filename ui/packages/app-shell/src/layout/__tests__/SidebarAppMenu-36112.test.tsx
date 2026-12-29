@@ -47,7 +47,7 @@ import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import * as React from 'react';
 import type { ReactNode } from 'react';
 
@@ -711,7 +711,11 @@ describe('the docs portal\'s head names no app and only switches apps (objectsta
   });
 });
 
-describe('the workbench is the first row of the app menu (objectstack#39885)', () => {
+describe('the workbench is the first row of the app menu below the desktop home’s width (objectstack#39885)', () => {
+  const setWidth = (value: number) => Object.defineProperty(window, 'innerWidth', { configurable: true, value });
+  beforeEach(() => setWidth(1000));
+  afterEach(() => setWidth(1024));
+
   // Served last on purpose: the menu, not the list, puts it first. The fixture
   // stands in for the declared app (package id + name).
   const WORKBENCH = { name: 'workbench', label: 'Workbench', icon: 'house', _packageId: 'com.objectstack.workbench' };
@@ -721,8 +725,6 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
     menu()
       .getAllByTestId(/^sidebar-app-menu-row-/)
       .map((row) => row.dataset.testid);
-
-  const Address = () => <output data-testid="address">{useLocation().pathname}</output>;
 
   /** Render behind the real launcher provider, `/me/apps` answering `served`. */
   async function renderServed(served: string[], active = 'crm') {
@@ -735,7 +737,6 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
       <MemoryRouter>
         <LauncherAppsProvider endpoint="/me-apps-double" fetcher={fetcher as unknown as typeof fetch}>
           <SidebarAppMenu activeAppName={active} onAppChange={vi.fn()} />
-          <Address />
         </LauncherAppsProvider>
       </MemoryRouter>,
     );
@@ -758,11 +759,11 @@ describe('the workbench is the first row of the app menu (objectstack#39885)', (
     ]);
   });
 
-  it('on a desktop it goes to the home page itself, not to the app root that redirects there (objectstack#46560)', async () => {
-    apps = [CRM, WORKBENCH];
-    await renderServed(['crm', 'workbench']);
-    fireEvent.click(menu().getByTestId('sidebar-app-menu-row-workbench'));
-    expect(screen.getByTestId('address')).toHaveTextContent('/apps/com.objectstack.workbench/component/workbench/home');
+  it('on a desktop it has no row: the home key leads there (objectstack#46560)', async () => {
+    setWidth(1024);
+    apps = [CRM, SERVICE, WORKBENCH];
+    await renderServed(['crm', 'service', 'workbench']);
+    expect(rowIds()).toEqual(['sidebar-app-menu-row-crm', 'sidebar-app-menu-row-service']);
   });
 
   it('an override with `active: false` takes neither the row nor the name of the workbench away (objectstack#46560)', async () => {

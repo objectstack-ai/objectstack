@@ -151,6 +151,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:knowledge-service-held-without-embedder-or-store': ['knowledgeSources', 'requires'],
   '19:knowledge-source-publish-refuses-missing-references-and-gated-objects': ['knowledgeSources'],
   '19:knowledge-source-where-field-unknown-refused': ['knowledgeSources'],
+  '19:line-position-field-is-a-number': ['objects', 'objectExtensions'],
   '19:list-view-export-on-by-default': ['views', 'viewItems', 'objects', 'pages'],
   '19:lookup-depends-on-param-computed-field-refused': ['objects', 'objectExtensions'],
   '19:lookup-depends-on-param-computed-field-refused-on-tree': ['objects', 'objectExtensions'],

@@ -14,6 +14,8 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The first load is paid at collection, not inside a case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 
@@ -26,13 +28,10 @@ import { StudioSaveHarness } from './__tests__/studioSaveHarness';
 
 const en = (key: string) => t(key, 'en-US');
 
-/** What each dial lists an OWD value under; the dials are the shared Select (objectui#11865). */
-const OWD_LABEL: Record<string, string> = {
-  '': en('engine.studio.settings.sharingUnset'),
-  private: en('engine.studio.settings.sharingPrivate'),
-  public_read: en('engine.studio.settings.sharingPublicRead'),
-  public_read_write: en('engine.studio.settings.sharingPublicReadWrite'),
-};
+/** What the "who can see" dial says; the dials are the shared Select (objectui#11865). */
+const UNSET = en('engine.studio.settings.sharingUnset');
+const OWNER = en('engine.studio.settings.whoOwner');
+const EVERYONE = en('engine.studio.settings.whoEveryone');
 
 /** Pick a dial's option by its label, through the trigger, as a user does. */
 async function pickOwd(testId: string, label: string): Promise<void> {
@@ -108,8 +107,12 @@ describe('PackageOwdOverviewPanel — list render', () => {
     await screen.findByTestId('owd-row-crm_account');
     expect(screen.getByTestId('owd-row-crm_contact')).toBeTruthy();
     expect(screen.getByTestId('owd-row-crm_case')).toBeTruthy();
-    expect(screen.getByTestId('owd-internal-crm_account').textContent).toBe(OWD_LABEL.public_read_write);
-    expect(screen.getByTestId('owd-internal-crm_contact').textContent).toBe(OWD_LABEL.private);
+    expect(screen.getByTestId('owd-internal-crm_account').textContent).toBe(EVERYONE);
+    expect(screen.getByTestId('owd-edit-crm_account').textContent).toBe(EVERYONE);
+    expect(screen.getByTestId('owd-internal-crm_contact').textContent).toBe(OWNER);
+    // Who can edit is never wider than who can see, so there is nothing to choose.
+    expect(screen.getByTestId('owd-edit-crm_contact').textContent).toBe(OWNER);
+    expect(screen.getByTestId('owd-edit-crm_contact')).toBeDisabled();
   });
 
   it('includes draft-only objects from listDrafts', async () => {
@@ -131,7 +134,7 @@ describe('PackageOwdOverviewPanel — edit → per-object draft', () => {
     expect(screen.queryByTestId('studio-save')).toBeNull();
 
     // Widen crm_contact private → public_read.
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.public_read);
+    await pickOwd('owd-internal-crm_contact', EVERYONE);
     expect(screen.getByTestId('owd-dirty-crm_contact')).toBeTruthy();
     expect(screen.getByTestId('studio-save')).toBeEnabled();
 
@@ -148,7 +151,7 @@ describe('PackageOwdOverviewPanel — edit → per-object draft', () => {
     const server = freshServer();
     renderPanel(server);
     await screen.findByTestId('owd-row-crm_account');
-    await pickOwd('owd-internal-crm_account', OWD_LABEL['']);
+    await pickOwd('owd-internal-crm_account', UNSET);
     fireEvent.click(await screen.findByTestId('studio-save'));
     await waitFor(() => expect(server.saved.length).toBe(1));
     expect('sharingModel' in server.saved[0].body).toBe(false);
@@ -219,9 +222,38 @@ describe('PackageOwdOverviewPanel — read-only', () => {
     await screen.findByTestId('owd-row-crm_account');
     expect(screen.queryByTestId('studio-save')).toBeNull();
     expect(screen.queryByTestId('owd-internal-crm_account')).toBeNull();
-    // The value is still shown as text.
+    // Both answers are still shown as text, each in its column.
     const row = within(screen.getByTestId('owd-row-crm_account'));
-    expect(row.getByText(/Everyone can see and edit/)).toBeTruthy();
+    expect(row.getAllByText(EVERYONE)).toHaveLength(2);
+  });
+});
+
+describe('PackageOwdOverviewPanel — the line for a customer with one company', () => {
+  it('stands under the table where a row offers own company', async () => {
+    renderPanel(freshServer());
+    await screen.findByTestId('owd-row-crm_account');
+    expect(screen.getByTestId('owd-company-note')).toHaveTextContent(t('engine.studio.settings.whoCompanyNote', 'en-US'));
+  });
+
+  it('is absent where no row offers it, and where a read-only package shows no such value', async () => {
+    const parentOnly = freshServer();
+    parentOnly.objects = { crm_case: parentOnly.objects.crm_case! };
+    const { unmount } = renderPanel(parentOnly);
+    await screen.findByTestId('owd-row-crm_case');
+    expect(screen.queryByTestId('owd-company-note')).toBeNull();
+    unmount();
+
+    renderPanel(freshServer(), { readOnly: true });
+    await screen.findByTestId('owd-row-crm_account');
+    expect(screen.queryByTestId('owd-company-note')).toBeNull();
+  });
+
+  it('stands in a read-only package that has such a value', async () => {
+    const server = freshServer();
+    server.objects.crm_account!.sharingModel = 'company_read';
+    renderPanel(server, { readOnly: true });
+    await screen.findByTestId('owd-row-crm_account');
+    expect(screen.getByTestId('owd-company-note')).toBeTruthy();
   });
 });
 
@@ -240,16 +272,16 @@ describe('PackageOwdOverviewPanel — onDirtyChange contract (objectui#2600)', (
     await screen.findByTestId('owd-row-crm_contact');
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
 
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.public_read);
+    await pickOwd('owd-internal-crm_contact', EVERYONE);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
 
     // Reverting the edit back to the baseline reports clean again.
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.private);
+    await pickOwd('owd-internal-crm_contact', OWNER);
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
 
     // Dirty again, then unmount — a deliberately-discarded panel must clear
     // the host's guard by itself (same contract as PermissionMatrixEditPage).
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.public_read);
+    await pickOwd('owd-internal-crm_contact', EVERYONE);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     unmount();
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
@@ -261,7 +293,7 @@ describe('PackageOwdOverviewPanel — onDirtyChange contract (objectui#2600)', (
     renderPanel(server, { onDirtyChange });
     await screen.findByTestId('owd-row-crm_contact');
 
-    await pickOwd('owd-internal-crm_contact', OWD_LABEL.public_read);
+    await pickOwd('owd-internal-crm_contact', EVERYONE);
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
 
     fireEvent.click(await screen.findByTestId('studio-save'));
